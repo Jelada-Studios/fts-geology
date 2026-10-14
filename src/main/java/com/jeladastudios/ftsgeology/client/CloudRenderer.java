@@ -38,26 +38,35 @@ final class CloudRenderer {
     private int gridI = Integer.MIN_VALUE, gridJ;
     private long sampledAt;
     private final float[] base = new float[N * N], top = new float[N * N], dark = new float[N * N];
+    private final float[] nextBase = new float[N * N], nextTop = new float[N * N], nextDark = new float[N * N];
     private final float[] sample = new float[4];
     /** What the mesh was last built for: the camera's cell and height step, the colour and the cloud setting. */
     private int meshI = Integer.MIN_VALUE, meshJ, meshY;
     private Vec3 meshColor;
     private CloudStatus meshType;
     private boolean remesh;
+    private long meshedAt;
 
     boolean render(ClientLevel level, float partial, PoseStack pose, double camX, double camY, double camZ, Matrix4f projection) {
         float height = level.effects().getCloudHeight();
         if (Float.isNaN(height)) return true;
         double dx = ClientSky.driftX(partial), dz = ClientSky.driftZ(partial);
-        int ci = Mth.floor((camX - dx) / CELL), cj = Mth.floor((camZ - dz) / CELL), cy = Mth.floor(camY / 4) * 4;
+        int ci = Mth.floor((camX - dx) / CELL), cj = Mth.floor((camZ - dz) / CELL);
         Vec3 color = level.getCloudColor(partial);
         CloudStatus type = Minecraft.getInstance().options.getCloudsType();
         long now = level.getGameTime();
         if (gridI == Integer.MIN_VALUE || Math.abs(ci - R - gridI) > 4 || Math.abs(cj - R - gridJ) > 4 || now - sampledAt > 40 || now < sampledAt) {
             sampleGrid(ci - R, cj - R, now, dx, dz);
         }
-        if (remesh || ci != meshI || cj != meshJ || cy != meshY || meshColor == null || meshColor.distanceToSqr(color) > 2.0E-4 || type != meshType) {
-            mesh(ci, cj, cy, height, color, type);
+        // A colour drifting by a little -- the sky darkening as the rain comes on -- is taken up twice a second at most:
+        // built again every frame it changed, the mesh was an eighth of the render thread's work in a storm.
+        double shift = meshColor == null ? 1 : meshColor.distanceToSqr(color);
+        boolean recolour = shift > 1.0E-2 || shift > 2.0E-4 && (now - meshedAt >= 10 || now < meshedAt);
+        // Built from the field's own corner, not the camera's cell: built round the camera's cell, the mesh was built again
+        // every time the wind carried the field a cell on, a second or two in a gale.
+        if (remesh || gridI != meshI || gridJ != meshJ || recolour || type != meshType) {
+            mesh(gridI, gridJ, 0, height, color, type);
+            meshedAt = now;
         }
         RenderSystem.disableCull();
         RenderSystem.enableBlend();
@@ -69,8 +78,8 @@ final class CloudRenderer {
         RenderSystem.setShaderTexture(0, WHITE);
         FogRenderer.levelFogColor();
         pose.pushPose();
-        // Only what the camera has moved within its cell since the mesh was built: the rest is in the vertices.
-        pose.translate(ci * CELL + dx - camX, cy - camY, cj * CELL + dz - camZ);
+        // From the field's corner, carried by the wind, to the camera.
+        pose.translate(meshI * CELL + dx - camX, meshY - camY, meshJ * CELL + dz - camZ);
         if (clouds != null) {
             clouds.bind();
             // As vanilla does: depth first, then colour, so a cloud's far faces do not show through its near ones.
@@ -93,20 +102,31 @@ final class CloudRenderer {
 
     /** Works out the cloud field round the camera: which cells hold cloud, how low its underside, how high its top. */
     private void sampleGrid(int i0, int j0, long now, double dx, double dz) {
+        boolean moved = i0 != gridI || j0 != gridJ;
         gridI = i0;
         gridJ = j0;
         sampledAt = now;
-        remesh = true;
         float[] cell = new float[3];
+        // Built again only if the field has changed enough to see: sampled every two seconds, a still sky was built
+        // again every two seconds all the same.
+        // Against the field the mesh was last built from, so a slow drift adds up and is built in its turn.
+        boolean changed = moved;
         for (int j = 0; j < N; j++) {
             for (int i = 0; i < N; i++) {
                 int k = j * N + i;
                 cell(i0 + i, j0 + j, now, dx, dz, sample, cell);
-                base[k] = cell[0];
-                top[k] = cell[1];
-                dark[k] = cell[2];
+                if (!changed && (Float.isNaN(base[k]) != Float.isNaN(cell[0]) || Math.abs(base[k] - cell[0]) > 0.25f
+                        || Math.abs(top[k] - cell[1]) > 0.25f || Math.abs(dark[k] - cell[2]) > 0.02f)) changed = true;
+                nextBase[k] = cell[0];
+                nextTop[k] = cell[1];
+                nextDark[k] = cell[2];
             }
         }
+        if (!changed) return;
+        System.arraycopy(nextBase, 0, base, 0, base.length);
+        System.arraycopy(nextTop, 0, top, 0, top.length);
+        System.arraycopy(nextDark, 0, dark, 0, dark.length);
+        remesh = true;
     }
 
     /**
@@ -184,7 +204,7 @@ final class CloudRenderer {
         return true;
     }
 
-    /** Builds the clouds' mesh round the camera's cell and height step. */
+    /** Builds the clouds' mesh from the cell {@code ci}, {@code cj} and the height {@code cy}. */
     private void mesh(int ci, int cj, int cy, float height, Vec3 color, CloudStatus type) {
         meshI = ci;
         meshJ = cj;

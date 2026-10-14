@@ -58,6 +58,8 @@ public final class RiverFoamMesh {
 
     /** How far round the player the rivers are read, and how often, in ticks. */
     private static final int RADIUS = 24, RESCAN = 10, HEIGHT_REACH = 40;
+    /** Within this many blocks of the player the foam is laid out pixel by pixel; past it, two pixels to a side. */
+    private static final int FINE = 14;
     /** Pixels to a block's side, as the game's textures. */
     private static final int PX = 16;
     /** How thick the foam is down a reach after a fall, block by block from its foot. */
@@ -98,10 +100,14 @@ public final class RiverFoamMesh {
             return;
         }
         long now = level.getGameTime();
-        if (now - scannedAt >= RESCAN || now < scannedAt) {
+        boolean rescan = now - scannedAt >= RESCAN || now < scannedAt;
+        if (rescan) {
             scannedAt = now;
             scan(level, mc.player.blockPosition());
         }
+        // Laid out ten times a second, as the game's own water steps through its frames: every tick, laying the pixels
+        // out and sending them to the graphics card took a busy river two milliseconds and more of the render thread.
+        if (!rescan && (now & 1) != 0) return;
         long t0 = System.nanoTime();
         lay(now, mc.player.getX(), mc.player.getZ());
         layMs = 0.95 * layMs + 0.05 * (System.nanoTime() - t0) / 1e6;
@@ -258,7 +264,11 @@ public final class RiverFoamMesh {
         out.clear();
         Long2FloatOpenHashMap amount = amounts, top = tops;
         for (Spot s : spots) {
-            if ((s.x() + 0.5 - px) * (s.x() + 0.5 - px) + (s.z() + 0.5 - pz) * (s.z() + 0.5 - pz) > RADIUS * RADIUS) continue;
+            double far = (s.x() + 0.5 - px) * (s.x() + 0.5 - px) + (s.z() + 0.5 - pz) * (s.z() + 0.5 - pz);
+            if (far > RADIUS * RADIUS) continue;
+            // Further off, pixels two to a side, as the game's textures are drawn coarser with distance: a quarter of the
+            // work and of the quads there, where one pixel is hardly to be told from the next.
+            int step = far > FINE * FINE ? 2 : 1;
             float a00 = corner(amount, top, s.x(), s.z(), s.top()), a10 = corner(amount, top, s.x() + 1, s.z(), s.top());
             float a01 = corner(amount, top, s.x(), s.z() + 1, s.top()), a11 = corner(amount, top, s.x() + 1, s.z() + 1, s.top());
             // Too thin anywhere on the block for the pattern ever to stand over it: nothing to lay out.
@@ -271,12 +281,14 @@ public final class RiverFoamMesh {
             int wr = s.water() >> 16 & 255, wg = s.water() >> 8 & 255, wb = s.water() & 255;
             float tint = s.cold() ? 0.45f : 0.2f;
             float y = s.top() + 0.01f;
-            for (int j = 0; j < PX; j++) {
+            above = 0;
+            for (int j = 0; j < PX; j += step) {
                 int run = -1, runShade = -1;
-                for (int i = 0; i <= PX; i++) {
+                here = 0;
+                for (int i = 0; i <= PX; i += step) {
                     int shade = -1;
                     if (i < PX) {
-                        float fx = (i + 0.5f) / PX, fz = (j + 0.5f) / PX;
+                        float fx = (i + 0.5f * step) / PX, fz = (j + 0.5f * step) / PX;
                         float a = Mth.lerp(fz, Mth.lerp(fx, a00, a10), Mth.lerp(fx, a01, a11));
                         if (a > 0.02f) {
                             int wx = s.x() * PX + i, wz = s.z() * PX + j;
@@ -290,18 +302,52 @@ public final class RiverFoamMesh {
                         }
                     }
                     if (shade == runShade) continue;
-                    if (run >= 0) emit(out, s, run, i, j, runShade, y, wr, wg, wb, tint);
+                    if (run >= 0) place(out, s, run, i, j, step, runShade, y, wr, wg, wb, tint);
                     run = shade >= 0 ? i : -1;
                     runShade = shade;
                 }
+                // This row's runs are the ones the next row may carry on.
+                System.arraycopy(hereRuns, 0, aboveRuns, 0, here * 4);
+                above = here;
             }
         }
         spare = runs;
         runs = out;
     }
 
-    /** One run of pixels of a shade: from pixel {@code i0} to {@code i1} along row {@code j} of a block. */
-    private static void emit(FloatArrayList out, Spot s, int i0, int i1, int j, int shade, float y, int wr, int wg, int wb, float tint) {
+    /**
+     * The runs of the row above in the block being laid out, and of this row, four ints each: first pixel, last pixel,
+     * shade, and where its quad starts in the list. A run the same as one straight above it lengthens that quad down a
+     * row instead of making one of its own: a fifth fewer quads for the graphics card, and the same pixels drawn.
+     */
+    private static final int[] aboveRuns = new int[4 * (PX + 1)], hereRuns = new int[4 * (PX + 1)];
+    private static int above, here;
+
+    /** One run of pixels of a shade: from pixel {@code i0} to {@code i1} along {@code rows} rows from row {@code j}. */
+    private static void place(FloatArrayList out, Spot s, int i0, int i1, int j, int rows, int shade, float y, int wr, int wg,
+                              int wb, float tint) {
+        for (int k = 0; k < above; k++) {
+            if (aboveRuns[4 * k] != i0 || aboveRuns[4 * k + 1] != i1 || aboveRuns[4 * k + 2] != shade) continue;
+            int at = aboveRuns[4 * k + 3];
+            out.set(at + 3, s.z() + (j + rows) / (float) PX);
+            keep(i0, i1, shade, at);
+            return;
+        }
+        int at = out.size();
+        emit(out, s, i0, i1, j, rows, shade, y, wr, wg, wb, tint);
+        keep(i0, i1, shade, at);
+    }
+
+    private static void keep(int i0, int i1, int shade, int at) {
+        hereRuns[4 * here] = i0;
+        hereRuns[4 * here + 1] = i1;
+        hereRuns[4 * here + 2] = shade;
+        hereRuns[4 * here + 3] = at;
+        here++;
+    }
+
+    private static void emit(FloatArrayList out, Spot s, int i0, int i1, int j, int rows, int shade, float y, int wr, int wg,
+                             int wb, float tint) {
         float r, g, b, alpha;
         switch (shade) {
             case 0 -> { r = 0.94f; g = 0.96f; b = 0.97f; alpha = 0.9f; }
@@ -317,7 +363,7 @@ public final class RiverFoamMesh {
         out.add(s.x() + i0 / (float) PX);
         out.add(s.z() + j / (float) PX);
         out.add(s.x() + i1 / (float) PX);
-        out.add(s.z() + (j + 1) / (float) PX);
+        out.add(s.z() + (j + rows) / (float) PX);
         out.add(y);
         out.add(r);
         out.add(g);

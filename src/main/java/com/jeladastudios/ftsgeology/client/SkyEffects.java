@@ -54,6 +54,12 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
      */
     private final int[] streakTop = new int[1024], streakBottom = new int[1024];
     private final boolean[] landed = new boolean[1024];
+    /**
+     * Each column's ground, what falls on it (0 nothing, 1 rain, 2 snow) and its light, worked out with the streaks. The
+     * biome was asked for every column every frame, twice: in a downpour, a fifth of the render thread's own work.
+     */
+    private final int[] columnGround = new int[1024], columnLight = new int[1024];
+    private final byte[] columnFall = new byte[1024];
     private int laidX = Integer.MIN_VALUE, laidY, laidZ, laidR, laidTop;
     private float laidSx, laidSz;
     private long laidAt;
@@ -128,25 +134,19 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
             for (int x = x0 - r; x <= x0 + r; x++) {
                 int idx = (z - z0 + 16) * 32 + x - x0 + 16;
                 double hx = sizeX[idx] * 0.5, hz = sizeZ[idx] * 0.5;
-                m.set(x, camY, z);
-                Biome biome = level.getBiome(m).value();
-                if (!biome.hasPrecipitation()) continue;
-                int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+                byte fall = columnFall[idx];
+                if (fall == 0) continue;
+                int ground = columnGround[idx];
                 int bottom = Math.max(y0 - r, ground), top = Math.max(ceil, ground);
-                int lit = Math.max(ground, y0);
                 RandomSource rnd = RandomSource.create((long) (x * x * 3121 + x * 45238971 ^ z * z * 418711 + z * 13761));
-                m.set(x, bottom, z);
-                Biome.Precipitation fall = biome.getPrecipitationAt(m);
-                if (fall == Biome.Precipitation.RAIN) {
+                if (fall == 1) {
                     // Along its slant: stopped by the first thing in its way, so it blows in under an eave or a doorway.
                     bottom = streakBottom[idx];
                     top = streakTop[idx];
-                    lit = Math.max(bottom, y0);
                 }
                 if (bottom >= top) continue;
-                m.set(x, lit, z);
-                int lightColor = LevelRenderer.getLightColor(level, m);
-                if (fall == Biome.Precipitation.RAIN) {
+                int lightColor = columnLight[idx];
+                if (fall == 1) {
                     if (rnd.nextFloat() > keep) continue;
                     if (drawing != 0) {
                         if (drawing >= 0) tesselator.end();
@@ -169,7 +169,7 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
                             .color(1f, 1f, 1f, a).uv2(lightColor).endVertex();
                     buffer.vertex(x - camX - hx + 0.5 + bx, bottom - camY, z - camZ - hz + 0.5 + bz).uv(0f, top * vScale + v)
                             .color(1f, 1f, 1f, a).uv2(lightColor).endVertex();
-                } else if (fall == Biome.Precipitation.SNOW) {
+                } else {
                     if (drawing != 1) {
                         if (drawing >= 0) tesselator.end();
                         drawing = 1;
@@ -233,6 +233,13 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
                 streakTop[idx] = top;
                 streakBottom[idx] = top;
                 landed[idx] = false;
+                int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+                Biome biome = level.getBiome(m.set(x, camY, z)).value();
+                Biome.Precipitation fall = biome.hasPrecipitation()
+                        ? biome.getPrecipitationAt(m.set(x, Math.max(low, ground), z)) : Biome.Precipitation.NONE;
+                columnGround[idx] = ground;
+                columnFall[idx] = (byte) (fall == Biome.Precipitation.RAIN ? 1 : fall == Biome.Precipitation.SNOW ? 2 : 0);
+                columnLight[idx] = LevelRenderer.getLightColor(level, m.set(x, Math.max(ground, y0), z));
                 // Above the drawn space the drop comes straight from the sky only where nothing stands over that point.
                 int ax = Mth.floor(x + 0.5 + sx * (camY - top)), az = Mth.floor(z + 0.5 + sz * (camY - top));
                 if (level.getHeight(Heightmap.Types.MOTION_BLOCKING, ax, az) > top) continue;
@@ -249,6 +256,7 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
                     }
                 }
                 streakBottom[idx] = bottom;
+                if (fall == Biome.Precipitation.RAIN) columnLight[idx] = LevelRenderer.getLightColor(level, m.set(x, Math.max(bottom, y0), z));
             }
         }
     }

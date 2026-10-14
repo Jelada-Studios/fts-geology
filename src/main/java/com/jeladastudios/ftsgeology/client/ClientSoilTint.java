@@ -95,6 +95,10 @@ public final class ClientSoilTint {
             int from = Math.max(mc.level.getMinSection(), net.minecraft.core.SectionPos.blockToSectionCoord(low - 3));
             int to = Math.min(mc.level.getMaxSection() - 1, net.minecraft.core.SectionPos.blockToSectionCoord(high + 1));
             for (int sy = from; sy <= to; sy++) {
+                // Only a section with grass in it: under a forest's canopy or down a cliff the band reaches into
+                // sections of leaves, rock and water that look the same whatever the ground does.
+                net.minecraft.world.level.chunk.LevelChunkSection s = chunk.getSection(chunk.getSectionIndexFromSectionY(sy));
+                if (s.hasOnlyAir() || !s.getStates().maybeHas(ClientSoilTint::tinted)) continue;
                 mc.levelRenderer.setSectionDirty(cx, sy, cz);
                 marked++;
             }
@@ -155,6 +159,20 @@ public final class ClientSoilTint {
         int g = (int) ((green >> 8 & 255) * (1 - t) + (STRAW >> 8 & 255) * t);
         int b = (int) ((green & 255) * (1 - t) + (STRAW & 255) * t);
         return r << 16 | g << 8 | b;
+    }
+
+    /** Every block drawn this way, the game's and other mods', once known. */
+    private static java.util.Set<net.minecraft.world.level.block.Block> tintedBlocks;
+
+    /** Whether a block takes the grass's colour drawn here. */
+    static boolean tinted(BlockState state) {
+        java.util.Set<net.minecraft.world.level.block.Block> set = tintedBlocks;
+        if (set == null) {
+            set = new java.util.HashSet<>(java.util.Arrays.asList(GRASSES));
+            set.addAll(java.util.Arrays.asList(otherGrasses()));
+            tintedBlocks = set;
+        }
+        return set.contains(state.getBlock());
     }
 
     /** The blocks drawn this way: vanilla's grass-coloured ones. */
