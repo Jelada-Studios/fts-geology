@@ -20,6 +20,8 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkStatus;
+import net.minecraft.world.level.levelgen.Heightmap;
 
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
@@ -340,14 +342,15 @@ public final class RiverWater {
         placed += easeLakeFloor(level, cp, at, water);
         placed += banks(level, cp, sea, at);
         placed += curtains(level, cp, sea, at);
+        placed += walls(level, cp, sea, at);
         placed += glaciers(level, cp, at);
         BLOCKS.add(placed);
         if (CHUNKS.incrementAndGet() % 100 == 0) {
             com.jeladastudios.ftsgeology.util.Diagnostics.info("River water over {} chunks: {} columns in a channel, {} kept, {} of them wet, "
                             + "{} levelled, {} let go, {} springs, {} blocks, {} banks built up, {} left as cliffs, "
-                            + "{} lake columns iced, {} glacier columns, {} hollows stopped up, {} steps hung with falling water, {} lake shore columns taken down, {} lake necks filled, {} plants cleared off the water, {} lake floor columns eased, {} floors under the water dug to the drawn floor, {} sea floor columns by a mouth laid with sand, {} blocks of another mod's water taken back, {} estuary beds raised, {} blocks at the sides of a river at sea level made its own; {}; {}; {}",
+                            + "{} lake columns iced, {} glacier columns, {} hollows stopped up, {} steps hung with falling water, {} lake shore columns taken down, {} lake necks filled, {} plants cleared off the water, {} lake floor columns eased, {} floors under the water dug to the drawn floor, {} sea floor columns by a mouth laid with sand, {} blocks of another mod's water taken back, {} estuary beds raised, {} blocks at the sides of a river at sea level made its own, {} river edges made bank over a drop, {} left, {} curtains trimmed; {}; {}; {}",
                     CHUNKS.get(), CANDIDATES.sum(), KEPT.sum(), WET.sum(), LEVELLED.sum(), DROPPED.sum(),
-                    SPRINGS.sum(), BLOCKS.sum(), BANKED.sum(), CLIFFS.sum(), ICED.sum(), GLACIERS.sum(), PLUGGED.sum(), CURTAINS.sum(), SHORED.sum(), GAPS.sum(), REEDS.sum(), EASED.sum(), DEEPENED.sum(), SEA_FLOORS.sum(), RECLAIMED.sum(), RAISED.sum(), SIDES_TAKEN.sum(),
+                    SPRINGS.sum(), BLOCKS.sum(), BANKED.sum(), CLIFFS.sum(), ICED.sum(), GLACIERS.sum(), PLUGGED.sum(), CURTAINS.sum(), SHORED.sum(), GAPS.sum(), REEDS.sum(), EASED.sum(), DEEPENED.sum(), SEA_FLOORS.sum(), RECLAIMED.sum(), RAISED.sum(), SIDES_TAKEN.sum(), WALLS.sum(), WALLS_LEFT.sum(), WALL_CURTAINS.sum(),
                     RiverNetwork.summary(), GeologyChunkGenerator.summary(), SnowCover.summary() + "; " + SnowLineSpawns.summary() + "; " + KarstCaves.summary() + "; " + Dolines.summary());
         }
         return placed;
@@ -483,6 +486,202 @@ public final class RiverWater {
             }
         }
         return placed;
+    }
+
+    /** How far the river's water may stand over the column beside it, not the river's, before it is a wall (RIVER_WALLS). */
+    private static final int WALL_DROP = 2;
+    /** The deepest water a column is made bank through: deeper than that it is not a river's edge. */
+    private static final int WALL_DEEP = 12;
+    private static final int[][] RING = {{0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}};
+    private static final LongAdder WALLS = new LongAdder(), WALLS_LEFT = new LongAdder(), WALL_CURTAINS = new LongAdder();
+
+    /**
+     * The river's water standing upright over the column beside it, the edge of the river made bank there (RIVER_WALLS).
+     * The banks are built up to the water where the ground beside came out a block or two low ({@link #banks}), but
+     * not past that and not over another mod's water: a stream of Streams Reflowing's, cut down beside a river a few
+     * blocks under it, had the river's water standing over it as a sheet three and four blocks high, and a cliff beside
+     * a river had the same over open ground. The river's own edge column takes the ground instead, up to its water, so
+     * the bank stands over the stream and the river is a block narrower there. Read off the blocks of this chunk and
+     * the ring round it, of chunks whose features are in: a stream cut in a neighbour after the river was laid is met
+     * when the neighbour is done. A column the river's water runs through and nowhere else is left.
+     */
+    private static int walls(WorldGenLevel level, ChunkPos cp, int sea, BlockPos.MutableBlockPos at) {
+        if (!WorldgenRevision.has(WorldgenRevision.RIVER_WALLS)) return 0;
+        int x0 = cp.getMinBlockX() - 1, z0 = cp.getMinBlockZ() - 1;
+        boolean[] done = new boolean[9];
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                done[i * 3 + j] = i == 1 && j == 1
+                        || level.getChunk(cp.x + i - 1, cp.z + j - 1).getStatus().isOrAfter(ChunkStatus.FEATURES);
+            }
+        }
+        // The top of each column, under plants and trees, and whether it is the river's water: 0 not known yet (a
+        // neighbour without its features), 1 the river's, 2 anything else.
+        int[] top = new int[18 * 18];
+        byte[] kind = new byte[18 * 18];
+        boolean any = false;
+        for (int i = 0; i < 18; i++) {
+            for (int j = 0; j < 18; j++) {
+                int x = x0 + i, z = z0 + j;
+                if (!done[((x >> 4) - cp.x + 1) * 3 + (z >> 4) - cp.z + 1]) continue;
+                int floor = level.getMinBuildHeight();
+                int y = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+                BlockState s = Blocks.AIR.defaultBlockState();
+                for (; y > floor; y--) {
+                    s = level.getBlockState(at.set(x, y, z));
+                    if (s.isAir() || TerrainProbe.isVegetation(s) || TerrainProbe.isTreePart(s) || s.is(Blocks.SNOW)) continue;
+                    break;
+                }
+                if (y <= floor) continue;
+                top[i * 18 + j] = y;
+                kind[i * 18 + j] = (byte) (s.is(ModBlocks.RIVER_WATER.get()) ? 1 : 2);
+                any |= kind[i * 18 + j] == 1;
+            }
+        }
+        if (!any) return 0;
+        int placed = 0;
+        for (int i = 0; i < 18; i++) {
+            for (int j = 0; j < 18; j++) {
+                int p = i * 18 + j;
+                if (kind[p] != 1) continue;
+                int t = top[p];
+                boolean inside = i >= 1 && i <= 16 && j >= 1 && j <= 16;
+                boolean wall = false;
+                for (int[] d : SIDES) {
+                    int qi = i + d[0], qj = j + d[1];
+                    if (qi < 0 || qj < 0 || qi >= 18 || qj >= 18 || kind[qi * 18 + qj] != 2) continue;
+                    if (!inside && (qi < 1 || qi > 16 || qj < 1 || qj > 16)) continue;
+                    if (t - top[qi * 18 + qj] < WALL_DROP) continue;
+                    // A column of the river's own is a step, hung with falling water, or a bank made before.
+                    if (waterTop(x0 + qi, z0 + qj, sea) != Integer.MIN_VALUE) continue;
+                    wall = true;
+                }
+                if (!wall) continue;
+                int x = x0 + i, z = z0 + j;
+                if (!edgeOnly(kind, i, j, x0, z0, sea) || !higherBeside(kind, top, i, j, t)) {
+                    WALLS_LEFT.increment();
+                    continue;
+                }
+                int g = t;
+                while (g > level.getMinBuildHeight() + 1 && level.getBlockState(at.set(x, g, z)).is(ModBlocks.RIVER_WATER.get())) g--;
+                BlockState bed = level.getBlockState(at.set(x, g, z));
+                if (t - g > WALL_DEEP || !bed.isSolidRender(level, at)) {
+                    WALLS_LEFT.increment();
+                    continue;
+                }
+                BlockState[] bank = bankOf(level, at, kind, top, i, j, x0, z0, t, sea, bed);
+                for (int y = g + 1; y <= t; y++) level.setBlock(at.set(x, y, z), y == t ? bank[0] : bank[1], FLAGS);
+                placed += t - g;
+                kind[p] = 2;
+                WALLS.increment();
+                trimCurtains(level, at, kind, top, i, j, x0, z0, sea);
+            }
+        }
+        return placed;
+    }
+
+    /**
+     * Whether the river's water beside a column still runs through when the column is made bank: its own water beside
+     * it, looked at round it, is one run, not two the column joins. A neighbour not built yet counts as the river's
+     * where the network has the river there.
+     */
+    private static boolean edgeOnly(byte[] kind, int i, int j, int x0, int z0, int sea) {
+        boolean[] ours = new boolean[8];
+        int start = -1;
+        for (int k = 0; k < 8; k++) {
+            int ri = i + RING[k][0], rj = j + RING[k][1];
+            byte kd = ri >= 0 && rj >= 0 && ri < 18 && rj < 18 ? kind[ri * 18 + rj] : 0;
+            ours[k] = kd == 1 || kd == 0 && waterTop(x0 + ri, z0 + rj, sea) != Integer.MIN_VALUE;
+            if (!ours[k] && start < 0) start = k;
+        }
+        if (start < 0) return false;
+        int runs = 0;
+        boolean in = false, side = false;
+        for (int s = 1; s <= 8; s++) {
+            int k = (start + s) & 7;
+            if (ours[k]) {
+                if (!in) {
+                    in = true;
+                    side = false;
+                }
+                // Only the even places round it are its sides; a corner alone does not run through the column.
+                if ((k & 1) == 0) side = true;
+            } else if (in) {
+                in = false;
+                if (side) runs++;
+            }
+        }
+        return runs <= 1;
+    }
+
+    /** Whether none of the river's water beside a column stands two blocks or more over it: made bank, it would be a wall. */
+    private static boolean higherBeside(byte[] kind, int[] top, int i, int j, int t) {
+        for (int[] d : SIDES) {
+            int ri = i + d[0], rj = j + d[1];
+            if (ri < 0 || rj < 0 || ri >= 18 || rj >= 18) continue;
+            if (kind[ri * 18 + rj] == 1 && top[ri * 18 + rj] - t >= WALL_DROP) return false;
+        }
+        return true;
+    }
+
+    /**
+     * What a bank made of a river's edge is built of: the top block of the dry bank round it that stands as high, and
+     * the block under that; failing one, the river's own floor.
+     */
+    private static BlockState[] bankOf(WorldGenLevel level, BlockPos.MutableBlockPos at, byte[] kind, int[] top, int i, int j,
+                                       int x0, int z0, int t, int sea, BlockState bed) {
+        int best = -1;
+        for (int k = 0; k < 8; k++) {
+            int ri = i + RING[k][0], rj = j + RING[k][1];
+            if (ri < 0 || rj < 0 || ri >= 18 || rj >= 18 || kind[ri * 18 + rj] != 2 || top[ri * 18 + rj] < t - 1) continue;
+            if (waterTop(x0 + ri, z0 + rj, sea) != Integer.MIN_VALUE) continue;
+            // The sides before the corners, then the higher.
+            if (best < 0 || (k & 1) < (best & 1) || (k & 1) == (best & 1)
+                    && top[ri * 18 + rj] > top[(i + RING[best][0]) * 18 + j + RING[best][1]]) best = k;
+        }
+        if (best >= 0) {
+            int bx = x0 + i + RING[best][0], bz = z0 + j + RING[best][1], by = top[(i + RING[best][0]) * 18 + j + RING[best][1]];
+            BlockState cap = level.getBlockState(at.set(bx, by, bz));
+            BlockState under = level.getBlockState(at.set(bx, by - 1, bz));
+            if (cap.getFluidState().isEmpty() && cap.isSolidRender(level, at.set(bx, by, bz)) && !built(cap)) {
+                if (!under.isSolidRender(level, at.set(bx, by - 1, bz)) || built(under)) under = cap;
+                return new BlockState[]{cap, under};
+            }
+        }
+        return new BlockState[]{bed, bed};
+    }
+
+    /**
+     * Takes back the falling water hung beside a column made bank that fell from it: a curtain of the river's next
+     * column down stands no higher than the water still beside it.
+     */
+    private static void trimCurtains(WorldGenLevel level, BlockPos.MutableBlockPos at, byte[] kind, int[] top, int i, int j,
+                                    int x0, int z0, int sea) {
+        for (int[] d : SIDES) {
+            int ri = i + d[0], rj = j + d[1];
+            if (ri < 0 || rj < 0 || ri >= 18 || rj >= 18 || kind[ri * 18 + rj] != 1) continue;
+            int x = x0 + ri, z = z0 + rj;
+            int tr = top[ri * 18 + rj];
+            int still = tr;
+            while (still > level.getMinBuildHeight() + 1) {
+                BlockState s = level.getBlockState(at.set(x, still, z));
+                if (!s.is(ModBlocks.RIVER_WATER.get()) || s.getValue(LiquidBlock.LEVEL) != 8) break;
+                still--;
+            }
+            if (still == tr) continue;
+            int keep = still;
+            for (int[] e : SIDES) {
+                int si = ri + e[0], sj = rj + e[1];
+                if (si == i && sj == j) continue;
+                if (si < 0 || sj < 0 || si >= 18 || sj >= 18 || kind[si * 18 + sj] != 1) continue;
+                int w = waterTop(x0 + si, z0 + sj, sea);
+                if (w != Integer.MIN_VALUE) keep = Math.max(keep, Math.min(w, tr));
+            }
+            if (keep >= tr) continue;
+            for (int y = keep + 1; y <= tr; y++) level.setBlock(at.set(x, y, z), Blocks.AIR.defaultBlockState(), FLAGS);
+            top[ri * 18 + rj] = keep;
+            WALL_CURTAINS.increment();
+        }
     }
 
     /** Builds up the columns beside the water that came out lower than it. Only this chunk's own columns. */
