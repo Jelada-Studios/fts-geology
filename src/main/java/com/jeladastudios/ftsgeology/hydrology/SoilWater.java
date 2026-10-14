@@ -166,6 +166,8 @@ public final class SoilWater {
         final byte[] settled = new byte[256];
         /** The deepest the wells have drawn the water down under the chunk, in blocks: what its clay has settled to. */
         float deepest;
+        /** How salt each cell's soil is, 0 to 1: from fields watered with the sea's water (see {@link #drink}). */
+        final float[] salt = new float[16];
 
         Cells() {
             java.util.Arrays.fill(usable, 1f);
@@ -232,6 +234,8 @@ public final class SoilWater {
         byte[] st = tag.getByteArray("st");
         if (st.length == 256) System.arraycopy(st, 0, c.settled, 0, 256);
         c.deepest = tag.getFloat("dl");
+        byte[] sa = tag.getByteArray("sa");
+        if (sa.length == 16) for (int i = 0; i < 16; i++) c.salt[i] = sa[i] / 100f;
         ChunkPos p = event.getChunk().getPos();
         CELLS.put(key(level, p.x, p.z), c);
     }
@@ -299,6 +303,13 @@ public final class SoilWater {
         tag.putIntArray("w", w);
         tag.putByteArray("l", c.load.clone());
         tag.putIntArray("lg", c.loadGround.clone());
+        byte[] sa = new byte[16];
+        boolean salty = false;
+        for (int i = 0; i < 16; i++) {
+            sa[i] = (byte) Math.round(c.salt[i] * 100);
+            salty |= sa[i] != 0;
+        }
+        if (salty) tag.putByteArray("sa", sa);
         if (c.deepest > 0) {
             int[] cp = new int[16];
             for (int i = 0; i < 16; i++) cp[i] = Math.round(c.compacted[i] * 1000);
@@ -466,6 +477,7 @@ public final class SoilWater {
                 double rain = !rains ? 0 : away ? RAIN * RAINY_SHARE : raining ? (storm ? STORM : RAIN) : 0;
                 double petNow = away ? pet : pet * (day ? 1.9 : 0.1) * (raining ? 0.3 : 1.0);
                 step(c, i, soil, h, rain, petNow, plants);
+                if (c.salt[i] > 0) c.salt[i] *= (float) Math.exp(-rain * h / LEACH_MM);
                 left -= h;
                 steps++;
             }
@@ -543,6 +555,8 @@ public final class SoilWater {
      * standing water, a wet spell's and not a shower's.
      */
     static final double PUDDLE = 2.0, MUD_HOURS = 2 * 168;
+    /** Hours of standing water counted past {@link #MUD_HOURS}: the count runs down from there before mud dries. */
+    static final double SOAK_SPARE = 168;
     /** Share of a cell's columns that change in a game day, dying back, growing again, going to mud and drying out. */
     private static final double DIE_A_DAY = 0.35, GROW_A_DAY = 0.2, MUD_A_DAY = 0.25, DRY_A_DAY = 0.3;
 
@@ -577,7 +591,10 @@ public final class SoilWater {
             } else if (soil.ground()) {
                 double usable = c.usable[i];
                 c.dry[i] = (float) (usable < DIEBACK ? c.dry[i] + hours : Math.max(0, c.dry[i] - 2 * hours));
-                c.soak[i] = (float) (c.pond[i] > PUDDLE ? c.soak[i] + hours : Math.max(0, c.soak[i] - hours));
+                // Counted up no further than a game day past what makes mud: a hollow under water for a season kept
+                // every hour of it, and its mud stayed mud for as long again once the water was gone, through a drought.
+                c.soak[i] = (float) (c.pond[i] > PUDDLE ? Math.min(MUD_HOURS + SOAK_SPARE, c.soak[i] + hours)
+                        : Math.max(0, c.soak[i] - hours));
                 // It dies while the drought still holds: once the rain is back no more of it goes, though the count
                 // of dry hours takes a while to run down.
                 boolean dies = c.dry[i] > DIEBACK_HOURS && usable < DIEBACK;
@@ -1012,20 +1029,53 @@ public final class SoilWater {
     /** What plants can use of the root zone under which a dry field's crop stops growing, and slows towards. */
     static final double CROP_THIRST = 0.3;
 
+    /** Millimetres of rain that wash a salt soil down to a third of its salt (e-fold). */
+    static final double LEACH_MM = 150;
+    /** Salt a field takes each time it drinks the sea's water, and loses each time it drinks fresh. */
+    private static final float SALT_A_DRINK = 0.01f, FRESH_A_DRINK = 0.0025f;
+
+    /**
+     * A field drinking at its random tick (see {@code FarmlandSaltMixin}): watered from the sea, the salt stays in its
+     * soil when the water goes, and the crops on it grow less and less; watered fresh, a little of it is washed out. Rain
+     * washes it out too, a wet game day most of it.
+     */
+    public static void drink(net.minecraft.world.level.LevelReader reader, BlockPos pos, boolean salty) {
+        if (!(reader instanceof ServerLevel level) || !enabled(level)) return;
+        Cells c = CELLS.get(key(level, pos.getX() >> 4, pos.getZ() >> 4));
+        if (c == null) return;
+        int i = cell(pos.getX(), pos.getZ());
+        if (salty) c.salt[i] = Math.min(1f, c.salt[i] + SALT_A_DRINK);
+        else if (c.salt[i] > 0) c.salt[i] = Math.max(0f, c.salt[i] - FRESH_A_DRINK);
+    }
+
+    /** How salt the soil is at a column, 0 to 1. */
+    public static float saltAt(ServerLevel level, int x, int z) {
+        Cells c = CELLS.get(key(level, x >> 4, z >> 4));
+        return c == null ? 0f : c.salt[cell(x, z)];
+    }
+
     /**
      * A crop on a dry field grows slower as the root zone dries, and not at all at the wilting point. A watered field,
-     * by water beside it or by rain on it, is moist and grows as ever.
+     * by water beside it or by rain on it, is moist and grows as ever. A crop on salt soil grows the less the salter it
+     * is, however it is watered.
      */
     @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOW)
     public static void onCropGrow(net.minecraftforge.event.level.BlockEvent.CropGrowEvent.Pre event) {
-        if (!(event.getLevel() instanceof ServerLevel level) || !GeyserConfig.SOIL_WATER_GROUND.get() || !enabled(level)) return;
+        if (!(event.getLevel() instanceof ServerLevel level) || !enabled(level)) return;
         BlockPos pos = event.getPos();
         BlockState field = level.getBlockState(pos.below());
-        if (!SoilBlocks.farmland(field) || field.getValue(net.minecraft.world.level.block.FarmBlock.MOISTURE) >= 7) {
+        if (!SoilBlocks.farmland(field)) return;
+        Cells c = CELLS.get(key(level, pos.getX() >> 4, pos.getZ() >> 4));
+        if (c == null) return;
+        float salt = c.salt[cell(pos.getX(), pos.getZ())];
+        if (salt > 0 && SeaWater.on() && level.random.nextFloat() < salt) {
+            event.setResult(net.minecraftforge.eventbus.api.Event.Result.DENY);
             return;
         }
-        Cells c = CELLS.get(key(level, pos.getX() >> 4, pos.getZ() >> 4));
-        if (c == null || c.last < 0) return;
+        if (!GeyserConfig.SOIL_WATER_GROUND.get() || field.getValue(net.minecraft.world.level.block.FarmBlock.MOISTURE) >= 7) {
+            return;
+        }
+        if (c.last < 0) return;
         double deny = Mth.clamp((CROP_THIRST - c.usable[cell(pos.getX(), pos.getZ())]) / CROP_THIRST, 0.0, 1.0);
         if (deny > 0 && level.random.nextDouble() < deny) event.setResult(net.minecraftforge.eventbus.api.Event.Result.DENY);
     }

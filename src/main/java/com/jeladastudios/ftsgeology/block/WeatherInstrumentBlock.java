@@ -146,10 +146,14 @@ public class WeatherInstrumentBlock extends BaseEntityBlock {
             case THERMOMETER -> Component.translatable(k, String.format(Locale.ROOT, "%.1f", Meteorology.temperature(level, pos)));
             case SOIL_PROBE -> {
                 var r = com.jeladastudios.ftsgeology.hydrology.SoilWater.at(level, pos.getX(), pos.getZ());
-                yield r == null ? Component.translatable(k + ".none")
-                        : Component.translatable(k, String.format(Locale.ROOT, "%.0f", r.rootAvailable() * 100),
+                if (r == null) yield Component.translatable(k + ".none");
+                net.minecraft.network.chat.MutableComponent line = Component.translatable(k, String.format(Locale.ROOT, "%.0f", r.rootAvailable() * 100),
                         Component.translatable("message.fts_geology.soil." + r.soil().name().toLowerCase(Locale.ROOT)),
                         String.format(Locale.ROOT, "%.1f", Math.max(0, r.depth())));
+                // A field watered from the sea keeps its salt.
+                float salt = com.jeladastudios.ftsgeology.hydrology.SoilWater.saltAt(level, pos.getX(), pos.getZ());
+                if (salt >= 0.05f) line.append(Component.translatable(k + ".salt", String.format(Locale.ROOT, "%.0f", salt * 100)));
+                yield line;
             }
             case TILTMETER, GPS, GAS_METER -> com.jeladastudios.ftsgeology.instrument.Observatory.reading(level, pos, instrument);
         };
