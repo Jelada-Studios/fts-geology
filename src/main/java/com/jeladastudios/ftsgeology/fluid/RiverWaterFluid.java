@@ -152,6 +152,23 @@ public abstract class RiverWaterFluid extends BaseFlowingFluid {
     }
 
     /**
+     * The height a water's surface takes at its corners from a neighbour across the seam with the river's water, as
+     * from its own: the renderers took the river's for no water at all and brought the sea's surface down to nothing at
+     * every corner on the seam, a groove along the edge of a river's water out in the sea with the floor showing through
+     * it. NaN where the neighbour is not across that seam, for the renderer's own reckoning.
+     */
+    public static float seamHeight(net.minecraft.world.level.BlockAndTintGetter level, Fluid fluid, BlockPos pos, FluidState next) {
+        if (next.isEmpty() || fluid.isSame(next.getType()) || !seamless(fluid, next.getType())) return Float.NaN;
+        Fluid above = level.getFluidState(pos.above()).getType();
+        if (next.getType().isSame(above) || seamless(next.getType(), above)) return 1.0f;
+        if (next.getType() instanceof RiverWaterFluid) {
+            float h = com.jeladastudios.ftsgeology.hydrology.HydraulicsHooks.surface(level, pos, next);
+            if (!Float.isNaN(h)) return h;
+        }
+        return next.getOwnHeight();
+    }
+
+    /**
      * Whether a fluid is a third mod's water: in the water tag, but neither plain water nor the river's. Streams
      * Reflowing's own water is one.
      */

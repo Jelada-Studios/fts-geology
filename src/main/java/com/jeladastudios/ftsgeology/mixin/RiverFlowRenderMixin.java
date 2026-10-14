@@ -42,11 +42,20 @@ public abstract class RiverFlowRenderMixin {
         if (RiverWaterFluid.seamless(first.getType(), second.getType())) cir.setReturnValue(true);
     }
 
-    /** A river block's water as high as a registered hook says it stands (see the API's {@code registerSurface}). */
+    /**
+     * A river block's water as high as a registered hook says it stands (see the API's {@code registerSurface}), and the
+     * sea's on the seam with it as high as the river's.
+     */
     @Inject(method = "getHeight(Lnet/minecraft/world/level/BlockAndTintGetter;Lnet/minecraft/world/level/material/Fluid;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/material/FluidState;)F",
             at = @At("HEAD"), cancellable = true, require = 0)
     private void fts_geology$riverSurface(BlockAndTintGetter level, Fluid fluid, BlockPos pos, BlockState block, FluidState state,
                                           CallbackInfoReturnable<Float> cir) {
+        // The sea's corners on the seam with a river's water, as high as the river's (see RiverWaterFluid.seamHeight).
+        float seam = RiverWaterFluid.seamHeight(level, fluid, pos, state);
+        if (!Float.isNaN(seam)) {
+            cir.setReturnValue(seam);
+            return;
+        }
         if (!(state.getType() instanceof RiverWaterFluid) || !fluid.isSame(state.getType())) return;
         float h = com.jeladastudios.ftsgeology.hydrology.HydraulicsHooks.surface(level, pos, state);
         if (!Float.isNaN(h)) cir.setReturnValue(h);

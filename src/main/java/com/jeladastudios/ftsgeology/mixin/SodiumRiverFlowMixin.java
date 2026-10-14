@@ -30,12 +30,20 @@ public abstract class SodiumRiverFlowMixin {
         return level == null ? flow : fluid.getFlow(level, pos);
     }
 
-    /** A river block's water as high as a registered hook says it stands, in Sodium's corner heights. */
+    /**
+     * A river block's water as high as a registered hook says it stands, and the sea's on the seam with it as high as
+     * the river's, in Sodium's corner heights.
+     */
     @Inject(method = "fluidHeight", at = @At("HEAD"), cancellable = true, require = 0, remap = false)
     private void fts_geology$riverSurface(net.minecraft.world.level.BlockAndTintGetter world, net.minecraft.world.level.material.Fluid fluid,
                                           BlockPos pos, net.minecraft.core.Direction direction,
                                           org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Float> cir) {
         FluidState state = world.getFluidState(pos);
+        float seam = RiverWaterFluid.seamHeight(world, fluid, pos, state);
+        if (!Float.isNaN(seam)) {
+            cir.setReturnValue(seam);
+            return;
+        }
         if (!(state.getType() instanceof RiverWaterFluid) || !fluid.isSame(state.getType())) return;
         float h = com.jeladastudios.ftsgeology.hydrology.HydraulicsHooks.surface(world, pos, state);
         if (!Float.isNaN(h)) cir.setReturnValue(h);
