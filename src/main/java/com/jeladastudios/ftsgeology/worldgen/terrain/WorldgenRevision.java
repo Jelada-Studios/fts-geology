@@ -107,8 +107,11 @@ public final class WorldgenRevision {
     /** In a world whose streams are Streams Reflowing's, channels cut in the terrain only down to their water's top, the
      * rest dug as the water is laid, so its streams meet the rivers at their water (round 165). */
     public static final int RIVER_LEVELS = 24;
+    /** A river's edge column made bank where its water stood upright over the column beside it, another mod's stream
+     * cut down beside it or a drop too deep to build up (round 166). */
+    public static final int RIVER_WALLS = 25;
     /** What a world made now gets. */
-    public static final int CURRENT = 24;
+    public static final int CURRENT = 25;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;
