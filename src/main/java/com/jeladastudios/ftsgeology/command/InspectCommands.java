@@ -215,6 +215,11 @@ public final class InspectCommands {
                 pct(r.deepSat()), dec(r.deep(), 0)).withStyle(ChatFormatting.AQUA), false);
         source.sendSuccess(() -> Component.translatable("command.fts_geology.water.usable",
                 pct(r.rootAvailable()), bar(r.rootAvailable())).withStyle(ChatFormatting.AQUA), false);
+        float salt = com.jeladastudios.ftsgeology.hydrology.SoilWater.saltAt(level, at.getX(), at.getZ());
+        if (salt >= 0.01f) {
+            source.sendSuccess(() -> Component.translatable("command.fts_geology.water.salt", pct(salt))
+                    .withStyle(ChatFormatting.AQUA), false);
+        }
         double lowered = com.jeladastudios.ftsgeology.hydrology.Aquifer.drawdown(level, at.getX() + 0.5, at.getZ() + 0.5);
         String table = r.depth() < 0 ? "?" : dec(Math.max(0, r.depth() - r.table() + lowered), 1);
         String usual = r.depth() < 0 ? "?" : String.valueOf(r.depth());
