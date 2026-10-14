@@ -147,17 +147,26 @@ public final class Floods {
     }
 
     /**
+     * Water at the sea's level or under it: the sea, or a river's water where it meets the sea. The sea takes whatever
+     * a river brings down, so a flood never stands on it: a river's high water in spring, risen from its tops at the sea's
+     * level, stood a block over the sea round every mouth, a sheet with an edge like a pane of glass.
+     */
+    private static boolean atSea(BlockState s, BlockPos b, int sea) {
+        return b.getY() < sea && !s.getFluidState().isEmpty();
+    }
+
+    /**
      * The layers of water a flood of {@code height} blocks would stand in, over the water at {@code tops} (each the top
      * water block of a column of the river it rises from): up to {@code reach} blocks from {@code centre}, at most
      * {@code most} blocks of water, only where {@code allowed} says. Each layer spreads over open ground that its own
      * floor holds up -- ground, water, or the layer under it -- so it fills a valley's floor and stops at its sides, and
-     * never runs down off a drop.
+     * never runs down off a drop. Nothing stands on the sea ({@link #atSea}).
      */
     public static List<LongOpenHashSet> spread(ServerLevel level, List<BlockPos> tops, int height, BlockPos centre, int reach, int most,
                                                java.util.function.LongPredicate allowed) {
         List<LongOpenHashSet> layers = new ArrayList<>();
         LongOpenHashSet under = new LongOpenHashSet();
-        int total = 0;
+        int total = 0, sea = level.getSeaLevel();
         for (int k = 1; k <= height && total < most; k++) {
             LongOpenHashSet layer = new LongOpenHashSet();
             LongArrayFIFOQueue todo = new LongArrayFIFOQueue();
@@ -165,7 +174,8 @@ public final class Floods {
                 BlockPos p = t.above(k);
                 if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, p) || !open(level.getBlockState(p)) || !allowed.test(p.asLong())) continue;
                 BlockPos b = p.below();
-                if (!under.contains(b.asLong()) && !floor(level.getBlockState(b))) continue;
+                BlockState bs = level.getBlockState(b);
+                if (!under.contains(b.asLong()) && (!floor(bs) || atSea(bs, b, sea))) continue;
                 if (layer.add(p.asLong())) todo.enqueue(p.asLong());
             }
             while (!todo.isEmpty() && total + layer.size() < most) {
@@ -177,7 +187,8 @@ public final class Floods {
                     if (!allowed.test(nk) || !com.jeladastudios.ftsgeology.util.Loaded.at(level, n)) continue;
                     if (!open(level.getBlockState(n))) continue;
                     BlockPos b = n.below();
-                    if (!under.contains(b.asLong()) && !floor(level.getBlockState(b))) continue;
+                    BlockState bs = level.getBlockState(b);
+                    if (!under.contains(b.asLong()) && (!floor(bs) || atSea(bs, b, sea))) continue;
                     layer.add(nk);
                     todo.enqueue(nk);
                 }
