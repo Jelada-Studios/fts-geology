@@ -8,7 +8,7 @@ import net.minecraft.util.Mth;
  * The rivers muddy after heavy rain: the water off the fields carries silt, and a river runs brown for a day or two
  * after a downpour before it clears. Kept on the client from the rain the player has had lately -- a light rain does not
  * do it, a downpour of an hour or so turns the rivers half brown -- and the river water's colour blended towards silt by
- * that much (see {@code RiverMudMixin}). The chunks round the player are drawn again when it changes a step.
+ * that much (see {@code RiverMudMixin}). The river water in sight is drawn again when it changes a step.
  */
 public final class ClientRiverMud {
 
@@ -30,16 +30,43 @@ public final class ClientRiverMud {
         float wash = Math.max(0f, rain - 0.25f) / 0.75f;
         turbid += MUDDY * wash * (1f - turbid) - CLEAR * turbid;
         turbid = Mth.clamp(turbid, 0f, 1f);
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.levelRenderer == null || mc.level == null) {
+            REDRAW.clear();
+            return;
+        }
+        redraw(mc);
         int now = Math.round(turbid * STEPS);
         if (now == step) return;
         step = now;
-        // The river water round the player was drawn in the old colour: drawn again.
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.levelRenderer == null || mc.level == null) return;
-        int cx = player.getBlockX() >> 4, cy = player.getBlockY() >> 4, cz = player.getBlockZ() >> 4, r = 8;
+        // The river water in sight was drawn in the old colour: drawn again, a few chunks a tick.
+        int cx = player.getBlockX() >> 4, cz = player.getBlockZ() >> 4, r = mc.options.getEffectiveRenderDistance();
         for (int x = cx - r; x <= cx + r; x++) {
-            for (int z = cz - r; z <= cz + r; z++) {
-                for (int y = cy - 2; y <= cy + 1; y++) mc.levelRenderer.setSectionDirty(x, y, z);
+            for (int z = cz - r; z <= cz + r; z++) REDRAW.add(net.minecraft.world.level.ChunkPos.asLong(x, z));
+        }
+    }
+
+    /**
+     * Chunks whose river water is to be drawn again, and how many a tick. Every change of colour used to build seventeen
+     * chunks square again at once, four sections of each round the player's height, river or not: over a thousand
+     * sections in a tick, every few seconds in a downpour; and a river further up or down kept its old colour.
+     */
+    private static final it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet REDRAW = new it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet();
+    private static final int REDRAW_A_TICK = 16;
+
+    /** Draws again the sections of the next few chunks that hold river water. */
+    private static void redraw(Minecraft mc) {
+        for (int n = 0; n < REDRAW_A_TICK && !REDRAW.isEmpty(); n++) {
+            long key = REDRAW.removeFirstLong();
+            int x = net.minecraft.world.level.ChunkPos.getX(key), z = net.minecraft.world.level.ChunkPos.getZ(key);
+            net.minecraft.world.level.chunk.LevelChunk chunk = mc.level.getChunkSource().getChunk(x, z, false);
+            if (chunk == null) continue;
+            net.minecraft.world.level.chunk.LevelChunkSection[] sections = chunk.getSections();
+            for (int i = 0; i < sections.length; i++) {
+                net.minecraft.world.level.chunk.LevelChunkSection s = sections[i];
+                if (s.hasOnlyAir() || !s.getStates().maybeHas(b -> b.getFluidState().getType()
+                        instanceof com.jeladastudios.ftsgeology.fluid.RiverWaterFluid)) continue;
+                mc.levelRenderer.setSectionDirty(x, chunk.getSectionYFromSectionIndex(i), z);
             }
         }
     }
@@ -63,6 +90,7 @@ public final class ClientRiverMud {
     static void reset() {
         turbid = 0f;
         step = 0;
+        REDRAW.clear();
     }
 
     /** For trying it out: the rivers this muddy now, 0 to 1. */
