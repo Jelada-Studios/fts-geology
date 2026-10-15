@@ -79,9 +79,12 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
     public CompletableFuture<ChunkAccess> fillFromNoise(Executor executor, Blender blender, RandomState random,
                                                         StructureManager structures, ChunkAccess chunk) {
         return CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("wgen_fill_relief", () -> {
-            fill(chunk, random);
+            int[] top = new int[256];
+            float[] part = new float[256];
+            fill(chunk, random, top, part);
             net.minecraft.world.level.biome.BiomeManager biomes = surface(chunk, random, structures);
             if (biomes != null) carve(chunk, random, biomes);
+            drift(chunk, top, part);
             return chunk;
         }), Util.backgroundExecutor());
     }
@@ -223,15 +226,16 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
     private static final BlockState DEEPSLATE = Blocks.DEEPSLATE.defaultBlockState()
             .setValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS, net.minecraft.core.Direction.Axis.Y);
 
-    private ChunkAccess fill(ChunkAccess chunk, RandomState random) {
+    private ChunkAccess fill(ChunkAccess chunk, RandomState random, int[] top, float[] part) {
         long t0 = System.nanoTime();
         int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
         int minY = chunk.getMinBuildHeight(), maxY = chunk.getMaxBuildHeight() - 1;
-        int[] top = new int[256];
         int lowest = Integer.MAX_VALUE, highest = Integer.MIN_VALUE;
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
-                int t = Math.max(minY, Math.min(maxY, top(minX + dx, minZ + dz)));
+                double g = RiverDensity.cut(minX + dx, minZ + dz, ReliefGround.groundAt(minX + dx, minZ + dz));
+                int t = Math.max(minY, Math.min(maxY, (int) Math.floor(g)));
+                part[dx * 16 + dz] = (float) (g - Math.floor(g));
                 top[dx * 16 + dz] = t;
                 lowest = Math.min(lowest, t);
                 highest = Math.max(highest, Math.max(t, SEA_TOP));
@@ -283,6 +287,29 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         CHUNKS.increment();
         if (CHUNKS.sum() % 5000 == 0) com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info("Relief: {}", summary());
         return chunk;
+    }
+
+    /**
+     * Snow lying on snow as deep as the ground's own height reaches into the block over it: the ground is worked out to
+     * a fraction of a block, and a snowfield laid in whole blocks came out a staircase down every slope. A layer is
+     * an eighth of a block, as the game's own snow is.
+     */
+    private static void drift(ChunkAccess chunk, int[] top, float[] part) {
+        int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
+        int maxY = chunk.getMaxBuildHeight() - 1;
+        net.minecraft.core.BlockPos.MutableBlockPos at = new net.minecraft.core.BlockPos.MutableBlockPos();
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int k = dx * 16 + dz, layers = (int) (part[k] * 8);
+                if (layers < 1 || top[k] >= maxY) continue;
+                at.set(minX + dx, top[k], minZ + dz);
+                if (!chunk.getBlockState(at).is(Blocks.SNOW_BLOCK)) continue;
+                at.setY(top[k] + 1);
+                if (!chunk.getBlockState(at).isAir()) continue;
+                chunk.setBlockState(at, Blocks.SNOW.defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.SnowLayerBlock.LAYERS, layers), false);
+            }
+        }
     }
 
     @Override
