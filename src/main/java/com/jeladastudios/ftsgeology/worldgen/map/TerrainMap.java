@@ -1,0 +1,272 @@
+package com.jeladastudios.ftsgeology.worldgen.map;
+
+import com.jeladastudios.ftsgeology.GeysersMod;
+import com.jeladastudios.ftsgeology.hydrology.RiverNetwork;
+import com.jeladastudios.ftsgeology.util.SeedHash;
+import com.jeladastudios.ftsgeology.worldgen.SnowCover;
+import com.jeladastudios.ftsgeology.worldgen.terrain.RawGround;
+import com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BiomeTags;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.biome.Climate;
+import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraftforge.common.Tags;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.LongAdder;
+
+/**
+ * The terrain map of one of the mod's levels: its ground worked out once, a {@link MapTile} at a time, kept in memory
+ * and beside the world, and read by everything that asks about ground far from any generated chunk -- the far view
+ * first of all. Before it, Distant Horizons asked the terrain function, the river network and the biome source again for
+ * every column of every request, a block a column at its finest.
+ *
+ * <p>A tile is worked out by whichever thread asks for it first; any other thread that asks meanwhile waits for that
+ * one. What it holds is a pure function of the world's seed and its {@link WorldgenRevision}, so a tile read back from
+ * disk is the tile that would be worked out again.</p>
+ */
+@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+public final class TerrainMap {
+
+    private static final Map<ResourceKey<Level>, TerrainMap> MAPS = new ConcurrentHashMap<>();
+    private static final LongAdder COMPUTED = new LongAdder(), READ = new LongAdder(), NANOS = new LongAdder();
+    /** Tiles kept in memory, the most recently used last. */
+    private static final int KEPT = 1024;
+    /** How deep the soil under the surface block is, and how steep ground must be to show bare rock. */
+    public static final int SOIL = 3;
+    private static final double BARE_SLOPE = 1.4;
+
+    private final BiomeSource biomes;
+    private final Climate.Sampler sampler;
+    private final int minY, maxY, sea;
+    private final MapStore store;
+    private final ConcurrentHashMap<Long, CompletableFuture<MapTile>> pending = new ConcurrentHashMap<>();
+    private final LinkedHashMap<Long, MapTile> recent = new LinkedHashMap<>(KEPT * 2, 0.75f, true);
+
+    private TerrainMap(ServerLevel level) {
+        this.biomes = level.getChunkSource().getGenerator().getBiomeSource();
+        this.sampler = level.getChunkSource().randomState().sampler();
+        this.minY = level.getMinBuildHeight();
+        this.maxY = level.getMaxBuildHeight();
+        this.sea = level.getSeaLevel();
+        Path root = DimensionType.getStorageFolder(level.dimension(), level.getServer().getWorldPath(LevelResource.ROOT));
+        this.store = new MapStore(root.resolve("fts_geology").resolve("map").resolve("r" + WorldgenRevision.revision()));
+    }
+
+    /** The map of a level; only the mod's own levels have one worth asking. */
+    public static TerrainMap of(ServerLevel level) {
+        return MAPS.computeIfAbsent(level.dimension(), k -> new TerrainMap(level));
+    }
+
+    @SubscribeEvent
+    public static void onServerStopped(ServerStoppedEvent event) {
+        for (TerrainMap m : MAPS.values()) m.store.close();
+        MAPS.clear();
+    }
+
+    public int sea() {
+        return sea;
+    }
+
+    /** The tile a column is in: from memory, from disk, or worked out here and now. */
+    public MapTile tileAt(int x, int z) {
+        return tile(MapTile.tileOf(x), MapTile.tileOf(z));
+    }
+
+    public MapTile tile(int tx, int tz) {
+        long key = ((long) tx << 32) ^ (tz & 0xFFFFFFFFL);
+        synchronized (recent) {
+            MapTile t = recent.get(key);
+            if (t != null) return t;
+        }
+        CompletableFuture<MapTile> mine = new CompletableFuture<>();
+        CompletableFuture<MapTile> theirs = pending.putIfAbsent(key, mine);
+        if (theirs != null) return theirs.join();
+        try {
+            MapTile t = store.read(tx, tz);
+            if (t != null) {
+                READ.increment();
+            } else {
+                long t0 = System.nanoTime();
+                t = compute(tx, tz);
+                NANOS.add(System.nanoTime() - t0);
+                COMPUTED.increment();
+                store.write(t);
+            }
+            synchronized (recent) {
+                recent.put(key, t);
+                if (recent.size() > KEPT) {
+                    var it = recent.entrySet().iterator();
+                    it.next();
+                    it.remove();
+                }
+            }
+            mine.complete(t);
+            return t;
+        } catch (RuntimeException e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            pending.remove(key);
+        }
+    }
+
+    /** The ground at a column, between the samples round it. */
+    public double groundAt(int x, int z) {
+        return tileAt(x, z).groundAt(x, z);
+    }
+
+    private MapTile compute(int tx, int tz) {
+        if (!RawGround.ready()) throw new IllegalStateException("the terrain is not wired yet");
+        MapTile t = new MapTile(tx, tz);
+        int n = MapTile.N, m = n + 2, step = MapTile.STEP;
+        int x0 = tx << MapTile.SHIFT, z0 = tz << MapTile.SHIFT;
+        double[] g = new double[m * m];
+        for (int i = -1; i <= n; i++) {
+            for (int j = -1; j <= n; j++) {
+                g[(i + 1) * m + j + 1] = RawGround.heightAt(x0 + i * step, z0 + j * step);
+            }
+        }
+        boolean belted = WorldgenRevision.has(WorldgenRevision.CLIMATE_BELTS);
+        boolean greener = WorldgenRevision.has(WorldgenRevision.GREENER_GROUND);
+        int snowLine = SnowCover.line();
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                int x = x0 + i * step, z = z0 + j * step;
+                double ground = g[(i + 1) * m + j + 1];
+                double slope = (Math.abs(g[(i + 2) * m + j + 1] - g[i * m + j + 1])
+                        + Math.abs(g[(i + 1) * m + j + 2] - g[(i + 1) * m + j])) / (4.0 * step);
+                column(t, MapTile.index(i, j), x, z, ground, slope, belted, greener, snowLine);
+            }
+        }
+        return t;
+    }
+
+    /** One sample: the ground, any water over it, the biome and the blocks its surface shows. */
+    private void column(MapTile t, int k, int x, int z, double ground, double slope, boolean belted, boolean greener, int snowLine) {
+        int top = clamp((int) Math.floor(ground));
+        float water = Float.NaN;
+        if (top < sea - 1) water = sea;
+        if (RiverNetwork.ready()) {
+            RiverNetwork.At a = RiverNetwork.at(x, z);
+            if (a.distance() != Double.MAX_VALUE && !a.sunk() && (a.lake() || a.inChannel())) {
+                int w = (int) Math.floor(a.water()) + 1;
+                int bed = clamp((int) Math.floor(Math.min(a.bed(), a.water() - 1.0)));
+                if (w > bed + 1 && w > sea) {
+                    top = Math.min(top, bed);
+                    ground = Math.min(ground, top + 0.5);
+                    water = w;
+                }
+            }
+        }
+        Holder<Biome> biome = biomes.getNoiseBiome(x >> 2, Math.max(top, sea) >> 2, z >> 2, sampler);
+        String belt = biome.unwrapKey().filter(r -> r.location().getNamespace().equals(GeysersMod.MODID))
+                .map(r -> r.location().getPath()).orElse("");
+        boolean wet = !Float.isNaN(water) && water > top + 1;
+        String surface, soil = "minecraft:dirt", cover = null;
+        if (wet) {
+            surface = water - top > 6 ? "minecraft:gravel" : "minecraft:sand";
+            soil = surface;
+        } else if (!belted && top >= snowLine || biome.value().coldEnoughToSnow(new BlockPos(x, top + 1, z))) {
+            surface = slope > BARE_SLOPE * 1.5 ? "minecraft:stone" : "minecraft:snow_block";
+        } else if (slope > BARE_SLOPE && slope > bareSlope(greener, x, z, top) || belt.equals("alpine_scree")) {
+            surface = "minecraft:stone";
+            soil = "minecraft:stone";
+        } else if (biome.is(BiomeTags.IS_BEACH) || biome.is(Tags.Biomes.IS_DESERT) || biome.is(Tags.Biomes.IS_SANDY)) {
+            surface = biome.is(BiomeTags.IS_BADLANDS) ? "minecraft:red_sand" : "minecraft:sand";
+            soil = biome.is(BiomeTags.IS_BADLANDS) ? "minecraft:terracotta" : "minecraft:sandstone";
+        } else if (biome.is(BiomeTags.IS_BADLANDS)) {
+            surface = "minecraft:terracotta";
+            soil = "minecraft:terracotta";
+        } else {
+            surface = "minecraft:grass_block";
+            cover = belt.isEmpty() ? canopy(biome, x, z) : beltCanopy(belt, x, z);
+        }
+        t.ground[k] = (float) ground;
+        t.water[k] = wet ? water : Float.NaN;
+        t.biome[k] = t.biomeIndex(biome.unwrapKey().map(r -> r.location().toString()).orElse("minecraft:plains"));
+        t.surface[k] = t.block(surface);
+        t.soil[k] = t.block(soil);
+        t.cover[k] = cover == null ? -1 : t.block(cover);
+        t.liquid[k] = t.block("minecraft:water");
+    }
+
+    /**
+     * How steep the ground must be to show bare rock: in worlds made since GREENER_GROUND, steeper where the climate is
+     * wet and the ground under the tree line, as the ground's own cliff rule has it.
+     */
+    private double bareSlope(boolean greener, int x, int z, int top) {
+        if (!greener) return BARE_SLOPE;
+        var climate = com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.at(sampler, x, z);
+        return BARE_SLOPE * com.jeladastudios.ftsgeology.worldgen.lithology.LithologyRule.steepRise(climate, x, z, top) / 3.0;
+    }
+
+    /** The leaves over a column of a mountain's forest belts (see AltitudeBelts), or null; none in any other of ours. */
+    private static String beltCanopy(String belt, int x, int z) {
+        double cover;
+        String leaves;
+        switch (belt) {
+            case "montane_forest" -> {
+                cover = 0.7;
+                leaves = SeedHash.rand01(SeedHash.hash(0L, x >> 2, z >> 2, 0xB17L)) < 0.3 ? "minecraft:spruce_leaves" : "minecraft:oak_leaves";
+            }
+            case "subalpine_forest" -> {
+                cover = 0.6;
+                leaves = "minecraft:spruce_leaves";
+            }
+            case "treeline" -> {
+                cover = 0.15;
+                leaves = "minecraft:spruce_leaves";
+            }
+            default -> {
+                return null;
+            }
+        }
+        return SeedHash.rand01(SeedHash.hash(0L, x >> 2, z >> 2, 0xD1ADL)) < cover ? leaves : null;
+    }
+
+    /** The leaves over a column of forest, or null where the trees stand too thin to close over it. */
+    private static String canopy(Holder<Biome> biome, int x, int z) {
+        double cover;
+        String leaves;
+        if (biome.is(BiomeTags.IS_JUNGLE)) {
+            cover = 0.9;
+            leaves = "minecraft:jungle_leaves";
+        } else if (biome.is(BiomeTags.IS_TAIGA)) {
+            cover = 0.65;
+            leaves = "minecraft:spruce_leaves";
+        } else if (biome.is(BiomeTags.IS_FOREST)) {
+            cover = 0.75;
+            leaves = "minecraft:oak_leaves";
+        } else if (biome.is(BiomeTags.IS_SAVANNA)) {
+            cover = 0.15;
+            leaves = "minecraft:acacia_leaves";
+        } else {
+            return null;
+        }
+        return SeedHash.rand01(SeedHash.hash(0L, x >> 2, z >> 2, 0xD1ADL)) < cover ? leaves : null;
+    }
+
+    private int clamp(int y) {
+        return Math.max(minY + 1, Math.min(maxY - 1, y));
+    }
+
+    public static String summary() {
+        return String.format(java.util.Locale.ROOT, "terrain map: %d tiles worked out (%.1f ms each), %d read from disk",
+                COMPUTED.sum(), COMPUTED.sum() == 0 ? 0.0 : NANOS.sum() / 1.0e6 / COMPUTED.sum(), READ.sum());
+    }
+}
