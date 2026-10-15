@@ -200,7 +200,8 @@ public class GeologyBiomeSource extends BiomeSource {
         // A crop can reach out over the sea, and where it lifts the ground out of the water the climate still calls it
         // ocean: a mountainside three hundred blocks up came out as deep lukewarm ocean. There the mountain's name
         // goes on whatever of its ground stands dry.
-        if (!underground(base) && landmarks.length > 0) {
+        // The relief world lays no named mountain yet: their crops stand in the old terrain only.
+        if (!underground(base) && landmarks.length > 0 && !com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
             LandmarkSites.Site site = LandmarkSites.near(TerrainContext.seed(), TerrainContext.params(), bx, bz);
             if (site != null && landmarks[site.which()] != null) {
                 double share = TerrainFields.landmarkShare(TerrainContext.seed(), TerrainContext.params(), bx, bz);

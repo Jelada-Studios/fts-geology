@@ -1,0 +1,37 @@
+package com.jeladastudios.ftsgeology.worldgen.relief;
+
+import com.jeladastudios.ftsgeology.tectonics.GeologyParams;
+import com.jeladastudios.ftsgeology.worldgen.terrain.GeologyRoles.Role;
+
+/**
+ * The part each column of the relief world plays, read off the relief world's own large form (see
+ * {@link com.jeladastudios.ftsgeology.worldgen.terrain.GeologyRoles} for what the roles are). The old terrain's roles
+ * came from the plate model's fields as its own terrain laid them out; this world bends and widens its belts
+ * differently, and read the old way a fold belt's role stood beside its mountains and a plain's over them.
+ */
+public final class ReliefRoles {
+
+    private ReliefRoles() {}
+
+    private static final ThreadLocal<double[][]> SCRATCH =
+            ThreadLocal.withInitial(() -> new double[][] {new double[LargeForm.FIELDS], new double[ReliefGround.CLASSES]});
+
+    public static Role decide(long seed, GeologyParams p, int x, int z) {
+        double[][] s = SCRATCH.get();
+        double m = ReliefGround.metres(seed, p, x, z, s[0], s[1], false);
+        double[] f = s[0], c = s[1];
+        // Borders between one kind of ground and the next wander rather than follow a level of a field.
+        double j = 0.08 * Simplex.fbm(seed ^ 0x201EL, x, z, 900, 2, 0.5);
+        if (m < 0) return f[LargeForm.RIDGE] > 0.45 + j ? Role.OCEANIC_RIDGE : Role.NONE;
+        double flat = c[ReliefGround.FLAT] + c[ReliefGround.ROLLING];
+        double rough = c[ReliefGround.LOWMTN] + c[ReliefGround.MTN];
+        if (f[LargeForm.PLUME] >= 0.55 + j && flat > 0.5) return Role.GEOTHERMAL_BASIN;
+        if (f[LargeForm.GRABEN] > 0.45 + j) return Role.RIFT_VALLEY;
+        if (f[LargeForm.ARC] > 0.4 + j && rough > 0.35) return Role.VOLCANIC_HIGHLAND;
+        double belt = Math.max(f[LargeForm.COLLISION], 0.8 * f[LargeForm.WORN]);
+        if (belt > 0.3 + j && rough > 0.5) return Role.OROGENIC_HIGHLAND;
+        // The flat ground a belt sheds onto, along its foot.
+        if (belt > 0.04 && belt < 0.3 + j && c[ReliefGround.FLAT] > 0.6 + j) return Role.ALLUVIAL_PLAIN;
+        return Role.NONE;
+    }
+}

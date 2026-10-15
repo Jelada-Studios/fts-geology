@@ -272,7 +272,7 @@ public final class ReliefGround {
         base += 750.0 * worn;
         base += (landness > 0.5 ? 1500.0 : 3600.0) * arc;
         base -= 2600.0 * trench * (1 - landness);
-        base += -1000.0 * graben + 800.0 * shoulder;
+        base += -700.0 * graben + 800.0 * shoulder;
         base += 2300.0 * ridge * (1 - landness);
         base += (landness > 0.5 ? 600.0 : 900.0) * plume;
 
@@ -308,7 +308,7 @@ public final class ReliefGround {
         // Well inland the ground keeps over the sea: a hollow of the broad shape and the texture under the sea's
         // level would stand as sea water in the middle of a continent.
         double inland = smooth((c - 0.3) / 0.3);
-        if (inland > 0 && base < 20) base = lerp(inland, base, 20.0 * Math.exp((base - 20.0) / 20.0));
+        if (inland > 0 && base < 40) base = lerp(inland, base, 40.0 * Math.exp((base - 40.0) / 40.0));
         if (!texture) return base;
         return base + (ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes));
     }
