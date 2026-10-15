@@ -761,7 +761,7 @@ public final class TerrainFields {
      * summit, read the way {@link #landmark} reads it, faded to its edges. The crop's recorded peak was a quarter over
      * it, and a mountain made smaller by that measure came out a fifth lower than it needed to.
      */
-    private static double landmarkCrest(int which) {
+    public static double landmarkCrest(int which) {
         return LANDMARK_CRESTS.computeIfAbsent(which, w -> {
             double halfAlong = DemLibrary.landmarkHalfAlong(w), halfAcross = DemLibrary.landmarkHalfAcross(w);
             double top = 0.0;

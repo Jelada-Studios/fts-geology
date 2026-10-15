@@ -200,8 +200,7 @@ public class GeologyBiomeSource extends BiomeSource {
         // A crop can reach out over the sea, and where it lifts the ground out of the water the climate still calls it
         // ocean: a mountainside three hundred blocks up came out as deep lukewarm ocean. There the mountain's name
         // goes on whatever of its ground stands dry.
-        // The relief world lays no named mountain yet: their crops stand in the old terrain only.
-        if (!underground(base) && landmarks.length > 0 && !com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
+        if (!underground(base) && landmarks.length > 0) {
             LandmarkSites.Site site = LandmarkSites.near(TerrainContext.seed(), TerrainContext.params(), bx, bz);
             if (site != null && landmarks[site.which()] != null) {
                 double share = TerrainFields.landmarkShare(TerrainContext.seed(), TerrainContext.params(), bx, bz);
@@ -264,6 +263,18 @@ public class GeologyBiomeSource extends BiomeSource {
         }
         Role role = GeologyRoles.roleAt(bx, bz);
         Holder<Biome> ours = roles[role.ordinal()];
+        // The relief world clothes all its dry land by height, not only the ground a range's role covers: the edge of
+        // a role is a line across the country, and a forest belt stopping on it ran straight up a hillside into
+        // savanna. Each climate keeps its own biome at its foot; a belt takes over only where the ground has climbed
+        // into one colder than the foot's, so the belts follow the ground's own contours.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && beltsOn() && !sea && !underground(base)
+                && !TfcCompat.beach(base) && (role == Role.NONE || role == Role.OROGENIC_HIGHLAND)) {
+            double c = summerAtSea(qx, qz, sampler);
+            double metres = TerrainFields.METRES_PER_BLOCK / TerrainContext.params().horizontal();
+            double here = AltitudeBelts.at(c, QuartPos.toBlock(qy) + 2, (int) SEA_LEVEL, metres);
+            double foot = AltitudeBelts.at(c, (int) SEA_LEVEL + FOOT_RISE, (int) SEA_LEVEL, metres);
+            return level(here) > level(foot) ? belts[AltitudeBelts.belt(here).ordinal()] : base;
+        }
         // Vanilla's own mountains, where the plates have none to say: belted as the ranges are.
         if (ours == null) {
             return beltsOn() && mountain(base) && !sea ? belts[beltAt(qx, qy, qz, sampler).ordinal()] : base;
@@ -331,6 +342,28 @@ public class GeologyBiomeSource extends BiomeSource {
 
     /** The summer temperature at the sea under each column, with its wavering, once worked out. */
     private final com.jeladastudios.ftsgeology.util.ColumnCache<Double> seaLevel = new com.jeladastudios.ftsgeology.util.ColumnCache<>(14);
+
+    /** How far over the sea a climate's foot is taken, in blocks: the country its own biome is laid on. */
+    private static final int FOOT_RISE = 30;
+    /** The summer warmth, degrees Celsius, over which ground is the climate's own country and not yet a belt of a range. */
+    private static final double FOOT_WARMTH = 16.0;
+
+    /** A belt's place going up, the climate's own country under the lowest: for comparing ground with its foot. */
+    private static int level(double summer) {
+        return summer >= FOOT_WARMTH ? -1 : AltitudeBelts.belt(summer).ordinal();
+    }
+
+    /** The summer temperature at the sea under a column, with its wavering, once worked out. */
+    private double summerAtSea(int qx, int qz, Climate.Sampler sampler) {
+        long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(qx, qz);
+        Double c = seaLevel.get(key);
+        if (c == null) {
+            double t = Climate.unquantizeCoord(sampler.sample(qx, 0, qz).temperature());
+            c = AltitudeBelts.summer(AltitudeBelts.seaLevel(t)) + AltitudeBelts.waver(QuartPos.toBlock(qx), QuartPos.toBlock(qz));
+            seaLevel.put(key, c);
+        }
+        return c;
+    }
 
     /** The belt a quart of a mountain is in, from the climate round it and its height. See {@link AltitudeBelts}. */
     private AltitudeBelts.Belt beltAt(int qx, int qy, int qz, Climate.Sampler sampler) {

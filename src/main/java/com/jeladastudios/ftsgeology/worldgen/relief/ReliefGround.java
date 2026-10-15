@@ -164,7 +164,20 @@ public final class ReliefGround {
         double base = metres(seed, p, x, z, fields, classes, false);
         double tex = ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes);
         double cut = valleys.cut(x, z, ReliefValleys.sides(classes) * wander(seed, x, z), blocks(base), above);
-        return finish(base, tex, cut, above[0]);
+        return ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, cut, above[0]));
+    }
+
+    /** The ground at a column as the valleys leave it, with no named mountain on it: what one is laid into. */
+    static double plainAt(int x, int z) {
+        // Its own scratch: asked from inside the ground of a column, which is still holding the shared one.
+        double[][] s = {new double[LargeForm.FIELDS], new double[CLASSES], new double[1]};
+        long seed = Relief.seed();
+        GeologyParams p = Relief.params();
+        double base = metres(seed, p, x, z, s[0], s[1], false);
+        double tex = ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, s[1]) : Detail.metres(seed, x, z, s[1]);
+        ReliefValleys.Channels valleys = ReliefValleys.tile(x >> SHIFT, z >> SHIFT);
+        double cut = valleys.cut(x, z, ReliefValleys.sides(s[1]) * wander(seed, x, z), blocks(base), s[2]);
+        return finish(base, tex, cut, s[2][0]);
     }
 
     /** How much steeper or gentler than its rock holds a valley side is here: slow, so a side bends rather than lies flat. */
@@ -211,8 +224,8 @@ public final class ReliefGround {
                 int x = x0 + i * STEP, z = z0 + j * STEP;
                 double base = metres(seed, p, x, z, fields, classes, false);
                 double tex = ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes);
-                h[i * N + j] = (float) finish(base, tex, bilinear(cut, VN, VSTEP, i * STEP, j * STEP),
-                        bilinear(over, VN, VSTEP, i * STEP, j * STEP));
+                h[i * N + j] = (float) ReliefLandmarks.ground(seed, p, x, z, finish(base, tex,
+                        bilinear(cut, VN, VSTEP, i * STEP, j * STEP), bilinear(over, VN, VSTEP, i * STEP, j * STEP)));
             }
         }
         float[] cont = new float[CN * CN], eros = new float[CN * CN];

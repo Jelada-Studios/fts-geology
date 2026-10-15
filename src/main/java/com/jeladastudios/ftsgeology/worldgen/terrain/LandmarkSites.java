@@ -105,9 +105,13 @@ public final class LandmarkSites {
             for (int i = 0; i < ring; i++) {
                 double a = turn + Math.PI * 2.0 * ((i * 0.6180339887) % 1.0);
                 int cx = (int) Math.round(Math.cos(a) * r), cz = (int) Math.round(Math.sin(a) * r);
-                if (!suits(seed, p, cx, cz)) continue;
+                // The relief world lays its own ranges, so it asks its own ground whether a mountain can stand there.
+                boolean relief = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
+                if (relief ? !com.jeladastudios.ftsgeology.worldgen.relief.ReliefLandmarks.suits(seed, p, which, cx, cz)
+                        : !suits(seed, p, cx, cz)) continue;
                 if (tooNear(out, made, cx, cz, reach * APART)) continue;
-                if (WorldgenRevision.has(WorldgenRevision.CLEAR_LANDMARKS) && riftUnder(seed, p, which, cx, cz, bearing)) continue;
+                if (relief ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefLandmarks.riftUnder(seed, p, which, cx, cz, bearing)
+                        : WorldgenRevision.has(WorldgenRevision.CLEAR_LANDMARKS) && riftUnder(seed, p, which, cx, cz, bearing)) continue;
                 return new Site(which, cx, cz, bearing);
             }
         }

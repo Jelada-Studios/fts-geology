@@ -52,6 +52,8 @@ public final class Relief {
         Relief.params = widened;
         LargeForm.clear();
         ReliefGround.clear();
+        ReliefLandmarks.clear();
+        com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.clear();
         ReliefValleys.clear();
         active = true;
     }
@@ -62,6 +64,8 @@ public final class Relief {
         LargeForm.clear();
         ReliefGround.clear();
         ReliefValleys.clear();
+        ReliefLandmarks.clear();
+        com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.clear();
     }
 
     /** The tall world's numbers with the plates, plumes and fault zones widened as this world lays them. */
