@@ -167,6 +167,9 @@ final class ReliefValleys {
             // A lake's bed is its water: the rivers coming in are graded to it, and its floor is left as it lies.
             double top = Math.max(l.g(n), l.fill(n));
             double z = Math.min(top, below + slope * d);
+            // A small stream cuts only so deep: a valley deepens as its catchment grows, and starts shallow at its head
+            // instead of in a bowl as deep as the profile under the hills would have it.
+            z = Math.max(z, l.g(n) - depthCap(l.area(n)));
             remember(n, z);
             below = z;
             down = n;
@@ -185,6 +188,12 @@ final class ReliefValleys {
             PROFILE.put(k, (float) z);
         }
     }
+
+    /** How soft the joins between valleys are, in blocks. */
+    private static final double SOFT = 12.0;
+    /** A lone term'"'"'s share of the soft maximum, taken off so a single valley keeps its depth. */
+    private static final double LN2_EDGE = 0.0;
+    private static final ThreadLocal<double[]> BUFFER = ThreadLocal.withInitial(() -> new double[2048]);
 
     /** The channels round a rectangle: each a straight bed from a node to the one it drains to. */
     /**
@@ -208,7 +217,7 @@ final class ReliefValleys {
          * {@code above} gets how far over its valley's floor the column stands along the side that cuts it deepest.
          */
         double cut(double x, double z, double sides, double ground, double[] above) {
-            double best = 0, floor = Double.POSITIVE_INFINITY;
+            double best = Double.NEGATIVE_INFINITY, second = Double.NEGATIVE_INFINITY, floor = Double.POSITIVE_INFINITY;
             for (int i = 0; i < n; i++) {
                 double ex = bx[i] - ax[i], ez = bz[i] - az[i];
                 double len2 = ex * ex + ez * ez;
@@ -220,14 +229,30 @@ final class ReliefValleys {
                 double d = Math.sqrt(d2);
                 // The valley's floor stands a block and a half over the river's water: its floodplain, not its channel.
                 double bed = za[i] + t * (zb[i] - za[i]) + FLOODPLAIN;
-                double side = sides * Math.max(0, d - half[i]);
-                double fade = d < 0.55 * REACH ? 1 : ReliefGround.smooth((REACH - d) / (0.45 * REACH));
-                double c = (ground - bed - side) * fade;
-                if (c > best) best = c;
+                // A deep valley has steep sides: at least steep enough to climb out of it well inside its reach, or its rim
+                // was the reach's own circle.
+                double steep = Math.max(sides, Math.min(1.2, (ground - bed) / Math.max(20.0, 0.65 * REACH - half[i])));
+                double side = steep * Math.max(0, d - half[i]);
+                double fade = d < 0.7 * REACH ? 1 : ReliefGround.smooth((REACH - d) / (0.3 * REACH));
+                // Faded towards the reach not to nothing but far under it, so the soft maximum below loses the valley smoothly.
+                double c = (ground - bed - side) * fade - (1 - fade) * 12 * SOFT;
+                if (c > best) {
+                    second = best;
+                    best = c;
+                } else if (c > second) second = c;
                 if (side < floor && ground > bed) floor = side;
             }
             if (above != null) above[0] = floor;
-            return best;
+            // A soft maximum, over the valleys and over none: where two valleys' sides meet the crest between them is
+            // rounded, and so is a valley's rim, instead of the creases of planes meeting -- which, on ground with little
+            // texture over it, faceted the country like a cut stone.
+            // Only the two deepest and none: many valleys in reach each a little short of a place would add up to a cut
+            // where none reaches.
+            double top = Math.max(0, best);
+            double sum = Math.exp(-top / SOFT);
+            if (best > top - 12 * SOFT) sum += Math.exp((best - top) / SOFT);
+            if (second > top - 12 * SOFT) sum += Math.exp((second - top) / SOFT);
+            return Math.max(0, top + SOFT * Math.log(sum) - SOFT * Math.log(2));
         }
     }
 
@@ -317,6 +342,11 @@ final class ReliefValleys {
         ReliefGround.metres(Relief.seed(), Relief.params(), (int) x, (int) z, s[0], s[1], false);
         double flat = s[1][ReliefGround.FLAT] + 0.6 * s[1][ReliefGround.ROLLING];
         return CHANNEL * (1 + 4 * flat);
+    }
+
+    /** How deep a valley with this much catchment may be cut, in blocks. */
+    private static double depthCap(int area) {
+        return 25.0 + 35.0 * Math.log(Math.max(1.0, area / (double) CHANNEL));
     }
 
     /** Whether a channel comes into this node from above. */

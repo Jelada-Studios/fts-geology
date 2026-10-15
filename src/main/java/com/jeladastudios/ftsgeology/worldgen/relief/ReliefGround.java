@@ -163,8 +163,13 @@ public final class ReliefGround {
                          double[] classes, double[] above) {
         double base = metres(seed, p, x, z, fields, classes, false);
         double tex = ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes);
-        double cut = valleys.cut(x, z, ReliefValleys.sides(classes), blocks(base), above);
+        double cut = valleys.cut(x, z, ReliefValleys.sides(classes) * wander(seed, x, z), blocks(base), above);
         return finish(base, tex, cut, above[0]);
+    }
+
+    /** How much steeper or gentler than its rock holds a valley side is here: slow, so a side bends rather than lies flat. */
+    static double wander(long seed, int x, int z) {
+        return 1.0 + 0.35 * Simplex.fbm(seed ^ 0x51DEL, x, z, 420, 2, 0.5);
     }
 
     /** The ground from its broad shape, its texture, the valleys' cut and the height over a valley's floor. */
@@ -197,7 +202,7 @@ public final class ReliefGround {
             for (int j = 0; j < VN; j++) {
                 int x = x0 + i * VSTEP, z = z0 + j * VSTEP;
                 double base = metres(seed, p, x, z, fields, classes, false);
-                cut[i * VN + j] = (float) valleys.cut(x, z, ReliefValleys.sides(classes), blocks(base), above);
+                cut[i * VN + j] = (float) valleys.cut(x, z, ReliefValleys.sides(classes) * wander(seed, x, z), blocks(base), above);
                 over[i * VN + j] = (float) Math.min(1000.0, above[0]);
             }
         }
@@ -308,7 +313,12 @@ public final class ReliefGround {
         // Well inland the ground keeps over the sea: a hollow of the broad shape and the texture under the sea's
         // level would stand as sea water in the middle of a continent.
         double inland = smooth((c - 0.3) / 0.3);
-        if (inland > 0 && base < 40) base = lerp(inland, base, 40.0 * Math.exp((base - 40.0) / 40.0));
+        if (inland > 0 && base < 110) {
+            // A soft floor (softplus) at 35 m: a rift's floor or a basin stays a few blocks over the sea and fills
+            // with its own lakes, not with sea water at the sea's level in every hollow of its texture.
+            double floor = 35.0 + 15.0 * Math.log1p(Math.exp((base - 35.0) / 15.0));
+            base = lerp(inland, base, floor);
+        }
         if (!texture) return base;
         return base + (ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes));
     }
