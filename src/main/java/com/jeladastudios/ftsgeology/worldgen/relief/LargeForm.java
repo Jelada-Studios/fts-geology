@@ -54,7 +54,7 @@ public final class LargeForm {
     static final double GRABEN_HALF = 900, SHOULDER_AT = 1400, SHOULDER_HALF = 900;
     static final double RIDGE_HALF = 4000, TRANSFORM_HALF = 900;
     /** How far the boundaries are bent off their straight segments, and over what length. */
-    private static final double WARP = 1600, WARP_SCALE = 9000;
+    private static final double WARP = 1600, WARP_SCALE = 9000, WARP_LONG = 7000, WARP_LONG_SCALE = 45000;
 
     private static final int MARGIN = (int) Math.ceil(3.0 * max(BLUR) / GRID) + 1;
 
@@ -78,7 +78,9 @@ public final class LargeForm {
         final float[][][] blocks = new float[4][][];
         int generation = -1;
         int next;
-        final double[] wx = new double[4], wz = new double[4];
+        final double[] wx = new double[4], wz = new double[4], cwx = new double[4], cwz = new double[4];
+        long ckey = Long.MIN_VALUE;
+        float[] cblock;
     }
 
     /** The fields at a column, read off the blurred grid. {@code out} is filled, {@link #FIELDS} long. */
@@ -87,6 +89,7 @@ public final class LargeForm {
         checkSeed(seed);
         if (r.generation != generation) {
             java.util.Arrays.fill(r.keys, Long.MIN_VALUE);
+            r.ckey = Long.MIN_VALUE;
             r.generation = generation;
         }
         double gx = x / GRID, gz = z / GRID;
@@ -104,6 +107,88 @@ public final class LargeForm {
                 int k = Math.floorMod(nx, CELLS) * CELLS + Math.floorMod(nz, CELLS);
                 for (int f = 0; f < FIELDS; f++) out[f] += w * blk[f][k];
             }
+        }
+        out[CRUST] = crust(r, seed, p, x, z);
+    }
+
+    // === The crust, on a coarser grid ===========================================
+
+    /**
+     * Which crust a column stands on, -1 sea floor to 1 continent, blurred over {@value #CRUST_BLUR} blocks. A coast
+     * follows the crust, and blurred over a kilometre or two it followed the plate boundary as a line; this wide, the
+     * coast's own noise has twenty kilometres of shelf and lowland to wander through, and makes bays, capes and islands
+     * of it. Too wide a blur for the fine grid's margin, so it has a grid of its own, four times coarser.
+     */
+    private static final int CGRID = 512, CCELLS = 32;
+    private static final double CRUST_BLUR = 5000;
+    private static final int CMARGIN = (int) Math.ceil(3.0 * CRUST_BLUR / CGRID) + 1;
+    private static final Map<Long, float[]> COARSE = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, float[]> e) {
+            return size() > 48;
+        }
+    };
+    private static final Map<Long, CompletableFuture<float[]>> COARSE_PENDING = new ConcurrentHashMap<>();
+
+    private static double crust(Recent r, long seed, GeologyParams p, double x, double z) {
+        double gx = x / CGRID, gz = z / CGRID;
+        int ix = (int) Math.floor(gx), iz = (int) Math.floor(gz);
+        double[] wx = r.cwx, wz = r.cwz;
+        weights(gx - ix, wx);
+        weights(gz - iz, wz);
+        double v = 0;
+        for (int a = 0; a < 4; a++) {
+            int nx = ix - 1 + a;
+            for (int b = 0; b < 4; b++) {
+                int nz = iz - 1 + b;
+                int bx = Math.floorDiv(nx, CCELLS), bz = Math.floorDiv(nz, CCELLS);
+                long key = ((long) bx << 32) ^ (bz & 0xFFFFFFFFL);
+                float[] blk;
+                if (r.ckey == key) blk = r.cblock;
+                else {
+                    blk = coarse(seed, p, bx, bz, key);
+                    r.ckey = key;
+                    r.cblock = blk;
+                }
+                v += wx[a] * wz[b] * blk[Math.floorMod(nx, CCELLS) * CCELLS + Math.floorMod(nz, CCELLS)];
+            }
+        }
+        return v;
+    }
+
+    private static float[] coarse(long seed, GeologyParams p, int bx, int bz, long key) {
+        synchronized (BLOCKS) {
+            float[] hit = COARSE.get(key);
+            if (hit != null) return hit;
+        }
+        CompletableFuture<float[]> mine = new CompletableFuture<>();
+        CompletableFuture<float[]> other = COARSE_PENDING.putIfAbsent(key, mine);
+        if (other != null) return other.join();
+        try {
+            int n = CCELLS + 2 * CMARGIN;
+            float[] raw = new float[n * n], tmp = new float[n * n];
+            int x0 = (bx * CCELLS - CMARGIN) * CGRID, z0 = (bz * CCELLS - CMARGIN) * CGRID;
+            for (int i = 0; i < n; i++) {
+                for (int j = 0; j < n; j++) {
+                    int x = x0 + i * CGRID, z = z0 + j * CGRID;
+                    double wx = warpX(seed, x, z), wz = warpZ(seed, x, z);
+                    raw[i * n + j] = TectonicMap.sampleSeededEdges(seed, (int) Math.floor(wx), (int) Math.floor(wz), p)
+                            .first().plateKind().isOceanic() ? -1f : 1f;
+                }
+            }
+            blur(raw, tmp, n, CRUST_BLUR / CGRID);
+            float[] out = new float[CCELLS * CCELLS];
+            for (int i = 0; i < CCELLS; i++) System.arraycopy(raw, (i + CMARGIN) * n + CMARGIN, out, i * CCELLS, CCELLS);
+            synchronized (BLOCKS) {
+                COARSE.put(key, out);
+            }
+            mine.complete(out);
+            return out;
+        } catch (RuntimeException e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            COARSE_PENDING.remove(key);
         }
     }
 
@@ -132,6 +217,7 @@ public final class LargeForm {
             if (forSeed != seed) {
                 BLOCKS.clear();
                 forSeed = seed;
+                COARSE.clear();
                 generation++;
             }
         }
@@ -166,6 +252,7 @@ public final class LargeForm {
         synchronized (BLOCKS) {
             BLOCKS.clear();
             forSeed = Long.MIN_VALUE;
+            COARSE.clear();
             generation++;
         }
     }
@@ -193,12 +280,24 @@ public final class LargeForm {
         return out;
     }
 
+    /**
+     * Where the plate model is read for a column: bent off the model's straight lines twice over, a long sweep that
+     * turns a belt into an arc over hundreds of kilometres and a shorter wander along it.
+     */
+    private static double warpX(long seed, double x, double z) {
+        return x + WARP_LONG * Simplex.fbm(seed ^ 0x4D21L, x, z, WARP_LONG_SCALE, 2, 0.5)
+                + WARP * Simplex.fbm(seed ^ 0x51E1L, x, z, WARP_SCALE, 3, 0.5);
+    }
+
+    private static double warpZ(long seed, double x, double z) {
+        return z + WARP_LONG * Simplex.fbm(seed ^ 0x6A0FL, x, z, WARP_LONG_SCALE, 2, 0.5)
+                + WARP * Simplex.fbm(seed ^ 0x2B07L, x, z, WARP_SCALE, 3, 0.5);
+    }
+
     /** The raw kernels at one node: every boundary the model returns there contributes, the strongest of each kind kept. */
     private static void kernels(long seed, GeologyParams p, int x, int z, double[] out) {
         java.util.Arrays.fill(out, 0.0);
-        // Bend the boundaries: the model's lines are straight between its jittered sites.
-        double wx = x + WARP * Simplex.fbm(seed ^ 0x51E1L, x, z, WARP_SCALE, 3, 0.5);
-        double wz = z + WARP * Simplex.fbm(seed ^ 0x2B07L, x, z, WARP_SCALE, 3, 0.5);
+        double wx = warpX(seed, x, z), wz = warpZ(seed, x, z);
         TectonicMap.Edges e = TectonicMap.sampleSeededEdges(seed, (int) Math.floor(wx), (int) Math.floor(wz), p);
         PlateSample first = e.first();
         out[CRUST] = first.plateKind().isOceanic() ? -1.0 : 1.0;

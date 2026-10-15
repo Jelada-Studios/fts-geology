@@ -52,6 +52,7 @@ public final class Relief {
         Relief.params = widened;
         LargeForm.clear();
         ReliefGround.clear();
+        ReliefValleys.clear();
         active = true;
     }
 
@@ -60,6 +61,7 @@ public final class Relief {
         params = null;
         LargeForm.clear();
         ReliefGround.clear();
+        ReliefValleys.clear();
     }
 
     /** The tall world's numbers with the plates, plumes and fault zones widened as this world lays them. */
