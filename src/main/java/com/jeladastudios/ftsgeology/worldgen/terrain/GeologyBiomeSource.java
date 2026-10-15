@@ -91,7 +91,9 @@ public class GeologyBiomeSource extends BiomeSource {
             net.minecraft.core.BlockPos origin, int radius, int horizontalStep, int verticalStep,
             java.util.function.Predicate<Holder<Biome>> wanted, Climate.Sampler sampler,
             net.minecraft.world.level.LevelReader level) {
-        boolean surface = parent.possibleBiomes().stream().noneMatch(wanted);
+        // Searched on the ground unless what is wanted lives underground: a desert looked for at fifteen heights a
+        // column took three minutes over the tall world and found none (round 167).
+        boolean surface = parent.possibleBiomes().stream().filter(wanted).noneMatch(this::underground);
         // A mountain's belts go by height: up in the sky every column is the snowfield, and a forest belt was never
         // found. Each column is asked at its own ground instead, where the offset puts it.
         if (surface && RawGround.ready()) {
@@ -142,6 +144,36 @@ public class GeologyBiomeSource extends BiomeSource {
             }
         }
         return null;
+    }
+
+    /** Set on a thread while it searches the biomes with no river in them ({@link #findBiomeHorizontal}). */
+    private static final ThreadLocal<boolean[]> RIVERLESS = ThreadLocal.withInitial(() -> new boolean[1]);
+
+    /**
+     * The search the strongholds' rings make when a world is created, among others, with no river in the biomes it
+     * reads: neither the river biome nor the river's cut into the ground the climate's depth is taken from. Each ring
+     * position looks through a square over a hundred blocks across, and tracing the rivers there for it was four fifths
+     * of a new tall world's first minute. Rivers or not, the answer is the same land the stronghold wants, and with no
+     * river at all it cannot depend on how much of the network some other thread has worked out by then. Only in
+     * worlds made since, whose rings are worked out the same way every time they load.
+     */
+    @Override
+    public com.mojang.datafixers.util.Pair<net.minecraft.core.BlockPos, Holder<Biome>> findBiomeHorizontal(
+            int x, int y, int z, int radius, int interval, java.util.function.Predicate<Holder<Biome>> wanted,
+            net.minecraft.util.RandomSource random, boolean closest, Climate.Sampler sampler) {
+        if (!WorldgenRevision.has(WorldgenRevision.RIVERLESS_RINGS)) {
+            return super.findBiomeHorizontal(x, y, z, radius, interval, wanted, random, closest, sampler);
+        }
+        boolean[] riverless = RIVERLESS.get();
+        boolean was = riverless[0], bare = RiverDensity.isBare();
+        riverless[0] = true;
+        RiverDensity.bare(true);
+        try {
+            return super.findBiomeHorizontal(x, y, z, radius, interval, wanted, random, closest, sampler);
+        } finally {
+            riverless[0] = was;
+            RiverDensity.bare(bare);
+        }
     }
 
     /** How much of a channel has to reach a column before the river biome follows it there. */
@@ -210,7 +242,7 @@ public class GeologyBiomeSource extends BiomeSource {
             if (land != null) base = land;
         }
         if (!sea && !underground(base)) {
-            boolean onChannel = river != null
+            boolean onChannel = river != null && !RIVERLESS.get()[0]
                     && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.onRiver(bx, bz, ON_CHANNEL);
             if (onChannel && !TfcCompat.beach(base)) return river;
             if (TfcCompat.river(base)) {

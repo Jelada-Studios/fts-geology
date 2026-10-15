@@ -110,8 +110,11 @@ public final class WorldgenRevision {
     /** A river's edge column made bank where its water stood upright over the column beside it, another mod's stream
      * cut down beside it or a drop too deep to build up (round 166). */
     public static final int RIVER_WALLS = 25;
+    /** The strongholds' ring search asks the biomes with no river in them: tracing the rivers for it made a new world
+     * take most of a minute (round 167). */
+    public static final int RIVERLESS_RINGS = 26;
     /** What a world made now gets. */
-    public static final int CURRENT = 25;
+    public static final int CURRENT = 26;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

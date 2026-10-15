@@ -139,6 +139,7 @@ public final class RawGround {
     }
 
     private static boolean wetColumn(DensityFunction f, NoiseBasedChunkGenerator g, int x, int z) {
+        boolean was = RiverDensity.isBare();
         RiverDensity.bare(true);
         try {
             // Ground anywhere from the sea's top up past sea level stands out of the water: a few reads of the function
@@ -156,7 +157,9 @@ public final class RawGround {
             }
             return false;
         } finally {
-            RiverDensity.bare(false);
+            // Back to what it was: a biome search made with no rivers asks this too, and set back to false, every
+            // density read after it traced the rivers it was meant to leave out.
+            RiverDensity.bare(was);
         }
     }
 
@@ -180,6 +183,7 @@ public final class RawGround {
     }
 
     private static int floorColumn(NoiseBasedChunkGenerator g, int x, int z) {
+        boolean was = RiverDensity.isBare();
         RiverDensity.bare(true);
         try {
             LevelHeightAccessor h = columnHeight;
@@ -191,7 +195,9 @@ public final class RawGround {
             }
             return Integer.MIN_VALUE;
         } finally {
-            RiverDensity.bare(false);
+            // Back to what it was: a biome search made with no rivers asks this too, and set back to false, every
+            // density read after it traced the rivers it was meant to leave out.
+            RiverDensity.bare(was);
         }
     }
 
