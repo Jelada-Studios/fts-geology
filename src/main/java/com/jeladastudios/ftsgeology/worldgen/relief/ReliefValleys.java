@@ -38,7 +38,7 @@ final class ReliefValleys {
      */
     private static final int CHANNEL = 40;
     /** How far from its bed a valley's side may reach, in blocks. */
-    static final double REACH = 420.0;
+    static final double REACH = 640.0;
     /** Square kilometres a node drains. */
     private static final double NODE_KM2 = CELL * CELL * ReliefGround.METRES_PER_BLOCK * ReliefGround.METRES_PER_BLOCK / 1e6;
 
@@ -167,9 +167,6 @@ final class ReliefValleys {
             // A lake's bed is its water: the rivers coming in are graded to it, and its floor is left as it lies.
             double top = Math.max(l.g(n), l.fill(n));
             double z = Math.min(top, below + slope * d);
-            // A small stream cuts only so deep: a valley deepens as its catchment grows, and starts shallow at its head
-            // instead of in a bowl as deep as the profile under the hills would have it.
-            z = Math.max(z, l.g(n) - depthCap(l.area(n)));
             remember(n, z);
             below = z;
             down = n;
@@ -229,11 +226,8 @@ final class ReliefValleys {
                 double d = Math.sqrt(d2);
                 // The valley's floor stands a block and a half over the river's water: its floodplain, not its channel.
                 double bed = za[i] + t * (zb[i] - za[i]) + FLOODPLAIN;
-                // A deep valley has steep sides: at least steep enough to climb out of it well inside its reach, or its rim
-                // was the reach's own circle.
-                double steep = Math.max(sides, Math.min(1.2, (ground - bed) / Math.max(20.0, 0.65 * REACH - half[i])));
-                double side = steep * Math.max(0, d - half[i]);
-                double fade = d < 0.7 * REACH ? 1 : ReliefGround.smooth((REACH - d) / (0.3 * REACH));
+                double side = sides * Math.max(0, d - half[i]);
+                double fade = d < 0.55 * REACH ? 1 : ReliefGround.smooth((REACH - d) / (0.45 * REACH));
                 // Faded towards the reach not to nothing but far under it, so the soft maximum below loses the valley smoothly.
                 double c = (ground - bed - side) * fade - (1 - fade) * 12 * SOFT;
                 if (c > best) {
@@ -342,11 +336,6 @@ final class ReliefValleys {
         ReliefGround.metres(Relief.seed(), Relief.params(), (int) x, (int) z, s[0], s[1], false);
         double flat = s[1][ReliefGround.FLAT] + 0.6 * s[1][ReliefGround.ROLLING];
         return CHANNEL * (1 + 4 * flat);
-    }
-
-    /** How deep a valley with this much catchment may be cut, in blocks. */
-    private static double depthCap(int area) {
-        return 25.0 + 35.0 * Math.log(Math.max(1.0, area / (double) CHANNEL));
     }
 
     /** Whether a channel comes into this node from above. */
