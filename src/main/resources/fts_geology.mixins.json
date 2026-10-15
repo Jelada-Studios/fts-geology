@@ -21,6 +21,7 @@
     "BlockEntityRainContextMixin",
     "DieselOilChunksMixin",
     "OreFeatureMixin",
+    "SurfaceFloorMixin",
     "AbstractFurnaceAccessor",
     "NoiseGeneratorFluidAccessor"
   ],

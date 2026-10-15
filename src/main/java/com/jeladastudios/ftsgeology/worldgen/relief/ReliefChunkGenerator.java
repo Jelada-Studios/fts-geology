@@ -82,8 +82,11 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
             int[] top = new int[256];
             float[] part = new float[256];
             fill(chunk, random, top, part);
-            net.minecraft.world.level.biome.BiomeManager biomes = surface(chunk, random, structures);
+            int lowest = Integer.MAX_VALUE;
+            for (int t : top) lowest = Math.min(lowest, t);
+            net.minecraft.world.level.biome.BiomeManager biomes = surface(chunk, random, structures, lowest - BAND - 1);
             if (biomes != null) carve(chunk, random, biomes);
+            geology(chunk);
             drift(chunk, top, part);
             return chunk;
         }), Util.backgroundExecutor());
@@ -95,7 +98,16 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         // Built with the fill.
     }
 
-    private net.minecraft.world.level.biome.BiomeManager surface(ChunkAccess chunk, RandomState random, StructureManager structures) {
+    /** Where the surface rules stop going down a column on this thread, while one of the relief world's is built. */
+    private static final ThreadLocal<int[]> FLOOR = ThreadLocal.withInitial(() -> new int[] {Integer.MIN_VALUE});
+
+    /** The lowest block the surface rules are asked about in the chunk being built here; the bottom of the world else. */
+    public static int surfaceFloor() {
+        return FLOOR.get()[0];
+    }
+
+    private net.minecraft.world.level.biome.BiomeManager surface(ChunkAccess chunk, RandomState random, StructureManager structures,
+                                                                 int floor) {
         long t0 = System.nanoTime();
         var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
         if (server == null) return null;
@@ -108,8 +120,14 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
                 (qx, qy, qz) -> (qx >> 2) == cx && (qz >> 2) == cz ? chunk.getNoiseBiome(qx, qy, qz)
                         : biomeSource.getNoiseBiome(qx, qy, qz, sampler),
                 net.minecraft.world.level.biome.BiomeManager.obfuscateSeed(Relief.seed()));
-        buildSurface(chunk, new net.minecraft.world.level.levelgen.WorldGenerationContext(this, chunk), random,
-                structures, biomes, registry, Blender.empty());
+        int[] held = FLOOR.get();
+        held[0] = floor;
+        try {
+            buildSurface(chunk, new net.minecraft.world.level.levelgen.WorldGenerationContext(this, chunk), random,
+                    structures, biomes, registry, Blender.empty());
+        } finally {
+            held[0] = Integer.MIN_VALUE;
+        }
         SURFACE_NANOS.add(System.nanoTime() - t0);
         return biomes;
     }
@@ -290,6 +308,27 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
     }
 
     /**
+     * The mod's own underground work -- ore bodies, river water, lava tubes, karst -- done here, in the fill's own task,
+     * rather than in the feature step: the feature step runs one chunk at a time for the whole world, and this work was
+     * a fifth of its time. The chunk is a region of its own here ({@link FillRegion}); the feature does nothing for a
+     * chunk done this way, and does it all for one this could not do.
+     */
+    private void geology(ChunkAccess chunk) {
+        long t0 = System.nanoTime();
+        if (!com.jeladastudios.ftsgeology.config.GeyserConfig.GEOLOGY_AT_GENERATION.get()) return;
+        var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+        if (server == null) return;
+        net.minecraft.server.level.ServerLevel level = server.overworld();
+        if (level == null || level.getChunkSource().getGenerator() != this) return;
+        NoiseGeneratorSettings s = generatorSettings().value();
+        com.jeladastudios.ftsgeology.worldgen.GeologyFeature.generate(
+                new FillRegion(level, chunk, s.defaultBlock(), s.defaultFluid()), chunk.getPos());
+        GEOLOGY_NANOS.add(System.nanoTime() - t0);
+    }
+
+    private static final LongAdder GEOLOGY_NANOS = new LongAdder();
+
+    /**
      * Snow lying on snow as deep as the ground's own height reaches into the block over it: the ground is worked out to
      * a fraction of a block, and a snowfield laid in whole blocks came out a staircase down every slope. A layer is
      * an eighth of a block, as the game's own snow is.
@@ -338,8 +377,8 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
 
     public static String summary() {
         long n = CHUNKS.sum();
-        return String.format(java.util.Locale.ROOT, "%d relief chunks filled, %.2f ms each, surface %.2f ms, carvers %.2f ms; %s", n,
+        return String.format(java.util.Locale.ROOT, "%d relief chunks filled, %.2f ms each, surface %.2f ms, carvers %.2f ms, geology %.2f ms; %s", n,
                 n == 0 ? 0.0 : NANOS.sum() / 1e6 / n, n == 0 ? 0.0 : SURFACE_NANOS.sum() / 1e6 / n,
-                n == 0 ? 0.0 : CARVE_NANOS.sum() / 1e6 / n, ReliefGround.summary());
+                n == 0 ? 0.0 : CARVE_NANOS.sum() / 1e6 / n, n == 0 ? 0.0 : GEOLOGY_NANOS.sum() / 1e6 / n, ReliefGround.summary());
     }
 }

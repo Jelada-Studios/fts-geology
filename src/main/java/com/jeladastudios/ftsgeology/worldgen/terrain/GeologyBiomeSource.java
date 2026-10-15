@@ -185,9 +185,49 @@ public class GeologyBiomeSource extends BiomeSource {
     /** How far out, in quarts, a stranded river biome looks for the land it should have been. */
     private static final int[][] ASHORE = {{12, 0}, {-12, 0}, {0, 12}, {0, -12}, {24, 0}, {0, 24}};
 
+    /** Steps of depth a column's climate is asked at in the relief world: a twentieth of a unit, five blocks or so. */
+    private static final int DEPTH_STEPS = 20;
+    /** Slots of the table each thread keeps them in. */
+    private static final int CLIMATE_SLOTS = 1 << 13;
+
+    private static final class ClimateTable {
+        final long[] keys = new long[CLIMATE_SLOTS];
+        @SuppressWarnings("unchecked")
+        final Holder<Biome>[] values = new Holder[CLIMATE_SLOTS];
+
+        ClimateTable() {
+            java.util.Arrays.fill(keys, Long.MIN_VALUE);
+        }
+    }
+
+    /** Each thread's table, this biome source's own: a world opened after another must not read the last one's. */
+    private final ThreadLocal<ClimateTable> climate = ThreadLocal.withInitial(ClimateTable::new);
+
+    /**
+     * The climate's biome in the relief world, asked once for each column and step of depth. Every parameter but the
+     * depth is the column's own all the way up it, and the depth goes with the ground, which the relief world knows: a
+     * column of the tall world is two hundred and forty quarts, and the climate's sampling and its search through its
+     * biomes for each of them were most of the time the biomes took. Over the ground every quart is one step.
+     */
+    private Holder<Biome> reliefClimate(int qx, int qy, int qz, Climate.Sampler sampler) {
+        double d = com.jeladastudios.ftsgeology.worldgen.relief.ReliefDensity.depth(
+                com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundAt(QuartPos.toBlock(qx), QuartPos.toBlock(qz)),
+                QuartPos.toBlock(qy));
+        int step = d <= 0 ? 0 : 1 + (int) (d * DEPTH_STEPS);
+        long key = ((long) qx & 0xFFFFFFL) | (((long) qz & 0xFFFFFFL) << 24) | ((long) step << 48);
+        ClimateTable t = climate.get();
+        int slot = (int) ((key * 0x9E3779B97F4A7C15L) >>> (64 - 13));
+        if (t.keys[slot] == key) return t.values[slot];
+        Holder<Biome> b = parent.getNoiseBiome(qx, qy, qz, sampler);
+        t.keys[slot] = key;
+        t.values[slot] = b;
+        return b;
+    }
+
     @Override
     public Holder<Biome> getNoiseBiome(int qx, int qy, int qz, Climate.Sampler sampler) {
-        Holder<Biome> base = parent.getNoiseBiome(qx, qy, qz, sampler);
+        Holder<Biome> base = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                ? reliefClimate(qx, qy, qz, sampler) : parent.getNoiseBiome(qx, qy, qz, sampler);
         int bx = QuartPos.toBlock(qx), bz = QuartPos.toBlock(qz);
         boolean sea = TfcCompat.ocean(base);
         // The rivers are the mod's own now. Vanilla puts its river biome on the zero line of a noise field, and a

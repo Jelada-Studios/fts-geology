@@ -42,17 +42,22 @@ public final class ReliefDensity implements DensityFunction.SimpleFunction {
         };
     }
 
+    /** The height the deep dark keeps under. */
+    private static final int DEEP_DARK_TOP = -24;
+
     /**
      * The biomes' depth: as vanilla's, a unit for every 128 blocks under the surface, but held under the deep dark's
      * 1.1 until the bottom of the world. Read from the surface alone, the deep dark filled every mountain from its
      * roots to 140 blocks under its slopes -- a dark, sculk-grown cavern country hundreds of blocks above where vanilla
-     * keeps it, and its sculk patches most of the cost of decorating a mountain chunk. Over y 0 the cave biomes reach
-     * down to the dripstone and lush caves' depth; the deep dark comes in under y 0, as vanilla has it.
+     * keeps it, and its sculk patches most of the cost of decorating a mountain chunk. Over y -24 the cave biomes reach
+     * down to the dripstone and lush caves' depth; the deep dark comes in under it, the bottom forty blocks of the
+     * world. Under y 0 as vanilla has it, it lay under every range in this world, where most of the land is mountain,
+     * and its sculk was a sixth of the cost of decorating a chunk.
      */
-    static double depth(double ground, int y) {
+    public static double depth(double ground, int y) {
         double d = Math.max(-2.0, (ground - y) / 128.0);
-        if (y >= 0) return Math.min(d, 0.95);
-        return Math.min(d, 0.95 - y / 40.0);
+        if (y >= DEEP_DARK_TOP) return Math.min(d, 0.95);
+        return Math.min(d, 0.95 - (y - DEEP_DARK_TOP) / 40.0);
     }
 
     /** The router is wired: the relief world's ground is what the rivers are traced on, from now on. */

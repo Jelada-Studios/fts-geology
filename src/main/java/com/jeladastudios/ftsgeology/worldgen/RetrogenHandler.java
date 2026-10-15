@@ -421,6 +421,11 @@ public final class RetrogenHandler {
         GENERATED_ORE.addAndGet(ore);
     }
 
+    /** Whether a chunk's deep geology went in as it generated. */
+    public static boolean deepCurrent(ResourceKey<Level> dimension, ChunkPos pos) {
+        return DEEP_CURRENT.contains(dimension.location() + "@" + pos.toLong());
+    }
+
     /** Records that a chunk's ground was painted while it generated, so retrogen leaves the painting out. */
     public static void markPaintCurrent(ResourceKey<Level> dimension, ChunkPos pos) {
         PAINT_CURRENT.add(dimension.location() + "@" + pos.toLong());
