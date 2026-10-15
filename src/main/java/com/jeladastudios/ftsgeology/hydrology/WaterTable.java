@@ -72,17 +72,20 @@ public final class WaterTable {
             ServerChunkCache chunkSource = level.getChunkSource();
 
             int local = heightAt(chunkSource, level, blockX, blockZ);
+            if (local == UNKNOWN) return new Sample(sea, sea, sea, sea, sea, 0);
 
             // Eight neighbours on a ring, plus this column. The MEAN of them is what recharges the
             // aquifer - the land rain falls on. The MINIMUM is the drain it runs to. The offsets are whole
             // lattice steps, so each of them is a point some other sample reads as its own middle.
-            int sum = local, base = local;
+            int sum = local, base = local, count = 1;
             for (int[] o : RING) {
                 int h = heightAt(chunkSource, level, blockX + o[0] * GRID, blockZ + o[1] * GRID);
+                if (h == UNKNOWN) continue;
                 sum += h;
+                count++;
                 base = Math.min(base, h);
             }
-            int regional = Math.round(sum / 9.0f);
+            int regional = Math.round(sum / (float) count);
 
             int unsaturated = unsaturatedThickness(chunkSource, level, blockX, blockZ, local);
 
@@ -196,6 +199,13 @@ public final class WaterTable {
         if (RawGround.ready() && GeologyWorld.isOwn(level)) {
             return (int) Math.floor(RawGround.heightAt(x, z)) + 1;
         }
+        // Another mod's world, asked on the server's own thread (the soil water does every tick): only what is loaded.
+        // Its generator's base height can take seconds where it has to work the ground out first, and with
+        // cgputerrain's it held the tick until it had (its port notes, 2026-10-15).
+        if (level.getServer().isSameThread()) {
+            net.minecraft.world.level.chunk.LevelChunk chunk = chunkSource.getChunkNow(x >> 4, z >> 4);
+            return chunk == null ? UNKNOWN : chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15) + 1;
+        }
         COLUMNS.increment();
         return chunkSource.getGenerator().getBaseHeight(
                 x, z, Heightmap.Types.WORLD_SURFACE_WG, level, chunkSource.randomState());
@@ -214,9 +224,12 @@ public final class WaterTable {
         int[] hit = HEIGHTS.get(key);
         if (hit != null) return hit[0];
         int h = surfaceAt(chunkSource, level, gx, gz);
-        HEIGHTS.put(key, new int[]{h});
+        if (h != UNKNOWN) HEIGHTS.put(key, new int[]{h});
         return h;
     }
+
+    /** A column not loaded in another mod's world, asked on the server's thread: left out, not guessed. */
+    private static final int UNKNOWN = Integer.MIN_VALUE;
 
     /**
      * Thickness of dry ground above the table, from biome temperature and rainfall, so it matches
