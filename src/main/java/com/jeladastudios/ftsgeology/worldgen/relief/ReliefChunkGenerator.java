@@ -80,7 +80,8 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
                                                         StructureManager structures, ChunkAccess chunk) {
         return CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("wgen_fill_relief", () -> {
             fill(chunk, random);
-            surface(chunk, random, structures);
+            net.minecraft.world.level.biome.BiomeManager biomes = surface(chunk, random, structures);
+            if (biomes != null) carve(chunk, random, biomes);
             return chunk;
         }), Util.backgroundExecutor());
     }
@@ -91,10 +92,10 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         // Built with the fill.
     }
 
-    private void surface(ChunkAccess chunk, RandomState random, StructureManager structures) {
+    private net.minecraft.world.level.biome.BiomeManager surface(ChunkAccess chunk, RandomState random, StructureManager structures) {
         long t0 = System.nanoTime();
         var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
-        if (server == null) return;
+        if (server == null) return null;
         var registry = server.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BIOME);
         int cx = chunk.getPos().x, cz = chunk.getPos().z;
         net.minecraft.world.level.biome.Climate.Sampler sampler = random.sampler();
@@ -107,7 +108,62 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         buildSurface(chunk, new net.minecraft.world.level.levelgen.WorldGenerationContext(this, chunk), random,
                 structures, biomes, registry, Blender.empty());
         SURFACE_NANOS.add(System.nanoTime() - t0);
+        return biomes;
     }
+
+    @Override
+    public void applyCarvers(net.minecraft.server.level.WorldGenRegion region, long seed, RandomState random,
+                             net.minecraft.world.level.biome.BiomeManager biomes, StructureManager structures,
+                             ChunkAccess chunk, net.minecraft.world.level.levelgen.GenerationStep.Carving step) {
+        // Carved with the fill.
+    }
+
+    /**
+     * The carvers, in the fill's own task. Vanilla's carving step reads its neighbours only for which carvers start
+     * in them, by their biome, and writes nothing but the chunk being carved; so it is done here as vanilla does it,
+     * the neighbours' biomes asked of the biome source, and leaves the single queue too.
+     */
+    private void carve(ChunkAccess chunk, RandomState random, net.minecraft.world.level.biome.BiomeManager biomes) {
+        if (!(chunk instanceof net.minecraft.world.level.chunk.ProtoChunk proto)) return;
+        long t0 = System.nanoTime();
+        var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+        if (server == null) return;
+        var step = net.minecraft.world.level.levelgen.GenerationStep.Carving.AIR;
+        guardRivers(chunk, step);
+        net.minecraft.world.level.biome.Climate.Sampler sampler = random.sampler();
+        net.minecraft.world.level.biome.BiomeManager carving = biomes.withDifferentSource(
+                (x, y, z) -> biomeSource.getNoiseBiome(x, y, z, sampler));
+        net.minecraft.world.level.levelgen.WorldgenRandom rnd = new net.minecraft.world.level.levelgen.WorldgenRandom(
+                new net.minecraft.world.level.levelgen.LegacyRandomSource(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()));
+        net.minecraft.world.level.levelgen.NoiseChunk noise = chunk.getOrCreateNoiseChunk(c -> {
+            throw new IllegalStateException("the surface makes the noise chunk");
+        });
+        net.minecraft.world.level.levelgen.Aquifer aquifer = noise.aquifer();
+        net.minecraft.world.level.levelgen.carver.CarvingContext context = new net.minecraft.world.level.levelgen.carver.CarvingContext(
+                this, server.registryAccess(), chunk.getHeightAccessorForGeneration(), noise, random,
+                generatorSettings().value().surfaceRule());
+        net.minecraft.world.level.chunk.CarvingMask mask = proto.getOrCreateCarvingMask(step);
+        long seed = Relief.seed();
+        net.minecraft.world.level.ChunkPos pos = chunk.getPos();
+        for (int j = -8; j <= 8; j++) {
+            for (int k = -8; k <= 8; k++) {
+                net.minecraft.world.level.ChunkPos from = new net.minecraft.world.level.ChunkPos(pos.x + j, pos.z + k);
+                var settings = getBiomeGenerationSettings(biomeSource.getNoiseBiome(
+                        net.minecraft.core.QuartPos.fromBlock(from.getMinBlockX()), 0,
+                        net.minecraft.core.QuartPos.fromBlock(from.getMinBlockZ()), sampler));
+                int l = 0;
+                for (var holder : settings.getCarvers(step)) {
+                    var carver = holder.value();
+                    rnd.setLargeFeatureSeed(seed + (long) l, from.x, from.z);
+                    if (carver.isStartChunk(rnd)) carver.carve(context, chunk, carving::getBiome, rnd, aquifer, from, mask);
+                    l++;
+                }
+            }
+        }
+        CARVE_NANOS.add(System.nanoTime() - t0);
+    }
+
+    private static final LongAdder CARVE_NANOS = new LongAdder();
 
     private static final LongAdder SURFACE_NANOS = new LongAdder();
 
@@ -255,7 +311,8 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
 
     public static String summary() {
         long n = CHUNKS.sum();
-        return String.format(java.util.Locale.ROOT, "%d relief chunks filled, %.2f ms each, surface %.2f ms; %s", n,
-                n == 0 ? 0.0 : NANOS.sum() / 1e6 / n, n == 0 ? 0.0 : SURFACE_NANOS.sum() / 1e6 / n, ReliefGround.summary());
+        return String.format(java.util.Locale.ROOT, "%d relief chunks filled, %.2f ms each, surface %.2f ms, carvers %.2f ms; %s", n,
+                n == 0 ? 0.0 : NANOS.sum() / 1e6 / n, n == 0 ? 0.0 : SURFACE_NANOS.sum() / 1e6 / n,
+                n == 0 ? 0.0 : CARVE_NANOS.sum() / 1e6 / n, ReliefGround.summary());
     }
 }

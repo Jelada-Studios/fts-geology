@@ -171,8 +171,7 @@ public final class LargeForm {
             for (int i = 0; i < n; i++) {
                 for (int j = 0; j < n; j++) {
                     int x = x0 + i * CGRID, z = z0 + j * CGRID;
-                    double wx = warpX(seed, x, z), wz = warpZ(seed, x, z);
-                    raw[i * n + j] = TectonicMap.sampleSeededEdges(seed, (int) Math.floor(wx), (int) Math.floor(wz), p)
+                    raw[i * n + j] = TectonicMap.sampleSeededEdges(seed, x, z, p)
                             .first().plateKind().isOceanic() ? -1f : 1f;
                 }
             }
@@ -284,12 +283,12 @@ public final class LargeForm {
      * Where the plate model is read for a column: bent off the model's straight lines twice over, a long sweep that
      * turns a belt into an arc over hundreds of kilometres and a shorter wander along it.
      */
-    private static double warpX(long seed, double x, double z) {
+    public static double warpX(long seed, double x, double z) {
         return x + WARP_LONG * Simplex.fbm(seed ^ 0x4D21L, x, z, WARP_LONG_SCALE, 2, 0.5)
                 + WARP * Simplex.fbm(seed ^ 0x51E1L, x, z, WARP_SCALE, 3, 0.5);
     }
 
-    private static double warpZ(long seed, double x, double z) {
+    public static double warpZ(long seed, double x, double z) {
         return z + WARP_LONG * Simplex.fbm(seed ^ 0x6A0FL, x, z, WARP_LONG_SCALE, 2, 0.5)
                 + WARP * Simplex.fbm(seed ^ 0x2B07L, x, z, WARP_SCALE, 3, 0.5);
     }
@@ -297,13 +296,13 @@ public final class LargeForm {
     /** The raw kernels at one node: every boundary the model returns there contributes, the strongest of each kind kept. */
     private static void kernels(long seed, GeologyParams p, int x, int z, double[] out) {
         java.util.Arrays.fill(out, 0.0);
-        double wx = warpX(seed, x, z), wz = warpZ(seed, x, z);
-        TectonicMap.Edges e = TectonicMap.sampleSeededEdges(seed, (int) Math.floor(wx), (int) Math.floor(wz), p);
+        // The plate model bends its own reading in this world (see TectonicMap).
+        TectonicMap.Edges e = TectonicMap.sampleSeededEdges(seed, x, z, p);
         PlateSample first = e.first();
         out[CRUST] = first.plateKind().isOceanic() ? -1.0 : 1.0;
         add(seed, first, out);
         for (PlateSample s : e.rest()) add(seed, s, out);
-        out[PLUME] = HotspotMap.plumeStrength(seed, (int) wx, (int) wz, p);
+        out[PLUME] = HotspotMap.plumeStrength(seed, x, z, p);
     }
 
     private static void add(long seed, PlateSample s, double[] out) {

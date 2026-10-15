@@ -93,6 +93,12 @@ public class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
                              net.minecraft.world.level.levelgen.RandomState random,
                              net.minecraft.world.level.biome.BiomeManager biomes, StructureManager structures,
                              ChunkAccess chunk, net.minecraft.world.level.levelgen.GenerationStep.Carving step) {
+        guardRivers(chunk, step);
+        super.applyCarvers(region, seed, random, biomes, structures, chunk, step);
+    }
+
+    /** Marks a chunk's channel and lake columns as carved already, so no carver cuts under a river. */
+    protected static void guardRivers(ChunkAccess chunk, net.minecraft.world.level.levelgen.GenerationStep.Carving step) {
         if (chunk instanceof net.minecraft.world.level.chunk.ProtoChunk proto && RiverNetwork.ready()
                 && com.jeladastudios.ftsgeology.config.GeyserConfig.RIVERS.get()
                 && !com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.active()) {
@@ -113,7 +119,6 @@ public class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
                 }
             }
         }
-        super.applyCarvers(region, seed, random, biomes, structures, chunk, step);
     }
 
     private static final LongAdder GUARDED = new LongAdder();

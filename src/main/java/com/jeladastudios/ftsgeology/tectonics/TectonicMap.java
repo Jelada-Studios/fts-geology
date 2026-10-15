@@ -119,6 +119,12 @@ public final class TectonicMap {
         double jitter = params.plateJitter();
 
         double px = blockX, pz = blockZ;
+        // The relief world reads its plates bent (see LargeForm): every system that asks the plates there -- the
+        // terrain, the volcanoes, the faults, the rock -- sees the same bent boundaries.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
+            px = com.jeladastudios.ftsgeology.worldgen.relief.LargeForm.warpX(seed, blockX, blockZ);
+            pz = com.jeladastudios.ftsgeology.worldgen.relief.LargeForm.warpZ(seed, blockX, blockZ);
+        }
         int gx = Mth.floor(px / scale);
         int gz = Mth.floor(pz / scale);
 
