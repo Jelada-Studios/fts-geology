@@ -21,7 +21,8 @@
     "BlockEntityRainContextMixin",
     "DieselOilChunksMixin",
     "OreFeatureMixin",
-    "AbstractFurnaceAccessor"
+    "AbstractFurnaceAccessor",
+    "NoiseGeneratorFluidAccessor"
   ],
   "client": [
     "OculusBlockIdsMixin",

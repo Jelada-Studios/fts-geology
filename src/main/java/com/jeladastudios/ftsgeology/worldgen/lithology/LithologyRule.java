@@ -323,6 +323,16 @@ public record LithologyRule(boolean steepOnly, boolean bare) implements SurfaceR
         return States.ALL[(r == Rock.KEEP ? Rock.STONE : r).ordinal()];
     }
 
+    /**
+     * The rock a block deep in a column is, as the plain rule ({@code fts_geology:lithology}, neither steep nor bare)
+     * would make it, or null where that rule leaves the stone as it is. For the relief world, which lays the deep rock
+     * with its fill instead of through the surface rules.
+     */
+    public static BlockState deep(long seed, Column c, int x, int y, int z, int ground) {
+        Rock r = Lithology.rockAt(seed, c, x, y, z, ground);
+        return r == Rock.KEEP || r == Rock.STONE ? null : States.ALL[r.ordinal()];
+    }
+
     /** The blocks the rocks are, looked up once the blocks exist. */
     private static final class States {
         static final BlockState[] ALL = new BlockState[Rock.values().length];

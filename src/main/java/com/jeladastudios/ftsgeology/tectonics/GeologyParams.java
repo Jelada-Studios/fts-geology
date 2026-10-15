@@ -98,6 +98,11 @@ public record GeologyParams(
         current = fromConfig().scaled(horizontal);
     }
 
+    /** Takes a set of numbers as they are: the relief world widens the tall world's. */
+    public static void take(GeologyParams p) {
+        current = p;
+    }
+
     public static void forget() {
         current = null;
     }

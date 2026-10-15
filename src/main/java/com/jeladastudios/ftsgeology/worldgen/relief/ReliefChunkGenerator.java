@@ -1,0 +1,261 @@
+package com.jeladastudios.ftsgeology.worldgen.relief;
+
+import com.jeladastudios.ftsgeology.mixin.NoiseGeneratorFluidAccessor;
+import com.jeladastudios.ftsgeology.worldgen.terrain.GeologyChunkGenerator;
+import com.jeladastudios.ftsgeology.worldgen.terrain.RiverDensity;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.Util;
+import net.minecraft.core.Holder;
+import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.LevelHeightAccessor;
+import net.minecraft.world.level.NoiseColumn;
+import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.PalettedContainer;
+import net.minecraft.world.level.levelgen.Aquifer;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
+import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.blending.Blender;
+
+import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.LongAdder;
+
+/**
+ * The relief world's generator: every chunk filled straight from the ground's tiles ({@link ReliefGround}) with the
+ * rivers cut in, a section that lies wholly under the ground filled in one go, and only the sections the surface
+ * passes through block by block. No density is interpolated and no aquifer is asked: the sea is laid where the
+ * ground lies under it, and the carvers' caves are dry above the deep lava. Everything after the fill -- the surface
+ * rules, the carvers, the features, the structures and the villages kept out of the rivers -- is the mod's own
+ * generator's.
+ */
+public final class ReliefChunkGenerator extends GeologyChunkGenerator {
+
+    public static final Codec<ReliefChunkGenerator> CODEC = RecordCodecBuilder.create(i -> i.group(
+            BiomeSource.CODEC.fieldOf("biome_source").forGetter(g -> g.biomeSource),
+            NoiseGeneratorSettings.CODEC.fieldOf("settings").forGetter(ReliefChunkGenerator::generatorSettings)
+    ).apply(i, i.stable(ReliefChunkGenerator::new)));
+
+    /** The top of the sea's water: the sea level is the first block over it. */
+    private static final int SEA_TOP = ReliefGround.SEA - 1;
+    private static final Aquifer.FluidStatus DEEP_LAVA = new Aquifer.FluidStatus(-54, Blocks.LAVA.defaultBlockState());
+
+    private static final LongAdder CHUNKS = new LongAdder(), NANOS = new LongAdder();
+
+    public ReliefChunkGenerator(BiomeSource biomes, Holder<NoiseGeneratorSettings> settings) {
+        super(biomes, settings);
+        Aquifer.FluidPicker dry = (x, y, z) -> DEEP_LAVA;
+        ((NoiseGeneratorFluidAccessor) (Object) this).fts_geology$setGlobalFluidPicker(() -> dry);
+    }
+
+    @Override
+    protected Codec<? extends ChunkGenerator> codec() {
+        return CODEC;
+    }
+
+    /** The top block of a column's ground, rivers cut in. */
+    public static int top(int x, int z) {
+        return (int) Math.floor(RiverDensity.cut(x, z, ReliefGround.groundAt(x, z)));
+    }
+
+    /**
+     * The fill, and the surface with it. Vanilla runs every step after the noise -- surface, carvers, features -- one
+     * chunk at a time on a single queue for the whole world, so however many threads the machine has, the world
+     * generates as fast as one thread gets through those steps; the noise and the biomes are the only steps it runs
+     * side by side. The surface rules, which here read and write every block of a column nine hundred blocks tall,
+     * were most of that one thread's time. Built here, in the fill's own task, they run side by side too; the surface
+     * step itself then has nothing left to do.
+     */
+    @Override
+    public CompletableFuture<ChunkAccess> fillFromNoise(Executor executor, Blender blender, RandomState random,
+                                                        StructureManager structures, ChunkAccess chunk) {
+        return CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("wgen_fill_relief", () -> {
+            fill(chunk, random);
+            surface(chunk, random, structures);
+            return chunk;
+        }), Util.backgroundExecutor());
+    }
+
+    @Override
+    public void buildSurface(net.minecraft.server.level.WorldGenRegion region, StructureManager structures,
+                             RandomState random, ChunkAccess chunk) {
+        // Built with the fill.
+    }
+
+    private void surface(ChunkAccess chunk, RandomState random, StructureManager structures) {
+        long t0 = System.nanoTime();
+        var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+        if (server == null) return;
+        var registry = server.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.BIOME);
+        int cx = chunk.getPos().x, cz = chunk.getPos().z;
+        net.minecraft.world.level.biome.Climate.Sampler sampler = random.sampler();
+        // The biomes round the chunk as its neighbours will have them: the surface rules blur the biome over a block
+        // or two, past the chunk's edge.
+        net.minecraft.world.level.biome.BiomeManager biomes = new net.minecraft.world.level.biome.BiomeManager(
+                (qx, qy, qz) -> (qx >> 2) == cx && (qz >> 2) == cz ? chunk.getNoiseBiome(qx, qy, qz)
+                        : biomeSource.getNoiseBiome(qx, qy, qz, sampler),
+                net.minecraft.world.level.biome.BiomeManager.obfuscateSeed(Relief.seed()));
+        buildSurface(chunk, new net.minecraft.world.level.levelgen.WorldGenerationContext(this, chunk), random,
+                structures, biomes, registry, Blender.empty());
+        SURFACE_NANOS.add(System.nanoTime() - t0);
+    }
+
+    private static final LongAdder SURFACE_NANOS = new LongAdder();
+
+    /**
+     * How far under a column's surface the surface rules still decide what the block is. Under it nothing in the
+     * rules reads where the surface is: the blocks there are the bedrock floor, the deep rock of the lithology rule
+     * and vanilla's deepslate, in that order, and they are laid with the fill.
+     */
+    private static final int BAND = 24;
+
+    /** The deep rock of one chunk: the rules under the surface band, as the surface rule's sequence orders them. */
+    private static final class Deep {
+        private final net.minecraft.world.level.levelgen.PositionalRandomFactory bedrock, deepslate;
+        private final BlockState stone;
+        private final boolean lithology;
+        private final long seed;
+        private final int minX, minZ;
+        private final int[] top;
+        private final com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.Column[] columns =
+                new com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.Column[256];
+
+        Deep(RandomState random, BlockState stone, int minX, int minZ, int[] top) {
+            bedrock = random.getOrCreateRandomFactory(new net.minecraft.resources.ResourceLocation("bedrock_floor"));
+            deepslate = random.getOrCreateRandomFactory(new net.minecraft.resources.ResourceLocation("deepslate"));
+            this.stone = stone;
+            this.lithology = com.jeladastudios.ftsgeology.config.GeyserConfig.LITHOLOGY.get();
+            this.seed = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.seed();
+            this.minX = minX;
+            this.minZ = minZ;
+            this.top = top;
+        }
+
+        /** Whether anything but plain stone can lie deep in the chunk. */
+        boolean rock() {
+            return lithology;
+        }
+
+        BlockState at(int k, int y) {
+            int x = minX + (k >> 4), z = minZ + (k & 15);
+            if (y < -59 && (y <= -64 || bedrock.at(x, y, z).nextFloat() < (-59 - y) / 5.0)) return BEDROCK;
+            if (lithology) {
+                var c = columns[k];
+                if (c == null) {
+                    c = com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.column(seed,
+                            com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.params(), x, z);
+                    columns[k] = c;
+                }
+                BlockState r = com.jeladastudios.ftsgeology.worldgen.lithology.LithologyRule.deep(seed, c, x, y, z, top[k]);
+                if (r != null) return r;
+            }
+            if (y < 8 && (y <= 0 || deepslate.at(x, y, z).nextFloat() < (8 - y) / 8.0)) return DEEPSLATE;
+            return stone;
+        }
+    }
+
+    private static final BlockState BEDROCK = Blocks.BEDROCK.defaultBlockState();
+    private static final BlockState DEEPSLATE = Blocks.DEEPSLATE.defaultBlockState()
+            .setValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS, net.minecraft.core.Direction.Axis.Y);
+
+    private ChunkAccess fill(ChunkAccess chunk, RandomState random) {
+        long t0 = System.nanoTime();
+        int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
+        int minY = chunk.getMinBuildHeight(), maxY = chunk.getMaxBuildHeight() - 1;
+        int[] top = new int[256];
+        int lowest = Integer.MAX_VALUE, highest = Integer.MIN_VALUE;
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int t = Math.max(minY, Math.min(maxY, top(minX + dx, minZ + dz)));
+                top[dx * 16 + dz] = t;
+                lowest = Math.min(lowest, t);
+                highest = Math.max(highest, Math.max(t, SEA_TOP));
+            }
+        }
+        NoiseGeneratorSettings s = generatorSettings().value();
+        BlockState stone = s.defaultBlock(), water = s.defaultFluid();
+        Deep deep = new Deep(random, stone, minX, minZ, top);
+        LevelChunkSection[] sections = chunk.getSections();
+        for (int i = 0; i < sections.length; i++) {
+            int y0 = SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(i));
+            if (y0 > highest) break;
+            LevelChunkSection section = sections[i];
+            if (y0 + 15 < lowest - BAND && !deep.rock()) {
+                // Wholly under the ground, and no rock to lay in it: one block state for the whole section.
+                sections[i] = new LevelChunkSection(
+                        new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, stone, PalettedContainer.Strategy.SECTION_STATES),
+                        section.getBiomes());
+                continue;
+            }
+            section.acquire();
+            try {
+                for (int dx = 0; dx < 16; dx++) {
+                    for (int dz = 0; dz < 16; dz++) {
+                        int k = dx * 16 + dz;
+                        int t = top[k], band = t - BAND;
+                        int end = Math.min(y0 + 15, Math.max(t, SEA_TOP));
+                        for (int y = y0; y <= end; y++) {
+                            BlockState b = y > t ? water : y >= band ? stone : deep.at(k, y);
+                            section.setBlockState(dx, y - y0, dz, b, false);
+                        }
+                    }
+                }
+            } finally {
+                section.release();
+            }
+        }
+        Heightmap floor = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG);
+        Heightmap surface = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int t = top[dx * 16 + dz];
+                floor.update(dx, t, dz, stone);
+                if (t < SEA_TOP) surface.update(dx, SEA_TOP, dz, water);
+                else surface.update(dx, t, dz, stone);
+            }
+        }
+        NANOS.add(System.nanoTime() - t0);
+        CHUNKS.increment();
+        if (CHUNKS.sum() % 5000 == 0) com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info("Relief: {}", summary());
+        return chunk;
+    }
+
+    @Override
+    public int getBaseHeight(int x, int z, Heightmap.Types type, LevelHeightAccessor level, RandomState random) {
+        int t = Math.max(level.getMinBuildHeight(), Math.min(level.getMaxBuildHeight() - 1, top(x, z)));
+        boolean fluidCounts = type == Heightmap.Types.WORLD_SURFACE || type == Heightmap.Types.WORLD_SURFACE_WG
+                || type == Heightmap.Types.MOTION_BLOCKING || type == Heightmap.Types.MOTION_BLOCKING_NO_LEAVES;
+        return (fluidCounts ? Math.max(t, SEA_TOP) : t) + 1;
+    }
+
+    @Override
+    public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor level, RandomState random) {
+        int min = level.getMinBuildHeight(), height = level.getHeight();
+        int t = top(x, z);
+        BlockState[] states = new BlockState[height];
+        NoiseGeneratorSettings s = generatorSettings().value();
+        Arrays.fill(states, Blocks.AIR.defaultBlockState());
+        for (int i = 0; i < height; i++) {
+            int y = min + i;
+            if (y <= t) states[i] = s.defaultBlock();
+            else if (y <= SEA_TOP) states[i] = s.defaultFluid();
+            else break;
+        }
+        return new NoiseColumn(min, states);
+    }
+
+    public static String summary() {
+        long n = CHUNKS.sum();
+        return String.format(java.util.Locale.ROOT, "%d relief chunks filled, %.2f ms each, surface %.2f ms; %s", n,
+                n == 0 ? 0.0 : NANOS.sum() / 1e6 / n, n == 0 ? 0.0 : SURFACE_NANOS.sum() / 1e6 / n, ReliefGround.summary());
+    }
+}

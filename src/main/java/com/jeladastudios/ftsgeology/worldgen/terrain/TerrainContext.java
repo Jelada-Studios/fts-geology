@@ -47,6 +47,13 @@ public final class TerrainContext {
         WorldgenRevision.open(event.getServer());
         com.jeladastudios.ftsgeology.compat.TerraBlenderRegions.open(event.getServer(), seed);
         GeologyParams.take(tall ? TALL_HORIZONTAL : 1.0);
+        // The relief world lays its plates wider than the tall one, at the same ten metres a block.
+        if (isRelief(event.getServer())) {
+            GeologyParams.take(com.jeladastudios.ftsgeology.worldgen.relief.Relief.widen(GeologyParams.current()));
+            com.jeladastudios.ftsgeology.worldgen.relief.Relief.open(seed, GeologyParams.current());
+        } else {
+            com.jeladastudios.ftsgeology.worldgen.relief.Relief.close();
+        }
         com.jeladastudios.ftsgeology.compat.ThinAirHeights.open(tall, TALL_HORIZONTAL, seaLevel(event.getServer()));
         com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.keepOut();
         TerrainCache.clear();
@@ -66,7 +73,16 @@ public final class TerrainContext {
                 .get(net.minecraft.world.level.dimension.LevelStem.OVERWORLD);
         return stem != null
                 && stem.generator() instanceof net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator noise
-                && noise.generatorSettings().is(GeologyWorld.SETTINGS_TALL);
+                && (noise.generatorSettings().is(GeologyWorld.SETTINGS_TALL)
+                || noise.generatorSettings().is(com.jeladastudios.ftsgeology.worldgen.relief.Relief.SETTINGS));
+    }
+
+    /** Whether the overworld about to be made is the relief world (round 167). */
+    private static boolean isRelief(net.minecraft.server.MinecraftServer server) {
+        net.minecraft.world.level.dimension.LevelStem stem = server.registryAccess()
+                .registryOrThrow(net.minecraft.core.registries.Registries.LEVEL_STEM)
+                .get(net.minecraft.world.level.dimension.LevelStem.OVERWORLD);
+        return stem != null && stem.generator() instanceof com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator;
     }
 
     /** The overworld's sea level, read off its generator's settings; the vanilla 63 where it has none. */
@@ -82,6 +98,7 @@ public final class TerrainContext {
     public static void onServerStopped(ServerStoppedEvent event) {
         known = false;
         com.jeladastudios.ftsgeology.compat.ThinAirHeights.close();
+        com.jeladastudios.ftsgeology.worldgen.relief.Relief.close();
         GeologyParams.forget();
         TerrainCache.clear();
         GeologyWorld.clear();

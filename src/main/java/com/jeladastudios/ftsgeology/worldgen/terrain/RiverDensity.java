@@ -93,6 +93,20 @@ public final class RiverDensity implements DensityFunction {
         return Math.floor(a.water());
     }
 
+    /**
+     * The ground at a column with its river cut into it, in blocks, by the same rule the floor mode cuts the offset
+     * with; the ground as it is where no river reaches. For the relief world, which fills its chunks from a map.
+     */
+    public static double cut(int x, int z, double ground) {
+        if (!RiverNetwork.ready() || BARE.get()[0]) return ground;
+        double y = RiverNetwork.floorAt(x, z);
+        if (y == Double.MAX_VALUE) return ground;
+        y = surfaceCut(x, z, y);
+        double shave = RiverNetwork.shaveAt(x, z, MAX_SHAVE, LAKE_SHAVE);
+        if (ground < SEA_FLOOR) shave = Math.min(shave, SEA_SCOUR);
+        return Math.min(ground, Math.max(y, ground - shave));
+    }
+
     /** Whether this thread is reading the ground with no channel cut ({@link #bare}). */
     static boolean isBare() {
         return BARE.get()[0];

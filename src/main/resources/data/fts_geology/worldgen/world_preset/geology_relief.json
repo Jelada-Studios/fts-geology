@@ -1,0 +1,57 @@
+{
+  "dimensions": {
+    "minecraft:overworld": {
+      "type": "fts_geology:overworld_tall",
+      "generator": {
+        "type": "fts_geology:relief",
+        "biome_source": {
+          "type": "fts_geology:geology",
+          "parent": {
+            "type": "minecraft:multi_noise",
+            "preset": "minecraft:overworld"
+          },
+          "biomes": {
+            "river": "minecraft:river",
+            "everest": "fts_geology:everest",
+            "k2": "fts_geology:k2",
+            "matterhorn": "fts_geology:matterhorn",
+            "geothermal_basin": "fts_geology:geothermal_basin",
+            "rift_valley": "fts_geology:rift_valley",
+            "volcanic_highland": "fts_geology:volcanic_highland",
+            "orogenic_highland": "fts_geology:orogenic_highland",
+            "montane_forest": "fts_geology:montane_forest",
+            "subalpine_forest": "fts_geology:subalpine_forest",
+            "treeline": "fts_geology:treeline",
+            "alpine_meadow": "fts_geology:alpine_meadow",
+            "alpine_scree": "fts_geology:alpine_scree",
+            "snowfield": "fts_geology:snowfield",
+            "alluvial_plain": "fts_geology:alluvial_plain",
+            "oceanic_ridge": "fts_geology:oceanic_ridge"
+          }
+        },
+        "settings": "fts_geology:geology_relief"
+      }
+    },
+    "minecraft:the_end": {
+      "type": "minecraft:the_end",
+      "generator": {
+        "type": "minecraft:noise",
+        "biome_source": {
+          "type": "minecraft:the_end"
+        },
+        "settings": "minecraft:end"
+      }
+    },
+    "minecraft:the_nether": {
+      "type": "minecraft:the_nether",
+      "generator": {
+        "type": "minecraft:noise",
+        "biome_source": {
+          "type": "minecraft:multi_noise",
+          "preset": "minecraft:nether"
+        },
+        "settings": "minecraft:nether"
+      }
+    }
+  }
+}

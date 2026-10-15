@@ -41,7 +41,7 @@ import java.util.concurrent.atomic.LongAdder;
  * square in the middle -- is itself in the water, there is no village at all. Only the mod's own world types use
  * this generator, and only worlds made after it: a world keeps the generator it was made with.</p>
  */
-public final class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
+public class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
 
     public static final Codec<GeologyChunkGenerator> CODEC = RecordCodecBuilder.create(i -> i.group(
             BiomeSource.CODEC.fieldOf("biome_source").forGetter(g -> g.biomeSource),

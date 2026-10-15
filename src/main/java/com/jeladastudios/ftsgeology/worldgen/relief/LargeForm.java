@@ -1,0 +1,283 @@
+package com.jeladastudios.ftsgeology.worldgen.relief;
+
+import com.jeladastudios.ftsgeology.tectonics.FaultType;
+import com.jeladastudios.ftsgeology.tectonics.GeologyParams;
+import com.jeladastudios.ftsgeology.tectonics.HotspotMap;
+import com.jeladastudios.ftsgeology.tectonics.PlateSample;
+import com.jeladastudios.ftsgeology.tectonics.TectonicMap;
+import com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * The large form of the relief world: what the plates make of the ground over tens of kilometres -- which crust is
+ * continent and which is sea floor, where a collision lifts a broad belt, where an arc stands behind a trench, where a
+ * rift drops its floor between raised shoulders -- as a handful of smooth fields.
+ *
+ * <p>The plate model answers by the nearest boundary, and the nearest boundary changes from one column to the next
+ * at every junction: read straight, every field steps there, and a step in a field is a wall in the ground (the
+ * old terrain's belt-and-rift junctions). Here the plate model is read on a coarse grid, each field's kernel taken
+ * at every boundary the model returns, and the grid is then blurred, each field by its own width. What comes out is
+ * smooth by construction: no junction, no boundary line and no edge of a kernel can show as a straight line in the
+ * ground. A point between the grid's nodes is read by a cubic through the sixteen round it, so even the slope is
+ * continuous.</p>
+ *
+ * <p>The grid is kept in square blocks of {@value #CELLS}x{@value #CELLS} nodes, each worked out once, with a margin
+ * wide enough for the widest blur, the first time anything asks for a point in it.</p>
+ */
+public final class LargeForm {
+
+    private LargeForm() {}
+
+    /** Blocks between the grid's nodes. */
+    static final int GRID = 128;
+    /** Nodes along the side of one block of the grid. */
+    static final int CELLS = 64;
+    private static final int SPAN = GRID * CELLS;
+
+    // The fields, in the order they are kept.
+    static final int CRUST = 0, COLLISION = 1, WORN = 2, ARC = 3, TRENCH = 4, GRABEN = 5, SHOULDER = 6, RIDGE = 7,
+            TRANSFORM = 8, PLUME = 9, STRENGTH = 10, FIELDS = 11;
+    /** How wide each field is blurred, in blocks (one standard deviation). */
+    private static final double[] BLUR = {1400, 700, 700, 600, 500, 300, 300, 1000, 300, 300, 900};
+
+    // How far each kernel reaches from its boundary, in blocks.
+    /** A collision belt's half-width. */
+    static final double COLLISION_HALF = 4500;
+    /** An arc's distance behind its trench and the half-width of its band. */
+    static final double ARC_AT = 2600, ARC_HALF = 2000;
+    static final double TRENCH_HALF = 1200;
+    /** A rift's floor half-width; its shoulders' distance and half-width. */
+    static final double GRABEN_HALF = 900, SHOULDER_AT = 1400, SHOULDER_HALF = 900;
+    static final double RIDGE_HALF = 4000, TRANSFORM_HALF = 900;
+    /** How far the boundaries are bent off their straight segments, and over what length. */
+    private static final double WARP = 1600, WARP_SCALE = 9000;
+
+    private static final int MARGIN = (int) Math.ceil(3.0 * max(BLUR) / GRID) + 1;
+
+    private static final int KEPT = 96;
+    private static final Map<Long, float[][]> BLOCKS = new LinkedHashMap<>(KEPT, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, float[][]> e) {
+            return size() > KEPT;
+        }
+    };
+    private static final Map<Long, CompletableFuture<float[][]>> PENDING = new ConcurrentHashMap<>();
+    private static volatile long forSeed = Long.MIN_VALUE;
+    /** Raised whenever the kept blocks are dropped, so a thread drops the ones it holds too. */
+    private static volatile int generation;
+
+    /** The last few blocks of the grid a thread read, so a run of nearby points does not go to the shared map. */
+    private static final ThreadLocal<Recent> RECENT = ThreadLocal.withInitial(Recent::new);
+
+    private static final class Recent {
+        final long[] keys = {Long.MIN_VALUE, Long.MIN_VALUE, Long.MIN_VALUE, Long.MIN_VALUE};
+        final float[][][] blocks = new float[4][][];
+        int generation = -1;
+        int next;
+        final double[] wx = new double[4], wz = new double[4];
+    }
+
+    /** The fields at a column, read off the blurred grid. {@code out} is filled, {@link #FIELDS} long. */
+    public static void sample(long seed, GeologyParams p, double x, double z, double[] out) {
+        Recent r = RECENT.get();
+        checkSeed(seed);
+        if (r.generation != generation) {
+            java.util.Arrays.fill(r.keys, Long.MIN_VALUE);
+            r.generation = generation;
+        }
+        double gx = x / GRID, gz = z / GRID;
+        int ix = (int) Math.floor(gx), iz = (int) Math.floor(gz);
+        weights(gx - ix, r.wx);
+        weights(gz - iz, r.wz);
+        java.util.Arrays.fill(out, 0, FIELDS, 0.0);
+        // The sixteen nodes round the point may straddle up to four blocks of the grid; each read from its own.
+        for (int a = 0; a < 4; a++) {
+            int nx = ix - 1 + a;
+            for (int b = 0; b < 4; b++) {
+                int nz = iz - 1 + b;
+                double w = r.wx[a] * r.wz[b];
+                float[][] blk = recent(r, seed, p, Math.floorDiv(nx, CELLS), Math.floorDiv(nz, CELLS));
+                int k = Math.floorMod(nx, CELLS) * CELLS + Math.floorMod(nz, CELLS);
+                for (int f = 0; f < FIELDS; f++) out[f] += w * blk[f][k];
+            }
+        }
+    }
+
+    private static float[][] recent(Recent r, long seed, GeologyParams p, int bx, int bz) {
+        long key = ((long) bx << 32) ^ (bz & 0xFFFFFFFFL);
+        for (int i = 0; i < 4; i++) if (r.keys[i] == key) return r.blocks[i];
+        float[][] b = block(seed, p, bx, bz);
+        r.keys[r.next] = key;
+        r.blocks[r.next] = b;
+        r.next = (r.next + 1) & 3;
+        return b;
+    }
+
+    /** Catmull-Rom weights for the four nodes round a point a fraction {@code t} past the second. */
+    private static void weights(double t, double[] w) {
+        double t2 = t * t, t3 = t2 * t;
+        w[0] = 0.5 * (-t3 + 2 * t2 - t);
+        w[1] = 0.5 * (3 * t3 - 5 * t2 + 2);
+        w[2] = 0.5 * (-3 * t3 + 4 * t2 + t);
+        w[3] = 0.5 * (t3 - t2);
+    }
+
+    private static void checkSeed(long seed) {
+        if (forSeed == seed) return;
+        synchronized (BLOCKS) {
+            if (forSeed != seed) {
+                BLOCKS.clear();
+                forSeed = seed;
+                generation++;
+            }
+        }
+    }
+
+    private static float[][] block(long seed, GeologyParams p, int bx, int bz) {
+        checkSeed(seed);
+        long key = ((long) bx << 32) ^ (bz & 0xFFFFFFFFL);
+        synchronized (BLOCKS) {
+            float[][] hit = BLOCKS.get(key);
+            if (hit != null) return hit;
+        }
+        CompletableFuture<float[][]> mine = new CompletableFuture<>();
+        CompletableFuture<float[][]> other = PENDING.putIfAbsent(key, mine);
+        if (other != null) return other.join();
+        try {
+            float[][] made = compute(seed, p, bx, bz);
+            synchronized (BLOCKS) {
+                BLOCKS.put(key, made);
+            }
+            mine.complete(made);
+            return made;
+        } catch (RuntimeException e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            PENDING.remove(key);
+        }
+    }
+
+    public static void clear() {
+        synchronized (BLOCKS) {
+            BLOCKS.clear();
+            forSeed = Long.MIN_VALUE;
+            generation++;
+        }
+    }
+
+    /** One block of the grid: the raw kernels over it and its margin, each blurred, the margin then cut off. */
+    private static float[][] compute(long seed, GeologyParams p, int bx, int bz) {
+        int n = CELLS + 2 * MARGIN;
+        float[][] raw = new float[FIELDS][n * n];
+        int x0 = (bx * CELLS - MARGIN) * GRID, z0 = (bz * CELLS - MARGIN) * GRID;
+        double[] one = new double[FIELDS];
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                kernels(seed, p, x0 + i * GRID, z0 + j * GRID, one);
+                for (int f = 0; f < FIELDS; f++) raw[f][i * n + j] = (float) one[f];
+            }
+        }
+        float[][] out = new float[FIELDS][CELLS * CELLS];
+        float[] tmp = new float[n * n];
+        for (int f = 0; f < FIELDS; f++) {
+            blur(raw[f], tmp, n, BLUR[f] / GRID);
+            for (int i = 0; i < CELLS; i++) {
+                System.arraycopy(raw[f], (i + MARGIN) * n + MARGIN, out[f], i * CELLS, CELLS);
+            }
+        }
+        return out;
+    }
+
+    /** The raw kernels at one node: every boundary the model returns there contributes, the strongest of each kind kept. */
+    private static void kernels(long seed, GeologyParams p, int x, int z, double[] out) {
+        java.util.Arrays.fill(out, 0.0);
+        // Bend the boundaries: the model's lines are straight between its jittered sites.
+        double wx = x + WARP * Simplex.fbm(seed ^ 0x51E1L, x, z, WARP_SCALE, 3, 0.5);
+        double wz = z + WARP * Simplex.fbm(seed ^ 0x2B07L, x, z, WARP_SCALE, 3, 0.5);
+        TectonicMap.Edges e = TectonicMap.sampleSeededEdges(seed, (int) Math.floor(wx), (int) Math.floor(wz), p);
+        PlateSample first = e.first();
+        out[CRUST] = first.plateKind().isOceanic() ? -1.0 : 1.0;
+        add(seed, first, out);
+        for (PlateSample s : e.rest()) add(seed, s, out);
+        out[PLUME] = HotspotMap.plumeStrength(seed, (int) wx, (int) wz, p);
+    }
+
+    private static void add(long seed, PlateSample s, double[] out) {
+        double d = s.faultDistance();
+        double motion = Math.min(1.0, Math.max(Math.abs(s.convergence()), s.shear()) / 1.2);
+        FaultType type = s.boundaryType();
+        boolean oceanic = s.plateKind().isOceanic(), otherOceanic = s.neighbourKind().isOceanic();
+        switch (type) {
+            case CONVERGENT_COLLISION -> {
+                double k = kernel(d / COLLISION_HALF);
+                if (TerrainFields.worn(s, seed)) out[WORN] = Math.max(out[WORN], k);
+                else {
+                    out[COLLISION] = Math.max(out[COLLISION], k);
+                    out[STRENGTH] = Math.max(out[STRENGTH], k * (0.45 + 0.55 * motion));
+                }
+            }
+            case CONVERGENT_SUBDUCTION -> {
+                if (s.overridingSide()) out[ARC] = Math.max(out[ARC], kernel((d - ARC_AT) / ARC_HALF) * (0.6 + 0.4 * motion));
+                else if (oceanic) out[TRENCH] = Math.max(out[TRENCH], kernel(d / TRENCH_HALF));
+            }
+            case DIVERGENT -> {
+                if (!oceanic && !otherOceanic) {
+                    out[GRABEN] = Math.max(out[GRABEN], kernel(d / GRABEN_HALF));
+                    out[SHOULDER] = Math.max(out[SHOULDER], kernel((d - SHOULDER_AT) / SHOULDER_HALF));
+                } else if (oceanic && otherOceanic) {
+                    out[RIDGE] = Math.max(out[RIDGE], kernel(d / RIDGE_HALF));
+                }
+            }
+            case TRANSFORM -> {
+                if (!oceanic) out[TRANSFORM] = Math.max(out[TRANSFORM], kernel(d / TRANSFORM_HALF) * motion);
+            }
+            default -> {
+            }
+        }
+    }
+
+    /** 1 at the centre, 0 from |t| = 1 out, with a flat slope at both ends. */
+    static double kernel(double t) {
+        if (t <= -1 || t >= 1) return 0.0;
+        double u = 1.0 - t * t;
+        return u * u;
+    }
+
+    /** A Gaussian blur of a square grid in place, sigma in nodes; edges clamped. */
+    private static void blur(float[] g, float[] tmp, int n, double sigma) {
+        int r = (int) Math.ceil(3 * sigma);
+        double[] k = new double[2 * r + 1];
+        double sum = 0;
+        for (int i = -r; i <= r; i++) sum += k[i + r] = Math.exp(-0.5 * i * i / (sigma * sigma));
+        for (int i = 0; i < k.length; i++) k[i] /= sum;
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                double v = 0;
+                for (int t = -r; t <= r; t++) v += k[t + r] * g[Math.min(n - 1, Math.max(0, i + t)) * n + j];
+                tmp[i * n + j] = (float) v;
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                double v = 0;
+                for (int t = -r; t <= r; t++) v += k[t + r] * tmp[i * n + Math.min(n - 1, Math.max(0, j + t))];
+                g[i * n + j] = (float) v;
+            }
+        }
+    }
+
+    private static double max(double[] a) {
+        double m = a[0];
+        for (double v : a) m = Math.max(m, v);
+        return m;
+    }
+
+    static int span() {
+        return SPAN;
+    }
+}
