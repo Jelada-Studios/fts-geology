@@ -39,6 +39,12 @@ final class ReliefValleys {
     private static final int CHANNEL = 40;
     /** How far from its bed a valley's side may reach, in blocks. */
     static final double REACH = 640.0;
+    /** How far and over what length the valleys are bent from the lattice's lines, in blocks. */
+    private static final double BEND = 70, BEND_SCALE = 1100;
+    /** And bent again over a shorter length, so a crest or a side a kilometre or two long does not run straight. */
+    private static final double KINK = 30, KINK_SCALE = 400;
+    /** The share of the reach by which every valley has climbed out onto the ground it cuts. */
+    private static final double CLOSE = 0.9;
     /** Square kilometres a node drains. */
     private static final double NODE_KM2 = CELL * CELL * ReliefGround.METRES_PER_BLOCK * ReliefGround.METRES_PER_BLOCK / 1e6;
 
@@ -46,6 +52,11 @@ final class ReliefValleys {
     private static final double[] STEEPNESS = {0.02, 0.035, 0.06, 0.15, 0.3};
     /** How far and over what length the drainage's reading of the ground is bent, in blocks. */
     private static final double DRAIN_WARP = 90, DRAIN_WARP_SCALE = 650;
+    /**
+     * And swung over kilometres, so a river crossing a broad slope bends with it instead of running down the lattice's
+     * axis for ten kilometres and turning a right angle where the slope does.
+     */
+    private static final double DRAIN_SWING = 280, DRAIN_SWING_SCALE = 2600;
     /** How rough each kind of country is as the drainage reads it, in blocks. */
     private static final double[] ROUGH = {0.15, 0.6, 2.0, 5.0, 9.0};
     /** The steepest slope each kind of country's valley sides hold. */
@@ -75,8 +86,10 @@ final class ReliefValleys {
             // And bent a little, so the way down a broad slope wanders as a real plain's rivers do instead of
             // following the slope's fall line in parallels.
             long seed = Relief.seed();
-            int wx = x + (int) Math.round(DRAIN_WARP * Simplex.fbm(seed ^ 0x1D5AL, x, z, DRAIN_WARP_SCALE, 2, 0.5));
-            int wz = z + (int) Math.round(DRAIN_WARP * Simplex.fbm(seed ^ 0x7C33L, x, z, DRAIN_WARP_SCALE, 2, 0.5));
+            int wx = x + (int) Math.round(DRAIN_WARP * Simplex.fbm(seed ^ 0x1D5AL, x, z, DRAIN_WARP_SCALE, 2, 0.5)
+                    + DRAIN_SWING * Simplex.noise(seed ^ 0x4E0BL, x, z, DRAIN_SWING_SCALE));
+            int wz = z + (int) Math.round(DRAIN_WARP * Simplex.fbm(seed ^ 0x7C33L, x, z, DRAIN_WARP_SCALE, 2, 0.5)
+                    + DRAIN_SWING * Simplex.noise(seed ^ 0x13E5L, x, z, DRAIN_SWING_SCALE));
             double base = ReliefGround.metres(seed, Relief.params(), wx, wz, s[0], s[1], false);
             double amp = 0;
             for (int c = 0; c < ReliefGround.CLASSES; c++) amp += s[1][c] * ROUGH[c];
@@ -187,7 +200,7 @@ final class ReliefValleys {
     }
 
     /** How soft the joins between valleys are, in blocks. */
-    private static final double SOFT = 12.0;
+    private static final double SOFT = 18.0;
     /** A lone term'"'"'s share of the soft maximum, taken off so a single valley keeps its depth. */
     private static final double LN2_EDGE = 0.0;
     private static final ThreadLocal<double[]> BUFFER = ThreadLocal.withInitial(() -> new double[2048]);
@@ -214,6 +227,14 @@ final class ReliefValleys {
          * {@code above} gets how far over its valley's floor the column stands along the side that cuts it deepest.
          */
         double cut(double x, double z, double sides, double ground, double[] above) {
+            // The valleys are bent where they are read: a run of the lattice along its axis left a valley, and the sides
+            // either side of it, dead straight for kilometres, and its right-angle turns square corners in the hills.
+            long seed = Relief.seed();
+            double wx = x + BEND * Simplex.fbm(seed ^ 0x3B1DL, x, z, BEND_SCALE, 2, 0.5)
+                    + KINK * Simplex.noise(seed ^ 0x2C4FL, x, z, KINK_SCALE);
+            z = z + BEND * Simplex.fbm(seed ^ 0x5E77L, x, z, BEND_SCALE, 2, 0.5)
+                    + KINK * Simplex.noise(seed ^ 0x6A91L, x, z, KINK_SCALE);
+            x = wx;
             double best = Double.NEGATIVE_INFINITY, second = Double.NEGATIVE_INFINITY, floor = Double.POSITIVE_INFINITY;
             for (int i = 0; i < n; i++) {
                 double ex = bx[i] - ax[i], ez = bz[i] - az[i];
@@ -227,14 +248,21 @@ final class ReliefValleys {
                 // The valley's floor stands a block and a half over the river's water: its floodplain, not its channel.
                 double bed = za[i] + t * (zb[i] - za[i]) + FLOODPLAIN;
                 double side = sides * Math.max(0, d - half[i]);
-                double fade = d < 0.55 * REACH ? 1 : ReliefGround.smooth((REACH - d) / (0.45 * REACH));
+                // A valley deeper than its sides can climb out of within the reach lets the rest of its depth go across
+                // the reach, so it meets the ground before the reach does. Cut only by its sides, a deep valley on a
+                // high plain stopped at the reach in a scarp: a ring round every river's head, a straight edge beside
+                // every straight run. A valley its sides close in time is left as they make it.
+                double depth = ground - bed;
+                double span = CLOSE * REACH - half[i];
+                double excess = Math.max(0, depth - sides * span) * ReliefGround.smooth((d - half[i]) / span);
+                double fade = d < CLOSE * REACH ? 1 : ReliefGround.smooth((REACH - d) / ((1 - CLOSE) * REACH));
                 // Faded towards the reach not to nothing but far under it, so the soft maximum below loses the valley smoothly.
-                double c = (ground - bed - side) * fade - (1 - fade) * 12 * SOFT;
+                double c = (depth - side - excess) * fade - (1 - fade) * 12 * SOFT;
                 if (c > best) {
                     second = best;
                     best = c;
                 } else if (c > second) second = c;
-                if (side < floor && ground > bed) floor = side;
+                if (depth > 0) floor = Math.min(floor, side + excess);
             }
             if (above != null) above[0] = floor;
             // A soft maximum, over the valleys and over none: where two valleys' sides meet the crest between them is

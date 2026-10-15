@@ -176,7 +176,7 @@ public final class ReliefGround {
     private static double finish(double base, double tex, double cut, double above) {
         // And the deeper the cut, the less of the texture is left on it: the cut is the valley side, and the texture
         // laid whole over a side already as steep as the rock holds made cliffs of it.
-        double fade = (0.25 + 0.75 * smooth(above / 25.0)) * (1.0 - 0.35 * smooth(cut / 80.0));
+        double fade = (0.25 + 0.75 * smooth(above / 25.0)) * (1.0 - 0.2 * smooth(cut / 80.0));
         return blocks(base + tex * fade) - cut;
     }
 
