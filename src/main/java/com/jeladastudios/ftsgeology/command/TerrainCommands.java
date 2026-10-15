@@ -1183,6 +1183,68 @@ public final class TerrainCommands {
         return 1;
     }
 
+    /**
+     * The ground's heights over a square round here, written beside the server as
+     * {@code fts_dump_<exact|offset>_<x>_<z>_<step>.bin} for tools to measure: "exact" as the generator builds the
+     * column (its floor under any water, slow), "offset" the terrain's own surface with no three-dimensional noise and
+     * no river cut (fast). Nothing generated, off the server thread. The file: "FTHD", version, samples a side, step,
+     * centre x and z, metres a block, sea level, then the heights row by row (x outer) as shorts.
+     */
+    public static int terrainDump(CommandContext<CommandSourceStack> ctx, int half, int step, boolean exact) {
+        CommandSourceStack source = ctx.getSource();
+        ServerLevel level = source.getLevel();
+        BlockPos at = BlockPos.containing(source.getPosition());
+        int n = 2 * (half / step) + 1;
+        if ((long) n * n > (exact ? 4_000_000L : 25_000_000L)) {
+            source.sendFailure(Component.literal("Too many samples: " + (long) n * n));
+            return 0;
+        }
+        var generator = level.getChunkSource().getGenerator();
+        var state = level.getChunkSource().randomState();
+        double mpb = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.METRES_PER_BLOCK
+                / com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().horizontal();
+        int sea = level.getSeaLevel();
+        final int cx = at.getX(), cz = at.getZ();
+        java.io.File out = level.getServer().getServerDirectory().toPath()
+                .resolve("fts_dump_" + (exact ? "exact" : "offset") + "_" + cx + "_" + cz + "_" + step + ".bin").toFile();
+        long started = System.nanoTime();
+        CompletableFuture.supplyAsync(() -> {
+            short[] h = new short[n * n];
+            java.util.stream.IntStream.range(0, n).parallel().forEach(i -> {
+                for (int j = 0; j < n; j++) {
+                    int x = cx + (i - n / 2) * step, z = cz + (j - n / 2) * step;
+                    double y = exact
+                            ? generator.getBaseHeight(x, z, net.minecraft.world.level.levelgen.Heightmap.Types.OCEAN_FLOOR_WG, level, state)
+                            : com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.heightAt(x, z);
+                    h[i * n + j] = (short) Math.round(Double.isNaN(y) ? -999 : y);
+                }
+            });
+            try (java.io.DataOutputStream o = new java.io.DataOutputStream(new java.io.BufferedOutputStream(
+                    new java.io.FileOutputStream(out), 1 << 16))) {
+                o.writeInt(0x46544844);
+                o.writeInt(1);
+                o.writeInt(n);
+                o.writeInt(step);
+                o.writeInt(cx);
+                o.writeInt(cz);
+                o.writeFloat((float) mpb);
+                o.writeInt(sea);
+                for (short v : h) o.writeShort(v);
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+            return String.format(java.util.Locale.ROOT, "Dumped %d x %d heights (%s, step %d) to %s in %.1f s", n, n,
+                    exact ? "exact" : "offset", step, out.getName(), (System.nanoTime() - started) / 1e9);
+        }, Util.backgroundExecutor()).thenAcceptAsync(msg -> {
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(msg);
+            source.sendSuccess(() -> Component.literal(msg), false);
+        }, level.getServer()).exceptionally(t -> {
+            source.sendFailure(Component.literal("Dump failed: " + t));
+            return null;
+        });
+        return 1;
+    }
+
     private static String reliefReport(int[] h, int n, int step, double mpb, int sea, int cx, int cz, java.io.File out) {
         int[] sorted = h.clone();
         java.util.Arrays.sort(sorted);

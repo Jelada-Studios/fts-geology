@@ -185,6 +185,18 @@ public final class TectonicCommands {
                                                         .executes(ctx -> TerrainCommands.terrainRelief(ctx,
                                                                 IntegerArgumentType.getInteger(ctx, "half"),
                                                                 IntegerArgumentType.getInteger(ctx, "step"))))))
+                                // The ground's heights over a square written to a file beside the server, for tools.
+                                .then(Commands.literal("dump")
+                                        .then(Commands.argument("half", IntegerArgumentType.integer(64, 200000))
+                                                .then(Commands.argument("step", IntegerArgumentType.integer(1, 256))
+                                                        .then(Commands.literal("exact")
+                                                                .executes(ctx -> TerrainCommands.terrainDump(ctx,
+                                                                        IntegerArgumentType.getInteger(ctx, "half"),
+                                                                        IntegerArgumentType.getInteger(ctx, "step"), true)))
+                                                        .then(Commands.literal("offset")
+                                                                .executes(ctx -> TerrainCommands.terrainDump(ctx,
+                                                                        IntegerArgumentType.getInteger(ctx, "half"),
+                                                                        IntegerArgumentType.getInteger(ctx, "step"), false))))))
                                 .then(Commands.literal("grid")
                                         .then(Commands.argument("half", IntegerArgumentType.integer(8, 2000))
                                                 .then(Commands.argument("step", IntegerArgumentType.integer(1, 64))
