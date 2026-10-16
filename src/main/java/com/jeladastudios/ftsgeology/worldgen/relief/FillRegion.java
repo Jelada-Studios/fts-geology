@@ -110,6 +110,18 @@ final class FillRegion extends WorldGenRegion {
         return elsewhere;
     }
 
+    // These two as well: a mod may take them over in every region (Canary reads its own array of the region's chunks,
+    // which here holds one, and throws for any other), and the neighbours are asked for through them.
+    @Override
+    public ChunkAccess getChunk(int x, int z) {
+        return getChunk(x, z, ChunkStatus.EMPTY, true);
+    }
+
+    @Override
+    public ChunkAccess getChunk(BlockPos at) {
+        return getChunk(at.getX() >> 4, at.getZ() >> 4);
+    }
+
     @Override
     public boolean hasChunk(int x, int z) {
         return x == pos.x && z == pos.z;
