@@ -57,6 +57,12 @@ final class ReliefValleys {
      * axis for ten kilometres and turning a right angle where the slope does.
      */
     private static final double DRAIN_SWING = 280, DRAIN_SWING_SCALE = 2600;
+    /**
+     * How freely the water picks its way down the lattice ({@link DrainageLattice}): any edge down, weighted by its slope
+     * squared. With the steepest edge always, a river on a broad even plain ran down one axis of the lattice for forty
+     * kilometres, and the streams beside it ran beside it the whole way, combed.
+     */
+    private static final double WANDER = 2.0;
     /** How rough each kind of country is as the drainage reads it, in blocks. */
     private static final double[] ROUGH = {0.15, 0.6, 2.0, 5.0, 9.0};
     /** The steepest slope each kind of country's valley sides hold. */
@@ -102,13 +108,18 @@ final class ReliefValleys {
         }
     };
 
+    /** The ground the drainage is worked out on, in blocks: for tools. */
+    static double drainageGround(int x, int z) {
+        return UNCUT.heightAt(x, z);
+    }
+
     static DrainageLattice lattice() {
         long seed = Relief.seed();
         DrainageLattice l = lattice;
         if (l != null && forSeed == seed) return l;
         synchronized (ReliefValleys.class) {
             if (lattice == null || forSeed != seed) {
-                lattice = new DrainageLattice(UNCUT, seed ^ 0x7A11E5L, CELL, ReliefGround.SEA - 2, 16384, AREA_CAP);
+                lattice = new DrainageLattice(UNCUT, seed ^ 0x7A11E5L, CELL, ReliefGround.SEA - 2, 16384, AREA_CAP, WANDER);
                 forSeed = seed;
                 synchronized (PROFILE) {
                     PROFILE.clear();

@@ -181,6 +181,35 @@ public final class ReliefGround {
         return finish(base, tex, cut, s[2][0]);
     }
 
+    /** The layers of the ground a measuring tool can ask for ({@code /geology terrain dump ... layer}). */
+    public static final String[] LAYERS = {"ground", "base", "texture", "cut", "drainage", "landmark", "kind"};
+
+    /**
+     * One layer of the ground at a column, in metres, unrounded, for tools: the ground itself over the sea, its broad
+     * shape, the real ground's texture, the valleys' cut, the ground the drainage is worked out on, what a named
+     * mountain adds, and the kind of country (0 flat to 400 high mountains).
+     */
+    public static double layer(int which, int x, int z) {
+        double[][] s = {new double[LargeForm.FIELDS], new double[CLASSES], new double[1]};
+        long seed = Relief.seed();
+        GeologyParams p = Relief.params();
+        double base = metres(seed, p, x, z, s[0], s[1], false);
+        return switch (which) {
+            case 1 -> base;
+            case 2 -> ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, s[1]) : Detail.metres(seed, x, z, s[1]);
+            case 3 -> METRES_PER_BLOCK * ReliefValleys.tile(x >> SHIFT, z >> SHIFT)
+                    .cut(x, z, ReliefValleys.sides(s[1]) * wander(seed, x, z), blocks(base), s[2]);
+            case 4 -> (ReliefValleys.drainageGround(x, z) - SEA) * METRES_PER_BLOCK;
+            case 5 -> (exactAt(x, z) - plainAt(x, z)) * METRES_PER_BLOCK;
+            case 6 -> {
+                double k = 0;
+                for (int c = 0; c < CLASSES; c++) k += 100 * c * s[1][c];
+                yield k;
+            }
+            default -> (exactAt(x, z) - SEA) * METRES_PER_BLOCK;
+        };
+    }
+
     /** How much steeper or gentler than its rock holds a valley side is here: slow, so a side bends rather than lies flat. */
     static double wander(long seed, int x, int z) {
         return 1.0 + 0.35 * Simplex.fbm(seed ^ 0x51DEL, x, z, 420, 2, 0.5);

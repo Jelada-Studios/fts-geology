@@ -196,7 +196,14 @@ public final class TectonicCommands {
                                                         .then(Commands.literal("offset")
                                                                 .executes(ctx -> TerrainCommands.terrainDump(ctx,
                                                                         IntegerArgumentType.getInteger(ctx, "half"),
-                                                                        IntegerArgumentType.getInteger(ctx, "step"), false))))))
+                                                                        IntegerArgumentType.getInteger(ctx, "step"), false)))
+                                                        // One layer of the relief world's ground, unrounded.
+                                                        .then(Commands.literal("layer")
+                                                                .then(Commands.argument("name", StringArgumentType.word())
+                                                                        .executes(ctx -> TerrainCommands.terrainLayerDump(ctx,
+                                                                                IntegerArgumentType.getInteger(ctx, "half"),
+                                                                                IntegerArgumentType.getInteger(ctx, "step"),
+                                                                                StringArgumentType.getString(ctx, "name"))))))))
                                 .then(Commands.literal("grid")
                                         .then(Commands.argument("half", IntegerArgumentType.integer(8, 2000))
                                                 .then(Commands.argument("step", IntegerArgumentType.integer(1, 64))

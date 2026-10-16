@@ -109,13 +109,26 @@ public final class DrainageLattice {
         return groundReads.sum();
     }
 
+    /**
+     * How freely the water picks its way down: 0, the steepest edge always; above 0, any edge down, picked by the
+     * node's own hash with a weight of its slope to this power. On a broad even slope the steepest edge is the same one
+     * node after node, and a river ran down the lattice's axis for tens of kilometres; picked this way it wanders round
+     * the fall line, and the streams beside it run into it at a slant instead of beside it all the way down.
+     */
+    private final double wander;
+
     public DrainageLattice(Ground ground, long seed, double cell, double sea, int maxPops, int areaCap) {
+        this(ground, seed, cell, sea, maxPops, areaCap, 0.0);
+    }
+
+    public DrainageLattice(Ground ground, long seed, double cell, double sea, int maxPops, int areaCap, double wander) {
         this.ground = ground;
         this.seed = seed;
         this.cell = cell;
         this.sea = sea;
         this.maxPops = maxPops;
         this.areaCap = areaCap;
+        this.wander = wander;
     }
 
     long seed() {
@@ -393,6 +406,7 @@ public final class DrainageLattice {
         byte best = seaGround(gk) ? NONE : PIT;
         if (best == PIT) {
             double steep = 0;
+            double[] slopes = wander > 0 ? new double[8] : null;
             for (int s = 0; s < 8; s++) {
                 double sl = sill(i, j, s);
                 if (Double.isNaN(sl) || sl > gk) continue;
@@ -400,14 +414,33 @@ public final class DrainageLattice {
                 double gn = g(n);
                 if (gn >= gk) continue;
                 double v = (gk - gn) / dist(k, n);
+                if (slopes != null) slopes[s] = v;
                 if (v > steep) {
                     steep = v;
                     best = (byte) s;
                 }
             }
+            if (slopes != null && best >= 0) best = pick(i, j, slopes, best);
         }
         t.raw[l] = best;
         return best;
+    }
+
+    /**
+     * One of the edges down, by the node's hash, each weighted by its slope to the power {@link #wander}; the same
+     * draw for the bare ground and the filled surface, so the two ways down agree where both are open.
+     */
+    private byte pick(int i, int j, double[] slopes, byte steepest) {
+        double total = 0;
+        for (double v : slopes) if (v > 0) total += Math.pow(v, wander);
+        if (!(total > 0)) return steepest;
+        double u = SeedHash.rand01(SeedHash.hash(seed, i, j, 0x3A7DE5L)) * total;
+        for (int s = 0; s < 8; s++) {
+            if (slopes[s] <= 0) continue;
+            u -= Math.pow(slopes[s], wander);
+            if (u <= 0) return (byte) s;
+        }
+        return steepest;
     }
 
     // === Pits ===============================================================
@@ -647,6 +680,24 @@ public final class DrainageLattice {
                 queue.add(m);
             }
         }
+        if (wander > 0) {
+            // Out from the outlets lowest ground first, so the water under a lake runs to them along the lake's floor.
+            // Led nearest first, a river through a long lake ran straight across the lattice to its outlet, and once its
+            // bed was cut under the lake, that was a valley dead straight for tens of kilometres.
+            Heap open = new Heap();
+            for (int q = 0; q < queue.size(); q++) open.push(g(queue.getLong(q)), queue.getLong(q));
+            while (!open.isEmpty()) {
+                long m = open.pop();
+                for (int s = 0; s < 8; s++) {
+                    if (!has(m, s)) continue;
+                    long n = step(m, s);
+                    if (!in.contains(n) || next.containsKey(n) || weight(m, s) > level) continue;
+                    next.put(n, m);
+                    open.push(g(n), n);
+                }
+            }
+            return new Lake(o, level, members, next);
+        }
         for (int q = 0; q < queue.size(); q++) {
             long m = queue.getLong(q);
             for (int s = 0; s < 8; s++) {
@@ -699,17 +750,20 @@ public final class DrainageLattice {
         }
         byte best = NONE;
         double steep = 0;
+        double[] slopes = wander > 0 ? new double[8] : null;
         for (int s = 0; s < 8; s++) {
             if (!has(k, s) || weight(k, s) > f) continue;
             long n = step(k, s);
             double fn = fill(n);
             if (fn >= f) continue;
             double v = (f - fn) / dist(k, n);
+            if (slopes != null) slopes[s] = v;
             if (v > steep) {
                 steep = v;
                 best = (byte) s;
             }
         }
+        if (slopes != null && best >= 0) best = pick(i, j, slopes, best);
         t.flow[l] = best;
         return best >= 0 ? step(k, best) : Long.MIN_VALUE;
     }

@@ -1245,6 +1245,67 @@ public final class TerrainCommands {
         return 1;
     }
 
+    /**
+     * One layer of the relief world's ground over a square round here, unrounded, written as
+     * {@code fts_dump_layer-<name>_<x>_<z>_<step>.bin}: the same file as {@link #terrainDump} but version 2, the
+     * values floats in metres (the ground's over the sea). The layers are {@link
+     * com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround#LAYERS}.
+     */
+    public static int terrainLayerDump(CommandContext<CommandSourceStack> ctx, int half, int step, String name) {
+        CommandSourceStack source = ctx.getSource();
+        ServerLevel level = source.getLevel();
+        int which = java.util.Arrays.asList(com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.LAYERS).indexOf(name);
+        if (!com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() || which < 0) {
+            source.sendFailure(Component.literal("Only in the relief world; layers: "
+                    + String.join(", ", com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.LAYERS)));
+            return 0;
+        }
+        BlockPos at = BlockPos.containing(source.getPosition());
+        int n = 2 * (half / step) + 1;
+        if ((long) n * n > 25_000_000L) {
+            source.sendFailure(Component.literal("Too many samples: " + (long) n * n));
+            return 0;
+        }
+        double mpb = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.METRES_PER_BLOCK;
+        int sea = level.getSeaLevel();
+        final int cx = at.getX(), cz = at.getZ();
+        java.io.File out = level.getServer().getServerDirectory().toPath()
+                .resolve("fts_dump_layer-" + name + "_" + cx + "_" + cz + "_" + step + ".bin").toFile();
+        long started = System.nanoTime();
+        CompletableFuture.supplyAsync(() -> {
+            float[] h = new float[n * n];
+            java.util.stream.IntStream.range(0, n).parallel().forEach(i -> {
+                for (int j = 0; j < n; j++) {
+                    h[i * n + j] = (float) com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.layer(which,
+                            cx + (i - n / 2) * step, cz + (j - n / 2) * step);
+                }
+            });
+            try (java.io.DataOutputStream o = new java.io.DataOutputStream(new java.io.BufferedOutputStream(
+                    new java.io.FileOutputStream(out), 1 << 16))) {
+                o.writeInt(0x46544844);
+                o.writeInt(2);
+                o.writeInt(n);
+                o.writeInt(step);
+                o.writeInt(cx);
+                o.writeInt(cz);
+                o.writeFloat((float) mpb);
+                o.writeInt(sea);
+                for (float v : h) o.writeFloat(v);
+            } catch (java.io.IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+            return String.format(java.util.Locale.ROOT, "Dumped %d x %d of layer %s (step %d) to %s in %.1f s", n, n,
+                    name, step, out.getName(), (System.nanoTime() - started) / 1e9);
+        }, Util.backgroundExecutor()).thenAcceptAsync(msg -> {
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(msg);
+            source.sendSuccess(() -> Component.literal(msg), false);
+        }, level.getServer()).exceptionally(t -> {
+            source.sendFailure(Component.literal("Dump failed: " + t));
+            return null;
+        });
+        return 1;
+    }
+
     private static String reliefReport(int[] h, int n, int step, double mpb, int sea, int cx, int cz, java.io.File out) {
         int[] sorted = h.clone();
         java.util.Arrays.sort(sorted);
