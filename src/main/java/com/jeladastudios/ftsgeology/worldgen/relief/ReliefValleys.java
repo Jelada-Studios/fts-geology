@@ -76,8 +76,11 @@ final class ReliefValleys {
     private static final double WANDER = 2.0;
     /** How rough each kind of country is as the drainage reads it, in blocks. */
     private static final double[] ROUGH = {0.15, 0.6, 2.0, 5.0, 9.0};
-    /** The steepest slope each kind of country's valley sides hold. */
-    private static final double[] SIDES = {0.12, 0.18, 0.26, 0.36, 0.5};
+    /**
+     * The steepest slope each kind of country's valley sides hold. A young range's are some 35 degrees (the Alps',
+     * the Caucasus'); at 27 its valleys were broad and its slopes the texture's.
+     */
+    private static final double[] SIDES = {0.12, 0.18, 0.26, 0.36, 0.7};
 
     private static volatile DrainageLattice lattice;
     private static volatile long forSeed = Long.MIN_VALUE;
@@ -229,13 +232,15 @@ final class ReliefValleys {
         }
     }
 
-    /** How soft the joins between valleys are, in blocks. */
-    private static final double SOFT = 18.0;
-    /** A lone term'"'"'s share of the soft maximum, taken off so a single valley keeps its depth. */
-    private static final double LN2_EDGE = 0.0;
-    private static final ThreadLocal<double[]> BUFFER = ThreadLocal.withInitial(() -> new double[2048]);
+    /**
+     * How soft the joins between valleys are, in blocks: rounded over gentle country, a knife edge in a high range,
+     * where the crests between the valleys are aretes. Rounded as much there, a young range's crests were the soft
+     * swells of old hills between steep sides.
+     */
+    private static final double SOFT = 18.0, SOFT_HIGH = 7.0;
+    /** Between these side slopes the joins go from the one to the other. */
+    private static final double SOFT_FROM = 0.36, SOFT_TO = 0.7;
 
-    /** The channels round a rectangle: each a straight bed from a node to the one it drains to. */
     /**
      * The valleys round a rectangle, as short straight runs of bed. A river is drawn through the lattice's nodes not as
      * the straight edges between them -- which made a network of right angles and long dead-straight runs -- but as
@@ -295,6 +300,7 @@ final class ReliefValleys {
             z = z + BEND * Simplex.fbm(seed ^ 0x5E77L, x, z, BEND_SCALE, 2, 0.5)
                     + KINK * Simplex.noise(seed ^ 0x6A91L, x, z, KINK_SCALE);
             x = wx;
+            double soft = SOFT - (SOFT - SOFT_HIGH) * ReliefGround.smooth((sides - SOFT_FROM) / (SOFT_TO - SOFT_FROM));
             double best = Double.NEGATIVE_INFINITY, second = Double.NEGATIVE_INFINITY, floor = Double.POSITIVE_INFINITY, ice = 0;
             int[] runs = index == null ? null : index.near(x, z);
             int count = runs == null ? n : runs.length;
@@ -323,7 +329,7 @@ final class ReliefValleys {
                 double excess = Math.max(0, depth - sideAt(sides, trough[i], wall, span)) * ReliefGround.smooth((d - half[i]) / span);
                 double fade = d < CLOSE * REACH ? 1 : ReliefGround.smooth((REACH - d) / ((1 - CLOSE) * REACH));
                 // Faded towards the reach not to nothing but far under it, so the soft maximum below loses the valley smoothly.
-                double c = (depth - side - excess) * fade - (1 - fade) * 12 * SOFT;
+                double c = (depth - side - excess) * fade - (1 - fade) * 12 * soft;
                 if (c > best) {
                     second = best;
                     best = c;
@@ -346,10 +352,10 @@ final class ReliefValleys {
             // stopped short of a place, each a little under nothing, added up to a cut of seventy metres there -- a pit
             // in the middle of a plain no valley reached, under the sea's level and full of it.
             double top = Math.max(0, best);
-            double sum = Math.exp(-top / SOFT);
-            if (best > top - 12 * SOFT) sum += Math.exp((best - top) / SOFT);
-            if (second > 0) sum += ReliefGround.smooth(second / (2 * SOFT)) * Math.exp((second - top) / SOFT);
-            return Math.max(0, top + SOFT * Math.log(sum) - SOFT * Math.log(2));
+            double sum = Math.exp(-top / soft);
+            if (best > top - 12 * soft) sum += Math.exp((best - top) / soft);
+            if (second > 0) sum += ReliefGround.smooth(second / (2 * soft)) * Math.exp((second - top) / soft);
+            return Math.max(0, top + soft * Math.log(sum) - soft * Math.log(2));
         }
 
         /** The runs in reach of each square of a grid over a rectangle, for the many reads a tile makes there. */
