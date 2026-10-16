@@ -398,13 +398,23 @@ public final class ReliefGround {
             double floor = 35.0 + 15.0 * Math.log1p(Math.exp((base - 35.0) / 15.0));
             base = lerp(inland, base, floor);
         }
-        // A hollow nothing keeps open is filled to its brim, and its texture laid flat with it.
+        // A hollow nothing keeps open is filled to its brim, and its texture buried under the fill.
         double unfilled = base;
         base = ReliefBasins.filled(x, z, base);
         RAISE.get()[0] = base - unfilled;
         if (!texture) return base;
-        return base + ReliefBasins.keep(base - unfilled)
-                * (ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes));
+        return base + buried(ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes));
+    }
+
+    /**
+     * The texture over a filled broad shape: the fill buries it, and what stood higher than the fill is deep stands
+     * out of the plain as it was, a hill in the plain; the plain itself keeps a little of it as its own lie. Scaled down
+     * by the fill's depth instead, the ground round a plain was neither hills nor plain, every hill at half its height,
+     * and a third of the land was flat.
+     */
+    private static double buried(double tex) {
+        double raise = raise();
+        return Math.max(tex - raise, ReliefBasins.keep(raise) * tex);
     }
 
     private static final ThreadLocal<double[]> RAISE = ThreadLocal.withInitial(() -> new double[1]);
@@ -414,10 +424,9 @@ public final class ReliefGround {
         return RAISE.get()[0];
     }
 
-    /** The texture at a column, as much of it as the broad shape just read there keeps (see {@link ReliefBasins}). */
+    /** The texture at a column, as the fill of the broad shape just read there leaves it (see {@link #buried}). */
     private static double texture(long seed, int x, int z, double[] classes) {
-        double tex = ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes);
-        return ReliefBasins.keep(raise()) * tex;
+        return buried(ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes));
     }
 
     /** The crust's height: the abyss, the slope, the shelf, the coast and the continent's own ground. */

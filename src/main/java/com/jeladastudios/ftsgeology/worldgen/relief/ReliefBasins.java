@@ -24,7 +24,10 @@ final class ReliefBasins {
 
     /** Blocks between the nodes the hollows are found on. */
     private static final double CELL = 128.0;
-    /** How much of the texture a filled hollow keeps for each metre it was filled by, as a length: a lake's bed is flat. */
+    /**
+     * How much of the texture a filled hollow keeps for each metre it was filled by, as a length: a lake's bed is flat.
+     * Only the plain's own lie; a hill the fill did not reach the top of stands out of it whole (ReliefGround.buried).
+     */
     private static final double FLATTEN = 6.0;
     /**
      * How the fill rises away from the hollow's outlet at the outlet, blocks a block: two metres a kilometre, as a plain
