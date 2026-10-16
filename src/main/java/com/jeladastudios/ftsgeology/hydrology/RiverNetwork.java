@@ -994,6 +994,9 @@ public final class RiverNetwork {
         int i0 = (int) Math.floor((cx - half) / l.cell), i1 = (int) Math.floor((cx + half) / l.cell);
         int j0 = (int) Math.floor((cz - half) / l.cell), j1 = (int) Math.floor((cz + half) / l.cell);
         int channels = 0, heads = 0, mouths = 0, intoLakes = 0, sinks = 0, rising = 0, narrower = 0, overBank = 0;
+        // Water that rises: along one length, from one length to the next of a node, or from a donor's end to this node.
+        int risingIn = 0, risingBetween = 0, risingDonor = 0;
+        String firstRising = "";
         int lakes = 0, lakesNoWay = 0, land = 0, flooded = 0, mouthsDry = 0;
         List<Double> ratios = new ArrayList<>(), changes = new ArrayList<>(), depths = new ArrayList<>();
         String firstDryMouth = "";
@@ -1081,7 +1084,15 @@ public final class RiverNetwork {
                         double t = turn(ps[q - 1], p);
                         if (t >= 0) { turns++; if (t > 45) turns45++; if (t > 60) turns60++; if (tight(ps[q - 1], p, t)) tight++; }
                     }
-                    if (p.waterEnd > p.water + 1e-3f || (continues && p.water > ps[q - 1].waterEnd + 1e-3f)) rising++;
+                    boolean risesIn = p.waterEnd > p.water + 1e-3f, risesBetween = continues && p.water > ps[q - 1].waterEnd + 1e-3f;
+                    if (risesIn || risesBetween) {
+                        rising++;
+                        if (risesIn) risingIn++;
+                        else risingBetween++;
+                        if (firstRising.isEmpty()) firstRising = String.format(Locale.ROOT, "; first at %.0f,%.0f %s %.1f to %.1f",
+                                p.x, p.z, risesIn ? "along a length of kind " + p.kind : "between lengths",
+                                risesIn ? p.water : ps[q - 1].waterEnd, risesIn ? p.waterEnd : p.water);
+                    }
                     segs.add(new double[]{p.x, p.z, p.ex, p.ez, Math.max(p.water, p.waterEnd)});
                     owner.add(k);
                     // A dam is ground the cut does not reach: over the ordinary shave, and over the gorge where there is one.
@@ -1145,7 +1156,12 @@ public final class RiverNetwork {
                         wd = end.waterEnd;
                         widest = Math.max(widest, end.halfWidth);
                     }
-                    if (ps[0].water > wd + 1e-3) rising++;
+                    if (ps[0].water > wd + 1e-3) {
+                        rising++;
+                        risingDonor++;
+                        if (firstRising.isEmpty()) firstRising = String.format(Locale.ROOT, "; first at %.0f,%.0f from a donor's end %.1f to %.1f",
+                                ps[0].x, ps[0].z, wd, ps[0].water);
+                    }
                 }
                 if (ps[0].halfWidth + 1e-3 < widest * RiverPieces.STEEP_NARROW) narrower++;
                 if (r == Long.MIN_VALUE) {
@@ -1207,10 +1223,10 @@ public final class RiverNetwork {
         }
         return String.format(Locale.ROOT,
                 "rivers audit within %d of %d,%d: %d channel nodes, %d heads%s, %d mouths, %d into lakes, %d ending inland; "
-                        + "%d lakes (%d with no way out); crossings %d%s (%d more in the sea's water), rising %d, over the bank %d, narrower below a join %d; "
+                        + "%d lakes (%d with no way out); crossings %d%s (%d more in the sea's water), rising %d (%d along a length, %d between lengths, %d from a donor%s), over the bank %d, narrower below a join %d; "
                         + "ends taken on %d of %d%s, joins %d (%d ending short of water, the worst %.1f at %.0f,%.0f), "
                         + "dam samples %d (%d lengths in a gorge); turns %d, over 45 degrees %d, over 60 %d, bends tighter than two widths %d; %d land nodes, %d under water, drained area at least%s; %s",
-                half, cx, cz, channels, heads, firstHead, mouths, intoLakes, sinks, lakes, lakesNoWay, crossings, firstCrossing, crossingsAtSea, rising, overBank,
+                half, cx, cz, channels, heads, firstHead, mouths, intoLakes, sinks, lakes, lakesNoWay, crossings, firstCrossing, crossingsAtSea, rising, risingIn, risingBetween, risingDonor, firstRising, overBank,
                 narrower, handed, ends, unhanded, joinsSeen, joinsDry, worstJoin, worstX, worstZ, dams, gorged, turns, turns45, turns60, tight, land, flooded,
                 hist, summary())
                 + (wet == null ? "" : String.format(Locale.ROOT,
