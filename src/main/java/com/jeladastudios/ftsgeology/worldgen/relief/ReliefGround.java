@@ -114,7 +114,8 @@ public final class ReliefGround {
             }
             mine.complete(made);
             return made;
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
+            // Every thread waiting for this tile is told, whatever went wrong: left waiting, the world stopped generating.
             mine.completeExceptionally(e);
             throw e;
         } finally {

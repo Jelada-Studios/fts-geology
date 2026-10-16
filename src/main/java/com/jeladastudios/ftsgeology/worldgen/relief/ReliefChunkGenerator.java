@@ -124,12 +124,42 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         held[0] = floor;
         try {
             buildSurface(chunk, new net.minecraft.world.level.levelgen.WorldGenerationContext(this, chunk), random,
-                    structures, biomes, registry, Blender.empty());
+                    structures, new ColumnBiomes(biomes, chunk.getPos()), registry, Blender.empty());
         } finally {
             held[0] = Integer.MIN_VALUE;
         }
         SURFACE_NANOS.add(System.nanoTime() - t0);
         return biomes;
+    }
+
+    /**
+     * The biomes as the surface rules see them: each column of the chunk the one at its top, all the way down its band.
+     * The rules ask for the biome at every block they look at, and the game's answer blurs each one over its neighbours
+     * from scratch: a tenth of the time the fill took. A column's band is the ground under its surface, whose material
+     * is the surface's biome's; a cave biome under a hill gave the hillside no sand or snow of its own anyway.
+     */
+    private static final class ColumnBiomes extends net.minecraft.world.level.biome.BiomeManager {
+        private final net.minecraft.world.level.biome.BiomeManager blurred;
+        private final int minX, minZ;
+        @SuppressWarnings("unchecked")
+        private final net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome>[] tops = new net.minecraft.core.Holder[256];
+
+        ColumnBiomes(net.minecraft.world.level.biome.BiomeManager blurred, net.minecraft.world.level.ChunkPos pos) {
+            super(blurred::getNoiseBiomeAtQuart, 0L);
+            this.blurred = blurred;
+            this.minX = pos.getMinBlockX();
+            this.minZ = pos.getMinBlockZ();
+        }
+
+        @Override
+        public net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> getBiome(net.minecraft.core.BlockPos at) {
+            int dx = at.getX() - minX, dz = at.getZ() - minZ;
+            if ((dx | dz) < 0 || dx > 15 || dz > 15) return blurred.getBiome(at);
+            // The surface is asked about first, by the walk down each column.
+            net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> b = tops[dx * 16 + dz];
+            if (b == null) tops[dx * 16 + dz] = b = blurred.getBiome(at);
+            return b;
+        }
     }
 
     @Override
@@ -263,34 +293,35 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         BlockState stone = s.defaultBlock(), water = s.defaultFluid();
         Deep deep = new Deep(random, stone, minX, minZ, top);
         LevelChunkSection[] sections = chunk.getSections();
-        for (int i = 0; i < sections.length; i++) {
+        int low = lowest, high = highest;
+        // A section at a time, side by side: each is its own container, and the deep rock in them was most of the
+        // fill. The fill is one task a chunk, and a chunk waits on it to go on; the machine had cores to spare.
+        java.util.stream.IntStream.range(0, sections.length).parallel().forEach(i -> {
             int y0 = SectionPos.sectionToBlockCoord(chunk.getSectionYFromSectionIndex(i));
-            if (y0 > highest) break;
+            if (y0 > high) return;
             LevelChunkSection section = sections[i];
-            if (y0 + 15 < lowest - BAND && !deep.rock()) {
+            if (y0 + 15 < low - BAND && !deep.rock()) {
                 // Wholly under the ground, and no rock to lay in it: one block state for the whole section.
                 sections[i] = new LevelChunkSection(
                         new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, stone, PalettedContainer.Strategy.SECTION_STATES),
                         section.getBiomes());
-                continue;
+                return;
             }
-            section.acquire();
-            try {
-                for (int dx = 0; dx < 16; dx++) {
-                    for (int dz = 0; dz < 16; dz++) {
-                        int k = dx * 16 + dz;
-                        int t = top[k], band = t - BAND;
-                        int end = Math.min(y0 + 15, Math.max(t, SEA_TOP));
-                        for (int y = y0; y <= end; y++) {
-                            BlockState b = y > t ? water : y >= band ? stone : deep.at(k, y);
-                            section.setBlockState(dx, y - y0, dz, b, false);
-                        }
+            // Set without the section's counts kept block by block, and counted once at the end.
+            PalettedContainer<BlockState> states = section.getStates();
+            for (int dx = 0; dx < 16; dx++) {
+                for (int dz = 0; dz < 16; dz++) {
+                    int k = dx * 16 + dz;
+                    int t = top[k], band = t - BAND;
+                    int end = Math.min(y0 + 15, Math.max(t, SEA_TOP));
+                    for (int y = y0; y <= end; y++) {
+                        BlockState b = y > t ? water : y >= band ? stone : deep.at(k, y);
+                        states.getAndSetUnchecked(dx, y - y0, dz, b);
                     }
                 }
-            } finally {
-                section.release();
             }
-        }
+            section.recalcBlockCounts();
+        });
         Heightmap floor = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG);
         Heightmap surface = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
         for (int dx = 0; dx < 16; dx++) {
