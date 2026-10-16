@@ -328,8 +328,8 @@ public record LithologyRule(boolean steepOnly, boolean bare) implements SurfaceR
      * would make it, or null where that rule leaves the stone as it is. For the relief world, which lays the deep rock
      * with its fill instead of through the surface rules.
      */
-    public static BlockState deep(long seed, Column c, int x, int y, int z, int ground) {
-        Rock r = Lithology.rockAt(seed, c, x, y, z, ground);
+    public static BlockState deep(long seed, Column c, int x, int y, int z, int ground, Lithology.Cursor cur) {
+        Rock r = Lithology.rockAt(seed, c, x, y, z, ground, cur);
         return r == Rock.KEEP || r == Rock.STONE ? null : States.ALL[r.ordinal()];
     }
 

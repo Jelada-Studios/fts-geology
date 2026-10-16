@@ -197,6 +197,29 @@ public final class Lithology {
      * left as plain stone, so soil, water and air are never asked about.
      */
     public static Rock rockAt(long seed, Column c, int x, int y, int z, int surface) {
+        return rockAt(seed, c, x, y, z, surface, null);
+    }
+
+    /**
+     * The noises a column's rock reads, kept down the column while it is laid block by block, from the bottom up:
+     * the same rock, a fraction of the work. One to a thread.
+     */
+    public static final class Cursor {
+        final ValueNoise.Column[] noises = new ValueNoise.Column[5];
+
+        public Cursor() {
+            for (int i = 0; i < noises.length; i++) noises[i] = new ValueNoise.Column();
+        }
+    }
+
+    private static final int POD = 0, BODY = 1, LUMP_X = 2, LUMP_Z = 3, LUMP_Y = 4;
+
+    private static double noise3D(Cursor cur, int which, int x, int y, int z, double scale) {
+        return cur == null ? ValueNoise.noise3D(x, y, z, scale, scale) : cur.noises[which].at(x, y, z, scale, scale);
+    }
+
+    /** {@link #rockAt(long, Column, int, int, int, int)}, its noises read through {@code cur} (which may be null). */
+    public static Rock rockAt(long seed, Column c, int x, int y, int z, int surface, Cursor cur) {
         long h = SeedHash.hash(seed, x, z, y);
         // Vanilla's deepslate fades in over the bottom eight blocks, so the sequences stop there raggedly too.
         if (y < (int) (h & 7)) return Rock.KEEP;
@@ -210,7 +233,7 @@ public final class Lithology {
         // fold belt's in worlds with folds: its grade falls off outwards instead, and pods of flat foreland beds stood
         // as level stripes of shale and marble high on the mountains.
         if (c.weight() < 1.0 && !(folds && setting == Setting.FOLD_BELT)) {
-            double pick = 0.5 + 0.5 * ValueNoise.noise3D(x + shiftX(seed) + 4096, y, z + shiftZ(seed), POD_SCALE, POD_SCALE);
+            double pick = 0.5 + 0.5 * noise3D(cur, POD, x + shiftX(seed) + 4096, y, z + shiftZ(seed), POD_SCALE);
             if (pick >= c.weight()) setting = give(setting, c.fallback());
         }
         long salt = SeedHash.mix(setting == Setting.FORELAND && c.setting() == Setting.FOLD_BELT
@@ -218,7 +241,7 @@ public final class Lithology {
         double tilt = c.layers().tilt();
         return weathered(c, surface, h, switch (setting) {
             case PLATFORM -> depth < c.cover() ? bed(c, salt, y + c.bedShift(), PLATFORM_BEDS, PLATFORM_BANDS)
-                    : basement(seed, c, x, y, z, depth - c.cover());
+                    : basement(seed, c, x, y, z, depth - c.cover(), cur);
             case FOLD_BELT -> depth > c.plutonTop() ? Rock.GRANITE
                     : folds ? pick(c.grade() > 0.66 ? FOLD_HIGH : c.grade() > 0.33 ? FOLD_MID : FOLD_LOW, salt ^ 0x41L,
                             Math.floorDiv((int) Math.floor(uneven(y + c.foldOffset())), thick(c, 16)))
@@ -228,22 +251,22 @@ public final class Lithology {
                     ? bed(c, salt ^ 0x50L, y + c.bedShift() + (int) Math.round(0.35 * tilt * c.folded() / 8.0
                                     + (folds ? c.foldOffset() : 0.0)),
                             FORELAND_BEDS, FORELAND_BANDS)
-                    : basement(seed, c, x, y, z, depth - c.cover() - 12);
+                    : basement(seed, c, x, y, z, depth - c.cover() - 12, cur);
             // An arc's lavas and ash lie over everything to a good depth; under them, older flows and dikes, and
             // the plutons that fed them.
             case ARC -> depth > c.plutonTop() ? c.pluton()
                     : depth < 22 + c.bedShift() * 2
                     ? pick(ARC_BEDS, salt ^ 0x60L, Math.floorDiv(depth + c.bedShift(), thick(c, 4)))
-                    : pick(ARC_ROOT, salt ^ 0x68L, lump(seed, 0x68L, x, y, z, 3));
-            case PRISM -> body(seed, x, y, z, pick(PRISM_ROCKS, salt ^ 0x70L, lump(seed, 0x70L, x, y, z, 2)));
-            case RIFT -> rift(seed, salt, c, x, y, z, depth);
-            case SHEAR_ZONE -> depth > 40 ? basement(seed, c, x, y, z, depth - 40)
+                    : pick(ARC_ROOT, salt ^ 0x68L, lump(seed, 0x68L, x, y, z, 3, cur));
+            case PRISM -> body(seed, x, y, z, pick(PRISM_ROCKS, salt ^ 0x70L, lump(seed, 0x70L, x, y, z, 2, cur)), cur);
+            case RIFT -> rift(seed, salt, c, x, y, z, depth, cur);
+            case SHEAR_ZONE -> depth > 40 ? basement(seed, c, x, y, z, depth - 40, cur)
                     : pick(SHEAR_BANDS, salt ^ 0x90L, Math.floorDiv((int) Math.floor(c.folded()), thick(c, 3)));
             case HOTSPOT -> depth < 50 ? pick(HOTSPOT_BEDS, salt ^ 0xA0L, Math.floorDiv(depth + c.bedShift(), thick(c, 5)))
-                    : body(seed, x, y, z, Rock.GABBRO);
+                    : body(seed, x, y, z, Rock.GABBRO, cur);
             case OCEAN_FLOOR -> depth < 8 ? ((h >>> 5) & 3) == 0 ? Rock.SMOOTH_BASALT : Rock.BASALT
-                    : depth < 30 ? body(seed, x, y, z, Rock.GABBRO)
-                    : body(seed, x, y, z, pick(MANTLE, salt ^ 0xB0L, lump(seed, 0xB0L, x, y, z, 3)));
+                    : depth < 30 ? body(seed, x, y, z, Rock.GABBRO, cur)
+                    : body(seed, x, y, z, pick(MANTLE, salt ^ 0xB0L, lump(seed, 0xB0L, x, y, z, 3, cur)), cur);
         });
     }
 
@@ -272,13 +295,13 @@ public final class Lithology {
     }
 
     /** A rift's floor holds basalt flows and sediment, deepest on the axis; its shoulders are basement, cut by dikes. */
-    private static Rock rift(long seed, long salt, Column c, int x, int y, int z, int depth) {
+    private static Rock rift(long seed, long salt, Column c, int x, int y, int z, int depth, Cursor cur) {
         int fill = riftFill(c);
         if (depth < fill) return bed(c, salt ^ 0x80L, y + c.bedShift(), RIFT_FILL, RIFT_BANDS);
         double dikes = c.layers().dikes();
         int spacing = dikes == 1.0 ? 41 : dikes <= 0.0 ? 0 : Math.max(4, (int) Math.round(41 / dikes));
         if (c.dike() && spacing > 0 && Math.floorMod((int) Math.floor(c.folded()), spacing) < 2) return Rock.GABBRO;
-        return basement(seed, c, x, y, z, depth - fill);
+        return basement(seed, c, x, y, z, depth - fill, cur);
     }
 
     /**
@@ -321,9 +344,9 @@ public final class Lithology {
      * the generator's stone stays, which reads as the same crystalline country rock. Every block laid is a write to the
      * chunk, and this is most of a column's volume.
      */
-    private static Rock basement(long seed, Column c, int x, int y, int z, int below) {
+    private static Rock basement(long seed, Column c, int x, int y, int z, int below, Cursor cur) {
         if (below < BASEMENT_TOP) return c.basement();
-        return body(seed, x, y, z, c.basement());
+        return body(seed, x, y, z, c.basement(), cur);
     }
 
     /**
@@ -338,8 +361,8 @@ public final class Lithology {
      * The sea floor's gabbro and mantle, the prism and a hotspot's roots come this way as the basement does: laid
      * whole, every cave wall was the mod's rock and read as painted rather than as ground.
      */
-    private static Rock body(long seed, int x, int y, int z, Rock rock) {
-        return ValueNoise.noise3D(x + shiftX(seed), y, z + shiftZ(seed), BODY_SCALE, BODY_SCALE) > BODY_CUT ? rock : Rock.KEEP;
+    private static Rock body(long seed, int x, int y, int z, Rock rock, Cursor cur) {
+        return noise3D(cur, BODY, x + shiftX(seed), y, z + shiftZ(seed), BODY_SCALE) > BODY_CUT ? rock : Rock.KEEP;
     }
 
     /** How far, blocks, and over what distance the walls of the deep rock bodies wander. */
@@ -351,13 +374,13 @@ public final class Lithology {
      * side. Looked up at a point the noise pushes a few blocks about, the walls wander and the bodies come out as
      * rounded lumps of different sizes, as dikes and pods are. Worlds made before round 142 keep the cubes.
      */
-    private static long lump(long seed, long salt, int x, int y, int z, int yShift) {
+    private static long lump(long seed, long salt, int x, int y, int z, int yShift, Cursor cur) {
         if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.ROUND_BODIES)) {
             int sx = shiftX(seed), sz = shiftZ(seed);
-            int wx = x + (int) Math.round(LUMP * ValueNoise.noise3D(x + sx + 1777, y, z + sz, LUMP_SCALE, LUMP_SCALE));
-            int wz = z + (int) Math.round(LUMP * ValueNoise.noise3D(x + sx, y + 913, z + sz + 2333, LUMP_SCALE, LUMP_SCALE));
-            int wy = y + (int) Math.round(0.6 * LUMP * ValueNoise.noise3D(x + sx + 4111, y, z + sz + 811, LUMP_SCALE, LUMP_SCALE));
+            int wx = x + (int) Math.round(LUMP * noise3D(cur, LUMP_X, x + sx + 1777, y, z + sz, LUMP_SCALE));
+            int wz = z + (int) Math.round(LUMP * noise3D(cur, LUMP_Z, x + sx, y + 913, z + sz + 2333, LUMP_SCALE));
+            int wy = y + (int) Math.round(0.6 * LUMP * noise3D(cur, LUMP_Y, x + sx + 4111, y, z + sz + 811, LUMP_SCALE));
             return SeedHash.hash(seed ^ salt, wx >> 3, wz >> 3, wy >> yShift);
         }
         return SeedHash.hash(seed ^ salt, x >> 3, z >> 3, y >> yShift);

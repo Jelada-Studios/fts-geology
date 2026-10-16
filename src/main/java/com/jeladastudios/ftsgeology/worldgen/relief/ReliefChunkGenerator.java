@@ -252,7 +252,7 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
             return lithology;
         }
 
-        BlockState at(int k, int y) {
+        BlockState at(int k, int y, com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.Cursor cur) {
             int x = minX + (k >> 4), z = minZ + (k & 15);
             if (y < -59 && (y <= -64 || bedrock.at(x, y, z).nextFloat() < (-59 - y) / 5.0)) return BEDROCK;
             if (lithology) {
@@ -262,7 +262,7 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
                             com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.params(), x, z);
                     columns[k] = c;
                 }
-                BlockState r = com.jeladastudios.ftsgeology.worldgen.lithology.LithologyRule.deep(seed, c, x, y, z, top[k]);
+                BlockState r = com.jeladastudios.ftsgeology.worldgen.lithology.LithologyRule.deep(seed, c, x, y, z, top[k], cur);
                 if (r != null) return r;
             }
             if (y < 8 && (y <= 0 || deepslate.at(x, y, z).nextFloat() < (8 - y) / 8.0)) return DEEPSLATE;
@@ -309,13 +309,16 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
             }
             // Set without the section's counts kept block by block, and counted once at the end.
             PalettedContainer<BlockState> states = section.getStates();
+            // Each column's rock read from the bottom up, its noises kept between blocks: the section's own, as the
+            // sections are laid side by side.
+            var cur = deep.rock() ? new com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.Cursor() : null;
             for (int dx = 0; dx < 16; dx++) {
                 for (int dz = 0; dz < 16; dz++) {
                     int k = dx * 16 + dz;
                     int t = top[k], band = t - BAND;
                     int end = Math.min(y0 + 15, Math.max(t, SEA_TOP));
                     for (int y = y0; y <= end; y++) {
-                        BlockState b = y > t ? water : y >= band ? stone : deep.at(k, y);
+                        BlockState b = y > t ? water : y >= band ? stone : deep.at(k, y, cur);
                         states.getAndSetUnchecked(dx, y - y0, dz, b);
                     }
                 }
