@@ -142,7 +142,7 @@ public final class ReliefGround {
     }
 
     private static final ThreadLocal<double[][]> SCRATCH =
-            ThreadLocal.withInitial(() -> new double[][] {new double[LargeForm.FIELDS], new double[CLASSES], new double[1]});
+            ThreadLocal.withInitial(() -> new double[][] {new double[LargeForm.FIELDS], new double[CLASSES], new double[2]});
 
     /**
      * The ground at a single column, worked out on its own rather than read off a tile: for the river network, which
@@ -165,24 +165,25 @@ public final class ReliefGround {
         double base = metres(seed, p, x, z, fields, classes, false);
         double tex = ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes);
         double cut = valleys.cut(x, z, ReliefValleys.sides(classes) * wander(seed, x, z), blocks(base), above);
-        return ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, cut, above[0]));
+        return ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, cut, above[0], above[1]), cut);
     }
 
     /** The ground at a column as the valleys leave it, with no named mountain on it: what one is laid into. */
     static double plainAt(int x, int z) {
         // Its own scratch: asked from inside the ground of a column, which is still holding the shared one.
-        double[][] s = {new double[LargeForm.FIELDS], new double[CLASSES], new double[1]};
+        double[][] s = {new double[LargeForm.FIELDS], new double[CLASSES], new double[2]};
         long seed = Relief.seed();
         GeologyParams p = Relief.params();
         double base = metres(seed, p, x, z, s[0], s[1], false);
         double tex = ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, s[1]) : Detail.metres(seed, x, z, s[1]);
         ReliefValleys.Channels valleys = ReliefValleys.tile(x >> SHIFT, z >> SHIFT);
         double cut = valleys.cut(x, z, ReliefValleys.sides(s[1]) * wander(seed, x, z), blocks(base), s[2]);
-        return finish(base, tex, cut, s[2][0]);
+        return finish(base, tex, cut, s[2][0], s[2][1]);
     }
 
     /** The layers of the ground a measuring tool can ask for ({@code /geology terrain dump ... layer}). */
-    public static final String[] LAYERS = {"ground", "base", "texture", "cut", "drainage", "landmark", "kind"};
+    public static final String[] LAYERS = {"ground", "base", "texture", "cut", "drainage", "landmark", "kind", "trough",
+            "floor", "above"};
 
     /**
      * One layer of the ground at a column, in metres, unrounded, for tools: the ground itself over the sea, its broad
@@ -190,7 +191,7 @@ public final class ReliefGround {
      * mountain adds, and the kind of country (0 flat to 400 high mountains).
      */
     public static double layer(int which, int x, int z) {
-        double[][] s = {new double[LargeForm.FIELDS], new double[CLASSES], new double[1]};
+        double[][] s = {new double[LargeForm.FIELDS], new double[CLASSES], new double[2]};
         long seed = Relief.seed();
         GeologyParams p = Relief.params();
         double base = metres(seed, p, x, z, s[0], s[1], false);
@@ -206,6 +207,12 @@ public final class ReliefGround {
                 for (int c = 0; c < CLASSES; c++) k += 100 * c * s[1][c];
                 yield k;
             }
+            case 7 -> 100 * ReliefValleys.tile(x >> SHIFT, z >> SHIFT).nearest(x, z, 0);
+            case 8 -> METRES_PER_BLOCK * ReliefValleys.tile(x >> SHIFT, z >> SHIFT).nearest(x, z, 1);
+            case 9 -> {
+                ReliefValleys.tile(x >> SHIFT, z >> SHIFT).cut(x, z, ReliefValleys.sides(s[1]) * wander(seed, x, z), blocks(base), s[2]);
+                yield METRES_PER_BLOCK * Math.min(1000, s[2][0]);
+            }
             default -> (exactAt(x, z) - SEA) * METRES_PER_BLOCK;
         };
     }
@@ -215,13 +222,32 @@ public final class ReliefGround {
         return 1.0 + 0.35 * Simplex.fbm(seed ^ 0x51DEL, x, z, 420, 2, 0.5);
     }
 
-    /** The ground from its broad shape, its texture, the valleys' cut and the height over a valley's floor. */
-    private static double finish(double base, double tex, double cut, double above) {
+    /**
+     * The ground from its broad shape, its texture, the valleys' cut, the height over a valley's floor and how much
+     * that valley is a glacier's trough.
+     */
+    private static double finish(double base, double tex, double cut, double above, double ice) {
         // And the deeper the cut, the less of the texture is left on it: the cut is the valley side, and the texture
         // laid whole over a side already as steep as the rock holds made cliffs of it.
-        double fade = (0.25 + 0.75 * smooth(above / 25.0)) * (1.0 - 0.2 * smooth(cut / 80.0));
-        return blocks(base + tex * fade) - cut;
+        // A trough's floor keeps hardly any: the ice and the gravel after it laid it flat. A river's own floor keeps a
+        // quarter; with less, every small valley's floor was a slot with walls where the texture came back.
+        double floor = 0.25 - 0.2 * ice;
+        double fade = (floor + (1 - floor) * smooth(above / 25.0)) * (1.0 - 0.2 * smooth(cut / 80.0));
+        double m = base + tex * fade;
+        // Where the broad shape stands clear of the sea, its texture's hollows keep over it too: dug under its level,
+        // they stood full of the sea's water far inland, small seas in a plain. A coast's own low ground is left be.
+        double clear = smooth((base - 20.0) / 30.0);
+        if (clear > 0 && m < INLAND_FLOOR + 40.0) {
+            m += clear * (INLAND_FLOOR + 2.0 * Math.log1p(Math.exp((m - INLAND_FLOOR) / 2.0)) - m);
+        }
+        // Nor does the texture take a valley's floor under the valley the river cut: a patch's broad low dug the floor
+        // tens of metres under the bed, a pit the river could not run out of, under the sea's level and full of it.
+        double valley = blocks(base) - cut;
+        return Math.max(blocks(m) - cut, valley - 1.0 - 24.0 * smooth(above / 25.0));
     }
+
+    /** The lowest the textured ground inland goes, in metres over the sea. */
+    private static final double INLAND_FLOOR = 4.0;
 
     /** Blocks between the samples the valleys' cut is worked out at in a tile, and samples along a side. */
     private static final int VSTEP = 8, VN = SIZE / VSTEP + 1;
@@ -236,17 +262,19 @@ public final class ReliefGround {
         int x0 = tx << SHIFT, z0 = tz << SHIFT;
         float[] h = new float[N * N];
         ReliefValleys.Channels valleys = ReliefValleys.tile(tx, tz);
-        double[] above = new double[1];
+        double[] above = new double[2];
         double[] fields = new double[LargeForm.FIELDS], classes = new double[CLASSES];
         // The cut is smooth but for a valley's floor, which the river's own channel is cut into anyway: worked out
         // every eight blocks and read between, a quarter of the work.
-        float[] cut = new float[VN * VN], over = new float[VN * VN];
+        float[] cut = new float[VN * VN], over = new float[VN * VN], ice = new float[VN * VN];
+        ReliefValleys.Index index = valleys.index(x0, z0, x0 + SIZE, z0 + SIZE);
         for (int i = 0; i < VN; i++) {
             for (int j = 0; j < VN; j++) {
                 int x = x0 + i * VSTEP, z = z0 + j * VSTEP;
                 double base = metres(seed, p, x, z, fields, classes, false);
-                cut[i * VN + j] = (float) valleys.cut(x, z, ReliefValleys.sides(classes) * wander(seed, x, z), blocks(base), above);
+                cut[i * VN + j] = (float) valleys.cut(x, z, ReliefValleys.sides(classes) * wander(seed, x, z), blocks(base), above, index);
                 over[i * VN + j] = (float) Math.min(1000.0, above[0]);
+                ice[i * VN + j] = (float) above[1];
             }
         }
         for (int i = 0; i < N; i++) {
@@ -254,8 +282,9 @@ public final class ReliefGround {
                 int x = x0 + i * STEP, z = z0 + j * STEP;
                 double base = metres(seed, p, x, z, fields, classes, false);
                 double tex = ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes);
-                h[i * N + j] = (float) ReliefLandmarks.ground(seed, p, x, z, finish(base, tex,
-                        bilinear(cut, VN, VSTEP, i * STEP, j * STEP), bilinear(over, VN, VSTEP, i * STEP, j * STEP)));
+                double c = bilinear(cut, VN, VSTEP, i * STEP, j * STEP);
+                h[i * N + j] = (float) ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, c,
+                        bilinear(over, VN, VSTEP, i * STEP, j * STEP), bilinear(ice, VN, VSTEP, i * STEP, j * STEP)), c);
             }
         }
         float[] cont = new float[CN * CN], eros = new float[CN * CN];
@@ -311,12 +340,15 @@ public final class ReliefGround {
         double ridge = fields[LargeForm.RIDGE], transform = fields[LargeForm.TRANSFORM], plume = fields[LargeForm.PLUME];
         double landness = smooth((c + 0.05) / 0.35);
         // A belt is not one height along its length: its massifs and its low passes come and go over tens of kilometres.
-        double along = 0.5 + 0.5 * smooth((Simplex.fbm(seed ^ 0x5717L, x, z, 26000, 2, 0.5) + 0.3) / 0.6);
+        // Its passes come down to seven tenths of it, not half: at half, a belt broke up into separate massifs.
+        double along = 0.7 + 0.3 * smooth((Simplex.fbm(seed ^ 0x5717L, x, z, 26000, 2, 0.5) + 0.3) / 0.6);
         collision *= along;
         arc *= 0.6 + 0.4 * along;
 
         // The broad lifts and drops, each from its own field.
-        base += (1300.0 + 2700.0 * clamp(strength, 0, 1)) * collision;
+        // A young belt stands two kilometres high on average and more where it is pressed hardest (the Alps, the
+        // Himalaya): lifted 1.3 km, a slow one was a country of hills a few hundred metres deep.
+        base += (2000.0 + 3000.0 * clamp(strength, 0, 1)) * collision;
         base += 750.0 * worn;
         base += (landness > 0.5 ? 1500.0 : 3600.0) * arc;
         base -= 2600.0 * trench * (1 - landness);
@@ -325,7 +357,9 @@ public final class ReliefGround {
         base += (landness > 0.5 ? 600.0 : 900.0) * plume;
 
         // What kind of country it is: the tectonic grip first, the quiet interior split by a slow noise.
-        double tect = Math.max(Math.max(collision * (0.55 + 0.45 * strength), worn * 0.62),
+        // A collision belt is mountains for as high as it is lifted, gentle or not: read by its strength alone, a slow
+        // collision's belt -- lifted a kilometre and more -- was country of hills, with the hills' texture and slopes.
+        double tect = Math.max(Math.max(collision * (0.72 + 0.28 * strength), worn * 0.62),
                 Math.max(Math.max(arc * 0.85, shoulder * 0.75), Math.max(transform * 0.45, plume * 0.4)));
         double mtn = smooth((tect - 0.55) / 0.3);
         double low = smooth((tect - 0.3) / 0.25) - mtn;
@@ -333,7 +367,8 @@ public final class ReliefGround {
         double interior = 1.0 - smooth((tect - 0.12) / 0.2);
         double n = Simplex.fbm(seed ^ 0x1A7DL, x, z, 14000, 3, 0.5);
         double hillsIn = interior * 0.8 * smooth((n - 0.05) / 0.3);
-        double flat = interior * (1 - smooth((n + 0.12) / 0.3));
+        // About a quarter of the land flat plain, as on Earth; the rest of a quiet interior rolls.
+        double flat = interior * (1 - smooth((n + 0.22) / 0.3));
         flat = Math.max(flat, graben * 0.9);
         double rolling = Math.max(0, interior - hillsIn - flat);
         classes[FLAT] = flat;

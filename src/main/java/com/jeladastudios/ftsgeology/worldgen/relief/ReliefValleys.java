@@ -37,6 +37,11 @@ final class ReliefValleys {
      * cut from every node, the lattice's own straight edges combed the hills into ridges along its axes.
      */
     private static final int CHANNEL = 40;
+    /**
+     * And in high mountains about six: a young belt is cut by valleys every two or three kilometres, ridge after
+     * ridge, and with only the big ones cut its slopes between were the texture's hummocks.
+     */
+    private static final int MOUNTAIN_CHANNEL = 15;
     /** How far from its bed a valley's side may reach, in blocks. */
     static final double REACH = 640.0;
     /** How far and over what length the valleys are bent from the lattice's lines, in blocks. */
@@ -48,8 +53,14 @@ final class ReliefValleys {
     /** Square kilometres a node drains. */
     private static final double NODE_KM2 = CELL * CELL * ReliefGround.METRES_PER_BLOCK * ReliefGround.METRES_PER_BLOCK / 1e6;
 
-    /** The channel steepness of each kind of country at a square kilometre of catchment. */
-    private static final double[] STEEPNESS = {0.02, 0.035, 0.06, 0.15, 0.3};
+    /**
+     * The channel steepness of each kind of country at a square kilometre of catchment. A young belt's streams fall
+     * steeply (a steepness index of 300 m^0.9 and more in the Alps and the Himalaya, 0.6 at a square kilometre): at
+     * half that, every head stood low and the belt was cut down to rolling hills between its valleys. A plain's big
+     * rivers fall a metre or two a kilometre (the Great Plains', the Danube's on its plain): at less, a plain standing a
+     * few hundred metres over the sea had them cut into it two hundred metres deep, a plateau of V valleys.
+     */
+    private static final double[] STEEPNESS = {0.05, 0.075, 0.1, 0.22, 0.6};
     /** How far and over what length the drainage's reading of the ground is bent, in blocks. */
     private static final double DRAIN_WARP = 90, DRAIN_WARP_SCALE = 650;
     /**
@@ -127,6 +138,9 @@ final class ReliefValleys {
                 synchronized (TILES) {
                     TILES.clear();
                 }
+                synchronized (READINGS) {
+                    READINGS.clear();
+                }
             }
             return lattice;
         }
@@ -142,6 +156,9 @@ final class ReliefValleys {
         }
         synchronized (PROFILE) {
             PROFILE.clear();
+        }
+        synchronized (READINGS) {
+            READINGS.clear();
         }
     }
 
@@ -173,9 +190,11 @@ final class ReliefValleys {
             Float f = known(cur);
             if (f != null) { base = f; break; }
             // A river ends at the sea's surface: graded to the sea floor, every valley's lower course was drowned.
-            if (l.isSea(cur)) { base = Math.max(l.g(cur), ReliefGround.SEA - 1); remember(cur, base); break; }
+            // Carried on as the float it is kept as: carried on unrounded, a bed came out a hair different as its
+            // drainage was worked out fresh or read back, and so with the order the threads asked in.
+            if (l.isSea(cur)) { base = (float) Math.max(l.g(cur), ReliefGround.SEA - 1); remember(cur, base); break; }
             long r = l.receiver(cur);
-            if (r == Long.MIN_VALUE || path.size() > 200_000) { base = l.g(cur); remember(cur, base); break; }
+            if (r == Long.MIN_VALUE || path.size() > 200_000) { base = (float) l.g(cur); remember(cur, base); break; }
             path.add(cur);
             cur = r;
         }
@@ -190,7 +209,7 @@ final class ReliefValleys {
             double slope = steepness(nx, nz) * Math.pow(a, -0.45);
             // A lake's bed is its water: the rivers coming in are graded to it, and its floor is left as it lies.
             double top = Math.max(l.g(n), l.fill(n));
-            double z = Math.min(top, below + slope * d);
+            double z = (float) Math.min(top, below + slope * d);
             remember(n, z);
             below = z;
             down = n;
@@ -224,20 +243,50 @@ final class ReliefValleys {
      * half way along the edge out of it. Two rivers meeting end their curves at the same middle, so they join smoothly.
      */
     static final class Channels {
-        final float[] ax, az, bx, bz, za, zb, half;
+        final float[] ax, az, bx, bz, za, zb, half, trough;
         final int n;
 
-        Channels(float[] ax, float[] az, float[] bx, float[] bz, float[] za, float[] zb, float[] half, int n) {
+        Channels(float[] ax, float[] az, float[] bx, float[] bz, float[] za, float[] zb, float[] half, float[] trough, int n) {
             this.ax = ax; this.az = az; this.bx = bx; this.bz = bz; this.za = za; this.zb = zb; this.half = half;
+            this.trough = trough;
             this.n = n;
+        }
+
+        /** For tools: the trough share (which 0) or the floor's half width (which 1) of the run nearest here. */
+        double nearest(double x, double z, int which) {
+            long seed = Relief.seed();
+            double wx = x + BEND * Simplex.fbm(seed ^ 0x3B1DL, x, z, BEND_SCALE, 2, 0.5)
+                    + KINK * Simplex.noise(seed ^ 0x2C4FL, x, z, KINK_SCALE);
+            z = z + BEND * Simplex.fbm(seed ^ 0x5E77L, x, z, BEND_SCALE, 2, 0.5)
+                    + KINK * Simplex.noise(seed ^ 0x6A91L, x, z, KINK_SCALE);
+            x = wx;
+            double best = Double.MAX_VALUE, v = 0;
+            for (int i = 0; i < n; i++) {
+                double ex = bx[i] - ax[i], ez = bz[i] - az[i];
+                double len2 = ex * ex + ez * ez;
+                double t = len2 > 0 ? ((x - ax[i]) * ex + (z - az[i]) * ez) / len2 : 0;
+                t = t < 0 ? 0 : t > 1 ? 1 : t;
+                double px = ax[i] + t * ex - x, pz = az[i] + t * ez - z, d2 = px * px + pz * pz;
+                if (d2 < best) {
+                    best = d2;
+                    v = which == 0 ? trough[i] : half[i];
+                }
+            }
+            return v;
         }
 
         /**
          * How deep the valleys cut into ground standing at {@code ground} here, in blocks: the most any run's bed and
          * sides leave of it, faded out towards the reach of a valley's sides so no valley ends in an edge.
-         * {@code above} gets how far over its valley's floor the column stands along the side that cuts it deepest.
+         * {@code above} gets how far over its valley's floor the column stands along the side that cuts it deepest, and,
+         * when it has room for a second value, how much that valley is a glacier's trough.
          */
         double cut(double x, double z, double sides, double ground, double[] above) {
+            return cut(x, z, sides, ground, above, null);
+        }
+
+        /** The cut, looking over only the runs {@code index} (which may be null) lists as in reach of the place. */
+        double cut(double x, double z, double sides, double ground, double[] above, Index index) {
             // The valleys are bent where they are read: a run of the lattice along its axis left a valley, and the sides
             // either side of it, dead straight for kilometres, and its right-angle turns square corners in the hills.
             long seed = Relief.seed();
@@ -246,8 +295,11 @@ final class ReliefValleys {
             z = z + BEND * Simplex.fbm(seed ^ 0x5E77L, x, z, BEND_SCALE, 2, 0.5)
                     + KINK * Simplex.noise(seed ^ 0x6A91L, x, z, KINK_SCALE);
             x = wx;
-            double best = Double.NEGATIVE_INFINITY, second = Double.NEGATIVE_INFINITY, floor = Double.POSITIVE_INFINITY;
-            for (int i = 0; i < n; i++) {
+            double best = Double.NEGATIVE_INFINITY, second = Double.NEGATIVE_INFINITY, floor = Double.POSITIVE_INFINITY, ice = 0;
+            int[] runs = index == null ? null : index.near(x, z);
+            int count = runs == null ? n : runs.length;
+            for (int r = 0; r < count; r++) {
+                int i = runs == null ? r : runs[r];
                 double ex = bx[i] - ax[i], ez = bz[i] - az[i];
                 double len2 = ex * ex + ez * ez;
                 double t = len2 > 0 ? ((x - ax[i]) * ex + (z - az[i]) * ez) / len2 : 0;
@@ -258,14 +310,17 @@ final class ReliefValleys {
                 double d = Math.sqrt(d2);
                 // The valley's floor stands a block and a half over the river's water: its floodplain, not its channel.
                 double bed = za[i] + t * (zb[i] - za[i]) + FLOODPLAIN;
-                double side = sides * Math.max(0, d - half[i]);
+                double depth = ground - bed;
+                // A trough a glacier wore: its walls rise steep from the floor to a shoulder, its sides above at the
+                // rock's own slope.
+                double wall = trough[i] * Math.min(TROUGH_SHARE * Math.max(0, depth), TROUGH_WALL);
+                double side = sideAt(sides, trough[i], wall, Math.max(0, d - half[i]));
                 // A valley deeper than its sides can climb out of within the reach lets the rest of its depth go across
                 // the reach, so it meets the ground before the reach does. Cut only by its sides, a deep valley on a
                 // high plain stopped at the reach in a scarp: a ring round every river's head, a straight edge beside
                 // every straight run. A valley its sides close in time is left as they make it.
-                double depth = ground - bed;
                 double span = CLOSE * REACH - half[i];
-                double excess = Math.max(0, depth - sides * span) * ReliefGround.smooth((d - half[i]) / span);
+                double excess = Math.max(0, depth - sideAt(sides, trough[i], wall, span)) * ReliefGround.smooth((d - half[i]) / span);
                 double fade = d < CLOSE * REACH ? 1 : ReliefGround.smooth((REACH - d) / ((1 - CLOSE) * REACH));
                 // Faded towards the reach not to nothing but far under it, so the soft maximum below loses the valley smoothly.
                 double c = (depth - side - excess) * fade - (1 - fade) * 12 * SOFT;
@@ -273,20 +328,158 @@ final class ReliefValleys {
                     second = best;
                     best = c;
                 } else if (c > second) second = c;
-                if (depth > 0) floor = Math.min(floor, side + excess);
+                if (depth > 0 && side + excess < floor) {
+                    floor = side + excess;
+                    ice = trough[i];
+                }
             }
-            if (above != null) above[0] = floor;
+            if (above != null) {
+                above[0] = floor;
+                if (above.length > 1) above[1] = ice;
+            }
             // A soft maximum, over the valleys and over none: where two valleys' sides meet the crest between them is
             // rounded, and so is a valley's rim, instead of the creases of planes meeting -- which, on ground with little
             // texture over it, faceted the country like a cut stone.
             // Only the two deepest and none: many valleys in reach each a little short of a place would add up to a cut
             // where none reaches.
+            // The second valley rounds the crest only as far as it cuts here itself: counted whole, two valleys that both
+            // stopped short of a place, each a little under nothing, added up to a cut of seventy metres there -- a pit
+            // in the middle of a plain no valley reached, under the sea's level and full of it.
             double top = Math.max(0, best);
             double sum = Math.exp(-top / SOFT);
             if (best > top - 12 * SOFT) sum += Math.exp((best - top) / SOFT);
-            if (second > top - 12 * SOFT) sum += Math.exp((second - top) / SOFT);
+            if (second > 0) sum += ReliefGround.smooth(second / (2 * SOFT)) * Math.exp((second - top) / SOFT);
             return Math.max(0, top + SOFT * Math.log(sum) - SOFT * Math.log(2));
         }
+
+        /** The runs in reach of each square of a grid over a rectangle, for the many reads a tile makes there. */
+        Index index(double x0, double z0, double x1, double z1) {
+            return new Index(this, x0, z0, x1, z1);
+        }
+    }
+
+    /**
+     * The runs of a set of {@link Channels} that can reach into each square of a grid over a rectangle. A tile reads the
+     * cut a thousand times, and each read looked over every run gathered for the tile, most of them out of its reach.
+     * A run is listed for a square where its bounds come within a valley side's reach of the square, so a read there
+     * still meets every run that can cut it, and in the same order: the same cut, from a run in two or three.
+     */
+    static final class Index {
+        /** Blocks a side of a square, and how far past the rectangle the grid goes for the bending of the reads. */
+        private static final double SIDE = 64, MARGIN = 128;
+        private final double gx, gz;
+        private final int cells;
+        private final int[][] runs;
+
+        Index(Channels c, double x0, double z0, double x1, double z1) {
+            gx = x0 - MARGIN;
+            gz = z0 - MARGIN;
+            cells = (int) Math.ceil((Math.max(x1 - x0, z1 - z0) + 2 * MARGIN) / SIDE);
+            it.unimi.dsi.fastutil.ints.IntArrayList[] lists = new it.unimi.dsi.fastutil.ints.IntArrayList[cells * cells];
+            for (int k = 0; k < lists.length; k++) lists[k] = new it.unimi.dsi.fastutil.ints.IntArrayList();
+            // A block more than the reach: a run a hair outside it is passed over by the read anyway.
+            double reach = REACH + 1.0;
+            for (int i = 0; i < c.n; i++) {
+                double minX = Math.min(c.ax[i], c.bx[i]), maxX = Math.max(c.ax[i], c.bx[i]);
+                double minZ = Math.min(c.az[i], c.bz[i]), maxZ = Math.max(c.az[i], c.bz[i]);
+                int i0 = Math.max(0, (int) Math.floor((minX - reach - gx) / SIDE));
+                int i1 = Math.min(cells - 1, (int) Math.floor((maxX + reach - gx) / SIDE));
+                int j0 = Math.max(0, (int) Math.floor((minZ - reach - gz) / SIDE));
+                int j1 = Math.min(cells - 1, (int) Math.floor((maxZ + reach - gz) / SIDE));
+                for (int ci = i0; ci <= i1; ci++) {
+                    double rx0 = gx + ci * SIDE, dx = Math.max(0, Math.max(rx0 - maxX, minX - (rx0 + SIDE)));
+                    for (int cj = j0; cj <= j1; cj++) {
+                        double rz0 = gz + cj * SIDE, dz = Math.max(0, Math.max(rz0 - maxZ, minZ - (rz0 + SIDE)));
+                        if (dx * dx + dz * dz < reach * reach) lists[ci * cells + cj].add(i);
+                    }
+                }
+            }
+            runs = new int[lists.length][];
+            for (int k = 0; k < lists.length; k++) runs[k] = lists[k].toIntArray();
+        }
+
+        /** The runs that can reach a place, or null outside the grid, where every run is to be looked over. */
+        int[] near(double x, double z) {
+            double u = (x - gx) / SIDE, v = (z - gz) / SIDE;
+            if (!(u >= 0 && v >= 0 && u < cells && v < cells)) return null;
+            return runs[(int) u * cells + (int) v];
+        }
+    }
+
+    /** How steep a trough's walls rise from its floor. */
+    private static final double TROUGH_STEEP = 0.85;
+    /** How high a trough's walls reach: a share of the valley's depth, at most so many blocks. */
+    private static final double TROUGH_SHARE = 0.6, TROUGH_WALL = 60.0;
+    /** How much wider than a river's own floor a trough's floor is, at the most. */
+    private static final double TROUGH_WIDE = 2.5;
+
+    /**
+     * A valley side's height this far out from its floor: up its trough's wall first, if it has one, as much steeper
+     * than the side as the valley is a trough. A wall as steep as a whole trough's on a valley the ice hardly touched
+     * left a lip along every floor, a slot in the shaded relief.
+     */
+    private static double sideAt(double sides, double g, double wall, double u) {
+        if (wall <= 0) return sides * u;
+        double steep = sides + (TROUGH_STEEP - sides) * g;
+        if (steep <= sides) return sides * u;
+        // The side at its own slope, and the wall's extra steepness up to the shoulder, which it rounds over: a hard
+        // shoulder drew every trough's rim as a line in the shaded relief.
+        double up = wall / steep, t = u / up;
+        double f = t < 0.7 ? t : t < 1.3 ? 0.7 + (t - 0.7) - (t - 0.7) * (t - 0.7) / 1.2 : 1.0;
+        return sides * u + (steep - sides) * up * f;
+    }
+
+    /**
+     * How much a valley is a glacier's trough, 0 to 1: a big valley's in a mountain belt. Ice filled the big valleys of
+     * the high belts and wore them to wide flat floors between steep walls (the Alps' and the Rockies' valleys); a
+     * river's own valley is a narrow V, and with only those a belt was soft rolled country with nowhere flat in it.
+     */
+    private static double trough(DrainageLattice l, long k, double km2) {
+        // How high the ground round the valley stands, not the kind of country: the ice filled the valleys of every
+        // high country, and the kind of country a belt's slopes read as was hills as often as mountains.
+        return ReliefGround.smooth((km2 - 15) / 150) * reading(l, k, HIGH);
+    }
+
+    /** Between these heights of the ground round it, in metres, a big valley goes from a river's to a glacier's. */
+    private static final double TROUGH_LOW = 600, TROUGH_HIGH = 1500;
+
+    /**
+     * What a node's country asks of its valley, read once: the catchment a valley is cut from there, and how far the
+     * ground round it stands between a river's height and a glacier's. A tile gathers the runs of every node out to the
+     * reach of their sides, and so each node is gathered by some fifty tiles; read anew each time, it was most of what
+     * working out a tile's valleys cost.
+     */
+    private static final Map<Long, double[]> READINGS = new LinkedHashMap<>(1 << 10, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, double[]> e) {
+            return size() > 4096;
+        }
+    };
+    /** Nodes along a side of a block of readings, and the readings a node has. */
+    private static final int READ_SHIFT = 4, READ_SIDE = 1 << READ_SHIFT, READ_MASK = READ_SIDE - 1, THRESHOLD = 0, HIGH = 1;
+
+    /** A node's threshold ({@link #THRESHOLD}) or its ground's share of a trough's height ({@link #HIGH}). */
+    private static double reading(DrainageLattice l, long k, int which) {
+        int i = DrainageLattice.ki(k), j = DrainageLattice.kj(k);
+        long key = ((long) (i >> READ_SHIFT) << 32) ^ ((j >> READ_SHIFT) & 0xFFFFFFFFL);
+        double[] r;
+        synchronized (READINGS) {
+            r = READINGS.get(key);
+            if (r == null) {
+                r = new double[2 * READ_SIDE * READ_SIDE];
+                java.util.Arrays.fill(r, Double.NaN);
+                READINGS.put(key, r);
+            }
+        }
+        int o = 2 * ((i & READ_MASK) + READ_SIDE * (j & READ_MASK));
+        // Two threads may both read a node: each works out the same two numbers.
+        if (Double.isNaN(r[o]) || Double.isNaN(r[o + 1])) {
+            double[][] s = SCRATCH.get();
+            double m = ReliefGround.metres(Relief.seed(), Relief.params(), (int) l.x(k), (int) l.z(k), s[0], s[1], false);
+            r[o] = threshold(s[1]);
+            r[o + 1] = ReliefGround.smooth((m - TROUGH_LOW) / (TROUGH_HIGH - TROUGH_LOW));
+        }
+        return r[o + which];
     }
 
     private static final Map<Long, Channels> TILES = new LinkedHashMap<>(1024, 0.75f, true) {
@@ -329,12 +522,14 @@ final class ReliefValleys {
                 long k = DrainageLattice.key(i, j);
                 if (l.isSea(k)) continue;
                 int area = l.area(k);
-                if (area < CHANNEL) continue;
+                if (area < MOUNTAIN_CHANNEL) continue;
+                if (area < reading(l, k, THRESHOLD)) continue;
                 double kx = l.x(k), kz = l.z(k);
-                if (area < threshold(kx, kz)) continue;
                 long r = l.receiver(k);
                 double zk = profile(l, k);
-                double w = 1.0 + 1.25 * Math.sqrt(area * NODE_KM2);
+                double g = trough(l, k, area * NODE_KM2);
+                double w = (1.0 + 1.25 * Math.sqrt(area * NODE_KM2)) * (1.0 + TROUGH_WIDE * g);
+                out.trough = g;
                 if (r == Long.MIN_VALUE) {
                     out.add(kx, kz, kx, kz, zk, zk, w);
                     continue;
@@ -367,43 +562,45 @@ final class ReliefValleys {
     }
 
     /**
-     * How much catchment a valley is cut from where a node stands: a few times more on a plain, whose small streams
-     * run in the faintest of hollows, and cut from the lattice there they lined it with straight parallel grooves.
+     * How much catchment a valley is cut from where a node stands: three times more on a plain, whose small streams
+     * run in the faintest of hollows (five times, before the drainage wandered: cut from the lattice then they lined a
+     * plain with straight parallel grooves), less in high mountains.
      */
-    private static double threshold(double x, double z) {
-        double[][] s = SCRATCH.get();
-        ReliefGround.metres(Relief.seed(), Relief.params(), (int) x, (int) z, s[0], s[1], false);
-        double flat = s[1][ReliefGround.FLAT] + 0.6 * s[1][ReliefGround.ROLLING];
-        return CHANNEL * (1 + 4 * flat);
+    private static double threshold(double[] classes) {
+        double flat = classes[ReliefGround.FLAT] + 0.6 * classes[ReliefGround.ROLLING];
+        double mtn = classes[ReliefGround.MTN];
+        return (CHANNEL + (MOUNTAIN_CHANNEL - CHANNEL) * mtn) * (1 + 2 * flat);
     }
 
     /** Whether a channel comes into this node from above. */
     private static boolean fed(DrainageLattice l, long k) {
-        for (long d : l.donors(k)) if (l.area(d) >= CHANNEL) return true;
+        for (long d : l.donors(k)) if (l.area(d) >= MOUNTAIN_CHANNEL && l.area(d) >= reading(l, d, THRESHOLD)) return true;
         return false;
     }
 
     private static final class FloatList {
-        float[] a = new float[7 * 256];
+        float[] a = new float[8 * 256];
         int n;
+        /** The trough share of the runs added next. */
+        double trough;
 
         void add(double ax, double az, double bx, double bz, double za, double zb, double half) {
-            if (n * 7 + 7 > a.length) a = java.util.Arrays.copyOf(a, a.length * 2);
-            int o = n * 7;
+            if (n * 8 + 8 > a.length) a = java.util.Arrays.copyOf(a, a.length * 2);
+            int o = n * 8;
             a[o] = (float) ax; a[o + 1] = (float) az; a[o + 2] = (float) bx; a[o + 3] = (float) bz;
-            a[o + 4] = (float) za; a[o + 5] = (float) zb; a[o + 6] = (float) half;
+            a[o + 4] = (float) za; a[o + 5] = (float) zb; a[o + 6] = (float) half; a[o + 7] = (float) trough;
             n++;
         }
 
         Channels channels() {
             float[] ax = new float[n], az = new float[n], bx = new float[n], bz = new float[n], za = new float[n],
-                    zb = new float[n], half = new float[n];
+                    zb = new float[n], half = new float[n], trough = new float[n];
             for (int i = 0; i < n; i++) {
-                int o = i * 7;
+                int o = i * 8;
                 ax[i] = a[o]; az[i] = a[o + 1]; bx[i] = a[o + 2]; bz[i] = a[o + 3];
-                za[i] = a[o + 4]; zb[i] = a[o + 5]; half[i] = a[o + 6];
+                za[i] = a[o + 4]; zb[i] = a[o + 5]; half[i] = a[o + 6]; trough[i] = a[o + 7];
             }
-            return new Channels(ax, az, bx, bz, za, zb, half, n);
+            return new Channels(ax, az, bx, bz, za, zb, half, trough, n);
         }
     }
 }

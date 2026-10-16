@@ -29,7 +29,7 @@ public final class ReliefLandmarks {
     /** How far a crop may be squeezed or stretched upwards to stand at its height. */
     private static final double LEAST = 0.8, MOST = 1.75;
     /** Over what share of its crop a mountain comes down to the country round it. */
-    private static final double FADE = 0.45;
+    private static final double FADE = 0.6;
     /** Where round its middle, as a share of its reach, the ground a crop is laid into is read. */
     private static final double RING = 0.85;
     /** How much of the ground round a site has to be mountain. */
@@ -63,6 +63,34 @@ public final class ReliefLandmarks {
         return lift >= LEAST && lift <= SITE_MOST;
     }
 
+    /**
+     * Whether the range goes on round a named mountain's whole crop here, not its middle alone: on a core's edge a
+     * mountain came down on one side into low country, its foot a round rim against the hills. Asked of the sites near
+     * spawn first; eight more reads a candidate, too dear for the far rings, where a world with no young range near
+     * would look for minutes.
+     */
+    public static boolean surrounded(long seed, GeologyParams p, int which, int x, int z) {
+        double[][] s = SCRATCH.get();
+        double reach = 0.9 * Math.max(DemLibrary.landmarkHalfAlong(which), DemLibrary.landmarkHalfAcross(which))
+                / ReliefGround.METRES_PER_BLOCK;
+        double coreRound = 0;
+        for (int i = 0; i < 8; i++) {
+            double a = Math.PI * 2 * i / 8;
+            ReliefGround.metres(seed, p, (int) Math.round(x + Math.cos(a) * reach), (int) Math.round(z + Math.sin(a) * reach),
+                    s[0], s[1], false);
+            if (s[1][ReliefGround.LOWMTN] + s[1][ReliefGround.MTN] < ROUND_RANGE) return false;
+            coreRound += s[1][ReliefGround.MTN] / 8;
+        }
+        // In a young range's high country: the Matterhorn too, which in an old range's hills stood alone over them.
+        return coreRound >= (SUMMIT[which] > 6000.0 ? ROUND_CORE_GREAT : ROUND_CORE);
+    }
+
+    /**
+     * How much of the ground at every point round a site's crop has to be mountain, and how much high mountain round
+     * it on the whole, for the two great ones and for the Matterhorn.
+     */
+    private static final double ROUND_RANGE = 0.5, ROUND_CORE_GREAT = 0.4, ROUND_CORE = 0.25;
+
     /** Whether a rift's floor lies under a crop laid here, or near it. */
     public static boolean riftUnder(long seed, GeologyParams p, int which, int x, int z, double bearing) {
         double[][] s = SCRATCH.get();
@@ -81,9 +109,9 @@ public final class ReliefLandmarks {
 
     /**
      * The ground at a column with any named mountain on it, in blocks: {@code ground} as the valleys left it, given
-     * way to the mountain's own over its crop.
+     * way to the mountain's own over its crop, and {@code cut} how deep the valleys cut it here.
      */
-    static double ground(long seed, GeologyParams p, int x, int z, double ground) {
+    static double ground(long seed, GeologyParams p, int x, int z, double ground, double cut) {
         if (!DemLibrary.landmarksReady()) return ground;
         LandmarkSites.Site site = LandmarkSites.near(seed, p, x, z);
         if (site == null) return ground;
@@ -98,7 +126,10 @@ public final class ReliefLandmarks {
         if (env <= 0.0) return ground;
         double[] lay = lay(site);
         double own = ReliefGround.blocks(lay[0] + lay[1] * DemLibrary.landmark(which, along, across));
-        return ground + (own - ground) * env;
+        // The country's valleys run on into the mountain's foot, cut from it too, less and less towards its middle:
+        // laid over them, a mountain's foot was a smooth round rim with every valley round it stopping at it. All in all
+        // never deeper than the valley itself (1 - env^2 of it).
+        return ground + (own - ground) * env - env * (1 - env) * cut;
     }
 
     /**

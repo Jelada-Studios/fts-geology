@@ -70,7 +70,14 @@ public final class LandmarkSites {
             double bearing = SeedHash.rand01(SeedHash.mix(h ^ 0x77L)) * Math.PI * 2.0;
             double clear = Math.hypot(DemLibrary.landmarkHalfAlong(which), DemLibrary.landmarkHalfAcross(which))
                     / (TerrainFields.METRES_PER_BLOCK / p.horizontal()) + SPAWN_CLEAR;
-            Site found = ring(seed, p, which, turn, bearing, Math.max(NEAR_FROM, clear), NEAR_TO, NEAR_STEP, out, made, reach);
+            // The relief world first looks near spawn for a site with its range all round it, then for any.
+            boolean relief = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
+            Site found = relief
+                    ? ring(seed, p, which, turn, bearing, Math.max(NEAR_FROM, clear), NEAR_TO, NEAR_STEP, out, made, reach, true)
+                    : null;
+            if (found == null) {
+                found = ring(seed, p, which, turn, bearing, Math.max(NEAR_FROM, clear), NEAR_TO, NEAR_STEP, out, made, reach, false);
+            }
             if (found == null) {
                 // On out from where the near ring stopped. In the tall world the far ring began at twenty-five thousand,
                 // its layout's ten, and the ground between was never looked at: a world whose near belts the first two
@@ -79,7 +86,7 @@ public final class LandmarkSites {
                 // first of a few rings six kilometres apart.
                 boolean near = WorldgenRevision.has(WorldgenRevision.NEAR_LANDMARKS);
                 found = ring(seed, p, which, turn, bearing, near ? NEAR_TO : FROM * p.horizontal(), TO * p.horizontal(),
-                        (near ? NEAR_STEP : STEP) * p.horizontal(), out, made, reach);
+                        (near ? NEAR_STEP : STEP) * p.horizontal(), out, made, reach, false);
             }
             if (found == null) continue;
             out[made++] = found;
@@ -99,7 +106,7 @@ public final class LandmarkSites {
      * first belt is far away does not put all three in it.
      */
     private static Site ring(long seed, GeologyParams p, int which, double turn, double bearing, double from, double to,
-                             double step, Site[] out, int made, double reach) {
+                             double step, Site[] out, int made, double reach, boolean surrounded) {
         for (double r = from; r <= to; r += step) {
             int ring = Math.max(8, (int) (r / step) * 2);
             for (int i = 0; i < ring; i++) {
@@ -110,6 +117,9 @@ public final class LandmarkSites {
                 if (relief ? !com.jeladastudios.ftsgeology.worldgen.relief.ReliefLandmarks.suits(seed, p, which, cx, cz)
                         : !suits(seed, p, cx, cz)) continue;
                 if (tooNear(out, made, cx, cz, reach * APART)) continue;
+                if (surrounded && !com.jeladastudios.ftsgeology.worldgen.relief.ReliefLandmarks.surrounded(seed, p, which, cx, cz)) {
+                    continue;
+                }
                 if (relief ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefLandmarks.riftUnder(seed, p, which, cx, cz, bearing)
                         : WorldgenRevision.has(WorldgenRevision.CLEAR_LANDMARKS) && riftUnder(seed, p, which, cx, cz, bearing)) continue;
                 return new Site(which, cx, cz, bearing);

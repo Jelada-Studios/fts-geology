@@ -312,7 +312,7 @@ public final class LargeForm {
         boolean oceanic = s.plateKind().isOceanic(), otherOceanic = s.neighbourKind().isOceanic();
         switch (type) {
             case CONVERGENT_COLLISION -> {
-                double k = kernel(d / COLLISION_HALF);
+                double k = plateau(d / COLLISION_HALF);
                 if (TerrainFields.worn(s, seed)) out[WORN] = Math.max(out[WORN], k);
                 else {
                     out[COLLISION] = Math.max(out[COLLISION], k);
@@ -344,6 +344,17 @@ public final class LargeForm {
         if (t <= -1 || t >= 1) return 0.0;
         double u = 1.0 - t * t;
         return u * u;
+    }
+
+    /**
+     * A collision belt's profile across it: whole over its middle, then down to nothing with a flat slope at both ends.
+     * A belt is a broad high country, its inner valleys high up in it; with the peaked kernel only a narrow core was
+     * mountain, and the rest of the belt a fringe of low mountains round it.
+     */
+    static double plateau(double t) {
+        double a = Math.abs(t);
+        if (a >= 1) return 0.0;
+        return ReliefGround.smooth((1.0 - a) / 0.55);
     }
 
     /** A Gaussian blur of a square grid in place, sigma in nodes; edges clamped. */
