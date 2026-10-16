@@ -149,6 +149,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.IntValue DEEP_SOIL_DEPTH;           // topsoil left untouched
     public static final ForgeConfigSpec.BooleanValue OCEANIC_RIDGE_ENABLED;
     public static final ForgeConfigSpec.BooleanValue GEOLOGY_AT_GENERATION; // deep geology written as chunks generate
+    public static final ForgeConfigSpec.BooleanValue RELIEF_PARALLEL_FEATURES; // relief world: features off the one queue
     public static final ForgeConfigSpec.BooleanValue ORE_GENESIS_ENABLED;   // ore laid down by tectonic setting
     public static final ForgeConfigSpec.BooleanValue ORE_OUTCROPS;          // large ore bodies that crop out, their float
     public static final ForgeConfigSpec.BooleanValue ROCK_ORES;             // vanilla ores in the mod's rocks, in the rock's own look
@@ -781,6 +782,13 @@ public final class GeyserConfig {
                         "background queue as before. Hot springs, geysers and small volcanoes always do.",
                         "Turn off only if another world generation mod misbehaves with it.")
                 .define("geologyAtGeneration", true);
+        RELIEF_PARALLEL_FEATURES = b
+                .comment("EXPERIMENTAL, relief world only. Decorate chunks (ores, trees, every feature) side by",
+                        "side instead of one at a time for the whole world, as C2ME does: chunks far enough",
+                        "apart not to touch are decorated at once. Vanilla's one queue is what limits how fast",
+                        "the world generates. A mod whose own features are not written to run side by side",
+                        "can break with this on: leave it off in a big pack until it has been tried there.")
+                .define("reliefParallelFeatures", false);
         DEEP_STRUCTURE_ENABLED = b
                 .comment("Generate the deep geology that defines each kind of plate boundary:",
                         "a descending slab and magma chambers under a subduction arc, thinned and",
