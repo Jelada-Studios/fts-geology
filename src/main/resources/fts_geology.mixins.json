@@ -23,6 +23,7 @@
     "OreFeatureMixin",
     "SurfaceFloorMixin",
     "ChunkStatusFeaturesMixin",
+    "IOWorkerLoadCopyMixin",
     "AbstractFurnaceAccessor",
     "NoiseGeneratorFluidAccessor"
   ],
