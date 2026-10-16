@@ -163,7 +163,7 @@ public final class ReliefGround {
     static double carved(long seed, GeologyParams p, int x, int z, ReliefValleys.Channels valleys, double[] fields,
                          double[] classes, double[] above) {
         double base = metres(seed, p, x, z, fields, classes, false);
-        double tex = ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes);
+        double tex = texture(seed, x, z, classes);
         double cut = valleys.cut(x, z, ReliefValleys.sides(classes) * wander(seed, x, z), blocks(base), above);
         return ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, cut, above[0], above[1]), cut);
     }
@@ -175,7 +175,7 @@ public final class ReliefGround {
         long seed = Relief.seed();
         GeologyParams p = Relief.params();
         double base = metres(seed, p, x, z, s[0], s[1], false);
-        double tex = ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, s[1]) : Detail.metres(seed, x, z, s[1]);
+        double tex = texture(seed, x, z, s[1]);
         ReliefValleys.Channels valleys = ReliefValleys.tile(x >> SHIFT, z >> SHIFT);
         double cut = valleys.cut(x, z, ReliefValleys.sides(s[1]) * wander(seed, x, z), blocks(base), s[2]);
         return finish(base, tex, cut, s[2][0], s[2][1]);
@@ -183,7 +183,7 @@ public final class ReliefGround {
 
     /** The layers of the ground a measuring tool can ask for ({@code /geology terrain dump ... layer}). */
     public static final String[] LAYERS = {"ground", "base", "texture", "cut", "drainage", "landmark", "kind", "trough",
-            "floor", "above"};
+            "floor", "above", "filled"};
 
     /**
      * One layer of the ground at a column, in metres, unrounded, for tools: the ground itself over the sea, its broad
@@ -197,7 +197,7 @@ public final class ReliefGround {
         double base = metres(seed, p, x, z, s[0], s[1], false);
         return switch (which) {
             case 1 -> base;
-            case 2 -> ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, s[1]) : Detail.metres(seed, x, z, s[1]);
+            case 2 -> texture(seed, x, z, s[1]);
             case 3 -> METRES_PER_BLOCK * ReliefValleys.tile(x >> SHIFT, z >> SHIFT)
                     .cut(x, z, ReliefValleys.sides(s[1]) * wander(seed, x, z), blocks(base), s[2]);
             case 4 -> (ReliefValleys.drainageGround(x, z) - SEA) * METRES_PER_BLOCK;
@@ -213,6 +213,7 @@ public final class ReliefGround {
                 ReliefValleys.tile(x >> SHIFT, z >> SHIFT).cut(x, z, ReliefValleys.sides(s[1]) * wander(seed, x, z), blocks(base), s[2]);
                 yield METRES_PER_BLOCK * Math.min(1000, s[2][0]);
             }
+            case 10 -> raise();
             default -> (exactAt(x, z) - SEA) * METRES_PER_BLOCK;
         };
     }
@@ -281,7 +282,7 @@ public final class ReliefGround {
             for (int j = 0; j < N; j++) {
                 int x = x0 + i * STEP, z = z0 + j * STEP;
                 double base = metres(seed, p, x, z, fields, classes, false);
-                double tex = ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes);
+                double tex = texture(seed, x, z, classes);
                 double c = bilinear(cut, VN, VSTEP, i * STEP, j * STEP);
                 h[i * N + j] = (float) ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, c,
                         bilinear(over, VN, VSTEP, i * STEP, j * STEP), bilinear(ice, VN, VSTEP, i * STEP, j * STEP)), c);
@@ -397,8 +398,26 @@ public final class ReliefGround {
             double floor = 35.0 + 15.0 * Math.log1p(Math.exp((base - 35.0) / 15.0));
             base = lerp(inland, base, floor);
         }
+        // A hollow nothing keeps open is filled to its brim, and its texture laid flat with it.
+        double unfilled = base;
+        base = ReliefBasins.filled(x, z, base);
+        RAISE.get()[0] = base - unfilled;
         if (!texture) return base;
-        return base + (ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes));
+        return base + ReliefBasins.keep(base - unfilled)
+                * (ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes));
+    }
+
+    private static final ThreadLocal<double[]> RAISE = ThreadLocal.withInitial(() -> new double[1]);
+
+    /** How much the last broad shape read on this thread was raised by filling a hollow, in metres. */
+    static double raise() {
+        return RAISE.get()[0];
+    }
+
+    /** The texture at a column, as much of it as the broad shape just read there keeps (see {@link ReliefBasins}). */
+    private static double texture(long seed, int x, int z, double[] classes) {
+        double tex = ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes);
+        return ReliefBasins.keep(raise()) * tex;
     }
 
     /** The crust's height: the abyss, the slope, the shelf, the coast and the continent's own ground. */

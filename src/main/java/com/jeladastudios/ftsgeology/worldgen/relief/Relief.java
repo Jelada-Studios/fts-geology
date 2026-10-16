@@ -52,6 +52,7 @@ public final class Relief {
         Relief.params = widened;
         LargeForm.clear();
         ReliefGround.clear();
+        ReliefBasins.clear();
         ReliefLandmarks.clear();
         com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.clear();
         ReliefValleys.clear();
@@ -63,6 +64,7 @@ public final class Relief {
         params = null;
         LargeForm.clear();
         ReliefGround.clear();
+        ReliefBasins.clear();
         ReliefValleys.clear();
         ReliefLandmarks.clear();
         com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.clear();
