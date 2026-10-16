@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * The feature step of the relief world, side by side (an experiment, off unless asked for).
+ * The feature step of the relief world, side by side, on machines with cores to spare ({@link Mode}).
  *
  * <p>Vanilla decorates one chunk at a time for the whole world: its feature step runs on the single queue every other
  * step is handed out from, because a chunk's features write into the chunks round it. Measured, that queue was all
@@ -52,10 +52,24 @@ public final class ParallelFeatures {
     private static final EnumSet<Heightmap.Types> POST = EnumSet.of(Heightmap.Types.MOTION_BLOCKING,
             Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Heightmap.Types.OCEAN_FLOOR, Heightmap.Types.WORLD_SURFACE);
 
+    /** When the features go side by side: with cores to spare, always, or never. */
+    public enum Mode { AUTO, ON, OFF }
+
+    /**
+     * The fewest processor threads with which AUTO goes side by side. A relief chunk wants about a thirtieth of a second of
+     * work in all, so keeping up with the one queue already takes some six cores; under that the machine is the limit
+     * either way and nothing is gained.
+     */
+    private static final int AUTO_THREADS = 12;
+
     /** Whether this world's features go side by side. */
     public static boolean on(ChunkGenerator generator) {
-        return generator instanceof ReliefChunkGenerator && Relief.active()
-                && com.jeladastudios.ftsgeology.config.GeyserConfig.RELIEF_PARALLEL_FEATURES.get();
+        if (!(generator instanceof ReliefChunkGenerator) || !Relief.active()) return false;
+        return switch (com.jeladastudios.ftsgeology.config.GeyserConfig.RELIEF_PARALLEL_FEATURES.get()) {
+            case ON -> true;
+            case OFF -> false;
+            case AUTO -> Runtime.getRuntime().availableProcessors() >= AUTO_THREADS;
+        };
     }
 
     /**

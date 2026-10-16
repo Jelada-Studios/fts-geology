@@ -149,7 +149,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.IntValue DEEP_SOIL_DEPTH;           // topsoil left untouched
     public static final ForgeConfigSpec.BooleanValue OCEANIC_RIDGE_ENABLED;
     public static final ForgeConfigSpec.BooleanValue GEOLOGY_AT_GENERATION; // deep geology written as chunks generate
-    public static final ForgeConfigSpec.BooleanValue RELIEF_PARALLEL_FEATURES; // relief world: features off the one queue
+    public static final ForgeConfigSpec.EnumValue<com.jeladastudios.ftsgeology.worldgen.relief.ParallelFeatures.Mode> RELIEF_PARALLEL_FEATURES; // relief world: features off the one queue
     public static final ForgeConfigSpec.BooleanValue ORE_GENESIS_ENABLED;   // ore laid down by tectonic setting
     public static final ForgeConfigSpec.BooleanValue ORE_OUTCROPS;          // large ore bodies that crop out, their float
     public static final ForgeConfigSpec.BooleanValue ROCK_ORES;             // vanilla ores in the mod's rocks, in the rock's own look
@@ -783,12 +783,13 @@ public final class GeyserConfig {
                         "Turn off only if another world generation mod misbehaves with it.")
                 .define("geologyAtGeneration", true);
         RELIEF_PARALLEL_FEATURES = b
-                .comment("EXPERIMENTAL, relief world only. Decorate chunks (ores, trees, every feature) side by",
-                        "side instead of one at a time for the whole world, as C2ME does: chunks far enough",
-                        "apart not to touch are decorated at once. Vanilla's one queue is what limits how fast",
-                        "the world generates. A mod whose own features are not written to run side by side",
-                        "can break with this on: leave it off in a big pack until it has been tried there.")
-                .define("reliefParallelFeatures", false);
+                .comment("Relief world only. Decorate chunks (ores, trees, every feature) side by side instead of",
+                        "one at a time for the whole world, as C2ME does: chunks far enough apart not to touch are",
+                        "decorated at once. Vanilla's one queue is what limits how fast the world generates, but",
+                        "only a machine with cores to spare gains from leaving it. AUTO turns it on with twelve",
+                        "or more processor threads (about eight cores); ON and OFF force it. A mod whose own",
+                        "features are not written to run side by side could break with it on: set OFF then.")
+                .defineEnum("reliefParallelFeatures", com.jeladastudios.ftsgeology.worldgen.relief.ParallelFeatures.Mode.AUTO);
         DEEP_STRUCTURE_ENABLED = b
                 .comment("Generate the deep geology that defines each kind of plate boundary:",
                         "a descending slab and magma chambers under a subduction arc, thinned and",
