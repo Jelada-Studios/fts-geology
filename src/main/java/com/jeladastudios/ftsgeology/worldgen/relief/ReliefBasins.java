@@ -37,9 +37,9 @@ final class ReliefBasins {
      */
     private static final double TILT = 0.002;
     /**
-     * How far from the outlet, in blocks, the plain's fall has halved: a long plain falls ever more gently down its
-     * length, as a river's own bed does. Rising evenly, the far end of a great plain stood two hundred metres over its
-     * outlet.
+     * How far from the outlet, in blocks, the plain's fall has halved: it falls most steeply at the outlet and ever more
+     * gently up its length, half a metre a kilometre a hundred kilometres up, as level as the great plains are. Rising
+     * evenly, the far end of a great plain stood two hundred metres over its outlet.
      */
     private static final double REACH = 2000.0;
     /**
@@ -62,6 +62,26 @@ final class ReliefBasins {
             return heightAt(x, z) < ReliefGround.SEA - 1;
         }
     };
+
+    /** The fewest nodes a hollow covers to be a closed basin: one smaller is a dimple the rivers fill and pass. */
+    private static final int ARID_NODES = 4;
+    /** How far under its brim a closed basin is filled, as a share of its depth, in the driest country. */
+    private static final double ARID_SHORT = 0.6;
+    /**
+     * The water balance that decides whether a hollow is closed, in millimetres a year: what a node of the country
+     * above it sheds, from a wet country's to a desert's, and what a node of lake loses to the air, more the hotter.
+     * A hollow is closed when its whole floor, under water, would lose more than everything above it brings: an arid
+     * country's own rivers dry out in it, but a river that comes down from wet mountains crosses the desert to the sea,
+     * as the Nile does. Decided by the hollow's dryness alone, the great rivers ended in puddles in the desert.
+     */
+    private static final double RUNOFF_WET = 600, RUNOFF_DRY = 5, EVAPORATION = 1200, EVAPORATION_HOT = 800;
+    /** The most nodes the country above a hollow is followed up for: past that, so much comes down that it spills. */
+    private static final int CATCHMENT_MAX = 20000;
+    /**
+     * How a closed basin's floor rises away from its lowest point, blocks a block: half a metre a kilometre, the floor
+     * of a playa all but level, its rim the hollow's own slopes.
+     */
+    private static final double PLAYA_TILT = 0.0005;
 
     private static final ThreadLocal<double[][]> SCRATCH =
             ThreadLocal.withInitial(() -> new double[][] {new double[LargeForm.FIELDS], new double[ReliefGround.CLASSES]});
@@ -159,18 +179,64 @@ final class ReliefBasins {
         return f > l.g(k) + 1e-3 && f >= ReliefGround.SEA + 1;
     }
 
-    /** A hollow to fill: how much it raises each node it raises, in blocks. */
-    private record Basin(it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap lifts) {}
+    /**
+     * A hollow: how much it raises each node it raises, in blocks (none for a lake something keeps open), and whether
+     * it is closed, its water lost to the air before it can spill.
+     */
+    private record Basin(it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap lifts, boolean closed) {}
 
-    /** What {@link #basin} keeps for a lake something holds open. */
-    private static final Basin KEPT_OPEN = new Basin(new it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap());
+    private static final it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap NONE =
+            new it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap();
 
-    /** The hollow over a node as one to fill, or null where it is a lake something keeps open, or no lake at all. */
+    /** The hollow over a node, or null where there is no lake. */
     private static Basin basin(DrainageLattice l, long k) {
         DrainageLattice.Lake lake = l.lakeOf(k);
         if (lake == null) return null;
-        Basin b = BASINS.computeIfAbsent(lake.owner, o -> kept(l, o) ? KEPT_OPEN : fill(l, lake));
-        return b == KEPT_OPEN ? null : b;
+        return BASINS.computeIfAbsent(lake.owner, o -> {
+            boolean closed = closed(l, lake);
+            return new Basin(kept(l, o) ? NONE : fill(l, lake, closed), closed);
+        });
+    }
+
+    /**
+     * Whether a column lies in a closed basin, one whose lake stands under its brim: the grounds the rivers are traced on
+     * hold their hollows' water under the brim only there ({@link Relief#playa}).
+     */
+    static boolean closedAt(int x, int z) {
+        DrainageLattice l = lattice();
+        double fx = x / CELL - 0.5, fz = z / CELL - 0.5;
+        int i0 = (int) Math.floor(fx), j0 = (int) Math.floor(fz);
+        for (int a = 0; a <= 1; a++) {
+            for (int b = 0; b <= 1; b++) {
+                long n = DrainageLattice.key(i0 + a, j0 + b);
+                if (!(l.fill(n) > l.g(n) + 1e-3)) continue;
+                Basin basin = basin(l, n);
+                if (basin != null && basin.closed) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a hollow is closed: dry country, and more lost to the air from its floor, were it all under water, than
+     * the whole country above it brings (see {@link #RUNOFF_WET}).
+     */
+    private static boolean closed(DrainageLattice l, DrainageLattice.Lake lake) {
+        if (lake.members.length < ARID_NODES) return false;
+        double dry = Relief.aridity((int) Math.floor(l.x(lake.owner)), (int) Math.floor(l.z(lake.owner)));
+        if (dry < Relief.ARID_FROM) return false;
+        double lost = lake.members.length * (EVAPORATION + EVAPORATION_HOT * dry);
+        double brought = 0;
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet seen = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(lake.members);
+        it.unimi.dsi.fastutil.longs.LongArrayList todo = new it.unimi.dsi.fastutil.longs.LongArrayList(lake.members);
+        while (!todo.isEmpty()) {
+            long u = todo.removeLong(todo.size() - 1);
+            double a = Relief.aridity((int) Math.floor(l.x(u)), (int) Math.floor(l.z(u)));
+            brought += RUNOFF_DRY + RUNOFF_WET * (1 - a) * (1 - a);
+            if (brought > lost || seen.size() > CATCHMENT_MAX) return false;
+            for (long d : l.donors(u)) if (seen.add(d)) todo.add(d);
+        }
+        return true;
     }
 
     /** A node on the way out from a hollow's outlets, by how far along the ground it lies from them. */
@@ -181,27 +247,35 @@ final class ReliefBasins {
         }
     }
 
-    /** The rise of the plain at a distance from its outlet, in blocks. */
-    private static double rise(double d) {
-        return TILT * REACH * Math.log1p(d / REACH);
+    /** The rise of the plain at a distance from its outlet, or from a closed basin's lowest point, in blocks. */
+    private static double rise(double d, boolean closed) {
+        return closed ? PLAYA_TILT * d : TILT * REACH * Math.log1p(d / REACH);
     }
 
     /**
      * The plain a hollow is filled to: out from its outlets along the ground, at the brim there and rising away from them,
      * over every node under the lake and up onto the ground round it while that ground climbs and the plain stands over
      * it. Not over ground that falls away again: past a crest the plain spills into the next valley, and does not fill
-     * it.
+     * it. A closed basin is filled only part way up, the drier the less, out from its lowest point and all but level:
+     * its floor a playa, the hollow's own slopes its rim.
      */
-    private static Basin fill(DrainageLattice l, DrainageLattice.Lake lake) {
+    private static it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap fill(DrainageLattice l, DrainageLattice.Lake lake,
+                                                                          boolean closed) {
         double brim = lake.level;
+        if (closed) {
+            double floor = l.g(lake.owner);
+            double dry = Relief.aridity((int) Math.floor(l.x(lake.owner)), (int) Math.floor(l.z(lake.owner)));
+            brim = floor + (1.0 - ARID_SHORT * ReliefGround.smooth((dry - Relief.ARID_FROM) / 0.5)) * (brim - floor);
+        }
         it.unimi.dsi.fastutil.longs.LongOpenHashSet in = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(lake.members);
         it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap far = new it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap();
         far.defaultReturnValue(Double.MAX_VALUE);
         it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap out = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
         java.util.PriorityQueue<Step> open = new java.util.PriorityQueue<>();
-        for (long m : lake.members) {
+        // A closed basin, which no water leaves, is filled out from its lowest point, a lake that does from its outlets.
+        for (long m : closed ? new long[] {lake.owner} : lake.members) {
             long next = l.receiver(m);
-            if (next != Long.MIN_VALUE && in.contains(next)) continue;
+            if (!closed && next != Long.MIN_VALUE && in.contains(next)) continue;
             far.put(m, 0);
             open.add(new Step(0, m));
         }
@@ -212,7 +286,7 @@ final class ReliefBasins {
             double d = top.d();
             if (d > far.get(k) || lifts.containsKey(k)) continue;
             double gk = l.g(k);
-            lifts.put(k, brim + rise(d) - gk);
+            lifts.put(k, brim + rise(d, closed) - gk);
             int beyond = out.get(k);
             int i = DrainageLattice.ki(k), j = DrainageLattice.kj(k);
             for (int di = -1; di <= 1; di++) {
@@ -222,11 +296,13 @@ final class ReliefBasins {
                     if (lifts.containsKey(n)) continue;
                     double nd = d + Math.hypot(l.x(n) - l.x(k), l.z(n) - l.z(k));
                     if (nd >= far.get(n)) continue;
+                    // A closed basin's floor stops where the hollow's slopes stand over it.
+                    if (closed && in.contains(n) && l.g(n) >= brim + rise(nd, true)) continue;
                     if (!in.contains(n)) {
                         if (beyond >= ONLAP) continue;
                         double gn = l.g(n);
                         // Onto ground that climbs from here and that the plain stands over, and no other lake's.
-                        if (gn < brim || gn < gk || gn >= brim + rise(nd) || l.fill(n) > gn + 1e-3) continue;
+                        if (gn < brim || gn < gk || gn >= brim + rise(nd, closed) || l.fill(n) > gn + 1e-3) continue;
                         out.put(n, beyond + 1);
                     }
                     far.put(n, nd);
@@ -234,7 +310,7 @@ final class ReliefBasins {
                 }
             }
         }
-        return new Basin(lifts);
+        return lifts;
     }
 
     /** How much of its texture ground filled by {@code metres} keeps. */

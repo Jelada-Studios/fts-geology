@@ -120,6 +120,12 @@ final class ReliefValleys {
         public boolean wet(int x, int z) {
             return heightAt(x, z) < ReliefGround.SEA - 1;
         }
+
+        @Override
+        public double heldUnder(int x, int z, double floor, double spill, int nodes) {
+            // An arid hollow's lake, so the valleys run down to it and end there, as the rivers drawn do.
+            return Relief.playa(x, z, floor, spill);
+        }
     };
 
     /** The ground the drainage is worked out on, in blocks: for tools. */

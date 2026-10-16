@@ -44,6 +44,15 @@ public final class DrainageLattice {
         }
 
         /**
+         * The level a hollow whose deepest point is here holds its water at, where that is under its brim: an arid
+         * basin's lake loses to the air what its rivers bring before it can fill and spill. Given the hollow's floor, the
+         * level it would spill at and how many nodes lie under that level; NaN where it fills and spills.
+         */
+        default double heldUnder(int x, int z, double floor, double spill, int nodes) {
+            return Double.NaN;
+        }
+
+        /**
          * The top of the ground here as the generator builds it, before any channel is cut, near the sea's level; NaN
          * where it does not know. The raw ground reads a shallow sea's floor a few blocks lower than it is built.
          */
@@ -497,6 +506,14 @@ public final class DrainageLattice {
                 long[] u = under.toLongArray();
                 int keep = 0;
                 for (long w : u) if (best.get(w) < lv) u[keep++] = w;
+                // Unless the hollow holds its water under its brim: then it is closed, at that level.
+                double held = ground.heldUnder((int) Math.floor(x(p)), (int) Math.floor(z(p)), floor, lv, keep);
+                if (held < lv) {
+                    int in = 0;
+                    for (int w = 0; w < keep; w++) if (best.get(u[w]) < held) u[in++] = u[w];
+                    closedPits.increment();
+                    return new Pit(Math.max(floor, held), p, true, Arrays.copyOf(u, in));
+                }
                 return new Pit(lv, v, false, Arrays.copyOf(u, keep));
             }
             if (++pops > maxPops) break;
@@ -553,8 +570,10 @@ public final class DrainageLattice {
                 if (r == PIT) {
                     Pit pit = pit(cur);
                     if (pit.closed) {
-                        setFill(cur, gc);
-                        base = gc;
+                        // A closed pit's water stands at its own level: its floor, or the level it holds under its brim.
+                        double held = Math.max(gc, pit.spill);
+                        setFill(cur, held);
+                        base = held;
                         break;
                     }
                     double below = memoFill(pit.below);
@@ -635,6 +654,11 @@ public final class DrainageLattice {
             this.members = members;
             this.next = next;
         }
+
+        /** Whether no water leaves the lake: one held under its brim (or one whose way out was never found). */
+        public boolean closed() {
+            return next.isEmpty();
+        }
     }
 
     public Lake lake(long owner) {
@@ -660,7 +684,8 @@ public final class DrainageLattice {
         Long2LongOpenHashMap next = new Long2LongOpenHashMap(members.length);
         next.defaultReturnValue(Long.MIN_VALUE);
         LongArrayList queue = new LongArrayList();
-        for (long m : members) {
+        // A lake held under its brim has no way out: its water goes nowhere, and every node under it is an end.
+        for (long m : pit.closed ? new long[0] : members) {
             long out = Long.MIN_VALUE;
             double outFill = Double.MAX_VALUE;
             for (int s = 0; s < 8; s++) {

@@ -51,6 +51,17 @@ public final class TerrainContext {
         if (isRelief(event.getServer())) {
             GeologyParams.take(com.jeladastudios.ftsgeology.worldgen.relief.Relief.widen(GeologyParams.current()));
             com.jeladastudios.ftsgeology.worldgen.relief.Relief.open(seed, GeologyParams.current());
+            // The relief world's climate, for the ground to ask before any chunk is made: the same noises the biomes read.
+            try {
+                var access = event.getServer().registryAccess();
+                var settings = access.registryOrThrow(net.minecraft.core.registries.Registries.NOISE_SETTINGS)
+                        .getHolderOrThrow(com.jeladastudios.ftsgeology.worldgen.relief.Relief.SETTINGS);
+                var state = net.minecraft.world.level.levelgen.RandomState.create(settings.value(),
+                        access.lookupOrThrow(net.minecraft.core.registries.Registries.NOISE), seed);
+                com.jeladastudios.ftsgeology.worldgen.relief.Relief.climate(state.sampler());
+            } catch (RuntimeException e) {
+                com.jeladastudios.ftsgeology.GeysersMod.LOGGER.warn("Relief world: no climate sampler for the ground ({})", e.toString());
+            }
         } else {
             com.jeladastudios.ftsgeology.worldgen.relief.Relief.close();
         }

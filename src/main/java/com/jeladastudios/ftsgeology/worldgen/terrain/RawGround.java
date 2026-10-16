@@ -74,6 +74,12 @@ public final class RawGround {
         public boolean soluble(int x, int z, double ground) {
             return com.jeladastudios.ftsgeology.hydrology.Karst.soluble(x, z, ground);
         }
+
+        @Override
+        public double heldUnder(int x, int z, double floor, double spill, int nodes) {
+            // Only the relief world knows how dry it is: its arid hollows keep their lakes under the brim.
+            return relief ? com.jeladastudios.ftsgeology.worldgen.relief.Relief.playa(x, z, floor, spill) : Double.NaN;
+        }
     };
 
     /**

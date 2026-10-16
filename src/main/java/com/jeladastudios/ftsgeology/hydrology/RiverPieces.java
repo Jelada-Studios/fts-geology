@@ -62,6 +62,13 @@ final class RiverPieces {
      * dotted every plain with ponds and put a tenth of the land under water.
      */
     static final double LAKE_MIN_DEPTH = 4.0;
+    /** The least depth an arid hollow's lake, held under its brim, is drawn at: a salt lake is a shallow sheet. */
+    static final double HELD_MIN_DEPTH = 1.0;
+
+    /** Whether a lake is one held under its brim with no way out: an arid basin's, in the relief world only. */
+    private static boolean held(DrainageLattice.Lake lake) {
+        return lake.closed() && lake.members.length > 0 && com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief();
+    }
     /** How far under its raw ground a channel may be cut; the density clamps the cut at this. */
     static final double MAX_SHAVE = 12.0;
     /** The deepest gorge a channel cuts through a hill in its way, in blocks at the normal world's layout. */
@@ -256,8 +263,9 @@ final class RiverPieces {
             floor = Math.min(floor, lat.g(m));
             lifted |= lat.lifted(m);
         }
-        boolean yes = lake.level - floor >= LAKE_MIN_DEPTH && !lifted;
-        if (lifted && lake.level - floor >= LAKE_MIN_DEPTH) plainLakes.increment();
+        double least = held(lake) ? HELD_MIN_DEPTH : LAKE_MIN_DEPTH;
+        boolean yes = lake.level - floor >= least && !lifted;
+        if (lifted && lake.level - floor >= least) plainLakes.increment();
         deep.put(lake.owner, yes);
         return yes;
     }
@@ -278,13 +286,17 @@ final class RiverPieces {
         return underLake(v) ? lat.fill(v) : lat.g(v);
     }
 
-    /** Whether a lake is drawn: only one that a river leaves, so a dimple on a hillside stays a dimple. */
+    /**
+     * Whether a lake is drawn: only one that a river leaves, so a dimple on a hillside stays a dimple, or one held under
+     * its brim with no way out that a river runs into, an arid basin's lake.
+     */
     boolean drawn(DrainageLattice.Lake lake) {
         Boolean hit = drawn.get(lake.owner);
         if (hit != null) return hit;
         boolean yes = false;
+        boolean closed = held(lake);
         for (long m : lake.members) {
-            if (outlet(lake, m) != Long.MIN_VALUE) {
+            if (closed ? lat.area(m) >= areaMin : outlet(lake, m) != Long.MIN_VALUE) {
                 yes = true;
                 break;
             }

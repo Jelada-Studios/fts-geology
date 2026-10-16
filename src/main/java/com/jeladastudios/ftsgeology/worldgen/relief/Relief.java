@@ -31,6 +31,12 @@ public final class Relief {
     private static volatile boolean active;
     private static volatile long seed;
     private static volatile GeologyParams params;
+    private static volatile net.minecraft.world.level.biome.Climate.Sampler climate;
+    /** How dry each 64-block square is, once worked out. */
+    private static final com.jeladastudios.ftsgeology.util.ColumnCache<Double> ARID =
+            new com.jeladastudios.ftsgeology.util.ColumnCache<>(14);
+    /** Under this dryness a hollow fills and spills; over it, it holds its water under its brim. */
+    static final double ARID_FROM = 0.3;
 
     /** Whether the world running is the relief world. */
     public static boolean active() {
@@ -56,18 +62,70 @@ public final class Relief {
         ReliefLandmarks.clear();
         com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.clear();
         ReliefValleys.clear();
+        ARID.clear();
         active = true;
     }
 
     public static void close() {
         active = false;
         params = null;
+        climate = null;
+        ARID.clear();
         LargeForm.clear();
         ReliefGround.clear();
         ReliefBasins.clear();
         ReliefValleys.clear();
         ReliefLandmarks.clear();
         com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.clear();
+    }
+
+    /** The climate the biomes are read from, handed over as the server opens, for the ground to ask how dry it is. */
+    public static void climate(net.minecraft.world.level.biome.Climate.Sampler sampler) {
+        climate = sampler;
+        ARID.clear();
+    }
+
+    /**
+     * How dry the country round a place is, 0 to 1: 1 where the biomes are desert and badlands, about a half where they
+     * are savanna, 0 where it is wet enough for its hollows to fill and spill. Read off the same climate the biomes are,
+     * at the middle of the 64-block square the place lies in, so it is the same whoever asks first.
+     */
+    public static double aridity(int x, int z) {
+        net.minecraft.world.level.biome.Climate.Sampler s = climate;
+        if (s == null) return 0.0;
+        int cx = x >> 6, cz = z >> 6;
+        long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(cx, cz);
+        Double known = ARID.get(key);
+        if (known != null) return known;
+        // Only the temperature and the humidity, which are noise and nothing else: the whole climate asks for the
+        // continentalness and erosion, which are this world's own ground, and asked while that ground was being worked
+        // out it waited on itself.
+        int bx = (cx << 6) + 32, bz = (cz << 6) + 32;
+        var at = new net.minecraft.world.level.levelgen.DensityFunction.SinglePointContext(bx, 0, bz);
+        double t = s.temperature().compute(at), h = s.humidity().compute(at);
+        // Vanilla's deserts and badlands are its hottest band, whatever the humidity; its savannas the warm band's driest.
+        double hot = ReliefGround.smooth((t - 0.45) / 0.2);
+        double savanna = 0.6 * ReliefGround.smooth((-0.05 - h) / 0.35) * ReliefGround.smooth((t - 0.05) / 0.2);
+        double a = Math.max(hot, savanna);
+        ARID.put(key, a);
+        return a;
+    }
+
+    /**
+     * The level the lake of a closed basin's hollow stands at, in blocks, for the grounds the rivers are traced on
+     * ({@code DrainageLattice.Ground.heldUnder}): a shallow sheet on the hollow's floor, shallower the drier the
+     * country, as a salt lake is. NaN outside a closed basin (ReliefBasins decides which are, by their water balance),
+     * or where the hollow is too shallow to hold one under its brim.
+     */
+    public static double playa(int x, int z, double floor, double spill) {
+        if (!active || !ReliefBasins.closedAt(x, z)) return Double.NaN;
+        // Every hollow in it keeps its water under its brim, a shallow one only short of it: let to spill, the valleys
+        // cut their way out through the basin's low rim, and its rivers ran on through to the sea.
+        // Never so shallow that the lake is not drawn (a block, RiverPieces): a river would end in nothing.
+        double room = spill - floor;
+        if (room < 1.25) return Double.NaN;
+        double depth = 1.5 + 1.5 * (1.0 - aridity(x, z));
+        return floor + Math.min(depth, 0.8 * room);
     }
 
     /** The tall world's numbers with the plates, plumes and fault zones widened as this world lays them. */
