@@ -252,6 +252,9 @@ public final class ReliefGround {
     /** The lowest the textured ground inland goes, in metres over the sea. */
     private static final double INLAND_FLOOR = 4.0;
 
+    /** How much of a young belt's lift its suture's furrow takes away at its middle (LargeForm.FURROW_HALF). */
+    private static final double FURROW_SHARE = 0.6;
+
     /** Blocks between the samples the valleys' cut is worked out at in a tile, and samples along a side. */
     private static final int VSTEP = 8, VN = SIZE / VSTEP + 1;
 
@@ -351,7 +354,12 @@ public final class ReliefGround {
         // The broad lifts and drops, each from its own field.
         // A young belt stands two kilometres high on average and more where it is pressed hardest (the Alps, the
         // Himalaya): lifted 1.3 km, a slow one was a country of hills a few hundred metres deep.
-        base += (2000.0 + 3000.0 * clamp(strength, 0, 1)) * collision;
+        double lift = (2000.0 + 3000.0 * clamp(strength, 0, 1)) * collision;
+        base += lift;
+        // The furrow along a young belt's suture: its floor down to two fifths of the belt's lift, a long valley inside
+        // the range, not a cut down to the plain.
+        double furrow = fields[LargeForm.FURROW];
+        base -= FURROW_SHARE * lift * furrow;
         base += 750.0 * worn;
         base += (landness > 0.5 ? 1500.0 : 3600.0) * arc;
         base -= 2600.0 * trench * (1 - landness);
@@ -362,7 +370,7 @@ public final class ReliefGround {
         // What kind of country it is: the tectonic grip first, the quiet interior split by a slow noise.
         // A collision belt is mountains for as high as it is lifted, gentle or not: read by its strength alone, a slow
         // collision's belt -- lifted a kilometre and more -- was country of hills, with the hills' texture and slopes.
-        double tect = Math.max(Math.max(collision * (0.72 + 0.28 * strength), worn * 0.62),
+        double tect = Math.max(Math.max(collision * (0.72 + 0.28 * strength) * (1 - 0.5 * furrow), worn * 0.62),
                 Math.max(Math.max(arc * 0.85, shoulder * 0.75), Math.max(transform * 0.45, plume * 0.4)));
         double mtn = smooth((tect - 0.55) / 0.3);
         double low = smooth((tect - 0.3) / 0.25) - mtn;
