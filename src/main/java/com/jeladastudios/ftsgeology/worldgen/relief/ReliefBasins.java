@@ -27,8 +27,9 @@ final class ReliefBasins {
     /**
      * How much of the texture a filled hollow keeps for each metre it was filled by, as a length: a lake's bed is flat.
      * Only the plain's own lie; a hill the fill did not reach the top of stands out of it whole (ReliefGround.buried).
+     * At six metres a plain filled twenty-five deep kept a fifth of the texture and rolled a block up and down.
      */
-    private static final double FLATTEN = 6.0;
+    private static final double FLATTEN = 3.0;
     /**
      * How the fill rises away from the hollow's outlet at the outlet, blocks a block: two metres a kilometre, as a plain
      * the rivers built up falls to where they leave it. Filled dead level, the plain drained nowhere, and the rivers that
@@ -213,10 +214,21 @@ final class ReliefBasins {
      * all but level from there (see {@link #PLAYA_TILT}). NaN outside a filled closed basin. For the salt on it.
      */
     static double playaAt(int x, int z) {
+        double[] p = playa(x, z);
+        return p == null ? Double.NaN : p[0];
+    }
+
+    /**
+     * A closed basin's playa round a column: {level, share}, the share how much of the column's lattice cell (read
+     * between its four nodes) lies in the playa, 0 to 1; null outside any. The share is what the salt's edge follows:
+     * cut off at the cell's nodes, the crust ended in straight lines a hundred blocks long.
+     */
+    static double[] playa(int x, int z) {
         DrainageLattice l = lattice();
         double fx = x / CELL - 0.5, fz = z / CELL - 0.5;
         int i0 = (int) Math.floor(fx), j0 = (int) Math.floor(fz);
-        double best = Double.NaN;
+        double tx = fx - i0, tz = fz - j0;
+        double best = Double.NaN, share = 0;
         for (int a = 0; a <= 1; a++) {
             for (int b = 0; b <= 1; b++) {
                 long n = DrainageLattice.key(i0 + a, j0 + b);
@@ -224,10 +236,11 @@ final class ReliefBasins {
                 Basin basin = basin(l, n);
                 if (basin != null && basin.closed && !Double.isNaN(basin.playa)) {
                     best = Double.isNaN(best) ? basin.playa : Math.max(best, basin.playa);
+                    share += (a == 0 ? 1 - tx : tx) * (b == 0 ? 1 - tz : tz);
                 }
             }
         }
-        return best;
+        return Double.isNaN(best) ? null : new double[] {best, share};
     }
 
     /**

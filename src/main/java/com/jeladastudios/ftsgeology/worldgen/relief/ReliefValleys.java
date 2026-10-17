@@ -342,7 +342,8 @@ final class ReliefValleys {
                 } else if (c > second) second = c;
                 if (depth > 0 && side + excess < floor) {
                     floor = side + excess;
-                    ice = trough[i];
+                    // How flat the floor lies: a glacier's trough, or a big river's broad floodplain.
+                    ice = Math.max(trough[i], ReliefGround.smooth((half[i] - WIDE_FROM) / WIDE_OVER));
                 }
             }
             if (above != null) {
@@ -518,6 +519,12 @@ final class ReliefValleys {
 
     /** How far over a river's water its valley floor stands, in blocks. */
     private static final double FLOODPLAIN = 1.5;
+    /**
+     * Between these half widths of floor, in blocks, a river's floor goes from keeping a quarter of the ground's texture
+     * to lying as flat as a glacier's trough: a big river's floodplain is level for kilometres (the Rhone's in the
+     * Valais, the Po's), and with a quarter of the texture left every plain along a river rolled.
+     */
+    private static final double WIDE_FROM = 20.0, WIDE_OVER = 50.0;
 
     /** Runs a curve is cut into. */
     private static final int SUBDIVIDE = 4;

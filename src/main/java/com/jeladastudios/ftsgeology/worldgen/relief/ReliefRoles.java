@@ -16,12 +16,17 @@ public final class ReliefRoles {
     private static final ThreadLocal<double[][]> SCRATCH =
             ThreadLocal.withInitial(() -> new double[][] {new double[LargeForm.FIELDS], new double[ReliefGround.CLASSES]});
 
+    /** How deep a hollow's fill must be for its plain to be an alluvial one, metres. */
+    private static final double FILLED_PLAIN = 25.0;
+
     public static Role decide(long seed, GeologyParams p, int x, int z) {
         double[][] s = SCRATCH.get();
         double m = ReliefGround.metres(seed, p, x, z, s[0], s[1], false);
         double[] f = s[0], c = s[1];
-        // Borders between one kind of ground and the next wander rather than follow a level of a field.
-        double j = 0.08 * Simplex.fbm(seed ^ 0x201EL, x, z, 900, 2, 0.5);
+        // Borders between one kind of ground and the next wander rather than follow a level of a field, at a few scales:
+        // the belt's own field falls off evenly away from it, and a border a little off one of its levels ran in
+        // straight lines kilometres long, an alluvial plain cut out in straight edges against the next biome.
+        double j = 0.13 * Simplex.fbm(seed ^ 0x201EL, x, z, 700, 3, 0.5) + 0.06 * Simplex.fbm(seed ^ 0x6D13L, x, z, 140, 2, 0.5);
         if (m < 0) return f[LargeForm.RIDGE] > 0.45 + j ? Role.OCEANIC_RIDGE : Role.NONE;
         double flat = c[ReliefGround.FLAT] + c[ReliefGround.ROLLING];
         double rough = c[ReliefGround.LOWMTN] + c[ReliefGround.MTN];
@@ -32,6 +37,12 @@ public final class ReliefRoles {
         if (belt > 0.3 + j && rough > 0.5) return Role.OROGENIC_HIGHLAND;
         // The flat ground a belt sheds onto, along its foot.
         if (belt > 0.04 && belt < 0.3 + j && c[ReliefGround.FLAT] > 0.6 + j) return Role.ALLUVIAL_PLAIN;
+        // And a broad hollow the rivers have filled with their silt, the plain the fill leaves (ReliefBasins): flat
+        // ground tens of metres deep in it, away from the mountains as well. Not a dry basin's, which is a playa.
+        if (ReliefGround.raise() > FILLED_PLAIN + 60.0 * j && c[ReliefGround.FLAT] > 0.5 + j
+                && Relief.aridity(x, z) < Relief.ARID_FROM) {
+            return Role.ALLUVIAL_PLAIN;
+        }
         return Role.NONE;
     }
 }

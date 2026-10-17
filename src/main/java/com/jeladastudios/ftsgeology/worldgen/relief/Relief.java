@@ -137,14 +137,51 @@ public final class Relief {
      */
     public static boolean onPlaya(int x, int z, double ground) {
         if (!active) return false;
-        double level = ReliefBasins.playaAt(x, z);
-        return !Double.isNaN(level) && ground <= level + PLAYA_ABOVE;
+        double[] p = ReliefBasins.playa(x, z);
+        return p != null && inPlaya(x, z, p[1]) && ground <= p[0] + PLAYA_ABOVE;
+    }
+
+    /** How dry the country has to be for a playa to crust over with salt. */
+    private static final double SALT_DRY = 0.5;
+
+    /**
+     * Whether a playa's share of a column counts it in: the edge wanders round the lattice's cells, at two scales, so it
+     * is a shore and not the line between two of the cells.
+     */
+    private static boolean inPlaya(int x, int z, double share) {
+        double edge = 0.5 - 0.3 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(x + 7177, z - 3301, 48.0)
+                - 0.12 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(x - 911, z + 4049, 11.0);
+        return share > edge;
+    }
+
+    /**
+     * Whether a column's ground is a playa's salt crust (Tuz Golu, the Great Basin's playas): on a closed basin's floor
+     * in dry enough country, no higher over the level it was filled to than the crust reaches. Up the floor the crust
+     * thins out into the sand and silt in patches, and at the playa's edge the same.
+     */
+    public static boolean salty(int x, int z, double ground) {
+        if (!active) return false;
+        double[] p = ReliefBasins.playa(x, z);
+        if (p == null || !inPlaya(x, z, p[1]) || aridity(x, z) < SALT_DRY) return false;
+        double reach = PLAYA_ABOVE * (1.0 + 0.45 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(x + 133, z + 977, 9.0));
+        return ground - p[0] <= reach;
     }
 
     /** The tall world's numbers with the plates, plumes and fault zones widened as this world lays them. */
     public static GeologyParams widen(GeologyParams p) {
         return new GeologyParams(p.plateScale() * WIDEN, p.plateJitter(), p.faultWidth() * WIDEN_FAULTS, p.oceanShare(),
                 p.hotspots(), p.hotspotScale() * WIDEN, p.hotspotDensity(), p.hotspotRadius() * WIDEN_FAULTS,
-                p.hotspotBasinScale(), p.beltFactor(), p.uplift(), p.demScale(), p.horizontal(), p.layers());
+                p.hotspotBasinScale(), p.beltFactor(), p.uplift(), p.demScale(), p.horizontal(), thicker(p.layers()));
     }
+
+    /**
+     * The rock's beds thicker and their contacts wandering further in this world: its slopes are real ground's, stepped
+     * a block at a time, and every bed's contact crossed every step of a slope, a dashed line of red beds and shale up
+     * each mountainside. Half as many contacts, each frayed over a few blocks, read as beds in a face.
+     */
+    private static GeologyParams.Layers thicker(GeologyParams.Layers l) {
+        return new GeologyParams.Layers(l.thickness() * BEDS_THICKER, l.tilt(), l.plutons(), l.dikes(), l.wander() * CONTACTS_WANDER);
+    }
+
+    private static final double BEDS_THICKER = 1.8, CONTACTS_WANDER = 2.0;
 }

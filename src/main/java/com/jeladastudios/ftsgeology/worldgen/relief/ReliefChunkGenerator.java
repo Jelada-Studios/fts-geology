@@ -386,13 +386,10 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         }
     }
 
-    /** How dry the country has to be for a playa to crust over with salt. */
-    private static final double SALT_DRY = 0.5;
-
     /**
-     * Salt on a closed basin's playa: its floor up to a block and a half over the level it was filled to, and the bed of
-     * the shallow lake standing on it, crusted white where the country is dry enough for the salt to stay (Tuz Golu,
-     * the Great Basin's playas). Wetter, a closed basin's floor stays mud and grass.
+     * Salt on a closed basin's playa ({@link Relief#salty}): its floor up to a block or two over the level it was filled
+     * to, and the bed of the shallow lake standing on it, crusted white where the country is dry enough for the salt to
+     * stay. Wetter, a closed basin's floor stays mud and grass.
      */
     private static void salt(ChunkAccess chunk, int[] top) {
         int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
@@ -410,8 +407,7 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int x = minX + dx, z = minZ + dz, t = top[dx * 16 + dz];
-                double level = ReliefBasins.playaAt(x, z);
-                if (Double.isNaN(level) || t > level + Relief.PLAYA_ABOVE || Relief.aridity(x, z) < SALT_DRY) continue;
+                if (!Relief.salty(x, z, t)) continue;
                 at.set(x, t, z);
                 BlockState ground = chunk.getBlockState(at);
                 if (ground.isAir() || !ground.getFluidState().isEmpty()) continue;
