@@ -20,8 +20,13 @@ public final class ClientRiverColour {
 
     private ClientRiverColour() {}
 
-    /** How far round a river cell the land is looked for, blocks, and the step. */
-    private static final int REACH = 16, STEP = 4;
+    /**
+     * How far round a river cell the land is looked for, blocks, and the step: near first, finely; then, where a cell
+     * lies further than that from any land -- the middle of a lake, a wide river -- further out, coarsely. Looked for
+     * near only, the middle of every lake and the wide reaches of a river kept the river biome's own colour, a darker
+     * blue than the land's round it, and the water was drawn in two colours with a line between.
+     */
+    private static final int[] REACH = {16, 48}, STEP = {4, 8};
     /** Cells kept before the store is emptied and filled again. */
     private static final int KEEP = 1 << 16;
 
@@ -51,24 +56,27 @@ public final class ClientRiverColour {
 
     /** The land's water colour round a river cell, the nearer land counting more; -1 where all of it is river. */
     private static int land(ClientLevel level, BlockPos pos) {
-        double r = 0, g = 0, b = 0, w = 0;
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         int cx = (pos.getX() & ~3) + 2, cz = (pos.getZ() & ~3) + 2;
-        for (int dx = -REACH; dx <= REACH; dx += STEP) {
-            for (int dz = -REACH; dz <= REACH; dz += STEP) {
-                double d2 = dx * dx + dz * dz;
-                if (d2 > REACH * REACH) continue;
-                Holder<Biome> biome = level.getBiome(at.set(cx + dx, pos.getY(), cz + dz));
-                if (biome.is(BiomeTags.IS_RIVER)) continue;
-                int c = biome.value().getWaterColor();
-                double k = 1.0 / (1.0 + d2 / (STEP * STEP));
-                r += k * ((c >> 16) & 255);
-                g += k * ((c >> 8) & 255);
-                b += k * (c & 255);
-                w += k;
+        for (int pass = 0; pass < REACH.length; pass++) {
+            int reach = REACH[pass], step = STEP[pass];
+            double r = 0, g = 0, b = 0, w = 0;
+            for (int dx = -reach; dx <= reach; dx += step) {
+                for (int dz = -reach; dz <= reach; dz += step) {
+                    double d2 = dx * dx + dz * dz;
+                    if (d2 > reach * reach) continue;
+                    Holder<Biome> biome = level.getBiome(at.set(cx + dx, pos.getY(), cz + dz));
+                    if (biome.is(BiomeTags.IS_RIVER)) continue;
+                    int c = biome.value().getWaterColor();
+                    double k = 1.0 / (1.0 + d2 / (step * step));
+                    r += k * ((c >> 16) & 255);
+                    g += k * ((c >> 8) & 255);
+                    b += k * (c & 255);
+                    w += k;
+                }
             }
+            if (w > 0) return ((int) Math.round(r / w) << 16) | ((int) Math.round(g / w) << 8) | (int) Math.round(b / w);
         }
-        if (w <= 0) return -1;
-        return ((int) Math.round(r / w) << 16) | ((int) Math.round(g / w) << 8) | (int) Math.round(b / w);
+        return -1;
     }
 }
