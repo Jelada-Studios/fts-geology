@@ -101,6 +101,8 @@ public final class ModItems {
 
     public static final RegistryObject<Item> SALT_CRUST = ITEMS.register("salt_crust",
             () -> new BlockItem(ModBlocks.SALT_CRUST.get(), new Item.Properties()));
+    /** Salt from a playa's crust, where no other mod's salt is installed (see the crust's loot table). */
+    public static final RegistryObject<Item> SALT = ITEMS.register("salt", () -> new Item(new Item.Properties()));
 
     public static final RegistryObject<Item> VOLCANIC_BLACK_SAND = ITEMS.register("volcanic_black_sand",
             () -> new BlockItem(ModBlocks.VOLCANIC_BLACK_SAND.get(), new Item.Properties()));
