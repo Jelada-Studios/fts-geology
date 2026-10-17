@@ -275,6 +275,45 @@ public final class VolcanoBuilder {
      *
      * @return how many columns of the volcano fell in this chunk
      */
+    /** How far one column may stand over every neighbour of it on a volcano's flank, blocks, before it is cut down. */
+    private static final int SPIKE = 3;
+    public static final java.util.concurrent.atomic.LongAdder SPIKES_CUT = new java.util.concurrent.atomic.LongAdder();
+
+    /**
+     * Cuts down the lone columns a chunk's share of a volcano left standing over every neighbour round it: pillars of
+     * basalt tens of blocks tall, hollow under them where a hole into a cave or a tree's crown at the chunk's edge was
+     * read as the ground. A real flank has no such pillar. Only the neighbours inside the chunk are compared: the next
+     * chunk's share may not be built yet.
+     */
+    private static void trimSpikes(WorldGenLevel level, ChunkPos cp) {
+        int[] top = new int[256];
+        for (int lx = 0; lx < 16; lx++) {
+            for (int lz = 0; lz < 16; lz++) top[lx * 16 + lz] = TerrainProbe.groundY(level, cp.getMinBlockX() + lx, cp.getMinBlockZ() + lz);
+        }
+        int[] dxs = {1, -1, 0, 0}, dzs = {0, 0, 1, -1};
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int lx = 0; lx < 16; lx++) {
+            for (int lz = 0; lz < 16; lz++) {
+                int t = top[lx * 16 + lz];
+                if (t == Integer.MIN_VALUE) continue;
+                int high = Integer.MIN_VALUE, known = 0;
+                for (int d = 0; d < 4; d++) {
+                    int nx = lx + dxs[d], nz = lz + dzs[d];
+                    if (nx < 0 || nx >= 16 || nz < 0 || nz >= 16) continue;
+                    int n = top[nx * 16 + nz];
+                    if (n == Integer.MIN_VALUE) continue;
+                    known++;
+                    high = Math.max(high, n);
+                }
+                if (known < 2 || t - high <= SPIKE) continue;
+                int x = cp.getMinBlockX() + lx, z = cp.getMinBlockZ() + lz;
+                for (int y = high + 2; y <= t + 1; y++) level.setBlock(m.set(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                top[lx * 16 + lz] = high + 1;
+                SPIKES_CUT.increment();
+            }
+        }
+    }
+
     public static int generateFieldChunk(WorldGenLevel level, net.minecraft.world.level.chunk.ChunkGenerator generator,
                                          ChunkPos cp, VolcanoField.Site site) {
         Ctx c = fieldCtx(level.getLevel(), site);
@@ -312,6 +351,7 @@ public final class VolcanoBuilder {
                 if (hasRamparts(c)) fissureRampartColumn(level, c, gx, gz, true);
             }
         }
+        if (columns > 0 && c.isle == null) trimSpikes(level, cp);
         // The mountain's own ground: fresh tephra downwind of a live one, and its biomes over its footprint.
         if (columns > 0) VolcanoGround.paint(level, generator, cp, c);
         // An ocean biome grows nothing on dry land, so the island plants its own, once all its columns here stand.

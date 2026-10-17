@@ -82,6 +82,12 @@ public final class ApronEdifice {
         // left sunk between its neighbours.
         if (top == 0 && !flow && rng.nextDouble() > Mth.clamp(t * 1.7, 0.0, 1.0)) return;
 
+        // The rivers keep their channels through the old flows (relief world): a river crossing the field ran into the
+        // flows' front and stopped, the rock laid over its bed.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && worldgen) {
+            var at = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(gx, gz);
+            if (at.distance() != Double.MAX_VALUE && !at.sunk() && at.distance() <= at.halfWidth() + 3.0) return;
+        }
         int ground = TerrainProbe.groundY(level, gx, gz);
         if (ground == Integer.MIN_VALUE) return;
         if (floor != Integer.MIN_VALUE) ground = Math.max(ground, floor);
@@ -289,8 +295,24 @@ public final class ApronEdifice {
             case STRATOVOLCANO -> stratoSurface(rng, c, gx, y, gz, rock);
             case SHIELD -> shieldSurface(rng, c, gx, y, gz, rock);
             case CALDERA -> calderaSurface(rng, gx, gz, rock);
-            case FISSURE -> rock;
+            case FISSURE -> com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() ? oldFlows(gx, gz, rock) : rock;
         };
+    }
+
+    /**
+     * A fissure's field of old flows (relief world): the lava of eruptions long past, grown over in patches -- moss and
+     * grass where soil has gathered in its hollows, ash and cinder between, the rock showing through. Bare from edge to
+     * edge, a field a hundred and fifty blocks across read as one sheet of fresh rock. A live eruption's own flows are
+     * laid fresh (see flowRock).
+     */
+    static BlockState oldFlows(int gx, int gz, BlockState rock) {
+        double n = com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx + 3011, gz - 787, 11.0)
+                + 0.5 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx - 191, gz + 4403, 4.0);
+        if (n > 0.35) return Blocks.GRASS_BLOCK.defaultBlockState();
+        if (n > 0.15) return Blocks.MOSS_BLOCK.defaultBlockState();
+        if (n > -0.05) return Blocks.COARSE_DIRT.defaultBlockState();
+        if (n > -0.25) return Blocks.TUFF.defaultBlockState();
+        return rock;
     }
 
     /** A fissure's apron: basalt more likely near the crack, tephra towards the edge, native ground at the very edge. */

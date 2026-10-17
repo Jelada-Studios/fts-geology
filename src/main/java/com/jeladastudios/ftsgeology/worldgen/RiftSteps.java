@@ -78,6 +78,7 @@ public final class RiftSteps {
         // A chunk with no rift valley at any corner has no scarp to step.
         if (!rift(x0, z0) && !rift(x0 + 15, z0) && !rift(x0, z0 + 15) && !rift(x0 + 15, z0 + 15)) return;
         Map<Block, Block> slabs = slabs();
+        boolean relief = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
@@ -96,6 +97,9 @@ public final class RiftSteps {
                 BlockState top = level.getBlockState(at.set(x, g, z));
                 Block slab = slabs.get(top.getBlock());
                 if (slab == null) continue;
+                // A lava field's steps are its flows' own fronts (relief world): stepped in slabs, a field of basalt came
+                // out paved.
+                if (relief && (top.is(Blocks.BASALT) || top.is(Blocks.SMOOTH_BASALT) || top.is(Blocks.BLACKSTONE))) continue;
                 BlockState above = level.getBlockState(at.set(x, g + 1, z));
                 if (!above.isAir()) continue;
                 // Not at the water's edge: a slab on a bank breaks the shore.

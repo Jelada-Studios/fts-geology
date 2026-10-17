@@ -40,12 +40,15 @@ import net.minecraft.world.level.levelgen.SurfaceRules;
  * holds its plants steeper ({@link #steepRise}), bare and green ground meet in patches rather than on a line, the scree
  * thins out from the tree line to the snow line, and low scree in a wet climate is partly grown over.</p>
  */
-public record LithologyRule(boolean steepOnly, boolean bare) implements SurfaceRules.RuleSource {
+public record LithologyRule(boolean steepOnly, boolean bare, int rise) implements SurfaceRules.RuleSource {
 
     public static final KeyDispatchDataCodec<LithologyRule> CODEC = KeyDispatchDataCodec.of(
             RecordCodecBuilder.mapCodec(i -> i.group(
                     Codec.BOOL.optionalFieldOf("steep_only", false).forGetter(LithologyRule::steepOnly),
-                    Codec.BOOL.optionalFieldOf("bare", false).forGetter(LithologyRule::bare)
+                    Codec.BOOL.optionalFieldOf("bare", false).forGetter(LithologyRule::bare),
+                    // A rise of its own for a steep face, whatever the climate: a snowfield sheds its snow far less steep
+                    // than a slope sheds its soil.
+                    Codec.INT.optionalFieldOf("rise", 0).forGetter(LithologyRule::rise)
             ).apply(i, LithologyRule::new)));
 
     /** How much the ground must climb across two blocks for a column to count as a cliff (worlds made before GREENER_GROUND). */
@@ -112,8 +115,8 @@ public record LithologyRule(boolean steepOnly, boolean bare) implements SurfaceR
     @Override
     public SurfaceRules.SurfaceRule apply(SurfaceRules.Context context) {
         if (!GeyserConfig.LITHOLOGY.get()) return (x, y, z) -> null;
-        Pass pass = new Pass(context.chunk, TerrainContext.seed(), steepOnly, bare);
-        if (steepOnly && WorldgenRevision.has(WorldgenRevision.GREENER_GROUND)) {
+        Pass pass = new Pass(context.chunk, TerrainContext.seed(), steepOnly, bare, rise);
+        if (steepOnly && rise <= 0 && WorldgenRevision.has(WorldgenRevision.GREENER_GROUND)) {
             pass.climate = ColumnClimate.corners(context.chunk.getPos().getMinBlockX(), context.chunk.getPos().getMinBlockZ());
         }
         return pass;
@@ -124,6 +127,7 @@ public record LithologyRule(boolean steepOnly, boolean bare) implements SurfaceR
         private final ChunkAccess chunk;
         private final long seed;
         private final boolean steepOnly, bare;
+        private final int rise;
         private final Column[] columns = new Column[256];
         private final int[] grounds = new int[256];
         /** 0 not yet looked at, 1 gentle, 2 a cliff. */
@@ -135,7 +139,8 @@ public record LithologyRule(boolean steepOnly, boolean bare) implements SurfaceR
         /** The chunk's corners' climate, in worlds made since GREENER_GROUND; null before, and the old rules hold. */
         ColumnClimate.At[] climate;
 
-        Pass(ChunkAccess chunk, long seed, boolean steepOnly, boolean bare) {
+        Pass(ChunkAccess chunk, long seed, boolean steepOnly, boolean bare, int rise) {
+            this.rise = rise;
             this.chunk = chunk;
             this.seed = seed;
             this.steepOnly = steepOnly;
@@ -196,7 +201,9 @@ public record LithologyRule(boolean steepOnly, boolean bare) implements SurfaceR
                 int spanX = (east - west) * (lx == 0 || lx == 15 ? 2 : 1);
                 int spanZ = (south - north) * (lz == 0 || lz == 15 ? 2 : 1);
                 boolean cliff;
-                if (climate == null) {
+                if (rise > 0) {
+                    cliff = Math.abs(spanX) >= rise || Math.abs(spanZ) >= rise;
+                } else if (climate == null) {
                     cliff = Math.abs(spanX) >= STEEP_RISE || Math.abs(spanZ) >= STEEP_RISE;
                 } else {
                     // Where plants can hold the slope, no hard line at the threshold: the chance of bare rock climbs over

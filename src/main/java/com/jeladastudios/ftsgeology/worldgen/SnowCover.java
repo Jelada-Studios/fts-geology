@@ -2,6 +2,7 @@ package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld;
+import com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate;
 import com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
@@ -47,6 +48,7 @@ public final class SnowCover {
 
     public static void generate(WorldGenLevel level, ChunkPos cp) {
         if (!GeologyWorld.isOwn(level.getLevel())) return;
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) thawVolcanoes(level, cp);
         double h = TerrainContext.params().horizontal();
         int line = line();
         int deeper = (int) Math.round(DEEPER * h);
@@ -58,6 +60,8 @@ public final class SnowCover {
             }
         }
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        boolean relief = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
+        ColumnClimate.At[] corners = null;
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int g = top[dx][dz];
@@ -66,6 +70,11 @@ public final class SnowCover {
                 BlockState ground = level.getBlockState(at.set(x, g, z));
                 if (!natural(ground)) continue;
                 if (!level.getBiome(at.set(x, g + 1, z)).value().coldEnoughToSnow(at)) continue;
+                // A volcano's country keeps the belts' snow line (relief world, see thawVolcanoes).
+                if (relief && level.getBiome(at).is(VOLCANIC)) {
+                    if (corners == null) corners = ColumnClimate.corners(level.getLevel(), cp.getMinBlockX(), cp.getMinBlockZ());
+                    if (g + 1 < ColumnClimate.blend(corners, dx, dz).snowLine(x, z, level.getSeaLevel())) continue;
+                }
                 COLUMNS.increment();
                 // Steepness inside the chunk only; at its edge the one neighbour inside counts twice.
                 int rise = 0;
@@ -84,6 +93,39 @@ public final class SnowCover {
                     level.setBlock(at, Blocks.SNOW_BLOCK.defaultBlockState(), FLAGS);
                 }
                 SNOWED.increment();
+            }
+        }
+    }
+
+    private static final net.minecraft.resources.ResourceKey<net.minecraft.world.level.biome.Biome> VOLCANIC =
+            net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BIOME,
+                    new net.minecraft.resources.ResourceLocation("fts_geology", "volcanic_highland"));
+    private static final LongAdder THAWED = new LongAdder();
+
+    /**
+     * The relief world's volcanic country free of snow under the snow line (relief world). Its biome is a cold one, which
+     * vanilla's cooling with height snowed over from a few hundred blocks up, the belts' snow line far over it: a
+     * volcano's whole flank lay white, and none of its lava, ash or cinder showed. Under the line that the belts round
+     * it keep, its snow is taken off again, as the mountains' is never laid; over it the snow stays.
+     */
+    private static void thawVolcanoes(WorldGenLevel level, ChunkPos cp) {
+        ColumnClimate.At[] corners = null;
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int x = cp.getMinBlockX() + dx, z = cp.getMinBlockZ() + dz;
+                int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+                BlockState top = level.getBlockState(at.set(x, y, z));
+                if (!top.is(Blocks.SNOW)) continue;
+                if (!level.getBiome(at).is(VOLCANIC)) continue;
+                if (corners == null) corners = ColumnClimate.corners(level.getLevel(), cp.getMinBlockX(), cp.getMinBlockZ());
+                if (y >= ColumnClimate.blend(corners, dx, dz).snowLine(x, z, level.getSeaLevel())) continue;
+                level.setBlock(at, Blocks.AIR.defaultBlockState(), FLAGS);
+                BlockState under = level.getBlockState(at.set(x, y - 1, z));
+                if (under.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.SNOWY)) {
+                    level.setBlock(at, under.setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.SNOWY, false), FLAGS);
+                }
+                THAWED.increment();
             }
         }
     }

@@ -305,6 +305,11 @@
                 "then_run": {
                   "sequence": [
                     {
+                      "steep_only": true,
+                      "rise": 2,
+                      "type": "fts_geology:lithology"
+                    },
+                    {
                       "if_true": {
                         "max_threshold": 2,
                         "min_threshold": 0.5,
@@ -320,7 +325,7 @@
                     {
                       "if_true": {
                         "max_threshold": 2,
-                        "min_threshold": 0.35,
+                        "min_threshold": 0.62,
                         "noise": "minecraft:surface_secondary",
                         "type": "minecraft:noise_threshold"
                       },
