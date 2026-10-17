@@ -297,6 +297,16 @@ public final class ModBlocks {
                     .forceSolidOn()
                     .isViewBlocking((s, l, p) -> s.getValue(com.jeladastudios.ftsgeology.block.BasaltLayerBlock.LAYERS) >= 8)));
 
+    /**
+     * Salt crust: the white skin a closed basin's lake leaves on its floor as it dries, cracked into polygons with
+     * low ridges along their rims (Tuz Golu, Salar de Uyuni). Laid on the relief world's playas.
+     */
+    public static final RegistryObject<Block> SALT_CRUST = BLOCKS.register("salt_crust",
+            () -> new Block(BlockBehaviour.Properties.copy(Blocks.CALCITE)
+                    .mapColor(MapColor.SNOW)
+                    .strength(0.6F, 0.6F)
+                    .sound(SoundType.CALCITE)));
+
     /** Volcanic black sand: basalt shattered by the sea and ground down by waves, as on Hawaiian beaches. */
     public static final RegistryObject<Block> VOLCANIC_BLACK_SAND = BLOCKS.register("volcanic_black_sand",
             () -> new SandBlock(0x141414, BlockBehaviour.Properties.copy(Blocks.SAND)

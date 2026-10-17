@@ -88,6 +88,7 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
             if (biomes != null) carve(chunk, random, biomes);
             geology(chunk);
             drift(chunk, top, part);
+            salt(chunk, top);
             return chunk;
         }), Util.backgroundExecutor());
     }
@@ -381,6 +382,44 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
                 if (!chunk.getBlockState(at).isAir()) continue;
                 chunk.setBlockState(at, Blocks.SNOW.defaultBlockState()
                         .setValue(net.minecraft.world.level.block.SnowLayerBlock.LAYERS, layers), false);
+            }
+        }
+    }
+
+    /** How dry the country has to be for a playa to crust over with salt. */
+    private static final double SALT_DRY = 0.5;
+
+    /**
+     * Salt on a closed basin's playa: its floor up to a block and a half over the level it was filled to, and the bed of
+     * the shallow lake standing on it, crusted white where the country is dry enough for the salt to stay (Tuz Golu,
+     * the Great Basin's playas). Wetter, a closed basin's floor stays mud and grass.
+     */
+    private static void salt(ChunkAccess chunk, int[] top) {
+        int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
+        // Nearly every chunk lies in no closed basin: asked at its corners and middle first.
+        boolean any = false;
+        for (int[] p : new int[][] {{0, 0}, {15, 0}, {0, 15}, {15, 15}, {8, 8}}) {
+            if (!Double.isNaN(ReliefBasins.playaAt(minX + p[0], minZ + p[1]))) {
+                any = true;
+                break;
+            }
+        }
+        if (!any) return;
+        BlockState salt = com.jeladastudios.ftsgeology.registry.ModBlocks.SALT_CRUST.get().defaultBlockState();
+        net.minecraft.core.BlockPos.MutableBlockPos at = new net.minecraft.core.BlockPos.MutableBlockPos();
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int x = minX + dx, z = minZ + dz, t = top[dx * 16 + dz];
+                double level = ReliefBasins.playaAt(x, z);
+                if (Double.isNaN(level) || t > level + Relief.PLAYA_ABOVE || Relief.aridity(x, z) < SALT_DRY) continue;
+                at.set(x, t, z);
+                BlockState ground = chunk.getBlockState(at);
+                if (ground.isAir() || !ground.getFluidState().isEmpty()) continue;
+                at.setY(t + 1);
+                BlockState over = chunk.getBlockState(at);
+                if (!over.isAir() && !over.getFluidState().is(net.minecraft.tags.FluidTags.WATER)) continue;
+                at.setY(t);
+                chunk.setBlockState(at, salt, false);
             }
         }
     }

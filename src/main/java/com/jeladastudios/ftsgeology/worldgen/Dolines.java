@@ -138,6 +138,9 @@ public final class Dolines {
         int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
         double ground = RawGround.heightAt(bx, bz);
         if (!Karst.soluble(bx, bz, ground)) return null;
+        // Nor on a playa: the rock is buried metres deep under the lake's silt and salt, and a sinkhole of bare sand in
+        // the white crust looked dug.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.onPlaya(bx, bz, ground)) return null;
         // Not on a hillside: the hollow would be a notch in the slope.
         double lo = ground, hi = ground;
         for (int[] o : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {

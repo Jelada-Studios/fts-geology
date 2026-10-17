@@ -128,8 +128,10 @@ public final class RockTypes {
         // --- Sedimentary rock -------------------------------------------------
         // Sandstone is a dune or a beach that got buried and cemented; calcite and dripstone came
         // out of solution. Native sulfur is a fumarole deposit - a chemical sediment laid straight
-        // out of a gas. Shale and chert are bedded sediments, travertine a hot spring's precipitate.
+        // out of a gas. Shale and chert are bedded sediments, travertine a hot spring's precipitate, a salt crust the
+        // evaporite a closed basin's lake leaves as it dries.
         if (s.is(Blocks.SANDSTONE) || s.is(Blocks.SMOOTH_SANDSTONE) || s.is(Blocks.CUT_SANDSTONE)
+                || s.is(ModBlocks.SALT_CRUST.get())
                 || s.is(Blocks.CHISELED_SANDSTONE)
                 || s.is(Blocks.RED_SANDSTONE) || s.is(Blocks.SMOOTH_RED_SANDSTONE)
                 || s.is(Blocks.CUT_RED_SANDSTONE) || s.is(Blocks.CHISELED_RED_SANDSTONE)

@@ -183,7 +183,7 @@ public final class ReliefGround {
 
     /** The layers of the ground a measuring tool can ask for ({@code /geology terrain dump ... layer}). */
     public static final String[] LAYERS = {"ground", "base", "texture", "cut", "drainage", "landmark", "kind", "trough",
-            "floor", "above", "filled", "arid", "closed", "collision", "furrow"};
+            "floor", "above", "filled", "arid", "closed", "playa", "collision", "furrow"};
 
     /**
      * One layer of the ground at a column, in metres, unrounded, for tools: the ground itself over the sea, its broad
@@ -216,8 +216,9 @@ public final class ReliefGround {
             case 10 -> raise();
             case 11 -> 1000.0 * Relief.aridity(x, z);
             case 12 -> ReliefBasins.closedAt(x, z) ? 1000.0 : 0.0;
-            case 13 -> 1000.0 * s[0][LargeForm.COLLISION];
-            case 14 -> 1000.0 * s[0][LargeForm.FURROW];
+            case 13 -> { double v = ReliefBasins.playaAt(x, z); yield Double.isNaN(v) ? -1000.0 : (v - SEA) * METRES_PER_BLOCK; }
+            case 14 -> 1000.0 * s[0][LargeForm.COLLISION];
+            case 15 -> 1000.0 * s[0][LargeForm.FURROW];
             default -> (exactAt(x, z) - SEA) * METRES_PER_BLOCK;
         };
     }
