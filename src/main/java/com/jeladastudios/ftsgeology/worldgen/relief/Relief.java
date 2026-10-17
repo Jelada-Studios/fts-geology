@@ -128,6 +128,19 @@ public final class Relief {
         return floor + Math.min(depth, 0.8 * room);
     }
 
+    /** How far over a closed basin's playa level its floor still counts as the playa, in blocks. */
+    public static final double PLAYA_ABOVE = 1.5;
+
+    /**
+     * Whether a column with its ground this high lies on a closed basin's playa: the silt and salt the lake laid there,
+     * metres deep, over whatever rock is under it. False outside the relief world.
+     */
+    public static boolean onPlaya(int x, int z, double ground) {
+        if (!active) return false;
+        double level = ReliefBasins.playaAt(x, z);
+        return !Double.isNaN(level) && ground <= level + PLAYA_ABOVE;
+    }
+
     /** The tall world's numbers with the plates, plumes and fault zones widened as this world lays them. */
     public static GeologyParams widen(GeologyParams p) {
         return new GeologyParams(p.plateScale() * WIDEN, p.plateJitter(), p.faultWidth() * WIDEN_FAULTS, p.oceanShare(),

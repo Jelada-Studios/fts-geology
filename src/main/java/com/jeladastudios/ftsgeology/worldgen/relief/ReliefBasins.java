@@ -183,7 +183,7 @@ final class ReliefBasins {
      * A hollow: how much it raises each node it raises, in blocks (none for a lake something keeps open), and whether
      * it is closed, its water lost to the air before it can spill.
      */
-    private record Basin(it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap lifts, boolean closed) {}
+    private record Basin(it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap lifts, boolean closed, double playa) {}
 
     private static final it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap NONE =
             new it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap();
@@ -194,8 +194,40 @@ final class ReliefBasins {
         if (lake == null) return null;
         return BASINS.computeIfAbsent(lake.owner, o -> {
             boolean closed = closed(l, lake);
-            return new Basin(kept(l, o) ? NONE : fill(l, lake, closed), closed);
+            if (kept(l, o)) return new Basin(NONE, closed, Double.NaN);
+            double brim = brim(l, lake, closed);
+            return new Basin(fill(l, lake, closed, brim), closed, closed ? brim : Double.NaN);
         });
+    }
+
+    /** The level a hollow is filled to at its outlet, or at a closed basin's lowest point, in blocks. */
+    private static double brim(DrainageLattice l, DrainageLattice.Lake lake, boolean closed) {
+        if (!closed) return lake.level;
+        double floor = l.g(lake.owner);
+        double dry = Relief.aridity((int) Math.floor(l.x(lake.owner)), (int) Math.floor(l.z(lake.owner)));
+        return floor + (1.0 - ARID_SHORT * ReliefGround.smooth((dry - Relief.ARID_FROM) / 0.5)) * (lake.level - floor);
+    }
+
+    /**
+     * The level a closed basin's playa floor stands at round a column, in blocks: its fill at its lowest point, the floor
+     * all but level from there (see {@link #PLAYA_TILT}). NaN outside a filled closed basin. For the salt on it.
+     */
+    static double playaAt(int x, int z) {
+        DrainageLattice l = lattice();
+        double fx = x / CELL - 0.5, fz = z / CELL - 0.5;
+        int i0 = (int) Math.floor(fx), j0 = (int) Math.floor(fz);
+        double best = Double.NaN;
+        for (int a = 0; a <= 1; a++) {
+            for (int b = 0; b <= 1; b++) {
+                long n = DrainageLattice.key(i0 + a, j0 + b);
+                if (!(l.fill(n) > l.g(n) + 1e-3)) continue;
+                Basin basin = basin(l, n);
+                if (basin != null && basin.closed && !Double.isNaN(basin.playa)) {
+                    best = Double.isNaN(best) ? basin.playa : Math.max(best, basin.playa);
+                }
+            }
+        }
+        return best;
     }
 
     /**
@@ -260,13 +292,7 @@ final class ReliefBasins {
      * its floor a playa, the hollow's own slopes its rim.
      */
     private static it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap fill(DrainageLattice l, DrainageLattice.Lake lake,
-                                                                          boolean closed) {
-        double brim = lake.level;
-        if (closed) {
-            double floor = l.g(lake.owner);
-            double dry = Relief.aridity((int) Math.floor(l.x(lake.owner)), (int) Math.floor(l.z(lake.owner)));
-            brim = floor + (1.0 - ARID_SHORT * ReliefGround.smooth((dry - Relief.ARID_FROM) / 0.5)) * (brim - floor);
-        }
+                                                                          boolean closed, double brim) {
         it.unimi.dsi.fastutil.longs.LongOpenHashSet in = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(lake.members);
         it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap far = new it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap();
         far.defaultReturnValue(Double.MAX_VALUE);
