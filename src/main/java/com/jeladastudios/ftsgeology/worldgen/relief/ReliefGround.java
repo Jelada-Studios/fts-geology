@@ -366,7 +366,7 @@ public final class ReliefGround {
         base += 750.0 * worn;
         base += (landness > 0.5 ? 1500.0 : 3600.0) * arc;
         base -= 2600.0 * trench * (1 - landness);
-        base += -700.0 * graben + 800.0 * shoulder;
+        base += -RIFT_DROP * riftFloor(seed, x, z, graben) + 800.0 * shoulder;
         base += 2300.0 * ridge * (1 - landness);
         base += (landness > 0.5 ? 600.0 : 900.0) * plume;
 
@@ -417,6 +417,50 @@ public final class ReliefGround {
         RAISE.get()[0] = base - unfilled;
         if (!texture) return base;
         return base + buried(ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes));
+    }
+
+    /** How far a rift's floor is let down, metres. */
+    private static final double RIFT_DROP = 750.0;
+    /** Across a rift, as a share of its half width: where its floor ends and where its walls do. */
+    private static final double RIFT_FLOOR = 0.66, RIFT_WALLS = 0.9;
+    /** The fault blocks a rift's wall comes down in, and the share of each that is its scarp. */
+    private static final int RIFT_STEPS = 2;
+    private static final double RIFT_SCARP = 0.4;
+    /**
+     * How far, in fault blocks, the faults wander in and out along a rift, and over how many blocks; and over how many a
+     * scarp comes and goes. Kept at one level of the field the scarps ran unbroken for a hundred kilometres, and round
+     * a rift's end in rings, as terraces do round a hill.
+     */
+    private static final double RIFT_WANDER = 0.55, RIFT_WANDER_SCALE = 2600.0, RIFT_SEGMENTS = 4200.0;
+
+    /**
+     * How far down a rift lets the ground at a column, 0 to 1, from the graben's field (a smooth bump over the half
+     * width): a floor level across most of the rift, and walls that come down to it in a few fault blocks, each a
+     * scarp and a tilted bench, as the Gregory Rift's and the Rhine Graben's do. Let down along the field's own smooth
+     * bump instead, a rift was a bowl eighteen kilometres across with sides of six degrees, and it did not read as a rift.
+     * The faults are in stretches: one steps out from the wall and dies away as the next takes over, and here and there
+     * the wall is one worn slope.
+     */
+    static double riftFloor(long seed, int x, int z, double graben) {
+        if (graben <= 0.0) return 0.0;
+        // The field is (1 - t^2)^2 of the distance across, t a share of the half width: read t back off it.
+        double t = Math.sqrt(Math.max(0.0, 1.0 - Math.sqrt(Math.min(1.0, graben))));
+        if (t <= RIFT_FLOOR) return 1.0;
+        if (t >= RIFT_WALLS) return 0.0;
+        double ramp = (t - RIFT_FLOOR) / (RIFT_WALLS - RIFT_FLOOR) * RIFT_STEPS;
+        // Each fault in its own place along the rift; the wall's foot and top stay where they are.
+        double edge = Math.min(ramp, RIFT_STEPS - ramp);
+        ramp += RIFT_WANDER * Math.min(1.0, edge) * Simplex.fbm(seed ^ 0x7A1FL, x, z, RIFT_WANDER_SCALE, 2, 0.5);
+        ramp = clamp(ramp, 0.0, RIFT_STEPS);
+        int k = Math.min(RIFT_STEPS - 1, (int) Math.floor(ramp));
+        double u = ramp - k;
+        // Where a stretch of fault has died away the block comes down as a slope, not a scarp.
+        double worn = smooth((Simplex.fbm(seed ^ 0x3C5DL, x, z, RIFT_SEGMENTS, 2, 0.5) + 0.2) / 0.5);
+        double share = RIFT_SCARP + (1.0 - RIFT_SCARP) * worn;
+        double scarp = smooth((u - (1.0 - share)) / share);
+        // Each bench leans a little back towards the wall, as a fault block tilts.
+        double bench = 0.12 * (1.0 - scarp) * u;
+        return 1.0 - (k + scarp + bench) / RIFT_STEPS;
     }
 
     /**

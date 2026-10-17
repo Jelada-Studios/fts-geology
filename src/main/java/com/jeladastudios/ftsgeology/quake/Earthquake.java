@@ -163,6 +163,19 @@ public final class Earthquake {
                     epicentre.getY(),
                     epicentre.getZ() + (int) Math.round(here.faultNormalZ() * here.faultDistance()));
         }
+        // A rift's quake starts on its valley's axis, where the basalt strip is, and runs down it.
+        if (type == FaultType.DIVERGENT) {
+            double[] on = QuakePlanner.onRiftAxis(level.getSeed(), epi.getX(), epi.getZ());
+            if (on != null) {
+                double[] next = QuakePlanner.onRiftAxis(level.getSeed(), on[0] + strikeX * 32, on[1] + strikeZ * 32);
+                epi = new BlockPos((int) Math.round(on[0]), epi.getY(), (int) Math.round(on[1]));
+                if (next != null && Math.hypot(next[0] - on[0], next[1] - on[1]) > 4) {
+                    double l = Math.hypot(next[0] - on[0], next[1] - on[1]);
+                    strikeX = (next[0] - on[0]) / l;
+                    strikeZ = (next[1] - on[1]) / l;
+                }
+            }
+        }
         final BlockPos epicentreOnFault = epi;
 
         // Fixed polarity: which side dives comes from the boundary, not from the side sampled, so two
@@ -183,6 +196,16 @@ public final class Earthquake {
         com.jeladastudios.ftsgeology.util.Diagnostics.info("quake trace: {} points, {} blocks long, corridor +/-{} in {} ms",
                 trace.size(), QuakePlanner.ruptureLengthBlocks(magnitude),
                 QuakePlanner.deformationHalfWidth(type, magnitude), (t1 - t0) / 1_000_000);
+        if (type == FaultType.DIVERGENT && !trace.isEmpty()) {
+            double off = 0;
+            for (QuakePlanner.TracePoint t : trace) {
+                double[] on = QuakePlanner.onRiftAxis(level.getSeed(), t.x(), t.z());
+                off += on == null ? 64 : Math.hypot(on[0] - t.x(), on[1] - t.z());
+            }
+            com.jeladastudios.ftsgeology.util.Diagnostics.info("rift quake from {}, {} to {}, {}: {} blocks off the axis on average",
+                    trace.get(0).x(), trace.get(0).z(), trace.get(trace.size() - 1).x(), trace.get(trace.size() - 1).z(),
+                    String.format(java.util.Locale.ROOT, "%.1f", off / trace.size()));
+        }
         if (trace.isEmpty()) return;
 
         double depthM = quakeDepthMetres(type, magnitude, level.random);
