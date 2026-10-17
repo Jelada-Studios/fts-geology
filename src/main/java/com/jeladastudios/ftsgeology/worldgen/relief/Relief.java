@@ -167,6 +167,14 @@ public final class Relief {
         return ground - p[0] <= reach;
     }
 
+    /**
+     * How much a column lies in a rift's graben, 0 to 1, as this world lays its rifts out (only between two continents):
+     * for finding one. The tall world's own field is three times narrower and elsewhere.
+     */
+    public static double graben(int x, int z) {
+        return LargeForm.grabenAt(seed, params(), x, z);
+    }
+
     /** The tall world's numbers with the plates, plumes and fault zones widened as this world lays them. */
     public static GeologyParams widen(GeologyParams p) {
         return new GeologyParams(p.plateScale() * WIDEN, p.plateJitter(), p.faultWidth() * WIDEN_FAULTS, p.oceanShare(),

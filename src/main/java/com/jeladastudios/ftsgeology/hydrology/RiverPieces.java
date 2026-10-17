@@ -500,10 +500,14 @@ final class RiverPieces {
         return made;
     }
 
-    /** How far over the water a ridge between two parts of one lake may stand and still be cut through, in blocks at the normal layout. */
-    private static final double STRAIT_MAX = 6.0;
-    /** How deep the water stands in a cut joining two parts of a lake, in blocks at the normal layout. */
-    private static final double STRAIT_DEPTH = 1.6;
+    /**
+     * How far over the water a ridge between two parts of one lake may stand and still be cut through, in blocks: a low
+     * neck only. Fifteen blocks were allowed, and the narrows ran through hills between straight walls, plainly cut;
+     * two parts with a hill between are left two lakes.
+     */
+    private static final double STRAIT_MAX = 2.0;
+    /** How deep the water stands in a cut joining two parts of a lake, in blocks. */
+    private static final double STRAIT_DEPTH = 1.5;
     /** The most grid points a search for the way between two parts of a lake looks at. */
     private static final int STRAIT_POPS = 6000;
 
@@ -548,7 +552,7 @@ final class RiverPieces {
             }
         }
         if (parts < 2) return;
-        double most = STRAIT_MAX * h;
+        double most = STRAIT_MAX;
         for (int c = 0; c < parts; c++) {
             if (c == main) continue;
             // The lowest way out of this part to the main one: each step costs the highest ground on the way so far.
@@ -597,7 +601,7 @@ final class RiverPieces {
             if (reached == Long.MIN_VALUE || over > most) continue;
             for (long k = reached; from.containsKey(k); k = from.get(k)) {
                 if (part.get(k) >= 0) continue;
-                depth.put(k, (float) (STRAIT_DEPTH * h));
+                depth.put(k, (float) STRAIT_DEPTH);
                 shore.remove(k);
                 straits.add(k);
                 part.put(k, main);

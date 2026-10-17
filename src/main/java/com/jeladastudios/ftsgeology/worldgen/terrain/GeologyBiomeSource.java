@@ -210,8 +210,14 @@ public class GeologyBiomeSource extends BiomeSource {
      * biomes for each of them were most of the time the biomes took. Over the ground every quart is one step.
      */
     private Holder<Biome> reliefClimate(int qx, int qy, int qz, Climate.Sampler sampler) {
+        // The ground with the rivers cut into it, as the chunk is filled (ReliefChunkGenerator.top): read off the uncut
+        // ground, a channel's water lay ten and twenty blocks "underground" for the climate, and the climate put its
+        // cave biomes on the river's surface, where no river biome is laid over a cave. A mod's cave-only decoration
+        // (Burnt's sulphur, laid on any ground, which the river's water counts as) then stood in lines across the rivers.
+        // With no river read on this thread (findBiomeHorizontal) the cut is the bare ground, as the rings want.
+        int bx = QuartPos.toBlock(qx), bz = QuartPos.toBlock(qz);
         double d = com.jeladastudios.ftsgeology.worldgen.relief.ReliefDensity.depth(
-                com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundAt(QuartPos.toBlock(qx), QuartPos.toBlock(qz)),
+                RiverDensity.cut(bx, bz, com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundAt(bx, bz)),
                 QuartPos.toBlock(qy));
         int step = d <= 0 ? 0 : 1 + (int) (d * DEPTH_STEPS);
         long key = ((long) qx & 0xFFFFFFL) | (((long) qz & 0xFFFFFFL) << 24) | ((long) step << 48);

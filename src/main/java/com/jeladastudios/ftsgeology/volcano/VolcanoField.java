@@ -391,7 +391,10 @@ public final class VolcanoField {
      * META-INF/accesstransformer.cfg; any other generator is asked twice, as before.
      */
     static int[] heights(ChunkGenerator gen, int x, int z, LevelHeightAccessor level, RandomState rs) {
-        if (gen instanceof NoiseBasedChunkGenerator noise) {
+        // The relief generator's noise column has no sea in it (its fill lays the sea from the ground, with no aquifer):
+        // walked, the sea floor came out as dry land, and a land volcano was sited under a hundred blocks of water.
+        if (gen instanceof NoiseBasedChunkGenerator noise
+                && !(gen instanceof com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator)) {
             MutableObject<NoiseColumn> column = new MutableObject<>();
             int floor = noise.iterateNoiseColumn(level, rs, x, z, column, Heightmap.Types.OCEAN_FLOOR_WG.isOpaque())
                     .orElse(level.getMinBuildHeight());

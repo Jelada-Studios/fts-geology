@@ -268,6 +268,14 @@ public final class RiverRepair {
                 int x = cp.getMinBlockX() + lx, z = cp.getMinBlockZ() + lz;
                 if (Reservoirs.heldBack(x, z)) continue;       // a reservoir filling upstream takes this water
                 clearOver(level, chunk, x, z, w, m);
+                // Another mod's decoration lying on the river's water (Burnt's sulphur, laid after the chunk was made),
+                // never what a player put there.
+                BlockState over = chunk.getBlockState(m.set(x, w + 1, z));
+                if (com.jeladastudios.ftsgeology.worldgen.RiverWater.laidOver(over) && !placed.contains(m.asLong())
+                        && chunk.getBlockState(m.set(x, w, z)).is(ModBlocks.RIVER_WATER.get())) {
+                    level.setBlock(m.set(x, w + 1, z), Blocks.AIR.defaultBlockState(), FLAGS);
+                    CLEARED.increment();
+                }
                 int g = ground(chunk, x, z, m);
                 if (g == Integer.MIN_VALUE) continue;
                 reclaim(level, chunk, x, z, g, w, water.setValue(RiverWaterFluid.FLOW, (int) plan.flow()[Plan.index(lx, lz)]), m);

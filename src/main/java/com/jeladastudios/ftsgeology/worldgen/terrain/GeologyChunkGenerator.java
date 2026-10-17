@@ -132,6 +132,9 @@ public class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
         super.applyBiomeDecoration(level, chunk, structures);
         try {
             com.jeladastudios.ftsgeology.worldgen.RiverWater.reclaim(level, chunk.getPos());
+            // Again once every feature is in: another mod's surface decoration can come after the mod's own last step
+            // (Burnt's sulphur, laid in lines across the rivers on their water).
+            com.jeladastudios.ftsgeology.worldgen.RiverWater.clearReeds(level, chunk.getPos());
         } catch (RuntimeException e) {
             com.jeladastudios.ftsgeology.GeysersMod.LOGGER.warn("Taking the rivers back failed for chunk {}: {}", chunk.getPos(), e.toString());
         }

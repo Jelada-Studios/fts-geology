@@ -948,7 +948,7 @@ public final class RiverWater {
                 if (w <= sea) w = sea - 1;
                 for (int y = w - 3; y <= w + 1; y++) {
                     BlockState s = level.getBlockState(at.set(x, y, z));
-                    if (!TerrainProbe.isVegetation(s) || !s.getFluidState().isEmpty()) continue;
+                    if (!(TerrainProbe.isVegetation(s) || laidOver(s)) || !s.getFluidState().isEmpty()) continue;
                     BlockState under = level.getBlockState(at.set(x, y - 1, z));
                     boolean wetUnder = under.is(ModBlocks.RIVER_WATER.get());
                     at.set(x, y, z);
@@ -963,6 +963,17 @@ public final class RiverWater {
                 }
             }
         }
+    }
+
+    /**
+     * A block another mod's decoration laid over the ground by its height, as it lay before the river was in: Burnt's
+     * sulphur came down on the river's surface in lines across it, standing on the water. Not the game's own blocks
+     * nor the mod's, and nothing with a block entity (a structure's chest, a machine).
+     */
+    public static boolean laidOver(BlockState s) {
+        if (s.isAir() || s.hasBlockEntity()) return false;
+        String ns = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(s.getBlock()).getNamespace();
+        return !ns.equals("minecraft") && !ns.equals(com.jeladastudios.ftsgeology.GeysersMod.MODID);
     }
 
     /**

@@ -302,6 +302,22 @@ public final class LargeForm {
                 + WARP * Simplex.fbm(seed ^ 0x2B07L, x, z, WARP_SCALE, 3, 0.5);
     }
 
+    /**
+     * The graben's own kernel at a column, unblurred: from the plate model alone, as cheap as one reading of it. For
+     * finding a rift, which would otherwise build the blurred grid over everything it searches.
+     */
+    public static double grabenAt(long seed, GeologyParams p, int x, int z) {
+        TectonicMap.Edges e = TectonicMap.sampleSeededEdges(seed, x, z, p);
+        double best = grabenOf(e.first());
+        for (PlateSample s : e.rest()) best = Math.max(best, grabenOf(s));
+        return best;
+    }
+
+    private static double grabenOf(PlateSample s) {
+        if (s.boundaryType() != FaultType.DIVERGENT || s.plateKind().isOceanic() || s.neighbourKind().isOceanic()) return 0.0;
+        return kernel(s.faultDistance() / GRABEN_HALF);
+    }
+
     /** The raw kernels at one node: every boundary the model returns there contributes, the strongest of each kind kept. */
     private static void kernels(long seed, GeologyParams p, int x, int z, double[] out) {
         java.util.Arrays.fill(out, 0.0);

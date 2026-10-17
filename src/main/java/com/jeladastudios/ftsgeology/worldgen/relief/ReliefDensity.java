@@ -38,7 +38,9 @@ public final class ReliefDensity implements DensityFunction.SimpleFunction {
             case CONTINENTS -> t.continentsAt(x, z);
             case EROSION -> t.erosionAt(x, z);
             case FINAL -> (t.heightAt(x, z) - ctx.blockY()) / 16.0;
-            case DEPTH -> depth(t.heightAt(x, z), ctx.blockY());
+            // From the ground with the rivers cut in: read off the uncut ground, a channel's water lay "underground" for
+            // the climate and its surface took a cave biome (see GeologyBiomeSource.reliefClimate).
+            case DEPTH -> depth(com.jeladastudios.ftsgeology.worldgen.terrain.RiverDensity.cut(x, z, t.heightAt(x, z)), ctx.blockY());
         };
     }
 

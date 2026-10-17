@@ -62,6 +62,42 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         return CODEC;
     }
 
+    /**
+     * Every feature of the chunk, then the sea's water taken back from another mod's blocks standing in it. This world's
+     * sea is deeper than vanilla's, and a mod that lays its ore bodies by height, as underground, laid them in the open
+     * sea (HBM's oil, AllTheOres' veins): lumps of ore hung in the water with water under them.
+     */
+    @Override
+    public void applyBiomeDecoration(net.minecraft.world.level.WorldGenLevel level, ChunkAccess chunk, StructureManager structures) {
+        super.applyBiomeDecoration(level, chunk, structures);
+        clearSea(chunk);
+    }
+
+    private static final LongAdder SEA_CLEARED = new LongAdder();
+
+    private static void clearSea(ChunkAccess chunk) {
+        int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
+        BlockState water = Blocks.WATER.defaultBlockState();
+        net.minecraft.core.BlockPos.MutableBlockPos at = new net.minecraft.core.BlockPos.MutableBlockPos();
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int t = top(minX + dx, minZ + dz);
+                if (t >= SEA_TOP - 1) continue;
+                // From a little over the floor up to the top of the sea: only what hangs in the water with the sea under
+                // it, not a mod's coral or kelp standing on the floor; up the column, so a lump goes with its lowest block.
+                for (int y = t + 3; y <= SEA_TOP; y++) {
+                    BlockState s = chunk.getBlockState(at.set(minX + dx, y, minZ + dz));
+                    if (s.isAir() || s.is(Blocks.WATER) || s.hasBlockEntity()) continue;
+                    String ns = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(s.getBlock()).getNamespace();
+                    if (ns.equals("minecraft") || ns.equals(com.jeladastudios.ftsgeology.GeysersMod.MODID)) continue;
+                    if (!chunk.getBlockState(at.set(minX + dx, y - 1, minZ + dz)).is(Blocks.WATER)) continue;
+                    chunk.setBlockState(at.set(minX + dx, y, minZ + dz), water, false);
+                    SEA_CLEARED.increment();
+                }
+            }
+        }
+    }
+
     /** The top block of a column's ground, rivers cut in. */
     public static int top(int x, int z) {
         return (int) Math.floor(RiverDensity.cut(x, z, ReliefGround.groundAt(x, z)));
@@ -85,7 +121,7 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
             int lowest = Integer.MAX_VALUE;
             for (int t : top) lowest = Math.min(lowest, t);
             net.minecraft.world.level.biome.BiomeManager biomes = surface(chunk, random, structures, lowest - BAND - 1);
-            if (biomes != null) carve(chunk, random, biomes);
+            if (biomes != null) carve(chunk, random, biomes, top);
             geology(chunk);
             drift(chunk, top, part);
             salt(chunk, top);
@@ -175,13 +211,14 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
      * in them, by their biome, and writes nothing but the chunk being carved; so it is done here as vanilla does it,
      * the neighbours' biomes asked of the biome source, and leaves the single queue too.
      */
-    private void carve(ChunkAccess chunk, RandomState random, net.minecraft.world.level.biome.BiomeManager biomes) {
+    private void carve(ChunkAccess chunk, RandomState random, net.minecraft.world.level.biome.BiomeManager biomes, int[] top) {
         if (!(chunk instanceof net.minecraft.world.level.chunk.ProtoChunk proto)) return;
         long t0 = System.nanoTime();
         var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
         if (server == null) return;
         var step = net.minecraft.world.level.levelgen.GenerationStep.Carving.AIR;
         guardRivers(chunk, step);
+        guardSea(proto, step, top);
         net.minecraft.world.level.biome.Climate.Sampler sampler = random.sampler();
         net.minecraft.world.level.biome.BiomeManager carving = biomes.withDifferentSource(
                 (x, y, z) -> biomeSource.getNoiseBiome(x, y, z, sampler));
@@ -216,6 +253,27 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
     }
 
     private static final LongAdder CARVE_NANOS = new LongAdder();
+
+    /** How far under the sea's floor the carvers are kept off, in blocks. */
+    private static final int SEA_ROOF = 8;
+
+    /**
+     * Keeps the carvers out of the sea and the rock just under its floor. They take water as theirs to carve, and with
+     * no aquifer to fill what they cut, they cut it to air: bubbles and tunnels of air hung in the sea, a third of the
+     * sea's columns had some, and where a cave opened the floor, rings and spires stood in the water.
+     */
+    private static void guardSea(net.minecraft.world.level.chunk.ProtoChunk chunk,
+                                 net.minecraft.world.level.levelgen.GenerationStep.Carving step, int[] top) {
+        net.minecraft.world.level.chunk.CarvingMask mask = chunk.getOrCreateCarvingMask(step);
+        int bottom = chunk.getMinBuildHeight();
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int t = top[dx * 16 + dz];
+                if (t >= SEA_TOP) continue;
+                for (int y = Math.max(bottom, t - SEA_ROOF); y <= SEA_TOP; y++) mask.set(dx, y, dz);
+            }
+        }
+    }
 
     private static final LongAdder SURFACE_NANOS = new LongAdder();
 

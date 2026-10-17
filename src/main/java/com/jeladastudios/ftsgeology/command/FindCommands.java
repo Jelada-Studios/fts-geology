@@ -265,6 +265,11 @@ public final class FindCommands {
         // On the mod's own world types a rift is its valley: the graben the terrain sinks between the two scarps, which
         // the plate model's stress alone missed by hundreds of blocks.
         if (what.equals("rift") && com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) {
+            // The relief world lays its rifts out wider and elsewhere, and only between continents: a ridge in the sea
+            // is not one.
+            if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
+                return com.jeladastudios.ftsgeology.worldgen.relief.Relief.graben(x, z) >= 0.9;
+            }
             return com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.field(
                     com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.Field.GRABEN,
                     com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.seed(),
