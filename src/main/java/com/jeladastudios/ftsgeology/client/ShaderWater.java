@@ -18,6 +18,39 @@ public final class ShaderWater {
 
     private ShaderWater() {}
 
+    private static volatile java.lang.reflect.Method inUse;
+    private static volatile Object api;
+    private static volatile boolean looked;
+
+    /**
+     * Whether a shader pack is drawing the world (Oculus's API, asked by name: without Oculus, never). Under a pack the
+     * river's running water came out unlike its still water -- dark and without the pack's waves and reflections, a
+     * straight seam where a lake's water met the channel's -- and the pack draws water's surface its own way and none of
+     * the texture's run, so the river is drawn still there.
+     */
+    public static boolean packInUse() {
+        if (!looked) {
+            synchronized (ShaderWater.class) {
+                if (!looked) {
+                    try {
+                        Class<?> c = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
+                        api = c.getMethod("getInstance").invoke(null);
+                        inUse = c.getMethod("isShaderPackInUse");
+                    } catch (ReflectiveOperationException | LinkageError e) {
+                        api = null;
+                    }
+                    looked = true;
+                }
+            }
+        }
+        if (api == null) return false;
+        try {
+            return (Boolean) inUse.invoke(api);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return false;
+        }
+    }
+
     public static Object2IntMap<BlockState> alias(Object2IntMap<BlockState> ids) {
         if (ids == null) return null;
         BlockState water = Blocks.WATER.defaultBlockState();

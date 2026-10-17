@@ -23,7 +23,8 @@ public abstract class EmbeddiumRiverFlowMixin {
     @ModifyVariable(method = "render", at = @At("LOAD"), ordinal = 0, require = 0, remap = false)
     private Vec3 fts_geology$riverFlow(Vec3 flow, WorldSlice world, FluidState fluid, BlockPos pos,
                                        BlockPos offset, ChunkBuildBuffers buffers) {
-        return fluid.getType() instanceof RiverWaterFluid ? fluid.getFlow(world, pos) : flow;
+        return fluid.getType() instanceof RiverWaterFluid
+                ? (com.jeladastudios.ftsgeology.client.ShaderWater.packInUse() ? Vec3.ZERO : fluid.getFlow(world, pos)) : flow;
     }
 
     /** No face between a river's water and the sea's, as in {@link RiverFlowRenderMixin}: Embeddium asks it here. */

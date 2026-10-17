@@ -28,7 +28,8 @@ public abstract class RiverFlowRenderMixin {
     @ModifyVariable(method = "tesselate", at = @At("LOAD"), ordinal = 0, require = 0)
     private Vec3 fts_geology$riverFlow(Vec3 flow, BlockAndTintGetter level, BlockPos pos, VertexConsumer consumer,
                                        BlockState block, FluidState fluid) {
-        return fluid.getType() instanceof RiverWaterFluid ? fluid.getFlow(level, pos) : flow;
+        return fluid.getType() instanceof RiverWaterFluid
+                ? (com.jeladastudios.ftsgeology.client.ShaderWater.packInUse() ? Vec3.ZERO : fluid.getFlow(level, pos)) : flow;
     }
 
     /**
