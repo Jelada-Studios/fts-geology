@@ -42,16 +42,16 @@ public final class LargeForm {
     static final int CRUST = 0, COLLISION = 1, WORN = 2, ARC = 3, TRENCH = 4, GRABEN = 5, SHOULDER = 6, RIDGE = 7,
             TRANSFORM = 8, PLUME = 9, STRENGTH = 10, FURROW = 11, FIELDS = 12;
     /** How wide each field is blurred, in blocks (one standard deviation). */
-    private static final double[] BLUR = {1400, 700, 700, 600, 500, 300, 300, 1000, 300, 300, 900, 350};
+    private static final double[] BLUR = {1400, 700, 700, 600, 500, 300, 300, 1000, 300, 300, 900, 300};
     /**
      * The half-width of a young belt's longitudinal furrow along its suture, in blocks: the sheared, broken rock of the
      * join between the two plates, worn down faster than the ranges either side of it. Its rivers gather the valleys
      * coming down off both ranges and run along the belt, as the Rhone does through the Valais and the Yarlung Tsangpo
      * behind the Himalaya.
      */
-    static final double FURROW_HALF = 700;
+    static final double FURROW_HALF = 900;
     /** Along a belt, over what length the furrow comes and goes, in blocks; and how much of the belt has one. */
-    private static final double FURROW_RUN = 40000, FURROW_FROM = 0.05;
+    private static final double FURROW_RUN = 40000, FURROW_FROM = -0.25;
 
     // How far each kernel reaches from its boundary, in blocks.
     /** A collision belt's half-width. */
@@ -328,7 +328,7 @@ public final class LargeForm {
                     out[STRENGTH] = Math.max(out[STRENGTH], k * (0.45 + 0.55 * motion));
                     // Not the whole length of a belt: a stretch here, none there, coming in and fading out along it.
                     double run = Simplex.fbm(seed ^ 0x5A7E1L, s.along(), 0.0, FURROW_RUN, 2, 0.5);
-                    double seg = ReliefGround.smooth((run - FURROW_FROM) / 0.25);
+                    double seg = ReliefGround.smooth((run - FURROW_FROM) / 0.2);
                     if (seg > 0) out[FURROW] = Math.max(out[FURROW], kernel(d / FURROW_HALF) * seg);
                 }
             }

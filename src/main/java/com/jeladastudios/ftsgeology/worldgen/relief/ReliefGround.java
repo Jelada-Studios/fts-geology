@@ -183,7 +183,7 @@ public final class ReliefGround {
 
     /** The layers of the ground a measuring tool can ask for ({@code /geology terrain dump ... layer}). */
     public static final String[] LAYERS = {"ground", "base", "texture", "cut", "drainage", "landmark", "kind", "trough",
-            "floor", "above", "filled", "arid", "closed"};
+            "floor", "above", "filled", "arid", "closed", "collision", "furrow"};
 
     /**
      * One layer of the ground at a column, in metres, unrounded, for tools: the ground itself over the sea, its broad
@@ -216,6 +216,8 @@ public final class ReliefGround {
             case 10 -> raise();
             case 11 -> 1000.0 * Relief.aridity(x, z);
             case 12 -> ReliefBasins.closedAt(x, z) ? 1000.0 : 0.0;
+            case 13 -> 1000.0 * s[0][LargeForm.COLLISION];
+            case 14 -> 1000.0 * s[0][LargeForm.FURROW];
             default -> (exactAt(x, z) - SEA) * METRES_PER_BLOCK;
         };
     }
@@ -253,7 +255,7 @@ public final class ReliefGround {
     private static final double INLAND_FLOOR = 4.0;
 
     /** How much of a young belt's lift its suture's furrow takes away at its middle (LargeForm.FURROW_HALF). */
-    private static final double FURROW_SHARE = 0.6;
+    private static final double FURROW_SHARE = 0.7;
 
     /** Blocks between the samples the valleys' cut is worked out at in a tile, and samples along a side. */
     private static final int VSTEP = 8, VN = SIZE / VSTEP + 1;
@@ -356,7 +358,7 @@ public final class ReliefGround {
         // Himalaya): lifted 1.3 km, a slow one was a country of hills a few hundred metres deep.
         double lift = (2000.0 + 3000.0 * clamp(strength, 0, 1)) * collision;
         base += lift;
-        // The furrow along a young belt's suture: its floor down to two fifths of the belt's lift, a long valley inside
+        // The furrow along a young belt's suture: its floor down to three tenths of the belt's lift, a long valley inside
         // the range, not a cut down to the plain.
         double furrow = fields[LargeForm.FURROW];
         base -= FURROW_SHARE * lift * furrow;
