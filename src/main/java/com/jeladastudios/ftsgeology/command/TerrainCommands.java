@@ -583,6 +583,14 @@ public final class TerrainCommands {
                 com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.seed(),
                 com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.params(), at.getX(), at.getZ());
         source.sendSuccess(() -> Component.literal(edges).withStyle(ChatFormatting.GRAY), false);
+        // The relief world's own kernels and map ground, beside the plate reading they should agree with.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
+            String kernels = String.format(Locale.ROOT, "relief at %d,%d: graben %.3f, arc %.3f, map ground %d",
+                    at.getX(), at.getZ(), com.jeladastudios.ftsgeology.worldgen.relief.Relief.graben(at.getX(), at.getZ()),
+                    com.jeladastudios.ftsgeology.worldgen.relief.Relief.arc(at.getX(), at.getZ()),
+                    com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.top(at.getX(), at.getZ()));
+            source.sendSuccess(() -> Component.literal(kernels).withStyle(ChatFormatting.GRAY), false);
+        }
         String made = com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.describe(level);
         source.sendSuccess(() -> Component.literal(made).withStyle(ChatFormatting.GRAY), false);
         // The climate the mountains here are belted by: the sea-level temperature and the heights the lines lie at.

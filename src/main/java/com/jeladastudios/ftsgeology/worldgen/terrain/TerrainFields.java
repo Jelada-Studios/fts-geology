@@ -238,6 +238,10 @@ public final class TerrainFields {
 
     /** The plate at the warped coordinate against its two nearest boundaries. */
     private static TectonicMap.Edges edgesAt(long seed, GeologyParams p, int x, int z) {
+        // The relief world bends its plates inside the plate model, and lays its ground on that reading (LargeForm).
+        // Bent again here, every reader of the plates -- the fault compass, the map, the quakes, the volcanoes' fault
+        // type, the rock -- stood up to 625 blocks off the ground's own belts and rifts.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) return TerrainCache.edges(seed, p, x, z);
         double h = p.horizontal();
         double wx = x + WARP_AMPLITUDE * h * twoOctaves(seed, x, z, WARP_SCALE * h, 0x77A1L);
         double wz = z + WARP_AMPLITUDE * h * twoOctaves(seed, x, z, WARP_SCALE * h, 0x3B2CL);
