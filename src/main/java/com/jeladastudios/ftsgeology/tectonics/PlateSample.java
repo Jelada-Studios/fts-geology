@@ -35,7 +35,11 @@ public record PlateSample(
         double stress,
         // Blocks along the boundary, from the midpoint between the two plates' centres, the same from either side
         // of the line: where a mountain belt reads its ground along the range.
-        double along) {
+        double along,
+        // Blocks the column stands past the end of the boundary's line, beyond its junction with the next: zero
+        // anywhere along the line itself. There the distance to the line is the distance to the junction, the same in
+        // every direction, and a feature laid by that distance alone ran round the junction in a half ring.
+        double beyond) {
 
     /** True when this column is close enough to a boundary for tectonic features to belong here. */
     public boolean onFault() {

@@ -128,7 +128,7 @@ public final class LandmarkFaults {
         boolean over = side >= 0;
         return new PlateSample(over ? hi : lo, PlateKind.CONTINENTAL, s.plateVelX(), s.plateVelZ(), over ? lo : hi,
                 PlateKind.CONTINENTAL, inZone ? f.type() : FaultType.INTERIOR, d, convergence, shear, nx, nz,
-                stress, along);
+                stress, along, s.beyond());
     }
 
     /** How strained a named mountain's belt reads away from its fault: the Alps close a few millimetres a year. */
@@ -150,7 +150,7 @@ public final class LandmarkFaults {
         boolean over = across >= 0;
         return new PlateSample(over ? hi : lo, PlateKind.CONTINENTAL, s.plateVelX(), s.plateVelZ(), over ? lo : hi,
                 PlateKind.CONTINENTAL, FaultType.CONVERGENT_COLLISION, Math.abs(across), 1.0, 0.2, nx, nz,
-                BELT_STRESS, along);
+                BELT_STRESS, along, s.beyond());
     }
 
     /** The three faults laid out for this world, worked out once from its seed. Null where no mountain is raised. */

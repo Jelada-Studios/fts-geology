@@ -366,7 +366,9 @@ public final class ReliefGround {
         base += 750.0 * worn;
         base += (landness > 0.5 ? 1500.0 : 3600.0) * arc;
         base -= 2600.0 * trench * (1 - landness);
-        base += -RIFT_DROP * riftFloor(seed, x, z, graben) + 800.0 * shoulder;
+        // The rift: its floor let down to a level of its own, its walls coming down in fault blocks, a trough along
+        // its axis and the floor between broken by lesser faults (riftDrop); its shoulders lifted either side.
+        base += -riftDrop(seed, x, z, graben, base) + RIFT_SHOULDER * shoulder;
         base += 2300.0 * ridge * (1 - landness);
         base += (landness > 0.5 ? 600.0 : 900.0) * plume;
 
@@ -383,7 +385,9 @@ public final class ReliefGround {
         double hillsIn = interior * 0.8 * smooth((n - 0.05) / 0.3);
         // About a quarter of the land flat plain, as on Earth; the rest of a quiet interior rolls.
         double flat = interior * (1 - smooth((n + 0.22) / 0.3));
-        flat = Math.max(flat, graben * 0.9);
+        // The trough along a rift's axis is a lake's floor, flat; the rest of the floor rolls as the country does.
+        // Flat across the whole floor, a rift was a featureless plain between two walls kilometres apart.
+        flat = Math.max(flat, TROUGH.get()[0] * 0.9);
         double rolling = Math.max(0, interior - hillsIn - flat);
         classes[FLAT] = flat;
         classes[ROLLING] = rolling;
@@ -419,10 +423,77 @@ public final class ReliefGround {
         return base + buried(ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes));
     }
 
-    /** How far a rift's floor is let down, metres. */
-    private static final double RIFT_DROP = 750.0;
+    /**
+     * How far a rift's floor is let down under the country round it at most, metres; the least it keeps over the sea,
+     * and the share of the country's own height it keeps (a low coast's rift is a shallow one); and its shoulders'
+     * lift. Let down a fixed 750 m from a country a few hundred metres high, every rift's floor lay at the sea's
+     * level, held up by the soft floor below: a plain of sea-level lakes with no floor of its own. Real floors stand
+     * where the country puts them: the Rhine's 150 m under hills of 400, the Ethiopian rift's 1600 under a plateau of
+     * 2500, the Gregory rift's 1900 under 2700 (DEM3 cross-sections, round 168).
+     */
+    private static final double RIFT_DROP = 750.0, RIFT_FLOOR_MIN = 120.0, RIFT_FLOOR_SHARE = 0.5, RIFT_SHOULDER = 800.0;
     /** Across a rift, as a share of its half width: where its floor ends and where its walls do. */
     private static final double RIFT_FLOOR = 0.66, RIFT_WALLS = 0.9;
+    /**
+     * The trough along a rift's axis, where the floor goes on sinking: its half width as a share of the rift's, the
+     * width of the scarp at its edge, how far it is let down, and the least of that where its floor rises along the
+     * rift (basins and sills, so it holds a chain of lakes and not one long one), as the Gregory rift's floor does from
+     * Naivasha to Nakuru. A rift's walls stand kilometres apart; from its floor only the trough is in sight.
+     */
+    private static final double INNER_HALF = 0.3, INNER_SCARP = 0.07, INNER_DROP = 100.0, INNER_LEAST = 0.3;
+    /**
+     * The lesser faults across the floor between the trough and the walls, each a scarp facing the axis and a block
+     * tilted gently away from it, in stretches: how many across the floor and the throw of each, metres. The Ethiopian
+     * and Gregory rifts' floors are stepped every few kilometres by 40 to 130 m (DEM3, round 168).
+     */
+    private static final int FLOOR_FAULTS = 4;
+    private static final double FLOOR_THROW = 30.0;
+
+    /** How much of the last column read on this thread lies in a rift's trough, 0 to 1 (for the flat class). */
+    private static final ThreadLocal<double[]> TROUGH = ThreadLocal.withInitial(() -> new double[1]);
+
+    /** How far across a rift a column lies from the graben's field, 0 at the axis to 1 at the field's edge. */
+    static double riftAcross(double graben) {
+        // The field is (1 - t^2)^2 of the distance across, t a share of the half width: read t back off it.
+        return Math.sqrt(Math.max(0.0, 1.0 - Math.sqrt(Math.min(1.0, graben))));
+    }
+
+    /**
+     * How far down a rift lets the ground at a column, metres: the floor's own level under the country's ({@code base},
+     * the country's height before the rift), the walls down to it ({@link #riftWalls}), the trough and the floor's
+     * faults within ({@link #riftInner}).
+     */
+    static double riftDrop(long seed, int x, int z, double graben, double base) {
+        TROUGH.get()[0] = 0.0;
+        if (graben <= 0.0) return 0.0;
+        double t = riftAcross(graben);
+        if (t >= RIFT_WALLS) return 0.0;
+        double floor = Math.max(RIFT_FLOOR_MIN, Math.max(base - RIFT_DROP, base * RIFT_FLOOR_SHARE));
+        double down = Math.max(0.0, base - floor) * riftWalls(seed, x, z, t);
+        if (t < RIFT_FLOOR) down += riftInner(seed, x, z, t);
+        return down;
+    }
+
+    /**
+     * The trough along the axis and the faults across the floor, as metres down (the faults' tilted blocks stand up,
+     * and come out negative).
+     */
+    private static double riftInner(long seed, int x, int z, double t) {
+        // The trough's edge and the faults wander in and out along the rift.
+        double u = t + 0.05 * Simplex.fbm(seed ^ 0x1F7EL, x, z, 1800.0, 2, 0.5);
+        double edge = smooth((u - (INNER_HALF - INNER_SCARP)) / INNER_SCARP);
+        double along = smooth((Simplex.fbm(seed ^ 0x6E2AL, x, z, 6000.0, 2, 0.5) + 0.35) / 0.7);
+        double trough = (1.0 - edge) * INNER_DROP * (INNER_LEAST + (1.0 - INNER_LEAST) * along);
+        TROUGH.get()[0] = 1.0 - edge;
+        double steps = 0.0;
+        if (u > INNER_HALF) {
+            double faulted = smooth((Simplex.fbm(seed ^ 0x2D4CL, x, z, 3500.0, 2, 0.5) - 0.05) / 0.35);
+            double v = (u - INNER_HALF) / (RIFT_FLOOR - INNER_HALF) * FLOOR_FAULTS;
+            double frac = v - Math.floor(v);
+            steps = FLOOR_THROW * faulted * (smooth(frac / 0.15) - frac);
+        }
+        return trough - steps;
+    }
     /** The fault blocks a rift's wall comes down in, and the share of each that is its scarp. */
     private static final int RIFT_STEPS = 2;
     private static final double RIFT_SCARP = 0.4;
@@ -434,17 +505,14 @@ public final class ReliefGround {
     private static final double RIFT_WANDER = 0.55, RIFT_WANDER_SCALE = 2600.0, RIFT_SEGMENTS = 4200.0;
 
     /**
-     * How far down a rift lets the ground at a column, 0 to 1, from the graben's field (a smooth bump over the half
-     * width): a floor level across most of the rift, and walls that come down to it in a few fault blocks, each a
-     * scarp and a tilted bench, as the Gregory Rift's and the Rhine Graben's do. Let down along the field's own smooth
-     * bump instead, a rift was a bowl eighteen kilometres across with sides of six degrees, and it did not read as a rift.
+     * How far down a rift's walls let the ground at a column, 0 to 1, by the share {@code t} of the way across: a
+     * floor level across most of the rift, and walls that come down to it in a few fault blocks, each a scarp and a
+     * tilted bench, as the Gregory Rift's and the Rhine Graben's do. Let down along the field's own smooth bump
+     * instead, a rift was a bowl eighteen kilometres across with sides of six degrees, and it did not read as a rift.
      * The faults are in stretches: one steps out from the wall and dies away as the next takes over, and here and there
      * the wall is one worn slope.
      */
-    static double riftFloor(long seed, int x, int z, double graben) {
-        if (graben <= 0.0) return 0.0;
-        // The field is (1 - t^2)^2 of the distance across, t a share of the half width: read t back off it.
-        double t = Math.sqrt(Math.max(0.0, 1.0 - Math.sqrt(Math.min(1.0, graben))));
+    static double riftWalls(long seed, int x, int z, double t) {
         if (t <= RIFT_FLOOR) return 1.0;
         if (t >= RIFT_WALLS) return 0.0;
         double ramp = (t - RIFT_FLOOR) / (RIFT_WALLS - RIFT_FLOOR) * RIFT_STEPS;

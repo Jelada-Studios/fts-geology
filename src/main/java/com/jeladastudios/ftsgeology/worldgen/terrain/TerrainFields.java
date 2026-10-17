@@ -216,6 +216,12 @@ public final class TerrainFields {
      * the exact ones are read -- but only where the cached cell already puts the axis near.
      */
     public static double riftAxisDistance(long seed, GeologyParams p, int x, int z, double reach) {
+        // The relief world's plates are bent inside the plate model itself (see TectonicMap), and its rift is laid on
+        // that reading: the warp below, laid on top of it, put the axis strip hundreds of blocks off the rift's own axis.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
+            PlateSample s = TectonicMap.sampleSeededEdges(seed, x, z, p).first();
+            return continentalRift(s, reach) ? s.faultDistance() : -1;
+        }
         if (!continentalRift(edgesAt(seed, p, x, z).first(), reach + CELL_SLACK)) return -1;
         double h = p.horizontal();
         double wx = x + WARP_AMPLITUDE * h * twoOctaves(seed, x, z, WARP_SCALE * h, 0x77A1L);

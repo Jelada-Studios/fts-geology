@@ -175,6 +175,11 @@ public final class Relief {
         return LargeForm.grabenAt(seed, params(), x, z);
     }
 
+    /** How much a column lies in a subduction zone's volcanic arc, 0 to 1, as this world lays its arcs out. */
+    public static double arc(int x, int z) {
+        return LargeForm.arcAt(seed, params(), x, z);
+    }
+
     /** The tall world's numbers with the plates, plumes and fault zones widened as this world lays them. */
     public static GeologyParams widen(GeologyParams p) {
         return new GeologyParams(p.plateScale() * WIDEN, p.plateJitter(), p.faultWidth() * WIDEN_FAULTS, p.oceanShare(),

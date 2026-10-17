@@ -315,7 +315,35 @@ public final class LargeForm {
 
     private static double grabenOf(PlateSample s) {
         if (s.boundaryType() != FaultType.DIVERGENT || s.plateKind().isOceanic() || s.neighbourKind().isOceanic()) return 0.0;
-        return kernel(s.faultDistance() / GRABEN_HALF);
+        return kernel(s.faultDistance() / GRABEN_HALF) * riftEnd(s);
+    }
+
+    /**
+     * How far past a rift's junction with the next boundary its graben and shoulders run on, in blocks, before they
+     * die out. Laid by the distance to the line alone they ran round the junction in a half ring: a round lake the
+     * graben's width across in a ring of shoulder, where the rift should come to an end.
+     */
+    static final double RIFT_END = 1200;
+
+    private static double riftEnd(PlateSample s) {
+        return 1.0 - ReliefGround.smooth(s.beyond() / RIFT_END);
+    }
+
+    /**
+     * The arc's own kernel at a column, unblurred and without the boundary's motion: how far into the band of a
+     * subduction zone's volcanoes the column lies, 0 to 1. For siting the volcanoes, which the plate model alone would
+     * put at the trench's foot, kilometres in front of where this world raises the arc.
+     */
+    public static double arcAt(long seed, GeologyParams p, int x, int z) {
+        TectonicMap.Edges e = TectonicMap.sampleSeededEdges(seed, x, z, p);
+        double best = arcOf(e.first());
+        for (PlateSample s : e.rest()) best = Math.max(best, arcOf(s));
+        return best;
+    }
+
+    private static double arcOf(PlateSample s) {
+        if (s.boundaryType() != FaultType.CONVERGENT_SUBDUCTION || !s.overridingSide()) return 0.0;
+        return kernel((s.faultDistance() - ARC_AT) / ARC_HALF);
     }
 
     /** The raw kernels at one node: every boundary the model returns there contributes, the strongest of each kind kept. */
@@ -354,8 +382,9 @@ public final class LargeForm {
             }
             case DIVERGENT -> {
                 if (!oceanic && !otherOceanic) {
-                    out[GRABEN] = Math.max(out[GRABEN], kernel(d / GRABEN_HALF));
-                    out[SHOULDER] = Math.max(out[SHOULDER], kernel((d - SHOULDER_AT) / SHOULDER_HALF));
+                    double end = riftEnd(s);
+                    out[GRABEN] = Math.max(out[GRABEN], kernel(d / GRABEN_HALF) * end);
+                    out[SHOULDER] = Math.max(out[SHOULDER], kernel((d - SHOULDER_AT) / SHOULDER_HALF) * end);
                 } else if (oceanic && otherOceanic) {
                     out[RIDGE] = Math.max(out[RIDGE], kernel(d / RIDGE_HALF));
                 }

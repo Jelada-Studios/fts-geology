@@ -156,7 +156,7 @@ public final class TectonicMap {
         for (double[] e : edges) if (e[0] < own[0]) own = e;
         double faultDistance = Math.max(0.0, own[0]);
         PlateKind kind = biomes == null ? seededKind(seed, plateId, params) : plateKind(biomes, seed, bgx, bgz, scale, jitter);
-        PlateSample first = boundary(seed, plateId, kind, (int) own[3], (int) own[4], faultDistance, own[1], own[2], own[7], biomes, params);
+        PlateSample first = boundary(seed, plateId, kind, (int) own[3], (int) own[4], faultDistance, own[1], own[2], own[7], own[10], biomes, params);
         if (!withSecond) return new Edges(first, NO_SAMPLES, NO_GAPS, NO_GAPS, NO_SAMPLES, NO_GAPS);
 
         // 3. Every plate near this column lends its boundaries: where three plates meet, all three boundaries shape the
@@ -237,7 +237,7 @@ public final class TectonicMap {
         long key = pairKey(e);
         double[] was = unique.get(key);
         if (was != null && was[8] <= lend) return;
-        double[] c = java.util.Arrays.copyOf(e, 10);
+        double[] c = java.util.Arrays.copyOf(e, 11);
         c[8] = lend;
         unique.put(key, c);
     }
@@ -311,11 +311,13 @@ public final class TectonicMap {
                 // in the cell it stands in) or, below nothing, the one across.
                 double side = d;
                 d = Math.abs(d);
+                double beyond = 0.0;
                 if (along < lo || along > hi) {
                     double t = along < lo ? lo : hi;
                     d = Math.sqrt(sq(px - (midX - uz * t)) + sq(pz - (midZ + ux * t)));
+                    beyond = along < lo ? lo - along : along - hi;
                 }
-                out.add(new double[]{d, ux, uz, gx, gz, cgx, cgz, alongOne, 0.0, side});
+                out.add(new double[]{d, ux, uz, gx, gz, cgx, cgz, alongOne, 0.0, side, beyond});
             }
         }
     }
@@ -335,12 +337,12 @@ public final class TectonicMap {
         long ownerId = plateId(seed, ogx, ogz);
         PlateKind ownerKind = biomes == null ? seededKind(seed, ownerId, params) : plateKind(biomes, seed, ogx, ogz, scale, jitter);
         return boundary(seed, ownerId, ownerKind, ngx, ngz, Math.max(0.0, e[0]), across ? -e[1] : e[1],
-                across ? -e[2] : e[2], e[7], biomes, params);
+                across ? -e[2] : e[2], e[7], e[10], biomes, params);
     }
 
     /** A column's plate against one of its boundaries, the plate across it lying in grid cell (ngx, ngz). */
     private static PlateSample boundary(long seed, long plateId, PlateKind kind, int ngx, int ngz, double faultDistance,
-                                        double nx, double nz, double along, ServerLevel biomes, GeologyParams params) {
+                                        double nx, double nz, double along, double beyond, ServerLevel biomes, GeologyParams params) {
         long neighbourId = plateId(seed, ngx, ngz);
         // 3. Plate drift, and therefore what this boundary is doing.
         double[] vA = plateVelocity(seed, plateId);
@@ -359,11 +361,11 @@ public final class TectonicMap {
         //    sample is built once without them and then again with what it said about itself.
         double faultWidth = params.faultWidth();
         PlateSample bare = new PlateSample(plateId, kind, vA[0], vA[1], neighbourId, neighbourKind,
-                FaultType.INTERIOR, faultDistance, convergence, shear, nx, nz, 0.0, along);
+                FaultType.INTERIOR, faultDistance, convergence, shear, nx, nz, 0.0, along, beyond);
         double stress = bare.belt(faultWidth, 1.0);
         FaultType type = faultDistance > faultWidth ? FaultType.INTERIOR : bare.boundaryType();
         return new PlateSample(plateId, kind, vA[0], vA[1], neighbourId, neighbourKind,
-                type, faultDistance, convergence, shear, nx, nz, stress, along);
+                type, faultDistance, convergence, shear, nx, nz, stress, along, beyond);
     }
 
     /**
