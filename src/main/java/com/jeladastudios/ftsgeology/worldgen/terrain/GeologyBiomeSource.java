@@ -336,10 +336,12 @@ public class GeologyBiomeSource extends BiomeSource {
         if (sea || TfcCompat.beach(base)) return base;
         if (role == Role.OROGENIC_HIGHLAND && beltsOn()) return belts[beltAt(qx, qy, qz, sampler).ordinal()];
         // A volcanic arc is clothed by height as a fold belt is: Kilimanjaro's rain forest, heath, alpine desert and ice,
-        // Etna's, Fuji's, Rainier's. Bare ash and rock is left where the climate is too dry for anything to take: there
-        // the arc stays the volcanic highland. A volcano's own cone is painted by the volcano, whatever the biome.
+        // Etna's, Fuji's, Rainier's. Bare ash and rock used to be left where the climate is too dry for anything to
+        // take, the arc staying the volcanic highland there: a whole dry range came out as one mottle of tuff and black
+        // sand for kilometres, with no volcano on it (ARC_CLOTHED). The highland is only what a volcano paints over its
+        // own ground now, in any climate: its crater, its young lava, the ash downwind of it.
         if (role == Role.VOLCANIC_HIGHLAND && beltsOn() && WorldgenRevision.has(WorldgenRevision.VOLCANIC_BELTS)
-                && !dry(qx, qz, sampler)) {
+                && (WorldgenRevision.has(WorldgenRevision.ARC_CLOTHED) || !dry(qx, qz, sampler))) {
             return belts[beltAt(qx, qy, qz, sampler).ordinal()];
         }
         return ours;

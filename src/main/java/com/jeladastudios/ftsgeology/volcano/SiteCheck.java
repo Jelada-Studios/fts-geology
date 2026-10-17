@@ -76,8 +76,7 @@ final class SiteCheck {
                 if (HotspotMap.plumeStrength(level, sx, sz) < 0.4) continue;
             } else {
                 PlateSample p = TectonicMap.sampleCached(level, sx, sz);
-                if (p.stress() < MIN_STRESS || p.faultType() != fault) continue;
-                if (fault == FaultType.CONVERGENT_SUBDUCTION && !p.onArc(com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().faultWidth())) continue;
+                if (VolcanoField.beltAt(p, sx, sz) != fault) continue;
             }
             // Two height samples rule most of the sea out before a full check is paid for.
             if (centreWet(level, sx, sz)) continue;

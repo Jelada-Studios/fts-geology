@@ -116,8 +116,14 @@ public final class WorldgenRevision {
     /** A river held up at its end only by water held up itself, a lake or the sea below, not by the next river's ground:
      * no water climbing up into a confluence (round 168). */
     public static final int JOIN_BACKWATER = 27;
+    /** A volcanic arc clothed by height in any climate; the bare volcanic highland only where a volcano paints it (round 168). */
+    public static final int ARC_CLOTHED = 28;
+    /** Two parts of a lake a ridge keeps apart joined by a tunnel at the water's level under it (round 168). */
+    public static final int LAKE_TUNNELS = 29;
+    /** A river swung round at its end to come into the river it joins at an angle, not alongside it (round 168). */
+    public static final int ENTRY_ANGLES = 30;
     /** What a world made now gets. */
-    public static final int CURRENT = 27;
+    public static final int CURRENT = 30;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

@@ -383,6 +383,30 @@ public final class VolcanoField {
         return cell(level, cx, cz).site();
     }
 
+    /** How far into the relief world's arc or graben a column has to lie for its volcanoes (the kernel, 0 to 1). */
+    private static final double BELT_ON = 0.45;
+
+    /**
+     * Which boundary's volcanoes may stand at a column, or null: a subduction zone's on its arc, which stands on the
+     * plate that rides over, back from the trench (the plate going under has none); a rift's in its graben; a
+     * transform's nowhere. In the relief world by that world's own arc and graben fields: it raises its arcs
+     * kilometres behind the trench and lays its rifts wider than the plate model's fault zone, and sited by the fault
+     * zone the volcanoes stood at the trench's foot, in front of the range, while the range itself had none. The
+     * fields alone say, not the sample's own boundary: two and a half kilometres behind the trench the nearest
+     * boundary is often another one. Elsewhere by the plate sample, as before.
+     */
+    static FaultType beltAt(PlateSample s, int x, int z) {
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
+            if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.graben(x, z) >= BELT_ON) return FaultType.DIVERGENT;
+            if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.arc(x, z) >= BELT_ON) return FaultType.CONVERGENT_SUBDUCTION;
+            return null;
+        }
+        if (s.stress() < MIN_STRESS) return null;
+        if (s.faultType() == FaultType.CONVERGENT_SUBDUCTION
+                && !s.onArc(com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().faultWidth())) return null;
+        return s.faultType();
+    }
+
     /**
      * The generator's surface and sea floor at a column in one pass, {@code {surface, floor}}: the same numbers
      * {@code getBaseHeight} gives for WORLD_SURFACE_WG and OCEAN_FLOOR_WG. Each of those walks the noise column from
@@ -511,10 +535,9 @@ public final class VolcanoField {
             int x = minX + (int) (rand01(hash(seed, i, 1, 0x71A1L)) * span);
             int z = minZ + (int) (rand01(hash(seed, i, 2, 0x71A2L)) * span);
             PlateSample s = TectonicMap.sampleCached(level, x, z);
-            if (s.stress() < MIN_STRESS) continue;
-            // An arc stands on the plate that rides over, back from the trench; the plate going under has none.
-            if (s.faultType() == FaultType.CONVERGENT_SUBDUCTION && !s.onArc(com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().faultWidth())) continue;
-            VolcanoType type = switch (s.faultType()) {
+            FaultType belt = beltAt(s, x, z);
+            if (belt == null) continue;
+            VolcanoType type = switch (belt) {
                 // A quarter of the arc volcanoes have blown their tops off, as at Crater Lake or Aso.
                 case CONVERGENT_SUBDUCTION -> rand01(hash(seed, i, 4, 0xCA2DL)) < 0.25
                         ? VolcanoType.CALDERA : VolcanoType.STRATOVOLCANO;
@@ -551,7 +574,7 @@ public final class VolcanoField {
                 if (island != null) return new Cell(island, refused);
             }
             if (type == VolcanoType.CALDERA && !landCalderas) type = VolcanoType.STRATOVOLCANO;
-            Site site = SiteCheck.checkNear(level, x, z, type, seed, refused, s.faultType(), minX, minZ, maxX, maxZ,
+            Site site = SiteCheck.checkNear(level, x, z, type, seed, refused, belt, minX, minZ, maxX, maxZ,
                     structures);
             if (site != null) return new Cell(site, refused);
         }
