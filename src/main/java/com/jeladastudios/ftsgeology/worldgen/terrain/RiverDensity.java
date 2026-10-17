@@ -99,6 +99,9 @@ public final class RiverDensity implements DensityFunction {
      */
     public static double cut(int x, int z, double ground) {
         if (!RiverNetwork.ready() || BARE.get()[0]) return ground;
+        // A gap in a lake's rim is closed by a dam before any channel is cut (relief world, the only caller).
+        double dam = RiverNetwork.damAt(x, z);
+        if (dam > ground) ground = dam;
         double y = RiverNetwork.floorAt(x, z);
         if (y == Double.MAX_VALUE) return ground;
         y = surfaceCut(x, z, y);

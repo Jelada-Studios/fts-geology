@@ -257,6 +257,11 @@ public final class TectonicCommands {
                                                                 .executes(ctx -> TerrainCommands.terrainRiversMap(ctx,
                                                                         IntegerArgumentType.getInteger(ctx, "half"),
                                                                         IntegerArgumentType.getInteger(ctx, "step"))))))
+                                        // The rivers as lines in a file, to measure their shapes against real rivers'.
+                                        .then(Commands.literal("lines")
+                                                .then(Commands.argument("half", IntegerArgumentType.integer(256, 32000))
+                                                        .executes(ctx -> TerrainCommands.terrainRiversLines(ctx,
+                                                                IntegerArgumentType.getInteger(ctx, "half")))))
                                         // The channels against the water the world holds: dry beds, and what the floor is.
                                         .then(Commands.literal("wet")
                                                 .then(Commands.argument("half", IntegerArgumentType.integer(16, 1000))

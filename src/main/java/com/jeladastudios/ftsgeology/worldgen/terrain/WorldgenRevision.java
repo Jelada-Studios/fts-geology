@@ -113,8 +113,11 @@ public final class WorldgenRevision {
     /** The strongholds' ring search asks the biomes with no river in them: tracing the rivers for it made a new world
      * take most of a minute (round 167). */
     public static final int RIVERLESS_RINGS = 26;
+    /** A river held up at its end only by water held up itself, a lake or the sea below, not by the next river's ground:
+     * no water climbing up into a confluence (round 168). */
+    public static final int JOIN_BACKWATER = 27;
     /** What a world made now gets. */
-    public static final int CURRENT = 26;
+    public static final int CURRENT = 27;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

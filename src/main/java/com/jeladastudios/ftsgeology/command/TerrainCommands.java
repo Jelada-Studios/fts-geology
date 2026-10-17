@@ -1636,6 +1636,28 @@ public final class TerrainCommands {
     }
 
     /** A fingerprint of the rivers round here, to check that the same world gives the same rivers every time. */
+    public static int terrainRiversLines(CommandContext<CommandSourceStack> ctx, int half) {
+        BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+        if (!com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
+            ctx.getSource().sendSuccess(() -> Component.literal("No river network: this world type traces none."), false);
+            return 0;
+        }
+        java.util.List<String> lines = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.lines(at.getX(), at.getZ(), half);
+        java.nio.file.Path file = ctx.getSource().getServer().getServerDirectory().toPath()
+                .resolve("rivers_lines_" + at.getX() + "_" + at.getZ() + "_" + half + ".txt");
+        try {
+            java.nio.file.Files.write(file, lines);
+        } catch (java.io.IOException e) {
+            ctx.getSource().sendFailure(Component.literal("Could not write " + file + ": " + e));
+            return 0;
+        }
+        final String out = "river lines within " + half + " of " + at.getX() + "," + at.getZ() + ": " + (lines.size() - 2)
+                + " nodes written to " + file.getFileName();
+        com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(out);
+        ctx.getSource().sendSuccess(() -> Component.literal(out), false);
+        return lines.size();
+    }
+
     public static int terrainRiversHash(CommandContext<CommandSourceStack> ctx, int half) {
         BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
         if (!com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {

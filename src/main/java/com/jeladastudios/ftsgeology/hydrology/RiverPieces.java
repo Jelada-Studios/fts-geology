@@ -150,6 +150,8 @@ final class RiverPieces {
     private final double h;
     /** Rivers shallower and of a steadier width (RIVER_SHAPES, round 165): only in worlds made since. */
     private final boolean shapes;
+    /** A river held up only by water that is held up itself (JOIN_BACKWATER): see {@link #heldBelow}. */
+    private final boolean heldOnly;
     final int areaMin;
     /** Blocks between the points a way is traced over and a lake is flooded on. */
     final int grid;
@@ -165,7 +167,8 @@ final class RiverPieces {
     final LongAdder channels = new LongAdder(), joins = new LongAdder(), fallbacks = new LongAdder(),
             dams = new LongAdder(), gorges = new LongAdder(), eyes = new LongAdder(), pools = new LongAdder(), inlets = new LongAdder(), inletOpen = new LongAdder(), inletBig = new LongAdder(), inletShut = new LongAdder(), bankClamps = new LongAdder(), lakeMasks = new LongAdder(), sinks = new LongAdder(),
             mouths = new LongAdder(), dryJoins = new LongAdder(), gridReads = new LongAdder(), backwater = new LongAdder(),
-            sunk = new LongAdder(), plainLakes = new LongAdder(), berms = new LongAdder(), ramped = new LongAdder();
+            sunk = new LongAdder(), plainLakes = new LongAdder(), berms = new LongAdder(), ramped = new LongAdder(),
+            lakeStraits = new LongAdder(), lakeDams = new LongAdder();
 
     RiverPieces(DrainageLattice lat, DrainageLattice.Ground ground, double horizontal, int areaMin) {
         this.lat = lat;
@@ -173,6 +176,8 @@ final class RiverPieces {
         this.h = horizontal;
         this.shapes = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIVER_SHAPES);
+        this.heldOnly = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.JOIN_BACKWATER);
         this.areaMin = areaMin;
         // Eight grid steps to a cell. Every grid point is a read of the ground, and a finer grid made the rivers cost
         // several times what the lattice did; the ground itself is no finer than this in either world.
@@ -408,6 +413,10 @@ final class RiverPieces {
             }
             if (low >= 0 && c.hgt[low] < water) seeds.add(ColumnCache.key(c.gi(low), c.gk(low)));
         }
+        // The relief world's ground is real ground's texture cut by its own valleys, finer than the lattice: a lake's
+        // hollow there can be open past the reach (a valley through its rim) or broken in two by a ridge.
+        boolean relief = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
+        LongOpenHashSet leaks = new LongOpenHashSet();
         Long2FloatOpenHashMap depth = new Long2FloatOpenHashMap();
         Long2FloatOpenHashMap shore = new Long2FloatOpenHashMap();
         Long2IntOpenHashMap outside = new Long2IntOpenHashMap();
@@ -433,6 +442,8 @@ final class RiverPieces {
                     // read off the ground between a wet point and a dry one instead of stopping short at the wet one.
                     if (st > LAKE_REACH) {
                         shore.putIfAbsent(nk, -1.0f);
+                        // Ground still under the water past the reach: the water stood there as a wall over it.
+                        if (relief && height(gi + di, gk + dk) < water - 0.5) leaks.add(nk);
                         continue;
                     }
                     double gh = height(gi + di, gk + dk);
@@ -445,6 +456,12 @@ final class RiverPieces {
                     queue.add(nk);
                 }
             }
+        }
+        LongOpenHashSet straits = new LongOpenHashSet();
+        LongOpenHashSet dams = new LongOpenHashSet();
+        if (relief && !depth.isEmpty()) {
+            joinParts(water, depth, shore, own, straits);
+            damLeaks(lake, leaks, depth, dams);
         }
         if (!depth.isEmpty()) {
             for (Long2FloatOpenHashMap.Entry e : shore.long2FloatEntrySet()) depth.putIfAbsent(e.getLongKey(), e.getFloatValue());
@@ -469,10 +486,161 @@ final class RiverPieces {
                 d[((int) k - gi0) + wi * ((int) (k >>> 32) - gk0)] = e.getFloatValue();
             }
             made = new LakeMask(lake.owner, water, water - LAKE_BED * h, grid, gi0, gk0, wi, wk, d);
+            if (!straits.isEmpty() || !dams.isEmpty()) {
+                byte[] f = new byte[wi * wk];
+                for (long k : straits) f[((int) k - gi0) + wi * ((int) (k >>> 32) - gk0)] = LakeMask.STRAIT;
+                for (long k : dams) f[((int) k - gi0) + wi * ((int) (k >>> 32) - gk0)] = LakeMask.DAM;
+                made.marks(f, dams.size());
+                lakeStraits.add(straits.size());
+                lakeDams.add(dams.size());
+            }
         }
         masks.put(lake.owner, made);
         lakeMasks.increment();
         return made;
+    }
+
+    /** How far over the water a ridge between two parts of one lake may stand and still be cut through, in blocks at the normal layout. */
+    private static final double STRAIT_MAX = 6.0;
+    /** How deep the water stands in a cut joining two parts of a lake, in blocks at the normal layout. */
+    private static final double STRAIT_DEPTH = 1.6;
+    /** The most grid points a search for the way between two parts of a lake looks at. */
+    private static final int STRAIT_POPS = 6000;
+
+    /**
+     * Joins the parts of one lake that a ridge finer than the lattice parts (relief world). The lattice floods its nodes
+     * to one level; the ground between them can stand over it, and the lake was drawn as two waters at one level with
+     * dry ground between -- a river that ran into the lake ended in a pond short of it. Each part is joined to the
+     * deepest over the lowest way between them, cut a little under the water (a narrows), if that way stands no higher
+     * over the water than a ridge a river could have cut through.
+     */
+    private void joinParts(double water, Long2FloatOpenHashMap depth, Long2FloatOpenHashMap shore, LongOpenHashSet own,
+                           LongOpenHashSet straits) {
+        long[] keys = depth.keySet().toLongArray();
+        Arrays.sort(keys);
+        Long2IntOpenHashMap part = new Long2IntOpenHashMap();
+        part.defaultReturnValue(-1);
+        int parts = 0, main = -1;
+        double deepest = Double.NEGATIVE_INFINITY;
+        LongArrayList q = new LongArrayList();
+        for (long k0 : keys) {
+            if (part.get(k0) >= 0) continue;
+            int id = parts++;
+            q.clear();
+            q.add(k0);
+            part.put(k0, id);
+            for (int i = 0; i < q.size(); i++) {
+                long k = q.getLong(i);
+                if (depth.get(k) > deepest) {
+                    deepest = depth.get(k);
+                    main = id;
+                }
+                int gi = (int) k, gk = (int) (k >>> 32);
+                for (int di = -1; di <= 1; di++) {
+                    for (int dk = -1; dk <= 1; dk++) {
+                        long nk = ColumnCache.key(gi + di, gk + dk);
+                        if (depth.containsKey(nk) && part.get(nk) < 0) {
+                            part.put(nk, id);
+                            q.add(nk);
+                        }
+                    }
+                }
+            }
+        }
+        if (parts < 2) return;
+        double most = STRAIT_MAX * h;
+        for (int c = 0; c < parts; c++) {
+            if (c == main) continue;
+            // The lowest way out of this part to the main one: each step costs the highest ground on the way so far.
+            Long2FloatOpenHashMap best = new Long2FloatOpenHashMap();
+            best.defaultReturnValue(Float.MAX_VALUE);
+            it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap from = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
+            java.util.PriorityQueue<double[]> open = new java.util.PriorityQueue<>(
+                    (a, b) -> a[0] != b[0] ? Double.compare(a[0], b[0]) : Double.compare(a[1], b[1]));
+            for (long k : keys) {
+                if (part.get(k) != c) continue;
+                best.put(k, (float) water);
+                open.add(new double[] {water, k});
+            }
+            long reached = Long.MIN_VALUE;
+            double over = 0;
+            int pops = 0;
+            while (!open.isEmpty() && pops++ < STRAIT_POPS) {
+                double[] top = open.poll();
+                long k = (long) top[1];
+                if (top[0] > best.get(k)) continue;
+                if (part.get(k) == main) {
+                    reached = k;
+                    over = top[0] - water;
+                    break;
+                }
+                int gi = (int) k, gk = (int) (k >>> 32);
+                // Four ways only: a narrows laid corner to corner came out a string of ponds, the water between two of
+                // its points read off two dry corners.
+                for (int s = 0; s < 4; s++) {
+                    int di = s == 0 ? 1 : s == 1 ? -1 : 0, dk = s == 2 ? 1 : s == 3 ? -1 : 0;
+                    {
+                        long nk = ColumnCache.key(gi + di, gk + dk);
+                        if (!own.contains(nk) && !depth.containsKey(nk) && !shore.containsKey(nk)) continue;
+                        int np = part.get(nk);
+                        if (np >= 0 && np != main && np != c) continue;
+                        double lv = Math.max(top[0], np >= 0 ? water : height(gi + di, gk + dk));
+                        if (lv - water > most) continue;
+                        if (lv < best.get(nk)) {
+                            best.put(nk, (float) lv);
+                            from.put(nk, k);
+                            open.add(new double[] {lv, nk});
+                        }
+                    }
+                }
+            }
+            if (reached == Long.MIN_VALUE || over > most) continue;
+            for (long k = reached; from.containsKey(k); k = from.get(k)) {
+                if (part.get(k) >= 0) continue;
+                depth.put(k, (float) (STRAIT_DEPTH * h));
+                shore.remove(k);
+                straits.add(k);
+                part.put(k, main);
+            }
+            for (long k : keys) if (part.get(k) == c) part.put(k, main);
+        }
+    }
+
+    /**
+     * Marks for a dam the points past a lake's reach where the ground still lies under its water (relief world): there
+     * the lake's water stood as a wall over the low ground beyond, a valley the lattice's coarse ground did not see. A
+     * dam of ground closes the gap, as a moraine or a landslide closes a valley lake. Never where the lake runs out.
+     */
+    private void damLeaks(DrainageLattice.Lake lake, LongOpenHashSet leaks, Long2FloatOpenHashMap depth, LongOpenHashSet dams) {
+        if (leaks.isEmpty()) return;
+        it.unimi.dsi.fastutil.doubles.DoubleArrayList out = new it.unimi.dsi.fastutil.doubles.DoubleArrayList();
+        for (long m : lake.members) {
+            long r = lat.receiver(m);
+            if (r == Long.MIN_VALUE || Arrays.binarySearch(lake.members, r) >= 0) continue;
+            out.add(lat.x(m));
+            out.add(lat.z(m));
+            out.add(lat.x(r));
+            out.add(lat.z(r));
+        }
+        long[] keys = leaks.toLongArray();
+        Arrays.sort(keys);
+        for (long k : keys) {
+            if (depth.containsKey(k)) continue;
+            double x = (int) k * (double) grid, z = (int) (k >>> 32) * (double) grid;
+            boolean outlet = false;
+            for (int i = 0; i < out.size() && !outlet; i += 4) {
+                double ax = out.getDouble(i), az = out.getDouble(i + 1), bx = out.getDouble(i + 2), bz = out.getDouble(i + 3);
+                // The water follows the outlet's valley out to the reach: points along the way out are the outlet's.
+                outlet = toSegment(x, z, ax, az, bx, bz) <= 2.5 * grid;
+            }
+            if (!outlet) dams.add(k);
+        }
+    }
+
+    private static double toSegment(double x, double z, double ax, double az, double bx, double bz) {
+        double dx = bx - ax, dz = bz - az, len2 = dx * dx + dz * dz;
+        double t = len2 < 1e-9 ? 0.0 : Math.max(0.0, Math.min(1.0, ((x - ax) * dx + (z - az) * dz) / len2));
+        return Math.hypot(ax + dx * t - x, az + dz * t - z);
     }
 
     /**
@@ -567,6 +735,55 @@ final class RiverPieces {
             return Float.isNaN(v) ? -grid : v;
         }
 
+        /** Marks on the grid: a narrows cut between two parts of the lake, a dam across a gap in its rim. */
+        static final byte STRAIT = 1, DAM = 2;
+        private byte[] marks;
+        private int dams;
+
+        void marks(byte[] f, int damCount) {
+            marks = f;
+            dams = damCount;
+        }
+
+        boolean hasDams() {
+            return dams > 0;
+        }
+
+        private byte mark(int gi, int gk) {
+            int a = gi - gi0, b = gk - gk0;
+            if (marks == null || a < 0 || b < 0 || a >= wi || b >= wk) return 0;
+            return marks[a + wi * b];
+        }
+
+        /** Whether a column lies in a narrows cut between two parts of the lake: its ground is taken down to the bed. */
+        boolean strait(double x, double z) {
+            if (marks == null) return false;
+            int i0 = (int) Math.floor(x / grid), k0 = (int) Math.floor(z / grid);
+            for (int di = 0; di <= 1; di++) {
+                for (int dk = 0; dk <= 1; dk++) if (mark(i0 + di, k0 + dk) == STRAIT) return true;
+            }
+            return false;
+        }
+
+        /**
+         * How high a dam across a gap in the rim holds the ground here, in blocks: a block over the water within
+         * {@code core} of its points, falling away at {@code slope} beyond; NaN past {@code reach}.
+         */
+        double damTop(double x, double z, double core, double slope, double reach) {
+            if (dams == 0) return Double.NaN;
+            int r = (int) Math.ceil(reach / grid) + 1;
+            int ci = (int) Math.round(x / grid), ck = (int) Math.round(z / grid);
+            double best = Double.MAX_VALUE;
+            for (int gk = ck - r; gk <= ck + r; gk++) {
+                for (int gi = ci - r; gi <= ci + r; gi++) {
+                    if (mark(gi, gk) != DAM) continue;
+                    best = Math.min(best, Math.hypot(gi * (double) grid - x, gk * (double) grid - z));
+                }
+            }
+            if (best > reach) return Double.NaN;
+            return water + 1.0 - slope * Math.max(0.0, best - core);
+        }
+
         /** How deep the water stands here, from the four grid points round the column; at or under 0 it is dry. */
         double depthAt(double x, double z) {
             if (wi == 0) return -grid;
@@ -585,6 +802,7 @@ final class RiverPieces {
             h = (h ^ gi0) * 0x100000001b3L;
             h = (h ^ gk0) * 0x100000001b3L;
             for (float v : depth) h = (h ^ Float.floatToIntBits(v)) * 0x100000001b3L;
+            if (marks != null) for (byte v : marks) h = (h ^ v) * 0x100000001b3L;
             return h;
         }
     }
@@ -951,8 +1169,9 @@ final class RiverPieces {
             path = tidy(c, lead(c, path, main == Long.MIN_VALUE ? null : across(main, u),
                     r == Long.MIN_VALUE ? null : across(u, r)), halfFor(lat.area(u)));
         }
-        List<RiverNetwork.Point> pts = tag(lay(path, tS, tE, wIn, lenIn, halfFor(lat.area(u)), CHANNEL,
-                r == Long.MIN_VALUE ? Double.NEGATIVE_INFINITY : level(r) - 1.0,
+        double least = r == Long.MIN_VALUE ? Double.NEGATIVE_INFINITY : level(r) - 1.0;
+        List<RiverNetwork.Point> pts = tag(lay(path, tS, tE, wIn, lenIn, halfFor(lat.area(u)), CHANNEL, least,
+                heldOnly && r != Long.MIN_VALUE && isRiver(r) ? heldBelow(r) : least,
                 main != Long.MIN_VALUE && underLake(main) ? LAKE_HOLD : 0), u);
         if (main == Long.MIN_VALUE) eye(pts);
         // A river whose own length reaches the shore before it runs into the sea's node comes up to the sea floor in it
@@ -1204,6 +1423,36 @@ final class RiverPieces {
      */
     private List<RiverNetwork.Point> lay(List<double[]> path, double tS, double tE, double wIn, double lenIn,
                                          double half, byte kind, double least, int hold) {
+        return lay(path, tS, tE, wIn, lenIn, half, kind, least, least, hold);
+    }
+
+    /** How many rivers up from a lake or the sea the water they are held at is looked for. */
+    private static final int HELD_REACH = 8;
+
+    /**
+     * The water a river is held up at where it runs into another river: none, unless that river is held up itself,
+     * all the way down to a lake or the sea a few rivers on. A river's own ground is only where its water is meant to be;
+     * the water runs lower wherever its banks do not hold it, and the river above held up to that ground stood over the
+     * rivers that joined it: water climbing up into the confluence (JOIN_BACKWATER).
+     */
+    private double heldBelow(long r) {
+        long v = r;
+        for (int i = 0; i < HELD_REACH; i++) {
+            long down = lat.receiver(v);
+            if (down == Long.MIN_VALUE) return Double.NEGATIVE_INFINITY;
+            if (lat.isSea(down) || underLake(down)) return level(down) - 1.0;
+            if (!isRiver(down)) return Double.NEGATIVE_INFINITY;
+            v = down;
+        }
+        return Double.NEGATIVE_INFINITY;
+    }
+
+    /**
+     * As above, with the water the river is held up at from its end given apart from the floor it may not fall under:
+     * {@code held}, at most {@code least}.
+     */
+    private List<RiverNetwork.Point> lay(List<double[]> path, double tS, double tE, double wIn, double lenIn,
+                                         double half, byte kind, double least, double held, int hold) {
         // Never under the water this length runs into, and never over where it started: the floor is only a floor.
         double floorW = Math.min(least, wIn);
         int m = path.size();
@@ -1255,11 +1504,12 @@ final class RiverPieces {
         // Only where the floor is the water run into: a length out of a lake passes its own start as the floor, and
         // raising that would lift a lake's outflow back up to the lake. The banks may be built up as far as the water
         // may be held over them anywhere else.
-        if ((kind == CHANNEL || least != wIn) && least > qw[n] + 0.5) {
+        held = Math.min(held, least);
+        if ((kind == CHANNEL || least != wIn) && held > qw[n] + 0.5) {
             for (int q = n; q >= 0; q--) {
-                if (qw[q] >= least) break;
-                if (qr[q] - 1.0 + BANK_HOLD < least) break;
-                qw[q] = least;
+                if (qw[q] >= held) break;
+                if (qr[q] - 1.0 + BANK_HOLD < held) break;
+                qw[q] = held;
                 backwater.increment();
             }
         }

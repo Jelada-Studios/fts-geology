@@ -126,11 +126,26 @@ public final class DrainageLattice {
      */
     private final double wander;
 
+    /**
+     * How much bigger a river beside a node, lower than it, has to be for the node's water to go into it rather than on
+     * down its own slope; 0 for never. Down a broad slope the steepest way down is the slope's own, and every stream
+     * ran beside the next down it, joining the big river at a slant kilometres on, a comb of parallel streams on every
+     * valley floor; real streams fall into the river beside them (round 168).
+     */
+    private final double capture;
+    /** The least a river taking another in this way drains, in nodes. */
+    private final int captureLeast;
+
     public DrainageLattice(Ground ground, long seed, double cell, double sea, int maxPops, int areaCap) {
         this(ground, seed, cell, sea, maxPops, areaCap, 0.0);
     }
 
     public DrainageLattice(Ground ground, long seed, double cell, double sea, int maxPops, int areaCap, double wander) {
+        this(ground, seed, cell, sea, maxPops, areaCap, wander, 0.0, 0);
+    }
+
+    public DrainageLattice(Ground ground, long seed, double cell, double sea, int maxPops, int areaCap, double wander,
+                           double capture, int captureLeast) {
         this.ground = ground;
         this.seed = seed;
         this.cell = cell;
@@ -138,6 +153,8 @@ public final class DrainageLattice {
         this.maxPops = maxPops;
         this.areaCap = areaCap;
         this.wander = wander;
+        this.capture = capture;
+        this.captureLeast = captureLeast;
     }
 
     long seed() {
@@ -177,15 +194,17 @@ public final class DrainageLattice {
         /** Which diagonal that square has: south-west to north-east, or south-east to north-west. */
         final boolean[] rising = new boolean[TILE * TILE];
         // What has been worked out so far. Every value is a pure function of the node, so a race only repeats work.
-        final byte[] raw = new byte[TILE * TILE], flow = new byte[TILE * TILE];
+        final byte[] raw = new byte[TILE * TILE], flow = new byte[TILE * TILE], taken = new byte[TILE * TILE];
         final float[] fill = new float[TILE * TILE];
-        final short[] area = new short[TILE * TILE];
+        final short[] area = new short[TILE * TILE], slopeArea = new short[TILE * TILE];
 
         Tile() {
             Arrays.fill(raw, UNKNOWN);
             Arrays.fill(flow, UNKNOWN);
+            Arrays.fill(taken, UNKNOWN);
             Arrays.fill(fill, Float.NaN);
             Arrays.fill(area, (short) -1);
+            Arrays.fill(slopeArea, (short) -1);
         }
     }
 
@@ -756,6 +775,76 @@ public final class DrainageLattice {
      * lake, the lake's own way out.
      */
     public long receiver(long k) {
+        if (capture <= 0) return slopeReceiver(k);
+        int i = ki(k), j = kj(k);
+        Tile t = tileOf(i, j);
+        int l = local(i, j);
+        byte hit = t.taken[l];
+        if (hit >= 0) return step(k, hit);
+        if (hit == NONE) return slopeReceiver(k);
+        long own = slopeReceiver(k);
+        byte best = NONE;
+        if (own != Long.MIN_VALUE && t.flow[l] >= 0) {
+            // Only a node of the open ground, its water going down an edge: not a lake's, not the sea's.
+            double f = fill(k);
+            int mine = slopeArea(k), ownArea = slopeArea(own), most = 0;
+            for (int s = 0; s < 8; s++) {
+                if (s == t.flow[l] || !has(k, s) || weight(k, s) > f) continue;
+                long n = step(k, s);
+                if (fill(n) >= f) continue;
+                int a = slopeArea(n);
+                if (a > most) {
+                    most = a;
+                    best = (byte) s;
+                }
+            }
+            if (best >= 0 && !(most >= captureLeast && most >= capture * mine && most >= 2 * ownArea)) best = NONE;
+        }
+        t.taken[l] = best;
+        return best >= 0 ? step(k, best) : own;
+    }
+
+    /** How many nodes drain through this one down the slopes alone, before any is taken in by a river beside it. */
+    private int slopeArea(long k) {
+        int i0 = ki(k), j0 = kj(k);
+        int known = tileOf(i0, j0).slopeArea[local(i0, j0)];
+        if (known >= 0) return known;
+        LongArrayList stack = new LongArrayList();
+        stack.add(k);
+        while (!stack.isEmpty()) {
+            if (stack.size() > 1 << 20) throw new IllegalStateException("drainage runs in a loop above " + k);
+            long u = stack.getLong(stack.size() - 1);
+            int ui = ki(u), uj = kj(u);
+            Tile tu = tileOf(ui, uj);
+            if (tu.slopeArea[local(ui, uj)] >= 0) {
+                stack.removeLong(stack.size() - 1);
+                continue;
+            }
+            int sum = 1;
+            boolean waiting = false;
+            for (int s = 0; s < 8; s++) {
+                if (!has(u, s)) continue;
+                long n = step(u, s);
+                if (slopeReceiver(n) != u) continue;
+                int ni = ki(n), nj = kj(n);
+                int a = tileOf(ni, nj).slopeArea[local(ni, nj)];
+                if (a < 0) {
+                    stack.add(n);
+                    waiting = true;
+                    break;
+                }
+                sum += a;
+                if (sum >= areaCap) break;
+            }
+            if (waiting) continue;
+            tu.slopeArea[local(ui, uj)] = (short) Math.min(sum, areaCap);
+            stack.removeLong(stack.size() - 1);
+        }
+        return tileOf(i0, j0).slopeArea[local(i0, j0)];
+    }
+
+    /** The way down the filled surface alone: see {@link #receiver}. */
+    private long slopeReceiver(long k) {
         int i = ki(k), j = kj(k);
         Tile t = tileOf(i, j);
         int l = local(i, j);
