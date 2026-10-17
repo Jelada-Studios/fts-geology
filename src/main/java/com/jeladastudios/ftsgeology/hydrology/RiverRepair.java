@@ -382,6 +382,9 @@ public final class RiverRepair {
             if (s.getFluidState().isEmpty() || !(s.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock)) return;
             boolean stray;
             if (s.is(ModBlocks.RIVER_WATER.get())) {
+                // Water a river let out through a bank, running over or falling into this one (RiverSpill), runs as
+                // vanilla's water does and goes when its river no longer reaches it; it is not taken away here.
+                if (com.jeladastudios.ftsgeology.fluid.RiverWaterFluid.running(s.getFluidState())) continue;
                 stray = !RiverSpill.inRiver(level, m);
             } else {
                 stray = s.getFluidState().is(FluidTags.WATER)

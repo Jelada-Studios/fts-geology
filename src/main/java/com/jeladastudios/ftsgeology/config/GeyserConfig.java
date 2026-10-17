@@ -1396,8 +1396,9 @@ public final class GeyserConfig {
                         "without Puddles & Floods, whose own puddles are told where the ground holds water instead. Needs soilWater.")
                 .define("puddles", true);
         RIVER_SPILLS = b
-                .comment("A river runs out through its bank where a block beside or under its water is taken away: ordinary running",
-                        "water into the gap, kept coming from the river until the hole is full (with Flowing Fluids too).")
+                .comment("A river runs out through its bank where a block beside its water is taken away: its own water runs into the",
+                        "gap as water does in vanilla, falling and thinning as it goes, fed from the river for as long as the gap is",
+                        "open (Flowing Fluids leaves it alone). A hole under the bed closes with the river's still water.")
                 .define("riverSpills", true);
         STREAMS_DRY_UP = b
                 .comment("A small stream over ground the wells round it have drawn down two blocks and more runs dry there, and",

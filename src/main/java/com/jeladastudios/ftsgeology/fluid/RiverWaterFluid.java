@@ -7,6 +7,7 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
@@ -23,6 +24,11 @@ import javax.annotation.Nonnull;
  * That is the whole point. A still fluid can hold a different level in every column, so a river's surface can come
  * down a valley a block at a time instead of being cut into flat pools with a rock bar between them, and a mod that
  * moves water about finds nothing here to move.</p>
+ *
+ * <p>The one exception is the water a river lets out through a bank taken away ({@code RiverSpill}): that is the
+ * falling form marked {@link #RUN}, and it runs as vanilla's water does, fed by the still river beside it, falling and
+ * thinning a level a block until it can go no further. The falling form hung down a step's face at generation is not
+ * marked and stands like the rest.</p>
  */
 public abstract class RiverWaterFluid extends ForgeFlowingFluid {
 
@@ -32,6 +38,18 @@ public abstract class RiverWaterFluid extends ForgeFlowingFluid {
      * surface's texture and tells whatever swims or floats in it which way it is carried.
      */
     public static final IntegerProperty FLOW = IntegerProperty.create("flow", 0, 8);
+
+    /**
+     * Whether a block of the falling form runs: the river's water let out through an opened bank, which spreads, falls
+     * and thins by vanilla's rules. Only the falling form carries it; a curtain hung down a step at generation, and
+     * every still block of a river, has it off.
+     */
+    public static final BooleanProperty RUN = BooleanProperty.create("run");
+
+    /** Whether this block of a river's water runs as vanilla's water does (see {@link #RUN}). */
+    public static boolean running(FluidState state) {
+        return state.hasProperty(RUN) && state.getValue(RUN);
+    }
 
     /** How hard the current carries a player: a gentle drift, not the push of a waterfall. */
     private static final double CURRENT = 0.5;
@@ -75,7 +93,14 @@ public abstract class RiverWaterFluid extends ForgeFlowingFluid {
     @Override
     @Nonnull
     protected BlockState createLegacyBlock(@Nonnull FluidState state) {
-        return super.createLegacyBlock(state).setValue(FLOW, state.getValue(FLOW));
+        return super.createLegacyBlock(state).setValue(FLOW, state.getValue(FLOW)).setValue(RUN, running(state));
+    }
+
+    /** The running form vanilla's spreading makes: whatever a river lets out runs. */
+    @Override
+    @Nonnull
+    public FluidState getFlowing(int level, boolean falling) {
+        return super.getFlowing(level, falling).setValue(RUN, true);
     }
 
     /** On the client, near the player: the foam and the leaves and twigs the river carries (see {@link RiverLife}). */
@@ -85,18 +110,26 @@ public abstract class RiverWaterFluid extends ForgeFlowingFluid {
         RiverLife.animate(level, pos, state, random);
     }
 
-    /** Nothing to do, ever: the generator decided where this water is and it stays there. */
+    /**
+     * Nothing to do for the river itself: the generator decided where its water is and it stays there. Only the water
+     * let out through a bank ({@link #RUN}) ticks, and that as vanilla's water does.
+     */
     @Override
-    public void tick(@Nonnull Level level, @Nonnull BlockPos pos, @Nonnull FluidState state) {}
+    public void tick(@Nonnull Level level, @Nonnull BlockPos pos, @Nonnull FluidState state) {
+        if (running(state)) super.tick(level, pos, state);
+    }
 
     @Override
-    protected void spread(@Nonnull Level level, @Nonnull BlockPos pos, @Nonnull FluidState state) {}
+    protected void spread(@Nonnull Level level, @Nonnull BlockPos pos, @Nonnull FluidState state) {
+        if (running(state)) super.spread(level, pos, state);
+    }
 
+    /** Only the running form spreads, and only as vanilla's water would; the river's still water is never spread into. */
     @Override
     protected boolean canSpreadTo(@Nonnull BlockGetter level, @Nonnull BlockPos from, @Nonnull BlockState fromState,
                                   @Nonnull Direction direction, @Nonnull BlockPos to, @Nonnull BlockState toState,
                                   @Nonnull FluidState toFluid, @Nonnull Fluid fluid) {
-        return false;
+        return this instanceof Flowing && super.canSpreadTo(level, from, fromState, direction, to, toState, toFluid, fluid);
     }
 
     @Override
@@ -112,6 +145,8 @@ public abstract class RiverWaterFluid extends ForgeFlowingFluid {
     @Override
     @Nonnull
     public Vec3 getFlow(@Nonnull BlockGetter level, @Nonnull BlockPos pos, @Nonnull FluidState state) {
+        // Water let out through a bank runs the way vanilla's running water does, downhill from block to block.
+        if (running(state)) return super.getFlow(level, pos, state);
         // A mod that runs the rivers' water itself knows how it really runs (see HydraulicsHooks).
         Vec3 real = com.jeladastudios.ftsgeology.hydrology.HydraulicsHooks.flow(level, pos, state);
         if (real != null) return real.scale(PUSH_PER_SPEED);
@@ -195,7 +230,10 @@ public abstract class RiverWaterFluid extends ForgeFlowingFluid {
         }
     }
 
-    /** The falling form, laid down the face of a step in a river so the step reads as a little fall of water. */
+    /**
+     * The falling form: laid down the face of a step in a river so the step reads as a little fall of water, and, marked
+     * {@link #RUN}, the water a river lets out through an opened bank.
+     */
     public static class Flowing extends RiverWaterFluid {
         public Flowing(Properties properties) {
             super(properties);
@@ -204,7 +242,7 @@ public abstract class RiverWaterFluid extends ForgeFlowingFluid {
         @Override
         protected void createFluidStateDefinition(@Nonnull StateDefinition.Builder<Fluid, FluidState> builder) {
             super.createFluidStateDefinition(builder);
-            builder.add(LEVEL);
+            builder.add(LEVEL, RUN);
         }
 
         @Override
