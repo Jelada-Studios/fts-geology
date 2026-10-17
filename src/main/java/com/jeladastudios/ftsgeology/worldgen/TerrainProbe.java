@@ -252,6 +252,29 @@ public final class TerrainProbe {
         return out;
     }
 
+    /**
+     * The ground a mountain is built on in the relief world, for each column of a chunk: the column's own ground, or
+     * where that lies {@link #PIT_DEPTH} or more under the ground the relief lays there (a hole a carver opened into a
+     * cave), the relief's ground, so the hole is roofed at the surface. Read off the relief's own map and nothing in
+     * the chunk: {@link #buildGround} reads a column's neighbours in the chunk, and under another mod's threaded
+     * decoration those neighbours could already stand raised by the mountain when the column was read, so it was
+     * roofed at the finished flank's level and built from there, a pillar fifty blocks over the flank and hollow to
+     * the natural ground. A column raised by an earlier mountain stands over the map and is built on as it is.
+     */
+    public static int[] reliefGround(int minX, int minZ, int[] natural) {
+        int[] out = new int[256];
+        for (int lx = 0; lx < 16; lx++) {
+            for (int lz = 0; lz < 16; lz++) {
+                int i = lx * 16 + lz, ground = natural[i];
+                out[i] = ground;
+                if (ground == Integer.MIN_VALUE) continue;
+                int map = com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.top(minX + lx, minZ + lz);
+                if (map - ground >= PIT_DEPTH) out[i] = map;
+            }
+        }
+        return out;
+    }
+
     private static boolean isSolidGround(BlockState s) {
         return !s.isAir() && s.getFluidState().isEmpty() && !isVegetation(s) && !isTreePart(s);
     }

@@ -322,7 +322,8 @@ public final class VolcanoBuilder {
         long reach2 = (long) (c.clearReach + 1) * (c.clearReach + 1);
         int columns = 0;
         // The ground each column is built from, read before any column is written: a hole into a cave is roofed at
-        // its rim rather than filled from its floor.
+        // its rim rather than filled from its floor. The relief world has a map of its ground and reads the rim off
+        // it; the others read the chunk round the column.
         int[] floor = null;
         if (c.isle == null) {
             int[] natural = new int[256];
@@ -331,7 +332,9 @@ public final class VolcanoBuilder {
                     natural[lx * 16 + lz] = TerrainProbe.groundY(level, cp.getMinBlockX() + lx, cp.getMinBlockZ() + lz);
                 }
             }
-            floor = TerrainProbe.buildGround(level, cp.getMinBlockX(), cp.getMinBlockZ(), natural);
+            floor = generator instanceof com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator
+                    ? TerrainProbe.reliefGround(cp.getMinBlockX(), cp.getMinBlockZ(), natural)
+                    : TerrainProbe.buildGround(level, cp.getMinBlockX(), cp.getMinBlockZ(), natural);
         }
         for (int lx = 0; lx < 16; lx++) {
             for (int lz = 0; lz < 16; lz++) {
