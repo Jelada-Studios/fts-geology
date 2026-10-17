@@ -585,6 +585,18 @@ public final class RiverNetwork {
      */
     private static final double DAM_CORE = 0.75, DAM_SLOPE = 0.5, DAM_DEEPEST = 24.0;
 
+    /**
+     * The water a tunnel joining two parts of a lake runs at under a column, or NaN where there is none (relief world,
+     * LAKE_TUNNELS): the generator cuts the cave at that level under the ground.
+     */
+    public static double tunnelAt(int x, int z) {
+        if (lattice == null) return Double.NaN;
+        for (RiverPieces.LakeMask m : block(Math.floorDiv(x, BLOCK), Math.floorDiv(z, BLOCK)).lakes()) {
+            if (m.tunnel(x, z)) return m.water;
+        }
+        return Double.NaN;
+    }
+
     /** Whether a column lies in a narrows joining two parts of a lake. */
     private static boolean inStrait(int x, int z) {
         for (RiverPieces.LakeMask m : block(Math.floorDiv(x, BLOCK), Math.floorDiv(z, BLOCK)).lakes()) {
@@ -890,10 +902,10 @@ public final class RiverNetwork {
         if (l == null || pc == null) return "no river network";
         return String.format(Locale.ROOT,
                 "%d channel nodes (%d joins, %d with nothing to join, %d not traced, %d dam samples, %d gorge lengths, %d spring eyes, %d inlets cut through a bar (%d open, %d big, %d shut), %d plunge pools, %d backwater points, %d held under a "
-                        + "bank), %d lakes drawn (%d on a plain cut through, %d narrows cut between parts, %d dam points closing a rim), %d mouths (%d cut through a berm, %d lengths ramped to the sea floor), %d sinks, %d cells sunk into a cave; %d hollows (%d closed), %d lakes, %d ground reads "
+                        + "bank, %d swung round to come in at an angle), %d lakes drawn (%d on a plain cut through, %d narrows cut between parts, %d tunnel points between parts, %d dam points closing a rim), %d mouths (%d cut through a berm, %d lengths ramped to the sea floor), %d sinks, %d cells sunk into a cave; %d hollows (%d closed), %d lakes, %d ground reads "
                         + "and %d on the grid; %d squares in %.0f ms, slowest %.0f ms",
                 pc.channels.sum(), pc.joins.sum(), pc.dryJoins.sum(), pc.fallbacks.sum(), pc.dams.sum(), pc.gorges.sum(), pc.eyes.sum(), pc.inlets.sum(), pc.inletOpen.sum(), pc.inletBig.sum(), pc.inletShut.sum(), pc.pools.sum(), pc.backwater.sum(),
-                pc.bankClamps.sum(), pc.lakeMasks.sum(), pc.plainLakes.sum(), pc.lakeStraits.sum(), pc.lakeDams.sum(), pc.mouths.sum(), pc.berms.sum(), pc.ramped.sum(), pc.sinks.sum(), pc.sunk.sum(), l.pitsFoundCount(),
+                pc.bankClamps.sum(), pc.steered.sum(), pc.lakeMasks.sum(), pc.plainLakes.sum(), pc.lakeStraits.sum(), pc.lakeTunnels.sum(), pc.lakeDams.sum(), pc.mouths.sum(), pc.berms.sum(), pc.ramped.sum(), pc.sinks.sum(), pc.sunk.sum(), l.pitsFoundCount(),
                 l.closedCount(), l.lakesCount(), l.readsCount(), pc.gridReads.sum(), SQUARES.sum(),
                 SQUARE_NANOS.sum() / 1e6, SLOWEST.get() / 1e6);
     }
@@ -983,6 +995,47 @@ public final class RiverNetwork {
                 long r = l.receiver(k);
                 out.add(String.format(Locale.ROOT, "%d %d %.0f %.2f", k, r == Long.MIN_VALUE ? 0 : r,
                         l.area(k) * l.cell * l.cell, hw) + sb);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The water each river and lake round a point is laid at, node by node, for test commands: a river node's ground,
+     * the level the water is drawn at over it, what it runs into and the water its channel starts and ends at; a lake
+     * node's ground, its fill and the water its lake is drawn at.
+     */
+    public static List<String> levels(int cx, int cz, int half) {
+        DrainageLattice l = lattice;
+        RiverPieces pc = pieces;
+        List<String> out = new ArrayList<>();
+        if (l == null || pc == null) return out;
+        int i0 = (int) Math.floor((cx - half) / l.cell), i1 = (int) Math.floor((cx + half) / l.cell);
+        int j0 = (int) Math.floor((cz - half) / l.cell), j1 = (int) Math.floor((cz + half) / l.cell);
+        for (int j = j0; j <= j1; j++) {
+            for (int i = i0; i <= i1; i++) {
+                long k = DrainageLattice.key(i, j);
+                if (l.isSea(k)) continue;
+                if (pc.underLake(k)) {
+                    RiverPieces.LakeMask m = pc.maskOf(k);
+                    out.add(String.format(Locale.ROOT, "lake node %d at %.0f,%.0f: ground %.1f, fill %.1f, drawn at %s, area %d",
+                            k, l.x(k), l.z(k), l.g(k), l.fill(k), m == null ? "-" : String.format(Locale.ROOT, "%.1f", m.water), l.area(k)));
+                    continue;
+                }
+                if (!pc.isRiver(k)) continue;
+                Point first = null, last = null;
+                for (Point p : pc.of(k)) {
+                    if (p.kind != RiverPieces.CHANNEL) continue;
+                    if (first == null) first = p;
+                    last = p;
+                }
+                long r = l.receiver(k);
+                String into = r == Long.MIN_VALUE ? "nothing" : l.isSea(r) ? "the sea"
+                        : String.format(Locale.ROOT, "node %d (%s, ground %.1f, level %.1f)", r, pc.underLake(r) ? "lake" : "river", l.g(r), pc.level(r));
+                out.add(String.format(Locale.ROOT, "river node %d at %.0f,%.0f: ground %.1f, level %.1f, area %d, into %s; channel %s",
+                        k, l.x(k), l.z(k), l.g(k), pc.level(k), l.area(k), into,
+                        first == null ? "none" : String.format(Locale.ROOT, "from %.1f at %.0f,%.0f to %.1f at %.0f,%.0f",
+                                first.water, first.x, first.z, last.waterEnd, last.ex, last.ez)));
             }
         }
         return out;
@@ -1098,7 +1151,7 @@ public final class RiverNetwork {
         int channels = 0, heads = 0, mouths = 0, intoLakes = 0, sinks = 0, rising = 0, narrower = 0, overBank = 0;
         // Water that rises: along one length, from one length to the next of a node, or from a donor's end to this node.
         int risingIn = 0, risingBetween = 0, risingDonor = 0;
-        String firstRising = "";
+        String firstRising = "", firstOverBank = "";
         int lakes = 0, lakesNoWay = 0, land = 0, flooded = 0, mouthsDry = 0;
         List<Double> ratios = new ArrayList<>(), changes = new ArrayList<>(), depths = new ArrayList<>();
         String firstDryMouth = "";
@@ -1208,7 +1261,10 @@ public final class RiverNetwork {
                         double out = p.halfWidth + (p.water - p.bed) / RiverPieces.WALL + 1.0;
                         double rim = Math.min(readGround(p.x + nx * out, p.z + nz * out),
                                 readGround(p.x - nx * out, p.z - nz * out));
-                        if (p.water > rim) overBank++;
+                        if (p.water > rim) {
+                            overBank++;
+                            if (firstOverBank.isEmpty()) firstOverBank = String.format(Locale.ROOT, " (first at %.0f,%.0f: water %.1f over a rim of %.1f)", p.x, p.z, p.water, rim);
+                        }
                     }
                     // The end of a join has to be in water: the channel it joins, the lake or the sea.
                     boolean lastOfJoin = p.kind == RiverPieces.JOIN
@@ -1325,10 +1381,10 @@ public final class RiverNetwork {
         }
         return String.format(Locale.ROOT,
                 "rivers audit within %d of %d,%d: %d channel nodes, %d heads%s, %d mouths, %d into lakes, %d ending inland; "
-                        + "%d lakes (%d with no way out); crossings %d%s (%d more in the sea's water), rising %d (%d along a length, %d between lengths, %d from a donor%s), over the bank %d, narrower below a join %d; "
+                        + "%d lakes (%d with no way out); crossings %d%s (%d more in the sea's water), rising %d (%d along a length, %d between lengths, %d from a donor%s), over the bank %d%s, narrower below a join %d; "
                         + "ends taken on %d of %d%s, joins %d (%d ending short of water, the worst %.1f at %.0f,%.0f), "
                         + "dam samples %d (%d lengths in a gorge); turns %d, over 45 degrees %d, over 60 %d, bends tighter than two widths %d; %d land nodes, %d under water, drained area at least%s; %s",
-                half, cx, cz, channels, heads, firstHead, mouths, intoLakes, sinks, lakes, lakesNoWay, crossings, firstCrossing, crossingsAtSea, rising, risingIn, risingBetween, risingDonor, firstRising, overBank,
+                half, cx, cz, channels, heads, firstHead, mouths, intoLakes, sinks, lakes, lakesNoWay, crossings, firstCrossing, crossingsAtSea, rising, risingIn, risingBetween, risingDonor, firstRising, overBank, firstOverBank,
                 narrower, handed, ends, unhanded, joinsSeen, joinsDry, worstJoin, worstX, worstZ, dams, gorged, turns, turns45, turns60, tight, land, flooded,
                 hist, summary())
                 + (wet == null ? "" : String.format(Locale.ROOT,

@@ -262,6 +262,11 @@ public final class TectonicCommands {
                                                 .then(Commands.argument("half", IntegerArgumentType.integer(256, 32000))
                                                         .executes(ctx -> TerrainCommands.terrainRiversLines(ctx,
                                                                 IntegerArgumentType.getInteger(ctx, "half")))))
+                                        // The water each river and lake round here is laid at, node by node.
+                                        .then(Commands.literal("levels")
+                                                .then(Commands.argument("half", IntegerArgumentType.integer(32, 2000))
+                                                        .executes(ctx -> TerrainCommands.terrainRiversLevels(ctx,
+                                                                IntegerArgumentType.getInteger(ctx, "half")))))
                                         // The channels against the water the world holds: dry beds, and what the floor is.
                                         .then(Commands.literal("wet")
                                                 .then(Commands.argument("half", IntegerArgumentType.integer(16, 1000))

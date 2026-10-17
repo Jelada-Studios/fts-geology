@@ -1658,6 +1658,21 @@ public final class TerrainCommands {
         return lines.size();
     }
 
+    /** The water each river and lake round here is laid at, node by node: for reading a step between two waters. */
+    public static int terrainRiversLevels(CommandContext<CommandSourceStack> ctx, int half) {
+        BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+        if (!com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
+            ctx.getSource().sendSuccess(() -> Component.literal("No river network: this world type traces none."), false);
+            return 0;
+        }
+        java.util.List<String> lines = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.levels(at.getX(), at.getZ(), half);
+        for (String l : lines) {
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(l);
+            ctx.getSource().sendSuccess(() -> Component.literal(l), false);
+        }
+        return lines.size();
+    }
+
     public static int terrainRiversHash(CommandContext<CommandSourceStack> ctx, int half) {
         BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
         if (!com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {

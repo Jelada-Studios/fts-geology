@@ -189,6 +189,15 @@ public final class RiverWater {
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int x = cp.getMinBlockX() + dx, z = cp.getMinBlockZ() + dz;
+                // A tunnel between two parts of a lake runs under the ridge here: the ridge keeps its ground.
+                double tw = RiverNetwork.tunnelAt(x, z);
+                if (!Double.isNaN(tw)) {
+                    int laid = tunnel(level, at, x, z, (int) Math.floor(tw), water);
+                    if (laid > 0) {
+                        placed += laid;
+                        continue;
+                    }
+                }
                 RiverNetwork.At a = RiverNetwork.at(x, z);
                 if (!a.lake()) {
                     double gap = RiverNetwork.lakeGap(x, z);
@@ -981,6 +990,38 @@ public final class RiverWater {
      * lake's water, on solid ground, and with each side either as high as the water or water itself, so nothing is
      * poured that could not be held.
      */
+    /** A tunnel between two parts of a lake: how tall over its water, and the least rock it keeps over that. */
+    private static final int TUNNEL_HEIGHT = 3, TUNNEL_ROOF = 2;
+
+    /**
+     * A column of the tunnel joining two parts of a lake under the ridge between them (LAKE_TUNNELS): the lake's water
+     * a block deep at its level, air to the roof, the rock over it left standing. Nothing where the ground is open or
+     * too thin for a roof: there the lake's own water lies, or the ridge is no ridge. Returns the blocks placed.
+     */
+    private static int tunnel(WorldGenLevel level, BlockPos.MutableBlockPos at, int x, int z, int w, BlockState water) {
+        int g = TerrainProbe.groundY(level, x, z);
+        if (g == Integer.MIN_VALUE || g <= w) return 0;
+        if (!level.getBlockState(at.set(x, w - 2, z)).isSolidRender(level, at) && !plug(level, at, x, w - 2, z)) return 0;
+        // Where the ground over the water is too thin for a roof -- at the mouths, where the ridge comes down to the
+        // lake -- the way is cut open to the sky, a short gorge into the cave.
+        boolean open = g < w + TUNNEL_HEIGHT + TUNNEL_ROOF;
+        int top = open ? g : w + TUNNEL_HEIGHT;
+        BlockState air = open ? Blocks.AIR.defaultBlockState() : Blocks.CAVE_AIR.defaultBlockState();
+        int laid = 0;
+        for (int y = w - 1; y <= top; y++) {
+            if (built(level.getBlockState(at.set(x, y, z)))) break;
+            level.setBlock(at, y <= w ? water : air, FLAGS);
+            laid++;
+        }
+        if (laid > 0) {
+            if (open) clearPlants(level, at, x, top + 1, z);
+            TUNNELLED.increment();
+        }
+        return laid;
+    }
+
+    private static final LongAdder TUNNELLED = new LongAdder();
+
     private static int fillGap(WorldGenLevel level, BlockPos.MutableBlockPos at, int x, int z, int w, BlockState water) {
         int g = TerrainProbe.groundY(level, x, z);
         if (g == Integer.MIN_VALUE || g >= w) return 0;
