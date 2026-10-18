@@ -168,7 +168,39 @@ public final class ReliefGround {
      * within a segment, blocks and the length of that wander.
      */
     private static final double FISSURE_SEG = 520.0, FISSURE_LAP = 0.2, FISSURE_END = 0.18;
+    /**
+     * The same from RIFT_ECHELON on: the next segment begins three tenths of a length before this one ends and each
+     * end dies over six hundredths (thirty blocks), so through the overlap both cracks run at full depth side by
+     * side. Before, each end died over ninety blocks and, the loop below asking after the segment before rather than
+     * the one after, the next segment was never seen until this one had gone: a crack that faded out and another
+     * that began at full depth forty blocks to the side.
+     */
+    private static final double ECHELON_LAP = 0.3, ECHELON_END = 0.06;
     private static final double FISSURE_STEP = 22.0, FISSURE_WANDER = 9.0, FISSURE_WANDER_SCALE = 260.0;
+    /**
+     * The geothermal fields along a rift's axis (RIFT_ECHELON): the axis cut into cells this long, this share of them
+     * a field, a field's ends soft over this many blocks; beside the crack the heat is full out to {@code HEAT_NEAR}
+     * blocks from its edge and gone at {@code HEAT_FAR}; outside a field a crack still has this much heat (a lone
+     * spring here and there); in a trough stretch the floor about the lakes has this much, out to {@code TROUGH_NEAR}
+     * from the axis and gone at {@code TROUGH_FAR}. Iceland's high-temperature fields (Krafla, Hengill, Reykjanes)
+     * sit on the fissure swarms a few tens of kilometres apart, the swarms between them cold at the surface.
+     */
+    private static final double FIELD_CELL = 300.0, FIELD_SHARE = 0.5, FIELD_EDGE = 40.0;
+    private static final double HEAT_NEAR = 16.0, HEAT_FAR = 40.0, HEAT_LONE = 0.3;
+    private static final double TROUGH_HEAT = 0.4, TROUGH_NEAR = 60.0, TROUGH_FAR = 150.0;
+
+    /**
+     * How much of a fissure there is at a column's place along the rift, 0 to 1 (1 in a fissure stretch, 0 in a trough
+     * stretch and past the rift's end); -1 off any continental rift. For the basalt strip, which narrows away with the
+     * crack where the one stretch gives way to the other: laid full to the trough, the road ran on where the crack had
+     * ended.
+     */
+    public static double fissureShare(int x, int z) {
+        if (!Relief.active()) return -1;
+        long seed = Relief.seed();
+        PlateSample s = LargeForm.riftAt(seed, Relief.params(), x, z);
+        return s == null ? -1 : stretchOf(seed, s);
+    }
     /** The fissure's half width and depth, blocks, from one segment to the next; the width of its lip; and its wall's reach. */
     private static final double FISSURE_HALF_MIN = 2.0, FISSURE_HALF_MAX = 5.0;
     private static final double FISSURE_DEPTH_MIN = 10.0, FISSURE_DEPTH_MAX = 30.0;
@@ -223,8 +255,9 @@ public final class ReliefGround {
         if (stretch < 0.05) return null;
         double drop = 0.0, depth = 0.0;
         int pool = 0;
+        boolean echelon = echelon();
         int k1 = (int) Math.floor(along / FISSURE_SEG);
-        for (int k = k1 - 1; k <= k1; k++) {
+        for (int k = echelon ? k1 : k1 - 1; k <= (echelon ? k1 + 1 : k1); k++) {
             double taper = segmentTaper(along, k);
             if (taper <= 0.0) continue;
             long h = segmentHash(seed, k);
@@ -244,7 +277,10 @@ public final class ReliefGround {
                 double r = com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x33L));
                 int want = r < 0.6 ? 2 + (int) (3.0 * com.jeladastudios.ftsgeology.util.SeedHash.rand01(
                         com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x44L))) : 0;
-                pool = d >= 6.0 ? Math.min(want, (int) (d * 0.3)) : 0;
+                // The water stands to the crack's end (RIFT_ECHELON): a crack three deep still holds a block of it.
+                // Dry from six blocks up, the water went thirty blocks before the crack did, and the end read as a gap.
+                pool = echelon ? (want > 0 && d >= 3.0 ? Math.max(1, Math.min(want, (int) (d * 0.3))) : 0)
+                        : d >= 6.0 ? Math.min(want, (int) (d * 0.3)) : 0;
             }
             depth = Math.max(depth, here);
         }
@@ -268,11 +304,62 @@ public final class ReliefGround {
         return com.jeladastudios.ftsgeology.util.SeedHash.mix(seed ^ (k * 0x9E3779B97F4A7C15L));
     }
 
-    /** How much of segment {@code k} is there at {@code along}, 0 to 1: full along its middle, dying away at its ends. */
+    /** Whether the world has the overlapping segments and the fields along the axis (RIFT_ECHELON). */
+    private static boolean echelon() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_ECHELON);
+    }
+
+    /**
+     * How much of segment {@code k} is there at {@code along}, 0 to 1: full along its middle, dying away at its ends.
+     * Segment {@code k} runs from {@code -lap} to 1 of its own length past {@code k} lengths along the rift, so at a
+     * place along the rift the segments that can be there are the one whose length it is in and the next.
+     */
     private static double segmentTaper(double along, int k) {
+        boolean echelon = echelon();
+        double lap = echelon ? ECHELON_LAP : FISSURE_LAP, end = echelon ? ECHELON_END : FISSURE_END;
         double u = (along - k * FISSURE_SEG) / FISSURE_SEG;
-        if (u < -FISSURE_LAP || u > 1.0) return 0.0;
-        return smooth((u + FISSURE_LAP) / FISSURE_END) * smooth((1.0 - u) / FISSURE_END);
+        if (u < -lap || u > 1.0) return 0.0;
+        return smooth((u + lap) / end) * smooth((1.0 - u) / end);
+    }
+
+    /**
+     * How hot the ground is along a continental rift's axis for the springs, the fumaroles and the sinter floor, 0 to
+     * 1 (RIFT_ECHELON); -1 off any continental rift, or in a world without it. In a fissure stretch the heat sits on
+     * the crack's own line, full beside it in a geothermal field and gone {@code HEAT_FAR} blocks out, a little
+     * beside the crack between the fields; in a trough stretch it lies over the floor about the lakes. Spread over
+     * the whole floor by the plate's stress, the springs, the strip and the cracks read as three unrelated things.
+     */
+    public static double axisHeat(int x, int z) {
+        if (!Relief.active() || !echelon()) return -1;
+        long seed = Relief.seed();
+        PlateSample s = LargeForm.riftAt(seed, Relief.params(), x, z);
+        if (s == null) return -1;
+        double across = acrossOf(s), along = s.along();
+        double end = LargeForm.riftEnd(s);
+        if (end <= 0.0) return 0.0;
+        double fissure = 1.0 - smooth((riftValley(seed, along) - 0.3) / 0.4);
+        double field = fieldAt(seed, along);
+        double warmth = field + HEAT_LONE * (1.0 - field);
+        double heat = 0.0;
+        if (fissure > 0.0) {
+            double off = stripDistance(x, z, HEAT_FAR);
+            if (off >= 0) heat += fissure * warmth * (1.0 - smooth((off - HEAT_NEAR) / (HEAT_FAR - HEAT_NEAR)));
+        }
+        if (fissure < 1.0) {
+            heat += (1.0 - fissure) * TROUGH_HEAT * warmth
+                    * (1.0 - smooth((Math.abs(across) - TROUGH_NEAR) / (TROUGH_FAR - TROUGH_NEAR)));
+        }
+        return Math.min(1.0, end * heat);
+    }
+
+    /** How much of a geothermal field there is at a place along the rift, 0 to 1: the fields' cells with soft ends. */
+    private static double fieldAt(long seed, double along) {
+        int j = (int) Math.floor(along / FIELD_CELL);
+        long h = com.jeladastudios.ftsgeology.util.SeedHash.mix(seed ^ 0x51E1DL ^ (j * 0x9E3779B97F4A7C15L));
+        if (com.jeladastudios.ftsgeology.util.SeedHash.rand01(h) >= FIELD_SHARE) return 0.0;
+        double u = along - j * FIELD_CELL;
+        return smooth(u / FIELD_EDGE) * smooth((FIELD_CELL - u) / FIELD_EDGE);
     }
 
     /** Where segment {@code k}'s line lies across the rift at {@code along}: its own sideways step and its wander. */
@@ -299,21 +386,31 @@ public final class ReliefGround {
         if (s == null || s.faultDistance() > reach + FISSURE_STEP + FISSURE_WANDER + FISSURE_HALF_MAX) return -1;
         double across = acrossOf(s), along = s.along();
         double lateral = 0.0, half = 0.0;
+        double d = -1.0;
         if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_FISSURES) && stretchOf(seed, s) >= 0.05) {
-            // The line of the segment that is most there at this place along the rift.
+            boolean echelon = echelon();
             double best = 0.0;
             int k1 = (int) Math.floor(along / FISSURE_SEG);
-            for (int k = k1 - 1; k <= k1; k++) {
+            for (int k = echelon ? k1 : k1 - 1; k <= (echelon ? k1 + 1 : k1); k++) {
                 double taper = segmentTaper(along, k);
-                if (taper <= best) continue;
-                best = taper;
+                if (taper <= 0.0) continue;
                 long h = segmentHash(seed, k);
-                lateral = segmentLateral(seed, h, along, k);
-                half = segmentHalf(h) * taper;
+                if (echelon) {
+                    // Every segment that is there (RIFT_ECHELON): through the overlap the strip flanks both cracks, and
+                    // narrows away with each at its end. Taking the one most there, the strip's line jumped from one
+                    // crack's to the next where they changed places.
+                    double dk = Math.max(0.0, Math.abs(across - segmentLateral(seed, h, along, k)) - segmentHalf(h) * taper);
+                    d = d < 0 ? dk : Math.min(d, dk);
+                } else if (taper > best) {
+                    // The line of the segment that is most there at this place along the rift.
+                    best = taper;
+                    lateral = segmentLateral(seed, h, along, k);
+                    half = segmentHalf(h) * taper;
+                }
             }
         }
-        double d = Math.max(0.0, Math.abs(across - lateral) - half);
+        if (d < 0) d = Math.max(0.0, Math.abs(across - lateral) - half);
         return d <= reach ? d : -1;
     }
 

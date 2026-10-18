@@ -51,7 +51,13 @@ public final class GeothermalSuitability {
     public static double boundaryHeat(ServerLevel level, int x, int z) {
         PlateSample plate = TectonicMap.sampleCached(level, x, z);
         return switch (plate.faultType()) {
-            case DIVERGENT, CONVERGENT_SUBDUCTION -> plate.stress();
+            case DIVERGENT -> {
+                // A continental rift in the relief world (RIFT_ECHELON): the heat sits on the fissure's line, in fields
+                // along it, not over the whole graben the stress covers. The spreading ridges at sea keep the stress.
+                double axis = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(x, z);
+                yield axis >= 0 ? axis : plate.stress();
+            }
+            case CONVERGENT_SUBDUCTION -> plate.stress();
             default -> 0.0;
         };
     }

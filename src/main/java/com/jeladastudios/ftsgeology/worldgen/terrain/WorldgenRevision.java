@@ -143,8 +143,22 @@ public final class WorldgenRevision {
      * inner graben; the fold belt's beds with ragged edges at the surface and fewer red beds.
      */
     public static final int SMOOTH_BENDS = 35;
+    /**
+     * A continental rift's fissure in overlapping segments that run side by side through the overlap, the water
+     * standing to each crack's end, the basalt strip flanking every crack that is there; and the rift's heat on the
+     * crack's own line in geothermal fields a kilometre or so apart, the springs, the fumaroles and the sinter floor
+     * all drawn from it (round 171).
+     */
+    public static final int RIFT_ECHELON = 36;
+    /**
+     * A wide river drawn as one curve along its length, through one crossing in a few and only near the rest, each cell
+     * drawing its piece of it over the valley's floor (round 171). Drawn through every crossing, a river sixty wide
+     * turned a right angle of the lattice inside one cell of eighty blocks, on a radius of a width and a half, whatever
+     * heading it was given there.
+     */
+    public static final int WIDE_BENDS = 37;
     /** What a world made now gets. */
-    public static final int CURRENT = 35;
+    public static final int CURRENT = 37;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

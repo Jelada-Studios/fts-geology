@@ -43,9 +43,17 @@ public final class SurfaceFeatures {
     /**
      * Along a continental rift's axis (relief world): the springs' chance within {@code AXIS_SPRINGS_NEAR} blocks of
      * the basalt strip is multiplied by {@code AXIS_SPRINGS_BOOST}, falling to {@code AXIS_SPRINGS_FEW} at
-     * {@code AXIS_SPRINGS_FAR} and beyond.
+     * {@code AXIS_SPRINGS_FAR} and beyond (RIFT_FISSURES).
      */
     static final double AXIS_SPRINGS_NEAR = 60.0, AXIS_SPRINGS_FAR = 250.0, AXIS_SPRINGS_BOOST = 2.5, AXIS_SPRINGS_FEW = 0.25;
+    /**
+     * From RIFT_ECHELON on, the chance follows the axis's own heat ({@link com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround#axisHeat}):
+     * multiplied by {@code FIELD_SPRINGS} where the heat is full, in a geothermal field beside the crack, and by
+     * {@code FIELD_SPRINGS_NONE} where there is none, the rift's floor away from the line. Before, within sixty blocks
+     * of the strip the chance was two and a half times, beyond two hundred and fifty a quarter: half the springs
+     * still stood more than sixty blocks from any crack, and nowhere were they a field.
+     */
+    static final double FIELD_SPRINGS = 5.0, FIELD_SPRINGS_NONE = 0.03;
     /** How far past a large volcano's body its heat still floors the hot-spring fit, in blocks. */
     static final int APRON_SPRINGS = 250;
     /** The hot-spring fit on a large volcano's lower flank: a few pools, not a field. */
@@ -145,6 +153,10 @@ public final class SurfaceFeatures {
         // hot, as along the Gregory rift's floor. Spread over the whole floor, the springs, the basalt strip and the
         // cracks read as three unrelated things.
         if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_ECHELON)) {
+            double heat = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(centreX, centreZ);
+            if (heat >= 0) springChance *= FIELD_SPRINGS_NONE + (FIELD_SPRINGS - FIELD_SPRINGS_NONE) * heat;
+        } else if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_FISSURES)) {
             double off = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.stripDistance(centreX, centreZ, AXIS_SPRINGS_FAR);
             if (off >= 0) {
@@ -219,8 +231,30 @@ public final class SurfaceFeatures {
     }
 
     static void generateHotSpring(ServerLevel level, ChunkPos cp, RandomSource rng) {
-        placeHotSpringAt(level, cp.getMinBlockX() + rng.nextInt(12) + 2, cp.getMinBlockZ() + rng.nextInt(12) + 2);
+        int x = cp.getMinBlockX() + rng.nextInt(12) + 2, z = cp.getMinBlockZ() + rng.nextInt(12) + 2;
+        // On a continental rift's axis (relief world, RIFT_ECHELON) the pool sits as near the crack as the chunk lets it:
+        // of a few places in the chunk, the one nearest the crack's edge. Put anywhere in the chunk, a spring whose chunk
+        // was chosen for the crack stood a dozen blocks off it, its rings further.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_ECHELON)
+                && com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(x, z) > 0) {
+            double best = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.stripDistance(x, z, 64.0);
+            if (best < 0) best = 64.0;
+            for (int i = 0; i < AXIS_SPRING_TRIES; i++) {
+                int cx = cp.getMinBlockX() + rng.nextInt(12) + 2, cz = cp.getMinBlockZ() + rng.nextInt(12) + 2;
+                double d = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.stripDistance(cx, cz, 64.0);
+                if (d >= 0 && d < best) {
+                    best = d;
+                    x = cx;
+                    z = cz;
+                }
+            }
+        }
+        placeHotSpringAt(level, x, z);
     }
+
+    /** Places in a chunk tried for the one nearest a rift's crack, when the chunk is on the axis. */
+    private static final int AXIS_SPRING_TRIES = 6;
 
     /**
      * Attempts a natural volcano in this chunk. Only called where the tectonic model generates magma,
