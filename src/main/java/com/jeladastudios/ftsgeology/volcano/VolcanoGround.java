@@ -10,6 +10,7 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
@@ -92,22 +93,41 @@ public final class VolcanoGround {
         if (along <= FAN) return 0;
         double fan = (along - FAN) / (1 - FAN);
         double out = c.clearReach > c.coneBaseR ? (d - c.coneBaseR) / (c.clearReach - c.coneBaseR) : 0;
-        double radial = d <= c.coneBaseR ? 1 : Math.max(0, 1 - out);
-        return Math.sqrt(fan) * radial * (0.75 + 0.25 * ValueNoise.noise(gx + 913, gz - 913, 12.0));
+        if (!WorldgenRevision.has(WorldgenRevision.ASH_FANS)) {
+            double radial = d <= c.coneBaseR ? 1 : Math.max(0, 1 - out);
+            return Math.sqrt(fan) * radial * (0.75 + 0.25 * ValueNoise.noise(gx + 913, gz - 913, 12.0));
+        }
+        // ASH_FANS: thick only up the cone, full from three fifths of the way in, a fifth of it at the foot, and half
+        // that over the apron, thinning out; in patches a few blocks to a few tens across, not a speckle, so the
+        // forest below comes up through a scatter of ash and the bare ground above is whole.
+        double radial = d <= c.coneBaseR
+                ? FOOT + (1 - FOOT) * Mth.clamp((1.0 - d / c.coneBaseR - 0.2) / 0.4, 0.0, 1.0)
+                : APRON * Math.max(0, 1 - out);
+        double patch = 0.5 + 0.5 * (0.6 * ValueNoise.noise(gx + 913, gz - 913, 20.0) + 0.4 * ValueNoise.noise(gx - 457, gz + 457, 7.0));
+        return Math.sqrt(fan) * radial * patch;
     }
+
+    /**
+     * How thick the tephra lies at a live cone's foot and over its apron, as a share of the full fall up the cone: the
+     * apron's never reaches the deep fall, so it is dusted under its forest and never bare.
+     */
+    private static final double FOOT = 0.2, APRON = 0.65;
 
     /** Lays the fresh tephra and writes the mountain's biomes over its footprint in this chunk, once its columns stand. */
     static void paint(WorldGenLevel level, ChunkGenerator generator, ChunkPos cp, Ctx c) {
         if (!com.jeladastudios.ftsgeology.config.GeyserConfig.VOLCANO_GROUND_BIOME.get()
                 || !WorldgenRevision.has(WorldgenRevision.VOLCANO_GROUND) || c.isle != null || c.coneHeight <= 0) return;
         ChunkAccess chunk = level.getChunk(cp.x, cp.z);
-        // The tephra first, column by column, so the biome below knows which columns it covers.
+        // The tephra first, column by column, so the biome below knows which columns it covers: with ASH_FANS only
+        // the thick fall is the volcano's bare ground, and a thin one dusts the forest's floor and leaves it the forest's.
+        boolean fans = WorldgenRevision.has(WorldgenRevision.ASH_FANS);
         boolean[] ashen = new boolean[256];
         for (int lx = 0; lx < 16; lx++) {
             for (int lz = 0; lz < 16; lz++) {
                 int gx = cp.getMinBlockX() + lx, gz = cp.getMinBlockZ() + lz;
                 double t = tephra(c, gx, gz);
-                if (t > TEPHRA) ashen[lx * 16 + lz] = strew(level, gx, gz, t);
+                if (t > DEEP || (!fans && t > TEPHRA)) ashen[lx * 16 + lz] = strew(level, gx, gz, t);
+                else if (fans && t > TEPHRA) dust(level, gx, gz, t);
             }
         }
         if (!(generator.getBiomeSource() instanceof GeologyBiomeSource source)) return;
@@ -143,8 +163,16 @@ public final class VolcanoGround {
         BlockPos at = new BlockPos(gx, top, gz);
         BlockState ground = level.getBlockState(at);
         if (!ground.is(BlockTags.DIRT) || !level.getFluidState(at.above()).isEmpty()) return false;
-        int r = Math.floorMod((int) (com.jeladastudios.ftsgeology.util.SeedHash.columnSeed(0x7E9A, gx, gz) >>> 3), 8);
-        BlockState ash = (r < 4 ? ModBlocks.VOLCANIC_BLACK_SAND.get() : r < 6 ? Blocks.GRAVEL : Blocks.TUFF).defaultBlockState();
+        BlockState ash;
+        boolean fans = WorldgenRevision.has(WorldgenRevision.ASH_FANS);
+        if (fans) {
+            // Patches of one stuff, a few blocks to a score across: black sand flats, tuff and scoria, ash gravel.
+            double n = 0.65 * ValueNoise.noise(gx + 77, gz + 77, 18.0) + 0.35 * ValueNoise.noise(gx - 311, gz + 311, 6.0);
+            ash = (n < 0.45 ? ModBlocks.VOLCANIC_BLACK_SAND.get() : n < 0.72 ? Blocks.TUFF : Blocks.GRAVEL).defaultBlockState();
+        } else {
+            int r = Math.floorMod((int) (com.jeladastudios.ftsgeology.util.SeedHash.columnSeed(0x7E9A, gx, gz) >>> 3), 8);
+            ash = (r < 4 ? ModBlocks.VOLCANIC_BLACK_SAND.get() : r < 6 ? Blocks.GRAVEL : Blocks.TUFF).defaultBlockState();
+        }
         level.setBlock(at, ash, Block.UPDATE_CLIENTS);
         if (t > DEEP && level.getBlockState(at.below()).is(BlockTags.DIRT)) {
             level.setBlock(at.below(), ModBlocks.VOLCANIC_BLACK_SAND.get().defaultBlockState(), Block.UPDATE_CLIENTS);
@@ -152,6 +180,26 @@ public final class VolcanoGround {
         // Whatever grew there is buried.
         BlockState over = level.getBlockState(at.above());
         if (!over.isAir() && over.canBeReplaced()) level.setBlock(at.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        // A dusting of ash on the gravel and tuff here and there, where the fall is deep.
+        if (fans && t > DEEP && !ash.is(ModBlocks.VOLCANIC_BLACK_SAND.get()) && level.getBlockState(at.above()).isAir()
+                && ValueNoise.noise(gx + 1234, gz - 1234, 9.0) > 0.78) {
+            level.setBlock(at.above(), ModBlocks.VOLCANIC_ASH.get().defaultBlockState(), Block.UPDATE_CLIENTS);
+        }
         return true;
+    }
+
+    /**
+     * A thin fall of tephra (ASH_FANS): a layer or two of ash over the soil of some of the columns, more of them the
+     * thicker the fall, the plants between left standing and the ground the forest's, so the trees come up through it.
+     */
+    private static void dust(WorldGenLevel level, int gx, int gz, double t) {
+        double share = (t - TEPHRA) / (DEEP - TEPHRA);
+        if (ValueNoise.noise(gx + 5, gz - 5, 5.0) >= share) return;
+        int top = level.getHeight(Heightmap.Types.OCEAN_FLOOR, gx, gz) - 1;
+        BlockPos at = new BlockPos(gx, top, gz);
+        if (!level.getBlockState(at).is(BlockTags.DIRT) || !level.getBlockState(at.above()).isAir()) return;
+        BlockState ash = ModBlocks.VOLCANIC_ASH.get().defaultBlockState();
+        if (share > 0.6) ash = ash.setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.LAYERS, 2);
+        level.setBlock(at.above(), ash, Block.UPDATE_CLIENTS);
     }
 }
