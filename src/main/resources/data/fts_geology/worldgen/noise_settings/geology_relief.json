@@ -221,6 +221,9 @@
   "surface_rule": {
     "sequence": [
       {
+        "type": "fts_geology:rift_fissure"
+      },
+      {
         "if_true": {
           "type": "minecraft:above_preliminary_surface"
         },

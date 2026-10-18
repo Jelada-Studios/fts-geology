@@ -338,18 +338,32 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
         int minY = chunk.getMinBuildHeight(), maxY = chunk.getMaxBuildHeight() - 1;
         int lowest = Integer.MAX_VALUE, highest = Integer.MIN_VALUE;
+        // Water or lava standing in the bottom of a rift's fissure: the level it stands up to, where there is any.
+        int[] pool = new int[256];
+        boolean[] lava = new boolean[256];
+        boolean rift = ReliefGround.tileAt(minX, minZ).rift();
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
+                int k = dx * 16 + dz;
                 double g = RiverDensity.cut(minX + dx, minZ + dz, ReliefGround.groundAt(minX + dx, minZ + dz));
                 int t = Math.max(minY, Math.min(maxY, (int) Math.floor(g)));
-                part[dx * 16 + dz] = (float) (g - Math.floor(g));
-                top[dx * 16 + dz] = t;
+                part[k] = (float) (g - Math.floor(g));
+                top[k] = t;
+                pool[k] = Integer.MIN_VALUE;
+                if (rift) {
+                    ReliefGround.Fissure f = ReliefGround.fissureAt(minX + dx, minZ + dz);
+                    if (f != null && f.pool() > 0 && t + f.pool() <= maxY) {
+                        pool[k] = t + f.pool();
+                        lava[k] = f.lava();
+                    }
+                }
                 lowest = Math.min(lowest, t);
-                highest = Math.max(highest, Math.max(t, SEA_TOP));
+                highest = Math.max(highest, Math.max(Math.max(t, SEA_TOP), pool[k]));
             }
         }
         NoiseGeneratorSettings s = generatorSettings().value();
         BlockState stone = s.defaultBlock(), water = s.defaultFluid();
+        BlockState lavaState = Blocks.LAVA.defaultBlockState();
         Deep deep = new Deep(random, stone, minX, minZ, top);
         LevelChunkSection[] sections = chunk.getSections();
         int low = lowest, high = highest;
@@ -374,10 +388,11 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
             for (int dx = 0; dx < 16; dx++) {
                 for (int dz = 0; dz < 16; dz++) {
                     int k = dx * 16 + dz;
-                    int t = top[k], band = t - BAND;
-                    int end = Math.min(y0 + 15, Math.max(t, SEA_TOP));
+                    int t = top[k], band = t - BAND, pl = pool[k];
+                    int end = Math.min(y0 + 15, Math.max(Math.max(t, SEA_TOP), pl));
                     for (int y = y0; y <= end; y++) {
-                        BlockState b = y > t ? water : y >= band ? stone : deep.at(k, y, cur);
+                        BlockState b = y > t ? (y <= SEA_TOP ? water : lava[k] ? lavaState : water)
+                                : y >= band ? stone : deep.at(k, y, cur);
                         states.getAndSetUnchecked(dx, y - y0, dz, b);
                     }
                 }
@@ -388,9 +403,10 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         Heightmap surface = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
-                int t = top[dx * 16 + dz];
+                int t = top[dx * 16 + dz], pl = pool[dx * 16 + dz];
                 floor.update(dx, t, dz, stone);
                 if (t < SEA_TOP) surface.update(dx, SEA_TOP, dz, water);
+                else if (pl > t) surface.update(dx, pl, dz, water);
                 else surface.update(dx, t, dz, stone);
             }
         }

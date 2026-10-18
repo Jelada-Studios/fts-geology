@@ -585,10 +585,14 @@ public final class TerrainCommands {
         source.sendSuccess(() -> Component.literal(edges).withStyle(ChatFormatting.GRAY), false);
         // The relief world's own kernels and map ground, beside the plate reading they should agree with.
         if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
-            String kernels = String.format(Locale.ROOT, "relief at %d,%d: graben %.3f, arc %.3f, map ground %d",
+            var fissure = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.fissureAt(at.getX(), at.getZ());
+            String kernels = String.format(Locale.ROOT, "relief at %d,%d: graben %.3f, arc %.3f, map ground %d, rift axis %s%s",
                     at.getX(), at.getZ(), com.jeladastudios.ftsgeology.worldgen.relief.Relief.graben(at.getX(), at.getZ()),
                     com.jeladastudios.ftsgeology.worldgen.relief.Relief.arc(at.getX(), at.getZ()),
-                    com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.top(at.getX(), at.getZ()));
+                    com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.top(at.getX(), at.getZ()),
+                    com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHere(at.getX(), at.getZ()),
+                    fissure == null ? "" : String.format(Locale.ROOT, ", fissure drop %.1f depth %.1f pool %d%s",
+                            fissure.drop(), fissure.depth(), fissure.pool(), fissure.lava() ? " lava" : ""));
             source.sendSuccess(() -> Component.literal(kernels).withStyle(ChatFormatting.GRAY), false);
         }
         String made = com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.describe(level);

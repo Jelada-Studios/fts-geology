@@ -314,8 +314,23 @@ public final class LargeForm {
     }
 
     private static double grabenOf(PlateSample s) {
-        if (s.boundaryType() != FaultType.DIVERGENT || s.plateKind().isOceanic() || s.neighbourKind().isOceanic()) return 0.0;
+        if (!continentalRift(s)) return 0.0;
         return kernel(s.faultDistance() / GRABEN_HALF) * riftEnd(s);
+    }
+
+    /** A boundary pulling two continents apart: the one kind of boundary a rift valley stands on. */
+    static boolean continentalRift(PlateSample s) {
+        return s.boundaryType() == FaultType.DIVERGENT && !s.plateKind().isOceanic() && !s.neighbourKind().isOceanic();
+    }
+
+    /** The nearest continental rift's reading at a column, from the plate model alone, or null where none is near. */
+    static PlateSample riftAt(long seed, GeologyParams p, int x, int z) {
+        TectonicMap.Edges e = TectonicMap.sampleSeededEdges(seed, x, z, p);
+        PlateSample best = continentalRift(e.first()) ? e.first() : null;
+        for (PlateSample s : e.rest()) {
+            if (continentalRift(s) && (best == null || s.faultDistance() < best.faultDistance())) best = s;
+        }
+        return best;
     }
 
     /**
@@ -325,7 +340,7 @@ public final class LargeForm {
      */
     static final double RIFT_END = 1200;
 
-    private static double riftEnd(PlateSample s) {
+    static double riftEnd(PlateSample s) {
         return 1.0 - ReliefGround.smooth(s.beyond() / RIFT_END);
     }
 

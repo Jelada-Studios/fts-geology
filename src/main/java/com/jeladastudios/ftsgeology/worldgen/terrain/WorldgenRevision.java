@@ -122,8 +122,12 @@ public final class WorldgenRevision {
     public static final int LAKE_TUNNELS = 29;
     /** A river swung round at its end to come into the river it joins at an angle, not alongside it (round 168). */
     public static final int ENTRY_ANGLES = 30;
+    /** A river's way through a cell drawn as one smooth curve from crossing to crossing, no corner at a cell's edge (round 169). */
+    public static final int SMOOTH_WAYS = 31;
+    /** A continental rift's axis in stretches: a lake-floored trough, or a narrow deep fissure walled with basalt (round 169). */
+    public static final int RIFT_FISSURES = 32;
     /** What a world made now gets. */
-    public static final int CURRENT = 30;
+    public static final int CURRENT = 32;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

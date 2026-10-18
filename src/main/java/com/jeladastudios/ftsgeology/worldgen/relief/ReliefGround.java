@@ -1,6 +1,7 @@
 package com.jeladastudios.ftsgeology.worldgen.relief;
 
 import com.jeladastudios.ftsgeology.tectonics.GeologyParams;
+import com.jeladastudios.ftsgeology.tectonics.PlateSample;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -37,8 +38,11 @@ public final class ReliefGround {
     /** The spread of each kind of country's massifs, in metres. */
     private static final double[] MASSIF = {12, 40, 90, 220, 380};
 
-    /** One tile: heights in blocks every four blocks, and the climate's continentalness and erosion every sixteen. */
-    public record Tile(int tx, int tz, float[] height, float[] continents, float[] erosion) {
+    /**
+     * One tile: heights in blocks every four blocks, and the climate's continentalness and erosion every sixteen;
+     * {@code rift} where any of it lies in a rift's graben, so the fissure is only asked about there.
+     */
+    public record Tile(int tx, int tz, float[] height, float[] continents, float[] erosion, boolean rift) {
         /** The ground at a column of the tile, between its four samples. */
         public double heightAt(int x, int z) {
             int lx = x - (tx << SHIFT), lz = z - (tz << SHIFT);
@@ -136,9 +140,123 @@ public final class ReliefGround {
                 n == 0 ? 0.0 : NANOS.sum() / 1e6 / n);
     }
 
-    /** The ground at a column, in blocks: what a chunk is filled to, before any river is cut. */
+    /**
+     * The ground at a column, in blocks: what a chunk is filled to, before any river is cut. A rift's fissure is cut
+     * into it here, off the tile ({@link #fissureAt}): too narrow for the tile's four-block samples, and not for the
+     * drainage to see ({@link #exactAt}), which would have taken each closed length of it for a pit and filled it as a
+     * lake to its brim.
+     */
     public static double groundAt(int x, int z) {
-        return tileAt(x, z).heightAt(x, z);
+        Tile t = tileAt(x, z);
+        double g = t.heightAt(x, z);
+        if (t.rift()) {
+            Fissure f = fissureAt(x, z);
+            if (f != null) g -= f.drop();
+        }
+        return g;
+    }
+
+    // === The rift's fissure =================================================
+
+    /** Over this of the graben's field a tile is marked as a rift's, and the fissure asked about. */
+    private static final double FISSURE_GRABEN = 0.6;
+    /** Along a rift, over what length its axis changes between a lake-floored trough and a bare fissure, in blocks. */
+    private static final double RIFT_STRETCH = 9000.0;
+    /**
+     * The fissure's en-echelon segments: the length of one, how much of it the next overlaps, and over what share of
+     * its length each end dies away; the sideways step from one segment's line to the next, and the wander of the line
+     * within a segment, blocks and the length of that wander.
+     */
+    private static final double FISSURE_SEG = 520.0, FISSURE_LAP = 0.2, FISSURE_END = 0.18;
+    private static final double FISSURE_STEP = 22.0, FISSURE_WANDER = 9.0, FISSURE_WANDER_SCALE = 260.0;
+    /** The fissure's half width and depth, blocks, from one segment to the next; the width of its lip; and its wall's reach. */
+    private static final double FISSURE_HALF_MIN = 2.0, FISSURE_HALF_MAX = 5.0;
+    private static final double FISSURE_DEPTH_MIN = 10.0, FISSURE_DEPTH_MAX = 30.0;
+    private static final double FISSURE_EDGE = 1.5, FISSURE_WALL = 3.0;
+    /** How far from a river's channel the fissure keeps, blocks past the channel's half width. */
+    private static final double FISSURE_RIVER = 6.0;
+
+    /**
+     * How much of a rift's axis is a lake-floored trough at a place along it, 0 to 1 (RIFT_FISSURES): the rest of
+     * the way the floor is bare but for a fissure. The Ethiopian rift's floor is lakes for a stretch and a plain of
+     * young basalt split by fissures for the next.
+     */
+    static double riftValley(long seed, double along) {
+        return smooth((Simplex.fbm(seed ^ 0x3B19L, along, 0.0, RIFT_STRETCH, 2, 0.5) + 0.05) / 0.3);
+    }
+
+    /** The rift's axis at a column for a readout: how far across and along, and the trough's share there; "none" off any rift. */
+    public static String axisHere(int x, int z) {
+        if (!Relief.active()) return "none";
+        PlateSample s = LargeForm.riftAt(Relief.seed(), Relief.params(), x, z);
+        if (s == null) return "none";
+        return String.format(java.util.Locale.ROOT, "across %.0f along %.0f valley %.2f end %.2f", s.faultDistance(), s.along(),
+                riftValley(Relief.seed(), s.along()), LargeForm.riftEnd(s));
+    }
+
+    /**
+     * A column's share of a rift's fissure: how far its floor is let down, blocks ({@code drop}, 0 beside the crack);
+     * the crack's full depth here, for the wall of basalt both sides of it; the water or lava standing in its bottom,
+     * blocks deep, 0 for none; and whether it is lava.
+     */
+    public record Fissure(double drop, double depth, int pool, boolean lava) {}
+
+    /**
+     * The fissure down a rift's axis where the floor has no trough: a crack four to ten blocks across and ten to thirty
+     * deep in segments some five hundred blocks long, each stepped sideways from the last and overlapping it a little
+     * (en echelon, as the Thingvellir and Krafla fissure swarms run), dying away at its ends, water or lava standing
+     * in the bottom of some; null where there is none. It keeps off the rivers' channels: a channel cut across it
+     * would have run on over it on a bed of nothing.
+     */
+    public static Fissure fissureAt(int x, int z) {
+        if (!Relief.active() || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_FISSURES)) return null;
+        long seed = Relief.seed();
+        GeologyParams p = Relief.params();
+        PlateSample s = LargeForm.riftAt(seed, p, x, z);
+        if (s == null) return null;
+        double reach = FISSURE_STEP + FISSURE_WANDER + FISSURE_HALF_MAX + FISSURE_WALL + 1.0;
+        if (s.faultDistance() > reach) return null;
+        // One side of the line counted positive, the same side from either plate.
+        double across = s.faultDistance() * (Long.compareUnsigned(s.plateId(), s.neighbourId()) < 0 ? 1.0 : -1.0);
+        double along = s.along();
+        double stretch = 1.0 - smooth((riftValley(seed, along) - 0.3) / 0.4);
+        double end = LargeForm.riftEnd(s);
+        if (stretch * end < 0.05) return null;
+        double drop = 0.0, depth = 0.0;
+        int pool = 0;
+        boolean lava = false;
+        int k1 = (int) Math.floor(along / FISSURE_SEG);
+        for (int k = k1 - 1; k <= k1; k++) {
+            double u = (along - k * FISSURE_SEG) / FISSURE_SEG;
+            if (u < -FISSURE_LAP || u > 1.0) continue;
+            double taper = smooth((u + FISSURE_LAP) / FISSURE_END) * smooth((1.0 - u) / FISSURE_END);
+            long h = com.jeladastudios.ftsgeology.util.SeedHash.mix(seed ^ (k * 0x9E3779B97F4A7C15L));
+            double lateral = FISSURE_STEP * (com.jeladastudios.ftsgeology.util.SeedHash.rand01(h) * 2.0 - 1.0)
+                    + FISSURE_WANDER * Simplex.fbm(seed ^ 0x7F15L, along, k * 977.0, FISSURE_WANDER_SCALE, 2, 0.5);
+            double half = FISSURE_HALF_MIN + (FISSURE_HALF_MAX - FISSURE_HALF_MIN)
+                    * com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x11L));
+            double full = FISSURE_DEPTH_MIN + (FISSURE_DEPTH_MAX - FISSURE_DEPTH_MIN)
+                    * com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x22L));
+            double here = full * taper * stretch * end;
+            double dist = Math.abs(across - lateral);
+            if (dist > half + FISSURE_WALL) continue;
+            double d = here * (1.0 - smooth((dist - (half - 0.5)) / FISSURE_EDGE));
+            if (d > drop) {
+                drop = d;
+                // What stands in the bottom: lava in one segment in five, water in two, the rest dry.
+                double r = com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x33L));
+                lava = r < 0.2;
+                int want = lava ? 1 : r < 0.6 ? 2 + (int) (3.0 * com.jeladastudios.ftsgeology.util.SeedHash.rand01(
+                        com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x44L))) : 0;
+                pool = d >= 6.0 ? Math.min(want, (int) (d * 0.3)) : 0;
+            }
+            depth = Math.max(depth, here);
+        }
+        if (depth < 1.0) return null;
+        if (com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()
+                && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(x, z).within(FISSURE_RIVER)) return null;
+        return new Fissure(drop, depth, pool, lava);
     }
 
     private static final ThreadLocal<double[][]> SCRATCH =
@@ -286,10 +404,12 @@ public final class ReliefGround {
                 ice[i * VN + j] = (float) above[1];
             }
         }
+        boolean rift = false;
         for (int i = 0; i < N; i++) {
             for (int j = 0; j < N; j++) {
                 int x = x0 + i * STEP, z = z0 + j * STEP;
                 double base = metres(seed, p, x, z, fields, classes, false);
+                rift |= fields[LargeForm.GRABEN] > FISSURE_GRABEN;
                 double tex = texture(seed, x, z, classes);
                 double c = bilinear(cut, VN, VSTEP, i * STEP, j * STEP);
                 h[i * N + j] = (float) ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, c,
@@ -307,7 +427,7 @@ public final class ReliefGround {
                 eros[i * CN + j] = (float) clamp(e + 0.12 * Simplex.noise(seed ^ 0xE205L, x, z, 2500), -1, 1);
             }
         }
-        return new Tile(tx, tz, h, cont, eros);
+        return new Tile(tx, tz, h, cont, eros, rift);
     }
 
     // === The ground itself ==================================================
@@ -368,7 +488,7 @@ public final class ReliefGround {
         base -= 2600.0 * trench * (1 - landness);
         // The rift: its floor let down to a level of its own, its walls coming down in fault blocks, a trough along
         // its axis and the floor between broken by lesser faults (riftDrop); its shoulders lifted either side.
-        base += -riftDrop(seed, x, z, graben, base) + RIFT_SHOULDER * shoulder;
+        base += -riftDrop(seed, p, x, z, graben, base) + RIFT_SHOULDER * shoulder;
         base += 2300.0 * ridge * (1 - landness);
         base += (landness > 0.5 ? 600.0 : 900.0) * plume;
 
@@ -463,28 +583,37 @@ public final class ReliefGround {
      * the country's height before the rift), the walls down to it ({@link #riftWalls}), the trough and the floor's
      * faults within ({@link #riftInner}).
      */
-    static double riftDrop(long seed, int x, int z, double graben, double base) {
+    static double riftDrop(long seed, GeologyParams p, int x, int z, double graben, double base) {
         TROUGH.get()[0] = 0.0;
         if (graben <= 0.0) return 0.0;
         double t = riftAcross(graben);
         if (t >= RIFT_WALLS) return 0.0;
         double floor = Math.max(RIFT_FLOOR_MIN, Math.max(base - RIFT_DROP, base * RIFT_FLOOR_SHARE));
         double down = Math.max(0.0, base - floor) * riftWalls(seed, x, z, t);
-        if (t < RIFT_FLOOR) down += riftInner(seed, x, z, t);
+        if (t < RIFT_FLOOR) {
+            // In stretches the axis has no trough, only the fissure (RIFT_FISSURES): the lakes come and go along it.
+            double valley = 1.0;
+            if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                    com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_FISSURES)) {
+                PlateSample s = LargeForm.riftAt(seed, p, x, z);
+                if (s != null) valley = riftValley(seed, s.along());
+            }
+            down += riftInner(seed, x, z, t, valley);
+        }
         return down;
     }
 
     /**
      * The trough along the axis and the faults across the floor, as metres down (the faults' tilted blocks stand up,
-     * and come out negative).
+     * and come out negative). {@code valley} is how much of a trough there is here, 0 to 1.
      */
-    private static double riftInner(long seed, int x, int z, double t) {
+    private static double riftInner(long seed, int x, int z, double t, double valley) {
         // The trough's edge and the faults wander in and out along the rift.
         double u = t + 0.05 * Simplex.fbm(seed ^ 0x1F7EL, x, z, 1800.0, 2, 0.5);
         double edge = smooth((u - (INNER_HALF - INNER_SCARP)) / INNER_SCARP);
         double along = smooth((Simplex.fbm(seed ^ 0x6E2AL, x, z, 6000.0, 2, 0.5) + 0.35) / 0.7);
-        double trough = (1.0 - edge) * INNER_DROP * (INNER_LEAST + (1.0 - INNER_LEAST) * along);
-        TROUGH.get()[0] = 1.0 - edge;
+        double trough = (1.0 - edge) * INNER_DROP * (INNER_LEAST + (1.0 - INNER_LEAST) * along) * valley;
+        TROUGH.get()[0] = (1.0 - edge) * valley;
         double steps = 0.0;
         if (u > INNER_HALF) {
             double faulted = smooth((Simplex.fbm(seed ^ 0x2D4CL, x, z, 3500.0, 2, 0.5) - 0.05) / 0.35);
