@@ -187,6 +187,18 @@ public final class ReliefGround {
      */
     private static final double FIELD_CELL = 300.0, FIELD_SHARE = 0.5, FIELD_EDGE = 40.0;
     private static final double HEAT_NEAR = 16.0, HEAT_FAR = 40.0, HEAT_LONE = 0.3;
+    /**
+     * The same since RIFT_FIELDS (round 172): the heat beside the crack carried out further, enough between the fields
+     * for the basin's floor to lie along every crack, and the fields longer and oftener. The crack's two sides read as a
+     * hot spring here and there, and the user asked for the basin's ground along the fissure.
+     */
+    private static final double FIELD_CELL_2 = 400.0, FIELD_SHARE_2 = 0.7, FIELD_EDGE_2 = 60.0;
+    private static final double HEAT_NEAR_2 = 24.0, HEAT_FAR_2 = 64.0, HEAT_LONE_2 = 0.5;
+
+    /** Whether the heat is laid as RIFT_FIELDS has it. */
+    private static boolean fields() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_FIELDS);
+    }
     private static final double TROUGH_HEAT = 0.4, TROUGH_NEAR = 60.0, TROUGH_FAR = 150.0;
 
     /**
@@ -340,11 +352,13 @@ public final class ReliefGround {
         if (end <= 0.0) return 0.0;
         double fissure = 1.0 - smooth((riftValley(seed, along) - 0.3) / 0.4);
         double field = fieldAt(seed, along);
-        double warmth = field + HEAT_LONE * (1.0 - field);
+        boolean f2 = fields();
+        double lone = f2 ? HEAT_LONE_2 : HEAT_LONE, near = f2 ? HEAT_NEAR_2 : HEAT_NEAR, far = f2 ? HEAT_FAR_2 : HEAT_FAR;
+        double warmth = field + lone * (1.0 - field);
         double heat = 0.0;
         if (fissure > 0.0) {
-            double off = stripDistance(x, z, HEAT_FAR);
-            if (off >= 0) heat += fissure * warmth * (1.0 - smooth((off - HEAT_NEAR) / (HEAT_FAR - HEAT_NEAR)));
+            double off = stripDistance(x, z, far);
+            if (off >= 0) heat += fissure * warmth * (1.0 - smooth((off - near) / (far - near)));
         }
         if (fissure < 1.0) {
             heat += (1.0 - fissure) * TROUGH_HEAT * warmth
@@ -355,11 +369,13 @@ public final class ReliefGround {
 
     /** How much of a geothermal field there is at a place along the rift, 0 to 1: the fields' cells with soft ends. */
     private static double fieldAt(long seed, double along) {
-        int j = (int) Math.floor(along / FIELD_CELL);
+        boolean f2 = fields();
+        double cell = f2 ? FIELD_CELL_2 : FIELD_CELL, share = f2 ? FIELD_SHARE_2 : FIELD_SHARE, edge = f2 ? FIELD_EDGE_2 : FIELD_EDGE;
+        int j = (int) Math.floor(along / cell);
         long h = com.jeladastudios.ftsgeology.util.SeedHash.mix(seed ^ 0x51E1DL ^ (j * 0x9E3779B97F4A7C15L));
-        if (com.jeladastudios.ftsgeology.util.SeedHash.rand01(h) >= FIELD_SHARE) return 0.0;
-        double u = along - j * FIELD_CELL;
-        return smooth(u / FIELD_EDGE) * smooth((FIELD_CELL - u) / FIELD_EDGE);
+        if (com.jeladastudios.ftsgeology.util.SeedHash.rand01(h) >= share) return 0.0;
+        double u = along - j * cell;
+        return smooth(u / edge) * smooth((cell - u) / edge);
     }
 
     /** Where segment {@code k}'s line lies across the rift at {@code along}: its own sideways step and its wander. */

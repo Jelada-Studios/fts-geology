@@ -157,8 +157,16 @@ public final class WorldgenRevision {
      * heading it was given there.
      */
     public static final int WIDE_BENDS = 37;
+    /**
+     * A continental rift's heat along every fissure stretch (round 172): the basin's floor and biome in a band beside
+     * each crack, its geothermal fields oftener and longer, fumaroles on the crack's lip. With it a live volcano's fresh
+     * tephra thick only up its cone, thinning to a scatter at its foot under the forest, and laid in patches of one
+     * stuff rather than a speckle of three.
+     */
+    public static final int RIFT_FIELDS = 38;
+    public static final int ASH_FANS = 38;
     /** What a world made now gets. */
-    public static final int CURRENT = 37;
+    public static final int CURRENT = 38;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

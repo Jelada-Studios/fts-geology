@@ -18,6 +18,8 @@ public final class ReliefRoles {
 
     /** How deep a hollow's fill must be for its plain to be an alluvial one, metres. */
     private static final double FILLED_PLAIN = 25.0;
+    /** The heat beside a rift's crack from which the ground is the geothermal basin's: a little over where its floor starts. */
+    private static final double RIFT_BASIN = 0.35;
 
     public static Role decide(long seed, GeologyParams p, int x, int z) {
         double[][] s = SCRATCH.get();
@@ -31,7 +33,15 @@ public final class ReliefRoles {
         double flat = c[ReliefGround.FLAT] + c[ReliefGround.ROLLING];
         double rough = c[ReliefGround.LOWMTN] + c[ReliefGround.MTN];
         if (f[LargeForm.PLUME] >= 0.55 + j && flat > 0.5) return Role.GEOTHERMAL_BASIN;
-        if (f[LargeForm.GRABEN] > 0.45 + j) return Role.RIFT_VALLEY;
+        if (f[LargeForm.GRABEN] > 0.45 + j) {
+            // The heat along a continental rift's fissure (RIFT_FIELDS): the band beside the crack where the basin's
+            // floor is laid is the basin's biome too, so what goes with the basin goes with the crack.
+            if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_FIELDS)
+                    && ReliefGround.axisHeat(x, z) >= RIFT_BASIN) {
+                return Role.GEOTHERMAL_BASIN;
+            }
+            return Role.RIFT_VALLEY;
+        }
         if (f[LargeForm.ARC] > 0.4 + j && rough > 0.35) return Role.VOLCANIC_HIGHLAND;
         double belt = Math.max(f[LargeForm.COLLISION], 0.8 * f[LargeForm.WORN]);
         if (belt > 0.3 + j && rough > 0.5) return Role.OROGENIC_HIGHLAND;

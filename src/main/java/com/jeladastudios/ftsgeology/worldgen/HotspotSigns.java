@@ -68,7 +68,7 @@ public final class HotspotSigns {
                 long h = SeedHash.hash(seed, sx, sz, FIELD_SALT);
                 double roll = SeedHash.rand01(h);
                 // Rolled before the map is asked, since most chunks start nothing whatever the ground.
-                if (roll > FIELD_CHANCE * 4.0) continue;
+                if (roll > FIELD_CHANCE * 4.0 * RIFT_BOOST) continue;
 
                 int cx = (sx << 4) + 8, cz = (sz << 4) + 8;
                 // Any geothermal ground counts: a plume, a spreading ridge or a subduction arc.
@@ -77,7 +77,7 @@ public final class HotspotSigns {
                 if (strength <= THRESHOLD) continue;
                 // Squared, so fields cluster towards the middle of a dome and thin out at the rim.
                 double intensity = strength * strength;
-                if (roll > FIELD_CHANCE * intensity * 4.0) continue;
+                if (roll > FIELD_CHANCE * intensity * 4.0 * riftBoost(cx, cz)) continue;
 
                 RandomSource rng = RandomSource.create(SeedHash.mix(h));
                 int x = (sx << 4) + rng.nextInt(16);
@@ -93,6 +93,18 @@ public final class HotspotSigns {
      */
     private static double boundaryHeat(ServerLevel level, int x, int z) {
         return GeothermalSuitability.boundaryHeat(level, x, z);
+    }
+
+    /** How much oftener a fumarole field starts on the heat beside a continental rift's crack (RIFT_FIELDS). */
+    private static final double RIFT_BOOST = 3.0;
+
+    /** {@link #RIFT_BOOST} on the heat of a relief rift's crack in a world with RIFT_FIELDS, 1 elsewhere. */
+    private static double riftBoost(int x, int z) {
+        if (!com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_FIELDS)) {
+            return 1.0;
+        }
+        return com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(x, z) > 0 ? RIFT_BOOST : 1.0;
     }
 
     /**
