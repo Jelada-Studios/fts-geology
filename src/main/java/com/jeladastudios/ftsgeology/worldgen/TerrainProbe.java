@@ -253,13 +253,15 @@ public final class TerrainProbe {
     }
 
     /**
-     * The ground a mountain is built on in the relief world, for each column of a chunk: the column's own ground, or
-     * where that lies {@link #PIT_DEPTH} or more under the ground the relief lays there (a hole a carver opened into a
-     * cave), the relief's ground, so the hole is roofed at the surface. Read off the relief's own map and nothing in
-     * the chunk: {@link #buildGround} reads a column's neighbours in the chunk, and under another mod's threaded
-     * decoration those neighbours could already stand raised by the mountain when the column was read, so it was
-     * roofed at the finished flank's level and built from there, a pillar fifty blocks over the flank and hollow to
-     * the natural ground. A column raised by an earlier mountain stands over the map and is built on as it is.
+     * The ground a mountain is built on in the relief world, for each column of a chunk: the ground the relief lays
+     * there, read off the relief's own map and nothing in the chunk. {@link #buildGround} reads a column's
+     * neighbours in the chunk, and under another mod's threaded decoration those neighbours could already stand
+     * raised by the mountain when the column was read, so it was roofed at the finished flank's level and built from
+     * there, a pillar fifty blocks over the flank and hollow to the natural ground. The column's own probed ground
+     * is no safer: at a chunk's edge it read the neighbouring chunk's finished flank as its own ground and built the
+     * same pillar from it (forty-six of them round one cone on the user's seed after the map was read only for
+     * holes). So the map alone: a hole a carver opened is roofed at the surface, a column another mountain raised is
+     * built up again from the map, which only lays rock over its rock.
      */
     public static int[] reliefGround(int minX, int minZ, int[] natural) {
         int[] out = new int[256];
@@ -269,7 +271,7 @@ public final class TerrainProbe {
                 out[i] = ground;
                 if (ground == Integer.MIN_VALUE) continue;
                 int map = com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.top(minX + lx, minZ + lz);
-                if (map - ground >= PIT_DEPTH) out[i] = map;
+                if (map != Integer.MIN_VALUE) out[i] = map;
             }
         }
         return out;

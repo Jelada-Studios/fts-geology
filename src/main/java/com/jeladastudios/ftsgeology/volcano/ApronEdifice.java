@@ -90,7 +90,8 @@ public final class ApronEdifice {
         }
         int ground = TerrainProbe.groundY(level, gx, gz);
         if (ground == Integer.MIN_VALUE) return;
-        if (floor != Integer.MIN_VALUE) ground = Math.max(ground, floor);
+        // The floor given is the ground (see VolcanoEdifice.coneColumn): not the higher of it and the probe.
+        if (floor != Integer.MIN_VALUE) ground = floor;
         // Checked directly: hasFluidAbove would walk the column a second time.
         int water = 0;
         while (water < 8 && !level.getBlockState(new BlockPos(gx, ground + 1 + water, gz)).getFluidState().isEmpty()) {
