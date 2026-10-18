@@ -240,7 +240,7 @@ public final class RiverWater {
                 boolean inland = mouth && !a.lake() && WorldgenRevision.has(WorldgenRevision.RIVER_SHAPES)
                         && !com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.wet(x, z);
                 int drawn = mouth && !a.lake() && WorldgenRevision.has(WorldgenRevision.RIVER_SHAPES)
-                        ? mouthBed(a, w) : Integer.MIN_VALUE;
+                        ? mouthBed(a, w, sea, inland) : Integer.MIN_VALUE;
                 CANDIDATES.increment();
                 int g = TerrainProbe.groundY(level, x, z);
                 if (g == Integer.MIN_VALUE) {
@@ -818,8 +818,11 @@ public final class RiverWater {
      * two under the line the sea's nodes stand at), and the fill brings it up to the sea's: a river drawn four blocks
      * deep held seven at its mouth, and ended in a step of three or four where its bed met a shallow sea floor.
      */
-    private static int mouthBed(RiverNetwork.At a, int w) {
-        int depth = (int) Math.ceil(Math.max(1.0, a.water() - a.floor()));
+    private static int mouthBed(RiverNetwork.At a, int w, int sea, boolean inland) {
+        // Over the sea's own floor (SEA_BEDS) the water over the drawn floor is the sea's, whose surface stands over
+        // the river's drawn water: read against the river's, a floor drawn on a deep sea floor came out a sill.
+        double over = !inland && WorldgenRevision.has(WorldgenRevision.SEA_BEDS) ? Math.max(a.water(), sea) : a.water();
+        int depth = (int) Math.ceil(Math.max(1.0, over - a.floor()));
         return Math.max((int) Math.round(a.floor()) - 1, w - depth);
     }
 

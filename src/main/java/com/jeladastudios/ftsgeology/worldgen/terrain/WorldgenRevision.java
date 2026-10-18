@@ -126,8 +126,18 @@ public final class WorldgenRevision {
     public static final int SMOOTH_WAYS = 31;
     /** A continental rift's axis in stretches: a lake-floored trough, or a narrow deep fissure walled with basalt (round 169). */
     public static final int RIFT_FISSURES = 32;
+    /**
+     * Two parts of a lake a ridge keeps apart: the upper one at its own level under the ridge's lowest point, spilling
+     * over it in a cascade to the lower, or in karst through a swallow hole and a cave to a spring; no tunnel (round 169).
+     */
+    public static final int LAKE_CASCADES = 33;
+    /**
+     * A mouth's bed past the shore at the sea's own floor, and at the shore as deep as the sea is there: no groove a
+     * block under the shallows out from the mouth, ending in a step up where the fill stopped (round 169).
+     */
+    public static final int SEA_BEDS = 34;
     /** What a world made now gets. */
-    public static final int CURRENT = 32;
+    public static final int CURRENT = 34;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

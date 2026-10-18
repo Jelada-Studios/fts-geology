@@ -1600,10 +1600,29 @@ public final class TerrainCommands {
                 if (i == shore || i == shore + 1) prof.append('|');
                 prof.append(bed[i] == Integer.MIN_VALUE ? "?" : Integer.toString(bed[i])).append(' ');
             }
+            // The drawn water and bed at the shore and at the end of the lengths, to set the built bed against; and
+            // the raw ground along the channel against the raw ground beside it past the shore, to tell a groove the
+            // fill dug from a valley the ground itself carries on under the sea.
+            double[] atShore = s.get(shore), atEnd = end;
+            for (int i = s.size() - 1; i >= 0; i--) if (!Double.isNaN(s.get(i)[5])) { atEnd = s.get(i); break; }
+            double rawTrench = 0, rawEnd = Double.NaN;
+            int rn = 0;
+            for (int i = shore; i < Math.min(n, shore + (int) (16 * h)); i++) {
+                double[] q = s.get(i);
+                double nx = -q[3], nz = q[2], far = q[4] + 1.0 + 6.0 * h;
+                double here = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.heightAt((int) Math.floor(q[0]), (int) Math.floor(q[1]));
+                double l = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.heightAt((int) Math.floor(q[0] + nx * far), (int) Math.floor(q[1] + nz * far));
+                double r = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.heightAt((int) Math.floor(q[0] - nx * far), (int) Math.floor(q[1] - nz * far));
+                if (Double.isNaN(here) || Double.isNaN(l) || Double.isNaN(r)) continue;
+                rawTrench += Math.min(l, r) - here;
+                rn++;
+                if (i == shore + 8) rawEnd = here;
+            }
             sb.append(String.format(Locale.ROOT,
-                    "  %.0f %.0f (from %.0f %.0f, half %.1f): shore %d blocks along, rise %d at %+d, low %d at %+d, sea floor past %d, pit %d, trench %.1f, walls %d, dry %d; bed %s%n",
+                    "  %.0f %.0f (from %.0f %.0f, half %.1f): shore %d blocks along, rise %d at %+d, low %d at %+d, sea floor past %d, pit %d, trench %.1f, walls %d, dry %d; bed %s; drawn at the shore water %.1f bed %.1f, at the end water %.1f bed %.1f; raw ground: trench %.1f over %d, at the channel 8 past the shore %.1f%n",
                     s.get(shore)[0], s.get(shore)[1], head[0], head[1], s.get(shore)[4], shore, rise, riseAt, low, lowAt,
-                    outBed, pit, trench, walls, dry, prof));
+                    outBed, pit, trench, walls, dry, prof, atShore[5], atShore[6], atEnd[5], atEnd[6],
+                    rn == 0 ? 0 : rawTrench / rn, rn, rawEnd));
         }
         sb.append(String.format(Locale.ROOT,
                 "summary: %d mouths, rise within 6 blocks 0..7+ %s, mean pit %.1f, mean trench %.1f, walled %d, dry %d",

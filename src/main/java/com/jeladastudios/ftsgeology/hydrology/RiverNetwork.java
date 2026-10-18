@@ -399,7 +399,8 @@ public final class RiverNetwork {
         if (lake != null) {
             // A river that runs on into the lake carries its channel, and the pool at the foot of its fall, into the
             // lake's floor: the lake's bed here is the lower of its own and that of any length whose bed it is on.
-            double lakeBed = Math.min(lake.bed, lake.water - lakeDepth);
+            double lakeWater = lake.waterAt(x, z);
+            double lakeBed = Math.min(lake.bed, lakeWater - lakeDepth);
             int span = (int) Math.ceil(RiverPieces.HALF_GROWN * RiverPieces.POOL_WIDE * horizontal + RiverPieces.STEP * horizontal);
             for (int bx = Math.floorDiv(x - span, BLOCK); bx <= Math.floorDiv(x + span, BLOCK); bx++)
             for (int bz = Math.floorDiv(z - span, BLOCK); bz <= Math.floorDiv(z + span, BLOCK); bz++)
@@ -411,7 +412,7 @@ public final class RiverNetwork {
                 if (dx * dx + dz * dz > p.halfWidth * p.halfWidth) continue;
                 lakeBed = Math.min(lakeBed, p.bed + (p.bedEnd - p.bed) * t);
             }
-            return new At(0.0, lake.grid, lake.water, lakeBed, 1.0e4, true, 0, 0, 0, false);
+            return new At(0.0, lake.grid, lakeWater, lakeBed, 1.0e4, true, 0, 0, 0, false);
         }
         double reach = reach();
         double reach2 = reach * reach;
@@ -902,10 +903,10 @@ public final class RiverNetwork {
         if (l == null || pc == null) return "no river network";
         return String.format(Locale.ROOT,
                 "%d channel nodes (%d joins, %d with nothing to join, %d not traced, %d dam samples, %d gorge lengths, %d spring eyes, %d inlets cut through a bar (%d open, %d big, %d shut), %d plunge pools, %d backwater points, %d held under a "
-                        + "bank, %d swung round to come in at an angle), %d lakes drawn (%d on a plain cut through, %d narrows cut between parts, %d tunnel points between parts, %d dam points closing a rim), %d mouths (%d cut through a berm, %d lengths ramped to the sea floor), %d sinks, %d cells sunk into a cave; %d hollows (%d closed), %d lakes, %d ground reads "
+                        + "bank, %d swung round to come in at an angle), %d lakes drawn (%d on a plain cut through, %d narrows cut between parts, %d tunnel points between parts, %d cascades between parts, %d dam points closing a rim), %d mouths (%d cut through a berm, %d lengths ramped to the sea floor), %d sinks, %d cells sunk into a cave; %d hollows (%d closed), %d lakes, %d ground reads "
                         + "and %d on the grid; %d squares in %.0f ms, slowest %.0f ms",
                 pc.channels.sum(), pc.joins.sum(), pc.dryJoins.sum(), pc.fallbacks.sum(), pc.dams.sum(), pc.gorges.sum(), pc.eyes.sum(), pc.inlets.sum(), pc.inletOpen.sum(), pc.inletBig.sum(), pc.inletShut.sum(), pc.pools.sum(), pc.backwater.sum(),
-                pc.bankClamps.sum(), pc.steered.sum(), pc.lakeMasks.sum(), pc.plainLakes.sum(), pc.lakeStraits.sum(), pc.lakeTunnels.sum(), pc.lakeDams.sum(), pc.mouths.sum(), pc.berms.sum(), pc.ramped.sum(), pc.sinks.sum(), pc.sunk.sum(), l.pitsFoundCount(),
+                pc.bankClamps.sum(), pc.steered.sum(), pc.lakeMasks.sum(), pc.plainLakes.sum(), pc.lakeStraits.sum(), pc.lakeTunnels.sum(), pc.cascaded.sum(), pc.lakeDams.sum(), pc.mouths.sum(), pc.berms.sum(), pc.ramped.sum(), pc.sinks.sum(), pc.sunk.sum(), l.pitsFoundCount(),
                 l.closedCount(), l.lakesCount(), l.readsCount(), pc.gridReads.sum(), SQUARES.sum(),
                 SQUARE_NANOS.sum() / 1e6, SLOWEST.get() / 1e6);
     }
