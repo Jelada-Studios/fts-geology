@@ -25,7 +25,22 @@ public final class LocalWeather {
      */
     private static float overhead = 1f, oOverhead = 1f, targetOverhead = 1f;
 
+    /** The day's snow line over the player's column, blocks (see {@code SeasonLine}); MIN_VALUE where it does not move. */
+    private static volatile int snowLine = Integer.MIN_VALUE;
+    /** The client's own thread, as the first word of weather found it: the one that draws and asks the biomes. */
+    private static volatile Thread clientThread;
+
+    public static int snowLine() {
+        return snowLine;
+    }
+
+    public static Thread clientThread() {
+        return clientThread;
+    }
+
     public static void set(LocalWeatherPacket p) {
+        snowLine = p.snowLine();
+        clientThread = Thread.currentThread();
         if (!told) {
             rain = oRain = p.rain();
             thunder = oThunder = p.thunder();
@@ -122,6 +137,7 @@ public final class LocalWeather {
         rain = oRain = thunder = oThunder = targetRain = targetThunder = 0;
         windX = windZ = targetWindX = targetWindZ = 0;
         fog = targetFog = 0;
+        snowLine = Integer.MIN_VALUE;
     }
 
     /** How thick a ground fog lies round the player now, 0 to 1, eased; 0 without the server's weather. */

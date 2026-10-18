@@ -15,6 +15,7 @@
     "GrassSpreadMixin",
     "FarmlandSaltMixin",
     "LevelWeatherMixin",
+    "BiomeTemperatureMixin",
     "ServerLevelWeatherMixin",
     "EntityRainContextMixin",
     "PlayerRainContextMixin",

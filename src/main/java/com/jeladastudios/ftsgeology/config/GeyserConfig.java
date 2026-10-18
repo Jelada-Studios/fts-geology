@@ -1418,10 +1418,12 @@ public final class GeyserConfig {
                         "down after. Without Serene Seasons nothing changes.")
                 .define("seasonalRivers", true);
         SEASONAL_SNOW = b
-                .comment("Where Serene Seasons keeps the seasons, the mountains' snow line comes down through the winter and goes",
-                        "back up through the summer: in the mod's own worlds, round the players, gentle ground between the summer's",
-                        "line and the day's takes snow, deeper the higher it stands and the deeper the winter, and loses it again",
-                        "as the line climbs past it in spring. The snow the world was made with, above the summer's line, stays.",
+                .comment("Where Serene Seasons keeps the seasons, the mountains' snow line comes down through the autumn and winter",
+                        "and goes back up through the spring and summer: in the mod's own worlds the mountain belts are warm below",
+                        "the day's line and cold above it, so rain falls as snow above the line and snow settles there a layer at a",
+                        "time only while it rains, and below the line it melts away a block here and there as the line climbs,",
+                        "seldom in spring and oftener in summer. Nothing is laid or taken at once. The snow the world was made with,",
+                        "above the summer's line, stays.",
                         "Without Serene Seasons nothing changes.")
                 .define("seasonalSnow", true);
         HOLLOW_PONDS = b
