@@ -52,7 +52,7 @@ public final class Lithology {
      */
     public record Column(Setting setting, double weight, Setting fallback, double across, double folded, int cover,
                          int plutonTop, int bedShift, Rock basement, Rock pluton, boolean dike, double highFrom,
-                         double highOver, GeologyParams.Layers layers, double foldOffset, double grade) {
+                         double highOver, GeologyParams.Layers layers, double foldOffset, double grade, int ragged) {
 
         /**
          * How far up a mountain a column stands, 0 at the foot and 1 at the top.
@@ -160,6 +160,15 @@ public final class Lithology {
             // A little of the second harmonic leans the folds one way: one limb steeper than the other.
             foldOffset = 0.6 * squeeze * wave * layers.tilt() * (Math.sin(theta) + 0.25 * Math.sin(2.0 * theta));
         }
+        // The beds' levels ragged at four scales (SMOOTH_BENDS): where a bed meets the surface its edge followed the
+        // ground's own facets, straight runs of forty-five degrees and sawteeth every four blocks, and on a planar
+        // slope a flat bed's outcrop is a contour, a line; the look of a thing drawn. A real bed's edge is broken by
+        // joints and weathering at every scale, and a bed is never quite flat.
+        int ragged = 0;
+        if (WorldgenRevision.has(WorldgenRevision.SMOOTH_BENDS)) {
+            ragged = (int) Math.round(RAGGED_FINE * noise(seed, x, z, 4.0, 0x7E11L) + RAGGED_MID * noise(seed, x, z, 13.0, 0x7E12L)
+                    + RAGGED_COARSE * noise(seed, x, z, 40.0, 0x7E13L) + RAGGED_BROAD * noise(seed, x, z, 90.0, 0x7E14L));
+        }
         // Metamorphic grade: highest in the core, falling outwards; the line between two grades wanders.
         double grade = setting == Setting.FOLD_BELT
                 ? Mth.clamp(weight + 0.12 * noise(seed, x, z, 60.0 * p.horizontal(), 0x6A3BL), 0.0, 1.0) : 0.0;
@@ -171,7 +180,7 @@ public final class Lithology {
                 noise(seed, x, z, 160.0 * p.horizontal(), 0x6D0BL) > 0.0 ? Rock.GRANITE : Rock.GNEISS,
                 noise(seed, x, z, 200.0 * p.horizontal(), 0x1E5AL) > 0.0 ? Rock.GRANITE : Rock.DIORITE,
                 noise(seed, x, z, 60.0 * p.horizontal(), 0x44D1L) > 0.2,
-                highFrom, highOver, layers, foldOffset, grade);
+                highFrom, highOver, layers, foldOffset, grade, ragged);
     }
 
     /** A thickness in blocks, scaled by the config and never under one. */
@@ -240,15 +249,15 @@ public final class Lithology {
                 ? seed ^ 0x117E6L : seed ^ 0x117E5L);
         double tilt = c.layers().tilt();
         return weathered(c, surface, h, switch (setting) {
-            case PLATFORM -> depth < c.cover() ? bed(c, salt, y + c.bedShift(), PLATFORM_BEDS, PLATFORM_BANDS)
+            case PLATFORM -> depth < c.cover() ? bed(c, salt, y + c.bedShift() + c.ragged(), PLATFORM_BEDS, PLATFORM_BANDS)
                     : basement(seed, c, x, y, z, depth - c.cover(), cur);
             case FOLD_BELT -> depth > c.plutonTop() ? Rock.GRANITE
                     : folds ? pick(c.grade() > 0.66 ? FOLD_HIGH : c.grade() > 0.33 ? FOLD_MID : FOLD_LOW, salt ^ 0x41L,
-                            Math.floorDiv((int) Math.floor(uneven(y + c.foldOffset())), thick(c, 16)))
+                            Math.floorDiv((int) Math.floor(uneven(y + c.foldOffset() + c.ragged())), thick(c, 16)))
                     : pick(FOLD_BANDS, salt ^ 0x40L, Math.floorDiv((int) Math.floor(c.folded() + 0.5 * tilt * y),
                             thick(c, 12)));
             case FORELAND -> depth < c.cover() + 12
-                    ? bed(c, salt ^ 0x50L, y + c.bedShift() + (int) Math.round(0.35 * tilt * c.folded() / 8.0
+                    ? bed(c, salt ^ 0x50L, y + c.bedShift() + c.ragged() + (int) Math.round(0.35 * tilt * c.folded() / 8.0
                                     + (folds ? c.foldOffset() : 0.0)),
                             FORELAND_BEDS, FORELAND_BANDS)
                     : basement(seed, c, x, y, z, depth - c.cover() - 12, cur);
@@ -297,7 +306,7 @@ public final class Lithology {
     /** A rift's floor holds basalt flows and sediment, deepest on the axis; its shoulders are basement, cut by dikes. */
     private static Rock rift(long seed, long salt, Column c, int x, int y, int z, int depth, Cursor cur) {
         int fill = riftFill(c);
-        if (depth < fill) return bed(c, salt ^ 0x80L, y + c.bedShift(), RIFT_FILL, RIFT_BANDS);
+        if (depth < fill) return bed(c, salt ^ 0x80L, y + c.bedShift() + c.ragged(), RIFT_FILL, RIFT_BANDS);
         double dikes = c.layers().dikes();
         int spacing = dikes == 1.0 ? 41 : dikes <= 0.0 ? 0 : Math.max(4, (int) Math.round(41 / dikes));
         if (c.dike() && spacing > 0 && Math.floorMod((int) Math.floor(c.folded()), spacing) < 2) return Rock.GABBRO;
@@ -438,6 +447,14 @@ public final class Lithology {
             Rock.SCHIST, Rock.KEEP, Rock.KEEP, Rock.KEEP, Rock.KEEP, Rock.KEEP, Rock.KEEP, Rock.KEEP};
     /** A fold's wavelength across its axes, blocks at the normal scale: a ridge of folds every hundred blocks. */
     private static final double FOLD_WAVE = 96.0;
+    /**
+     * How far a bed's level is thrown up or down by the raggedness at three scales, blocks (SMOOTH_BENDS): a jitter
+     * over four blocks, a wobble over thirteen and a swell over forty. Two blocks and three were not seen: on a slope
+     * of one in two the edge moved five blocks and the stripe still read as drawn with a ruler.
+     */
+    private static final double RAGGED_FINE = 2.0, RAGGED_MID = 5.0, RAGGED_COARSE = 6.0;
+    /** And a swing over ninety blocks that bends the stripe itself: on a planar slope a bed's outcrop is a contour, a line. */
+    private static final double RAGGED_BROAD = 8.0;
 
     /** A layer's level stretched and squeezed in turn, so a fold belt's beds come from eleven to near thirty thick. */
     private static double uneven(double level) {
@@ -447,7 +464,7 @@ public final class Lithology {
             Rock.SHALE, Rock.SHALE, Rock.SHALE, Rock.SHALE, Rock.CHERT, Rock.MARBLE,
             Rock.KEEP, Rock.KEEP, Rock.KEEP, Rock.KEEP};
     private static final Rock[] FORELAND_BANDS = {
-            Rock.SANDSTONE, Rock.SANDSTONE, Rock.RED_BEDS, Rock.RED_BEDS, Rock.CALCITE};
+            Rock.SANDSTONE, Rock.SANDSTONE, Rock.SANDSTONE, Rock.RED_BEDS, Rock.CALCITE};
     private static final Rock[] ARC_BEDS = {
             Rock.ANDESITE, Rock.ANDESITE, Rock.ANDESITE, Rock.ANDESITE, Rock.TUFF, Rock.TUFF, Rock.TUFF, Rock.TUFF,
             Rock.RHYOLITE, Rock.BASALT, Rock.BLACKSTONE};

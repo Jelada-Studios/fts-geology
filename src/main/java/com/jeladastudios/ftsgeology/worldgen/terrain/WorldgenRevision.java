@@ -136,8 +136,15 @@ public final class WorldgenRevision {
      * block under the shallows out from the mouth, ending in a step up where the fill stopped (round 169).
      */
     public static final int SEA_BEDS = 34;
+    /**
+     * A river's turn from one cell's heading to the next taken over both cells: the way crosses between two cells
+     * along the chord from the crossing before to the crossing after, not along the lattice's own step (round 170).
+     * With it the rift's basalt strip along its fissures, no lava in them, the springs along the axis and a sharper
+     * inner graben; the fold belt's beds with ragged edges at the surface and fewer red beds.
+     */
+    public static final int SMOOTH_BENDS = 35;
     /** What a world made now gets. */
-    public static final int CURRENT = 34;
+    public static final int CURRENT = 35;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

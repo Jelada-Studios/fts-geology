@@ -43,8 +43,8 @@ public final class FtsGeologyApi {
 
     private FtsGeologyApi() {}
 
-    /** This API's version: raised when something is added, never when something is taken away. Ask {@code >= 2}. */
-    public static final int VERSION = 2;
+    /** This API's version: raised when something is added, never when something is taken away. Ask {@code >= 3}. */
+    public static final int VERSION = 3;
 
     // === The server ==========================================================
 
@@ -460,6 +460,67 @@ public final class FtsGeologyApi {
             if (Math.hypot(s.x() - x, s.z() - z) <= radius) return true;
         }
         return com.jeladastudios.ftsgeology.blockentity.GeyserCoreBlockEntity.anyWithin(level, x, z, radius);
+    }
+
+    // === Version 3: the ground and the landmarks (Feel the Nature) ===========
+
+    /**
+     * The ground the terrain lays at a column, in blocks: the natural surface before any river is cut into it, read
+     * off the terrain's own model and not off the chunk, so it is the same loaded or not and costs no chunk. NaN
+     * outside the mod's world or before its terrain is bound. Any thread. Since API 3.
+     */
+    public static double groundHeight(ServerLevel level, int x, int z) {
+        if (!isGeologyWorld(level) || !com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.ready()) return Double.NaN;
+        return com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.heightAt(x, z);
+    }
+
+    /**
+     * How far a column's ground stands over the country round it, in blocks: its {@link #groundHeight} less the mean
+     * of eight readings {@code reach} blocks out from it. Positive on a ridge or a summit, about zero on a slope or a
+     * plain, negative in a hollow: for wind and sound by exposure. NaN where the ground is not known. Any thread.
+     * Since API 3.
+     */
+    public static double prominence(ServerLevel level, int x, int z, int reach) {
+        double here = groundHeight(level, x, z);
+        if (Double.isNaN(here)) return Double.NaN;
+        double sum = 0;
+        for (int i = 0; i < 8; i++) {
+            double a = i * Math.PI / 4;
+            double g = groundHeight(level, x + (int) Math.round(Math.cos(a) * reach), z + (int) Math.round(Math.sin(a) * reach));
+            if (Double.isNaN(g)) return Double.NaN;
+            sum += g;
+        }
+        return here - sum / 8.0;
+    }
+
+    /**
+     * The world's prevailing wind, a unit vector towards +x and +z: the way the wind blows long taken, which the highs
+     * and lows turn round from day to day ({@link #windAt}) and the rain shadows lie down. Fixed by the seed. Zero in
+     * any level but the overworld. Any thread. Since API 3.
+     */
+    public static net.minecraft.world.phys.Vec3 prevailingWind(ServerLevel level) {
+        if (!net.minecraft.world.level.Level.OVERWORLD.equals(level.dimension())) return net.minecraft.world.phys.Vec3.ZERO;
+        double a = com.jeladastudios.ftsgeology.weather.RainClimate.prevailing(level);
+        return new net.minecraft.world.phys.Vec3(Math.cos(a), 0, Math.sin(a));
+    }
+
+    /** A named mountain laid from real ground: its name ({@code everest}, {@code k2}, {@code matterhorn}), where its crop's middle stands, and which way its long axis runs, radians from +x. */
+    public record Landmark(String name, int x, int z, double bearing) {}
+
+    /**
+     * The named mountains of the mod's world: three, worked out once from the seed, empty outside the mod's world or
+     * before its terrain is bound. The summit is near the crop's middle; {@link #groundHeight} finds it. Any thread.
+     * Since API 3.
+     */
+    public static java.util.List<Landmark> landmarks(ServerLevel level) {
+        if (!isGeologyWorld(level) || !com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.ready()) return java.util.List.of();
+        var p = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.params();
+        if (p == null) return java.util.List.of();
+        java.util.List<Landmark> out = new java.util.ArrayList<>();
+        for (var s : com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.all(com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.seed(), p)) {
+            out.add(new Landmark(com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.LANDMARKS[s.which()], s.x(), s.z(), s.bearing()));
+        }
+        return out;
     }
 
     // === The client ==========================================================

@@ -160,6 +160,8 @@ final class RiverPieces {
     private final boolean smooth;
     /** A mouth's bed past the shore at the sea's own floor (SEA_BEDS): see {@link #rampBed}. */
     private final boolean seaBeds;
+    /** A river's turn between two cells shared between them (SMOOTH_BENDS): see {@link #heading}. */
+    private final boolean bends;
     final int areaMin;
     /** Blocks between the points a way is traced over and a lake is flooded on. */
     final int grid;
@@ -193,6 +195,8 @@ final class RiverPieces {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SMOOTH_WAYS);
         this.seaBeds = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEA_BEDS);
+        this.bends = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SMOOTH_BENDS);
         this.areaMin = areaMin;
         // Eight grid steps to a cell. Every grid point is a read of the ground, and a finer grid made the rivers cost
         // several times what the lattice did; the ground itself is no finer than this in either world.
@@ -1548,8 +1552,8 @@ final class RiverPieces {
             fallbacks.increment();
             path = new ArrayList<>(List.of(s, new double[]{lat.x(u), lat.z(u)}, e));
         } else {
-            path = fit(c, path, main == Long.MIN_VALUE ? null : across(main, u),
-                    r == Long.MIN_VALUE ? null : across(u, r), halfFor(lat.area(u)));
+            path = fit(c, path, main == Long.MIN_VALUE ? null : heading(main, u),
+                    r == Long.MIN_VALUE ? null : heading(u, r), halfFor(lat.area(u)));
         }
         double least = r == Long.MIN_VALUE ? Double.NEGATIVE_INFINITY : lr - 1.0;
         List<RiverNetwork.Point> pts = tag(lay(path, tS, tE, wIn, lenIn, halfFor(lat.area(u)), CHANNEL, least,
@@ -2540,6 +2544,39 @@ final class RiverPieces {
         if (al < 1e-9 || cl < 1e-9) return null;
         double tx = ax / al + cx / cl, tz = az / al + cz / cl, tl = Math.hypot(tx, tz);
         return tl < 1e-9 ? null : new double[]{tx / tl, tz / tl};
+    }
+
+    /**
+     * The heading a river crosses from {@code from}'s cell into {@code to}'s with (SMOOTH_BENDS): along the chord
+     * from the crossing it came in by to the crossing it goes on by, read alike from both cells. Crossing along the
+     * lattice's own step, a river that stepped from east to south turned the whole right angle inside one cell, a
+     * turn of a width and a half on a wide river; along the chord the turn is shared between the two cells, as a
+     * Catmull-Rom curve shares it. {@link #across} where there is no crossing before or after, or the world is older.
+     */
+    private double[] heading(long from, long to) {
+        if (!bends) return across(from, to);
+        double[] before = crossingInto(from), after = crossingOutOf(to);
+        if (before == null || after == null) return across(from, to);
+        double tx = after[0] - before[0], tz = after[1] - before[1], tl = Math.hypot(tx, tz);
+        if (tl < 1e-9) return across(from, to);
+        double[] here = across(from, to);
+        // Never turned back against the crossing's own line: the curve would loop.
+        if (here != null && (tx * here[0] + tz * here[1]) / tl < 0.2) return here;
+        return new double[]{tx / tl, tz / tl};
+    }
+
+    /** Where the river comes into {@code u}'s cell: its biggest donor's crossing, or the node itself at a head. */
+    private double[] crossingInto(long u) {
+        long[] ds = riverDonors(u, null);
+        if (ds.length == 0) return new double[]{lat.x(u), lat.z(u)};
+        return handoff(ds[0], u);
+    }
+
+    /** Where the river goes on out of {@code u}'s cell: its crossing into its receiver, or the node itself at a sink. */
+    private double[] crossingOutOf(long u) {
+        long r = lat.receiver(u);
+        if (r == Long.MIN_VALUE) return new double[]{lat.x(u), lat.z(u)};
+        return handoff(u, r);
     }
 
     /**

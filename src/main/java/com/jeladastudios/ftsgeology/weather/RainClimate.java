@@ -86,7 +86,7 @@ public final class RainClimate {
     }
 
     /** The world's prevailing wind, as an angle: the way the wind blows, long taken (see Atmosphere#steering). */
-    private static double prevailing(ServerLevel level) {
+    public static double prevailing(ServerLevel level) {
         return SeedHash.rand01(SeedHash.hash(level.getSeed(), 0, 0, 0x5EE1L)) * Math.PI * 2;
     }
 
