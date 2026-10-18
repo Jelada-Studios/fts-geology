@@ -86,8 +86,10 @@ public final class FtsGeologyApi {
     }
 
     /**
-     * What the plates make of a column, by name: {@code fold_belt}, {@code volcanic_arc}, {@code rift}, ... as the
-     * mod's {@code /geology terrain here} names them; {@code none} outside the mod's world.
+     * What the plates make of a column, by name, the role its ground and biome are laid by: {@code geothermal_basin},
+     * {@code rift_valley}, {@code volcanic_highland}, {@code orogenic_highland}, {@code alluvial_plain},
+     * {@code oceanic_ridge}, or {@code none} where the plates make nothing particular of it and outside the mod's
+     * world. Cached: cheap enough to ask once a chunk during world generation.
      */
     public static String role(ServerLevel level, int x, int z) {
         if (!isGeologyWorld(level)) return "none";
@@ -397,9 +399,11 @@ public final class FtsGeologyApi {
 
     /**
      * Which of the mod's terrain revisions a world was made with: a world keeps the ground of the version that made it,
-     * and new ground in it is laid as then. 0 outside the mod's world. Changes this API names: 7 the volcanic arcs belted
-     * by height (wet arcs no longer {@code volcanic_highland}), 8 the large volcanoes' own ground, 9 green ledges, 10 no
-     * beach well over the sea, 11 rivers cut on through a strip of sand to the sea.
+     * and new ground in it is laid as then. 0 outside the mod's world. What each revision changed is listed, with its
+     * number, on the constants of {@code com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision}; among them 3
+     * the mountains belted by height, 7 the volcanic arcs belted too (wet arcs no longer {@code volcanic_highland}), 8
+     * the large volcanoes' own ground, 9 green ledges, 13 basalt cliffs only on basalt coasts, 19 ore bodies cropping
+     * out, 32 and 36 the rift's fissures, 37 wide rivers drawn as one curve.
      */
     public static int worldgenRevision(ServerLevel level) {
         return isGeologyWorld(level) ? com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.revision() : 0;
