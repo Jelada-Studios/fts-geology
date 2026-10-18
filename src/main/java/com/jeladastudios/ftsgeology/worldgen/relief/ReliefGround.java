@@ -217,37 +217,32 @@ public final class ReliefGround {
         if (s == null) return null;
         double reach = FISSURE_STEP + FISSURE_WANDER + FISSURE_HALF_MAX + FISSURE_WALL + 1.0;
         if (s.faultDistance() > reach) return null;
-        // One side of the line counted positive, the same side from either plate.
-        double across = s.faultDistance() * (Long.compareUnsigned(s.plateId(), s.neighbourId()) < 0 ? 1.0 : -1.0);
+        double across = acrossOf(s);
         double along = s.along();
-        double stretch = 1.0 - smooth((riftValley(seed, along) - 0.3) / 0.4);
-        double end = LargeForm.riftEnd(s);
-        if (stretch * end < 0.05) return null;
+        double stretch = stretchOf(seed, s);
+        if (stretch < 0.05) return null;
         double drop = 0.0, depth = 0.0;
         int pool = 0;
-        boolean lava = false;
         int k1 = (int) Math.floor(along / FISSURE_SEG);
         for (int k = k1 - 1; k <= k1; k++) {
-            double u = (along - k * FISSURE_SEG) / FISSURE_SEG;
-            if (u < -FISSURE_LAP || u > 1.0) continue;
-            double taper = smooth((u + FISSURE_LAP) / FISSURE_END) * smooth((1.0 - u) / FISSURE_END);
-            long h = com.jeladastudios.ftsgeology.util.SeedHash.mix(seed ^ (k * 0x9E3779B97F4A7C15L));
-            double lateral = FISSURE_STEP * (com.jeladastudios.ftsgeology.util.SeedHash.rand01(h) * 2.0 - 1.0)
-                    + FISSURE_WANDER * Simplex.fbm(seed ^ 0x7F15L, along, k * 977.0, FISSURE_WANDER_SCALE, 2, 0.5);
-            double half = FISSURE_HALF_MIN + (FISSURE_HALF_MAX - FISSURE_HALF_MIN)
-                    * com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x11L));
+            double taper = segmentTaper(along, k);
+            if (taper <= 0.0) continue;
+            long h = segmentHash(seed, k);
+            double lateral = segmentLateral(seed, h, along, k);
+            double half = segmentHalf(h);
             double full = FISSURE_DEPTH_MIN + (FISSURE_DEPTH_MAX - FISSURE_DEPTH_MIN)
                     * com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x22L));
-            double here = full * taper * stretch * end;
+            double here = full * taper * stretch;
             double dist = Math.abs(across - lateral);
             if (dist > half + FISSURE_WALL) continue;
             double d = here * (1.0 - smooth((dist - (half - 0.5)) / FISSURE_EDGE));
             if (d > drop) {
                 drop = d;
-                // What stands in the bottom: lava in one segment in five, water in two, the rest dry.
+                // What stands in the bottom: water in three segments in five, the rest dry. No lava: a continental rift
+                // opens slowly, and lava stands in an open fissure only while an eruption runs (FissureEruptions);
+                // Thingvellir's cracks are dry or hold groundwater.
                 double r = com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x33L));
-                lava = r < 0.2;
-                int want = lava ? 1 : r < 0.6 ? 2 + (int) (3.0 * com.jeladastudios.ftsgeology.util.SeedHash.rand01(
+                int want = r < 0.6 ? 2 + (int) (3.0 * com.jeladastudios.ftsgeology.util.SeedHash.rand01(
                         com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x44L))) : 0;
                 pool = d >= 6.0 ? Math.min(want, (int) (d * 0.3)) : 0;
             }
@@ -256,7 +251,70 @@ public final class ReliefGround {
         if (depth < 1.0) return null;
         if (com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()
                 && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(x, z).within(FISSURE_RIVER)) return null;
-        return new Fissure(drop, depth, pool, lava);
+        return new Fissure(drop, depth, pool, false);
+    }
+
+    /** One side of the rift's line counted positive, the same side from either plate. */
+    private static double acrossOf(PlateSample s) {
+        return s.faultDistance() * (Long.compareUnsigned(s.plateId(), s.neighbourId()) < 0 ? 1.0 : -1.0);
+    }
+
+    /** How much of a fissure there is at a place along the rift, 0 to 1: none in a trough stretch, none past the rift's end. */
+    private static double stretchOf(long seed, PlateSample s) {
+        return (1.0 - smooth((riftValley(seed, s.along()) - 0.3) / 0.4)) * LargeForm.riftEnd(s);
+    }
+
+    private static long segmentHash(long seed, int k) {
+        return com.jeladastudios.ftsgeology.util.SeedHash.mix(seed ^ (k * 0x9E3779B97F4A7C15L));
+    }
+
+    /** How much of segment {@code k} is there at {@code along}, 0 to 1: full along its middle, dying away at its ends. */
+    private static double segmentTaper(double along, int k) {
+        double u = (along - k * FISSURE_SEG) / FISSURE_SEG;
+        if (u < -FISSURE_LAP || u > 1.0) return 0.0;
+        return smooth((u + FISSURE_LAP) / FISSURE_END) * smooth((1.0 - u) / FISSURE_END);
+    }
+
+    /** Where segment {@code k}'s line lies across the rift at {@code along}: its own sideways step and its wander. */
+    private static double segmentLateral(long seed, long h, double along, int k) {
+        return FISSURE_STEP * (com.jeladastudios.ftsgeology.util.SeedHash.rand01(h) * 2.0 - 1.0)
+                + FISSURE_WANDER * Simplex.fbm(seed ^ 0x7F15L, along, k * 977.0, FISSURE_WANDER_SCALE, 2, 0.5);
+    }
+
+    private static double segmentHalf(long h) {
+        return FISSURE_HALF_MIN + (FISSURE_HALF_MAX - FISSURE_HALF_MIN)
+                * com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x11L));
+    }
+
+    /**
+     * How far a column lies from the rift's strip of young basalt, measured from the crack's edge where the axis is in
+     * a fissure stretch (the strip lies along the fissure's line and is cut by it, as Thingvellir's basalt plain is)
+     * and from the axis itself where it is not; -1 off any continental rift or further than {@code reach}. Laid on the
+     * axis alone, the strip ran beside the fissures, a third line parallel to the cracks and the springs.
+     */
+    public static double stripDistance(int x, int z, double reach) {
+        if (!Relief.active()) return -1;
+        long seed = Relief.seed();
+        PlateSample s = LargeForm.riftAt(seed, Relief.params(), x, z);
+        if (s == null || s.faultDistance() > reach + FISSURE_STEP + FISSURE_WANDER + FISSURE_HALF_MAX) return -1;
+        double across = acrossOf(s), along = s.along();
+        double lateral = 0.0, half = 0.0;
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_FISSURES) && stretchOf(seed, s) >= 0.05) {
+            // The line of the segment that is most there at this place along the rift.
+            double best = 0.0;
+            int k1 = (int) Math.floor(along / FISSURE_SEG);
+            for (int k = k1 - 1; k <= k1; k++) {
+                double taper = segmentTaper(along, k);
+                if (taper <= best) continue;
+                best = taper;
+                long h = segmentHash(seed, k);
+                lateral = segmentLateral(seed, h, along, k);
+                half = segmentHalf(h) * taper;
+            }
+        }
+        double d = Math.max(0.0, Math.abs(across - lateral) - half);
+        return d <= reach ? d : -1;
     }
 
     private static final ThreadLocal<double[][]> SCRATCH =
@@ -560,7 +618,9 @@ public final class ReliefGround {
      * rift (basins and sills, so it holds a chain of lakes and not one long one), as the Gregory rift's floor does from
      * Naivasha to Nakuru. A rift's walls stand kilometres apart; from its floor only the trough is in sight.
      */
-    private static final double INNER_HALF = 0.3, INNER_SCARP = 0.07, INNER_DROP = 100.0, INNER_LEAST = 0.3;
+    private static final double INNER_HALF = 0.15, INNER_SCARP = 0.025, INNER_DROP = 100.0, INNER_LEAST = 0.3;
+    /** The share of a floor fault's spacing that is its scarp: a 30 m throw over some 60 blocks, not 150. */
+    private static final double FLOOR_SCARP = 0.06;
     /**
      * The lesser faults across the floor between the trough and the walls, each a scarp facing the axis and a block
      * tilted gently away from it, in stretches: how many across the floor and the throw of each, metres. The Ethiopian
@@ -619,7 +679,7 @@ public final class ReliefGround {
             double faulted = smooth((Simplex.fbm(seed ^ 0x2D4CL, x, z, 3500.0, 2, 0.5) - 0.05) / 0.35);
             double v = (u - INNER_HALF) / (RIFT_FLOOR - INNER_HALF) * FLOOR_FAULTS;
             double frac = v - Math.floor(v);
-            steps = FLOOR_THROW * faulted * (smooth(frac / 0.15) - frac);
+            steps = FLOOR_THROW * faulted * (smooth(frac / FLOOR_SCARP) - frac);
         }
         return trough - steps;
     }

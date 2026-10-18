@@ -40,6 +40,12 @@ public final class SurfaceFeatures {
      * above this the colour bands of neighbouring pools run into one another.
      */
     static final double BASIN_SPRING_BOOST = 1.7;
+    /**
+     * Along a continental rift's axis (relief world): the springs' chance within {@code AXIS_SPRINGS_NEAR} blocks of
+     * the basalt strip is multiplied by {@code AXIS_SPRINGS_BOOST}, falling to {@code AXIS_SPRINGS_FEW} at
+     * {@code AXIS_SPRINGS_FAR} and beyond.
+     */
+    static final double AXIS_SPRINGS_NEAR = 60.0, AXIS_SPRINGS_FAR = 250.0, AXIS_SPRINGS_BOOST = 2.5, AXIS_SPRINGS_FEW = 0.25;
     /** How far past a large volcano's body its heat still floors the hot-spring fit, in blocks. */
     static final int APRON_SPRINGS = 250;
     /** The hot-spring fit on a large volcano's lower flank: a few pools, not a field. */
@@ -135,6 +141,17 @@ public final class SurfaceFeatures {
         }
         double springChance = GeyserConfig.HOT_SPRING_SPAWN_CHANCE.get() * springFit * springBoost
                 * ThermalBiomes.springScale(level, centreX, centreZ);
+        // In a continental rift (relief world) the springs line the axis: the fissures are where the water comes up
+        // hot, as along the Gregory rift's floor. Spread over the whole floor, the springs, the basalt strip and the
+        // cracks read as three unrelated things.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_FISSURES)) {
+            double off = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.stripDistance(centreX, centreZ, AXIS_SPRINGS_FAR);
+            if (off >= 0) {
+                double near = net.minecraft.util.Mth.clamp((off - AXIS_SPRINGS_NEAR) / (AXIS_SPRINGS_FAR - AXIS_SPRINGS_NEAR), 0.0, 1.0);
+                springChance *= AXIS_SPRINGS_BOOST + (AXIS_SPRINGS_FEW - AXIS_SPRINGS_BOOST) * near;
+            }
+        }
         // At a big mountain's foot the springs come in groups: inside a cluster most chunks get one.
         if (com.jeladastudios.ftsgeology.volcano.VolcanoField.footCluster(level, centreX, centreZ)
                 <= com.jeladastudios.ftsgeology.volcano.VolcanoField.FOOT_CLUSTER_R) {
