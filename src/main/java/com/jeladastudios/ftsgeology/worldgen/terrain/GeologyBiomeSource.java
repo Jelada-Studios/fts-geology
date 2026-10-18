@@ -91,6 +91,20 @@ public class GeologyBiomeSource extends BiomeSource {
             net.minecraft.core.BlockPos origin, int radius, int horizontalStep, int verticalStep,
             java.util.function.Predicate<Holder<Biome>> wanted, Climate.Sampler sampler,
             net.minecraft.world.level.LevelReader level) {
+        // A biome looked for on the server's thread (a compass, /locate) reads the relief world's true ground, not its
+        // light tiles (see ServerThreadGround).
+        com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.enterExact();
+        try {
+            return closest3d(origin, radius, horizontalStep, verticalStep, wanted, sampler, level);
+        } finally {
+            com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.exitExact();
+        }
+    }
+
+    private com.mojang.datafixers.util.Pair<net.minecraft.core.BlockPos, Holder<Biome>> closest3d(
+            net.minecraft.core.BlockPos origin, int radius, int horizontalStep, int verticalStep,
+            java.util.function.Predicate<Holder<Biome>> wanted, Climate.Sampler sampler,
+            net.minecraft.world.level.LevelReader level) {
         // Searched on the ground unless what is wanted lives underground: a desert looked for at fifteen heights a
         // column took three minutes over the tall world and found none (round 167).
         boolean surface = parent.possibleBiomes().stream().filter(wanted).noneMatch(this::underground);
@@ -161,6 +175,19 @@ public class GeologyBiomeSource extends BiomeSource {
     public com.mojang.datafixers.util.Pair<net.minecraft.core.BlockPos, Holder<Biome>> findBiomeHorizontal(
             int x, int y, int z, int radius, int interval, java.util.function.Predicate<Holder<Biome>> wanted,
             net.minecraft.util.RandomSource random, boolean closest, Climate.Sampler sampler) {
+        // The strongholds' rings and a world's spawn read the true ground wherever they are worked out (see
+        // ServerThreadGround).
+        com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.enterExact();
+        try {
+            return horizontal(x, y, z, radius, interval, wanted, random, closest, sampler);
+        } finally {
+            com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.exitExact();
+        }
+    }
+
+    private com.mojang.datafixers.util.Pair<net.minecraft.core.BlockPos, Holder<Biome>> horizontal(
+            int x, int y, int z, int radius, int interval, java.util.function.Predicate<Holder<Biome>> wanted,
+            net.minecraft.util.RandomSource random, boolean closest, Climate.Sampler sampler) {
         if (!WorldgenRevision.has(WorldgenRevision.RIVERLESS_RINGS)) {
             return super.findBiomeHorizontal(x, y, z, radius, interval, wanted, random, closest, sampler);
         }
@@ -216,6 +243,11 @@ public class GeologyBiomeSource extends BiomeSource {
         // (Burnt's sulphur, laid on any ground, which the river's water counts as) then stood in lines across the rivers.
         // With no river read on this thread (findBiomeHorizontal) the cut is the bare ground, as the rings want.
         int bx = QuartPos.toBlock(qx), bz = QuartPos.toBlock(qz);
+        // On the server's thread away from any built tile the ground at the point, no river, and nothing kept: the
+        // table is the chunks' (see ServerThreadGround).
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.atPointFor(bx, bz)) {
+            return parent.getNoiseBiome(qx, qy, qz, sampler);
+        }
         double d = com.jeladastudios.ftsgeology.worldgen.relief.ReliefDensity.depth(
                 RiverDensity.cut(bx, bz, com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundAt(bx, bz)),
                 QuartPos.toBlock(qy));
@@ -236,6 +268,11 @@ public class GeologyBiomeSource extends BiomeSource {
                 ? reliefClimate(qx, qy, qz, sampler) : parent.getNoiseBiome(qx, qy, qz, sampler);
         int bx = QuartPos.toBlock(qx), bz = QuartPos.toBlock(qz);
         boolean sea = TfcCompat.ocean(base);
+        // Asked on the server's thread away from any built tile (the relief world's ground at the point, see
+        // ServerThreadGround): the climate's biome and the plates', without the coasts' and the rivers' refinements, whose
+        // tables are the chunks' and which would build the valleys and the river network here.
+        boolean blunt = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                && com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.atPointFor(bx, bz);
         // The rivers are the mod's own now. Vanilla puts its river biome on the zero line of a noise field, and a
         // noise field's zero line is a closed curve -- which is how a river came to run in a ring round an island
         // and how two of them came to run side by side. So the biome follows the channel that was actually traced
@@ -265,7 +302,7 @@ public class GeologyBiomeSource extends BiomeSource {
         // Beside a mountain belt the ground comes up out of the sea while the climate is still at sea: a coastal plain
         // came out as ocean, sand and gravel under grass-green hills. Where the ground stands dry it is the land round
         // it. Only in worlds made since, or the new chunks would meet the old at a seam.
-        if (sea && !underground(base) && WorldgenRevision.has(WorldgenRevision.LAND_COASTS)) {
+        if (!blunt && sea && !underground(base) && WorldgenRevision.has(WorldgenRevision.LAND_COASTS)) {
             Holder<Biome> land = dryCoast(qx, qz, sampler);
             if (land != null) {
                 base = land;
@@ -276,18 +313,18 @@ public class GeologyBiomeSource extends BiomeSource {
         // of grass over a rift's shale and sandstone came out bristling with basalt spires, a third of a coast. Columns
         // are a thick lava flow cooling, so the cliff keeps to the coasts whose rock is basalt; elsewhere the coast is
         // the shore round it. Only in worlds made since, for the seams.
-        if (!sea && !underground(base) && basaltCliffs(base) && WorldgenRevision.has(WorldgenRevision.BASALT_COASTS)) {
+        if (!blunt && !sea && !underground(base) && basaltCliffs(base) && WorldgenRevision.has(WorldgenRevision.BASALT_COASTS)) {
             Holder<Biome> shore = otherShore(qx, qy, qz, sampler);
             if (shore != null) base = shore;
         }
         // The climate lays its beach where its own coast falls, and the ground does not keep to it: sand up a hillside
         // over the sea, or a field's width inland. A beach is the strip at the water; ground well over the sea is the
         // land beside it. Only in worlds made since, for the seams.
-        if (!sea && TfcCompat.beach(base) && !underground(base) && WorldgenRevision.has(WorldgenRevision.HIGH_BEACHES)) {
+        if (!blunt && !sea && TfcCompat.beach(base) && !underground(base) && WorldgenRevision.has(WorldgenRevision.HIGH_BEACHES)) {
             Holder<Biome> land = highBeach(qx, qz, sampler);
             if (land != null) base = land;
         }
-        if (!sea && !underground(base)) {
+        if (!blunt && !sea && !underground(base)) {
             boolean onChannel = river != null && !RIVERLESS.get()[0]
                     && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.onRiver(bx, bz, ON_CHANNEL);
             if (onChannel && !TfcCompat.beach(base)) return river;

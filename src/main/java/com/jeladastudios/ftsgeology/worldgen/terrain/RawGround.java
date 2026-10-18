@@ -152,6 +152,17 @@ public final class RawGround {
     }
 
     /**
+     * The ground as a blunt regional field, in blocks: in the relief world the broad shape and texture with no valley
+     * cut and no tile built ({@link com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround#coarseAt}), in the others
+     * {@link #heightAt}, which is analytic there. For the runtime's questions kilometres out (the climate, the air's
+     * water, a storm's slope), never for a column someone stands on.
+     */
+    public static double coarseAt(int x, int z) {
+        if (relief) return com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.coarseAt(x, z);
+        return heightAt(x, z);
+    }
+
+    /**
      * Whether the column here holds water over its ground once built -- the sea's, or the aquifer's at sea level over
      * a hollow -- as the ground beside a river, uncut. Without a generator bound, as the network's own checks run, it is
      * wet.

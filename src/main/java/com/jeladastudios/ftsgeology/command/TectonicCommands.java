@@ -483,7 +483,31 @@ public final class TectonicCommands {
                             return 1;
                         }))
                         .then(Commands.literal("debug")
-                                .then(Commands.literal("cost").executes(TectonicCommands::cost))));
+                                .then(Commands.literal("cost").executes(TectonicCommands::cost))
+                                // The climate off the exact ground and off the coarse one, compared over a box (round 174).
+                                .then(Commands.literal("climatecmp").then(Commands.argument("half", IntegerArgumentType.integer(256, 40000))
+                                        .then(Commands.argument("step", IntegerArgumentType.integer(256, 8192)).executes(ctx -> {
+                                            BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+                                            String line = com.jeladastudios.ftsgeology.weather.RainClimate.compare(ctx.getSource().getLevel(), at.getX(), at.getZ(),
+                                                    IntegerArgumentType.getInteger(ctx, "half"), IntegerArgumentType.getInteger(ctx, "step"));
+                                            GeysersMod.LOGGER.info("{}", line);
+                                            ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GOLD), false);
+                                            return 1;
+                                        }))))
+                                // The server thread's light tiles against the full ones, over a box (round 174).
+                                .then(Commands.literal("lightcmp").then(Commands.argument("half", IntegerArgumentType.integer(64, 40000))
+                                        .then(Commands.argument("step", IntegerArgumentType.integer(4, 8192)).executes(ctx -> {
+                                            BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+                                            if (!com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()) {
+                                                ctx.getSource().sendFailure(Component.literal("not the relief world"));
+                                                return 0;
+                                            }
+                                            String line = com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.compare(ctx.getSource().getLevel(), at.getX(), at.getZ(),
+                                                    IntegerArgumentType.getInteger(ctx, "half"), IntegerArgumentType.getInteger(ctx, "step"));
+                                            GeysersMod.LOGGER.info("{}", line);
+                                            ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GOLD), false);
+                                            return 1;
+                                        }))))));
     }
 
     /** /geology station open|view: a station's screen for the operator, at it or seen through the terminal at {@code via}. */
@@ -607,6 +631,14 @@ public final class TectonicCommands {
         com.jeladastudios.ftsgeology.worldgen.GenCost.reset();
         GeysersMod.LOGGER.info("{}", line);
         ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GOLD), false);
+        // What the runtime systems asked the ground for (round 174): where the relief world's tick went.
+        String run = String.format(java.util.Locale.ROOT, "%s; %s; %s; %s",
+                com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
+                        ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.runtimeSummary() : "not the relief world",
+                com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.summary(),
+                com.jeladastudios.ftsgeology.weather.RainClimate.summary(), com.jeladastudios.ftsgeology.weather.Moisture.summary());
+        GeysersMod.LOGGER.info("{}", run);
+        ctx.getSource().sendSuccess(() -> Component.literal(run).withStyle(ChatFormatting.GOLD), false);
         return 1;
     }
 

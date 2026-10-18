@@ -25,6 +25,7 @@
     "SurfaceFloorMixin",
     "ChunkStatusFeaturesMixin",
     "IOWorkerLoadCopyMixin",
+    "StructureSearchExactMixin",
     "AbstractFurnaceAccessor",
     "NoiseGeneratorFluidAccessor"
   ],

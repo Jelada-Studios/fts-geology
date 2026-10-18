@@ -266,7 +266,8 @@ public final class Storms {
     private static double height(ServerLevel level, int x, int z) {
         if (com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)
                 && com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.ready()) {
-            return com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.heightAt(x, z);
+            // A slope over 96 blocks, as a blunt field (see RawGround.coarseAt).
+            return com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.coarseAt(x, z);
         }
         if (!com.jeladastudios.ftsgeology.util.Loaded.chunk(level, x >> 4, z >> 4)) return Double.NaN;
         return level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z);

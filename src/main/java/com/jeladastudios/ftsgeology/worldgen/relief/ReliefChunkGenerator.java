@@ -100,6 +100,9 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
 
     /** The top block of a column's ground, rivers cut in. */
     public static int top(int x, int z) {
+        // Asked on the server's thread away from any built tile (another mod's structure locator): the ground at the
+        // point, no river asked about (see ServerThreadGround).
+        if (ServerThreadGround.atPoint(x, z)) return (int) Math.floor(ServerThreadGround.ground(x, z));
         return (int) Math.floor(RiverDensity.cut(x, z, ReliefGround.groundAt(x, z)));
     }
 

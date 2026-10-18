@@ -32,6 +32,28 @@ public final class ReliefDensity implements DensityFunction.SimpleFunction {
     @Override
     public double compute(FunctionContext ctx) {
         int x = ctx.blockX(), z = ctx.blockZ();
+        // On the server's thread, away from any built tile: another mod's noise column or the climate's biome far off,
+        // answered at the point and nothing built (see ServerThreadGround). No river is asked about there either.
+        if (ServerThreadGround.atPoint(x, z)) {
+            return switch (field) {
+                case OFFSET -> (ServerThreadGround.ground(x, z) - 128.0) / 128.0;
+                case CONTINENTS -> ServerThreadGround.continents(x, z);
+                case EROSION -> ServerThreadGround.erosion(x, z);
+                case FINAL -> (ServerThreadGround.ground(x, z) - ctx.blockY()) / 16.0;
+                case DEPTH -> depth(ServerThreadGround.ground(x, z), ctx.blockY());
+            };
+        }
+        // A search on the server's thread (a structure or a biome looked for) where no full tile is built: the exact
+        // ground at the point and the light tile's fields, which are the full tile's.
+        if (ServerThreadGround.searchPoint(x, z)) {
+            return switch (field) {
+                case OFFSET -> (ServerThreadGround.exactGround(x, z) - 128.0) / 128.0;
+                case CONTINENTS -> ServerThreadGround.continents(x, z);
+                case EROSION -> ServerThreadGround.erosion(x, z);
+                case FINAL -> (ServerThreadGround.exactGround(x, z) - ctx.blockY()) / 16.0;
+                case DEPTH -> depth(com.jeladastudios.ftsgeology.worldgen.terrain.RiverDensity.cut(x, z, ServerThreadGround.exactGround(x, z)), ctx.blockY());
+            };
+        }
         ReliefGround.Tile t = ReliefGround.tileAt(x, z);
         return switch (field) {
             case OFFSET -> (t.heightAt(x, z) - 128.0) / 128.0;

@@ -147,6 +147,9 @@ public final class ReliefGround {
      * lake to its brim.
      */
     public static double groundAt(int x, int z) {
+        // On the server's thread, a column whose tile is not built is answered at the point (see ServerThreadGround).
+        if (ServerThreadGround.atPoint(x, z)) return ServerThreadGround.ground(x, z);
+        if (ServerThreadGround.searchPoint(x, z)) return ServerThreadGround.exactGround(x, z);
         Tile t = tileAt(x, z);
         double g = t.heightAt(x, z);
         if (t.rift()) {
@@ -440,7 +443,94 @@ public final class ReliefGround {
      */
     public static double exactAt(int x, int z) {
         double[][] s = SCRATCH.get();
-        return carved(Relief.seed(), Relief.params(), x, z, ReliefValleys.tile(x >> SHIFT, z >> SHIFT), s[0], s[1], s[2]);
+        boolean server = onServerThread();
+        long t0 = server ? System.nanoTime() : 0L;
+        double g = carved(Relief.seed(), Relief.params(), x, z, ReliefValleys.tile(x >> SHIFT, z >> SHIFT), s[0], s[1], s[2]);
+        if (server) {
+            EXACT_SERVER.increment();
+            EXACT_SERVER_NANOS.add(System.nanoTime() - t0);
+        }
+        return g;
+    }
+
+    /**
+     * The ground at a column without its valleys: the broad shape with the real ground's texture over it and any named
+     * mountain, worked out on its own with no tile and no drainage (round 174). For the runtime's regional questions
+     * -- the climate's rings kilometres out, the air's water over a 512-block square, a storm's slope -- which read the
+     * ground as a blunt field and had, asked through {@link #exactAt}, a valley tile built with its drainage lattice
+     * on the server's thread for every column they touched. A valley's cut (a few hundred metres in a belt) is missing
+     * from it, so it is no answer for a column someone stands on.
+     */
+    public static double coarseAt(int x, int z) {
+        double[][] s = COARSE_SCRATCH.get();
+        long seed = Relief.seed();
+        GeologyParams p = Relief.params();
+        double base = metres(seed, p, x, z, s[0], s[1], false);
+        double tex = texture(seed, x, z, s[1]);
+        return ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, 0.0, 1000.0, 0.0), 0.0);
+    }
+
+    /**
+     * {@link #coarseAt}, the climate's continentalness and its erosion at a column, worked out in one go (the broad
+     * shape and the texture read once): into {@code out} in that order.
+     */
+    static void pointAt(int x, int z, double[] out) {
+        double[][] s = COARSE_SCRATCH.get();
+        long seed = Relief.seed();
+        GeologyParams p = Relief.params();
+        double base = metres(seed, p, x, z, s[0], s[1], false);
+        double tex = texture(seed, x, z, s[1]);
+        // The two fields first: the scratch is the coarse ground's too.
+        out[1] = continents(s[0], base + tex);
+        out[2] = erosionOf(seed, x, z, s[1]);
+        out[0] = ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, 0.0, 1000.0, 0.0), 0.0);
+    }
+
+    private static final ThreadLocal<double[][]> COARSE_SCRATCH =
+            ThreadLocal.withInitial(() -> new double[][] {new double[LargeForm.FIELDS], new double[CLASSES]});
+
+    /**
+     * The tile's ground at a column, without the rift's fissure (as {@link #exactAt} has it), where the tile is already
+     * built; NaN where it is not, and nothing is built.
+     */
+    public static double groundIfTiled(int x, int z) {
+        Tile t = builtTile(x, z);
+        return t == null ? Double.NaN : t.heightAt(x, z);
+    }
+
+    /** The tile a column is in where it is built already; null where it is not, and nothing is built. */
+    static Tile builtTile(int x, int z) {
+        int tx = x >> SHIFT, tz = z >> SHIFT;
+        if (LAST_GEN.get()[0] == generation) {
+            for (Tile t : LAST.get()) if (t != null && t.tx == tx && t.tz == tz) return t;
+        }
+        long key = ((long) tx << 32) ^ (tz & 0xFFFFFFFFL);
+        synchronized (TILES) {
+            return TILES.get(key);
+        }
+    }
+
+    /** The climate's erosion at a column, from its kinds of country, as a tile has it. */
+    static double erosionOf(long seed, int x, int z, double[] classes) {
+        double e = 0;
+        for (int c = 0; c < CLASSES; c++) e += classes[c] * EROSION[c];
+        return clamp(e + 0.12 * Simplex.noise(seed ^ 0xE205L, x, z, 2500), -1, 1);
+    }
+
+    // Counted on the server's own thread, where any of this holds the tick (round 174): the exact columns asked for,
+    // and the valley tiles built there.
+    private static final java.util.concurrent.atomic.LongAdder EXACT_SERVER = new java.util.concurrent.atomic.LongAdder(),
+            EXACT_SERVER_NANOS = new java.util.concurrent.atomic.LongAdder();
+
+    static boolean onServerThread() {
+        return "Server thread".equals(Thread.currentThread().getName());
+    }
+
+    /** What the ground has cost the server's thread: exact columns and valley tiles worked out there, with their time. */
+    public static String runtimeSummary() {
+        long n = EXACT_SERVER.sum();
+        return String.format(java.util.Locale.ROOT, "on the server thread: %d exact columns (%.1f ms), %s", n,
+                EXACT_SERVER_NANOS.sum() / 1e6, ReliefValleys.serverSummary());
     }
 
     /**
@@ -593,9 +683,7 @@ public final class ReliefGround {
                 int x = x0 + i * CSTEP, z = z0 + j * CSTEP;
                 double m = metres(seed, p, x, z, fields, classes);
                 cont[i * CN + j] = (float) continents(fields, m);
-                double e = 0;
-                for (int c = 0; c < CLASSES; c++) e += classes[c] * EROSION[c];
-                eros[i * CN + j] = (float) clamp(e + 0.12 * Simplex.noise(seed ^ 0xE205L, x, z, 2500), -1, 1);
+                eros[i * CN + j] = (float) erosionOf(seed, x, z, classes);
             }
         }
         return new Tile(tx, tz, h, cont, eros, rift);

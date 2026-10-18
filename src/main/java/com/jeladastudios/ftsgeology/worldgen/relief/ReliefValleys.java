@@ -510,11 +510,31 @@ final class ReliefValleys {
             if (hit != null) return hit;
         }
         int s = ReliefGround.SIZE;
+        boolean server = ReliefGround.onServerThread();
+        long t0 = System.nanoTime();
         Channels made = around(tx * (double) s, tz * (double) s, (tx + 1) * (double) s, (tz + 1) * (double) s);
+        long took = System.nanoTime() - t0;
+        BUILT.increment();
+        BUILT_NANOS.add(took);
+        if (server) {
+            BUILT_SERVER.increment();
+            BUILT_SERVER_NANOS.add(took);
+        }
         synchronized (TILES) {
             TILES.put(key, made);
         }
         return made;
+    }
+
+    private static final java.util.concurrent.atomic.LongAdder BUILT = new java.util.concurrent.atomic.LongAdder(),
+            BUILT_NANOS = new java.util.concurrent.atomic.LongAdder(), BUILT_SERVER = new java.util.concurrent.atomic.LongAdder(),
+            BUILT_SERVER_NANOS = new java.util.concurrent.atomic.LongAdder();
+
+    /** The valley tiles built, and how many of them on the server's thread. */
+    static String serverSummary() {
+        long n = BUILT.sum(), ns = BUILT_SERVER.sum();
+        return String.format(java.util.Locale.ROOT, "%d valley tiles built (%.1f ms each), %d of them on the server thread (%.1f ms)",
+                n, n == 0 ? 0.0 : BUILT_NANOS.sum() / 1e6 / n, ns, BUILT_SERVER_NANOS.sum() / 1e6);
     }
 
     /** How far over a river's water its valley floor stands, in blocks. */

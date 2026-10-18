@@ -75,7 +75,8 @@ public final class Moisture {
     private static double ground(ServerLevel level, int x, int z) {
         if (level.hasChunkAt(new BlockPos(x, 0, z))) return level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
         if (com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.ready()) {
-            return com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.heightAt(x, z);
+            // The middle of a 512-block square, as a blunt field (see RawGround.coarseAt).
+            return com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.coarseAt(x, z);
         }
         return level.getChunkSource().getGenerator().getBaseHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, level,
                 level.getChunkSource().randomState());
@@ -105,6 +106,8 @@ public final class Moisture {
         Cell c = CELLS.get(k);
         if (c != null) return c;
         c = new Cell();
+        MADE.increment();
+        long t0 = System.nanoTime();
         int x = cx * CELL + CELL / 2, z = cz * CELL + CELL / 2;
         c.ground = ground(level, x, z);
         RainClimate.Here here = RainClimate.at(level, x, z);
@@ -117,8 +120,38 @@ public final class Moisture {
         c.q = climate(level, mid, c, warm(level, mid, c));
         c.seen = level.getGameTime();
         CELLS.put(k, c);
+        exactLater(level, c, x, z);
+        MADE_NANOS.add(System.nanoTime() - t0);
         return c;
     }
+
+    /**
+     * In the relief world, a square whose middle is not loaded was made off the ground's broad shape (no valleys, no
+     * tile: see RawGround.coarseAt), which stands well over a mountain's valleys; its true ground and the biome there
+     * are worked out on the climate's own thread and set on the server's when they are in (round 174).
+     */
+    private static void exactLater(ServerLevel level, Cell c, int x, int z) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief() || level.hasChunkAt(new BlockPos(x, 0, z))) return;
+        RainClimate.offThread(() -> {
+            double g = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.heightAt(x, z);
+            if (Double.isNaN(g)) return;
+            int y = (int) Math.max(level.getSeaLevel(), g) + 1;
+            var b = level.getChunkSource().getGenerator().getBiomeSource().getNoiseBiome(net.minecraft.core.QuartPos.fromBlock(x),
+                    net.minecraft.core.QuartPos.fromBlock(y), net.minecraft.core.QuartPos.fromBlock(z), level.getChunkSource().randomState().sampler()).value();
+            float warmth = b.getBaseTemperature(), downfall = b.getModifiedClimateSettings().downfall();
+            boolean precipitates = b.hasPrecipitation();
+            level.getServer().execute(() -> {
+                c.ground = g;
+                c.warmth = warmth;
+                c.downfall = downfall;
+                c.precipitates = precipitates;
+                if (c.ground < level.getSeaLevel() - 2) c.water = 1.0;
+            });
+        });
+    }
+
+    private static final java.util.concurrent.atomic.LongAdder MADE = new java.util.concurrent.atomic.LongAdder(),
+            MADE_NANOS = new java.util.concurrent.atomic.LongAdder();
 
     @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
@@ -140,17 +173,26 @@ public final class Moisture {
             }
         }
         // The new vapour of each square worked out from the old, then set: the wind carries the old.
+        // Squares not kept yet are made a few a step: a player's eighty-one, made at once where they log in, held the
+        // tick (round 174). One at least, then while the step's budget lasts; the rest next step.
+        long budget = System.nanoTime() + MAKE_NANOS;
+        int made = 0;
         Long2ObjectOpenHashMap<double[]> next = new Long2ObjectOpenHashMap<>();
         for (long k : live) {
             int cx = (int) (k >> 32), cz = (int) k;
-            Cell c = cell(level, cx, cz);
+            Cell c = CELLS.get(k);
+            if (c == null) {
+                if (made > 0 && System.nanoTime() > budget) continue;
+                c = cell(level, cx, cz);
+                made++;
+            }
             BlockPos at = middle(level, cx, cz, c);
             double t = warm(level, at, c);
             double qs = saturation(t);
             // Carried: the air here now came from upwind.
             double[] w = Atmosphere.wind(level, at.getX(), at.getZ());
             double ux = at.getX() - w[0] * STEP, uz = at.getZ() - w[1] * STEP;
-            double q = sample(level, ux, uz);
+            double q = sample(level, ux, uz, c);
             // Given up by the sea, the wet ground and the plants, into air drier than the sea leaves air (some 85%).
             double wet = c.water + (1 - c.water) * (0.15 + 0.6 * soil(level, at));
             q += wet / SEA_STEPS * Math.max(0.0, 0.85 * qs - q);
@@ -163,7 +205,7 @@ public final class Moisture {
             q += (climate(level, at, c, t) - q) / CLIMATE_STEPS;
             // The column's water: carried with the wind, given back by the sea and the wet ground towards what they keep
             // in the air, taken by the rain that falls.
-            double col = sampleColumn(level, ux, uz);
+            double col = sampleColumn(level, ux, uz, c);
             double keeps = 1.2 * c.water + (1 - c.water) * (0.7 + 0.6 * soil(level, at));
             col += (keeps - col) / COLUMN_STEPS;
             col -= rain * RAIN_TAKES;
@@ -187,22 +229,50 @@ public final class Moisture {
 
     /** The vapour at a place, blended between the squares round it; a square not kept yet is made. */
     private static double sample(ServerLevel level, double x, double z) {
+        return sample(level, x, z, ownSquare(x, z));
+    }
+
+    /** The kept square a place is in, or null: what stands in for its neighbours not made yet. */
+    private static Cell ownSquare(double x, double z) {
+        return CELLS.get(key(Mth.floor(x / CELL), Mth.floor(z / CELL)));
+    }
+
+    /**
+     * As {@link #sample}, from the step: a square round the place not kept yet stands in as {@code own}, the square
+     * being stepped, rather than being made here (the step makes squares on its own budget).
+     */
+    private static double sample(ServerLevel level, double x, double z, Cell own) {
         double fx = x / CELL - 0.5, fz = z / CELL - 0.5;
         int x0 = Mth.floor(fx), z0 = Mth.floor(fz);
         double tx = fx - x0, tz = fz - z0;
-        double a = vapour(level, x0, z0), b = vapour(level, x0 + 1, z0), c = vapour(level, x0, z0 + 1), d = vapour(level, x0 + 1, z0 + 1);
+        double a = vapour(level, x0, z0, own), b = vapour(level, x0 + 1, z0, own), c = vapour(level, x0, z0 + 1, own),
+                d = vapour(level, x0 + 1, z0 + 1, own);
         return Mth.lerp(tz, Mth.lerp(tx, a, b), Mth.lerp(tx, c, d));
     }
 
     /** The column's water at a place, blended between the squares round it. */
     private static double sampleColumn(ServerLevel level, double x, double z) {
+        return sampleColumn(level, x, z, ownSquare(x, z));
+    }
+
+    private static double sampleColumn(ServerLevel level, double x, double z, Cell own) {
         double fx = x / CELL - 0.5, fz = z / CELL - 0.5;
         int x0 = Mth.floor(fx), z0 = Mth.floor(fz);
         double tx = fx - x0, tz = fz - z0;
-        double a = cell(level, x0, z0).column, b = cell(level, x0 + 1, z0).column, c = cell(level, x0, z0 + 1).column,
-                d = cell(level, x0 + 1, z0 + 1).column;
+        double a = cellOr(level, x0, z0, own).column, b = cellOr(level, x0 + 1, z0, own).column,
+                c = cellOr(level, x0, z0 + 1, own).column, d = cellOr(level, x0 + 1, z0 + 1, own).column;
         return Mth.lerp(tz, Mth.lerp(tx, a, b), Mth.lerp(tx, c, d));
     }
+
+    /** The square kept, or {@code own} where it is not and one is given, or made. */
+    private static Cell cellOr(ServerLevel level, int cx, int cz, Cell own) {
+        Cell c = CELLS.get(key(cx, cz));
+        if (c != null) return c;
+        return own != null ? own : cell(level, cx, cz);
+    }
+
+    /** Nanoseconds a step spends making squares not kept yet, after the first. */
+    private static final long MAKE_NANOS = 3_000_000L;
 
     /**
      * How much water the air over a place holds against an ordinary day's, 0.2 to 1.6: low after a long rain has wrung
@@ -213,9 +283,8 @@ public final class Moisture {
         return sampleColumn(level, x, z);
     }
 
-    private static double vapour(ServerLevel level, int cx, int cz) {
-        Cell c = CELLS.get(key(cx, cz));
-        return c != null ? c.q : cell(level, cx, cz).q;
+    private static double vapour(ServerLevel level, int cx, int cz, Cell own) {
+        return cellOr(level, cx, cz, own).q;
     }
 
     /** Whether the air's water is worked out at a place now: near a player, with the rain regional. */
@@ -308,7 +377,9 @@ public final class Moisture {
     }
 
     public static String summary() {
-        return String.format(Locale.ROOT, "air's water: %d squares kept, %d steps", CELLS.size(), steps);
+        long n = MADE.sum();
+        return String.format(Locale.ROOT, "air's water: %d squares kept, %d made (%.2f ms each), %d steps", CELLS.size(), n,
+                n == 0 ? 0.0 : MADE_NANOS.sum() / 1e6 / n, steps);
     }
 
     public static void clear() {
