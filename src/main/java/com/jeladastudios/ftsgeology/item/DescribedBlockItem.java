@@ -30,12 +30,17 @@ public class DescribedBlockItem extends BlockItem {
 
     @Override
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
+        describe(getDescriptionId(), lines, mods, tooltip);
+    }
+
+    /** The lines under a block's description id: {@code lines} numbered ones, then one for each of {@code mods} that is loaded. */
+    static void describe(String id, int lines, String[] mods, List<Component> tooltip) {
         for (int i = 1; i <= lines; i++) {
-            tooltip.add(Component.translatable(getDescriptionId() + ".tooltip." + i).withStyle(ChatFormatting.GRAY));
+            tooltip.add(Component.translatable(id + ".tooltip." + i).withStyle(ChatFormatting.GRAY));
         }
         for (String mod : mods) {
             if (ModList.get().isLoaded(mod)) {
-                tooltip.add(Component.translatable(getDescriptionId() + ".tooltip." + mod).withStyle(ChatFormatting.GRAY));
+                tooltip.add(Component.translatable(id + ".tooltip." + mod).withStyle(ChatFormatting.GRAY));
             }
         }
     }

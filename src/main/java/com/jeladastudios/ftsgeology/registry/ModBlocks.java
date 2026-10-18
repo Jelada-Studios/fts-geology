@@ -619,8 +619,19 @@ public final class ModBlocks {
                     .strength(3.0F, 6.0F)
                     .noOcclusion()));
 
+    // The same three hung on a wall; one item places either (see ModItems).
+    public static final RegistryObject<Block> WALL_BAROMETER = wallInstrument("wall_barometer", com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock.Instrument.BAROMETER, Block.box(4, 1, 13, 12, 15, 16), Blocks.DARK_OAK_PLANKS, MapColor.COLOR_BROWN);
+    public static final RegistryObject<Block> WALL_HYGROMETER = wallInstrument("wall_hygrometer", com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock.Instrument.HYGROMETER, Block.box(3.5, 0, 11.5, 12.5, 12, 16), Blocks.SPRUCE_PLANKS, MapColor.PODZOL);
+    public static final RegistryObject<Block> WALL_THERMOMETER = wallInstrument("wall_thermometer", com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock.Instrument.THERMOMETER, Block.box(6, 0, 13, 10, 16, 16), Blocks.BIRCH_PLANKS, MapColor.SAND);
+
     private static RegistryObject<Block> instrument(String name, com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock.Instrument kind, Block like, MapColor color) {
         return BLOCKS.register(name, () -> new com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock(kind,
+                BlockBehaviour.Properties.copy(like).mapColor(color).strength(1.5F, 3.0F).noOcclusion()));
+    }
+
+    private static RegistryObject<Block> wallInstrument(String name, com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock.Instrument kind,
+                                                        net.minecraft.world.phys.shapes.VoxelShape north, Block like, MapColor color) {
+        return BLOCKS.register(name, () -> new com.jeladastudios.ftsgeology.block.WallInstrumentBlock(kind, north,
                 BlockBehaviour.Properties.copy(like).mapColor(color).strength(1.5F, 3.0F).noOcclusion()));
     }
 

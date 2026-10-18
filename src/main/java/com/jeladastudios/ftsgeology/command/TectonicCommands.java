@@ -371,6 +371,9 @@ public final class TectonicCommands {
                                                 .then(Commands.argument("tab", IntegerArgumentType.integer(0, 4))
                                                         .executes(ctx -> openStation(ctx, net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(ctx, "via"),
                                                                 IntegerArgumentType.getInteger(ctx, "tab")))))))
+                                // A terminal read as text, for a console: the instruments it finds and what they read now.
+                                .then(Commands.literal("read").then(Commands.argument("pos", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
+                                        .executes(ctx -> readTerminal(ctx))))
                                 .then(Commands.literal("rename").then(Commands.argument("pos", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
                                         .then(Commands.argument("name", StringArgumentType.greedyString()).executes(ctx -> {
                                             BlockPos p = net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(ctx, "pos");
@@ -498,6 +501,25 @@ public final class TectonicCommands {
         data.putInt("Tab", tab);
         com.jeladastudios.ftsgeology.network.ModNetwork.CHANNEL.send(net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> player),
                 new com.jeladastudios.ftsgeology.network.TerminalPacket(pos, data, true));
+        return 1;
+    }
+
+    /** /geology station read &lt;pos&gt;: a terminal's instruments (kind and place) and their readings now, as a line. */
+    static int readTerminal(CommandContext<CommandSourceStack> ctx) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        ServerLevel level = ctx.getSource().getLevel();
+        BlockPos pos = net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(ctx, "pos");
+        if (!(level.getBlockEntity(pos) instanceof com.jeladastudios.ftsgeology.blockentity.WeatherTerminalBlockEntity be)) {
+            ctx.getSource().sendFailure(Component.literal("no terminal there"));
+            return 0;
+        }
+        StringBuilder sb = new StringBuilder("terminal " + pos.toShortString() + ":");
+        for (var e : be.instruments(level).entrySet()) {
+            sb.append(' ').append(e.getKey().key()).append('@').append(e.getValue().toShortString().replace(" ", ""))
+                    .append('(').append(net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(level.getBlockState(e.getValue()).getBlock()).getPath()).append(')');
+        }
+        net.minecraft.nbt.CompoundTag now = be.data(level).getCompound("Now");
+        sb.append(" now=").append(now);
+        ctx.getSource().sendSuccess(() -> Component.literal(sb.toString()).withStyle(ChatFormatting.AQUA), true);
         return 1;
     }
 
