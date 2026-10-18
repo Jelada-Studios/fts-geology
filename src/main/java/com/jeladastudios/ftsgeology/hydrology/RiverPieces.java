@@ -131,6 +131,12 @@ final class RiverPieces {
     /** How far round a river bends, in its own half widths: a bend two to three channel widths across. */
     private static final double FILLET = 5.0;
     /**
+     * A wide river's curve may run where the ground stands no more than this over the ground at the crossings, blocks
+     * (WIDE_BENDS): the valley's floor, a block and a half over the water, not its sides, which rise two blocks for
+     * every block out.
+     */
+    private static final double WIDE_RISE = 4.0;
+    /**
      * How far from a straight line the grid's way may stray before it is kept, in half widths: a wide river does not
      * follow every kink of a trace laid out a grid step at a time.
      */
@@ -162,6 +168,10 @@ final class RiverPieces {
     private final boolean seaBeds;
     /** A river's turn between two cells shared between them (SMOOTH_BENDS): see {@link #heading}. */
     private final boolean bends;
+    /** A wide river's bends taken over as many cells as its width asks (WIDE_BENDS): see {@link #heading} and {@link #curve}. */
+    private final boolean wide;
+    /** Cells drawn as one curve, and cells where the curve strayed and the old way was drawn instead. */
+    final LongAdder curved = new LongAdder(), cornered = new LongAdder();
     final int areaMin;
     /** Blocks between the points a way is traced over and a lake is flooded on. */
     final int grid;
@@ -197,6 +207,8 @@ final class RiverPieces {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEA_BEDS);
         this.bends = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SMOOTH_BENDS);
+        this.wide = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.WIDE_BENDS);
         this.areaMin = areaMin;
         // Eight grid steps to a cell. Every grid point is a read of the ground, and a finer grid made the rivers cost
         // several times what the lattice did; the ground itself is no finer than this in either world.
@@ -1547,13 +1559,16 @@ final class RiverPieces {
             e = new double[]{lat.x(u), lat.z(u)};
             tE = fu - 1.0;
         }
-        List<double[]> path = route(c, s, e, null);
+        List<double[]> path = main == Long.MIN_VALUE || r == Long.MIN_VALUE ? null : widePath(c, u, main, r, s, e, halfFor(lat.area(u)));
         if (path == null) {
-            fallbacks.increment();
-            path = new ArrayList<>(List.of(s, new double[]{lat.x(u), lat.z(u)}, e));
-        } else {
-            path = fit(c, path, main == Long.MIN_VALUE ? null : heading(main, u),
-                    r == Long.MIN_VALUE ? null : heading(u, r), halfFor(lat.area(u)));
+            path = route(c, s, e, null);
+            if (path == null) {
+                fallbacks.increment();
+                path = new ArrayList<>(List.of(s, new double[]{lat.x(u), lat.z(u)}, e));
+            } else {
+                path = fit(c, path, main == Long.MIN_VALUE ? null : heading(main, u),
+                        r == Long.MIN_VALUE ? null : heading(u, r), halfFor(lat.area(u)));
+            }
         }
         double least = r == Long.MIN_VALUE ? Double.NEGATIVE_INFINITY : lr - 1.0;
         List<RiverNetwork.Point> pts = tag(lay(path, tS, tE, wIn, lenIn, halfFor(lat.area(u)), CHANNEL, least,
@@ -1642,29 +1657,36 @@ final class RiverPieces {
             target[i] = (wet != null && wet[i]) || nearSegs(segs, c.x(i), c.z(i), grid);
             any |= target[i];
         }
-        if (!any) {
-            dryJoins.increment();
-            return;
-        }
-        // The river's own banks are dear ground for the way in (ENTRY_ANGLES): routed down the ground alone, a
-        // tributary ran beside its river along the lowest ground for a kilometre or two before it met it, and a
-        // quarter of them came in at under 20 degrees. Made to pay for every step along the bank, the way crosses it
-        // where it first reaches it, straight in.
-        double[] dear = null;
-        if (entries) {
-            dear = new double[c.in.length];
-            double wide = BANK_WIDE * grid;
-            for (int i = 0; i < dear.length; i++) {
-                dear[i] = 1.0;
-                if (!c.in[i] || target[i]) continue;
-                double off = distToSegs(segs, c.x(i), c.z(i));
-                if (off < wide) dear[i] = 1.0 + BANK_COST * (1.0 - off / wide);
+        List<double[]> path = null;
+        if (any) {
+            // The river's own banks are dear ground for the way in (ENTRY_ANGLES): routed down the ground alone, a
+            // tributary ran beside its river along the lowest ground for a kilometre or two before it met it, and a
+            // quarter of them came in at under 20 degrees. Made to pay for every step along the bank, the way crosses
+            // it where it first reaches it, straight in.
+            double[] dear = null;
+            if (entries) {
+                dear = new double[c.in.length];
+                double wide = BANK_WIDE * grid;
+                for (int i = 0; i < dear.length; i++) {
+                    dear[i] = 1.0;
+                    if (!c.in[i] || target[i]) continue;
+                    double off = distToSegs(segs, c.x(i), c.z(i));
+                    if (off < wide) dear[i] = 1.0 + BANK_COST * (1.0 - off / wide);
+                }
             }
+            path = route(c, s, null, target, dear);
         }
-        List<double[]> path = route(c, s, null, target, dear);
         if (path == null) {
-            dryJoins.increment();
-            return;
+            // A wide river's curve may run past the cell's own grid (WIDE_BENDS), where no grid point lies near the
+            // water: then the way in goes straight to the nearest water drawn. Left out, the river coming in ended in
+            // the air at the crossing, taken on by nothing.
+            // However far: the water drawn lies within a cell and a half of the node, and so then does the way in.
+            double[] snap = wide && !segs.isEmpty() ? nearestOnSegs(segs, s[0], s[1]) : null;
+            if (snap == null) {
+                dryJoins.increment();
+                return;
+            }
+            path = new ArrayList<>(List.of(s));
         }
         double[] last = path.get(path.size() - 1);
         double endWater = wetWater;
@@ -2377,7 +2399,11 @@ final class RiverPieces {
     private List<double[]> fit(Cell c, List<double[]> path, double[] in, double[] out, double half) {
         if (smooth) {
             List<double[]> curved = curve(c, path, in, out, half);
-            if (curved != null) return curved;
+            if (curved != null) {
+                this.curved.increment();
+                return curved;
+            }
+            cornered.increment();
         }
         return tidy(c, lead(c, path, in, out), half);
     }
@@ -2430,6 +2456,11 @@ final class RiverPieces {
         List<double[]> curve = new ArrayList<>();
         curve.add(s);
         double step = Math.max(1.0, 0.5 * grid);
+        // A wide river's curve may swing out of the cell as far as its bend is long, over the valley's floor only
+        // (WIDE_BENDS): ground no higher than the crossings' by WIDE_RISE. Kept to a grid step out, a river sixty wide
+        // could not take a turn on the radius its heading asked for, and the old way, a corner, was drawn.
+        double escape = wide ? Math.max(grid, Math.min(FILLET * half, lat.cell)) : grid;
+        double floor = wide && escape > grid ? Math.max(read(s[0], s[1]), read(e[0], e[1])) + WIDE_RISE : Double.NaN;
         for (int i = 0; i < m - 1; i++) {
             double[] a = p.get(i), b = p.get(i + 1), ta = t[i], tb = t[i + 1];
             double[] chord = {a[0], a[1], b[0], b[1]};
@@ -2439,11 +2470,194 @@ final class RiverPieces {
                 double h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
                 double x = h00 * a[0] + h10 * ta[0] + h01 * b[0] + h11 * tb[0];
                 double z = h00 * a[1] + h10 * ta[1] + h01 * b[1] + h11 * tb[1];
-                if (!c.contains(x, z) && distToSeg(chord, x, z) > grid) return null;
+                if (!c.contains(x, z)) {
+                    double off = distToSeg(chord, x, z);
+                    if (off > escape) return null;
+                    if (off > grid && read(x, z) > floor) return null;
+                }
                 curve.add(new double[]{x, z});
             }
         }
         return curve;
+    }
+
+    /**
+     * The controls gathered up and down a wide river past its crossings, two: the one the curve runs to and the one
+     * that sets its heading there; and the most cells walked for them, far more than two controls ever take, so the
+     * two cells at a crossing gather the same controls and draw the same curve. Stopped short at a count of cells,
+     * the cell further up found a control the other had not, and the pieces met with a jog.
+     */
+    private static final int WIDE_WALK = 48, WIDE_CONTROLS = 2;
+
+    /**
+     * How far apart a wide river's control points lie along it, in lengths of its bend ({@link #FILLET} half widths): a
+     * curve through points this far apart rounds a right angle of the lattice between them on about a third of their
+     * spacing, a bend of a few widths.
+     */
+    private static final double WIDE_SPAN = 3.0;
+
+    /**
+     * The share of a river's crossings that are control points, by its width at a node: the cell over the spacing the
+     * bend asks for, 1 for a river narrow enough that the cell itself is wider than that, which keeps its old ways.
+     */
+    private double controlShare(long node) {
+        double span = WIDE_SPAN * FILLET * halfFor(lat.area(node));
+        return span <= lat.cell ? 1.0 : lat.cell / span;
+    }
+
+    /**
+     * Whether the crossing from {@code a} into {@code b} is one of the control points a wide river's curve runs through
+     * (WIDE_BENDS, see {@link #widePath}): every crossing where either cell is narrow, or where the river begins, ends,
+     * joins a bigger one or meets a lake or the sea, so the old ways and the new meet exactly there; otherwise the
+     * river's share of them by the hash of the pair, read alike from both cells.
+     */
+    private boolean control(long a, long b) {
+        double share = controlShare(b);
+        if (share >= 1.0 || controlShare(a) >= 1.0 || !isRiver(a) || !isRiver(b) || lat.isSea(b) || underLake(a) || underLake(b)) return true;
+        // A river joining a bigger one ends at the crossing, where the join picks it up: exactly there.
+        long[] ds = riverDonors(b, null);
+        if (ds.length == 0 || ds[0] != a) return true;
+        long lo = Math.min(a, b), hi = Math.max(a, b);
+        return SeedHash.rand01(SeedHash.mix(seed ^ (lo * 0x9E3779B97F4A7C15L) ^ (hi * 0xC2B2AE3D27D4EB4FL))) < share;
+    }
+
+    /**
+     * A wide river's way through a cell as its piece of one curve run along the river (WIDE_BENDS): a Catmull-Rom curve
+     * through the control points among the crossings up and down the river, which the river passes through, the other
+     * crossings only near. The cell draws the curve from the point of it that stands for its crossing in to the one for
+     * its crossing out, each the curve's point at the crossing's own share of the way between the controls either side,
+     * read alike from both cells, so the pieces meet. A river drawn through every crossing turned a right angle of the
+     * lattice inside one cell whatever the heading there: a radius under a cell, a width and a half on a river sixty
+     * wide, where a real one bends on three to five widths. Null for a narrow river, a head or a sink. Where the curve
+     * leaves the valley's floor (ground over the crossings' by WIDE_RISE) or strays a cell and a half from the node,
+     * the old way is drawn, but between the curve's own crossing points, so the pieces still meet.
+     */
+    private List<double[]> widePath(Cell c, long u, long main, long r, double[] s, double[] e, double half) {
+        if (!wide || controlShare(u) >= 1.0) return null;
+        // The controls in flow order: up the biggest donors from the crossing in, the crossings in and out where they
+        // are controls, then down the receivers from the crossing out.
+        List<double[]> up = new ArrayList<>();
+        long cur = main;
+        for (int i = 0; i < WIDE_WALK && up.size() < WIDE_CONTROLS; i++) {
+            long[] ds = riverDonors(cur, null);
+            if (ds.length == 0 || underLake(cur)) {
+                up.add(new double[]{lat.x(cur), lat.z(cur)});
+                break;
+            }
+            long d = ds[0];
+            if (control(d, cur)) up.add(handoff(d, cur));
+            cur = d;
+        }
+        if (up.isEmpty()) return null;
+        List<double[]> pts = new ArrayList<>();
+        for (int i = up.size() - 1; i >= 0; i--) pts.add(up.get(i));
+        boolean sControl = control(main, u), eControl = control(u, r);
+        int is = pts.size() - 1;
+        if (sControl) {
+            pts.add(s);
+            is = pts.size() - 1;
+        }
+        int ie = pts.size() - 1;
+        if (eControl) {
+            pts.add(e);
+            ie = pts.size() - 1;
+        }
+        cur = r;
+        int found = 0;
+        for (int i = 0; i < WIDE_WALK && found < WIDE_CONTROLS; i++) {
+            long rr = lat.receiver(cur);
+            if (rr == Long.MIN_VALUE || underLake(cur) || lat.isSea(cur)) {
+                pts.add(new double[]{lat.x(cur), lat.z(cur)});
+                found++;
+                break;
+            }
+            if (control(cur, rr)) {
+                pts.add(handoff(cur, rr));
+                found++;
+            }
+            cur = rr;
+        }
+        if (ie + 1 >= pts.size() || is + 1 >= pts.size()) return null;
+        double gs = is + (sControl ? 0.0 : along(main, u));
+        double ge = ie + (eControl ? 0.0 : along(u, r));
+        if (ge <= gs + 1e-6) return null;
+        // The curve sampled from gs to ge, segment by segment, and looked at against the floor and the cell.
+        double floor = Math.max(read(s[0], s[1]), read(e[0], e[1])) + WIDE_RISE;
+        double step = Math.max(1.0, 0.5 * grid), far = 1.6 * lat.cell;
+        List<double[]> out = new ArrayList<>();
+        boolean clean = true;
+        for (int i = (int) Math.floor(gs); i < Math.ceil(ge); i++) {
+            double t0 = Math.max(0.0, gs - i), t1 = Math.min(1.0, ge - i);
+            if (t1 <= t0) continue;
+            double[] a = pts.get(i), b = pts.get(i + 1);
+            int steps = Math.max(1, (int) Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * (t1 - t0) / step));
+            for (int k = out.isEmpty() ? 0 : 1; k <= steps; k++) {
+                double[] p = spline(pts, i, t0 + (t1 - t0) * k / steps);
+                if (clean && (Math.hypot(p[0] - lat.x(u), p[1] - lat.z(u)) > far || read(p[0], p[1]) > floor)) clean = false;
+                out.add(p);
+            }
+        }
+        if (out.size() < 2) return null;
+        if (clean) {
+            curved.increment();
+            return out;
+        }
+        cornered.increment();
+        double[] s2 = out.get(0), e2 = out.get(out.size() - 1);
+        List<double[]> old = route(c, s2, e2, null);
+        if (old == null) return new ArrayList<>(List.of(s2, e2));
+        return fit(c, old, null, null, half);
+    }
+
+    /**
+     * How far along the curve's segment the crossing from {@code a} into {@code b}, not a control itself, stands: its
+     * share of the lattice's own way from the control before it to the control after, by length from crossing to
+     * crossing, read alike from both cells. Projected on the chord between the controls, two crossings of a way that
+     * doubled back came out of order, and the cell between them, finding nothing to draw, fell back to the old way
+     * while its neighbours kept to the curve: the pieces met with a jog.
+     */
+    private double along(long a, long b) {
+        double[] p = handoff(a, b);
+        double up = 0.0, down = 0.0;
+        long cur = a;
+        for (int i = 0; i < WIDE_WALK; i++) {
+            long[] ds = riverDonors(cur, null);
+            if (ds.length == 0 || underLake(cur)) {
+                up += Math.hypot(lat.x(cur) - p[0], lat.z(cur) - p[1]);
+                break;
+            }
+            long d = ds[0];
+            double[] q = handoff(d, cur);
+            up += Math.hypot(q[0] - p[0], q[1] - p[1]);
+            p = q;
+            if (control(d, cur)) break;
+            cur = d;
+        }
+        p = handoff(a, b);
+        cur = b;
+        for (int i = 0; i < WIDE_WALK; i++) {
+            long rr = lat.receiver(cur);
+            if (rr == Long.MIN_VALUE || underLake(cur) || lat.isSea(cur)) {
+                down += Math.hypot(lat.x(cur) - p[0], lat.z(cur) - p[1]);
+                break;
+            }
+            double[] q = handoff(cur, rr);
+            down += Math.hypot(q[0] - p[0], q[1] - p[1]);
+            p = q;
+            if (control(cur, rr)) break;
+            cur = rr;
+        }
+        double len = up + down;
+        return len < 1e-9 ? 0.5 : Math.max(0.01, Math.min(0.99, up / len));
+    }
+
+    /** The point {@code t} of the way along segment {@code i} of the Catmull-Rom curve through {@code pts}. */
+    private static double[] spline(List<double[]> pts, int i, double t) {
+        double[] p0 = pts.get(Math.max(0, i - 1)), p1 = pts.get(i), p2 = pts.get(i + 1), p3 = pts.get(Math.min(pts.size() - 1, i + 2));
+        double m1x = (p2[0] - p0[0]) * 0.5, m1z = (p2[1] - p0[1]) * 0.5, m2x = (p3[0] - p1[0]) * 0.5, m2z = (p3[1] - p1[1]) * 0.5;
+        double t2 = t * t, t3 = t2 * t;
+        double h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
+        return new double[]{h00 * p1[0] + h10 * m1x + h01 * p2[0] + h11 * m2x, h00 * p1[1] + h10 * m1z + h01 * p2[1] + h11 * m2z};
     }
 
     /**
@@ -2555,7 +2769,7 @@ final class RiverPieces {
      */
     private double[] heading(long from, long to) {
         if (!bends) return across(from, to);
-        double[] before = crossingInto(from), after = crossingOutOf(to);
+        double[] before = crossingInto(from, 1), after = crossingOutOf(to, 1);
         if (before == null || after == null) return across(from, to);
         double tx = after[0] - before[0], tz = after[1] - before[1], tl = Math.hypot(tx, tz);
         if (tl < 1e-9) return across(from, to);
@@ -2565,18 +2779,33 @@ final class RiverPieces {
         return new double[]{tx / tl, tz / tl};
     }
 
-    /** Where the river comes into {@code u}'s cell: its biggest donor's crossing, or the node itself at a head. */
-    private double[] crossingInto(long u) {
-        long[] ds = riverDonors(u, null);
-        if (ds.length == 0) return new double[]{lat.x(u), lat.z(u)};
-        return handoff(ds[0], u);
+    /**
+     * Where the river came into the cell {@code k} cells up its biggest donors from {@code u}: that cell's crossing in,
+     * or the node itself at a head, or the last crossing found where the river is shorter than that.
+     */
+    private double[] crossingInto(long u, int k) {
+        long cur = u;
+        double[] at = null;
+        for (int i = 0; i < k; i++) {
+            long[] ds = riverDonors(cur, null);
+            if (ds.length == 0) return at != null ? at : new double[]{lat.x(cur), lat.z(cur)};
+            at = handoff(ds[0], cur);
+            cur = ds[0];
+        }
+        return at;
     }
 
-    /** Where the river goes on out of {@code u}'s cell: its crossing into its receiver, or the node itself at a sink. */
-    private double[] crossingOutOf(long u) {
-        long r = lat.receiver(u);
-        if (r == Long.MIN_VALUE) return new double[]{lat.x(u), lat.z(u)};
-        return handoff(u, r);
+    /** Where the river goes on out of the cell {@code k} cells down its receivers from {@code u}; the node itself at a sink. */
+    private double[] crossingOutOf(long u, int k) {
+        long cur = u;
+        double[] at = null;
+        for (int i = 0; i < k; i++) {
+            long r = lat.receiver(cur);
+            if (r == Long.MIN_VALUE) return at != null ? at : new double[]{lat.x(cur), lat.z(cur)};
+            at = handoff(cur, r);
+            cur = r;
+        }
+        return at;
     }
 
     /**
