@@ -157,6 +157,18 @@ public final class TectonicCommands {
                         .then(Commands.literal("terrain")
                                 // The generator's ground along a line from here, without loading a chunk.
                                 .then(Commands.literal("here").executes(TerrainCommands::terrainHere))
+                                // The season's snow looked at round here now, not at the next round (Serene Seasons).
+                                .then(Commands.literal("snow").then(Commands.argument("reach", IntegerArgumentType.integer(0, 12))
+                                        .executes(ctx -> {
+                                            var at = ctx.getSource().getPosition();
+                                            int n = com.jeladastudios.ftsgeology.worldgen.SeasonalSnow.lookAround(
+                                                    net.minecraft.core.SectionPos.blockToSectionCoord((int) Math.floor(at.x)),
+                                                    net.minecraft.core.SectionPos.blockToSectionCoord((int) Math.floor(at.z)),
+                                                    IntegerArgumentType.getInteger(ctx, "reach"));
+                                            ctx.getSource().sendSuccess(() -> Component.literal(n + " chunks queued; "
+                                                    + com.jeladastudios.ftsgeology.worldgen.SeasonalSnow.summary()), false);
+                                            return n;
+                                        })))
                                 // The router's density down this column: a cliff in the offset, or a lump of noise.
                                 .then(Commands.literal("column").executes(TerrainCommands::terrainColumn))
                                 // Where the ground jumps at a plate's edge, for a test.
@@ -423,7 +435,8 @@ public final class TectonicCommands {
                                     var lv = ctx.getSource().getLevel();
                                     double phase = com.jeladastudios.ftsgeology.compat.SereneSeasons.phase(lv);
                                     String line = com.jeladastudios.ftsgeology.weather.RainClimate.describe(lv, (int) at.x, (int) at.z)
-                                            + (Double.isNaN(phase) ? "" : ", rivers +" + com.jeladastudios.ftsgeology.hydrology.SeasonalRivers.stage(lv, (int) at.x, (int) at.z, phase));
+                                            + (Double.isNaN(phase) ? "" : ", rivers +" + com.jeladastudios.ftsgeology.hydrology.SeasonalRivers.stage(lv, (int) at.x, (int) at.z, phase)
+                                            + "; " + com.jeladastudios.ftsgeology.worldgen.SeasonalSnow.summary());
                                     ctx.getSource().sendSuccess(() -> Component.literal(line), false);
                                     return 1;
                                 }))

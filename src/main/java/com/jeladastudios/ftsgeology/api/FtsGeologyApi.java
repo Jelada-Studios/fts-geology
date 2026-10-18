@@ -44,7 +44,7 @@ public final class FtsGeologyApi {
     private FtsGeologyApi() {}
 
     /** This API's version: raised when something is added, never when something is taken away. Ask {@code >= 3}. */
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
 
     // === The server ==========================================================
 
@@ -129,9 +129,45 @@ public final class FtsGeologyApi {
     /**
      * The rock that lies at a point by the mod's lithology -- what the plates put there before any soil, as it shows on
      * a cliff -- as a block state; plain stone where the model has nothing particular, or outside the mod's world.
+     *
+     * <p><b>Never from a worldgen feature:</b> it reads the ground off the level, which waits on the server thread for
+     * the chunk, and the server thread is waiting for the feature. From a feature use
+     * {@link #surfaceRock(net.minecraft.world.level.WorldGenLevel, int, int, int)} with the region the feature is given.</p>
      */
     public static BlockState surfaceRock(ServerLevel level, int x, int y, int z) {
         return com.jeladastudios.ftsgeology.worldgen.lithology.LithologyRule.rockState(level, x, y, z);
+    }
+
+    /**
+     * The same from a worldgen feature (version 4): the ground is read off the region the feature is given, whose
+     * chunks are in hand, so nothing waits. The column must lie in the region, as a feature's own writes must.
+     */
+    public static BlockState surfaceRock(net.minecraft.world.level.WorldGenLevel region, int x, int y, int z) {
+        return com.jeladastudios.ftsgeology.worldgen.lithology.LithologyRule.rockState(region, x, y, z);
+    }
+
+    /**
+     * A fall on a river (version 4): where the water lands, at the foot of the fall, and the water above and below it.
+     */
+    public record Fall(int x, int z, double top, double bottom) {}
+
+    /**
+     * The falls of the mod's rivers near a point (version 4): every length of river in the open whose water comes down
+     * {@code minDrop} blocks or more over its own run, the length starting within {@code radius} blocks of the point.
+     * The water falls as a curtain down each such step and scours a plunge pool at its foot where the drop is four
+     * blocks (the tall and relief worlds: ten) or more. Falls come where a river's valley is steep -- a gorge, a lake's
+     * outlet, a mountain stream -- not on a plain; in the normal world a four-block step wants a mountain cell. The
+     * lengths not yet worked out are left out: ask again later for a cold region. Empty outside the mod's world.
+     */
+    public static List<Fall> falls(ServerLevel level, int x, int z, int radius, double minDrop) {
+        if (!isGeologyWorld(level)) return List.of();
+        List<Fall> out = new java.util.ArrayList<>();
+        for (RiverNetwork.Point p : RiverNetwork.lengthsStartingIn(x - radius, z - radius, x + radius, z + radius)) {
+            double drop = p.water() - p.waterEnd();
+            if (drop < minDrop) continue;
+            out.add(new Fall(Math.round(p.ex()), Math.round(p.ez()), p.water(), p.waterEnd()));
+        }
+        return out;
     }
 
     /** The soils the mod paints by the rock under the ground and the climate. */

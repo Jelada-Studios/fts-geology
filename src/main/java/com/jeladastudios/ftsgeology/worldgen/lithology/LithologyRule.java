@@ -320,12 +320,26 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
      * the model has nothing particular to say, or where the world is not one of the mod's own (see the API).
      */
     public static BlockState rockState(net.minecraft.server.level.ServerLevel level, int x, int y, int z) {
+        return rockState(level, level, x, y, z);
+    }
+
+    /**
+     * The same from a worldgen feature: the ground read off the region the feature is given, whose chunks are in hand,
+     * never off the level, which would wait on the server thread for the chunk -- and the server thread, waiting for
+     * the feature, never gives it (Feel the Nature's river-bank feature, round 171). The column must lie in the region.
+     */
+    public static BlockState rockState(net.minecraft.world.level.WorldGenLevel region, int x, int y, int z) {
+        return rockState(region.getLevel(), region, x, y, z);
+    }
+
+    private static BlockState rockState(net.minecraft.server.level.ServerLevel level, net.minecraft.world.level.LevelReader heights,
+                                        int x, int y, int z) {
         if (!com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level) || !GeyserConfig.LITHOLOGY.get()) {
             return States.ALL[Rock.STONE.ordinal()];
         }
         long seed = TerrainContext.seed();
         Column c = Lithology.column(seed, TerrainContext.params(), x, z);
-        int ground = level.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z) - 1;
+        int ground = heights.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z) - 1;
         Rock r = Lithology.rockAt(seed, c, x, y, z, ground);
         return States.ALL[(r == Rock.KEEP ? Rock.STONE : r).ordinal()];
     }

@@ -239,6 +239,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue STREAMS_DRY_UP;          // a well's cone dries the small streams over it
     public static final ForgeConfigSpec.BooleanValue RIVER_FLOODS;            // rivers over their banks in heavy rain on soaked ground
     public static final ForgeConfigSpec.BooleanValue SEASONAL_RIVERS;         // the rivers' high water of their season (Serene Seasons)
+    public static final ForgeConfigSpec.BooleanValue SEASONAL_SNOW;           // the mountains' snow line down in winter, up in summer (Serene Seasons)
     public static final ForgeConfigSpec.BooleanValue HOLLOW_PONDS;            // rain running off into closed hollows stands there as ponds
     public static final ForgeConfigSpec.BooleanValue LAKE_LEVELS;             // lakes down a block in a long drought
     public static final ForgeConfigSpec.BooleanValue KARST;                  // rivers sink, caves, sinkholes
@@ -1416,6 +1417,13 @@ public final class GeyserConfig {
                         "block over its banks, two at the height of it (a 3-block river runs 6-7 across on a plain), and goes back",
                         "down after. Without Serene Seasons nothing changes.")
                 .define("seasonalRivers", true);
+        SEASONAL_SNOW = b
+                .comment("Where Serene Seasons keeps the seasons, the mountains' snow line comes down through the winter and goes",
+                        "back up through the summer: in the mod's own worlds, round the players, gentle ground between the summer's",
+                        "line and the day's takes snow, deeper the higher it stands and the deeper the winter, and loses it again",
+                        "as the line climbs past it in spring. The snow the world was made with, above the summer's line, stays.",
+                        "Without Serene Seasons nothing changes.")
+                .define("seasonalSnow", true);
         HOLLOW_PONDS = b
                 .comment("Rain the soaked ground cannot take in runs off; what runs into a closed hollow stands there as a pond,",
                         "as deep as the hollow holds up to the lowest point of its rim and no deeper than the water that gathered,",
