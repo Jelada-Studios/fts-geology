@@ -46,7 +46,8 @@ public final class TectonicCommands {
     @SubscribeEvent
     public static void onCommand(net.minecraftforge.event.CommandEvent event) {
         String cmd = event.getParseResults().getReader().getString();
-        if (cmd.startsWith("geology") || cmd.startsWith("/geology")) {
+        // Run through /execute too: placed with "positioned", a river hash read only the squares already built.
+        if (cmd.startsWith("geology") || cmd.startsWith("/geology") || cmd.contains(" run geology ")) {
             com.jeladastudios.ftsgeology.hydrology.RiverNetwork.mayWaitThisTick(
                     event.getParseResults().getContext().getSource().getServer());
         }
