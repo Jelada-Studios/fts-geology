@@ -46,22 +46,26 @@ public final class VolcanoCellPrewarm {
             int cx = Math.floorDiv(p.getBlockX(), cell), cz = Math.floorDiv(p.getBlockZ(), cell);
             for (int dx = -RINGS; dx <= RINGS; dx++) {
                 for (int dz = -RINGS; dz <= RINGS; dz++) {
-                    int x = cx + dx, z = cz + dz;
-                    if (VolcanoField.known(x, z)) continue;
-                    long key = ((long) x << 32) ^ (z & 0xFFFFFFFFL);
-                    if (!QUEUED.add(key)) continue;
-                    WORKER.execute(() -> {
-                        try {
-                            if (level.getServer().isRunning()) VolcanoField.warm(level, x, z);
-                        } catch (RuntimeException e) {
-                            GeysersMod.LOGGER.debug("Volcano cell {},{} not worked out ahead: {}", x, z, e.toString());
-                        } finally {
-                            QUEUED.remove(key);
-                        }
-                    });
+                    queue(level, cx + dx, cz + dz);
                 }
             }
         }
+    }
+
+    /** Has a cell worked out on this thread, unless it is known or queued already. */
+    static void queue(ServerLevel level, int x, int z) {
+        if (VolcanoField.known(x, z)) return;
+        long key = ((long) x << 32) ^ (z & 0xFFFFFFFFL);
+        if (!QUEUED.add(key)) return;
+        WORKER.execute(() -> {
+            try {
+                if (level.getServer().isRunning()) VolcanoField.warm(level, x, z);
+            } catch (RuntimeException e) {
+                GeysersMod.LOGGER.debug("Volcano cell {},{} not worked out ahead: {}", x, z, e.toString());
+            } finally {
+                QUEUED.remove(key);
+            }
+        });
     }
 
     @SubscribeEvent

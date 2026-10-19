@@ -480,7 +480,8 @@ public final class FtsGeologyApi {
     /**
      * Whether a large volcano's crater lies within {@code radius} blocks of a column (only one not extinct, with
      * {@code activeOnly}). Unlike {@link #nearActiveVent} it reads nothing loaded: the same at world generation as later,
-     * and safe there. Any thread.
+     * and safe there. Any thread; on the server's thread, ground no volcano search has reached yet reads as none until a
+     * background thread has worked it out, a second or so.
      */
     public static boolean nearVolcano(ServerLevel level, int x, int z, int radius, boolean activeOnly) {
         for (var s : com.jeladastudios.ftsgeology.volcano.VolcanoField.sitesInBox(level, x - radius, z - radius, x + radius, z + radius)) {
@@ -492,7 +493,8 @@ public final class FtsGeologyApi {
 
     /**
      * Whether a live vent lies within {@code radius} blocks of a column: the crater of a large volcano that is not extinct,
-     * or a geyser's vent loaded now. It reads what is loaded: not for world generation (see {@link #nearVolcano}).
+     * or a geyser's vent loaded now. It reads what is loaded: not for world generation (see {@link #nearVolcano}, also for
+     * the server's thread).
      */
     public static boolean nearActiveVent(ServerLevel level, int x, int z, int radius) {
         for (var s : com.jeladastudios.ftsgeology.volcano.VolcanoField.sitesInBox(level, x - radius, z - radius, x + radius, z + radius)) {

@@ -164,6 +164,7 @@ final class SiteCheck {
         int[] probe = VolcanoBuilder.largeFootprint(level, x, sea - 30, z, magnitude, type, seed, setting, age, warmth);
         if (probe == null) return refuse(refused, type, OTHER, x, z, "no island plan");
         int foot = probe[4];
+        warm(level, gen, rs, x, z, foot);
 
         int[] floors = new int[17];
         int dryMid = 0, dryFoot = 0, n = 0;
@@ -265,6 +266,41 @@ final class SiteCheck {
     /** Water this deep under a probe is a lake or the sea; anything shallower is a river the mountain buries. */
     private static final int DEEP_WATER = 4;
 
+    /** Threads the probes of a check are worked out on side by side. */
+    private static final java.util.concurrent.ExecutorService PROBES = java.util.concurrent.Executors.newFixedThreadPool(
+            Math.max(2, Math.min(8, Runtime.getRuntime().availableProcessors() / 2)), r -> {
+                Thread t = new Thread(r, "FTs Geology volcano probes");
+                t.setDaemon(true);
+                return t;
+            });
+
+    /**
+     * The seventeen probes a check reads, worked out side by side before it reads them one by one. A probe's height cuts
+     * the rivers round it in, and the first probe on a square of the river network builds that square, a second or
+     * more; read in turn, a check over ground nobody had been to paid for its squares one after another, and the chunks
+     * of a player just arrived waited the sum (a cell four seconds). Worked out together they wait about the longest
+     * one, and the check then reads the very same heights, in its own order.
+     */
+    private static void warm(ServerLevel level, ChunkGenerator gen, RandomState rs, int x, int z, int foot) {
+        java.util.concurrent.CompletableFuture<?>[] parts = new java.util.concurrent.CompletableFuture<?>[17];
+        int n = 0;
+        for (int ring = 0; ring <= 2; ring++) {
+            int count = ring == 0 ? 1 : 8;
+            for (int i = 0; i < count; i++) {
+                double a = Math.PI * 2 * i / 8 + ring * 0.39;
+                double r = foot * ring / 2.0;
+                int px = x + (int) Math.round(Math.cos(a) * r);
+                int pz = z + (int) Math.round(Math.sin(a) * r);
+                parts[n++] = java.util.concurrent.CompletableFuture.runAsync(() -> heights(gen, px, pz, level, rs), PROBES);
+            }
+        }
+        try {
+            java.util.concurrent.CompletableFuture.allOf(parts).join();
+        } catch (java.util.concurrent.CompletionException e) {
+            // The check reads the probe itself, and fails there as it would have.
+        }
+    }
+
     /**
      * Whether a large volcano of this type can stand here, from the generator's own terrain rather than
      * the world, which for most of these cells does not exist yet.
@@ -278,6 +314,7 @@ final class SiteCheck {
 
         int foot = footAt(level, x, z, type, seed);
         if (foot <= 0) return refuse(refused, type, OTHER, x, z, "no plan");
+        warm(level, gen, rs, x, z, foot);
 
         // The centre, then eight points half way out and eight at the foot.
         int[] ground = new int[17];

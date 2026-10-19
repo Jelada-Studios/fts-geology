@@ -92,6 +92,9 @@ public final class VolcanoField {
     /** A worked-out cell: its volcano, if any, and the candidates turned down on the way. */
     private record Cell(Site site, int[] refused) {}
 
+    /** A cell the asking thread may not work out, read meanwhile: no volcano. */
+    private static final Cell UNKNOWN = new Cell(null, new int[VolcanoType.values().length * REASONS]);
+
     /** One structure set's possible start chunk, whose answer is kept while a cell is worked out. */
     record StructureKey(int set, long chunk) {}
 
@@ -453,6 +456,16 @@ public final class VolcanoField {
     private static Cell cell(ServerLevel level, int cx, int cz) {
         long key = ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
         CompletableFuture<Cell> hit = CACHE.get(key);
+        // The server's thread outside the mod's commands reads no river it would have to wait for (RiverNetwork) and, in
+        // the relief world, blunt ground (ServerThreadGround): a cell worked out there -- a geology map, a lightning
+        // strike, an addon asking -- set its volcano down somewhere else than a worker would, and was kept for every
+        // chunk after, so the volcano could change place between one session and the next. It is worked out on the
+        // cells' own thread instead, and reads as empty until then.
+        boolean blunt = level.getServer().isSameThread() && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.serverThread();
+        if (blunt && (hit == null || !hit.isDone())) {
+            if (hit == null) VolcanoCellPrewarm.queue(level, cx, cz);
+            return UNKNOWN;
+        }
         if (hit == null) {
             if (CACHE.size() > 50_000) CACHE.clear();
             CompletableFuture<Cell> mine = new CompletableFuture<>();

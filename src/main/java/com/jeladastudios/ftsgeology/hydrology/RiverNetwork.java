@@ -160,8 +160,8 @@ public final class RiverNetwork {
         return pieces;
     }
 
-    /** Whether the asking thread is the server's, which never waits for a square to be worked out. */
-    static boolean serverThread() {
+    /** Whether the asking thread is the server's, which never waits for a square to be worked out (outside the mod's commands). */
+    public static boolean serverThread() {
         return mustNotWait();
     }
 

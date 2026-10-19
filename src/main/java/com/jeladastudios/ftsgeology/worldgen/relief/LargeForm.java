@@ -261,6 +261,7 @@ public final class LargeForm {
             BLOCKS.clear();
             forSeed = Long.MIN_VALUE;
             COARSE.clear();
+            RIFTS.clear();
             generation++;
         }
     }
@@ -323,8 +324,27 @@ public final class LargeForm {
         return s.boundaryType() == FaultType.DIVERGENT && !s.plateKind().isOceanic() && !s.neighbourKind().isOceanic();
     }
 
-    /** The nearest continental rift's reading at a column, from the plate model alone, or null where none is near. */
+    /**
+     * The nearest continental rift's reading at a column, from the plate model alone, or null where none is near. Kept
+     * a column at a time: the fissure, the crack's heat and the strip ask it of every column the ground is read at, and
+     * the ground is read at a column again for every height a biome or a density is sampled at.
+     */
     static PlateSample riftAt(long seed, GeologyParams p, int x, int z) {
+        long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(x, z);
+        RiftHit hit = RIFTS.get(key);
+        if (hit != null && hit.seed == seed && hit.params == p) return hit.sample;
+        PlateSample s = riftFresh(seed, p, x, z);
+        RIFTS.put(key, new RiftHit(seed, p, s));
+        return s;
+    }
+
+    /** A column's rift reading as kept, with the world it was read for. */
+    private record RiftHit(long seed, GeologyParams params, PlateSample sample) {}
+
+    private static final com.jeladastudios.ftsgeology.util.ColumnCache<RiftHit> RIFTS =
+            new com.jeladastudios.ftsgeology.util.ColumnCache<>(15);
+
+    private static PlateSample riftFresh(long seed, GeologyParams p, int x, int z) {
         TectonicMap.Edges e = TectonicMap.sampleSeededEdges(seed, x, z, p);
         PlateSample best = continentalRift(e.first()) ? e.first() : null;
         for (PlateSample s : e.rest()) {

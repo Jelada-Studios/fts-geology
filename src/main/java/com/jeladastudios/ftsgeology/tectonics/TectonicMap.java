@@ -94,6 +94,9 @@ public final class TectonicMap {
         }
     }
 
+    /** The most edges a cell has: one to each cell of the five by five round it. */
+    private static final int EDGES_MOST = 24;
+
     private static final PlateSample[] NO_SAMPLES = new PlateSample[0];
     private static final double[] NO_GAPS = new double[0];
 
@@ -150,7 +153,7 @@ public final class TectonicMap {
         // 2. The boundaries of this plate's cell. A Voronoi edge is the perpendicular bisector between two centres,
         //    so the distance to an edge is the distance to that bisector: exact, unlike the common
         //    second-nearest-minus-nearest approximation, which bulges where three plates meet.
-        java.util.List<double[]> edges = new java.util.ArrayList<>();
+        java.util.List<double[]> edges = new java.util.ArrayList<>(EDGES_MOST);
         collectEdges(seed, bgx, bgz, bx, bz, px, pz, scale, jitter, edges);
         double[] own = edges.get(0);
         for (double[] e : edges) if (e[0] < own[0]) own = e;
@@ -181,7 +184,7 @@ public final class TectonicMap {
                 if (sep < 1.0e-6) continue;
                 // That plate lies past the bisector between its centre and this one's, so it is at least this far.
                 if (((sx - px) * (sx - px) + (sz - pz) * (sz - pz) - ownD2) / (2.0 * sep) >= reach) continue;
-                java.util.List<double[]> theirs = new java.util.ArrayList<>();
+                java.util.List<double[]> theirs = new java.util.ArrayList<>(EDGES_MOST);
                 collectEdges(seed, cx, cz, sx, sz, px, pz, scale, jitter, theirs);
                 double near = Double.MAX_VALUE;
                 for (double[] e : theirs) near = Math.min(near, e[0]);
