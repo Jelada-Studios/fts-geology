@@ -18,8 +18,11 @@ public final class ReliefRoles {
 
     /** How deep a hollow's fill must be for its plain to be an alluvial one, metres. */
     private static final double FILLED_PLAIN = 25.0;
-    /** The heat beside a rift's crack from which the ground is the geothermal basin's: a little over where its floor starts. */
-    private static final double RIFT_BASIN = 0.35;
+    /**
+     * The heat beside a rift's crack from which the ground is the geothermal basin's: some twenty blocks of a field
+     * (round 173; at 0.35 the biome ran forty blocks out over grass).
+     */
+    private static final double RIFT_BASIN = 0.5;
 
     public static Role decide(long seed, GeologyParams p, int x, int z) {
         double[][] s = SCRATCH.get();
@@ -34,8 +37,9 @@ public final class ReliefRoles {
         double rough = c[ReliefGround.LOWMTN] + c[ReliefGround.MTN];
         if (f[LargeForm.PLUME] >= 0.55 + j && flat > 0.5) return Role.GEOTHERMAL_BASIN;
         if (f[LargeForm.GRABEN] > 0.45 + j) {
-            // The heat along a continental rift's fissure (RIFT_FIELDS): the band beside the crack where the basin's
-            // floor is laid is the basin's biome too, so what goes with the basin goes with the crack.
+            // The heat along a continental rift's fissure (RIFT_FIELDS): the hottest of the band beside the crack, some
+            // twenty blocks of it in a field, is the basin's biome too, so what goes with the basin goes with the crack;
+            // the altered ground fading out past it is the rift's valley.
             if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_FIELDS)
                     && ReliefGround.axisHeat(x, z) >= RIFT_BASIN) {
                 return Role.GEOTHERMAL_BASIN;

@@ -127,8 +127,7 @@ public final class SurfaceFeatures {
         t = System.nanoTime();
         double springBoost = 1.0 + (GEOTHERMAL_SPRING_BOOST - 1.0) * geothermalGround(level, centreX, centreZ);
         // A painted basin floor is meant to be crowded with pools, so there it climbs to BASIN_SPRING_BOOST.
-        double floor = net.minecraft.util.Mth.clamp(
-                (GeothermalBasin.basin(level, centreX, centreZ) - 0.30) / 0.30, 0.0, 1.0);
+        double floor = GeothermalBasin.springFloor(level, centreX, centreZ);
         springBoost = Math.max(springBoost, 1.0 + (BASIN_SPRING_BOOST - 1.0) * floor);
         double springFit = fit.hotSpring();
         // A large volcano's body is its own ground; its summit builds any springs it gets. A caldera's floor is a
@@ -154,7 +153,7 @@ public final class SurfaceFeatures {
         // cracks read as three unrelated things.
         if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_ECHELON)) {
-            double heat = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(centreX, centreZ);
+            double heat = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.springHeat(centreX, centreZ);
             if (heat >= 0) springChance *= FIELD_SPRINGS_NONE + (FIELD_SPRINGS - FIELD_SPRINGS_NONE) * heat;
         } else if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_FISSURES)) {

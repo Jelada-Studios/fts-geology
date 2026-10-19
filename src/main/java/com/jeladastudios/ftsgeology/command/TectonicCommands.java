@@ -494,6 +494,23 @@ public final class TectonicCommands {
                                             ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GOLD), false);
                                             return 1;
                                         }))))
+                                // The ground beside a relief rift's cracks over the loaded chunks of a box (round 173).
+                                .then(Commands.literal("riftsurvey").then(Commands.argument("half", IntegerArgumentType.integer(16, 4000)).executes(ctx -> {
+                                    BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+                                    String line = com.jeladastudios.ftsgeology.worldgen.relief.RiftSurvey.survey(ctx.getSource().getLevel(), at.getX(), at.getZ(),
+                                            IntegerArgumentType.getInteger(ctx, "half"));
+                                    GeysersMod.LOGGER.info("{}", line);
+                                    ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GOLD), false);
+                                    return 1;
+                                })))
+                                // What makes a column's geothermal basin depth (round 173).
+                                .then(Commands.literal("basinat").executes(ctx -> {
+                                    BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+                                    String line = com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.explain(ctx.getSource().getLevel(), at.getX(), at.getZ());
+                                    GeysersMod.LOGGER.info("{}", line);
+                                    ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GOLD), false);
+                                    return 1;
+                                }))
                                 // The server thread's light tiles against the full ones, over a box (round 174).
                                 .then(Commands.literal("lightcmp").then(Commands.argument("half", IntegerArgumentType.integer(64, 40000))
                                         .then(Commands.argument("step", IntegerArgumentType.integer(4, 8192)).executes(ctx -> {
@@ -635,7 +652,7 @@ public final class TectonicCommands {
         String run = String.format(java.util.Locale.ROOT, "%s; %s; %s; %s",
                 com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
                         ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.runtimeSummary() : "not the relief world",
-                com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.summary(),
+                com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.HotspotSigns.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.riftSummary() + "; " + com.jeladastudios.ftsgeology.worldgen.HotSpringSites.summary(),
                 com.jeladastudios.ftsgeology.weather.RainClimate.summary(), com.jeladastudios.ftsgeology.weather.Moisture.summary());
         GeysersMod.LOGGER.info("{}", run);
         ctx.getSource().sendSuccess(() -> Component.literal(run).withStyle(ChatFormatting.GOLD), false);

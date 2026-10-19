@@ -346,6 +346,19 @@ public final class ReliefGround {
      * the whole floor by the plate's stress, the springs, the strip and the cracks read as three unrelated things.
      */
     public static double axisHeat(int x, int z) {
+        return axisHeat(x, z, false);
+    }
+
+    /**
+     * The same for siting the springs: flat-topped out to {@code HEAT_NEAR} blocks from the crack in every world, as
+     * the heat itself was before RIFT_FIELDS made it fall off from the crack; read off the falling heat, a third of the
+     * springs along a crack were left (round 173).
+     */
+    public static double springHeat(int x, int z) {
+        return axisHeat(x, z, true);
+    }
+
+    private static double axisHeat(int x, int z, boolean flatTop) {
         if (!Relief.active() || !echelon()) return -1;
         long seed = Relief.seed();
         PlateSample s = LargeForm.riftAt(seed, Relief.params(), x, z);
@@ -361,13 +374,41 @@ public final class ReliefGround {
         double heat = 0.0;
         if (fissure > 0.0) {
             double off = stripDistance(x, z, far);
-            if (off >= 0) heat += fissure * warmth * (1.0 - smooth((off - near) / (far - near)));
+            if (off >= 0) heat += fissure * warmth * (f2 && !flatTop ? crackHeat(off) : 1.0 - smooth((off - near) / (far - near)));
         }
         if (fissure < 1.0) {
             heat += (1.0 - fissure) * TROUGH_HEAT * warmth
                     * (1.0 - smooth((Math.abs(across) - TROUGH_NEAR) / (TROUGH_FAR - TROUGH_NEAR)));
         }
         return Math.min(1.0, end * heat);
+    }
+
+    /**
+     * The heat beside a crack (RIFT_FIELDS) by how far a column is from its edge: full at the edge, 0.7 eight blocks
+     * out, 0.45 at twenty-four, gone at sixty-four. Round 173: full out to twenty-four blocks, the band's top was flat,
+     * and the basin's floor laid one white sheet a hundred and thirty blocks across over the crack, its steps and its
+     * slopes; at Krafla and Hengill the ground is altered along the fissures, patchy and pale, and grass between.
+     */
+    private static double crackHeat(double off) {
+        if (off <= 8.0) return 1.0 - 0.3 * Math.max(0.0, off) / 8.0;
+        if (off <= 24.0) return 0.7 - 0.25 * (off - 8.0) / 16.0;
+        return 0.45 * (1.0 - smooth((off - 24.0) / 40.0));
+    }
+
+    /**
+     * Where a column lies on a continental rift's crack, for the fumaroles along its lip: {along the axis, blocks from
+     * the crack's edge (or the axis's), how much of a geothermal field is there, how much of a fissure}; null off any
+     * rift or further than {@code reach} from the crack.
+     */
+    public static double[] crackAt(int x, int z, double reach) {
+        if (!Relief.active() || !echelon()) return null;
+        long seed = Relief.seed();
+        PlateSample s = LargeForm.riftAt(seed, Relief.params(), x, z);
+        if (s == null || LargeForm.riftEnd(s) <= 0.0) return null;
+        double off = stripDistance(x, z, reach);
+        if (off < 0) return null;
+        double along = s.along();
+        return new double[] {along, off, fieldAt(seed, along), 1.0 - smooth((riftValley(seed, along) - 0.3) / 0.4)};
     }
 
     /** How much of a geothermal field there is at a place along the rift, 0 to 1: the fields' cells with soft ends. */

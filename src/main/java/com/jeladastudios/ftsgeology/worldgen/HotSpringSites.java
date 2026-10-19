@@ -61,7 +61,18 @@ public final class HotSpringSites {
     /** Says at debug level why a site was turned down, so a country with no springs can be read from the log. */
     private static boolean refused(int x, int z, String why) {
         com.jeladastudios.ftsgeology.GeysersMod.LOGGER.debug("Hot spring site at {},{} refused: {}", x, z, why);
+        REFUSALS.computeIfAbsent(why.startsWith("relief") ? "relief" : why, k -> new java.util.concurrent.atomic.LongAdder()).increment();
         return false;
+    }
+
+    /** Counted for the cost readout: why the sites asked were turned down, and how many got a spring. */
+    private static final java.util.Map<String, java.util.concurrent.atomic.LongAdder> REFUSALS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.atomic.LongAdder PLACED = new java.util.concurrent.atomic.LongAdder();
+
+    public static String summary() {
+        StringBuilder sb = new StringBuilder("hot spring sites: ").append(PLACED.sum()).append(" placed");
+        REFUSALS.forEach((k, v) -> sb.append(", ").append(v.sum()).append(' ').append(k));
+        return sb.toString();
     }
 
     /** @param stage how old the springs come out; the generator always asks for a finished one. */
@@ -144,6 +155,7 @@ public final class HotSpringSites {
             if (waterY <= lo - 6) break;
         }
         if (placed == 0) return refused(x, z, why);
+        PLACED.increment();
         // Logged so the stage distribution can be counted.
         com.jeladastudios.ftsgeology.util.Diagnostics.info(
                 "Hot spring at {},{}: {} pool(s), stage {}, relief {}, basin {}",

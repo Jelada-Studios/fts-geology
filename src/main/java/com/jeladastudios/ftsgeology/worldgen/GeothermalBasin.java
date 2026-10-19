@@ -62,18 +62,28 @@ public final class GeothermalBasin {
         if (!GeyserConfig.HOTSPOTS_ENABLED.get()) return;
 
         ServerLevel model = level.getLevel();
-        // A large volcano's footprint is its own ground, not a basin floor, except a caldera's floor. The edge of that
-        // ground is asked about column by column below; only a chunk well inside it is skipped whole.
         int mx = cp.getMiddleBlockX(), mz = cp.getMiddleBlockZ();
-        if (com.jeladastudios.ftsgeology.volcano.VolcanoField.largeMargin(model, mx, mz) < -VOLCANO_FADE - 16
-                && !com.jeladastudios.ftsgeology.volcano.VolcanoField.onCalderaFloor(model, mx, mz)) return;
         int x0 = cp.getMinBlockX(), z0 = cp.getMinBlockZ();
+        // A relief rift's crack (RIFT_FIELDS, round 173): its heat falls off within a few blocks of the crack, too
+        // fast for the corners, so it is read column by column and laid with its own palette (see paintRift); the
+        // corners then carry only the plume's and the other boundaries' heat.
+        boolean crack = riftFields() && (crackHeat(x0, z0) > 0 || crackHeat(x0 + 16, z0) > 0
+                || crackHeat(x0, z0 + 16) > 0 || crackHeat(x0 + 16, z0 + 16) > 0);
+        // A large volcano's footprint is its own ground, not a basin floor, except a caldera's floor. The edge of that
+        // ground is asked about column by column below; only a chunk well inside it is skipped whole. A crack's ground
+        // stops at the mountain itself, not at the edge of its apron: a rift running past a big cone a kilometre off
+        // was bare of any sign for all of the apron's width.
+        double margin = crack ? com.jeladastudios.ftsgeology.volcano.VolcanoField.bodyMargin(model, mx, mz)
+                : com.jeladastudios.ftsgeology.volcano.VolcanoField.largeMargin(model, mx, mz);
+        if (margin < -VOLCANO_FADE - 16 && !com.jeladastudios.ftsgeology.volcano.VolcanoField.onCalderaFloor(model, mx, mz)) return;
+        CHUNKS[crack ? 1 : 0].increment();
+        if (riftFields()) CHUNKS[2].increment();
         // Four corners, not 256 columns and not one centre. See the class note.
-        double s00 = basin(model, x0, z0);
-        double s10 = basin(model, x0 + 16, z0);
-        double s01 = basin(model, x0, z0 + 16);
-        double s11 = basin(model, x0 + 16, z0 + 16);
-        if (Math.max(Math.max(s00, s10), Math.max(s01, s11)) <= FLOOR_MIN) return;
+        double s00 = crack ? besidesRift(model, x0, z0) : basin(model, x0, z0);
+        double s10 = crack ? besidesRift(model, x0 + 16, z0) : basin(model, x0 + 16, z0);
+        double s01 = crack ? besidesRift(model, x0, z0 + 16) : basin(model, x0, z0 + 16);
+        double s11 = crack ? besidesRift(model, x0 + 16, z0 + 16) : basin(model, x0 + 16, z0 + 16);
+        if (!crack && Math.max(Math.max(s00, s10), Math.max(s01, s11)) <= FLOOR_MIN) return;
 
         // The ground of the whole chunk in one pass, so the flatness test below is free rather than
         // trebling the number of height queries.
@@ -90,8 +100,16 @@ public final class GeothermalBasin {
             for (int dz = 0; dz < 16; dz++) {
                 double u = dx / 16.0, v = dz / 16.0;
                 double s = Mth.lerp(v, Mth.lerp(u, s00, s10), Mth.lerp(u, s01, s11));
-                if (s <= FLOOR_MIN) continue;
                 int x = x0 + dx, z = z0 + dz;
+                if (crack) {
+                    double rh = crackHeat(x, z);
+                    if (rh > s) {
+                        RandomSource rng = RandomSource.create(SeedHash.columnSeed(seed, x, z));
+                        if (paintRift(level, model, x, z, ground, dx, dz, rh, rng)) painted++;
+                        continue;
+                    }
+                }
+                if (s <= FLOOR_MIN) continue;
                 RandomSource rng = RandomSource.create(SeedHash.columnSeed(seed, x, z));
                 // Thins out towards the rim instead of ending on a line, the way the sterile halo
                 // around a single spring already does.
@@ -100,7 +118,11 @@ public final class GeothermalBasin {
                 keep *= volcanoClearance(model, x, z);
                 if (keep < 1.0 && rng.nextDouble() > keep) continue;
                 if (!isFloor(ground, dx, dz)) continue;
-                if (paint(level, x, z, ground[dx * 16 + dz], s, rng)) painted++;
+                if (paint(level, x, z, ground[dx * 16 + dz], s, rng)) {
+                    painted++;
+                    if (crack) RIFT[6].increment();
+                    else CHUNKS[3].increment();
+                }
             }
         }
         if (painted > 0) {
@@ -122,15 +144,49 @@ public final class GeothermalBasin {
         return Mth.clamp((margin - 8) / VOLCANO_FADE, 0.0, 1.0);
     }
 
+    /** As {@link #volcanoClearance}, out from a large volcano's mountain rather than its apron: a rift crack's ground. */
+    static double bodyClearance(ServerLevel level, int x, int z) {
+        double margin = com.jeladastudios.ftsgeology.volcano.VolcanoField.bodyMargin(level, x, z);
+        if (margin >= VOLCANO_FADE + 8) return 1.0;
+        if (com.jeladastudios.ftsgeology.volcano.VolcanoField.onCalderaFloor(level, x, z)) return 1.0;
+        return Mth.clamp((margin - 8) / VOLCANO_FADE, 0.0, 1.0);
+    }
+
     /**
      * How deep inside a basin this column sits, 0 outside one. Mirrors the first branch of
      * {@link HotspotMap#basinStrength}: a thermal biome is a basin by itself, but the seed grid needs
      * a plume under it.
      */
-    /** Whether a column is on a geothermal basin's floor, which its springs crust over with sinter. */
+    /**
+     * Whether a column is on a geothermal basin's floor, which its springs crust over with sinter: the surface rule's
+     * test. Beside a relief rift's crack (RIFT_FIELDS) only the plume's and the other boundaries' basins count, as the
+     * crack's ground is laid in patches by {@link #paintRift}; counted with the crack's heat the rule laid a white
+     * sheet of sinter and crust over all of the basin biome's band, twenty blocks either side (round 173).
+     */
     public static boolean onFloor(ServerLevel level, int x, int z) {
-        return basin(level, x, z) > FLOOR_MIN;
+        if (!riftFields()) return basin(level, x, z) > FLOOR_MIN;
+        long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(x, z);
+        Double hit = BESIDES_CACHE.get(key);
+        if (hit == null) {
+            hit = besidesRift(level, x, z);
+            BESIDES_CACHE.put(key, hit);
+        }
+        return hit > FLOOR_MIN;
     }
+
+    /**
+     * How far onto a basin's floor a place is, 0 to 1, for the springs a floor is crowded with. Beside a relief rift's
+     * crack (RIFT_FIELDS) by the heat the springs are sited by, full out to some twenty-four blocks: by the basin's
+     * depth there were a third as many springs along it once the heat was made to fall off from the crack.
+     */
+    public static double springFloor(ServerLevel level, int x, int z) {
+        double depth = riftFields() ? Math.max(besidesRift(level, x, z),
+                com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.springHeat(x, z)) : basin(level, x, z);
+        return Mth.clamp((depth - FLOOR_MIN) / 0.30, 0.0, 1.0);
+    }
+
+    private static final com.jeladastudios.ftsgeology.util.ColumnCache<Double> BESIDES_CACHE =
+            new com.jeladastudios.ftsgeology.util.ColumnCache<>(14);
 
     static double basin(ServerLevel level, int x, int z) {
         // Asked at chunk corners by this and by the soil painting; a corner is shared by four chunks and two askers.
@@ -147,6 +203,7 @@ public final class GeothermalBasin {
 
     public static void clear() {
         BASIN_CACHE.clear();
+        BESIDES_CACHE.clear();
     }
 
     private static double basinUncached(ServerLevel level, int x, int z) {
@@ -167,6 +224,175 @@ public final class GeothermalBasin {
      */
     private static double boundary(ServerLevel level, int x, int z) {
         return GeothermalSuitability.boundaryHeat(level, x, z);
+    }
+
+    // === A relief rift's crack (RIFT_FIELDS, round 173) ======================
+
+    /** How much of the ground beside a crack is altered against its heat: all of it from 0.77 up, half at 0.38. */
+    private static final double COVER = 1.3;
+
+    /** The heat over which a crack's ground may be the white flat: some twelve blocks from its edge, in a field. */
+    private static final double WHITE_HEAT = 0.62;
+
+    /** The heat over which its runoff grows mats: some thirty blocks; further out the ground is only bleached. */
+    private static final double MAT_HEAT = 0.4;
+
+    /** Counted for the cost readout: columns beside a crack asked, left uncovered, refused as not flat, painted. */
+    private static final java.util.concurrent.atomic.LongAdder[] RIFT = {new java.util.concurrent.atomic.LongAdder(),
+            new java.util.concurrent.atomic.LongAdder(), new java.util.concurrent.atomic.LongAdder(), new java.util.concurrent.atomic.LongAdder(),
+            new java.util.concurrent.atomic.LongAdder(), new java.util.concurrent.atomic.LongAdder(), new java.util.concurrent.atomic.LongAdder()};
+
+    /** Chunks asked without a crack, with one, in a world with the rift fields; columns painted off a crack. */
+    private static final java.util.concurrent.atomic.LongAdder[] CHUNKS = {new java.util.concurrent.atomic.LongAdder(),
+            new java.util.concurrent.atomic.LongAdder(), new java.util.concurrent.atomic.LongAdder(), new java.util.concurrent.atomic.LongAdder()};
+
+    /** Blocks laid beside a crack: white flat, mud, mats, crust, other. */
+    private static final java.util.concurrent.atomic.LongAdder[] LAID = {new java.util.concurrent.atomic.LongAdder(),
+            new java.util.concurrent.atomic.LongAdder(), new java.util.concurrent.atomic.LongAdder(), new java.util.concurrent.atomic.LongAdder(),
+            new java.util.concurrent.atomic.LongAdder()};
+
+    public static String riftSummary() {
+        return String.format(java.util.Locale.ROOT, "basin chunks: %d without a crack, %d with one (%d in a rift-field world), %d columns painted off a crack;"
+                        + " crack columns: %d asked, %d left by the patches, %d by a volcano, %d not flat, %d refused, %d painted"
+                        + " (white %d, mud %d, mats %d, crust %d, other %d); %d painted by a plume beside a crack",
+                CHUNKS[0].sum(), CHUNKS[1].sum(), CHUNKS[2].sum(), CHUNKS[3].sum(),
+                RIFT[0].sum(), RIFT[1].sum(), RIFT[4].sum(), RIFT[2].sum(), RIFT[5].sum(), RIFT[3].sum(),
+                LAID[0].sum(), LAID[1].sum(), LAID[2].sum(), LAID[3].sum(), LAID[4].sum(), RIFT[6].sum());
+    }
+
+    /** For trying it out (round 173): what makes a column's basin depth, for the debug command. */
+    public static String explain(ServerLevel level, int x, int z) {
+        var plate = com.jeladastudios.ftsgeology.tectonics.TectonicMap.sampleCached(level, x, z);
+        double[] c = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackAt(x, z, 80);
+        var v = com.jeladastudios.ftsgeology.volcano.VolcanoField.nearestLarge(level, x, z);
+        String vs = v == null ? "no large volcano" : String.format(java.util.Locale.ROOT,
+                "large volcano %s M%d at %d,%d base %d summit %d, reach %d body %d, %s, %s, age %.2f",
+                v.type(), v.magnitude(), v.x(), v.z(), v.baseY(), v.summitY(), v.reach(), v.edificeReach(), v.setting(), v.activity(), v.age());
+        com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info("{}", vs);
+        return String.format(java.util.Locale.ROOT,
+                "basin at %d,%d: %.3f (thermal biome %.3f, plume %.3f basin %.3f, boundary %.3f: %s stress %.3f, axis heat %.3f,"
+                        + " beside the rift %.3f); large volcano margin %.0f, caldera floor %s, clearance %.2f; crack %s",
+                x, z, basinUncached(level, x, z), ThermalBiomes.strength(level, x, z), HotspotMap.sample(level, x, z).strength(),
+                HotspotMap.basinStrength(level, x, z), boundary(level, x, z), plate.faultType(), plate.stress(),
+                com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(x, z), besidesRift(level, x, z),
+                com.jeladastudios.ftsgeology.volcano.VolcanoField.largeMargin(level, x, z),
+                com.jeladastudios.ftsgeology.volcano.VolcanoField.onCalderaFloor(level, x, z), volcanoClearance(level, x, z),
+                c == null ? "none" : String.format(java.util.Locale.ROOT, "along %.0f off %.1f field %.2f fissure %.2f", c[0], c[1], c[2], c[3]));
+    }
+
+    /** Whether the world lays the heat along its rifts' cracks (relief, RIFT_FIELDS). */
+    private static boolean riftFields() {
+        return com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_FIELDS);
+    }
+
+    /** The heat beside a rift's crack at a column, 0 off one. */
+    private static double crackHeat(int x, int z) {
+        return Math.max(0.0, com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(x, z));
+    }
+
+    /** A basin's depth at a column without the rift's crack: the thermal biomes, a plume, the other boundaries. */
+    private static double besidesRift(ServerLevel level, int x, int z) {
+        double p = ThermalBiomes.strength(level, x, z);
+        if (p >= 0.8) return p;
+        double plume = HotspotMap.sample(level, x, z).strength() <= PLUME_THRESHOLD ? 0.0 : HotspotMap.basinStrength(level, x, z);
+        double axis = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(x, z);
+        return Math.max(plume, axis >= 0 ? 0.0 : boundary(level, x, z));
+    }
+
+    /**
+     * One column beside a rift's crack. The ground the steam and the runoff alter, as along the fissures of Krafla and
+     * Hengill: patches as much of the ground as the heat is (all of it at the crack, half at twenty-four blocks, a
+     * patch here and there at fifty) with the grass between; only flat ground, not the fault's steps or the slopes;
+     * the white sinter flat only by the crack in a field ({@link #WHITE_HEAT}); mats, mud and mud pots in the warm
+     * runoff nearer than {@link #MAT_HEAT}; crust, bleached soil and gravel everywhere. Before, the sinter flat of a
+     * plume's basin was laid along the whole band, a white sheet over the crack, its steps and its slopes. Off a
+     * large volcano's mountain only, not its apron: a rift a kilometre past a big cone was bare for the apron's width.
+     */
+    private static boolean paintRift(WorldGenLevel level, ServerLevel model, int x, int z, int[] ground, int dx, int dz,
+                                     double heat, RandomSource rng) {
+        RIFT[0].increment();
+        if (heat < 0.06) return false;
+        // Patches, not a sprinkle: two scales of noise, spread out even over 0 to 1 (bunched round the middle, a heat of
+        // 0.45 covered a third of the ground instead of the half meant), so the share covered goes with the heat.
+        double n = 0.65 * ValueNoise.noise(x + 911, z - 377, 9.0) + 0.35 * ValueNoise.noise(x - 1713, z + 5021, 3.0);
+        double cover = 1.0 / (1.0 + Math.exp(-n / 0.17));
+        if (!over(Math.min(1.0, COVER * heat) - cover, 0.0, 0.04, rng)) {
+            RIFT[1].increment();
+            return false;
+        }
+        if (rng.nextDouble() > bodyClearance(model, x, z)) {
+            RIFT[4].increment();
+            return false;
+        }
+        if (!isFlat(ground, dx, dz)) {
+            RIFT[2].increment();
+            return false;
+        }
+        RIFT[5].increment();
+        int g = ground[dx * 16 + dz];
+        if (level instanceof ServerLevel live && QuakeQuiet.isQuiet(live, x, z)) return false;
+        if (g <= level.getSeaLevel()) return false;
+        if (TerrainProbe.hasFluidAbove(level, x, z)) return false;
+        BlockPos at = new BlockPos(x, g, z);
+        BlockState here = level.getBlockState(at);
+        if (here.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(here)) return false;
+        if (HotSpringShape.isCrust(here) || isBasinFloor(here) || here.is(ModBlocks.SINTER.get())) return false;
+        if (HotspotSigns.volcanic(here)) return false;
+        // A volcano's apron keeps its tephra: black sand, and the ash laid over the soil.
+        if (here.is(ModBlocks.VOLCANIC_BLACK_SAND.get()) || level.getBlockState(at.above()).is(ModBlocks.VOLCANIC_ASH.get())) return false;
+        RIFT[5].decrement();
+        RIFT[3].increment();
+        TerrainProbe.clearGroundCover(level, x, g, z, 2);
+        double flat = ValueNoise.noise(x, z, 34.0);
+        double wet = ValueNoise.noise(x + 4096, z - 4096, 19.0);
+        // Every kind of ground by its own field, a patch of each, the edges frayed a little: picked column by column the
+        // bleached ground was a speckle of four blocks, and the mats one orange blot to a patch.
+        double mat = ValueNoise.noise(x + 2222, z + 3333, 5.0);
+        double kind = ValueNoise.noise(x - 777, z + 999, 12.0) + 0.06 * (rng.nextDouble() - 0.5);
+        Block b;
+        if (heat > WHITE_HEAT && over(flat, 0.2, 0.15, rng)) {
+            b = flatBlock(rng);
+        } else if (heat > 0.55 && over(wet, 0.6, 0.15, rng)) {
+            b = rng.nextInt(7) == 0 ? ModBlocks.MUD_POT.get() : Blocks.MUD;
+        } else if (heat > MAT_HEAT && over(mat, 0.42, 0.08, rng)) {
+            // Mats where the runoff spreads warm, in strings rather than blots, by how warm: yellow nearest the crack,
+            // orange, then brown and green where it has cooled, as down the runoff of Grand Prismatic.
+            double t = heat + 0.2 * ValueNoise.noise(x - 5555, z + 1234, 11.0);
+            b = t > 0.8 ? ModBlocks.MICROBIAL_MAT_YELLOW.get() : t > 0.62 ? ModBlocks.MICROBIAL_MAT_ORANGE.get()
+                    : t > 0.46 ? ModBlocks.MICROBIAL_MAT_BROWN.get() : ModBlocks.MICROBIAL_MAT_GREEN.get();
+        } else if (kind < -0.3) {
+            b = Blocks.GRAVEL;
+        } else if (kind < 0.05) {
+            b = Blocks.COARSE_DIRT;
+        } else if (kind < 0.4) {
+            b = ModBlocks.SINTER_CRUST.get();
+        } else {
+            b = Blocks.TUFF;
+        }
+        if (b == ModBlocks.SINTER.get() || b == ModBlocks.TRAVERTINE.get() || b == Blocks.CALCITE) LAID[0].increment();
+        else if (b == Blocks.MUD || b == ModBlocks.MUD_POT.get()) LAID[1].increment();
+        else if (b == ModBlocks.SINTER_CRUST.get()) LAID[3].increment();
+        else if (b == ModBlocks.MICROBIAL_MAT_BROWN.get() || b == ModBlocks.MICROBIAL_MAT_YELLOW.get()
+                || b == ModBlocks.MICROBIAL_MAT_ORANGE.get() || b == ModBlocks.MICROBIAL_MAT_GREEN.get()) LAID[2].increment();
+        else LAID[4].increment();
+        level.setBlock(at, TfcCompat.translate(level, at, b.defaultBlockState()), FLAGS);
+        return true;
+    }
+
+    /** Flat ground: no neighbour more than a block up or down, so a fault's step or a slope is left as it is. */
+    private static boolean isFlat(int[] ground, int dx, int dz) {
+        int here = ground[dx * 16 + dz];
+        if (here == Integer.MIN_VALUE) return false;
+        for (int i = 0; i < 4; i++) {
+            int nx = dx + (i == 0 ? -1 : i == 1 ? 1 : 0);
+            int nz = dz + (i == 2 ? -1 : i == 3 ? 1 : 0);
+            if (nx < 0 || nx > 15 || nz < 0 || nz > 15) continue;
+            int n = ground[nx * 16 + nz];
+            if (n != Integer.MIN_VALUE && Math.abs(n - here) > 1) return false;
+        }
+        return true;
     }
 
     /** Flat enough to be floor rather than the bank above it. */
