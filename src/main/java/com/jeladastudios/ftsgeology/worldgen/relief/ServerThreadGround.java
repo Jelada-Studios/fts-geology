@@ -81,6 +81,11 @@ public final class ServerThreadGround {
         return s != null && s.isSameThread();
     }
 
+    /** {@link #blunt()}, for the systems outside the relief world's own code that must not keep a blunt answer. */
+    public static boolean bluntHere() {
+        return blunt();
+    }
+
     /** Whether this is the server's own thread, outside a command and a search for the true ground. */
     static boolean blunt() {
         if (exact || exactDepth > 0) return false;
@@ -92,7 +97,8 @@ public final class ServerThreadGround {
      * Whether a column is to be read off a light tile: on the server's thread, outside a command, its full tile not built.
      */
     static boolean atPoint(int x, int z) {
-        if (forced) return true;
+        // The comparison's switch is the server thread's own: a worker filling a chunk meanwhile read the light tiles too.
+        if (forced && isServerThread()) return true;
         if (!blunt()) return false;
         // Asked again where the last light tile was read: the full tiles' table is not looked at for every read of a
         // noise column (a full tile built there since is taken up when another tile has been read in between).
@@ -109,7 +115,7 @@ public final class ServerThreadGround {
      * structure locator another mod runs asked for round a player just arrived held one tick five seconds.
      */
     static boolean searchPoint(int x, int z) {
-        if (forcedSearch) return true;
+        if (forcedSearch && isServerThread()) return true;
         if (forced || exact || exactDepth == 0 || !isServerThread()) return false;
         return ReliefGround.builtTile(x, z) == null;
     }

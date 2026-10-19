@@ -448,6 +448,26 @@ public final class VolcanoField {
         return CACHE.containsKey(((long) cx << 32) ^ (cz & 0xFFFFFFFFL));
     }
 
+    /**
+     * Whether the cells every question within {@code reach} blocks of a column reads are worked out: a site's questions
+     * (springs, vents, a volcano's margins) read the cell they fall in and the ones round it. The missing ones are
+     * queued for the cells' own thread, and the caller comes back later.
+     */
+    public static boolean readyAround(ServerLevel level, int x, int z, int reach) {
+        if (!GeyserConfig.LARGE_VOLCANOES.get()) return true;
+        int size = cell();
+        boolean ready = true;
+        for (int cx = Math.floorDiv(x - reach, size) - 1; cx <= Math.floorDiv(x + reach, size) + 1; cx++) {
+            for (int cz = Math.floorDiv(z - reach, size) - 1; cz <= Math.floorDiv(z + reach, size) + 1; cz++) {
+                CompletableFuture<Cell> hit = CACHE.get(((long) cx << 32) ^ (cz & 0xFFFFFFFFL));
+                if (hit != null && hit.isDone()) continue;
+                ready = false;
+                if (hit == null) VolcanoCellPrewarm.queue(level, cx, cz);
+            }
+        }
+        return ready;
+    }
+
     /** Works a cell out now, on the thread asking, so that it is there when a chunk wants it. See VolcanoCellPrewarm. */
     static void warm(ServerLevel level, int cx, int cz) {
         cell(level, cx, cz);
@@ -460,8 +480,10 @@ public final class VolcanoField {
         // the relief world, blunt ground (ServerThreadGround): a cell worked out there -- a geology map, a lightning
         // strike, an addon asking -- set its volcano down somewhere else than a worker would, and was kept for every
         // chunk after, so the volcano could change place between one session and the next. It is worked out on the
-        // cells' own thread instead, and reads as empty until then.
-        boolean blunt = level.getServer().isSameThread() && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.serverThread();
+        // cells' own thread instead, and reads as empty until then. Retrogen may wait for rivers but still reads the
+        // light ground, so it counts as blunt too; it holds a chunk back until its cells are in (readyAround).
+        boolean blunt = level.getServer().isSameThread() && (com.jeladastudios.ftsgeology.hydrology.RiverNetwork.serverThread()
+                || com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.bluntHere());
         if (blunt && (hit == null || !hit.isDone())) {
             if (hit == null) VolcanoCellPrewarm.queue(level, cx, cz);
             return UNKNOWN;
