@@ -533,7 +533,7 @@ public final class Earthquake {
     private static final List<News> NEWS = new java.util.ArrayList<>();
 
     @SubscribeEvent
-    public static void onServerStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+    public static void onServerStopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
         NEWS.clear();
     }
 
