@@ -96,6 +96,15 @@ final class ReliefBasins {
     /** How much each node of the lattice asked about so far is raised, in blocks. */
     private static final ConcurrentHashMap<Long, Double> LIFTS = new ConcurrentHashMap<>();
 
+    /**
+     * A node's key as the two maps above keep it: mixed one to one. A node's own key hashes to its two indices'
+     * exclusive or, the same for every node along a diagonal, and the maps' bins grew into trees the generator's
+     * workers queued on, a tenth of their time in a wide country of hollows.
+     */
+    private static long spread(long k) {
+        return k * 0x9E3779B97F4A7C15L;
+    }
+
     static void clear() {
         synchronized (ReliefBasins.class) {
             lattice = null;
@@ -157,7 +166,7 @@ final class ReliefBasins {
 
     /** How much a node of the lattice is raised, in blocks: the most any filled hollow near it raises it. */
     private static double lift(DrainageLattice l, long k) {
-        Double known = LIFTS.get(k);
+        Double known = LIFTS.get(spread(k));
         if (known != null) return known;
         double most = 0;
         int i = DrainageLattice.ki(k), j = DrainageLattice.kj(k);
@@ -170,7 +179,7 @@ final class ReliefBasins {
                 if (b != null && seen.add(b)) most = Math.max(most, b.lifts.get(k));
             }
         }
-        LIFTS.putIfAbsent(k, most);
+        LIFTS.putIfAbsent(spread(k), most);
         return most;
     }
 
@@ -193,9 +202,9 @@ final class ReliefBasins {
     private static Basin basin(DrainageLattice l, long k) {
         DrainageLattice.Lake lake = l.lakeOf(k);
         if (lake == null) return null;
-        return BASINS.computeIfAbsent(lake.owner, o -> {
+        return BASINS.computeIfAbsent(spread(lake.owner), s -> {
             boolean closed = closed(l, lake);
-            if (kept(l, o)) return new Basin(NONE, closed, Double.NaN);
+            if (kept(l, lake.owner)) return new Basin(NONE, closed, Double.NaN);
             double brim = brim(l, lake, closed);
             return new Basin(fill(l, lake, closed, brim), closed, closed ? brim : Double.NaN);
         });
