@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.worldgen;
 
+import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.blockentity.SpringSourceBlockEntity;
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
@@ -75,8 +76,38 @@ public final class HotSpringSites {
         return sb.toString();
     }
 
-    /** @param stage how old the springs come out; the generator always asks for a finished one. */
+    /**
+     * @param stage how old the springs come out; the generator always asks for a finished one. In worlds made since
+     *              SEEDED_SITES the system is built with dice of its own, from the world's seed and where it is.
+     */
     public static boolean placeHotSpringAt(ServerLevel level, int x, int z, int stage) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEEDED_SITES)) {
+            return placeSystem(level, x, z, stage);
+        }
+        net.minecraft.util.RandomSource before = SiteDice.hold(SiteDice.seeded(level.getSeed(), x, z, SPRING_DICE));
+        try {
+            return placeSystem(level, x, z, stage);
+        } finally {
+            SiteDice.release(before);
+        }
+    }
+
+    /** Names a hot spring site's dice among everything else rolled from the world's seed. */
+    private static final long SPRING_DICE = 0x5CA1D1CEL;
+
+    /**
+     * Whether a pool here stays on the ground its site was held for: the chunks round the site's own that retrogen
+     * waits to have loaded (RetrogenHandler.SURFACE_REACH). A chain of terraces stepping down a slope past them ended
+     * wherever the loaded ground did, which hung on where the players were.
+     */
+    private static boolean onHeldGround(int x, int z, int px, int pz) {
+        int cx = x >> 4, cz = z >> 4;
+        return (px - POOL_REACH) >> 4 >= cx - SURFACE_REACH && (px + POOL_REACH) >> 4 <= cx + SURFACE_REACH
+                && (pz - POOL_REACH) >> 4 >= cz - SURFACE_REACH && (pz + POOL_REACH) >> 4 <= cz + SURFACE_REACH;
+    }
+
+    private static boolean placeSystem(ServerLevel level, int x, int z, int stage) {
         // Refuse unsuitable ground outright: shorelines, open water, cliff edges.
         int centre = TerrainProbe.groundY(level, x, z);
         if (centre == Integer.MIN_VALUE) return refused(x, z, "no ground");
@@ -112,7 +143,7 @@ public final class HotSpringSites {
                 .basinStrength(level, x, z);
         boolean inBasin = basinHere > 0.2;
         boolean terraced = !inBasin && relief >= 6;
-        int terraces = terraced ? 2 + level.random.nextInt(3) : 1;
+        int terraces = terraced ? 2 + SiteDice.of(level).nextInt(3) : 1;
 
         // Downhill as an angle from the gradient, nudged at each step so a chain follows the hill.
         int gxPlus = TerrainProbe.groundY(level, x + scan, z);
@@ -121,7 +152,7 @@ public final class HotSpringSites {
         int gzMinus = TerrainProbe.groundY(level, x, z - scan);
         double bearing = Math.atan2(gzMinus - gzPlus, gxMinus - gxPlus);
         if (gxPlus == gxMinus && gzPlus == gzMinus) {
-            bearing = level.random.nextDouble() * Math.PI * 2;   // dead flat: any way will do
+            bearing = SiteDice.of(level).nextDouble() * Math.PI * 2;   // dead flat: any way will do
         }
 
         int placed = 0;
@@ -134,7 +165,10 @@ public final class HotSpringSites {
         int matureR = HotSpringShape.radiusFor(chainStage);
 
         String why = "no pool could be built";
+        boolean held = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEEDED_SITES);
         for (int i = 0; i < terraces; i++) {
+            if (held && !onHeldGround(x, z, px, pz)) { why = "the edge of the ground held for it"; break; }
             // A pool that would reach into an unloaded chunk ends the chain rather than loading it.
             if (!areaLoaded(level, (px - POOL_REACH) >> 4, (pz - POOL_REACH) >> 4,
                     (px + POOL_REACH) >> 4, (pz + POOL_REACH) >> 4)) { why = "an unloaded chunk within pool reach"; break; }
@@ -142,8 +176,8 @@ public final class HotSpringSites {
             if (openSpring(level, px, pz, chainStage, stage)) placed++;
             // Step downhill clear of this pool's widest wobbled edge, with bearing and stride varied so
             // the chain wanders.
-            int stride = (int) Math.ceil(matureR * 1.34) * 2 + 2 + level.random.nextInt(4);
-            bearing += (level.random.nextDouble() - 0.5) * 0.9;
+            int stride = (int) Math.ceil(matureR * 1.34) * 2 + 2 + SiteDice.of(level).nextInt(4);
+            bearing += (SiteDice.of(level).nextDouble() - 0.5) * 0.9;
             px += (int) Math.round(Math.cos(bearing) * stride);
             pz += (int) Math.round(Math.sin(bearing) * stride);
             int nextGround = TerrainProbe.groundY(level, px, pz);
@@ -225,7 +259,7 @@ public final class HotSpringSites {
     /** Seats a mineral water line with no spring yet, as a quake does; it bores up and grows a spring over days. */
     public static BlockPos seedSourceAt(ServerLevel level, int x, int z, int groundY) {
         return place(level, new BlockPos(x, groundY, z), groundY,
-                5 + level.random.nextInt(3));
+                5 + SiteDice.of(level).nextInt(3));
     }
 
     /**
@@ -359,18 +393,18 @@ public final class HotSpringSites {
         // Outward from the water: sinter shelf, a narrow green fringe, yellow, orange, and brown at the dry
         // edge. Older springs have more bands; a young one has only its own deposit.
         int[] band = {
-                1 + level.random.nextInt(2),   // the sinter shelf
-                stage >= 2 ? 1 + level.random.nextInt(2) : 0,   // green, the shallow fringe
-                stage >= 3 ? 2 + level.random.nextInt(3) : 0,   // yellow
-                stage >= 4 ? 2 + level.random.nextInt(3) : 0,   // orange
-                stage >= 4 ? 2 + level.random.nextInt(4) : 0,   // brown, coolest and driest
+                1 + SiteDice.of(level).nextInt(2),   // the sinter shelf
+                stage >= 2 ? 1 + SiteDice.of(level).nextInt(2) : 0,   // green, the shallow fringe
+                stage >= 3 ? 2 + SiteDice.of(level).nextInt(3) : 0,   // yellow
+                stage >= 4 ? 2 + SiteDice.of(level).nextInt(3) : 0,   // orange
+                stage >= 4 ? 2 + SiteDice.of(level).nextInt(4) : 0,   // brown, coolest and driest
         };
         int bandReach = 0;
         for (int b : band) bandReach += b;
         // Past the last mat, a sterile halo of poisoned crust that thins into the ground.
-        int halo = stage >= 4 ? 5 + level.random.nextInt(6) : 0;
+        int halo = stage >= 4 ? 5 + SiteDice.of(level).nextInt(6) : 0;
         int reach = bandReach + halo;
-        double phase = level.random.nextDouble() * Math.PI * 2;
+        double phase = SiteDice.of(level).nextDouble() * Math.PI * 2;
 
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
         int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
@@ -401,8 +435,8 @@ public final class HotSpringSites {
                     double out = (scaled - bandReach) / halo;   // 0 at the brown edge, 1 outside
                     if (out < 0.0 || out > 1.0) continue;
                     // Thins outward, so the crust breaks up instead of drawing another ring.
-                    if (level.random.nextDouble() > 1.0 - out) continue;
-                    b = haloBlock(level.random, bare);
+                    if (SiteDice.of(level).nextDouble() > 1.0 - out) continue;
+                    b = haloBlock(SiteDice.of(level), bare);
                     inHalo = true;
                 }
 
@@ -417,8 +451,8 @@ public final class HotSpringSites {
                 if (bank) {
                     int rise = g - waterY;
                     if (rise > BANK_REACH
-                            || level.random.nextDouble() < (rise - flat) / (double) (BANK_REACH - flat + 1)) continue;
-                    b = altered(b, level.random, bare);
+                            || SiteDice.of(level).nextDouble() < (rise - flat) / (double) (BANK_REACH - flat + 1)) continue;
+                    b = altered(b, SiteDice.of(level), bare);
                 }
                 // Never paint the floor under standing water, such as a neighbouring pool's bed.
                 if (!level.getBlockState(new BlockPos(x, g + 1, z)).getFluidState().isEmpty()) continue;

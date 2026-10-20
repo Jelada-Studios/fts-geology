@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.volcano;
 
+import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
 
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
@@ -58,7 +59,7 @@ public final class VolcanoBuilder {
     /** Builds a volcano of the given size, its shape chosen by the setting. */
     public static boolean build(ServerLevel level, BlockPos summit, int magnitude, VolcanoSize size) {
         VolcanoType type = VolcanoType.forLocation(level, summit.getX(), summit.getZ(),
-                magnitude, level.random);
+                magnitude, SiteDice.of(level));
         return build(level, summit, magnitude, type, size);
     }
 
@@ -104,23 +105,39 @@ public final class VolcanoBuilder {
      */
     public static boolean build(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,
                                 VolcanoSize size) {
-        return build(level, base, magnitude, type, size, false);
+        return build(level, base, magnitude, type, size, false, null);
     }
 
     /** As {@link #build(ServerLevel, BlockPos, int, VolcanoSize)}, for a volcano world generation raises. */
     public static boolean buildNatural(ServerLevel level, BlockPos summit, int magnitude, VolcanoSize size) {
-        VolcanoType type = VolcanoType.forLocation(level, summit.getX(), summit.getZ(), magnitude, level.random);
-        return build(level, summit, magnitude, type, size, true);
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEEDED_SITES)) {
+            VolcanoType type = VolcanoType.forLocation(level, summit.getX(), summit.getZ(), magnitude, SiteDice.of(level));
+            return build(level, summit, magnitude, type, size, true, null);
+        }
+        // Its shape, its layout and every step of its building rolled from its own place (SiteDice).
+        long dice = com.jeladastudios.ftsgeology.util.SeedHash.hash(level.getSeed(), summit.getX(), summit.getZ(), VOLCANO_DICE);
+        net.minecraft.util.RandomSource before = SiteDice.hold(net.minecraft.util.RandomSource.create(dice));
+        try {
+            VolcanoType type = VolcanoType.forLocation(level, summit.getX(), summit.getZ(), magnitude, SiteDice.of(level));
+            return build(level, summit, magnitude, type, size, true, dice);
+        } finally {
+            SiteDice.release(before);
+        }
     }
 
+    /** Names a volcano's dice among everything else rolled from the world's seed. */
+    private static final long VOLCANO_DICE = 0x7011CA40L;
+
     private static boolean build(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,
-                                 VolcanoSize size, boolean natural) {
+                                 VolcanoSize size, boolean natural, Long dice) {
         if (size == VolcanoSize.LARGE) return false;
         Ctx c = layout(level, base, magnitude, type, size);
         if (c == null) return false;
         c.natural = natural;
 
         VolcanoJob job = new VolcanoJob(level, size + " " + type + " @ " + c.x + "," + c.z).area(c.x, c.z, c.clearReach + 1);
+        if (dice != null) job.dice(dice);
 
         // 1-4. Canopy, edifice, caldera and apron.
         queueEdifice(job, c, true);

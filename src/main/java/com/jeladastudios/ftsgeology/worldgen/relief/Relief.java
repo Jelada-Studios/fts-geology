@@ -43,6 +43,15 @@ public final class Relief {
         return active;
     }
 
+    /**
+     * Whether the geothermal ground, the rocks and the arc's copper go by this world's own arcs and rifts ({@link #arc},
+     * {@link #graben}): the relief world made since RELIEF_ARCS. Before it they went by the tall world's fault zone.
+     */
+    public static boolean ownBelts() {
+        return active && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RELIEF_ARCS);
+    }
+
     public static long seed() {
         return seed;
     }

@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.volcano;
 
+import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.tectonics.PlateSample;
 import com.jeladastudios.ftsgeology.tectonics.TectonicMap;
@@ -111,7 +112,7 @@ public final class VolcanoPlan {
     static Ctx layout(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,
                               VolcanoSize size) {
         Ctx c = plan(level, base.getX(), base.getY(), base.getZ(), magnitude, type, size,
-                level.random, TectonicMap.sample(level, base.getX(), base.getZ()));
+                SiteDice.of(level), TectonicMap.sample(level, base.getX(), base.getZ()));
         if (c != null) c.highland = VolcanoBuilder.highlandAt(level, base.getX(), base.getZ());
         // The site check scales with what we are actually about to occupy.
         return c != null && siteIsSuitable(level, c) ? c : null;

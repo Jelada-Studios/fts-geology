@@ -132,6 +132,39 @@ public final class WaterTable {
         return s;
     }
 
+    /**
+     * Whether every height a sample here reads is the relief world's own ground tile, in worlds made since
+     * SEEDED_SITES; the missing tiles are built off the server's thread meanwhile, and the caller comes back. On the
+     * server's thread a sample reads the coarse ground wherever a tile has dropped out of the cache, so a spring
+     * decided there came out on one ground one time and on the other the next.
+     */
+    public static boolean groundReady(ServerLevel level, int blockX, int blockZ) {
+        if (!RawGround.relief() || !GeologyWorld.isOwn(level) || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision
+                .has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEEDED_SITES)) return true;
+        int gx = blockX & ~(GRID - 1), gz = blockZ & ~(GRID - 1);
+        boolean ready = tileReady(gx, gz);
+        for (int[] o : RING) ready &= tileReady(gx + o[0] * GRID, gz + o[1] * GRID);
+        return ready;
+    }
+
+    private static final java.util.Set<Long> BUILDING = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static boolean tileReady(int x, int z) {
+        if (!Double.isNaN(com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundIfTiled(x, z))) return true;
+        int shift = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.SHIFT;
+        long key = ColumnCache.key(x >> shift, z >> shift);
+        if (BUILDING.add(key)) {
+            net.minecraft.Util.backgroundExecutor().execute(() -> {
+                try {
+                    com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.tileAt(x, z);
+                } finally {
+                    BUILDING.remove(key);
+                }
+            });
+        }
+        return false;
+    }
+
     /** Set while a sample is worked out if any height of it was the coarse ground's (see {@link #surfaceAt}). */
     private static final ThreadLocal<boolean[]> PROVISIONAL = ThreadLocal.withInitial(() -> new boolean[1]);
 

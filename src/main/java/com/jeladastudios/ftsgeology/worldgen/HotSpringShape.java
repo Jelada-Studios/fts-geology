@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.worldgen;
 
+import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
@@ -237,7 +238,7 @@ public final class HotSpringShape {
             for (int dz = -width; dz <= width; dz++) {
                 if (dx * dx + dz * dz > width * width + width) continue;
                 // Ragged at the sides, solid down the middle.
-                if ((dx != 0 || dz != 0) && level.random.nextInt(3) == 0) continue;
+                if ((dx != 0 || dz != 0) && SiteDice.of(level).nextInt(3) == 0) continue;
 
                 int g = TerrainProbe.groundY(level, x + dx, z + dz);
                 if (g == Integer.MIN_VALUE || Math.abs(g - y) > 1) continue;
@@ -252,9 +253,9 @@ public final class HotSpringShape {
 
                 TerrainProbe.clearVegetation(level, x + dx, g, z + dz, 2);
                 // Pale carbonate, brighter than the halo it crosses, so it reads as a streak.
-                BlockState put = level.random.nextInt(5) == 0
+                BlockState put = SiteDice.of(level).nextInt(5) == 0
                         ? Blocks.CALCITE.defaultBlockState()
-                        : level.random.nextInt(2) == 0
+                        : SiteDice.of(level).nextInt(2) == 0
                             ? ModBlocks.TRAVERTINE.get().defaultBlockState()
                             : ModBlocks.SINTER.get().defaultBlockState();
                 level.setBlock(at, put, FLAGS);
@@ -320,8 +321,8 @@ public final class HotSpringShape {
 
     /** The pool as one connected region at the water line: a flood fill to a wobbled edge. */
     private static List<BlockPos> poolCells(ServerLevel level, int x, int z, int radius, int waterY) {
-        double phaseA = level.random.nextDouble() * Math.PI * 2;
-        double phaseB = level.random.nextDouble() * Math.PI * 2;
+        double phaseA = SiteDice.of(level).nextDouble() * Math.PI * 2;
+        double phaseB = SiteDice.of(level).nextDouble() * Math.PI * 2;
 
         List<BlockPos> out = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
@@ -442,7 +443,7 @@ public final class HotSpringShape {
                 BlockState s = level.getBlockState(lip);
                 if (EruptionHandler.isPlayerPlaced(s)) continue;
                 if (!s.isAir() && !TerrainProbe.isVegetation(s)) continue;
-                if (level.random.nextInt(3) != 0) continue;
+                if (SiteDice.of(level).nextInt(3) != 0) continue;
                 level.setBlock(lip, crust, FLAGS);
             }
         }

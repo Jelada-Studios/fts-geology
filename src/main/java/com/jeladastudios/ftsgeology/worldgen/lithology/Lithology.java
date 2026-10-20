@@ -82,14 +82,18 @@ public final class Lithology {
         Setting setting = fallback;
         double weight = 1.0;
         double plume = HotspotMap.plumeStrength(seed, x, z, p);
+        // The relief world made since RELIEF_ARCS lays its arcs by its own kernel, far back from the trench: the arc's
+        // rocks go there, not on the fore-arc the tall world's fault zone covers (Relief.ownBelts).
+        boolean ownBelts = com.jeladastudios.ftsgeology.worldgen.relief.Relief.ownBelts();
+        double ownArc = ownBelts ? smooth(com.jeladastudios.ftsgeology.worldgen.relief.Relief.arc(x, z) / 0.5) : 0.0;
         if (plume >= 0.25) {
             setting = Setting.HOTSPOT;
             weight = smooth((plume - 0.25) / 0.25);
         } else if (oceanic) {
             // An island arc is an arc on an ocean plate.
-            if (s.overridingSide()) {
+            if (ownBelts ? ownArc > 0.0 : s.overridingSide()) {
                 setting = Setting.ARC;
-                weight = smooth(belt / 0.5);
+                weight = ownBelts ? ownArc : smooth(belt / 0.5);
             }
         } else {
             // The plain's border wanders as the biome's does, so the rock and the ground above it change together.
@@ -102,19 +106,27 @@ public final class Lithology {
                 }
                 case CONVERGENT_SUBDUCTION -> {
                     double prism = 1.0 - smooth((a - 0.1) / 0.15);
-                    double arc = smooth(belt / 0.5);
+                    double arc = ownBelts ? ownArc : smooth(belt / 0.5);
                     setting = prism >= arc ? Setting.PRISM : Setting.ARC;
                     weight = Math.max(prism, arc);
                 }
                 case DIVERGENT -> {
-                    setting = Setting.RIFT;
-                    weight = smooth(belt / 0.45);
+                    // A continent pulled off an ocean is a coast in the relief world, on its platform.
+                    if (!ownBelts || !s.neighbourKind().isOceanic()) {
+                        setting = Setting.RIFT;
+                        weight = smooth(belt / 0.45);
+                    }
                 }
                 case TRANSFORM -> {
                     setting = Setting.SHEAR_ZONE;
                     weight = 1.0 - smooth(a / 0.3);
                 }
                 case INTERIOR -> { }
+            }
+            // Past the tall world's fault zone (an interior there) the arc's own kernel stands over the platform.
+            if (k != FaultType.CONVERGENT_SUBDUCTION && ownArc > (setting == fallback ? 0.0 : weight)) {
+                setting = Setting.ARC;
+                weight = ownArc;
             }
             if (apron > weight) {
                 setting = Setting.FORELAND;

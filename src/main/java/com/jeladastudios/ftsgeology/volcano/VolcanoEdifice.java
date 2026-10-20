@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.volcano;
 
+import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
 
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
@@ -155,7 +156,7 @@ public final class VolcanoEdifice {
         // The lobed foot reaches a fifth past coneBaseR.
         int reach = coneReach(c);
         for (int dz = -reach; dz <= reach; dz++) {
-            coneColumn(level, c, c.x + dx, c.z + dz, level.random, false);
+            coneColumn(level, c, c.x + dx, c.z + dz, SiteDice.of(level), false);
         }
     }
 

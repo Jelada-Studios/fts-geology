@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.volcano;
 
+import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
 
 import com.jeladastudios.ftsgeology.blockentity.VolcanoCoreBlockEntity;
@@ -107,7 +108,7 @@ public final class VolcanoSummit {
                 // the summit's flat, and where the flank outside it had already fallen away below the step, the ring
                 // was set in the air.
                 if (level.getBlockState(p).isAir() && level.getBlockState(p.below()).isAir()) continue;
-                setRock(level, p, (level.random.nextInt(6) == 0
+                setRock(level, p, (SiteDice.of(level).nextInt(6) == 0
                         ? Blocks.MAGMA_BLOCK : Blocks.BLACKSTONE).defaultBlockState());
             } else {
                 clearNatural(level, p);
@@ -130,7 +131,7 @@ public final class VolcanoSummit {
                     clearNatural(level, p.above());
                     c.molten.add(p);
                 } else {
-                    setRock(level, p, (level.random.nextInt(3) == 0
+                    setRock(level, p, (SiteDice.of(level).nextInt(3) == 0
                             ? Blocks.MAGMA_BLOCK : Blocks.BLACKSTONE).defaultBlockState());
                 }
             }
@@ -255,7 +256,7 @@ public final class VolcanoSummit {
             if (p.equals(c.vent)) continue;
             BlockState s = level.getBlockState(p);
             if (s.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(s)) continue;
-            setRock(level, p, crust(level.random));
+            setRock(level, p, crust(SiteDice.of(level)));
             c.seal.add(p);
         }
         c.molten.clear();
@@ -264,9 +265,9 @@ public final class VolcanoSummit {
         setRock(level, c.vent.above(), Blocks.BLACKSTONE.defaultBlockState());
         // Fumaroles through the crater floor, crusted with sulfur.
         for (int i = 0, vents = 0; i < 24 && vents < 3 && !c.seal.isEmpty(); i++) {
-            BlockPos floor = c.seal.get(level.random.nextInt(c.seal.size()));
+            BlockPos floor = c.seal.get(SiteDice.of(level).nextInt(c.seal.size()));
             if (!level.getBlockState(floor.above()).isAir()) continue;
-            com.jeladastudios.ftsgeology.worldgen.HotspotSigns.chimney(level, floor, level.random);
+            com.jeladastudios.ftsgeology.worldgen.HotspotSigns.chimney(level, floor, SiteDice.of(level));
             if (!level.getBlockState(floor).is(ModBlocks.STEAM_VENT.get())) continue;
             c.fumaroles.add(floor);
             com.jeladastudios.ftsgeology.eruption.SulfurDeposits.depositAround(level, floor.above());
@@ -415,12 +416,12 @@ public final class VolcanoSummit {
         int branches = Mth.clamp(c.magnitude / 2, 3, 10);
         int span = Math.max(1, toY - fromY);
         for (int i = 0; i < branches; i++) {
-            BlockPos p = new BlockPos(c.x, fromY + level.random.nextInt(span), c.z);
-            int len = 8 + level.random.nextInt(14);
+            BlockPos p = new BlockPos(c.x, fromY + SiteDice.of(level).nextInt(span), c.z);
+            int len = 8 + SiteDice.of(level).nextInt(14);
             for (int s = 0; s < len; s++) {
-                int ddx = level.random.nextInt(3) - 1;
-                int ddz = level.random.nextInt(3) - 1;
-                int ddy = level.random.nextInt(100) < 55 ? 1 : 0;
+                int ddx = SiteDice.of(level).nextInt(3) - 1;
+                int ddz = SiteDice.of(level).nextInt(3) - 1;
+                int ddy = SiteDice.of(level).nextInt(100) < 55 ? 1 : 0;
                 if (ddx == 0 && ddz == 0 && ddy == 0) ddy = 1;
                 p = p.offset(ddx, ddy, ddz);
                 if (Math.abs(p.getX() - c.x) > 16 || Math.abs(p.getZ() - c.z) > 16) break;
@@ -455,18 +456,18 @@ public final class VolcanoSummit {
     }
 
     static int[] ventCandidate(ServerLevel level, Ctx c) {
-        double ang = level.random.nextDouble() * Math.PI * 2;
+        double ang = SiteDice.of(level).nextDouble() * Math.PI * 2;
         double outer = Math.max(12, c.coneBaseR);
         double dist;
         switch (c.type.ventPattern()) {
-            case UPPER_FLANK -> dist = c.craterR + 3 + level.random.nextDouble() * outer * 0.7;
-            case RADIAL_FAR -> dist = outer * (0.5 + level.random.nextDouble() * 1.3);
-            case RING_FAULT -> dist = c.craterR * (0.9 + level.random.nextDouble() * 0.5);
+            case UPPER_FLANK -> dist = c.craterR + 3 + SiteDice.of(level).nextDouble() * outer * 0.7;
+            case RADIAL_FAR -> dist = outer * (0.5 + SiteDice.of(level).nextDouble() * 1.3);
+            case RING_FAULT -> dist = c.craterR * (0.9 + SiteDice.of(level).nextDouble() * 0.5);
             case ALONG_STRIKE -> {
                 // Strung out along the crack, with only a little scatter across it.
-                double along = (level.random.nextDouble() * 2 - 1) * (18 + c.magnitude * 2.5);
+                double along = (SiteDice.of(level).nextDouble() * 2 - 1) * (18 + c.magnitude * 2.5);
                 if (c.liveReach > 0) along = Mth.clamp(along, -c.liveReach, c.liveReach);
-                double across = (level.random.nextDouble() * 2 - 1) * 5;
+                double across = (SiteDice.of(level).nextDouble() * 2 - 1) * 5;
                 return new int[] {
                         c.x + (int) Math.round(c.strikeX * along - c.strikeZ * across),
                         c.z + (int) Math.round(c.strikeZ * along + c.strikeX * across) };
@@ -475,7 +476,7 @@ public final class VolcanoSummit {
         }
         // A large volcano's outlets are cut live near the summit, spread over that loaded ring.
         if (c.liveReach > 0 && dist > c.liveReach) {
-            dist = c.craterR + 3 + level.random.nextDouble() * Math.max(1, c.liveReach - c.craterR - 3);
+            dist = c.craterR + 3 + SiteDice.of(level).nextDouble() * Math.max(1, c.liveReach - c.craterR - 3);
         }
         return new int[] {
                 c.x + (int) Math.round(Math.cos(ang) * dist),
@@ -501,12 +502,12 @@ public final class VolcanoSummit {
         int wanted = 4 + c.magnitude / 2;
         int tries = wanted * 4;
         for (int i = 0; i < tries && c.fumaroles.size() < wanted; i++) {
-            double ang = level.random.nextDouble() * Math.PI * 2;
+            double ang = SiteDice.of(level).nextDouble() * Math.PI * 2;
             double edge = coneRadius(c, ang);
             // Clear of the crater, and out as far as the near apron.
-            double d = c.craterR + 3 + level.random.nextDouble() * Math.max(6.0, edge * 1.05);
+            double d = c.craterR + 3 + SiteDice.of(level).nextDouble() * Math.max(6.0, edge * 1.05);
             if (c.liveReach > 0) {
-                d = c.craterR + 3 + level.random.nextDouble() * Math.max(6.0, c.liveReach - c.craterR - 3);
+                d = c.craterR + 3 + SiteDice.of(level).nextDouble() * Math.max(6.0, c.liveReach - c.craterR - 3);
             }
             int fx = c.x + (int) Math.round(Math.cos(ang) * d);
             int fz = c.z + (int) Math.round(Math.sin(ang) * d);
@@ -522,7 +523,7 @@ public final class VolcanoSummit {
             // Never on the mod's own machinery, and never into somebody's build.
             if (com.jeladastudios.ftsgeology.eruption.EruptionHandler.isPlayerPlaced(on)) continue;
 
-            com.jeladastudios.ftsgeology.worldgen.HotspotSigns.chimney(level, ground, level.random);
+            com.jeladastudios.ftsgeology.worldgen.HotspotSigns.chimney(level, ground, SiteDice.of(level));
             // Only count it if a chimney actually went in - chimney() bails on headroom of its own.
             if (level.getBlockState(ground).is(
                     com.jeladastudios.ftsgeology.registry.ModBlocks.STEAM_VENT.get())) {
@@ -573,7 +574,7 @@ public final class VolcanoSummit {
         }
         if (core <= level.getSeaLevel() + 1) return null;   // never at the waterline
         int lavaY = core + 1, rimY = lavaY + 1;
-        double phase = level.random.nextDouble() * Math.PI * 2;
+        double phase = SiteDice.of(level).nextDouble() * Math.PI * 2;
 
         // Work out every column first, so a rejected site is left exactly as it was.
         int span = outer * 2 + 1;
@@ -613,7 +614,7 @@ public final class VolcanoSummit {
             }
         }
 
-        net.minecraft.util.RandomSource rng = level.random;
+        net.minecraft.util.RandomSource rng = SiteDice.of(level);
         for (int dx = -outer; dx <= outer; dx++) {
             for (int dz = -outer; dz <= outer; dz++) {
                 int i = (dx + outer) * span + dz + outer;
@@ -690,9 +691,9 @@ public final class VolcanoSummit {
             cells++;
             int sx = Integer.compare(coreX, p.getX());
             int sz = Integer.compare(coreZ, p.getZ());
-            if (p.getY() > floorY && (p.getX() == coreX && p.getZ() == coreZ || level.random.nextInt(3) == 0)) {
+            if (p.getY() > floorY && (p.getX() == coreX && p.getZ() == coreZ || SiteDice.of(level).nextInt(3) == 0)) {
                 p = p.below();
-            } else if (p.getX() != coreX && (p.getZ() == coreZ || level.random.nextBoolean())) {
+            } else if (p.getX() != coreX && (p.getZ() == coreZ || SiteDice.of(level).nextBoolean())) {
                 p = p.offset(sx, 0, 0);
             } else if (p.getZ() != coreZ) {
                 p = p.offset(0, 0, sz);
@@ -758,7 +759,7 @@ public final class VolcanoSummit {
             int[] p = ringSite(level, c, inner, outer);
             if (standsOnVolcanicRock(level, p[0], p[1])) continue;
             SurfaceFeatures.forcePlace(level, new BlockPos(p[0], coreY, p[1]),
-                    8 + level.random.nextInt(6), level.random);
+                    8 + SiteDice.of(level).nextInt(6), SiteDice.of(level));
             geysers++;
         }
     }
@@ -766,8 +767,8 @@ public final class VolcanoSummit {
 
     /** A random point in the annulus around the volcano. */
     static int[] ringSite(ServerLevel level, Ctx c, double inner, double outer) {
-        double a = level.random.nextDouble() * Math.PI * 2;
-        double r = inner + level.random.nextDouble() * (outer - inner);
+        double a = SiteDice.of(level).nextDouble() * Math.PI * 2;
+        double r = inner + SiteDice.of(level).nextDouble() * (outer - inner);
         return new int[] {
                 c.x + (int) Math.round(Math.cos(a) * r),
                 c.z + (int) Math.round(Math.sin(a) * r) };

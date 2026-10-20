@@ -504,6 +504,17 @@ public final class TectonicCommands {
                                     ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GOLD), false);
                                     return 1;
                                 })))
+                                // The geothermal fit and the rocks over a box by how far into the relief world's arc
+                                // each point lies, and on passive coasts (round 179).
+                                .then(Commands.literal("geosurvey").then(Commands.argument("half", IntegerArgumentType.integer(64, 40000))
+                                        .then(Commands.argument("step", IntegerArgumentType.integer(8, 4096)).executes(ctx -> {
+                                            BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+                                            String line = com.jeladastudios.ftsgeology.tectonics.GeothermalSuitability.survey(ctx.getSource().getLevel(),
+                                                    at.getX(), at.getZ(), IntegerArgumentType.getInteger(ctx, "half"), IntegerArgumentType.getInteger(ctx, "step"));
+                                            GeysersMod.LOGGER.info("{}", line);
+                                            ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GOLD), false);
+                                            return 1;
+                                        }))))
                                 // What makes a column's geothermal basin depth (round 173).
                                 .then(Commands.literal("basinat").executes(ctx -> {
                                     BlockPos at = BlockPos.containing(ctx.getSource().getPosition());

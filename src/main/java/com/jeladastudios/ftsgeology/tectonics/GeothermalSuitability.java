@@ -37,6 +37,59 @@ public final class GeothermalSuitability {
     }
 
     /**
+     * The fit over a box, a point every {@code step} blocks, by the relief world's arc kernel there (none; under 0.3;
+     * 0.3 to 0.7; over 0.7), the points of no arc split by the tall world's fault zone (subduction there: the fore-arc)
+     * and the passive coasts kept apart: for each, how many points, the mean volcano, geyser and spring fit, and the
+     * share whose rock column is an arc's.
+     */
+    public static String survey(ServerLevel level, int cx, int cz, int half, int step) {
+        String[] names = {"no arc, other", "no arc, fault zone subduction", "passive coast", "arc <0.3", "arc 0.3-0.7", "arc >0.7"};
+        double[][] sum = new double[names.length][5];
+        long seed = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.seed();
+        GeologyParams p = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.params();
+        boolean relief = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
+        for (int x = cx - half; x <= cx + half; x += step) {
+            for (int z = cz - half; z <= cz + half; z += step) {
+                PlateSample plate = TectonicMap.sampleCached(level, x, z);
+                double arc = relief ? com.jeladastudios.ftsgeology.worldgen.relief.Relief.arc(x, z) : 0.0;
+                int bin = arc >= 0.7 ? 5 : arc >= 0.3 ? 4 : arc > 0 ? 3
+                        : plate.faultType() == FaultType.DIVERGENT && passiveMargin(plate) ? 2
+                        : plate.faultType() == FaultType.CONVERGENT_SUBDUCTION ? 1 : 0;
+                Suitability f = at(level, x, z);
+                var col = com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.column(seed, p, x, z);
+                sum[bin][0]++;
+                sum[bin][1] += f.volcano();
+                sum[bin][2] += f.geyser();
+                sum[bin][3] += f.hotSpring();
+                if (col.setting() == com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.Setting.ARC) sum[bin][4]++;
+            }
+        }
+        StringBuilder sb = new StringBuilder("geothermal survey ").append(cx).append(',').append(cz).append(" half ").append(half)
+                .append(" step ").append(step).append(relief ? (com.jeladastudios.ftsgeology.worldgen.relief.Relief.ownBelts()
+                        ? " (relief, own belts)" : " (relief, fault zone)") : "");
+        for (int i = 0; i < names.length; i++) {
+            double n = sum[i][0];
+            if (n == 0) continue;
+            sb.append(String.format(java.util.Locale.ROOT, "; %s: %d points, volcano %.3f, geyser %.3f, springs %.3f, arc rock %.0f%%",
+                    names[i], (long) n, sum[i][1] / n, sum[i][2] / n, sum[i][3] / n, 100.0 * sum[i][4] / n));
+        }
+        return sb.toString();
+    }
+
+    /**
+     * The relief world's arc: its kernel is wider and fuller than the tall world's arc band, so the fit there is
+     * scaled to give about as many small volcanoes, geysers and springs as the fault zone gave in front of it
+     * (round 179, a box of twelve thousand blocks round relief 12345's nearest trench: the summed fit 1.13, 1.06 and 1.14
+     * of what it was).
+     */
+    private static final double ARC_VOLCANO = 0.55, ARC_GEYSER = 0.63, ARC_SPRINGS = 0.70;
+
+    /** A spreading boundary between a continent and an ocean: a passive coast, in the relief world, not a rift. */
+    static boolean passiveMargin(PlateSample plate) {
+        return plate.plateKind().isOceanic() != plate.neighbourKind().isOceanic();
+    }
+
+    /**
      * Placement multipliers for one column, on top of the configured base chance. Volcano is 0..1;
      * geyser and hot spring may exceed 1 inside a hotspot basin. {@code reasonKey} is a translation
      * key explaining the verdict.
@@ -50,6 +103,12 @@ public final class GeothermalSuitability {
      */
     public static double boundaryHeat(ServerLevel level, int x, int z) {
         PlateSample plate = TectonicMap.sampleCached(level, x, z);
+        // The relief world's arc stands far back from the trench, outside the tall world's fault zone; and a continent
+        // pulled off an ocean has no rift to give heat. Only a rift or a ridge keeps its own.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.ownBelts()
+                && (plate.faultType() != FaultType.DIVERGENT || passiveMargin(plate))) {
+            return com.jeladastudios.ftsgeology.worldgen.relief.Relief.arc(x, z);
+        }
         return switch (plate.faultType()) {
             case DIVERGENT -> {
                 // A continental rift in the relief world (RIFT_ECHELON): the heat sits on the fissure's line, in fields
@@ -114,6 +173,31 @@ public final class GeothermalSuitability {
                 reasonKey = "command.fts_geology.suitability.reason.interior";
             }
             default -> reasonKey = "command.fts_geology.suitability.reason.unknown";
+        }
+
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.ownBelts()) {
+            // The relief world (RELIEF_ARCS): the magma under an arc is where this world raises the arc, its own
+            // kernel two and a half thousand blocks back from the trench, past the tall world's fault zone; in front
+            // of it the fore-arc is cold but for the warm springs the fault zone gives. A continent pulled off an
+            // ocean stands as a coast, with no rift on it.
+            double arc = com.jeladastudios.ftsgeology.worldgen.relief.Relief.arc(x, z);
+            if (plate.faultType() == FaultType.CONVERGENT_SUBDUCTION) {
+                volcano = ARC_VOLCANO * arc;
+                geyser = ARC_GEYSER * arc;
+                hotSpring = Math.max(ARC_SPRINGS * arc, 0.30 * s);
+            } else if (arc > 0.0) {
+                volcano = Math.max(volcano, ARC_VOLCANO * arc);
+                geyser = Math.max(geyser, ARC_GEYSER * arc);
+                hotSpring = Math.max(hotSpring, ARC_SPRINGS * arc);
+                if (arc >= 0.3) reasonKey = "command.fts_geology.suitability.reason.subduction";
+            }
+            if (plate.faultType() == FaultType.DIVERGENT && passiveMargin(plate)) {
+                volcano = ARC_VOLCANO * arc;
+                geyser = ARC_GEYSER * arc;
+                hotSpring = Math.max(0.05, ARC_SPRINGS * arc);
+                reasonKey = arc >= 0.3 ? "command.fts_geology.suitability.reason.subduction"
+                        : "command.fts_geology.suitability.reason.interior";
+            }
         }
 
         // --- Hotspot contribution -------------------------------------------

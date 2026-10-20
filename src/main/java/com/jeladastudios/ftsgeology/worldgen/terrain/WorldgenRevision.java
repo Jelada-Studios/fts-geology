@@ -165,8 +165,22 @@ public final class WorldgenRevision {
      */
     public static final int RIFT_FIELDS = 38;
     public static final int ASH_FANS = 38;
+    /**
+     * Hot springs and the volcanoes the ground raises built with dice of their own, from the world's seed and their
+     * place (round 179, {@code util.SiteDice}): thrown off the level's random, a world made twice had them differ. And
+     * a spring decided only on what is sure to be there: the relief ground's own tile under its water table, a chain
+     * of terraces ending at the ground held for it.
+     */
+    public static final int SEEDED_SITES = 39;
+    /**
+     * The relief world's geothermal ground, rocks and porphyry copper laid by its own arcs and rifts (round 179): the
+     * arc's volcanoes stood two and a half thousand blocks back from the trench, but the springs, geysers, small cones,
+     * the arc's rocks and its copper still followed the tall world's narrow fault zone, on the cold fore-arc in front.
+     * A boundary pulling a continent off an ocean has no rift to stand on there, and no geysers along its coast.
+     */
+    public static final int RELIEF_ARCS = 39;
     /** What a world made now gets. */
-    public static final int CURRENT = 38;
+    public static final int CURRENT = 39;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

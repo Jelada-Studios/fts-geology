@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.volcano;
 
+import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -25,7 +26,7 @@ public final class ApronEdifice {
     static void buildApronRow(ServerLevel level, Ctx c, int dx) {
         int reach = c.apronReach;
         for (int dz = -reach; dz <= reach; dz++) {
-            apronColumn(level, c, c.x + dx, c.z + dz, level.random, false);
+            apronColumn(level, c, c.x + dx, c.z + dz, SiteDice.of(level), false);
         }
     }
 
