@@ -29,6 +29,7 @@ class FrozenGeometryTest {
     @AfterEach
     void close() {
         Relief.close();
+        com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.setForTests(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CURRENT);
     }
 
     @Test
@@ -46,6 +47,8 @@ class FrozenGeometryTest {
 
     @Test
     void reliefPlatesArcsAndRiftsAreFrozen() {
+        // The geometry of the worlds made up to RELIEF_ARCS, the long-running ones among them.
+        com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.setForTests(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RELIEF_ARCS);
         for (int i = 0; i < SEEDS.length; i++) {
             GeologyParams p = Relief.widen(GeologyParams.defaults().scaled(2.5));
             Relief.open(SEEDS[i], p);

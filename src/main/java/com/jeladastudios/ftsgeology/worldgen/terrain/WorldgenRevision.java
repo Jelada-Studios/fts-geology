@@ -194,6 +194,11 @@ public final class WorldgenRevision {
         return revision;
     }
 
+    /** For the unit tests: the revision a world in them is made with, so frozen numbers stay a revision's own. */
+    public static void setForTests(int r) {
+        revision = r;
+    }
+
     private static final class Stamp extends SavedData {
         int revision;
         /** Whose rivers the world has ({@link RiverSystem}): absent in worlds made before it, which are the mod's. */
