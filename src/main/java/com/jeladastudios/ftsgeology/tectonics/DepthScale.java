@@ -40,7 +40,7 @@ public final class DepthScale {
      * ruptures looked far too short for their magnitude.</p>
      *
      * <p>The mod's own worlds are laid out at a scale of their own, and that is the one: ten metres a block in the
-     * tall and relief worlds, twenty-five in the normal one. The setting is for other worlds. Read off the setting's
+     * tall world, twenty-five in the normal one. The setting is for other worlds. Read off the setting's
      * twenty-five everywhere, the tall worlds' quakes had their shaking reach and their ruptures run two and a half
      * times too few blocks.</p>
      */

@@ -758,7 +758,7 @@ public final class GeyserConfig {
                 .comment("How many real metres one block of HORIZONTAL distance represents, in worlds the mod did not",
                         "make: earthquake distances (how far the shaking is felt and does damage, how long a rupture runs,",
                         "when the waves arrive) are reckoned with it. The mod's own world types use their own scale:",
-                        "10 metres a block in the tall and relief worlds, 25 in the normal one.")
+                        "10 metres a block in the tall world, 25 in the normal one.")
                 .defineInRange("metresPerBlockHorizontal", 25.0, 1.0, 5000.0);
         b.pop();
 
@@ -1049,7 +1049,7 @@ public final class GeyserConfig {
         QUAKE_RECURRENCE_DAYS = b
                 .comment("How often the faults break: each 256 blocks of a fully stressed boundary has a quake of",
                         "magnitude 5 or more once in sixteen times this many in-game days in a world of 25 metres a block,",
-                        "and less often per stretch in the mod's tall and relief worlds (10 metres a block), where a stretch",
+                        "and less often per stretch in the mod's tall world (10 metres a block), where a stretch",
                         "is less fault; a sleepier boundary less often, by its stress. Every stretch keeps its own clock",
                         "(quiet after it breaks, more and more likely to go the longer it holds), and sizes follow",
                         "Gutenberg-Richter up to the boundary's largest. Their shaking is felt as far as a real quake's: a",
@@ -1074,7 +1074,7 @@ public final class GeyserConfig {
         SMALL_QUAKE_RATE = b
                 .comment("How many small quakes there are: at 1, each 256 blocks of a fully stressed boundary has one",
                         "every forty game days in a world of 25 metres a block, and every eighty in the mod's 10-metre tall",
-                        "and relief worlds (a sleepier one fewer, by its stress); sizes follow Gutenberg-Richter, most of",
+                        "world (a sleepier one fewer, by its stress); sizes follow Gutenberg-Richter, most of",
                         "them small. With the large quakes, a player living on a boundary feels about two quakes an hour",
                         "of play, a third of them faintly; a thousand blocks off about one and a half.")
                 .defineInRange("smallQuakeRate", 1.0, 0.0, 50.0);
