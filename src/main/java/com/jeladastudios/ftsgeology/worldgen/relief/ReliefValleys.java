@@ -44,6 +44,11 @@ final class ReliefValleys {
     private static final int MOUNTAIN_CHANNEL = 15;
     /** How far from its bed a valley's side may reach, in blocks. */
     static final double REACH = 640.0;
+    /**
+     * Reads of a tile's runs one column at a time after which their index is worth working out: it costs about what
+     * a hundred reads over every run do (each run is placed in the squares it can reach).
+     */
+    private static final int INDEXED_AFTER = 96;
     /** How far and over what length the valleys are bent from the lattice's lines, in blocks. */
     private static final double BEND = 70, BEND_SCALE = 1100;
     /** And bent again over a shorter length, so a crest or a side a kilometre or two long does not run straight. */
@@ -293,7 +298,30 @@ final class ReliefValleys {
          * when it has room for a second value, how much that valley is a glacier's trough.
          */
         double cut(double x, double z, double sides, double ground, double[] above) {
-            return cut(x, z, sides, ground, above, null);
+            Index index = own;
+            if (index == null && bounded && reads.incrementAndGet() == INDEXED_AFTER) index = own = index(x0, z0, x1, z1);
+            return cut(x, z, sides, ground, above, index);
+        }
+
+        /**
+         * The runs in reach of each square of the ground tile they were gathered for (round 180): a column's exact
+         * ground, read one column at a time, looked over every run of its tile, and after a restart a fifth of the
+         * workers' time went there. Worked out once a tile has been read often enough to pay for it, or by the ground's
+         * tile, which builds one anyway: built with every tile, it cost more than it saved where a tile is gathered for
+         * a few reads (the drainage far off, where a new region's first chunk asks a column in a few dozen).
+         */
+        volatile Index own;
+        /** The ground tile the runs were gathered for, when they were. */
+        private double x0, z0, x1, z1;
+        private boolean bounded;
+        private final java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
+
+        void bounds(double x0, double z0, double x1, double z1) {
+            this.x0 = x0;
+            this.z0 = z0;
+            this.x1 = x1;
+            this.z1 = z1;
+            bounded = true;
         }
 
         /** The cut, looking over only the runs {@code index} (which may be null) lists as in reach of the place. */
@@ -513,6 +541,7 @@ final class ReliefValleys {
         boolean server = ReliefGround.onServerThread();
         long t0 = System.nanoTime();
         Channels made = around(tx * (double) s, tz * (double) s, (tx + 1) * (double) s, (tz + 1) * (double) s);
+        made.bounds(tx * (double) s, tz * (double) s, (tx + 1) * (double) s, (tz + 1) * (double) s);
         long took = System.nanoTime() - t0;
         BUILT.increment();
         BUILT_NANOS.add(took);

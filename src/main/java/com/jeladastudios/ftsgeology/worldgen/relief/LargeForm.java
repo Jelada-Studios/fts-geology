@@ -271,7 +271,7 @@ public final class LargeForm {
             BLOCKS.clear();
             forSeed = Long.MIN_VALUE;
             COARSE.clear();
-            RIFTS.clear();
+            READS.clear();
             generation++;
         }
     }
@@ -340,27 +340,34 @@ public final class LargeForm {
      * the ground is read at a column again for every height a biome or a density is sampled at.
      */
     static PlateSample riftAt(long seed, GeologyParams p, int x, int z) {
-        long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(x, z);
-        RiftHit hit = RIFTS.get(key);
-        if (hit != null && hit.seed == seed && hit.params == p) return hit.sample;
-        PlateSample s = riftFresh(seed, p, x, z);
-        RIFTS.put(key, new RiftHit(seed, p, s));
-        return s;
+        return plates(seed, p, x, z).rift;
     }
 
-    /** A column's rift reading as kept, with the world it was read for. */
-    private record RiftHit(long seed, GeologyParams params, PlateSample sample) {}
+    /**
+     * A column's reading of the plates as kept, with the world it was read for: the nearest continental rift and the
+     * arc's kernel, both off the one reading. A chunk's rock asked the arc of every column three times over (the fill,
+     * the surface rule, the ore bodies), a whole reading of the plates each time, and a fifth of a new chunk's time went
+     * there (round 180); the rift's own table, one way and half the size, missed on most of a chunk's columns by the
+     * time its surface was laid.
+     */
+    private record Plates(long seed, GeologyParams params, PlateSample rift, double arc) {}
 
-    private static final com.jeladastudios.ftsgeology.util.ColumnCache<RiftHit> RIFTS =
-            new com.jeladastudios.ftsgeology.util.ColumnCache<>(15);
+    private static final com.jeladastudios.ftsgeology.util.SetCache<Plates> READS = new com.jeladastudios.ftsgeology.util.SetCache<>(16);
 
-    private static PlateSample riftFresh(long seed, GeologyParams p, int x, int z) {
+    private static Plates plates(long seed, GeologyParams p, int x, int z) {
+        long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(x, z);
+        Plates hit = READS.get(key);
+        if (hit != null && hit.seed == seed && hit.params == p) return hit;
         TectonicMap.Edges e = TectonicMap.sampleSeededEdges(seed, x, z, p);
         PlateSample best = continentalRift(e.first()) ? e.first() : null;
+        double arc = arcOf(e.first());
         for (PlateSample s : e.rest()) {
             if (continentalRift(s) && (best == null || s.faultDistance() < best.faultDistance())) best = s;
+            arc = Math.max(arc, arcOf(s));
         }
-        return best;
+        Plates made = new Plates(seed, p, best, arc);
+        READS.put(key, made);
+        return made;
     }
 
     /**
@@ -380,10 +387,7 @@ public final class LargeForm {
      * put at the trench's foot, kilometres in front of where this world raises the arc.
      */
     public static double arcAt(long seed, GeologyParams p, int x, int z) {
-        TectonicMap.Edges e = TectonicMap.sampleSeededEdges(seed, x, z, p);
-        double best = arcOf(e.first());
-        for (PlateSample s : e.rest()) best = Math.max(best, arcOf(s));
-        return best;
+        return plates(seed, p, x, z).arc;
     }
 
     private static double arcOf(PlateSample s) {

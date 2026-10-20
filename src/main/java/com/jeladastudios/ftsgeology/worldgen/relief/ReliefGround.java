@@ -442,6 +442,7 @@ public final class ReliefGround {
     public static double stripDistance(int x, int z, double reach) {
         if (!Relief.active()) return -1;
         long seed = Relief.seed();
+        if (!riftNear(seed, x, z, reach + FISSURE_STEP + FISSURE_WANDER + FISSURE_HALF_MAX + RIFT_NEAR_MARGIN)) return -1;
         PlateSample s = LargeForm.riftAt(seed, Relief.params(), x, z);
         if (s == null || s.faultDistance() > reach + FISSURE_STEP + FISSURE_WANDER + FISSURE_HALF_MAX) return -1;
         double across = acrossOf(s), along = s.along();
@@ -473,6 +474,26 @@ public final class ReliefGround {
         if (d < 0) d = Math.max(0.0, Math.abs(across - lateral) - half);
         return d <= reach ? d : -1;
     }
+
+    /**
+     * Whether a continental rift's line may lie within {@code within} blocks of a column, read off the plates of its
+     * four-block cell as the terrain keeps them (round 180). The rift's strip asked every column's own reading of the
+     * plates, a twentieth of a new chunk's time, and nearly every column is kilometres from a rift. The cell's middle
+     * is under three blocks off, and the bending of the plates moves two points that near apart by under a dozen more,
+     * so a line {@link #RIFT_NEAR_MARGIN} blocks further than {@code within} from the middle is further than
+     * {@code within} from the column; and the plate model returns every boundary within hundreds of blocks of the
+     * nearest, so one that near is among the cell's.
+     */
+    private static boolean riftNear(long seed, int x, int z, double within) {
+        com.jeladastudios.ftsgeology.tectonics.TectonicMap.Edges e =
+                com.jeladastudios.ftsgeology.worldgen.terrain.TerrainCache.edges(seed, Relief.params(), x, z);
+        if (LargeForm.continentalRift(e.first()) && e.first().faultDistance() <= within) return true;
+        for (PlateSample s : e.rest()) if (LargeForm.continentalRift(s) && s.faultDistance() <= within) return true;
+        return false;
+    }
+
+    /** See {@link #riftNear}: what the cell's middle may be off a column's reading of a line, with room to spare. */
+    private static final double RIFT_NEAR_MARGIN = 32.0;
 
     private static final ThreadLocal<double[][]> SCRATCH =
             ThreadLocal.withInitial(() -> new double[][] {new double[LargeForm.FIELDS], new double[CLASSES], new double[2]});
@@ -696,7 +717,8 @@ public final class ReliefGround {
         // The cut is smooth but for a valley's floor, which the river's own channel is cut into anyway: worked out
         // every eight blocks and read between, a quarter of the work.
         float[] cut = new float[VN * VN], over = new float[VN * VN], ice = new float[VN * VN];
-        ReliefValleys.Index index = valleys.index(x0, z0, x0 + SIZE, z0 + SIZE);
+        ReliefValleys.Index index = valleys.own;
+        if (index == null) index = valleys.own = valleys.index(x0, z0, x0 + SIZE, z0 + SIZE);
         for (int i = 0; i < VN; i++) {
             for (int j = 0; j < VN; j++) {
                 int x = x0 + i * VSTEP, z = z0 + j * VSTEP;
