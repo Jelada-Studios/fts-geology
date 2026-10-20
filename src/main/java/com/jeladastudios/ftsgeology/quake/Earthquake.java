@@ -227,10 +227,10 @@ public final class Earthquake {
         com.jeladastudios.ftsgeology.instrument.SeismicNetwork
                 .record(level, epicentreOnFault, type, magnitude, depthM);
 
-        announce(level, trace, epicentreOnFault, type, magnitude, depthM, aftershock);
-
-        // The ground is held back by the warning window, which gives the planning below that long.
+        // The ground is held back by the warning window, which gives the planning below that long; the waves leave
+        // when it moves, and the instruments know of the quake only as its P wave reaches them.
         long startAt = level.getGameTime() + GeyserConfig.QUAKE_WARNING_TICKS.get();
+        announce(level, trace, epicentreOnFault, type, magnitude, depthM, aftershock, startAt);
         // Its waves go out from the rupture as it runs, and are felt wherever each player is.
         FeltShaking.start(level, epicentreOnFault, FeltShaking.rupture(trace, magnitude), magnitude, depthM, startAt);
         // And the fault goes on slipping for days.
@@ -302,8 +302,8 @@ public final class Earthquake {
         if (!GeyserConfig.QUAKES_ENABLED.get() || type == FaultType.INTERIOR) return;
         com.jeladastudios.ftsgeology.instrument.SeismicNetwork.record(level, at, type, magnitude, depthM);
         List<QuakePlanner.TracePoint> trace = List.of(new QuakePlanner.TracePoint(at.getX(), at.getZ(), strikeX, strikeZ, 0.0));
-        announce(level, trace, at, type, magnitude, depthM, aftershock);
         long startAt = level.getGameTime() + GeyserConfig.QUAKE_WARNING_TICKS.get();
+        announce(level, trace, at, type, magnitude, depthM, aftershock, startAt);
         List<QuakePlanner.TracePoint> shaken = FeltShaking.rupture(trace, magnitude);
         FeltShaking.start(level, at, shaken, magnitude, depthM, startAt);
         ShakingDamage.start(level, at, shaken, magnitude, depthM, startAt);
@@ -315,6 +315,7 @@ public final class Earthquake {
     /** Stops every running quake and forgets everything parked. */
     public static int cancelAll() {
         int n = ACTIVE.size() + PREPARING.size();
+        NEWS.clear();
         ACTIVE.clear();
         PREPARING.clear();
         PendingEdits.clear();
@@ -333,6 +334,7 @@ public final class Earthquake {
     public static void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || event.getServer() == null) return;
         applyPending(event);
+        deliverNews(event.getServer());
         FeltShaking.tick(event.getServer());
         Aftershocks.tick(event.getServer());
         tickAmbient(event);
@@ -508,12 +510,13 @@ public final class Earthquake {
     }
 
     /**
-     * Told at once to everyone who will feel it and stands at a seismograph that records it (see {@code QuakeNews}): the
-     * alert travels at the speed of light, the shaking at the speed of the waves, so a player far out has seconds to
-     * spare.
+     * Told to everyone who will feel it and stands at a seismograph that records it (see {@code QuakeNews}), as soon as
+     * that seismograph has read the first seconds of its P wave: the alert travels at the speed of light, the shaking
+     * at the speed of the waves, so a player far out has seconds to spare. It was told the moment the rupture was set
+     * off, ten seconds before the ground broke; no instrument knows of a quake before its waves come.
      */
     private static void announce(ServerLevel level, List<QuakePlanner.TracePoint> trace, BlockPos at, FaultType type,
-                                 double magnitude, double depthMetres, boolean aftershock) {
+                                 double magnitude, double depthMetres, boolean aftershock, long leaves) {
         // The magnitude is formatted here, not in the lang file: Minecraft's translation formatter
         // only understands %s, %d and positional %N$s, and throws on a %.1f.
         String m = String.format(Locale.ROOT, "%.1f", magnitude);
@@ -528,7 +531,9 @@ public final class Earthquake {
         }
         for (ServerPlayer p : told) {
             // Its size and place only to whoever is at a seismograph that recorded it: the rest only feel it.
-            if (!com.jeladastudios.ftsgeology.instrument.QuakeNews.informs(level, p, at.getX(), at.getZ(), magnitude, depthMetres)) continue;
+            long due = com.jeladastudios.ftsgeology.instrument.QuakeNews.informedAt(level, p, at.getX(), at.getZ(), magnitude,
+                    depthMetres, leaves);
+            if (due == Long.MAX_VALUE) continue;
             // Far out it says where: a great quake is felt thousands of blocks from where the ground broke.
             int dx = at.getX() - p.getBlockX(), dz = at.getZ() - p.getBlockZ();
             int d = (int) Math.round(Math.sqrt((double) dx * dx + (double) dz * dz));
@@ -537,12 +542,40 @@ public final class Earthquake {
                     Component.translatable("prospect.fts_geology.dir."
                             + com.jeladastudios.ftsgeology.instrument.Prospecting.bearingOf(dx, dz)),
                     DepthScale.format(depthMetres)).withStyle(ChatFormatting.RED);
-            // Over the hotbar for a few seconds unless the server wants it kept in chat; the P wave's countdown follows it.
-            if (GeyserConfig.QUAKE_CHAT.get()) p.sendSystemMessage(line);
-            else p.displayClientMessage(line, true);
+            NEWS.add(new News(level.dimension(), p.getUUID(), line, due));
         }
     }
 
     /** Blocks from where the ground broke past which the alert says how far and which way. */
     private static final int FAR = 200;
+
+    /** An alert for a player, due when the station they read has caught the quake. */
+    private record News(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension, java.util.UUID player,
+                        Component line, long due) {}
+
+    private static final List<News> NEWS = new java.util.ArrayList<>();
+
+    @SubscribeEvent
+    public static void onServerStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+        NEWS.clear();
+    }
+
+    /**
+     * The alerts that are due: over the hotbar for a few seconds unless the server wants them kept in chat; the P wave's
+     * countdown follows.
+     */
+    private static void deliverNews(net.minecraft.server.MinecraftServer server) {
+        if (NEWS.isEmpty()) return;
+        NEWS.removeIf(n -> {
+            ServerLevel level = server.getLevel(n.dimension());
+            if (level == null) return true;
+            if (level.getGameTime() < n.due()) return false;
+            ServerPlayer p = server.getPlayerList().getPlayer(n.player());
+            if (p != null) {
+                if (GeyserConfig.QUAKE_CHAT.get()) p.sendSystemMessage(n.line());
+                else p.displayClientMessage(n.line(), true);
+            }
+            return true;
+        });
+    }
 }

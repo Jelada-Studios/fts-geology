@@ -38,9 +38,15 @@ public final class DepthScale {
      * horizontally: a Minecraft biome is already kilometres across. Feeding the vertical scale into
      * surface-rupture length made an M5.5 rift earthquake tear only 42 blocks, which is why fault
      * ruptures looked far too short for their magnitude.</p>
+     *
+     * <p>The mod's own worlds are laid out at a scale of their own, and that is the one: ten metres a block in the
+     * tall and relief worlds, twenty-five in the normal one. The setting is for other worlds. Read off the setting's
+     * twenty-five everywhere, the tall worlds' quakes had their shaking reach and their ruptures run two and a half
+     * times too few blocks.</p>
      */
     public static double metresPerBlockHorizontal() {
-        return GeyserConfig.METRES_PER_BLOCK_HORIZONTAL.get();
+        double own = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.ownMetresPerBlock();
+        return own > 0 ? own : GeyserConfig.METRES_PER_BLOCK_HORIZONTAL.get();
     }
 
 

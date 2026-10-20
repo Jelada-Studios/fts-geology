@@ -38,6 +38,14 @@ public final class TerrainContext {
         return tall;
     }
 
+    /** Metres a block across in the mod's own world running: ten in the tall and relief worlds, 25 in the normal one; 0 in another's. */
+    private static volatile double ownMetres;
+
+    /** See {@link #ownMetres}: what a quake's distances are reckoned in (tectonics.DepthScale). */
+    public static double ownMetresPerBlock() {
+        return ownMetres;
+    }
+
     @SubscribeEvent
     public static void onServerAboutToStart(ServerAboutToStartEvent event) {
         seed = event.getServer().getWorldData().worldGenOptions().seed();
@@ -65,6 +73,7 @@ public final class TerrainContext {
         } else {
             com.jeladastudios.ftsgeology.worldgen.relief.Relief.close();
         }
+        ownMetres = ownOverworld(event.getServer()) ? TerrainFields.METRES_PER_BLOCK / GeologyParams.current().horizontal() : 0.0;
         com.jeladastudios.ftsgeology.compat.ThinAirHeights.open(tall, TALL_HORIZONTAL, seaLevel(event.getServer()));
         com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.keepOut();
         TerrainCache.clear();
@@ -88,6 +97,14 @@ public final class TerrainContext {
                 || noise.generatorSettings().is(com.jeladastudios.ftsgeology.worldgen.relief.Relief.SETTINGS));
     }
 
+    /** Whether the overworld about to be made is one of the mod's own world types. */
+    private static boolean ownOverworld(net.minecraft.server.MinecraftServer server) {
+        net.minecraft.world.level.dimension.LevelStem stem = server.registryAccess()
+                .registryOrThrow(net.minecraft.core.registries.Registries.LEVEL_STEM)
+                .get(net.minecraft.world.level.dimension.LevelStem.OVERWORLD);
+        return stem != null && GeologyWorld.isOwn(stem.generator());
+    }
+
     /** Whether the overworld about to be made is the relief world (round 167). */
     private static boolean isRelief(net.minecraft.server.MinecraftServer server) {
         net.minecraft.world.level.dimension.LevelStem stem = server.registryAccess()
@@ -108,6 +125,7 @@ public final class TerrainContext {
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
         known = false;
+        ownMetres = 0.0;
         com.jeladastudios.ftsgeology.compat.ThinAirHeights.close();
         com.jeladastudios.ftsgeology.worldgen.relief.Relief.close();
         GeologyParams.forget();

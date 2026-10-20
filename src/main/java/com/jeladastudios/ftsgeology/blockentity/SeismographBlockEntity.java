@@ -234,8 +234,28 @@ public class SeismographBlockEntity extends BlockEntity {
         }
         for (SeismicNetwork.Event e : SeismicNetwork.since(server.dimension(), be.seen)) {
             be.seen = Math.max(be.seen, e.id());
-            be.consider(server, pos, state, e);
+            if (pArrives(pos, e) > now) be.coming.add(e);
+            else be.consider(server, pos, state, e);
         }
+        be.coming.removeIf(e -> {
+            if (pArrives(pos, e) > now) return false;
+            be.consider(server, pos, state, e);
+            return true;
+        });
+    }
+
+    /**
+     * Quakes on their way: filed for the instruments the moment they were set off, they reach this drum only when their
+     * P wave does. Read when it came, a quake's line, its siren and its signal were here ten seconds before the ground
+     * broke, as if the drum knew it was coming; now only a station a little way off warns of the strong shaking.
+     */
+    private final List<SeismicNetwork.Event> coming = new ArrayList<>();
+
+    /** When an event's P wave reaches a drum here. */
+    private static long pArrives(BlockPos pos, SeismicNetwork.Event e) {
+        double flat = Math.hypot(pos.getX() - e.hypocentre().getX(), pos.getZ() - e.hypocentre().getZ());
+        long leaves = e.gameTime() + (e.volcanic() || e.blast() ? 0 : GeyserConfig.QUAKE_WARNING_TICKS.get());
+        return leaves + com.jeladastudios.ftsgeology.quake.FeltShaking.travelTicks(flat, e.depthMetres(), SeismicWave.VP);
     }
 
     /** Works out what this drum would have drawn for one earthquake, and files it if anything did. */

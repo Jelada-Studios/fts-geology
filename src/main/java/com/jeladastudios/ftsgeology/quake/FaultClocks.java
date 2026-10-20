@@ -154,11 +154,26 @@ public final class FaultClocks {
      * old pace every boundary within reach was felt breaking ten times an hour, and did damage every day or two.
      */
     private static double meanTicks(Segment s) {
-        return GeyserConfig.QUAKE_RECURRENCE_DAYS.get() * RECURRENCE * 24000.0 / Math.max(0.15, s.stress());
+        return GeyserConfig.QUAKE_RECURRENCE_DAYS.get() * RECURRENCE * 24000.0 / scaled(LARGE_EXPONENT) / Math.max(0.15, s.stress());
     }
 
     /** How much less often the stretches break, and have their small quakes, than the config's numbers say. */
-    private static final double RECURRENCE = 16.0, SMALL_SHARE = 0.125;
+    private static final double RECURRENCE = 16.0, SMALL_SHARE = 0.025;
+
+    /**
+     * How a stretch's rates go with the world's scale, against the twenty-five metres a block they were set at. A
+     * stretch of 256 blocks is less fault where a block is less, and shaking reaches more blocks: with the published
+     * intensity equation and the tall world's own ten metres, a player on a boundary felt eleven small quakes an hour
+     * where they had felt one, and damaging shaking came half again as often. Measured on a player on a straight, fully
+     * stressed boundary (round 179): with a fifth of the small ones at twenty-five metres and these exponents, 1.6
+     * quakes an hour are felt there at ten metres and 1.9 at twenty-five (1.8 before), and Mercalli VI comes every 35
+     * and 49 game days (37 before).
+     */
+    private static double scaled(double exponent) {
+        return Math.pow(com.jeladastudios.ftsgeology.tectonics.DepthScale.metresPerBlockHorizontal() / 25.0, exponent);
+    }
+
+    private static final double LARGE_EXPONENT = 0.55, SMALL_EXPONENT = 0.75;
 
     // === Every tick ==========================================================
 
@@ -277,7 +292,7 @@ public final class FaultClocks {
      */
     private static void smallQuakes(ServerLevel level, LongOpenHashSet near, Long2ObjectOpenHashMap<Segment> cells, int ticks,
                                     List<ServerPlayer> players) {
-        double rate = GeyserConfig.SMALL_QUAKE_RATE.get() * SMALL_SHARE * ticks / 24000.0;
+        double rate = GeyserConfig.SMALL_QUAKE_RATE.get() * SMALL_SHARE * scaled(SMALL_EXPONENT) * ticks / 24000.0;
         if (rate <= 0) return;
         for (long k : near) {
             Segment s = cells.get(k);

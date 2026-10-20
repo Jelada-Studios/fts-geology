@@ -62,9 +62,11 @@ public final class FeltShaking {
      * Wald and Worden's (2012) equation for shallow crust, by the distance to the rupture, which takes in how deep its
      * top lies (from its width, Wells and Coppersmith 1994) and how big its near-field is. Distance in blocks becomes
      * kilometres through the world's horizontal scale, as everything else about a quake does. Twelve kilometres from a
-     * magnitude 8 that is X, from a 7 VIII to IX, from a 6 VI to VII; a quake deep in a down-going slab is felt widely
-     * and hurts little. The first shaking here fell off with distance in blocks, whatever the scale: a magnitude 8 left
-     * a house twelve kilometres off with a few blocks off it.</p>
+     * magnitude 8 that is VIII, from a 7 VII to VIII, from a 6 VI to VII; at the fault a great quake is VIII, and soft
+     * soaked ground and the way the rupture ran add up to two degrees more ({@link SiteResponse}); a magnitude 5 is
+     * felt a hundred kilometres out. A quake deep in a down-going slab is felt widely and hurts little. The first
+     * shaking here fell off with distance in blocks, whatever the scale: a magnitude 8 left a house twelve kilometres
+     * off with a few blocks off it.</p>
      */
     public static double intensity(double magnitude, double blocks, double depthMetres) {
         double km = Math.max(0.0, blocks) * DepthScale.metresPerBlockHorizontal() / 1000.0;
@@ -76,15 +78,27 @@ public final class FeltShaking {
         return intensity(magnitude, blocks, TYPICAL_DEPTH);
     }
 
-    /** The Modified Mercalli intensity, as a real number, {@code km} from the trace of a rupture this deep. */
+    /**
+     * The Modified Mercalli intensity, as a real number, {@code km} from the trace of a rupture this deep: Allen, Wald
+     * and Worden's rupture-distance equation as published (c0 3.950, c1 0.913, c2 -1.107, c3 0.813). The first one
+     * here took its constants from their hypocentral equation and its near-field and far terms crossed over, which
+     * shook the near field one to two degrees too hard and the far field too little. The equation was fitted up to
+     * magnitude 7.9 and its near field saturates: past that a quake is held at what a 7.9 gives, never less.
+     */
     static double mercalliAt(double magnitude, double km, double depthKm) {
+        double mmi = Math.max(ruptureEquation(magnitude, km, depthKm), ruptureEquation(Math.min(magnitude, FITTED_UP_TO), km, depthKm));
+        return Math.min(MOST_MERCALLI, mmi);
+    }
+
+    /** The largest magnitude among the quakes the intensity equation was fitted to. */
+    private static final double FITTED_UP_TO = 7.9;
+
+    private static double ruptureEquation(double magnitude, double km, double depthKm) {
         double width = Math.pow(10.0, -1.01 + 0.32 * magnitude);
         double top = Math.max(1.0, depthKm - width / 2.0);
-        double near = 1.0 + 0.078 * Math.exp(magnitude - 5.0);
         double rupture = Math.sqrt(km * km + top * top);
-        double mmi = 2.085 + 1.428 * magnitude - 1.402 * Math.log(Math.sqrt(rupture * rupture + near * near));
-        if (rupture > 50.0) mmi -= 0.209 * Math.log(rupture / 50.0);
-        return Math.min(MOST_MERCALLI, mmi);
+        double near = 1.0 + 0.813 * Math.exp(magnitude - 5.0);
+        return 3.950 + 0.913 * magnitude - 1.107 * Math.log(Math.sqrt(rupture * rupture + near * near));
     }
 
     /** The mod's intensity scale from a Mercalli intensity. */
@@ -280,8 +294,8 @@ public final class FeltShaking {
 
     private static final class Felt {
         boolean jolted, told;
-        /** Whether this player reads the quake's size and place off an instrument near them; asked once. */
-        Boolean informed;
+        /** When this player reads the quake's size and place off an instrument near them (QuakeNews.informedAt); asked once. */
+        long informedAt = NEVER;
         /** When the rumble was last started here; never, at first. */
         long rumbled = NEVER;
     }
@@ -391,9 +405,9 @@ public final class FeltShaking {
         if (now > sAt + lasts) return;
 
         Felt f = q.felt.computeIfAbsent(p.getUUID(), u -> new Felt());
-        if (f.informed == null) {
-            f.informed = com.jeladastudios.ftsgeology.instrument.QuakeNews.informs(level, p, q.epicentre.getX(), q.epicentre.getZ(),
-                    q.magnitude, q.depthMetres);
+        if (f.informedAt == NEVER) {
+            f.informedAt = com.jeladastudios.ftsgeology.instrument.QuakeNews.informedAt(level, p, q.epicentre.getX(), q.epicentre.getZ(),
+                    q.magnitude, q.depthMetres, q.startAt);
         }
         // The view: a small, quick jolt for the P wave, then the slow heavy swaying of the S wave, dying away; a faint
         // quake only a tremor of a tenth of a degree or two, hardly seen.
@@ -406,18 +420,19 @@ public final class FeltShaking {
                 // The P wave: a sharp jolt and a boom, and what it is, told; its size only off an instrument (below).
                 p.playNotifySound(net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE, net.minecraft.sounds.SoundSource.BLOCKS,
                         (float) Mth.clamp((intensity - 2.0) / 6.0, 0.2, 0.8), 0.45f);
-                if (!f.informed || intensity < 4.0) {
+                if (now < f.informedAt || intensity < 4.0) {
                     p.displayClientMessage(Component.translatable("message.fts_geology.p_wave_felt").withStyle(ChatFormatting.GOLD), true);
                 }
             }
             com.jeladastudios.ftsgeology.util.Diagnostics.info(
                     "felt{}: {} {} blocks from the rupture, intensity {}, P at +{} ticks, S at +{}, shaking {} ticks, informed {}",
                     faint ? " faintly" : "", p.getName().getString(), Math.round(d[0]),
-                    String.format(java.util.Locale.ROOT, "%.2f", intensity), pAt - q.startAt, sAt - q.startAt, lasts, f.informed);
+                    String.format(java.util.Locale.ROOT, "%.2f", intensity), pAt - q.startAt, sAt - q.startAt, lasts,
+                    f.informedAt == Long.MAX_VALUE ? "no" : "at +" + (f.informedAt - q.startAt));
         }
         // Between the waves, over the hotbar, once a second: the countdown to the strong shaking and how strong it will be,
         // as an early warning system says it, to a player at an instrument. Only where it will be strong enough to matter.
-        if (!faint && f.informed && !s && intensity >= 4.0 && (now - pAt) % 20 == 0) {
+        if (!faint && now >= f.informedAt && !s && intensity >= 4.0 && (now - pAt) % 20 == 0) {
             int warn = (int) ((sAt - now + 19) / 20);
             int mmi = mercalli(intensity);
             if (warn >= 1) {
