@@ -110,7 +110,81 @@ public final class RiverNetwork {
     private static volatile DrainageLattice.Ground ground;
     private static volatile double horizontal = 1.0;
     /** What an index square holds: the lengths that start in it, and the lakes that reach it. */
-    record Square(Point[] points, RiverPieces.LakeMask[] lakes) {}
+    static final class Square {
+        private final Point[] points;
+        private final RiverPieces.LakeMask[] lakes;
+        /**
+         * For each cell of a grid over the square and round it, the lengths whose start lies within {@code far} of the
+         * cell, in their own order (round 180). A column's reading went over every length of every square in reach,
+         * hundreds to thousands, to keep the few within reach of it, and a new chunk asks every column: a tenth of its
+         * time. Read through the cells, the same lengths are kept in the same order, so every sum comes out the same.
+         */
+        private volatile Near near;
+
+        Square(Point[] points, RiverPieces.LakeMask[] lakes) {
+            this.points = points;
+            this.lakes = lakes;
+        }
+
+        Point[] points() {
+            return points;
+        }
+
+        RiverPieces.LakeMask[] lakes() {
+            return lakes;
+        }
+
+        /** The lengths whose start may be within {@code far} of a column, in order; null where the grid does not reach. */
+        int[] near(int bx, int bz, int x, int z, double far) {
+            Near n = near;
+            if (n == null || n.far != far) near = n = new Near(points, bx, bz, far);
+            return n.at(x, z);
+        }
+    }
+
+    /** See {@link Square#near}: the grid, a cell {@link #NEAR_CELL} blocks across, out to a column's reach past the square. */
+    private static final class Near {
+        final double far;
+        private final int x0, z0, cells;
+        private final int[][] lists;
+
+        Near(Point[] points, int bx, int bz, double far) {
+            this.far = far;
+            int pad = (int) Math.ceil(far) + NEAR_CELL;
+            x0 = bx * BLOCK - pad;
+            z0 = bz * BLOCK - pad;
+            cells = (BLOCK + 2 * pad + NEAR_CELL - 1) / NEAR_CELL;
+            it.unimi.dsi.fastutil.ints.IntArrayList[] build = new it.unimi.dsi.fastutil.ints.IntArrayList[cells * cells];
+            // A block more than the reach, so a start a hair outside it is passed over by the read anyway.
+            double r = far + 1.0;
+            for (int i = 0; i < points.length; i++) {
+                double px = points[i].x, pz = points[i].z;
+                int i0 = Math.max(0, (int) Math.floor((px - r - x0) / NEAR_CELL)), i1 = Math.min(cells - 1, (int) Math.floor((px + r - x0) / NEAR_CELL));
+                int j0 = Math.max(0, (int) Math.floor((pz - r - z0) / NEAR_CELL)), j1 = Math.min(cells - 1, (int) Math.floor((pz + r - z0) / NEAR_CELL));
+                for (int ci = i0; ci <= i1; ci++) {
+                    double cx0 = x0 + (double) ci * NEAR_CELL, dx = Math.max(0, Math.max(cx0 - px, px - (cx0 + NEAR_CELL)));
+                    for (int cj = j0; cj <= j1; cj++) {
+                        double cz0 = z0 + (double) cj * NEAR_CELL, dz = Math.max(0, Math.max(cz0 - pz, pz - (cz0 + NEAR_CELL)));
+                        if (dx * dx + dz * dz > r * r) continue;
+                        int k = ci * cells + cj;
+                        if (build[k] == null) build[k] = new it.unimi.dsi.fastutil.ints.IntArrayList(4);
+                        build[k].add(i);
+                    }
+                }
+            }
+            lists = new int[cells * cells][];
+            for (int k = 0; k < lists.length; k++) lists[k] = build[k] == null ? NO_POINTS : build[k].toIntArray();
+        }
+
+        int[] at(int x, int z) {
+            int u = Math.floorDiv(x - x0, NEAR_CELL), v = Math.floorDiv(z - z0, NEAR_CELL);
+            if (u < 0 || v < 0 || u >= cells || v >= cells) return null;
+            return lists[u * cells + v];
+        }
+    }
+
+    private static final int NEAR_CELL = 32;
+    private static final int[] NO_POINTS = new int[0];
 
     private static final Square EMPTY = new Square(new Point[0], new RiverPieces.LakeMask[0]);
     /** Set while a search sweeps far and wide: only squares already worked out are read, none is built for it. */
@@ -428,7 +502,12 @@ public final class RiverNetwork {
         int bz0 = Math.floorDiv(z - (int) reach, BLOCK), bz1 = Math.floorDiv(z + (int) reach, BLOCK);
         for (int bx = bx0; bx <= bx1; bx++) {
             for (int bz = bz0; bz <= bz1; bz++) {
-                for (Point p : block(bx, bz).points()) {
+                Square sq = block(bx, bz);
+                Point[] pts = sq.points();
+                int[] near = sq.near(bx, bz, x, z, far);
+                int count = near == null ? pts.length : near.length;
+                for (int r = 0; r < count; r++) {
+                    Point p = pts[near == null ? r : near[r]];
                     double sx = p.x - x, sz = p.z - z;
                     if (sx * sx + sz * sz > far2) continue;
                     double ax = p.ex - p.x, az = p.ez - p.z;

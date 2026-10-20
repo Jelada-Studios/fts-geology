@@ -640,6 +640,7 @@ public final class ShakingDamage {
     @SubscribeEvent
     public static void onTagsUpdated(net.minecraftforge.event.TagsUpdatedEvent event) {
         KINDS.clear();
+        com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.tagsChanged();
     }
 
     /** Stone, earth or rubble the world lays down, that a wall can be built of: what a plain wall is made of. */
