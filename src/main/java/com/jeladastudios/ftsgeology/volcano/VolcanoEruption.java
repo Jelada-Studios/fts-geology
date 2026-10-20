@@ -72,7 +72,7 @@ public final class VolcanoEruption {
     private static void ashfall(ServerLevel level, BlockPos summit, int magnitude) {
         if (!GeyserConfig.VOLCANIC_ASHFALL.get()) return;
 
-        double[] wind = wind(summit);
+        double[] wind = windNow(level, summit);
         int reach = Math.min(40 + magnitude * 8, 160);
 
         // Enough columns a call that a minute-long eruption visibly greys the ground downwind.
@@ -177,6 +177,23 @@ public final class VolcanoEruption {
 
     /** Layers of ash over a field at which its tilled soil is lost. */
     private static final int FIELD_LOST_LAYERS = 3;
+
+    /**
+     * The wind an eruption's ash goes with now: the weather's own over the summit (weather.Atmosphere), as long as a
+     * unit vector in a steady wind of four blocks a second and up, shorter in a lighter one, so the lobe of ash
+     * rounds out as the air goes still. It was the mountain's prevailing wind every time, whatever was blowing; that
+     * one is still what the generated tephra fan lies by (VolcanoGround), the mountain's eruptions over the ages.
+     */
+    public static double[] windNow(ServerLevel level, BlockPos summit) {
+        double[] w = com.jeladastudios.ftsgeology.weather.Atmosphere.wind(level, summit.getX(), summit.getZ());
+        double speed = Math.hypot(w[0], w[1]) * 20.0;
+        if (speed < 1e-6) return new double[]{0.0, 0.0};
+        double k = Math.min(1.0, speed / STEADY_WIND) / (speed / 20.0);
+        return new double[]{w[0] * k, w[1] * k};
+    }
+
+    /** A wind this strong, blocks a second, carries an eruption's ash off in a full lobe. */
+    private static final double STEADY_WIND = 4.0;
 
     /** This mountain's prevailing wind as a unit vector, derived from its position so it never changes. */
     public static double[] wind(BlockPos summit) {

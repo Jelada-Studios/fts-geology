@@ -394,7 +394,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
     /** Tells nearby players what this volcano is doing, flank chimneys included, so their client can draw the smoke. */
     private void broadcastEruption(ServerLevel level, BlockPos summit) {
         byte code = phase == Phase.ERUPTING ? (byte) 2 : phase == Phase.RUMBLING ? (byte) 1 : restless ? (byte) 3 : (byte) 0;
-        double[] wind = VolcanoEruption.wind(summit);
+        double[] wind = VolcanoEruption.windNow(level, summit);
         com.jeladastudios.ftsgeology.network.ModNetwork.sendEruption(level,
                 new com.jeladastudios.ftsgeology.network.EruptionPacket(summit, code, magnitude,
                         (float) wind[0], (float) wind[1], GeyserConfig.VOLCANIC_ASHFALL.get(), fumaroles));

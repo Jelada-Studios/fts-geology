@@ -287,8 +287,31 @@ public final class RainClimate {
      * and slower past it (the wettest places have their rain harder, not only more often).
      */
     public static double share(ServerLevel level, int x, int z) {
-        double mm = at(level, x, z).mm();
+        return shareOf(at(level, x, z).mm());
+    }
+
+    private static double shareOf(double mm) {
         return mm <= 1000 ? mm / 1000.0 : 1.0 + 0.5 * Math.log(mm / 1000.0);
+    }
+
+    /**
+     * The same share with the square's own climb and rain shadow taken out of its year: what the storms crossing it
+     * are formed for (see Storms). They rain more on its windward side and less behind a range by {@link #local},
+     * square by square; formed off the share of the player's own square, a whole region round a player standing in a
+     * rain shadow had the shadow's rain, its windward slopes too.
+     */
+    public static double regionalShare(ServerLevel level, int x, int z) {
+        Here h = at(level, x, z);
+        return shareOf(h.mm() / local(h));
+    }
+
+    /** How much more rain than its region a square has from the ground: the climb on its windward side, its rain shadow. */
+    public static double local(ServerLevel level, int x, int z) {
+        return local(at(level, x, z));
+    }
+
+    private static double local(Here h) {
+        return (1 + h.lift()) * (1 - h.shadow());
     }
 
     /** This part of the year's share of the rain at a place: 1 without the seasons, averaging 1 over a year. */
