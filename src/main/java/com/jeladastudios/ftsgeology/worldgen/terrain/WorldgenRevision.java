@@ -233,19 +233,49 @@ public final class WorldgenRevision {
         }
         int r = 0;
         RiverSystem.Kind rivers = RiverSystem.Kind.OURS;
+        unread = false;
         File file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(DATA + ".dat").toFile();
         if (file.isFile()) {
-            try {
-                CompoundTag data = NbtIo.readCompressed(file).getCompound("data");
-                r = data.getInt("revision");
-                rivers = riversOf(data);
-            } catch (Exception e) {
-                GeysersMod.LOGGER.warn("Could not read {}; the world is generated as one made before it: {}", file, e.toString());
+            // A file held a moment by something else (a sync program, a backup) is tried again before it is given up on.
+            Exception failed = null;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                try {
+                    CompoundTag data = NbtIo.readCompressed(file).getCompound("data");
+                    r = data.getInt("revision");
+                    rivers = riversOf(data);
+                    failed = null;
+                    break;
+                } catch (Exception e) {
+                    failed = e;
+                    try {
+                        Thread.sleep(250);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+            if (failed != null) {
+                // Not written over: read as a world made before every change, the new chunks would seam with the old,
+                // and saving the stamp as such would make that for good. A copy is kept beside it all the same.
+                unread = true;
+                File copy = new File(file.getPath() + ".unreadable");
+                try {
+                    java.nio.file.Files.copy(file.toPath(), copy.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (java.io.IOException ignored) {
+                    // The copy is only a spare.
+                }
+                GeysersMod.LOGGER.error("Could not read {} ({}): this session generates new chunks as in a world made before "
+                        + "any of the terrain's later changes, which seams with the world's own; the file is left as it was "
+                        + "(a copy is at {}). Stop the server and put back a readable copy of it.", file, failed.toString(), copy);
             }
         }
         revision = r;
         RiverSystem.set(rivers);
     }
+
+    /** Whether the world's stamp was there and could not be read: then it is not written over. */
+    private static boolean unread;
 
     @SubscribeEvent
     public static void onLevelLoad(LevelEvent.Load event) {
@@ -254,7 +284,7 @@ public final class WorldgenRevision {
             Stamp s = new Stamp();
             s.revision = revision;
             s.rivers = RiverSystem.current();
-            s.setDirty();
+            if (!unread) s.setDirty();
             return s;
         }, DATA);
     }
