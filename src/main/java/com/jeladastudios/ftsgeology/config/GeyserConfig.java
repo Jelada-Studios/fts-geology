@@ -755,12 +755,10 @@ public final class GeyserConfig {
                         "continental crust. This changes REPORTED numbers only; it never moves blocks.")
                 .defineInRange("metresPerBlock", 90.0, 1.0, 5000.0);
         METRES_PER_BLOCK_HORIZONTAL = b
-                .comment("How many real metres one block of HORIZONTAL distance represents.",
-                        "Deliberately separate from metresPerBlock: the world is squashed vertically",
-                        "(384 blocks standing in for tens of kilometres of crust) but not horizontally",
-                        "- a Minecraft biome is already kilometres across. Using the vertical scale for",
-                        "both made an M5.5 rift rupture only 42 blocks long, which is why fault",
-                        "ruptures felt far too short. Only surface-rupture length uses this.")
+                .comment("How many real metres one block of HORIZONTAL distance represents, in worlds the mod did not",
+                        "make: earthquake distances (how far the shaking is felt and does damage, how long a rupture runs,",
+                        "when the waves arrive) are reckoned with it. The mod's own world types use their own scale:",
+                        "10 metres a block in the tall and relief worlds, 25 in the normal one.")
                 .defineInRange("metresPerBlockHorizontal", 25.0, 1.0, 5000.0);
         b.pop();
 
@@ -972,13 +970,12 @@ public final class GeyserConfig {
                         "The tick budget (tickBudgetMs) is the real brake; this only caps a fast machine.")
                 .defineInRange("quakeBlocksPerTick", 400, 8, 20000);
         QUAKE_WARNING_TICKS = b
-                .comment("Ticks between a quake being detected and the ground actually starting to",
-                        "move. A seismograph is told the instant the rupture is triggered and sounds",
-                        "its siren through this window, so a warning system has time to react before",
-                        "the shaking arrives - which is exactly how real early warning works, the",
-                        "alert travelling at the speed of light while the seismic waves do not.",
-                        "20 = 1 second; 200 is ten seconds. Set 0 for no warning: the ground moves at",
-                        "once and the siren and the shaking coincide.")
+                .comment("Ticks between a quake being set off and its ground starting to move, its waves leaving the",
+                        "rupture: the mod works out the rupture in this time, and nobody knows of it yet. The instruments",
+                        "catch it as its P wave reaches them: a seismograph sounds its siren until the S wave's strong",
+                        "shaking arrives, and a player at it is told the size and place, as real early warning works,",
+                        "the alert travelling at the speed of light while the waves do not; at the rupture itself there is",
+                        "hardly any warning. 20 = 1 second.")
                 .defineInRange("quakeWarningTicks", 200, 0, 1200);
         QUAKE_CHAT = b
                 .comment("Where a quake is told to the players who feel it. Off: a few seconds over the hotbar -- the",
@@ -990,7 +987,7 @@ public final class GeyserConfig {
                 .comment("The farthest from the rupture, in blocks, a quake's shaking is felt. Each player feels",
                         "it as strongly as their distance allows: a quick jolt and a rumble as the P wave arrives,",
                         "then the S wave's heavy shaking, seconds later the further out they are. A magnitude 4 is",
-                        "felt some fifteen hundred blocks out, a 6 to the edge of this range.")
+                        "felt some sixty kilometres out: past this range in the mod's 10-metre worlds, 2,400 blocks at 25.")
                 .defineInRange("quakeFeltRange", 4000, 64, 50000);
         QUAKE_DAMAGE_RANGE = b
                 .comment("The farthest from the rupture, in blocks, the shaking loosens blocks off buildings: a great",
@@ -1051,14 +1048,15 @@ public final class GeyserConfig {
                 .defineInRange("quakeAmbientInterval", 1200, 0, 1728000);
         QUAKE_RECURRENCE_DAYS = b
                 .comment("How often the faults break: each 256 blocks of a fully stressed boundary has a quake of",
-                        "magnitude 5 or more once in sixteen times this many in-game days; a sleepier boundary less often,",
-                        "by its stress. Every stretch keeps its own clock (quiet after it breaks, more and more likely to",
-                        "go the longer it holds), and sizes follow Gutenberg-Richter up to the boundary's largest. Their",
-                        "shaking is felt as far as a real quake's: a magnitude 5 some seventy kilometres out. At 8: on a",
-                        "boundary a large quake is felt every four or five game days, shaking that does damage (Mercalli",
-                        "VI) every twenty game days or so, and shaking that wrecks weak buildings (VII and up) every",
-                        "seventy; a thousand blocks off they are felt as often and damage is rare. The /geology quake",
-                        "command fires one at once.")
+                        "magnitude 5 or more once in sixteen times this many in-game days in a world of 25 metres a block,",
+                        "and less often per stretch in the mod's tall and relief worlds (10 metres a block), where a stretch",
+                        "is less fault; a sleepier boundary less often, by its stress. Every stretch keeps its own clock",
+                        "(quiet after it breaks, more and more likely to go the longer it holds), and sizes follow",
+                        "Gutenberg-Richter up to the boundary's largest. Their shaking is felt as far as a real quake's: a",
+                        "magnitude 5 some hundred kilometres out. At 8: on a boundary a large quake is felt every few game",
+                        "days and shaking that does damage (Mercalli VI) comes about once a month of game days; a",
+                        "thousand blocks off they are felt as often and damage is rarer. The /geology quake command fires",
+                        "one at once.")
                 .defineInRange("quakeRecurrenceDays", 8.0, 0.01, 1000.0);
         SMALL_QUAKES = b
                 .comment("Small quakes, magnitude 2.5 to 5, on the boundaries between the larger ones: nothing breaks,",
@@ -1075,10 +1073,10 @@ public final class GeyserConfig {
                 .defineInRange("inducedQuakeRate", 1.0, 0.0, 100.0);
         SMALL_QUAKE_RATE = b
                 .comment("How many small quakes there are: at 1, each 256 blocks of a fully stressed boundary has one",
-                        "every eight game days (a sleepier one fewer, by its stress); sizes follow Gutenberg-Richter, most",
-                        "of them small, felt only within a few hundred blocks. With the large quakes, a player living on a",
-                        "boundary feels about two quakes an hour of play, nearly half of them faintly; a thousand blocks",
-                        "off about one.")
+                        "every forty game days in a world of 25 metres a block, and every eighty in the mod's 10-metre tall",
+                        "and relief worlds (a sleepier one fewer, by its stress); sizes follow Gutenberg-Richter, most of",
+                        "them small. With the large quakes, a player living on a boundary feels about two quakes an hour",
+                        "of play, a third of them faintly; a thousand blocks off about one and a half.")
                 .defineInRange("smallQuakeRate", 1.0, 0.0, 50.0);
         QUAKE_FELT_FLOOR = b
                 .comment("The faintest shaking felt, on the scale where 3 is a light quake felt indoors (Mercalli III):",
