@@ -88,8 +88,10 @@ public final class LargeForm {
         int generation = -1;
         int next;
         final double[] wx = new double[4], wz = new double[4], cwx = new double[4], cwz = new double[4];
-        long ckey = Long.MIN_VALUE;
-        float[] cblock;
+        /** And of the crust's coarser grid: the sixteen nodes round a point straddle up to four of its blocks too. */
+        final long[] ckeys = {Long.MIN_VALUE, Long.MIN_VALUE, Long.MIN_VALUE, Long.MIN_VALUE};
+        final float[][] cblocks = new float[4][];
+        int cnext;
     }
 
     /** The fields at a column, read off the blurred grid. {@code out} is filled, {@link #FIELDS} long. */
@@ -98,7 +100,7 @@ public final class LargeForm {
         checkSeed(seed);
         if (r.generation != generation) {
             java.util.Arrays.fill(r.keys, Long.MIN_VALUE);
-            r.ckey = Long.MIN_VALUE;
+            java.util.Arrays.fill(r.ckeys, Long.MIN_VALUE);
             r.generation = generation;
         }
         double gx = x / GRID, gz = z / GRID;
@@ -152,12 +154,20 @@ public final class LargeForm {
                 int nz = iz - 1 + b;
                 int bx = Math.floorDiv(nx, CCELLS), bz = Math.floorDiv(nz, CCELLS);
                 long key = ((long) bx << 32) ^ (bz & 0xFFFFFFFFL);
-                float[] blk;
-                if (r.ckey == key) blk = r.cblock;
-                else {
+                // Kept by the thread, four blocks: with one, a point between two blocks went to the shared map, and its
+                // lock, for every node, and the generator's workers queued on it.
+                float[] blk = null;
+                for (int c = 0; c < 4; c++) {
+                    if (r.ckeys[c] == key) {
+                        blk = r.cblocks[c];
+                        break;
+                    }
+                }
+                if (blk == null) {
                     blk = coarse(seed, p, bx, bz, key);
-                    r.ckey = key;
-                    r.cblock = blk;
+                    r.ckeys[r.cnext] = key;
+                    r.cblocks[r.cnext] = blk;
+                    r.cnext = (r.cnext + 1) & 3;
                 }
                 v += wx[a] * wz[b] * blk[Math.floorMod(nx, CCELLS) * CCELLS + Math.floorMod(nz, CCELLS)];
             }
