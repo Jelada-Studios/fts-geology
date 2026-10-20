@@ -26,12 +26,14 @@ import java.util.Locale;
 /**
  * The rivers' high water of their season, where Serene Seasons keeps the seasons. A river fed by snow runs highest as
  * the snow melts at the end of winter and the start of spring -- five or six times its summer flow -- a Mediterranean one
- * in winter, a monsoon one in summer, a tropical one in the wet season. A river's width goes as the square root of its
- * flow (hydraulic geometry), so five times the water is a river about two and a quarter times as wide: a 3-block summer
- * river runs 6-7 blocks across in the spring.
+ * in winter, a monsoon one in summer, a tropical one in the wet season. Within its banks a river mostly deepens as its
+ * flow grows (at one place depth goes about as the flow to the 0.4, width only to the 0.26; the square root of the flow
+ * is the width from river to river downstream): five times the water is about twice as deep. What widens it is the bed
+ * it runs in: in summer it keeps to part of it, between gravel bars and low banks, and the high water fills the whole
+ * of it, so a 3-block summer river runs 6-7 blocks across in the spring where the banks let it.
  *
  * <p>The water comes up a block, or two at the height of it, over its banks, by the same way as a flood in a long rain
- * (see {@link Floods}), out to the width its flow gives it and no further: in a canyon it hardly widens. It holds while the
+ * (see {@link Floods}), out to its high-water width and no further: in a canyon it hardly widens. It holds while the
  * season does and goes back down after. Only round the players, a few chunks at a look; a creek of a few blocks rises one
  * block at most.</p>
  */
@@ -45,7 +47,7 @@ public final class SeasonalRivers {
 
     private static long risen;
 
-    /** How many times its summer width a river runs at a rise of one block, and of two: the square roots of 2 and 5. */
+    /** How many times its summer width a river may run at a rise of one block, and of two, where its banks are low. */
     private static final double WIDER = 1.5, WIDER_HIGH = 2.25;
 
     /** A season with less than this share of the year's rain is a dry one, when the rivers are down a block. */
@@ -107,10 +109,9 @@ public final class SeasonalRivers {
             if (season < LOW) return -1;
             flow = 1.0 + 3.0 * Math.max(0.0, season - 1.0);
         }
-        // Width goes as the square root of the flow: 2.25 times as wide at 5 times the water needs about two blocks of
-        // rise on an ordinary bank; 1.5 times as wide about one.
-        double wider = Math.sqrt(flow);
-        return wider >= 2.0 ? 2 : wider >= 1.4 ? 1 : 0;
+        // The rise is the river getting deeper, as the flow to the 0.4: four times the water is 1.74 times as deep, two
+        // blocks more on a river two or three deep; twice the water 1.31 times, about one.
+        return flow >= 4.0 ? 2 : flow >= 1.96 ? 1 : 0;
     }
 
     /**
