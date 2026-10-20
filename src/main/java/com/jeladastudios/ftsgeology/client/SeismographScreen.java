@@ -121,9 +121,13 @@ public class SeismographScreen extends Screen {
         return super.mouseClicked(mx, my, button);
     }
 
+    /**
+     * The panel is drawn with the background. In 1.21 {@link #render} draws the background, blurred, itself: a panel
+     * drawn before it was blurred along with the world, and only the name box and its button stood out sharp.
+     */
     @Override
-    public void render(GuiGraphics g, int mx, int my, float partial) {
-        renderBackground(g, mx, my, partial);
+    public void renderBackground(GuiGraphics g, int mx, int my, float partial) {
+        super.renderBackground(g, mx, my, partial);
         g.fill(left, top, left + W, top + H, BG);
         frame(g, left, top, W, H, BORDER);
         g.fill(left + 1, top + 1, left + W - 1, top + 17, HEADER);
@@ -135,14 +139,12 @@ public class SeismographScreen extends Screen {
         g.drawString(font, buttonLabel(), bx + 6, by + 2, TEXT, false);
         if (data.getBoolean("Empty")) {
             StationUi.centred(g, font, Component.translatable("gui.fts_geology.station.empty"), left + W / 2, top + H / 2, W - 40, DIM);
-            super.render(g, mx, my, partial);
             return;
         }
 
         drum(g, left + 8, top + 21, W - 16, 100);
         site(g, left + 8, top + 125, W - 16);
         log(g, left + 8, top + 159, W - 16, H - 165);
-        super.render(g, mx, my, partial);
     }
 
     // === The drum =============================================================

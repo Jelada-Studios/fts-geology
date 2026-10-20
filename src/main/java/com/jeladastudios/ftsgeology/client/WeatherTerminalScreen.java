@@ -162,9 +162,23 @@ public class WeatherTerminalScreen extends Screen {
                 .forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0F));
     }
 
+    /** The name of the station under the pointer on the map, drawn over everything once the widgets are. */
+    private Component mapTip;
+
     @Override
     public void render(GuiGraphics g, int mx, int my, float partial) {
-        renderBackground(g, mx, my, partial);
+        mapTip = null;
+        super.render(g, mx, my, partial);
+        if (mapTip != null) g.renderTooltip(font, mapTip, mx, my);
+    }
+
+    /**
+     * The panel is drawn with the background. In 1.21 {@link #render} draws the background, blurred, itself: a panel
+     * drawn before it was blurred along with the world, and only the name box and the buttons stood out sharp.
+     */
+    @Override
+    public void renderBackground(GuiGraphics g, int mx, int my, float partial) {
+        super.renderBackground(g, mx, my, partial);
         g.fill(left, top, left + W, top + H, BG);
         frame(g, left, top, W, H, BORDER);
         g.fill(left + 1, top + 1, left + W - 1, top + 17, HEADER);
@@ -193,7 +207,6 @@ public class WeatherTerminalScreen extends Screen {
                 default -> stations(g, cx, cy, cw, ch, mx, my);
             }
         }
-        super.render(g, mx, my, partial);
     }
 
     // === The network's stations ===============================================
@@ -268,7 +281,7 @@ public class WeatherTerminalScreen extends Screen {
                 hoverName = StationUi.name(c, seismo ? "gui.fts_geology.station.seismograph" : "gui.fts_geology.station.terminal", p);
             }
         }
-        if (hoverName != null) g.renderTooltip(font, hoverName, mx, my);
+        mapTip = hoverName;
         if (nameBox != null) {
             g.drawString(font, Component.translatable("gui.fts_geology.station.name"), x + 4, top + H - 20, DIM, false);
         }

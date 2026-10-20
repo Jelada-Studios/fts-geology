@@ -60,9 +60,13 @@ public class GasPanelScreen extends Screen {
         return false;
     }
 
+    /**
+     * The panel is drawn with the background. In 1.21 {@link #render} draws the background, blurred, itself: a panel
+     * drawn before it was blurred along with the world.
+     */
     @Override
-    public void render(GuiGraphics g, int mx, int my, float partial) {
-        renderBackground(g, mx, my, partial);
+    public void renderBackground(GuiGraphics g, int mx, int my, float partial) {
+        super.renderBackground(g, mx, my, partial);
         boolean power = data.contains("EnergyMax"), refused = data.contains("Refused");
         ListTag ports = data.getList("Ports", Tag.TAG_COMPOUND);
         // A machine with its openings listed shows each of them; one without, its one tank as before.
@@ -130,7 +134,6 @@ public class GasPanelScreen extends Screen {
             y += 10;
         }
         buttons(g, controls, x, y + 4, w, mx, my);
-        super.render(g, mx, my, partial);
     }
 
     /** Where the buttons were drawn last, for the click. */
