@@ -764,6 +764,38 @@ final class RiverPieces {
     }
 
     /**
+     * Whether a place, in blocks, lies nearer the points of part {@code c} than those of the other part in
+     * {@code sides} (points by their grid cell, {@code box} the cells' least and greatest i and k): read ring by ring
+     * of cells out from the place's own, until no ring further out could hold a point nearer than the nearest found.
+     * The same answer as measuring to every point, which in a lake of tens of thousands of them, asked for every node
+     * of the lake, held a chunk's generation for minutes.
+     */
+    static boolean nearerTo(Long2IntOpenHashMap sides, int c, double x, double z, int grid, int[] box) {
+        if (sides.isEmpty()) return false;
+        int ci = (int) Math.round(x / grid), ck = (int) Math.round(z / grid);
+        int reach = Math.max(Math.max(Math.abs(ci - box[0]), Math.abs(ci - box[1])),
+                Math.max(Math.abs(ck - box[2]), Math.abs(ck - box[3])));
+        double toC = Double.MAX_VALUE, toOther = Double.MAX_VALUE;
+        for (int r = 0; r <= reach; r++) {
+            // Every point on this ring and past it is at least this far from the place.
+            if (grid * (r - 0.5) > Math.min(toC, toOther)) break;
+            for (int gi = ci - r; gi <= ci + r; gi++) {
+                if (gi < box[0] || gi > box[1]) continue;
+                boolean edge = gi == ci - r || gi == ci + r;
+                for (int gk = ck - r; gk <= ck + r; gk += edge || r == 0 ? 1 : 2 * r) {
+                    if (gk < box[2] || gk > box[3]) continue;
+                    int pk = sides.get(ColumnCache.key(gi, gk));
+                    if (pk < 0) continue;
+                    double dd = Math.hypot(gi * (double) grid - x, gk * (double) grid - z);
+                    if (pk == c) toC = Math.min(toC, dd);
+                    else toOther = Math.min(toOther, dd);
+                }
+            }
+        }
+        return toC < toOther;
+    }
+
+    /**
      * The upper of two parts of a lake a ridge keeps apart given its own level (LAKE_CASCADES): the ridge's lowest
      * point, which it fills to and spills over, down a cascade cut through the ridge to the main part; in soluble
      * rock through a swallow hole and a cave to a spring on the main part's shore instead. A tunnel at the lake's level
@@ -781,16 +813,23 @@ final class RiverPieces {
         // wall at a lake's entry again. A part a river comes into is raised to just under the river's level, and
         // where that leaves no fall worth a cascade it is left as it was.
         double cap = Double.MAX_VALUE;
+        // The two parts' points by cell, and the box round them, for asking which part each of the lake's nodes lies
+        // nearer (see nearerTo).
+        Long2IntOpenHashMap sides = new Long2IntOpenHashMap();
+        sides.defaultReturnValue(-1);
+        int[] box = {Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE};
+        for (long k : keys) {
+            int pk = part.get(k);
+            if (pk != c && pk != main) continue;
+            sides.put(k, pk);
+            int gi = (int) k, gk = (int) (k >>> 32);
+            box[0] = Math.min(box[0], gi);
+            box[1] = Math.max(box[1], gi);
+            box[2] = Math.min(box[2], gk);
+            box[3] = Math.max(box[3], gk);
+        }
         for (long m : lake.members) {
-            double mx = lat.x(m), mz = lat.z(m), toC = Double.MAX_VALUE, toMain = Double.MAX_VALUE;
-            for (long k : keys) {
-                int pk = part.get(k);
-                if (pk != c && pk != main) continue;
-                double dd = Math.hypot((int) k * (double) grid - mx, (int) (k >>> 32) * (double) grid - mz);
-                if (pk == c) toC = Math.min(toC, dd);
-                else toMain = Math.min(toMain, dd);
-            }
-            if (toC >= toMain) continue;
+            if (!nearerTo(sides, c, lat.x(m), lat.z(m), grid, box)) continue;
             for (long d : riverDonors(m, lake)) {
                 // The river's water where it crosses in can stand no higher than a block under the lowest ground round
                 // the crossing, whatever its node's level: held higher than its banks, it came in a block under the part.
