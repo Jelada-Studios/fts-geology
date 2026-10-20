@@ -86,6 +86,15 @@ public final class ServerThreadGround {
         return blunt();
     }
 
+    /**
+     * Whether a column is read off its light tile now: in the relief world, on the server's thread outside a command,
+     * its full tile not built. An answer worked out from such a column is not the one a chunk made there will read, and
+     * a table the chunks share must not keep it.
+     */
+    public static boolean bluntAt(int x, int z) {
+        return Relief.active() && atPoint(x, z);
+    }
+
     /** Whether this is the server's own thread, outside a command and a search for the true ground. */
     static boolean blunt() {
         if (exact || exactDepth > 0) return false;

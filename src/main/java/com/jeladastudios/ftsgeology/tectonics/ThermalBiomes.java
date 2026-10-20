@@ -119,9 +119,65 @@ public final class ThermalBiomes {
         Match hit = CACHE.get(key);
         if (hit != null) return hit;
 
-        Match found = classify(level, (cellX << 4) + 8, (cellZ << 4) + 8);
+        int x = (cellX << 4) + 8, z = (cellZ << 4) + 8;
+        Match found = classify(level, x, z);
+        // Asked on the server's thread where the relief world's full tile is not built (a probe, a turbine, a fissure
+        // eruption), the biome is the light tile's, without the coasts' refinements: kept, it was what a chunk made
+        // there afterwards read for its springs and its basin's floor, so the ground came out one way when the server
+        // had asked first and another the next session (round 180). Answered, not kept.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.bluntAt(x, z)) {
+            BLUNT.increment();
+            return found;
+        }
         CACHE.put(key, found);
         return found;
+    }
+
+    /** Counted for the cost readout: lookups answered off the server thread's light tiles, and not kept. */
+    private static final java.util.concurrent.atomic.LongAdder BLUNT = new java.util.concurrent.atomic.LongAdder();
+
+    public static String summary() {
+        return String.format(Locale.ROOT, "thermal biomes: %d cells asked off light tiles, not kept", BLUNT.sum());
+    }
+
+    /**
+     * For trying it out (/geology debug bluntthermal, round 180): every cell of a box looked up here, as the server's
+     * thread would outside a command, then classified again off this thread, as a chunk made there would have it; the
+     * cells whose answers differ are logged. Call it on the server's thread outside a command.
+     */
+    public static void probe(ServerLevel level, int x0, int z0, int half) {
+        int c0x = (x0 - half) >> 4, c1x = (x0 + half) >> 4, c0z = (z0 - half) >> 4, c1z = (z0 + half) >> 4;
+        int nx = c1x - c0x + 1, nz = c1z - c0z + 1;
+        Match[] here = new Match[nx * nz];
+        boolean[] blunt = new boolean[nx * nz];
+        int kept = 0;
+        for (int i = 0; i < nx; i++) {
+            for (int j = 0; j < nz; j++) {
+                int x = ((c0x + i) << 4) + 8, z = ((c0z + j) << 4) + 8;
+                blunt[i * nz + j] = com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.bluntAt(x, z);
+                here[i * nz + j] = lookup(level, x, z);
+                if (blunt[i * nz + j] && CACHE.get(ColumnCache.key(c0x + i, c0z + j)) != null) kept++;
+            }
+        }
+        int keptCells = kept;
+        net.minecraft.Util.backgroundExecutor().execute(() -> {
+            int asked = 0, differ = 0;
+            java.util.Map<String, Integer> kinds = new java.util.TreeMap<>();
+            for (int i = 0; i < nx; i++) {
+                for (int j = 0; j < nz; j++) {
+                    if (!blunt[i * nz + j]) continue;
+                    asked++;
+                    int x = ((c0x + i) << 4) + 8, z = ((c0z + j) << 4) + 8;
+                    Match exact = classify(level, x, z);
+                    Match got = here[i * nz + j];
+                    if (exact.fragment().equals(got.fragment())) continue;
+                    differ++;
+                    kinds.merge((got.fragment().isEmpty() ? "-" : got.fragment()) + ">" + (exact.fragment().isEmpty() ? "-" : exact.fragment()), 1, Integer::sum);
+                }
+            }
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info("bluntthermal: {} cells, {} asked off light tiles, {} kept, {} differ from a chunk's answer {}",
+                    nx * nz, asked, keptCells, differ, kinds);
+        });
     }
 
     /**

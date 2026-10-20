@@ -169,7 +169,7 @@ public final class GeothermalBasin {
         Double hit = BESIDES_CACHE.get(key);
         if (hit == null) {
             hit = besidesRift(level, x, z);
-            BESIDES_CACHE.put(key, hit);
+            if (!com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.bluntAt(x, z)) BESIDES_CACHE.put(key, hit);
         }
         return hit > FLOOR_MIN;
     }
@@ -194,7 +194,8 @@ public final class GeothermalBasin {
         Double hit = BASIN_CACHE.get(key);
         if (hit != null) return hit;
         double v = basinUncached(level, x, z);
-        BASIN_CACHE.put(key, v);
+        // Off the server thread's light tiles (see ThermalBiomes.lookup): answered, not kept.
+        if (!com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.bluntAt(x, z)) BASIN_CACHE.put(key, v);
         return v;
     }
 
