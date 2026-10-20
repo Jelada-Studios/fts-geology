@@ -405,8 +405,7 @@ public final class SoilWater {
         boolean away = hours > EVERY * HOURS_PER_TICK * 3;          // not looked at for a while: unloaded
         // The rain over this chunk, where the storms are (see Storms); the world's one weather where they are off.
         float sky = com.jeladastudios.ftsgeology.weather.Storms.intensityAt(level, chunk.getPos().getMiddleBlockX(), chunk.getPos().getMiddleBlockZ());
-        advance(level, chunk, c, first, hours, away, sky >= com.jeladastudios.ftsgeology.weather.Storms.WET,
-                sky >= com.jeladastudios.ftsgeology.weather.Storms.HEAVY, level.isDay());
+        advance(level, chunk, c, first, hours, away, sky, level.isDay());
         c.last = now;
         looks++;
         sendWet(chunk, c);
@@ -414,8 +413,7 @@ public final class SoilWater {
         Subsidence.look(level, chunk, c, hours);
         Puddles.update(level, chunk, c, sky, first || away ? 0 : hours);
         HollowPonds.look(level, chunk, c, first || away ? 0 : hours, c.runoff);
-        RiverForcing.publish(level, chunk, c, first || away ? 0 : hours, sky >= com.jeladastudios.ftsgeology.weather.Storms.WET,
-                sky >= com.jeladastudios.ftsgeology.weather.Storms.HEAVY, level.isDay());
+        RiverForcing.publish(level, chunk, c, first || away ? 0 : hours, sky, level.isDay());
         c.runoff = 0;
         java.util.Arrays.fill(c.cellRunoff, 0f);
         // Away, the place had its average weather, rain and all: no drought or flood is carried over it.
@@ -427,8 +425,13 @@ public final class SoilWater {
      * {@code away}; a chunk's {@code first} look settles them to that average.
      */
     private static void advance(ServerLevel level, LevelChunk chunk, Cells c, boolean first, double hours, boolean away,
-                                boolean raining, boolean storm, boolean day) {
+                                float sky, boolean day) {
         ChunkPos p = chunk.getPos();
+        boolean raining = sky >= com.jeladastudios.ftsgeology.weather.Storms.WET;
+        // The rain a place gets on average, by its climate (weather.RainClimate): as the storms are formed for it, a
+        // thousand-millimetre year the old average. It was the same everywhere, a dry steppe's as a rainforest's.
+        double average = averageRain(level, p.getMiddleBlockX(), p.getMiddleBlockZ());
+        double now = rainRate(sky);
         c.lowered = (float) Aquifer.drawdown(level, p.getMiddleBlockX() + 0.5, p.getMiddleBlockZ() + 0.5);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int i = 0; i < 16; i++) {
@@ -465,7 +468,7 @@ public final class SoilWater {
             boolean changed = c.kind[i] >= 0 && c.kind[i] != k;
             c.kind[i] = k;
             if (first || changed) {
-                spinUp(c, i, soil, pet, rains, plants);
+                spinUp(c, i, soil, pet, rains ? average : 0, plants);
                 c.usable[i] = (float) soil.available(sat(c.root[i], soil.root));
                 continue;
             }
@@ -474,7 +477,7 @@ public final class SoilWater {
             while (left > 1e-6 && n++ < MOST_STEPS) {
                 double h = Math.min(left, STEP_HOURS);
                 // Away, the weather is what the place gets on average; here, what the sky is doing now.
-                double rain = !rains ? 0 : away ? RAIN * RAINY_SHARE : raining ? (storm ? STORM : RAIN) : 0;
+                double rain = !rains ? 0 : away ? average : now;
                 double petNow = away ? pet : pet * (day ? 1.9 : 0.1) * (raining ? 0.3 : 1.0);
                 step(c, i, soil, h, rain, petNow, plants);
                 if (c.salt[i] > 0) c.salt[i] *= (float) Math.exp(-rain * h / LEACH_MM);
@@ -482,7 +485,7 @@ public final class SoilWater {
                 steps++;
             }
             // Longer away than the steps reach: what is left of the gap has settled the ground to its average.
-            if (left > 1e-6) spinUp(c, i, soil, pet, rains, plants);
+            if (left > 1e-6) spinUp(c, i, soil, pet, rains ? average : 0, plants);
             c.usable[i] = (float) soil.available(sat(c.root[i], soil.root));
         }
     }
@@ -504,8 +507,8 @@ public final class SoilWater {
                 if (c.last < 0) look(level, chunk, c, now, Long.MAX_VALUE);
                 for (int d = 0; d < days; d++) {
                     // Half the week in daylight and half in the dark, as the sky would give it.
-                    advance(level, chunk, c, false, 84, false, wet, false, true);
-                    advance(level, chunk, c, false, 84, false, wet, false, false);
+                    advance(level, chunk, c, false, 84, false, wet ? LIGHT_RAIN : 0f, true);
+                    advance(level, chunk, c, false, 84, false, wet ? LIGHT_RAIN : 0f, false);
                     showGround(level, chunk, c, 168);
                 }
                 c.last = now;
@@ -1073,14 +1076,34 @@ public final class SoilWater {
     }
 
     /** A cell never looked at: the ground as the place's weather keeps it, a few weeks of it on average. */
-    private static void spinUp(Cells c, int i, Soil soil, double pet, boolean rains, double plants) {
-        double wet = rains ? Mth.clamp(RAIN * RAINY_SHARE / Math.max(pet, 0.01), 0.0, 1.0) : 0.0;
+    private static void spinUp(Cells c, int i, Soil soil, double pet, double average, double plants) {
+        double wet = Mth.clamp(average / Math.max(pet, 0.01), 0.0, 1.0);
         double kept = soil.wilting + (soil.fieldCapacity - soil.wilting) * (0.2 + 0.8 * wet);
         c.top[i] = (float) (soil.top * kept * 0.8);
         c.root[i] = (float) (soil.root * kept);
         c.deep[i] = (float) (soil.deep * soil.fieldCapacity * (0.7 + 0.3 * wet));
         c.pond[i] = 0;
-        for (int k = 0; k < SPIN_UP; k++) step(c, i, soil, SPIN_UP_HOURS, rains ? RAIN * RAINY_SHARE : 0, pet, plants);
+        for (int k = 0; k < SPIN_UP; k++) step(c, i, soil, SPIN_UP_HOURS, average, pet, plants);
+    }
+
+    /** How hard a light rain is, on the storms' scale: halfway to a storm, a light rain's average. */
+    static final float LIGHT_RAIN = (com.jeladastudios.ftsgeology.weather.Storms.WET + com.jeladastudios.ftsgeology.weather.Storms.HEAVY) / 2;
+
+    /** The rain a place gets on average, mm an hour: a thousand-millimetre year the old figure, others by their climate. */
+    static double averageRain(ServerLevel level, int x, int z) {
+        return RAIN * RAINY_SHARE * com.jeladastudios.ftsgeology.weather.RainClimate.share(level, x, z);
+    }
+
+    /**
+     * Rain on the ground, mm an hour, by how hard it is raining here (weather.Storms): from a drizzle at the first of
+     * the rain to a downpour in the heart of a storm, a light rain's and a storm's averages what they were. It was a
+     * light rain's whatever fell, and a storm's anywhere past the storms' threshold.
+     */
+    static double rainRate(float sky) {
+        float wet = com.jeladastudios.ftsgeology.weather.Storms.WET, heavy = com.jeladastudios.ftsgeology.weather.Storms.HEAVY;
+        if (sky < wet) return 0.0;
+        if (sky < heavy) return RAIN * (0.5 + (sky - wet) / (heavy - wet));
+        return STORM * (0.75 + 0.5 * (sky - heavy) / (1.0 - heavy));
     }
 
     /**

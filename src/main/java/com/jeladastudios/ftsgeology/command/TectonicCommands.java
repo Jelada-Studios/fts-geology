@@ -395,6 +395,12 @@ public final class TectonicCommands {
                                     var lv = ctx.getSource().getLevel();
                                     double phase = com.jeladastudios.ftsgeology.compat.SereneSeasons.phase(lv);
                                     String line = com.jeladastudios.ftsgeology.weather.RainClimate.describe(lv, (int) at.x, (int) at.z)
+                                            + String.format(Locale.ROOT, "; storms rain here x%.2f of the region's (share %.2f, the region's %.2f); storms over here %.2f, raining %.2f",
+                                                    com.jeladastudios.ftsgeology.weather.RainClimate.local(lv, (int) at.x, (int) at.z),
+                                                    com.jeladastudios.ftsgeology.weather.RainClimate.share(lv, (int) at.x, (int) at.z),
+                                                    com.jeladastudios.ftsgeology.weather.RainClimate.regionalShare(lv, (int) at.x, (int) at.z),
+                                                    com.jeladastudios.ftsgeology.weather.Storms.sky().rain(at.x, at.z),
+                                                    com.jeladastudios.ftsgeology.weather.Storms.intensityAt(lv, (int) at.x, (int) at.z))
                                             + (Double.isNaN(phase) ? "" : ", rivers +" + com.jeladastudios.ftsgeology.hydrology.SeasonalRivers.stage(lv, (int) at.x, (int) at.z, phase));
                                     ctx.getSource().sendSuccess(() -> Component.literal(line), false);
                                     return 1;

@@ -347,24 +347,28 @@ public final class RiverFlow {
         return out;
     }
 
-    /** The node whose river a column's nearest length carries, a few steps up its main river: for its weather. */
-    static long[] upstream(long node, int steps) {
+    /**
+     * The node whose river a column's nearest length carries, and {@code samples - 1} more spread up its main river
+     * (the donor that drains the most) as far as the catchment is across: for the weather over the catchment. Taken
+     * every four nodes, a great river's weather was its last few kilometres', a storm over the rest of it never counted.
+     */
+    static long[] upstream(long node, int samples) {
         DrainageLattice lat = RiverNetwork.lattice();
         RiverPieces pc = RiverNetwork.pieces();
+        int reach = Math.max(4, Math.min(64, (int) Math.sqrt(lat.area(node))));
         LongArrayList out = new LongArrayList();
+        out.add(node);
         long k = node;
-        for (int s = 0; s < steps && k != Long.MIN_VALUE; s++) {
-            out.add(k);
+        for (int step = 1, next = 1; step <= reach; step++) {
             long[] ds = pc.riverDonors(k, null);
             if (ds.length == 0) break;
-            // A few nodes up, not one: a cell is small against a catchment.
-            long next = ds[0];
-            for (int hop = 0; hop < 3; hop++) {
-                long[] more = pc.riverDonors(next, null);
-                if (more.length == 0) break;
-                next = more[0];
+            long main = ds[0];
+            for (long d : ds) if (lat.area(d) > lat.area(main)) main = d;
+            k = main;
+            if (step >= next * reach / (samples - 1)) {
+                out.add(k);
+                next++;
             }
-            k = next;
         }
         return out.toLongArray();
     }

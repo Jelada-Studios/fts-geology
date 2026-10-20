@@ -19,7 +19,8 @@ import net.neoforged.api.distmarker.Dist;
  * volcano went quiet, the chunk unloaded - the smoke simply stops being made.</p>
  *
  * @param phase     0 over, 1 rumbling, 2 erupting
- * @param windX     the mountain's prevailing wind, as a unit vector
+ * @param windX     the wind over the summit now (VolcanoEruption.windNow): a unit vector in a steady wind, shorter
+ *                  in a lighter one
  * @param ashfall   whether ash is falling downwind, so the air can agree with the ground
  * @param fumaroles packed positions of the chimney bases on the flanks
  */

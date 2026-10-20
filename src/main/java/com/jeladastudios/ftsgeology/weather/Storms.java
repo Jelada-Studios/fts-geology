@@ -233,7 +233,12 @@ public final class Storms {
             }
         }
         double rain = 1 - dry;
-        if (rain > 0 && wind != null) rain *= orographic(level, cx, cz, wind[0], wind[1]);
+        if (rain > 0) {
+            // The square's climb and rain shadow (RainClimate.local), and the slope under the storm's own wind.
+            double f = RainClimate.local(level, (int) px, (int) pz);
+            if (wind != null) f *= orographic(level, cx, cz, wind[0], wind[1]);
+            rain *= Mth.clamp(f, 0.25, 2.0);
+        }
         RAIN.put(k, (float) Mth.clamp(rain, 0, 1));
         THUNDER.put(k, (float) Mth.clamp(thunder, 0, 1));
     }
@@ -374,6 +379,11 @@ public final class Storms {
             }
             return Mth.clamp(1 - dry, 0.0, 1.0);
         }
+
+        /** Whether any storm stood anywhere. */
+        public boolean any() {
+            return storms.length > 0;
+        }
     }
 
     private static volatile Sky SKY = new Sky(new double[0][], 0L);
@@ -472,8 +482,14 @@ public final class Storms {
     /** The same at a time ahead, the highs and lows where they will be then: for a forecast. */
     static double wantedAt(ServerLevel level, BlockPos pos, long when) {
         double wet = wetness(level, pos.getX(), pos.getZ());
-        // The place's year of rain, from the lie of the land, and this part of the year's share of it (see RainClimate).
-        double year = RainClimate.share(level, pos.getX(), pos.getZ()) * RainClimate.season(level, pos.getX(), pos.getZ());
+        // The region's year of rain, from the lie of the land round the place -- its climbs and rain shadows left to the
+        // squares the storms rain on (see work) -- and this part of the year's share of it (see RainClimate).
+        double region = 0;
+        for (int i = 0; i < 5; i++) {
+            double a = i * Math.PI / 2, d = i == 4 ? 0 : AROUND * 0.6;
+            region += RainClimate.regionalShare(level, (int) (pos.getX() + Math.cos(a) * d), (int) (pos.getZ() + Math.sin(a) * d)) / 5;
+        }
+        double year = region * RainClimate.season(level, pos.getX(), pos.getZ());
         // And by the water the air over it holds now: wrung out by a long rain, dried over a drought, fed by the sea (Moisture).
         year *= Mth.clamp(Moisture.column(level, pos.getX(), pos.getZ()), 0.5, 1.5);
         // More under a low passing over, less under a high: taken over the land round the place, not its middle alone.

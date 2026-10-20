@@ -28,8 +28,9 @@ import java.util.Locale;
  * Rivers over their banks in a long, heavy rain.
  *
  * <p>Rain that falls on ground already soaked -- water standing on it, or the roots full (see {@link SoilWater}) -- does
- * not soak in; it runs off, and the rivers rise. Where it rains hard over a river and most of the ground round it is
- * soaked, the river comes up a block over its banks, two in the heaviest rain on the wettest ground, over whatever
+ * not soak in; it runs off, and the rivers rise: a stream with the rain over it, a big river with the rain over its
+ * catchment (see {@link #rise}). Where a river rises hard, it comes up a block over its banks, two in the heaviest
+ * rain on the wettest ground, over whatever
  * low ground lies beside it, and stays up while the rain goes on; when it stops the water goes back down a layer at a
  * time, and where it stood on soil it leaves some mud (see {@link Floods}). In a narrow valley, where the water has
  * nowhere to spread, the same rise comes as a flash flood that carries along what stands in it.</p>
@@ -74,8 +75,8 @@ public final class RiverFloods {
     private static void look(ServerLevel level, int cx, int cz) {
         LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
         if (chunk == null) return;
-        float rain = Storms.intensityAt(level, cx * 16 + 8, cz * 16 + 8);
-        if (rain < Storms.HEAVY || !Puddles.rainsAt(chunk, cx * 16 + 8, cz * 16 + 8)) return;
+        double rise = rise(level, chunk, cx, cz);
+        if (rise < RISES) return;
         String key = "rain " + cx + "," + cz;
         // Where another mod runs the rivers' water, the flood is only reckoned and told (see HydraulicsHooks); the water
         // laid before it came is let go down.
@@ -85,20 +86,7 @@ public final class RiverFloods {
             HydraulicsHooks.flood(level, cx, cz, 1);
             return;
         }
-        double soaked = 0;
-        int known = 0;
-        for (int dx = -2; dx <= 2; dx++) {
-            for (int dz = -2; dz <= 2; dz++) {
-                double s = SoilWater.soaked(level, cx + dx, cz + dz);
-                if (s < 0) continue;
-                soaked += s;
-                known++;
-            }
-        }
-        if (known < 5) return;
-        soaked /= known;
-        if (soaked < 0.6) return;
-        int height = rain >= 0.8f && soaked >= 0.85 ? 2 : 1;
+        int height = rise >= RISES_TWO ? 2 : 1;
         HydraulicsHooks.flood(level, cx, cz, height);
         if (hydraulics) return;
         // The river's running water in this chunk: the tops of its channel, and the way it runs.
@@ -139,6 +127,44 @@ public final class RiverFloods {
                 com.jeladastudios.ftsgeology.util.Diagnostics.info("flash flood down the valley at {}", middle.toShortString());
             }
         }
+    }
+
+    /** The rise over which a river comes a block over its banks, and two: a hard rain on soaked ground, the heaviest. */
+    private static final double RISES = 0.3, RISES_TWO = 0.68;
+
+    /**
+     * How hard a river here is rising, 0 to 1: the rain on soaked ground of the chunks round it for a stream, the
+     * rain over the soaked catchment up its main river for a big river (RiverForcing's storm factor), weighed by its
+     * catchment from twenty square kilometres (the least the network draws) to two thousand. A stream rises in the
+     * shower over it; a big river does not for a hard rain on its banks, and rises under a dry sky while a storm rains
+     * on its catchment. It was the rain over the chunk alone, a creek's and a great river's alike.
+     */
+    private static double rise(ServerLevel level, LevelChunk chunk, int cx, int cz) {
+        int x = cx * 16 + 8, z = cz * 16 + 8;
+        double here = 0;
+        float rain = Storms.intensityAt(level, x, z);
+        if (rain >= Storms.HEAVY && Puddles.rainsAt(chunk, x, z)) {
+            double soaked = 0;
+            int known = 0;
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    double s = SoilWater.soaked(level, cx + dx, cz + dz);
+                    if (s < 0) continue;
+                    soaked += s;
+                    known++;
+                }
+            }
+            if (known >= 5 && (soaked /= known) >= 0.6) here = rain * soaked;
+        }
+        // No rain anywhere, no river rising.
+        if (here == 0 && !(Storms.on(level) ? Storms.sky().any() : level.isRaining())) return 0;
+        RiverFlow.Asked a = RiverFlow.ask(level, x, z, 16, 0);
+        if (a.status() != RiverFlow.PRESENT) return here;
+        double up = Math.max(0.0, (a.stormFactor() - 1.0) / RiverForcing.STORM_GAIN);
+        double mpb = com.jeladastudios.ftsgeology.tectonics.DepthScale.metresPerBlockHorizontal();
+        double km2 = Math.max(1e-6, a.catchment() * mpb * mpb / 1e6);
+        double big = net.minecraft.util.Mth.clamp((Math.log10(km2) - 1.3) / 2.0, 0.0, 1.0);
+        return (1.0 - big) * here + big * up;
     }
 
     /** What stands in a flash flood's water is carried along with it. */

@@ -41,7 +41,7 @@ public final class RiverForcing {
     private static final Map<Long, Cellwise> CELLS = new ConcurrentHashMap<>();
 
     /** How much a soaked catchment's discharge rises in the heaviest rain, over its long-run discharge. */
-    private static final double STORM_GAIN = 2.0;
+    static final double STORM_GAIN = 2.0;
     /** A season's share of the year's rain under which a river runs low, as SeasonalRivers has it. */
     private static final double LOW = 0.45;
 
@@ -59,8 +59,8 @@ public final class RiverForcing {
     }
 
     /** A chunk's cells after a look of {@code hours} of the ground's time (0 for a look that settled them). */
-    static void publish(ServerLevel level, LevelChunk chunk, SoilWater.Cells c, double hours, boolean raining,
-                        boolean storm, boolean day) {
+    static void publish(ServerLevel level, LevelChunk chunk, SoilWater.Cells c, double hours, float sky, boolean day) {
+        boolean raining = sky >= com.jeladastudios.ftsgeology.weather.Storms.WET;
         float[] runoff = new float[16], open = new float[16], leak = new float[16], draw = new float[16];
         // The ground under the chunk's water: what most of its other cells are, loam where none is ground.
         int[] counts = new int[SoilWater.Soil.values().length];
@@ -86,9 +86,9 @@ public final class RiverForcing {
                 var biome = chunk.getNoiseBiome(QuartPos.fromBlock(x), QuartPos.fromBlock(level.getSeaLevel()), QuartPos.fromBlock(z)).value();
                 double pet = SoilWater.evaporation(biome);
                 boolean rains = biome.hasPrecipitation();
-                double rainNow = rains && raining ? (storm ? SoilWater.STORM : SoilWater.RAIN) : 0;
+                double rainNow = rains ? SoilWater.rainRate(sky) : 0;
                 double petNow = pet * (day ? 1.9 : 0.1) * (raining ? 0.3 : 1.0);
-                double mean = (rains ? SoilWater.RAIN * SoilWater.RAINY_SHARE : 0) - pet;
+                double mean = (rains ? SoilWater.averageRain(level, x, z) : 0) - pet;
                 open[i] = (float) perSecond((rainNow - petNow) - mean);
             }
         }
@@ -134,7 +134,7 @@ public final class RiverForcing {
     }
 
     private static double[] upstreamNow(ServerLevel level, long node) {
-        long[] up = RiverFlow.upstream(node, 4);
+        long[] up = RiverFlow.upstream(node, 5);
         double[] sum = new double[6];
         int n = 0;
         for (long k : up) {
