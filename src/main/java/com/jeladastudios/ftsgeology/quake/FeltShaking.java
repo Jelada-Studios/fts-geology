@@ -82,23 +82,35 @@ public final class FeltShaking {
      * The Modified Mercalli intensity, as a real number, {@code km} from the trace of a rupture this deep: Allen, Wald
      * and Worden's rupture-distance equation as published (c0 3.950, c1 0.913, c2 -1.107, c3 0.813). The first one
      * here took its constants from their hypocentral equation and its near-field and far terms crossed over, which
-     * shook the near field one to two degrees too hard and the far field too little. The equation was fitted up to
-     * magnitude 7.9 and its near field saturates: past that a quake is held at what a 7.9 gives, never less.
+     * shook the near field one to two degrees too hard and the far field too little. Its near field saturates, and a
+     * little past that the equation turns down (by a twentieth of a degree from 7 to 7.9 at the fault): a quake larger
+     * than the one it peaks at for this distance is held at that peak, so a larger quake never shakes less.
      */
     static double mercalliAt(double magnitude, double km, double depthKm) {
-        double mmi = Math.max(ruptureEquation(magnitude, km, depthKm), ruptureEquation(Math.min(magnitude, FITTED_UP_TO), km, depthKm));
+        double mmi = ruptureEquation(magnitude, km, depthKm);
+        // Where the equation turns down short of the quake, its peak is kept: past magnitude 6 everywhere, sought
+        // every twentieth of a magnitude.
+        for (double m = SATURATES_FROM; m < magnitude; m += SATURATION_STEP) {
+            mmi = Math.max(mmi, ruptureEquation(m, km, depthKm));
+        }
         return Math.min(MOST_MERCALLI, mmi);
     }
 
-    /** The largest magnitude among the quakes the intensity equation was fitted to. */
-    private static final double FITTED_UP_TO = 7.9;
+    private static final double SATURATES_FROM = 6.0, SATURATION_STEP = 0.05;
+
+    private static final double C0 = 3.950, C1 = 0.913, C2 = -1.107, C3 = 0.813;
 
     private static double ruptureEquation(double magnitude, double km, double depthKm) {
+        double r = rupture(magnitude, km, depthKm);
+        double near = 1.0 + C3 * Math.exp(magnitude - 5.0);
+        return C0 + C1 * magnitude + C2 * Math.log(Math.sqrt(r * r + near * near));
+    }
+
+    /** Distance to the rupture, km: to the trace across, and down to its top (its width from Wells and Coppersmith). */
+    private static double rupture(double magnitude, double km, double depthKm) {
         double width = Math.pow(10.0, -1.01 + 0.32 * magnitude);
         double top = Math.max(1.0, depthKm - width / 2.0);
-        double rupture = Math.sqrt(km * km + top * top);
-        double near = 1.0 + 0.813 * Math.exp(magnitude - 5.0);
-        return 3.950 + 0.913 * magnitude - 1.107 * Math.log(Math.sqrt(rupture * rupture + near * near));
+        return Math.sqrt(km * km + top * top);
     }
 
     /** The mod's intensity scale from a Mercalli intensity. */
