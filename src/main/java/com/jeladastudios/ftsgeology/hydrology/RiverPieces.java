@@ -460,6 +460,15 @@ final class RiverPieces {
     private LakeMask mask(DrainageLattice.Lake lake) {
         LakeMask hit = masks.get(lake.owner);
         if (hit != null && hit.owner == lake.owner) return hit;
+        // Once, the other threads asking for it waiting (round 185): a big lake's mask took every thread that reached
+        // the lake through its joining, each for a minute.
+        return DrainageLattice.once(masksBuilding, lake.owner, masks, () -> buildMask(lake));
+    }
+
+    private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<LakeMask>> masksBuilding =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private LakeMask buildMask(DrainageLattice.Lake lake) {
         double water = lake.level - 1.0;
         LongOpenHashSet own = new LongOpenHashSet();
         LongArrayList seeds = new LongArrayList();
@@ -589,7 +598,6 @@ final class RiverPieces {
                 lakeTunnels.add(tunnels.size());
             }
         }
-        masks.put(lake.owner, made);
         lakeMasks.increment();
         return made;
     }

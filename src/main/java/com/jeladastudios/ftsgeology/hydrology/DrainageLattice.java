@@ -278,10 +278,63 @@ public final class DrainageLattice {
         long k = key(ti, tj);
         Tile t = tiles.get(k);
         if (t != null) return t;
-        t = buildTile(ti, tj);
-        tiles.put(k, t);
-        return t;
+        return once(tilesBuilding, k, tiles, () -> buildTile(ti, tj));
     }
+
+    // === Once ===============================================================
+
+    /**
+     * Something worked out once while every other thread that asks for it waits (round 185). The caches miss the
+     * same key on every worker at once: the parallel features' twenty threads at a new basin each ran the whole
+     * search round its pit, tens of thousands of steps, and each built the same tiles on the way. Nothing worked out
+     * here asks for its own kind on the same lattice while it is being worked out, so no two of these wait on each
+     * other; a lake's mask asks for the masks of the lakes above it, which the water's one way down keeps from
+     * waiting back. Should a wait outlast a minute all the same, the thread works the thing out itself: the same
+     * answer, only later.
+     */
+    static <T> T once(java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<T>> building,
+                      long k, SetCache<T> cache, java.util.function.Supplier<T> make) {
+        java.util.concurrent.CompletableFuture<T> mine = new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.CompletableFuture<T> theirs = building.putIfAbsent(k, mine);
+        if (theirs != null) {
+            try {
+                return theirs.get(60, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (java.util.concurrent.TimeoutException e) {
+                waitedOut.increment();
+                T made = make.get();
+                cache.put(k, made);
+                return made;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            } catch (java.util.concurrent.ExecutionException e) {
+                Throwable c = e.getCause();
+                throw c instanceof RuntimeException r ? r : new IllegalStateException(c);
+            }
+        }
+        try {
+            T made = make.get();
+            cache.put(k, made);
+            mine.complete(made);
+            return made;
+        } catch (RuntimeException | Error e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            building.remove(k);
+        }
+    }
+
+    /** How often a thread gave up waiting on another's work and did it itself, for a test to read. */
+    static final LongAdder waitedOut = new LongAdder();
+
+    public static long waitedOutCount() {
+        return waitedOut.sum();
+    }
+
+    private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<Tile>> tilesBuilding = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<Pit>> pitsSearching = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<Lake>> lakesBuilding = new java.util.concurrent.ConcurrentHashMap<>();
 
     private Tile buildTile(int ti, int tj) {
         int n = TILE + 1;
@@ -498,9 +551,7 @@ public final class DrainageLattice {
     Pit pit(long p) {
         Pit hit = pits.get(p);
         if (hit != null) return hit;
-        Pit made = search(p);
-        pits.put(p, made);
-        return made;
+        return once(pitsSearching, p, pits, () -> search(p));
     }
 
     /**
@@ -687,9 +738,7 @@ public final class DrainageLattice {
     public Lake lake(long owner) {
         Lake hit = lakes.get(owner);
         if (hit != null) return hit;
-        Lake made = buildLake(owner);
-        lakes.put(owner, made);
-        return made;
+        return once(lakesBuilding, owner, lakes, () -> buildLake(owner));
     }
 
     /**
