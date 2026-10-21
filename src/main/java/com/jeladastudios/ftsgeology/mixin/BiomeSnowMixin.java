@@ -11,9 +11,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * No snow on a cliff ({@link SteepSnow}): vanilla asks this before every layer of snow it lays, the one it freezes
- * onto a new chunk and the one each snowfall brings, and so do mods that lay snow the vanilla way.
+ * onto a new chunk and the one each snowfall brings, and so do mods that lay snow the vanilla way. Applied after the
+ * seasons mods' own answer to the question (priority), so a cliff is bare whatever the season says; on other ground
+ * their answer stands.
  */
-@Mixin(Biome.class)
+@Mixin(value = Biome.class, priority = 1500)
 public abstract class BiomeSnowMixin {
 
     @Inject(method = "shouldSnow", at = @At("HEAD"), cancellable = true)

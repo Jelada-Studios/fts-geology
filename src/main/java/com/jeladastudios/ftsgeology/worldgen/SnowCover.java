@@ -48,6 +48,7 @@ public final class SnowCover {
 
     public static void generate(WorldGenLevel level, ChunkPos cp) {
         if (!GeologyWorld.isOwn(level.getLevel())) return;
+        clearCliffLayers(level, cp);
         if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) thawVolcanoes(level, cp);
         double h = TerrainContext.params().horizontal();
         int line = line();
@@ -109,7 +110,30 @@ public final class SnowCover {
     private static final net.minecraft.resources.ResourceKey<net.minecraft.world.level.biome.Biome> VOLCANIC =
             net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BIOME,
                     new net.minecraft.resources.ResourceLocation("fts_geology", "volcanic_highland"));
-    private static final LongAdder THAWED = new LongAdder();
+    private static final LongAdder THAWED = new LongAdder(), CLEARED = new LongAdder();
+
+    /**
+     * A layer of snow that reached a cliff all the same (round 184) is taken off again: a seasons mod's winter or
+     * another mod's freezing may lay its layers without asking {@link SteepSnow}, or answer vanilla's question before
+     * the mod does. The rule holds whoever laid the snow; the grass under it loses its snowy look with it.
+     */
+    private static void clearCliffLayers(WorldGenLevel level, ChunkPos cp) {
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int x = cp.getMinBlockX() + dx, z = cp.getMinBlockZ() + dz;
+                int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+                if (!level.getBlockState(at.set(x, y, z)).is(Blocks.SNOW)) continue;
+                if (!SteepSnow.bare(level, at)) continue;
+                level.setBlock(at, Blocks.AIR.defaultBlockState(), FLAGS);
+                BlockState under = level.getBlockState(at.set(x, y - 1, z));
+                if (under.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.SNOWY)) {
+                    level.setBlock(at, under.setValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.SNOWY, false), FLAGS);
+                }
+                CLEARED.increment();
+            }
+        }
+    }
 
     /**
      * The relief world's volcanic country free of snow under the snow line (relief world). Its biome is a cold one, which
@@ -148,7 +172,7 @@ public final class SnowCover {
 
     /** Columns over the snow line seen, how many took snow and how many were too steep, for a test to read. */
     public static String summary() {
-        return String.format(java.util.Locale.ROOT, "snow: %d columns over the snow line, %d snowed, %d steep; %d layers kept off cliffs",
-                COLUMNS.sum(), SNOWED.sum(), STEEP.sum(), SteepSnow.bareCount());
+        return String.format(java.util.Locale.ROOT, "snow: %d columns over the snow line, %d snowed, %d steep; %d layers kept off cliffs, %d taken off",
+                COLUMNS.sum(), SNOWED.sum(), STEEP.sum(), SteepSnow.bareCount(), CLEARED.sum());
     }
 }
