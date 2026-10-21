@@ -651,6 +651,7 @@ final class RiverPieces {
         if (parts < 2) return;
         Long2FloatOpenHashMap mins = new Long2FloatOpenHashMap();
         mins.defaultReturnValue(Float.NaN);
+        long[][] inflows = null;
         for (int c = 0; c < parts; c++) {
             if (c == main) continue;
             boolean joined = false;
@@ -724,7 +725,9 @@ final class RiverPieces {
                 }
                 for (long k : keys) if (part.get(k) == c) part.put(k, main);
             } else if (cascading) {
-                if (!cascade(lake, c, main, water, over, reached, from, best, part, keys, depth, shore, own, outside, cascades, lift, mins)) continue;
+                if (inflows == null) inflows = inflows(lake);
+                if (!cascade(lake, c, main, water, over, reached, from, best, part, keys, depth, shore, own, outside, cascades, lift, mins,
+                        inflows)) continue;
             } else {
                 // The way under the ridge, at the lake's level: the ground over it stays, the parts stay two waters.
                 int guard = 0;
@@ -736,6 +739,17 @@ final class RiverPieces {
             joined = true;
             }
         }
+    }
+
+    /**
+     * The rivers that come into each of a lake's nodes, in the order of its members, asked for once per lake. Each part
+     * raised over a ridge asked them again of every node nearer it than the main part, and a big lake broken into many
+     * parts held a chunk for a minute (round 182).
+     */
+    private long[][] inflows(DrainageLattice.Lake lake) {
+        long[][] out = new long[lake.members.length][];
+        for (int i = 0; i < out.length; i++) out[i] = riverDonors(lake.members[i], lake);
+        return out;
     }
 
     /** A cascade from a raised part of a lake over the ridge to its main part: its way, the part's water, and whether it runs underground. */
@@ -807,7 +821,7 @@ final class RiverPieces {
                             it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap from, Long2FloatOpenHashMap best,
                             Long2IntOpenHashMap part, long[] keys, Long2FloatOpenHashMap depth, Long2FloatOpenHashMap shore,
                             LongOpenHashSet own, Long2IntOpenHashMap outside, List<Cascade> cascades, Long2FloatOpenHashMap lift,
-                            Long2FloatOpenHashMap mins) {
+                            Long2FloatOpenHashMap mins, long[][] inflows) {
         // No higher than the rivers that come into the part: their levels were set from the lake's, and a river
         // brought in at its own level under a part raised over it ended six blocks under the part's water, the
         // wall at a lake's entry again. A part a river comes into is raised to just under the river's level, and
@@ -828,9 +842,11 @@ final class RiverPieces {
             box[2] = Math.min(box[2], gk);
             box[3] = Math.max(box[3], gk);
         }
-        for (long m : lake.members) {
+        for (int i = 0; i < lake.members.length; i++) {
+            if (inflows[i].length == 0) continue;
+            long m = lake.members[i];
             if (!nearerTo(sides, c, lat.x(m), lat.z(m), grid, box)) continue;
-            for (long d : riverDonors(m, lake)) {
+            for (long d : inflows[i]) {
                 // The river's water where it crosses in can stand no higher than a block under the lowest ground round
                 // the crossing, whatever its node's level: held higher than its banks, it came in a block under the part.
                 double[] hp = handoff(d, m);
