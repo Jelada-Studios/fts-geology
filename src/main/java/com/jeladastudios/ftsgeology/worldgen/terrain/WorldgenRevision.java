@@ -185,8 +185,14 @@ public final class WorldgenRevision {
      * Only the villages were kept out of it before.
      */
     public static final int RIVER_STRUCTURES = 40;
+    /**
+     * The named mountains from thirty metre ground (Copernicus GLO-30, round 184) in the frames of the ninety metre
+     * crops, their steep faces in their own dark rock; and on every mountain the thick snow let go off faces of single
+     * steps as the layer of snow is (SteepSnow), so it lies in streaks down them.
+     */
+    public static final int SHARP_LANDMARKS = 41;
     /** What a world made now gets. */
-    public static final int CURRENT = 40;
+    public static final int CURRENT = 41;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

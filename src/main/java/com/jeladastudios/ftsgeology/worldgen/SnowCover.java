@@ -61,6 +61,8 @@ public final class SnowCover {
         }
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         boolean relief = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
+        boolean sharp = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHARP_LANDMARKS);
         ColumnClimate.At[] corners = null;
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
@@ -83,6 +85,13 @@ public final class SnowCover {
                 rise = Math.max(rise, Math.abs(g - top[dx][dz > 0 ? dz - 1 : dz + 1]));
                 rise = Math.max(rise, Math.abs(g - top[dx][dz < 15 ? dz + 1 : dz - 1]));
                 if (rise > GENTLE) {
+                    STEEP.increment();
+                    continue;
+                }
+                // From SHARP_LANDMARKS on, a face of single steps lets its thick snow go as it does its layer
+                // (SteepSnow): the snow lies in streaks down a steep face, not over every step of it.
+                if (sharp && SteepSnow.faceBare(g, top[dx < 15 ? dx + 1 : dx - 1][dz], top[dx > 0 ? dx - 1 : dx + 1][dz],
+                        top[dx][dz < 15 ? dz + 1 : dz - 1], top[dx][dz > 0 ? dz - 1 : dz + 1], x, z)) {
                     STEEP.increment();
                     continue;
                 }
@@ -139,7 +148,7 @@ public final class SnowCover {
 
     /** Columns over the snow line seen, how many took snow and how many were too steep, for a test to read. */
     public static String summary() {
-        return String.format(java.util.Locale.ROOT, "snow: %d columns over the snow line, %d snowed, %d steep",
-                COLUMNS.sum(), SNOWED.sum(), STEEP.sum());
+        return String.format(java.util.Locale.ROOT, "snow: %d columns over the snow line, %d snowed, %d steep; %d layers kept off cliffs",
+                COLUMNS.sum(), SNOWED.sum(), STEEP.sum(), SteepSnow.bareCount());
     }
 }

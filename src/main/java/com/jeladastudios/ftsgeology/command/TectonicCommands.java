@@ -529,6 +529,29 @@ public final class TectonicCommands {
                                     ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GOLD), false);
                                     return 1;
                                 }))
+                                // How white a mountain's cliffs and gentle ground are, and its summit (round 184): round
+                                // a named mountain's summit, or here.
+                                .then(Commands.literal("cliffsnow").then(Commands.argument("where", StringArgumentType.word())
+                                        .then(Commands.argument("half", IntegerArgumentType.integer(16, 1024))
+                                                .then(Commands.argument("over", IntegerArgumentType.integer(-64, 2000)).executes(ctx -> {
+                                    BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+                                    int x = at.getX(), z = at.getZ();
+                                    String where = StringArgumentType.getString(ctx, "where");
+                                    if (!where.equals("here")) {
+                                        var peak = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.nearest(ctx.getSource().getLevel(), where);
+                                        if (peak == null) {
+                                            ctx.getSource().sendFailure(Component.literal("no " + where + " in this world"));
+                                            return 0;
+                                        }
+                                        x = peak.summitX();
+                                        z = peak.summitZ();
+                                    }
+                                    String line = where + ": " + com.jeladastudios.ftsgeology.worldgen.SteepSnow.survey(ctx.getSource().getLevel(), x, z,
+                                            IntegerArgumentType.getInteger(ctx, "half"), IntegerArgumentType.getInteger(ctx, "over"));
+                                    GeysersMod.LOGGER.info("{}", line);
+                                    ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GOLD), false);
+                                    return 1;
+                                })))))
                                 // The structures starting round here, and how many stand in the water (round 183).
                                 .then(Commands.literal("riverstructures").then(Commands.argument("half", IntegerArgumentType.integer(1, 256)).executes(ctx -> {
                                     BlockPos at = BlockPos.containing(ctx.getSource().getPosition());

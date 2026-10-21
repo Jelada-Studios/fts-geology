@@ -219,6 +219,8 @@ public final class SeasonLine {
                         if (!mountain(biome)) continue;
                         if (biome.coldEnoughToSnow(at)) {
                             if (!raining || roll >= LAY) continue;
+                            // None on a cliff (SteepSnow): its rock shows through the winter.
+                            if (SteepSnow.bare(level, at)) continue;
                             if (snow) {
                                 int layers = top.getValue(BlockStateProperties.LAYERS);
                                 if (layers >= depth) continue;
