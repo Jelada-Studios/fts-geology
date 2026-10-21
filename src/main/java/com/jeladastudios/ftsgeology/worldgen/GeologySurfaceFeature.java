@@ -36,6 +36,7 @@ public class GeologySurfaceFeature extends Feature<NoneFeatureConfiguration> {
             long t2 = System.nanoTime();
             SoilProfile.generate(level, cp);
             RiftSteps.generate(level, cp);
+            LandmarkFaces.generate(level, cp);
             SnowCover.generate(level, cp);
             RiverWater.clearReeds(level, cp);
             net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new com.jeladastudios.ftsgeology.api.GeologySurfacePaintedEvent(level, cp));

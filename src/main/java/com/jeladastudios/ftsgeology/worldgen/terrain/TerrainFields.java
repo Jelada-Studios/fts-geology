@@ -772,7 +772,8 @@ public final class TerrainFields {
      * it, and a mountain made smaller by that measure came out a fifth lower than it needed to.
      */
     public static double landmarkCrest(int which) {
-        return LANDMARK_CRESTS.computeIfAbsent(which, w -> {
+        return LANDMARK_CRESTS.computeIfAbsent(which + 16 * DemLibrary.landmarkSet(), k -> {
+            int w = which;
             double halfAlong = DemLibrary.landmarkHalfAlong(w), halfAcross = DemLibrary.landmarkHalfAcross(w);
             double top = 0.0;
             int n = 400;

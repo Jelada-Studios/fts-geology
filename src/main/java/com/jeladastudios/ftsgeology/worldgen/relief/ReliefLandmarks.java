@@ -138,7 +138,8 @@ public final class ReliefLandmarks {
      * mountain stood a thousand metres up on a box of its own. Stretched for its summit to stand at its height.
      */
     private static double[] lay(LandmarkSites.Site site) {
-        return LAY.computeIfAbsent(site.which(), w -> {
+        return LAY.computeIfAbsent(site.which() + 16 * DemLibrary.landmarkSet(), k -> {
+            int w = site.which();
             double ha = DemLibrary.landmarkHalfAlong(w) / ReliefGround.METRES_PER_BLOCK;
             double hc = DemLibrary.landmarkHalfAcross(w) / ReliefGround.METRES_PER_BLOCK;
             double c = Math.cos(site.bearing()), sn = Math.sin(site.bearing());

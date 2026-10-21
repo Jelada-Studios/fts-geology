@@ -41,6 +41,12 @@ public final class DemLibrary {
      */
     public static final String[] LANDMARKS = {"everest", "k2", "matterhorn"};
     private static final String[] LANDMARK_FILES = {"land_everest", "land_k2", "land_matterhorn"};
+    /**
+     * The same three cut again from Copernicus GLO-30 at thirty metres (round 184), in the very frames of the ninety
+     * metre ones: worlds made since {@link WorldgenRevision#SHARP_LANDMARKS}. At ninety metres a summit's horn and its
+     * ridges were rounded off, and the Matterhorn's faces lay back at forty degrees.
+     */
+    private static final String[] LANDMARK_FILES_30 = {"land30_everest", "land30_k2", "land30_matterhorn"};
 
     /** A crop's length along the range, less its overlap, in metres. */
     private static final double PERIOD = 400 * 90.0;
@@ -53,39 +59,51 @@ public final class DemLibrary {
         static final Crop[] YOUNG_TALL = load(HIGH);
         static final Crop[] WORN_ALL = load(WORN);
         static final Crop[] LANDMARK = load(LANDMARK_FILES);
+        static final Crop[] LANDMARK_30 = load(LANDMARK_FILES_30);
+    }
+
+    /** The named mountains' crops for the world running: the thirty metre ones since SHARP_LANDMARKS, if they loaded. */
+    private static Crop[] landmarks() {
+        return WorldgenRevision.has(WorldgenRevision.SHARP_LANDMARKS) && Holder.LANDMARK_30.length == LANDMARKS.length
+                ? Holder.LANDMARK_30 : Holder.LANDMARK;
+    }
+
+    /** Which set of crops the world running reads, for the caches built over them: 1 the thirty metre ones, else 0. */
+    public static int landmarkSet() {
+        return landmarks() == Holder.LANDMARK_30 ? 1 : 0;
     }
 
     /** Whether the three named mountains are all there; without them nothing is placed at all. */
     public static boolean landmarksReady() {
-        return Holder.LANDMARK.length == LANDMARKS.length;
+        return landmarks().length == LANDMARKS.length;
     }
 
     /** How far a named mountain's crop reaches from its middle, in metres: half its short side and half its long one. */
     public static double landmarkHalfAcross(int which) {
-        Crop c = Holder.LANDMARK[which];
+        Crop c = landmarks()[which];
         return (c.h - 1) / 2.0 * c.mpp;
     }
 
     public static double landmarkHalfAlong(int which) {
-        Crop c = Holder.LANDMARK[which];
+        Crop c = landmarks()[which];
         return (c.w - 1) / 2.0 * c.mpp;
     }
 
     /** The tallest of the three over its own valley floor, in metres: what the lift is measured against. */
     public static double landmarkTallest() {
         double top = 0.0;
-        for (Crop c : Holder.LANDMARK) top = Math.max(top, c.peak);
+        for (Crop c : landmarks()) top = Math.max(top, c.peak);
         return top;
     }
 
     /** One named mountain's top over its own valley floor, in metres. */
     public static double landmarkPeak(int which) {
-        return Holder.LANDMARK[which].peak;
+        return landmarks()[which].peak;
     }
 
     /** One named mountain's height in metres over its own valley floor, at a point measured from its middle. */
     public static double landmark(int which, double along, double across) {
-        Crop c = Holder.LANDMARK[which];
+        Crop c = landmarks()[which];
         double u = (c.w - 1) / 2.0 + along / c.mpp;
         double v = (c.h - 1) / 2.0 - across / c.mpp;
         if (u < 0 || v < 0 || u > c.w - 1 || v > c.h - 1) return 0.0;
