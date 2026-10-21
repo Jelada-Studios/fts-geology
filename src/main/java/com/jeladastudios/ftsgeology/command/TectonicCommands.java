@@ -529,6 +529,15 @@ public final class TectonicCommands {
                                     ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GOLD), false);
                                     return 1;
                                 }))
+                                // The structures starting round here, and how many stand in the water (round 183).
+                                .then(Commands.literal("riverstructures").then(Commands.argument("half", IntegerArgumentType.integer(1, 256)).executes(ctx -> {
+                                    BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+                                    String line = com.jeladastudios.ftsgeology.worldgen.terrain.GeologyChunkGenerator.scanStructures(
+                                            ctx.getSource().getLevel(), at.getX() >> 4, at.getZ() >> 4, IntegerArgumentType.getInteger(ctx, "half"));
+                                    GeysersMod.LOGGER.info("{}", line);
+                                    ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GOLD), false);
+                                    return 1;
+                                })))
                                 // The thermal biome lookups over a box asked as the server's systems ask them (round 180).
                                 .then(Commands.literal("bluntthermal").then(Commands.argument("half", IntegerArgumentType.integer(16, 20000)).executes(ctx -> {
                                     BlockPos at = BlockPos.containing(ctx.getSource().getPosition());

@@ -179,8 +179,14 @@ public final class WorldgenRevision {
      * A boundary pulling a continent off an ocean has no rift to stand on there, and no geysers along its coast.
      */
     public static final int RELIEF_ARCS = 39;
+    /**
+     * No ruin, temple or hut built on the surface stands in a river (round 183): vanilla lets a ruined portal start in
+     * the river biome, and the channels are cut there, so portals and another mod's small huts stood in the water.
+     * Only the villages were kept out of it before.
+     */
+    public static final int RIVER_STRUCTURES = 40;
     /** What a world made now gets. */
-    public static final int CURRENT = 39;
+    public static final int CURRENT = 40;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;
