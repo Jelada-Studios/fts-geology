@@ -94,7 +94,11 @@ public final class DrainageLattice {
     /** Where catchment area stops being counted, in nodes. */
     final int areaCap;
 
-    private final SetCache<Tile> tiles = new SetCache<>(9);
+    /**
+     * Up to four thousand tiles of ten kilobytes (round 181): with half as many, a big basin's tiles were thrown out and
+     * worked out again while its rivers were still being drawn.
+     */
+    private final SetCache<Tile> tiles = new SetCache<>(10);
     private final SetCache<Pit> pits = new SetCache<>(10);
     private final SetCache<Lake> lakes = new SetCache<>(8);
 
