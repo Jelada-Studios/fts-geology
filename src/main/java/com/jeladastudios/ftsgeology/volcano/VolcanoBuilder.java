@@ -241,6 +241,46 @@ public final class VolcanoBuilder {
     }
 
     /**
+     * A large volcano's cone at one column, as the terrain map draws it for the far view (FAR_VIEW): the top of its rock,
+     * whether the column is in its crater, the surface of the lake a dead crater holds there (MIN_VALUE where none) and
+     * whether its ground is bare: crater and rim, young lava, a dry highland shield's flank or thick fresh tephra, as
+     * {@link VolcanoGround} lays them.
+     */
+    public record MapCone(int top, boolean crater, int lake, boolean bare) {}
+
+    /** How thick fresh tephra has to lie for the map to show bare ash. */
+    private static final double MAP_ASH = 0.5;
+
+    /** The plans the map has asked for, by site seed: a plan is worked out once, not once a sample. */
+    private static final java.util.concurrent.ConcurrentHashMap<Long, java.util.Optional<Ctx>> MAP_PLANS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * A chosen large volcano's cone at a column over ground {@code ground}, from the same plan and profile the chunks
+     * build it by ({@link VolcanoEdifice#coneTargetY}); null outside its cone, at sea, or for a volcano that is no cone.
+     * The map had no volcano in it: the far view showed flat country where a cone stood, and where the chunks were made
+     * the mountain rose out of it as a wall.
+     */
+    public static MapCone mapCone(ServerLevel level, VolcanoField.Site site, int x, int z, int ground) {
+        if (site.setting() != VolcanoSetting.LAND) return null;
+        Ctx c = MAP_PLANS.computeIfAbsent(site.seed(), k -> java.util.Optional.ofNullable(fieldCtx(level, site))).orElse(null);
+        if (c == null || c.coneHeight <= 0 || c.isle != null) return null;
+        double dx = x - c.x, dz = z - c.z;
+        double dist = Math.sqrt(dx * dx + dz * dz), ang = Math.atan2(dz, dx);
+        int top = coneTargetY(c, x, z, ground, dist, ang);
+        if (top == Integer.MIN_VALUE) return null;
+        boolean crater = dist <= craterEdge(c, ang);
+        boolean live = c.activity != VolcanoActivity.EXTINCT;
+        boolean bare = VolcanoGround.bare(c, x, z, top) || VolcanoGround.bareFlank(c) || VolcanoGround.tephra(c, x, z) > MAP_ASH;
+        return new MapCone(top, crater, crater && !live ? craterLakeY(c) : Integer.MIN_VALUE, bare);
+    }
+
+    /** Forgets the map's plans: the server is stopping, and the next world may be another. */
+    public static void clearMapPlans() {
+        MAP_PLANS.clear();
+    }
+
+    /**
      * Whether a site stands in an arc's volcanic highland, where nothing grasses over a flank. Only the mod's own
      * world type has the roles; anywhere else every volcano greens as it always did.
      */

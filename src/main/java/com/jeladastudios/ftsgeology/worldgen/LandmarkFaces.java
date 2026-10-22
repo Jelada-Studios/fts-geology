@@ -101,6 +101,32 @@ public final class LandmarkFaces {
     /** From what share of each mountain's height its own rock shows: Everest, K2, the Matterhorn. */
     private static final double[] FROM = {0.45, 0.35, 0.5};
 
+    /**
+     * The rock a named mountain's face shows at a column that rises {@code tan} over run, for the terrain map's far
+     * view (FAR_VIEW); null where none of its own does. The map drew every named face white or grey stone, and the
+     * dark pyramids only came out where the chunks were made.
+     */
+    public static BlockState mapRock(int x, int z, double tan) {
+        if (tan < FACE || !WorldgenRevision.has(WorldgenRevision.SHARP_LANDMARKS) || !DemLibrary.landmarksReady()) return null;
+        long seed = TerrainContext.seed();
+        GeologyParams p = TerrainContext.params();
+        boolean relief = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
+        if (!relief && p.horizontal() < 1.5) return null;
+        LandmarkSites.Site site = LandmarkSites.near(seed, p, x, z);
+        if (site == null) return null;
+        int which = site.which();
+        double peak = DemLibrary.landmarkPeak(which);
+        if (!(peak > 0)) return null;
+        double mpb = relief ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.METRES_PER_BLOCK
+                : TerrainFields.METRES_PER_BLOCK / p.horizontal();
+        double c = Math.cos(site.bearing()), sn = Math.sin(site.bearing());
+        double ex = (x - site.x()) * mpb, ez = (z - site.z()) * mpb;
+        double along = ex * c + ez * sn, across = -ex * sn + ez * c;
+        if (Math.abs(along) > DemLibrary.landmarkHalfAlong(which) || Math.abs(across) > DemLibrary.landmarkHalfAcross(which)) return null;
+        double share = DemLibrary.landmark(which, along, across) / peak;
+        return share < FROM[which] ? null : rock(which, share, x, 0, z);
+    }
+
     /** The rock of a mountain at a share of its height, chosen in patches a few blocks across. */
     private static BlockState rock(int which, double share, int x, int y, int z) {
         double n = 0.6 * value(x, z, 5.0, 0x1A0L) + 0.4 * SeedHash.rand01(SeedHash.hash(0x1A1L, x, y, z));

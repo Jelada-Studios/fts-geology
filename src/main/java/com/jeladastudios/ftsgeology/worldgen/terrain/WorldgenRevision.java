@@ -203,6 +203,12 @@ public final class WorldgenRevision {
      * snowfields lay under a thin layer for hundreds of blocks under it and a hot one's had none under its snow.
      */
     public static final int CLIMATE_SNOW = 41;
+    /**
+     * The terrain map, the far view's, with the large volcanoes' cones, the named mountains' dark faces and the steep
+     * faces' bare rock under the snow line's snow (round 189). The blocks of the world are not touched; the map only
+     * draws them as the chunks will be.
+     */
+    public static final int FAR_VIEW = 41;
     /** What a world made now gets. */
     public static final int CURRENT = 41;
 

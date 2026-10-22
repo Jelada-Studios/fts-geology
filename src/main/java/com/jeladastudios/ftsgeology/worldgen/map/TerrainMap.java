@@ -50,6 +50,9 @@ public final class TerrainMap {
     public static final int SOIL = 3;
     private static final double BARE_SLOPE = 1.4;
 
+    /** Rise over run from which the snow on a face lies in streaks, and over which it lies on none (SteepSnow). */
+    private static final double STEEP_PATCHY = 0.70, STEEP_BARE = 1.28;
+    private final ServerLevel level;
     private final BiomeSource biomes;
     private final Climate.Sampler sampler;
     private final int minY, maxY, sea;
@@ -58,6 +61,7 @@ public final class TerrainMap {
     private final LinkedHashMap<Long, MapTile> recent = new LinkedHashMap<>(KEPT * 2, 0.75f, true);
 
     private TerrainMap(ServerLevel level) {
+        this.level = level;
         this.biomes = level.getChunkSource().getGenerator().getBiomeSource();
         this.sampler = level.getChunkSource().randomState().sampler();
         this.minY = level.getMinBuildHeight();
@@ -76,6 +80,7 @@ public final class TerrainMap {
     public static void onServerStopped(ServerStoppedEvent event) {
         for (TerrainMap m : MAPS.values()) m.store.close();
         MAPS.clear();
+        com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.clearMapPlans();
     }
 
     public int sea() {
@@ -143,25 +148,81 @@ public final class TerrainMap {
         }
         boolean belted = WorldgenRevision.has(WorldgenRevision.CLIMATE_BELTS);
         boolean greener = WorldgenRevision.has(WorldgenRevision.GREENER_GROUND);
+        boolean far = WorldgenRevision.has(WorldgenRevision.FAR_VIEW);
         int snowLine = SnowCover.line();
+        com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.MapCone[] cones = far ? cones(g, x0, z0, m, step) : null;
         for (int i = 0; i < n; i++) {
             for (int j = 0; j < n; j++) {
                 int x = x0 + i * step, z = z0 + j * step;
-                double ground = g[(i + 1) * m + j + 1];
+                int c = (i + 1) * m + j + 1;
+                double ground = g[c];
                 double slope = (Math.abs(g[(i + 2) * m + j + 1] - g[i * m + j + 1])
                         + Math.abs(g[(i + 1) * m + j + 2] - g[(i + 1) * m + j])) / (4.0 * step);
-                column(t, MapTile.index(i, j), x, z, ground, slope, belted, greener, snowLine);
+                // The rise over run itself, for the snow and the faces as the chunks lay them (FAR_VIEW).
+                double tan = far ? Math.hypot(g[(i + 2) * m + j + 1] - g[i * m + j + 1], g[(i + 1) * m + j + 2] - g[(i + 1) * m + j])
+                        / (2.0 * step) : Double.NaN;
+                var cone = cones == null ? null : cones[c];
+                column(t, MapTile.index(i, j), x, z, ground, slope, belted, greener, snowLine, tan, cone);
             }
         }
         return t;
     }
 
+    /**
+     * The large volcanoes' cones over a tile's samples and the ring round it (FAR_VIEW), the ground in {@code g} raised
+     * to each cone's profile and cut down to its crater; null where no cone stands on the tile. The map had none: the
+     * far view showed flat country where a cone stood, and where the chunks were made it rose out of it as a wall.
+     */
+    private com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.MapCone[] cones(double[] g, int x0, int z0, int m, int step) {
+        int n = m - 2;
+        var sites = com.jeladastudios.ftsgeology.volcano.VolcanoField.sitesInBox(level, x0 - step, z0 - step,
+                x0 + n * step, z0 + n * step);
+        if (sites.isEmpty()) return null;
+        var out = new com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.MapCone[m * m];
+        boolean any = false;
+        for (int i = -1; i <= n; i++) {
+            for (int j = -1; j <= n; j++) {
+                int k = (i + 1) * m + j + 1;
+                for (var s : sites) {
+                    var cone = com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.mapCone(level, s, x0 + i * step, z0 + j * step,
+                            (int) Math.floor(g[k]));
+                    if (cone == null) continue;
+                    if (cone.crater() || cone.top() + 0.5 > g[k]) g[k] = cone.top() + 0.5;
+                    out[k] = cone;
+                    any = true;
+                    break;
+                }
+            }
+        }
+        return any ? out : null;
+    }
+
+    /**
+     * The snow line's surface on a slope (FAR_VIEW) as the snow lies there (SteepSnow): whole on gentle ground, in
+     * streaks from thirty-five degrees and none over fifty-two, where the rock shows; a named mountain's face in its own.
+     */
+    private static String snowOrRock(int x, int z, double tan) {
+        double bare = tan >= STEEP_BARE ? 1.0 : tan <= STEEP_PATCHY ? 0.0 : (tan - STEEP_PATCHY) / (STEEP_BARE - STEEP_PATCHY);
+        if (bare <= 0.0 || SeedHash.rand01(SeedHash.hash(0L, x >> 3, z >> 3, 0x5A0BL)) >= bare) return "minecraft:snow_block";
+        return faceOr(x, z, tan, "minecraft:stone");
+    }
+
+    /** A named mountain's own rock at a face, or {@code otherwise}. */
+    private static String faceOr(int x, int z, double tan, String otherwise) {
+        net.minecraft.world.level.block.state.BlockState face = com.jeladastudios.ftsgeology.worldgen.LandmarkFaces.mapRock(x, z, tan);
+        return face == null ? otherwise : net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(face.getBlock()).toString();
+    }
+
     /** One sample: the ground, any water over it, the biome and the blocks its surface shows. */
-    private void column(MapTile t, int k, int x, int z, double ground, double slope, boolean belted, boolean greener, int snowLine) {
+    private void column(MapTile t, int k, int x, int z, double ground, double slope, boolean belted, boolean greener, int snowLine,
+                        double tan, com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.MapCone cone) {
         int top = clamp((int) Math.floor(ground));
         float water = Float.NaN;
         if (top < sea - 1) water = sea;
-        if (RiverNetwork.ready()) {
+        // A dead crater holds a lake.
+        if (cone != null && cone.lake() != Integer.MIN_VALUE && cone.lake() > top) water = cone.lake() + 1;
+        // A cone buries the country it is built over, its rivers and lakes with it.
+        if (cone == null && RiverNetwork.ready()) {
             RiverNetwork.At a = RiverNetwork.at(x, z);
             if (a.distance() != Double.MAX_VALUE && !a.sunk() && (a.lake() || a.inChannel())) {
                 int w = (int) Math.floor(a.water()) + 1;
@@ -181,11 +242,19 @@ public final class TerrainMap {
         if (wet) {
             surface = water - top > 6 ? "minecraft:gravel" : "minecraft:sand";
             soil = surface;
+        } else if (cone != null && cone.crater() && cone.lake() == Integer.MIN_VALUE) {
+            // A live crater is hot rock, snow line or not.
+            surface = "minecraft:basalt";
+            soil = "minecraft:tuff";
         } else if (!belted && top >= snowLine || biome.value().coldEnoughToSnow(new BlockPos(x, top + 1, z))) {
-            surface = slope > BARE_SLOPE * 1.5 ? "minecraft:stone" : "minecraft:snow_block";
+            surface = !Double.isNaN(tan) ? snowOrRock(x, z, tan) : slope > BARE_SLOPE * 1.5 ? "minecraft:stone" : "minecraft:snow_block";
         } else if (slope > BARE_SLOPE && slope > bareSlope(greener, x, z, top) || belt.equals("alpine_scree")) {
-            surface = "minecraft:stone";
+            surface = Double.isNaN(tan) ? "minecraft:stone" : faceOr(x, z, tan, "minecraft:stone");
             soil = "minecraft:stone";
+        } else if (cone != null && cone.bare()) {
+            // A volcano's bare ground: its crater, young lava and fresh ash, where nothing grows yet.
+            surface = cone.crater() ? "minecraft:basalt" : "fts_geology:volcanic_black_sand";
+            soil = "minecraft:tuff";
         } else if (biome.is(BiomeTags.IS_BEACH) || biome.is(Tags.Biomes.IS_DESERT) || biome.is(Tags.Biomes.IS_SANDY)) {
             surface = biome.is(BiomeTags.IS_BADLANDS) ? "minecraft:red_sand" : "minecraft:sand";
             soil = biome.is(BiomeTags.IS_BADLANDS) ? "minecraft:terracotta" : "minecraft:sandstone";
