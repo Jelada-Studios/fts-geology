@@ -65,13 +65,13 @@ public final class SnowCover {
         boolean sharp = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHARP_LANDMARKS);
         ColumnClimate.At[] corners = null;
-        Glacier glacier = sharp ? Glacier.of(cp) : null;
+        NamedMountain mountain = sharp ? NamedMountain.near(cp.getMiddleBlockX(), cp.getMiddleBlockZ()) : null;
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int g = top[dx][dz];
                 if (g < line - TONGUE) continue;
                 int x = cp.getMinBlockX() + dx, z = cp.getMinBlockZ() + dz;
-                boolean iced = glacier != null && glacier.on(x, z);
+                boolean iced = mountain != null && mountain.share(x, z) >= GLACIER_FROM;
                 if (g < line) {
                     if (iced) tongue(level, at, x, z, g, around(level, top, dx, dz, x, z, true));
                     continue;
@@ -209,34 +209,8 @@ public final class SnowCover {
             MEADOW = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BIOME,
                     new net.minecraft.resources.ResourceLocation("fts_geology", "alpine_meadow"));
 
-    /** A named mountain over a chunk, and which of its columns are its own ground (worlds since SHARP_LANDMARKS). */
-    private record Glacier(int which, double siteX, double siteZ, double c, double s, double mpb, double peak) {
-
-        /** From what share of its height a named mountain's ground carries its glaciers. */
-        private static final double FROM = 0.12;
-
-        static Glacier of(ChunkPos cp) {
-            if (!com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.landmarksReady()) return null;
-            long seed = TerrainContext.seed();
-            com.jeladastudios.ftsgeology.tectonics.GeologyParams p = TerrainContext.params();
-            boolean relief = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
-            if (!relief && p.horizontal() < 1.5) return null;
-            com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.Site site =
-                    com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.near(seed, p, cp.getMiddleBlockX(), cp.getMiddleBlockZ());
-            if (site == null) return null;
-            double peak = com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.landmarkPeak(site.which());
-            if (!(peak > 0)) return null;
-            double mpb = relief ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.METRES_PER_BLOCK
-                    : com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.METRES_PER_BLOCK / p.horizontal();
-            return new Glacier(site.which(), site.x(), site.z(), Math.cos(site.bearing()), Math.sin(site.bearing()), mpb, peak);
-        }
-
-        boolean on(int x, int z) {
-            double ex = (x - siteX) * mpb, ez = (z - siteZ) * mpb;
-            double along = ex * c + ez * s, across = -ex * s + ez * c;
-            return com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.landmark(which, along, across) / peak >= FROM;
-        }
-    }
+    /** From what share of its height a named mountain's ground carries its glaciers. */
+    private static final double GLACIER_FROM = 0.12;
 
     private static final net.minecraft.resources.ResourceKey<net.minecraft.world.level.biome.Biome> VOLCANIC =
             net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BIOME,
@@ -304,7 +278,9 @@ public final class SnowCover {
     /** Columns over the snow line seen, how many took snow and how many were too steep, for a test to read. */
     public static String summary() {
         return String.format(java.util.Locale.ROOT, "snow: %d columns over the snow line, %d snowed, %d steep; %d layers kept off cliffs, %d taken off;"
-                        + " glaciers: %d columns iced under snow, %d tongue columns; %d plantings kept off named summits",
-                COLUMNS.sum(), SNOWED.sum(), STEEP.sum(), SteepSnow.bareCount(), CLEARED.sum(), ICED.sum(), TONGUES.sum(), BareSummits.keptOff());
+                        + " glaciers: %d columns iced under snow, %d tongue columns; %d plantings kept off named summits;"
+                        + " %d places kept free of hot ground on named mountains",
+                COLUMNS.sum(), SNOWED.sum(), STEEP.sum(), SteepSnow.bareCount(), CLEARED.sum(), ICED.sum(), TONGUES.sum(),
+                BareSummits.keptOff(), NamedMountain.keptOff());
     }
 }

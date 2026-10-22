@@ -96,6 +96,11 @@ public final class HotspotSigns {
                 RandomSource rng = RandomSource.create(SeedHash.mix(h));
                 int x = (sx << 4) + rng.nextInt(16);
                 int z = (sz << 4) + rng.nextInt(16);
+                // Not on a named mountain's own body or its snow (round 186, see NamedMountain). Read off the terrain
+                // from before anything was decorated, so every chunk the field reaches into decides alike.
+                NamedMountain mountain = NamedMountain.near(x, z);
+                if (mountain != null && mountain.heatOff(level, x, level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.OCEAN_FLOOR_WG, x, z) - 1, z)) continue;
                 if (ox == 0 && oz == 0) DICE.increment();
                 field(level, cp, x, z, rng, h);
             }

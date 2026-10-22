@@ -95,12 +95,15 @@ public final class GeothermalBasin {
         }
 
         long seed = level.getSeed() ^ SALT;
+        // Not on a named mountain's own body or its snow (round 186, see NamedMountain): its valleys keep their basins.
+        NamedMountain mountain = NamedMountain.near(mx, mz);
         int painted = 0;
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 double u = dx / 16.0, v = dz / 16.0;
                 double s = Mth.lerp(v, Mth.lerp(u, s00, s10), Mth.lerp(u, s01, s11));
                 int x = x0 + dx, z = z0 + dz;
+                if (mountain != null && (s > FLOOR_MIN || crack) && mountain.heatOff(level, x, ground[dx * 16 + dz], z)) continue;
                 if (crack) {
                     double rh = crackHeat(x, z);
                     if (rh > s) {

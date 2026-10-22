@@ -191,6 +191,7 @@ public final class SurfaceFeatures {
         int localZ = rng.nextInt(12) + 2;
         int worldX = cp.getMinBlockX() + localX;
         int worldZ = cp.getMinBlockZ() + localZ;
+        if (onNamedMountain(level, worldX, worldZ)) return 0;
 
         // Choose a core Y that leaves room for the chamber below the safety ceiling.
         int coreY = minY + 1;
@@ -249,7 +250,16 @@ public final class SurfaceFeatures {
                 }
             }
         }
+        // Not on a named mountain's own body or its snow (round 186, see NamedMountain); its valleys keep their springs.
+        if (onNamedMountain(level, x, z)) return;
         placeHotSpringAt(level, x, z);
+    }
+
+    /** Whether a column of a made chunk is on a named mountain's own body or its snow (see NamedMountain). */
+    private static boolean onNamedMountain(ServerLevel level, int x, int z) {
+        NamedMountain mountain = NamedMountain.near(x, z);
+        return mountain != null && mountain.heatOff(level, x,
+                level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1, z);
     }
 
     /** Places in a chunk tried for the one nearest a rift's crack, when the chunk is on the axis. */
