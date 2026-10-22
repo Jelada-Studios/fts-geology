@@ -65,11 +65,17 @@ public final class SnowCover {
         boolean sharp = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHARP_LANDMARKS);
         ColumnClimate.At[] corners = null;
+        Glacier glacier = sharp ? Glacier.of(cp) : null;
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int g = top[dx][dz];
-                if (g < line) continue;
+                if (g < line - TONGUE) continue;
                 int x = cp.getMinBlockX() + dx, z = cp.getMinBlockZ() + dz;
+                boolean iced = glacier != null && glacier.on(x, z);
+                if (g < line) {
+                    if (iced) tongue(level, at, x, z, g, around(level, top, dx, dz, x, z, true));
+                    continue;
+                }
                 BlockState ground = level.getBlockState(at.set(x, g, z));
                 if (!natural(ground)) continue;
                 if (!level.getBiome(at.set(x, g + 1, z)).value().coldEnoughToSnow(at)) continue;
@@ -79,20 +85,16 @@ public final class SnowCover {
                     if (g + 1 < ColumnClimate.blend(corners, dx, dz).snowLine(x, z, level.getSeaLevel())) continue;
                 }
                 COLUMNS.increment();
-                // Steepness inside the chunk only; at its edge the one neighbour inside counts twice.
+                int[] n = around(level, top, dx, dz, x, z, sharp);
                 int rise = 0;
-                rise = Math.max(rise, Math.abs(g - top[dx > 0 ? dx - 1 : dx + 1][dz]));
-                rise = Math.max(rise, Math.abs(g - top[dx < 15 ? dx + 1 : dx - 1][dz]));
-                rise = Math.max(rise, Math.abs(g - top[dx][dz > 0 ? dz - 1 : dz + 1]));
-                rise = Math.max(rise, Math.abs(g - top[dx][dz < 15 ? dz + 1 : dz - 1]));
+                for (int k = 0; k < 4; k++) rise = Math.max(rise, Math.abs(g - n[k]));
                 if (rise > GENTLE) {
                     STEEP.increment();
                     continue;
                 }
                 // From SHARP_LANDMARKS on, a face of single steps lets its thick snow go as it does its layer
                 // (SteepSnow): the snow lies in streaks down a steep face, not over every step of it.
-                if (sharp && SteepSnow.faceBare(g, top[dx < 15 ? dx + 1 : dx - 1][dz], top[dx > 0 ? dx - 1 : dx + 1][dz],
-                        top[dx][dz < 15 ? dz + 1 : dz - 1], top[dx][dz > 0 ? dz - 1 : dz + 1], x, z)) {
+                if (sharp && SteepSnow.faceBare(g, n[0], n[1], n[2], n[3], x, z)) {
                     STEEP.increment();
                     continue;
                 }
@@ -103,14 +105,143 @@ public final class SnowCover {
                     level.setBlock(at, Blocks.SNOW_BLOCK.defaultBlockState(), FLAGS);
                 }
                 SNOWED.increment();
+                if (iced) {
+                    // The snow on a named mountain's gentle ground is a glacier's: ice under it, thicker in a hollow.
+                    int ice = Math.max(2, Math.min(6, 2 + hollow(level, x, z) / 2));
+                    for (int k = 0; k < ice; k++) {
+                        BlockState s = level.getBlockState(at.set(x, g - depth - k, z));
+                        if (!natural(s)) break;
+                        level.setBlock(at, (k == ice - 1 && ice >= 4 ? Blocks.BLUE_ICE : Blocks.PACKED_ICE).defaultBlockState(), FLAGS);
+                    }
+                    ICED.increment();
+                }
             }
+        }
+    }
+
+    /** How far under its snow line a named mountain's glaciers reach down its valleys, in blocks. */
+    private static final int TONGUE = 40;
+
+    /**
+     * A glacier's tongue, where a named mountain's valley floor runs on under its snow line: the ice comes out bare, grey
+     * and blue, in the floor of the hollow. Only on gentle ground that lies lower than the ground round it, in the meadow
+     * and scree belts and the mountain's own snow, so the ice keeps to the valleys under the faces and not to every slope.
+     */
+    private static void tongue(WorldGenLevel level, BlockPos.MutableBlockPos at, int x, int z, int g, int[] n) {
+        int rise = 0;
+        for (int k = 0; k < 4; k++) rise = Math.max(rise, Math.abs(g - n[k]));
+        if (rise > GENTLE) return;
+        if (!natural(level.getBlockState(at.set(x, g, z)))) return;
+        net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> biome = level.getBiome(at.set(x, g + 1, z));
+        if (!biome.is(SCREE) && !biome.is(MEADOW) && !BareSummits.named(biome)) return;
+        // A valley's floor, not a dip in a slope: read twenty blocks round, a hollow eight round came out as round frozen
+        // ponds all over the mountain's foot. Taken over the column and four round it, so the tongue's edge is a line and
+        // not single columns of ice scattered over the grass where the floor is only just low enough.
+        double floor = 0;
+        for (int[] o : SPREAD) floor += hollowAt(level, x + o[0], z + o[1], VALLEY);
+        floor /= SPREAD.length;
+        if (floor < VALLEY_DEEP) return;
+        int hollow = (int) floor;
+        // What grew on the ground is gone with it; a layer of snow stays on the ice.
+        BlockState above = level.getBlockState(at.set(x, g + 1, z));
+        if (!above.isAir() && !above.is(Blocks.SNOW) && above.canBeReplaced() && above.getFluidState().isEmpty()) {
+            level.setBlock(at, Blocks.AIR.defaultBlockState(), FLAGS);
+        }
+        int ice = Math.max(2, Math.min(5, hollow / 3));
+        for (int k = 0; k < ice; k++) {
+            BlockState s = level.getBlockState(at.set(x, g - k, z));
+            if (!natural(s)) break;
+            BlockState put = k == 0 || hollow < 2 * VALLEY_DEEP ? Blocks.PACKED_ICE.defaultBlockState() : Blocks.BLUE_ICE.defaultBlockState();
+            level.setBlock(at, put, FLAGS);
+        }
+        TONGUES.increment();
+    }
+
+    /**
+     * A column's ground and its four neighbours' (east, west, south, north), for its steepness. Inside the chunk the
+     * tops as they stand; at its edge the neighbour over the edge was the one inside counted twice, and every chunk's
+     * edge on a steep face was gentle ground with a stripe of snow up it, a grid of white lines over the Matterhorn.
+     * From SHARP_LANDMARKS on the one over the edge is the terrain's own rise to it, from before anything was decorated:
+     * the same whatever order the chunks are decorated in.
+     */
+    private static int[] around(WorldGenLevel level, int[][] top, int dx, int dz, int x, int z, boolean sharp) {
+        int g = top[dx][dz];
+        return new int[] {
+                dx < 15 ? top[dx + 1][dz] : sharp ? g + rise(level, x, z, 1, 0) : top[dx - 1][dz],
+                dx > 0 ? top[dx - 1][dz] : sharp ? g + rise(level, x, z, -1, 0) : top[dx + 1][dz],
+                dz < 15 ? top[dx][dz + 1] : sharp ? g + rise(level, x, z, 0, 1) : top[dx][dz - 1],
+                dz > 0 ? top[dx][dz - 1] : sharp ? g + rise(level, x, z, 0, -1) : top[dx][dz + 1]};
+    }
+
+    private static int rise(WorldGenLevel level, int x, int z, int ox, int oz) {
+        return level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x + ox, z + oz) - level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z);
+    }
+
+    /**
+     * How much lower a column's ground stands than the ground eight blocks round it, in blocks (0 on a rise): the terrain's
+     * own heights from before anything was decorated, the same whatever order the chunks are decorated in.
+     */
+    private static int hollow(WorldGenLevel level, int x, int z) {
+        return hollow(level, x, z, 8);
+    }
+
+    private static int hollow(WorldGenLevel level, int x, int z, int r) {
+        return Math.max(0, (int) Math.round(hollowAt(level, x, z, r)));
+    }
+
+    /** How much lower a column's ground stands than the ring {@code r} blocks round it, in blocks, unrounded. */
+    private static double hollowAt(WorldGenLevel level, int x, int z, int r) {
+        int own = level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z);
+        int d = Math.round(r * 0.7071f), sum = 0;
+        int[][] ring = {{r, 0}, {-r, 0}, {0, r}, {0, -r}, {d, d}, {-d, d}, {d, -d}, {-d, -d}};
+        for (int[] o : ring) sum += level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x + o[0], z + o[1]);
+        return sum / (double) ring.length - own;
+    }
+
+    private static final int[][] SPREAD = {{0, 0}, {3, 0}, {-3, 0}, {0, 3}, {0, -3}};
+
+    /** How far round a tongue's valley is read, in blocks, and how much lower than that ground its floor lies. */
+    private static final int VALLEY = 20, VALLEY_DEEP = 5;
+
+    private static final net.minecraft.resources.ResourceKey<net.minecraft.world.level.biome.Biome> SCREE =
+            net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BIOME,
+                    new net.minecraft.resources.ResourceLocation("fts_geology", "alpine_scree")),
+            MEADOW = net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BIOME,
+                    new net.minecraft.resources.ResourceLocation("fts_geology", "alpine_meadow"));
+
+    /** A named mountain over a chunk, and which of its columns are its own ground (worlds since SHARP_LANDMARKS). */
+    private record Glacier(int which, double siteX, double siteZ, double c, double s, double mpb, double peak) {
+
+        /** From what share of its height a named mountain's ground carries its glaciers. */
+        private static final double FROM = 0.12;
+
+        static Glacier of(ChunkPos cp) {
+            if (!com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.landmarksReady()) return null;
+            long seed = TerrainContext.seed();
+            com.jeladastudios.ftsgeology.tectonics.GeologyParams p = TerrainContext.params();
+            boolean relief = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
+            if (!relief && p.horizontal() < 1.5) return null;
+            com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.Site site =
+                    com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.near(seed, p, cp.getMiddleBlockX(), cp.getMiddleBlockZ());
+            if (site == null) return null;
+            double peak = com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.landmarkPeak(site.which());
+            if (!(peak > 0)) return null;
+            double mpb = relief ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.METRES_PER_BLOCK
+                    : com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.METRES_PER_BLOCK / p.horizontal();
+            return new Glacier(site.which(), site.x(), site.z(), Math.cos(site.bearing()), Math.sin(site.bearing()), mpb, peak);
+        }
+
+        boolean on(int x, int z) {
+            double ex = (x - siteX) * mpb, ez = (z - siteZ) * mpb;
+            double along = ex * c + ez * s, across = -ex * s + ez * c;
+            return com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.landmark(which, along, across) / peak >= FROM;
         }
     }
 
     private static final net.minecraft.resources.ResourceKey<net.minecraft.world.level.biome.Biome> VOLCANIC =
             net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BIOME,
                     new net.minecraft.resources.ResourceLocation("fts_geology", "volcanic_highland"));
-    private static final LongAdder THAWED = new LongAdder(), CLEARED = new LongAdder();
+    private static final LongAdder THAWED = new LongAdder(), CLEARED = new LongAdder(), ICED = new LongAdder(), TONGUES = new LongAdder();
 
     /**
      * A layer of snow that reached a cliff all the same (round 184) is taken off again: a seasons mod's winter or
@@ -172,7 +303,8 @@ public final class SnowCover {
 
     /** Columns over the snow line seen, how many took snow and how many were too steep, for a test to read. */
     public static String summary() {
-        return String.format(java.util.Locale.ROOT, "snow: %d columns over the snow line, %d snowed, %d steep; %d layers kept off cliffs, %d taken off",
-                COLUMNS.sum(), SNOWED.sum(), STEEP.sum(), SteepSnow.bareCount(), CLEARED.sum());
+        return String.format(java.util.Locale.ROOT, "snow: %d columns over the snow line, %d snowed, %d steep; %d layers kept off cliffs, %d taken off;"
+                        + " glaciers: %d columns iced under snow, %d tongue columns; %d plantings kept off named summits",
+                COLUMNS.sum(), SNOWED.sum(), STEEP.sum(), SteepSnow.bareCount(), CLEARED.sum(), ICED.sum(), TONGUES.sum(), BareSummits.keptOff());
     }
 }
