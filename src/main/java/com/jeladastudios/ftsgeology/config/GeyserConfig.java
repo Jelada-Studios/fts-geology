@@ -239,6 +239,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue STREAMS_DRY_UP;          // a well's cone dries the small streams over it
     public static final ForgeConfigSpec.BooleanValue RIVER_FLOODS;            // rivers over their banks in heavy rain on soaked ground
     public static final ForgeConfigSpec.BooleanValue SEASONAL_RIVERS;         // the rivers' high water of their season (Serene Seasons)
+    public static final ForgeConfigSpec.BooleanValue SEASONAL_HIGH_WATER;     // the high water laid as blocks over the banks (off: the river stands where it was made)
     public static final ForgeConfigSpec.BooleanValue SEASONAL_SNOW;           // the mountains' snow line down in winter, up in summer (Serene Seasons)
     public static final ForgeConfigSpec.BooleanValue HOLLOW_PONDS;            // rain running off into closed hollows stands there as ponds
     public static final ForgeConfigSpec.BooleanValue LAKE_LEVELS;             // lakes down a block in a long drought
@@ -1415,6 +1416,11 @@ public final class GeyserConfig {
                         "block over its banks, two at the height of it (a 3-block river runs 6-7 across on a plain), and goes back",
                         "down after. Without Serene Seasons nothing changes.")
                 .define("seasonalRivers", true);
+        SEASONAL_HIGH_WATER = b
+                .comment("With seasonalRivers: whether the season's high water is laid as river water over the banks. It is laid only",
+                        "round the players and chunk by chunk, so where risen water meets water that has not risen it stands a",
+                        "block or two over it, a wall of water across the river. Off by default; the dry season's low water stays.")
+                .define("seasonalHighWater", false);
         SEASONAL_SNOW = b
                 .comment("Where Serene Seasons keeps the seasons, the mountains' snow line comes down through the autumn and winter",
                         "and goes back up through the spring and summer: in the mod's own worlds the mountain belts are warm below",

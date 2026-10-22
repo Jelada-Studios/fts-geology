@@ -1020,6 +1020,10 @@
 	#block over its banks, two at the height of it (a 3-block river runs 6-7 across on a plain), and goes back
 	#down after. Without Serene Seasons nothing changes.
 	seasonalRivers = true
+	#With seasonalRivers: whether the season's high water is laid as river water over the banks. It is laid only
+	#round the players and chunk by chunk, so where risen water meets water that has not risen it stands a
+	#block or two over it, a wall of water across the river. Off by default; the dry season's low water stays.
+	seasonalHighWater = false
 	#Where Serene Seasons keeps the seasons, the mountains' snow line comes down through the autumn and winter
 	#and goes back up through the spring and summer: in the mod's own worlds the mountain belts are warm below
 	#the day's line and cold above it, so rain falls as snow above the line and snow settles there a layer at a
