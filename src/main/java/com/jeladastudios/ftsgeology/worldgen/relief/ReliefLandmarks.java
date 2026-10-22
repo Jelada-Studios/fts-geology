@@ -30,6 +30,8 @@ public final class ReliefLandmarks {
     private static final double LEAST = 0.8, MOST = 1.75;
     /** Over what share of its crop a mountain comes down to the country round it. */
     private static final double FADE = 0.6;
+    /** Within what distance of its own summit, in metres, a mountain stands whole, and out to where that eases off. */
+    private static final double SUMMIT_IN = 1200.0, SUMMIT_OUT = 6000.0;
     /** Where round its middle, as a share of its reach, the ground a crop is laid into is read. */
     private static final double RING = 0.85;
     /** How much of the ground round a site has to be mountain. */
@@ -123,6 +125,14 @@ public final class ReliefLandmarks {
         // Round, not the crop's rectangle: a mountain's foot is no straight line, and a square one stood out as a box.
         double r = Math.hypot(along / DemLibrary.landmarkHalfAlong(which), across / DemLibrary.landmarkHalfAcross(which));
         double env = ReliefGround.smooth((1.0 - r) / FADE);
+        // Round about its own summit a mountain stands whole (round 186, the thirty metre crops): K2's summit lies nine
+        // kilometres off its crop's middle, where the fade to the country had taken a fifth of it, and K2 stood at
+        // 6,200 metres for its 7,950.
+        double[] top = DemLibrary.landmarkSummitAt(which);
+        if (top != null) {
+            double d = Math.hypot(along - top[0], across - top[1]);
+            env = Math.max(env, ReliefGround.smooth((SUMMIT_OUT - d) / (SUMMIT_OUT - SUMMIT_IN)));
+        }
         if (env <= 0.0) return ground;
         double[] lay = lay(site);
         double own = ReliefGround.blocks(lay[0] + lay[1] * DemLibrary.landmark(which, along, across));
@@ -151,7 +161,12 @@ public final class ReliefLandmarks {
                 sum += (ReliefGround.plainAt(px, pz) - ReliefGround.SEA) * ReliefGround.METRES_PER_BLOCK;
             }
             double floor = sum / n;
-            double lift = ReliefGround.clamp((SUMMIT[w] - floor) / TerrainFields.landmarkCrest(w), LEAST, MOST);
+            // Stretched for its own summit to stand at its height (the thirty metre crops, round 186): measured against
+            // the crop's highest ground, the Matterhorn's was the Dom's, which the fade takes back into the country, and
+            // the Matterhorn stood at 4,240 metres for its 4,478.
+            double crest = DemLibrary.landmarkSummitTop(w);
+            if (!(crest > 0)) crest = TerrainFields.landmarkCrest(w);
+            double lift = ReliefGround.clamp((SUMMIT[w] - floor) / crest, LEAST, MOST);
             return new double[] {floor, lift};
         });
     }
