@@ -46,12 +46,20 @@ public final class SnowCover {
         return (int) Math.round(SNOW_LINE * (1.0 + (horizontal - 1.0) / 1.5));
     }
 
+    /** Whether the world running takes its snow line from the belts' climate, column by column (CLIMATE_SNOW). */
+    public static boolean isClimateLine() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CLIMATE_SNOW)
+                && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CLIMATE_BELTS);
+    }
+
     public static void generate(WorldGenLevel level, ChunkPos cp) {
         if (!GeologyWorld.isOwn(level.getLevel())) return;
         clearCliffLayers(level, cp);
         if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) thawVolcanoes(level, cp);
         double h = TerrainContext.params().horizontal();
-        int line = line();
+        int fixed = line();
         int deeper = (int) Math.round(DEEPER * h);
         int[][] top = new int[16][16];
         for (int dx = 0; dx < 16; dx++) {
@@ -66,11 +74,17 @@ public final class SnowCover {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHARP_LANDMARKS);
         ColumnClimate.At[] corners = null;
         NamedMountain mountain = sharp ? NamedMountain.near(cp.getMiddleBlockX(), cp.getMiddleBlockZ()) : null;
+        // From CLIMATE_SNOW on, where the mountains are belted, the line is the belts' own, the climate's: the snowfield
+        // and a named mountain's own ground begin there, and under one height for the whole world a cold country's
+        // snowfield lay under a thin layer for a hundred blocks and more under it.
+        boolean climate = isClimateLine();
+        if (climate) corners = ColumnClimate.corners(level.getLevel(), cp.getMinBlockX(), cp.getMinBlockZ());
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int g = top[dx][dz];
-                if (g < line - TONGUE) continue;
                 int x = cp.getMinBlockX() + dx, z = cp.getMinBlockZ() + dz;
+                int line = climate ? ColumnClimate.blend(corners, dx, dz).snowLine(x, z, level.getSeaLevel()) : fixed;
+                if (g < line - TONGUE) continue;
                 boolean iced = mountain != null && mountain.share(x, z) >= GLACIER_FROM;
                 if (g < line) {
                     if (iced) tongue(level, at, x, z, g, around(level, top, dx, dz, x, z, true));

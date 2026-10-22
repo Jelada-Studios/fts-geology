@@ -197,6 +197,12 @@ public final class WorldgenRevision {
      * water by the river every fifteen kilometres of big river.
      */
     public static final int ROUND_BENDS = 41;
+    /**
+     * The thick snow, the named mountains' glaciers and the snow line's animals from the belts' own snow line, the
+     * climate's, wherever the mountains are belted (round 189): from one height for the whole world, a cold country's
+     * snowfields lay under a thin layer for hundreds of blocks under it and a hot one's had none under its snow.
+     */
+    public static final int CLIMATE_SNOW = 41;
     /** What a world made now gets. */
     public static final int CURRENT = 41;
 
