@@ -191,6 +191,12 @@ public final class WorldgenRevision {
      * steps as the layer of snow is (SteepSnow), so it lies in streaks down them.
      */
     public static final int SHARP_LANDMARKS = 41;
+    /**
+     * A wide river's curve spaced by the distance between its control points (round 189): spaced evenly, it overshot
+     * where the controls stood close on one side and far on the other and looped back on itself, a dead-end pocket of
+     * water by the river every fifteen kilometres of big river.
+     */
+    public static final int ROUND_BENDS = 41;
     /** What a world made now gets. */
     public static final int CURRENT = 41;
 

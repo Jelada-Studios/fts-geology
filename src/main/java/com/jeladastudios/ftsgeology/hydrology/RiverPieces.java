@@ -170,6 +170,8 @@ final class RiverPieces {
     private final boolean bends;
     /** A wide river's bends taken over as many cells as its width asks (WIDE_BENDS): see {@link #heading} and {@link #curve}. */
     private final boolean wide;
+    /** A wide river's curve spaced by the distance between its controls (ROUND_BENDS): see {@link #centripetal}. */
+    private final boolean round;
     /** Cells drawn as one curve, and cells where the curve strayed and the old way was drawn instead. */
     final LongAdder curved = new LongAdder(), cornered = new LongAdder();
     final int areaMin;
@@ -209,6 +211,8 @@ final class RiverPieces {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SMOOTH_BENDS);
         this.wide = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.WIDE_BENDS);
+        this.round = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.ROUND_BENDS);
         this.areaMin = areaMin;
         // Eight grid steps to a cell. Every grid point is a read of the ground, and a finer grid made the rivers cost
         // several times what the lattice did; the ground itself is no finer than this in either world.
@@ -2655,7 +2659,7 @@ final class RiverPieces {
             double[] a = pts.get(i), b = pts.get(i + 1);
             int steps = Math.max(1, (int) Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * (t1 - t0) / step));
             for (int k = out.isEmpty() ? 0 : 1; k <= steps; k++) {
-                double[] p = spline(pts, i, t0 + (t1 - t0) * k / steps);
+                double[] p = round ? centripetal(pts, i, t0 + (t1 - t0) * k / steps) : spline(pts, i, t0 + (t1 - t0) * k / steps);
                 if (clean && (Math.hypot(p[0] - lat.x(u), p[1] - lat.z(u)) > far || read(p[0], p[1]) > floor)) clean = false;
                 out.add(p);
             }
@@ -2669,7 +2673,17 @@ final class RiverPieces {
         double[] s2 = out.get(0), e2 = out.get(out.size() - 1);
         List<double[]> old = route(c, s2, e2, null);
         if (old == null) return new ArrayList<>(List.of(s2, e2));
-        return fit(c, old, null, null, half);
+        if (!round) return fit(c, old, null, null, half);
+        // The old way leaves and meets the crossings along the curve, as the next cell's piece of it does: left free, it
+        // set off towards its first point on the grid, back the way the river had come, and the two cells' pieces made
+        // a hairpin at the crossing.
+        return fit(c, old, unit(out.get(0), out.get(1)), unit(out.get(out.size() - 2), out.get(out.size() - 1)), half);
+    }
+
+    /** The direction from {@code a} to {@code b}; null where they are the same point. */
+    private static double[] unit(double[] a, double[] b) {
+        double dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+        return l < 1e-9 ? null : new double[]{dx / l, dz / l};
     }
 
     /**
@@ -2712,6 +2726,38 @@ final class RiverPieces {
         }
         double len = up + down;
         return len < 1e-9 ? 0.5 : Math.max(0.01, Math.min(0.99, up / len));
+    }
+
+    /**
+     * The point {@code t} of the way along segment {@code i} of the centripetal Catmull-Rom curve through {@code pts}
+     * (ROUND_BENDS): the curve's pace between two points set by the square root of how far apart they are, which keeps
+     * it from looping or turning to a point inside a segment. Spaced evenly ({@link #spline}), a short segment between
+     * long ones overshot its ends and came back on itself. At the ends of the run the missing point is the next one's
+     * mirror, so the curve leaves the end towards the next point as before.
+     */
+    private static double[] centripetal(List<double[]> pts, int i, double t) {
+        int n = pts.size();
+        double[] p1 = pts.get(i), p2 = pts.get(i + 1);
+        double[] p0 = i > 0 ? pts.get(i - 1) : null, p3 = i + 2 < n ? pts.get(i + 2) : null;
+        if (p0 == null || Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < 1e-6) p0 = new double[]{2 * p1[0] - p2[0], 2 * p1[1] - p2[1]};
+        if (p3 == null || Math.hypot(p3[0] - p2[0], p3[1] - p2[1]) < 1e-6) p3 = new double[]{2 * p2[0] - p1[0], 2 * p2[1] - p1[1]};
+        double k1 = knot(p0, p1), k2 = k1 + knot(p1, p2), k3 = k2 + knot(p2, p3);
+        if (k2 - k1 < 1e-9) return new double[]{p1[0], p1[1]};
+        double u = k1 + (k2 - k1) * t;
+        double[] a1 = mix(p0, p1, 0.0, k1, u), a2 = mix(p1, p2, k1, k2, u), a3 = mix(p2, p3, k2, k3, u);
+        double[] b1 = mix(a1, a2, 0.0, k2, u), b2 = mix(a2, a3, k1, k3, u);
+        return mix(b1, b2, k1, k2, u);
+    }
+
+    /** The centripetal spacing of two points: the square root of the distance between them. */
+    private static double knot(double[] a, double[] b) {
+        return Math.max(1e-3, Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])));
+    }
+
+    /** The point between {@code a} at knot {@code ka} and {@code b} at {@code kb}, at knot {@code u}. */
+    private static double[] mix(double[] a, double[] b, double ka, double kb, double u) {
+        double w = (u - ka) / (kb - ka);
+        return new double[]{a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w};
     }
 
     /** The point {@code t} of the way along segment {@code i} of the Catmull-Rom curve through {@code pts}. */
