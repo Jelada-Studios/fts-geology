@@ -543,6 +543,8 @@ public final class QuakePlanner {
                     if (only != null && gone != null && missing.add(ck)) gone.accept(ck);
                     return;
                 }
+                // Under a box an addon asked the quakes to leave alone (QuakeShelters) the ground holds still.
+                if (QuakeShelters.coversColumn(level, cx, cz, 1)) return;
                 it.unimi.dsi.fastutil.longs.LongSet mine = placed.computeIfAbsent(ck,
                         k -> PlayerBuilt.inChunk(level, cx >> 4, cz >> 4));
                 List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces = structures

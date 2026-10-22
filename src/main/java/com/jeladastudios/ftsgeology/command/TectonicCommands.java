@@ -115,6 +115,20 @@ public final class TectonicCommands {
                                             .withStyle(ChatFormatting.YELLOW), true);
                                     return 1;
                                 }))
+                                // A box the quakes leave alone, as an addon lays one (FtsGeologyApi.protectFromQuakes); for a test.
+                                .then(Commands.literal("shelter")
+                                        .then(Commands.argument("from", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
+                                                .then(Commands.argument("to", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
+                                                        .executes(ctx -> {
+                                                            net.minecraft.core.BlockPos a = net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(ctx, "from");
+                                                            net.minecraft.core.BlockPos b = net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(ctx, "to");
+                                                            net.minecraft.world.level.levelgen.structure.BoundingBox box =
+                                                                    net.minecraft.world.level.levelgen.structure.BoundingBox.fromCorners(a, b);
+                                                            com.jeladastudios.ftsgeology.api.FtsGeologyApi.protectFromQuakes(ctx.getSource().getLevel(), box);
+                                                            int n = com.jeladastudios.ftsgeology.quake.QuakeShelters.count(ctx.getSource().getLevel());
+                                                            ctx.getSource().sendSuccess(() -> Component.literal("Quake shelter " + box + ", " + n + " in this level"), true);
+                                                            return 1;
+                                                        }))))
                                 // A quake right here that moves no ground: felt, recorded and shaken, as the faults' small
                                 // ones are; a strong one tries what is built round it.
                                 .then(Commands.literal("tremor").then(Commands.argument("magnitude", DoubleArgumentType.doubleArg(1.0, 9.5))

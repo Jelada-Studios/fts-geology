@@ -35,7 +35,8 @@ import java.util.Optional;
  * {@link ThunderHeardEvent} on the client when a peal of the mod's thunder is played. For a mod that runs the rivers'
  * water ({@link #registerHydraulics}): {@link RiverBlocksChangedEvent}, {@link FloodEvent}, {@link DroughtEvent}.</p>
  *
- * <p>Version 2 adds the rivers' discharge and sources, the weather's forcing on them, the hydraulics registration and
+ * <p>Version 5 adds boxes the earthquakes leave alone ({@link #protectFromQuakes}) and {@link QuakeEvent}.
+ * Version 2 adds the rivers' discharge and sources, the weather's forcing on them, the hydraulics registration and
  * the client's hooks for a mod that runs the rivers' water itself; and the world's generation revision, the regional
  * weather at a point on the server, and a few questions about river water and volcanoes. Nothing of version 1 changed.</p>
  */
@@ -44,7 +45,7 @@ public final class FtsGeologyApi {
     private FtsGeologyApi() {}
 
     /** This API's version: raised when something is added, never when something is taken away. Ask {@code >= 3}. */
-    public static final int VERSION = 4;
+    public static final int VERSION = 5;
 
     // === The server ==========================================================
 
@@ -563,6 +564,30 @@ public final class FtsGeologyApi {
             out.add(new Landmark(com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.LANDMARKS[s.which()], s.x(), s.z(), s.bearing()));
         }
         return out;
+    }
+
+    /**
+     * Asks the earthquakes to leave a box alone: nothing in it is shaken off, felled or brought down, the rupture does
+     * not move the ground under it, and no slide starts at it or the ground under it sinks. The shaking is still felt and
+     * heard there, and dust still comes down. Kept with the level, so a box laid once stays after a restart. For a
+     * feature built from plain blocks that a quake would read as a building: call it from the feature's own placing,
+     * with its {@link net.minecraft.world.level.WorldGenLevel}, or from the server with the {@link ServerLevel}. Any
+     * thread. Since API 5.
+     */
+    public static void protectFromQuakes(net.minecraft.world.level.LevelAccessor level,
+                                         net.minecraft.world.level.levelgen.structure.BoundingBox box) {
+        com.jeladastudios.ftsgeology.quake.QuakeShelters.protect(level, box);
+    }
+
+    /** Takes back a box laid with {@link #protectFromQuakes} (the same corners); whether one was there. Any thread. Since API 5. */
+    public static boolean unprotect(net.minecraft.world.level.LevelAccessor level,
+                                    net.minecraft.world.level.levelgen.structure.BoundingBox box) {
+        return com.jeladastudios.ftsgeology.quake.QuakeShelters.unprotect(level, box);
+    }
+
+    /** Whether a block stands in a box laid with {@link #protectFromQuakes}. Server; any thread. Since API 5. */
+    public static boolean isProtectedFromQuakes(ServerLevel level, BlockPos pos) {
+        return com.jeladastudios.ftsgeology.quake.QuakeShelters.covers(level, pos);
     }
 
     // === The client ==========================================================

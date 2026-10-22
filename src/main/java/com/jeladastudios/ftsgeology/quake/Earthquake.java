@@ -230,6 +230,8 @@ public final class Earthquake {
         // The ground is held back by the warning window, which gives the planning below that long; the waves leave
         // when it moves, and the instruments know of the quake only as its P wave reaches them.
         long startAt = level.getGameTime() + GeyserConfig.QUAKE_WARNING_TICKS.get();
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new com.jeladastudios.ftsgeology.api.QuakeEvent(
+                level, epicentreOnFault, magnitude, depthM, startAt, true, aftershock));
         announce(level, trace, epicentreOnFault, type, magnitude, depthM, aftershock, startAt);
         // Its waves go out from the rupture as it runs, and are felt wherever each player is.
         FeltShaking.start(level, epicentreOnFault, FeltShaking.rupture(trace, magnitude), magnitude, depthM, startAt);
@@ -303,6 +305,8 @@ public final class Earthquake {
         com.jeladastudios.ftsgeology.instrument.SeismicNetwork.record(level, at, type, magnitude, depthM);
         List<QuakePlanner.TracePoint> trace = List.of(new QuakePlanner.TracePoint(at.getX(), at.getZ(), strikeX, strikeZ, 0.0));
         long startAt = level.getGameTime() + GeyserConfig.QUAKE_WARNING_TICKS.get();
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new com.jeladastudios.ftsgeology.api.QuakeEvent(
+                level, at, magnitude, depthM, startAt, false, aftershock));
         announce(level, trace, at, type, magnitude, depthM, aftershock, startAt);
         List<QuakePlanner.TracePoint> shaken = FeltShaking.rupture(trace, magnitude);
         FeltShaking.start(level, at, shaken, magnitude, depthM, startAt);

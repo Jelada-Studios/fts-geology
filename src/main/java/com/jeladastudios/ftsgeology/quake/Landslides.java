@@ -54,6 +54,8 @@ public final class Landslides {
     static final double ONSET = 5.5;
     /** How far across the slope is read, and the least drop over it that is steep: forty-five degrees. */
     private static final int SPAN = 3, STEEP = 3;
+    /** How far round a box an addon asked the quakes to leave alone (QuakeShelters) no slide starts, in blocks. */
+    private static final int SHELTER_CLEAR = 8;
     /** How deep the loose cover is taken, at most. */
     private static final int COVER = 3;
     /** Slides per chunk, and in all, at most; the falling blocks shown in all, at most. */
@@ -106,7 +108,7 @@ public final class Landslides {
                 if (down == null || drop < STEEP) continue;
                 if (cover(level, x, top, z) < 2 || nearWater(level, x, top, z)) continue;
                 LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
-                if (chunk == null || built(PlayerBuilt.inChunk(level, x >> 4, z >> 4),
+                if (chunk == null || QuakeShelters.coversColumn(level, x, z, SHELTER_CLEAR) || built(PlayerBuilt.inChunk(level, x >> 4, z >> 4),
                         ShakingDamage.structureBoxes(level, chunk, level.getMinBuildHeight()), x, top, z)) continue;
                 double chance = RAIN_CHANCE * rate * rain * Math.min(3.0, drop / (double) STEEP);
                 chance *= SlopeSupport.at(level, x, top, z, down, true).left();
@@ -242,7 +244,8 @@ public final class Landslides {
                     }
                 }
                 if (down == null || drop < STEEP) continue;
-                if (cover(level, x, top, z) == 0 || built(placed, built, x, top, z) || nearWater(level, x, top, z)) continue;
+                if (cover(level, x, top, z) == 0 || built(placed, built, x, top, z) || nearWater(level, x, top, z)
+                        || QuakeShelters.coversColumn(level, x, z, SHELTER_CLEAR)) continue;
                 // Steeper and harder shaken, likelier; a wet slope likelier still.
                 double chance = 0.04 * (strength + 0.5) * Math.min(3.0, drop / (double) STEEP);
                 int table = com.jeladastudios.ftsgeology.hydrology.WaterTable.tableYBefore(level, x, z, scanDeadline);
