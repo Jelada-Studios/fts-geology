@@ -28,6 +28,7 @@
     "IOWorkerLoadCopyMixin",
     "StructureSearchExactMixin",
     "StructurePaletteMixin",
+    "BiomeFilterMixin",
     "AbstractFurnaceAccessor",
     "NoiseGeneratorFluidAccessor"
   ],
