@@ -245,21 +245,80 @@ public class GeologyBiomeSource extends BiomeSource {
         int bx = QuartPos.toBlock(qx), bz = QuartPos.toBlock(qz);
         // On the server's thread away from any built tile the ground at the point, no river, and nothing kept: the
         // table is the chunks' (see ServerThreadGround).
+        boolean orderFree = WorldgenRevision.has(WorldgenRevision.ORDER_FREE);
         if (com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.atPointFor(bx, bz)) {
+            if (orderFree) forgetHint();
             return parent.getNoiseBiome(qx, qy, qz, sampler);
         }
-        double d = com.jeladastudios.ftsgeology.worldgen.relief.ReliefDensity.depth(
-                RiverDensity.cut(bx, bz, com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundAt(bx, bz)),
-                QuartPos.toBlock(qy));
-        int step = d <= 0 ? 0 : 1 + (int) (d * DEPTH_STEPS);
+        double ground = RiverDensity.cut(bx, bz, com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundAt(bx, bz));
+        int step = depthStep(ground, qy);
         long key = ((long) qx & 0xFFFFFFL) | (((long) qz & 0xFFFFFFL) << 24) | ((long) step << 48);
         ClimateTable t = climate.get();
         int slot = (int) ((key * 0x9E3779B97F4A7C15L) >>> (64 - 13));
         if (t.keys[slot] == key) return t.values[slot];
-        Holder<Biome> b = parent.getNoiseBiome(qx, qy, qz, sampler);
+        // A step's answer is its top quart's (ORDER_FREE), whichever quart of it is asked first. Kept from the first
+        // quart asked, a step that ran over the edge of a cave biome answered as that quart lay: an ancient city's
+        // start went one way or the other by the order the chunks were made in, and the player's order is not a test's.
+        int ask = qy;
+        if (orderFree) {
+            if (step > 0) {
+                for (int i = 0; i < 512 && depthStep(ground, ask + 1) == step; i++) ask++;
+            }
+            forgetHint();
+        }
+        Holder<Biome> b = parent.getNoiseBiome(qx, ask, qz, sampler);
         t.keys[slot] = key;
         t.values[slot] = b;
         return b;
+    }
+
+    /** The parent's biome at a quart, in the relief world with the search started from nothing (ORDER_FREE, see forgetHint). */
+    private Holder<Biome> parentAt(int qx, int qy, int qz, Climate.Sampler sampler) {
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && WorldgenRevision.has(WorldgenRevision.ORDER_FREE)) {
+            forgetHint();
+        }
+        return parent.getNoiseBiome(qx, qy, qz, sampler);
+    }
+
+    /** The parent's biome tree's hint for this thread's next search (see ClimateRTreeAccessor), once looked up. */
+    private volatile ThreadLocal<?> parentHint;
+    private volatile boolean hintLooked;
+
+    /**
+     * Forgets the parent's hint on this thread (ORDER_FREE), so a search starts from nothing and a tie goes the same way
+     * whatever the thread asked before. Kept, a quart exactly between the deep dark (depth 1.1) and a mountain's biome
+     * (1.0) came out one or the other by the order the chunks were made in, and an ancient city with it.
+     */
+    private void forgetHint() {
+        if (!hintLooked) {
+            ThreadLocal<?> hint = null;
+            if (parent instanceof net.minecraft.world.level.biome.MultiNoiseBiomeSource m) {
+                try {
+                    Object list = ((com.jeladastudios.ftsgeology.mixin.MultiNoiseBiomeSourceAccessor) m).fts_geology$parameters();
+                    // The list's tree by its type: the tree's class is not public, so no accessor can name it.
+                    Object tree = null;
+                    for (java.lang.reflect.Field f : Climate.ParameterList.class.getDeclaredFields()) {
+                        if (!f.getType().getName().endsWith("Climate$RTree")) continue;
+                        f.setAccessible(true);
+                        tree = f.get(list);
+                    }
+                    if (tree != null) hint = ((com.jeladastudios.ftsgeology.mixin.ClimateRTreeAccessor) tree).fts_geology$lastResult();
+                } catch (RuntimeException | LinkageError | IllegalAccessException e) {
+                    com.jeladastudios.ftsgeology.GeysersMod.LOGGER.warn("The climate's biome search hint is out of reach ({}): "
+                            + "underground biomes may follow the order chunks are made in", e.toString());
+                }
+            }
+            parentHint = hint;
+            hintLooked = true;
+        }
+        ThreadLocal<?> hint = parentHint;
+        if (hint != null) hint.remove();
+    }
+
+    /** The step of depth a quart lies at under the relief world's ground: 0 over it, then one a twentieth of a unit. */
+    private static int depthStep(double ground, int qy) {
+        double d = com.jeladastudios.ftsgeology.worldgen.relief.ReliefDensity.depth(ground, QuartPos.toBlock(qy));
+        return d <= 0 ? 0 : 1 + (int) (d * DEPTH_STEPS);
     }
 
     @Override
@@ -470,7 +529,7 @@ public class GeologyBiomeSource extends BiomeSource {
      */
     private Holder<Biome> ashore(int qx, int qy, int qz, Climate.Sampler sampler, Holder<Biome> base) {
         for (int[] o : ASHORE) {
-            Holder<Biome> near = parent.getNoiseBiome(qx + o[0], qy, qz + o[1], sampler);
+            Holder<Biome> near = parentAt(qx + o[0], qy, qz + o[1], sampler);
             if (!TfcCompat.river(near) && !TfcCompat.ocean(near) && !TfcCompat.beach(near)
                     && !underground(near)) {
                 return near;
@@ -495,7 +554,7 @@ public class GeologyBiomeSource extends BiomeSource {
         for (int r : RIVER_LAND) {
             Holder<Biome> shore = null;
             for (int[] w : WAYS) {
-                Holder<Biome> near = parent.getNoiseBiome(qx + w[0] * r, qy, qz + w[1] * r, sampler);
+                Holder<Biome> near = parentAt(qx + w[0] * r, qy, qz + w[1] * r, sampler);
                 if (TfcCompat.river(near) || TfcCompat.ocean(near) || underground(near)) continue;
                 if (!TfcCompat.beach(near)) {
                     found = near;
@@ -585,7 +644,7 @@ public class GeologyBiomeSource extends BiomeSource {
         int qy = QuartPos.fromBlock((int) Math.max(h, SEA_LEVEL) + 2);
         // Just inland first; a climate whose beaches reach further in -- up a mountain's flank by the sea -- further on.
         for (Climate.Sampler inlandAt : inlands) {
-            Holder<Biome> land = parent.getNoiseBiome(qx, qy, qz, inlandAt);
+            Holder<Biome> land = parentAt(qx, qy, qz, inlandAt);
             if (plainLand(land)) return land;
         }
         Climate.Sampler inland = inlands[0];
@@ -593,7 +652,7 @@ public class GeologyBiomeSource extends BiomeSource {
         // inland climate, as a climate's river with no channel is given the land round it.
         for (int r : RIVER_LAND) {
             for (int[] w : WAYS) {
-                Holder<Biome> near = parent.getNoiseBiome(qx + w[0] * r, qy, qz + w[1] * r, inland);
+                Holder<Biome> near = parentAt(qx + w[0] * r, qy, qz + w[1] * r, inland);
                 if (plainLand(near)) return near;
             }
         }
@@ -643,7 +702,7 @@ public class GeologyBiomeSource extends BiomeSource {
         Holder<Biome> shore = null;
         for (int r : INLAND) {
             for (int[] w : WAYS) {
-                Holder<Biome> near = parent.getNoiseBiome(qx + w[0] * r, qy, qz + w[1] * r, sampler);
+                Holder<Biome> near = parentAt(qx + w[0] * r, qy, qz + w[1] * r, sampler);
                 if (TfcCompat.ocean(near) || TfcCompat.river(near) || TfcCompat.beach(near) || underground(near)) continue;
                 if (!shoreline(near)) return near;
                 if (shore == null) shore = near;
@@ -671,7 +730,7 @@ public class GeologyBiomeSource extends BiomeSource {
             search:
             for (int r : SHORE_RINGS) {
                 for (int[] w : WAYS) {
-                    Holder<Biome> near = parent.getNoiseBiome(qx + w[0] * r, qy, qz + w[1] * r, sampler);
+                    Holder<Biome> near = parentAt(qx + w[0] * r, qy, qz + w[1] * r, sampler);
                     if (basaltCliffs(near) || underground(near) || TfcCompat.ocean(near) || TfcCompat.river(near)) continue;
                     if (TfcCompat.beach(near) || shoreline(near)) {
                         shore = near;

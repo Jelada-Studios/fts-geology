@@ -209,6 +209,12 @@ public final class WorldgenRevision {
      * draws them as the chunks will be.
      */
     public static final int FAR_VIEW = 41;
+    /**
+     * The relief world's climate biome under its ground asked at each step of depth's top (round 189), not at whichever
+     * quart of the step was asked first: the underground biomes, and with them some structures' starts, came out by the
+     * order the chunks were made in.
+     */
+    public static final int ORDER_FREE = 41;
     /** What a world made now gets. */
     public static final int CURRENT = 41;
 

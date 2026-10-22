@@ -30,7 +30,9 @@
     "StructurePaletteMixin",
     "BiomeFilterMixin",
     "AbstractFurnaceAccessor",
-    "NoiseGeneratorFluidAccessor"
+    "NoiseGeneratorFluidAccessor",
+    "ClimateRTreeAccessor",
+    "MultiNoiseBiomeSourceAccessor"
   ],
   "client": [
     "OculusBlockIdsMixin",
