@@ -67,9 +67,11 @@ public final class LandmarkFaces {
         if (!(peak > 0)) return;
         // The terrain's own heights, a block round the chunk too: the same whatever order the chunks are decorated in.
         int x0 = cp.getMinBlockX(), z0 = cp.getMinBlockZ();
+        // From EDGE_FREE on the ring round the chunk is read off the terrain itself (EdgeHeights): the next chunk's height
+        // map said what it said in the state that chunk was in, and edge rows took the face's rock as lines in the snow.
         int[][] wg = new int[18][18];
         for (int i = 0; i < 18; i++) {
-            for (int k = 0; k < 18; k++) wg[i][k] = level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x0 + i - 1, z0 + k - 1);
+            for (int k = 0; k < 18; k++) wg[i][k] = EdgeHeights.wg(level, cp.x, cp.z, x0 + i - 1, z0 + k - 1);
         }
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         for (int dx = 0; dx < 16; dx++) {

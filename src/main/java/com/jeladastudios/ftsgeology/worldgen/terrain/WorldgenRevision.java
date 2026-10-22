@@ -215,6 +215,24 @@ public final class WorldgenRevision {
      * order the chunks were made in.
      */
     public static final int ORDER_FREE = 41;
+    /**
+     * The relief world's snow, glacier ice and named mountains' dark faces judged from the terrain's own heights
+     * across a chunk's edge (round 190), not from the neighbouring chunk as it stood: in a world made in single player
+     * the edge rows came out lines of bare rock through the snow, the chunks' edges picked out in stairs for hundreds
+     * of blocks along where the generated land had ended at one time.
+     */
+    public static final int EDGE_FREE = 41;
+    /**
+     * Over the tree line a slope of forty-five degrees sheds its soil (round 190): grass, podzol and coarse earth held
+     * on high faces up to fifty-six, brown patches high on the Matterhorn's flanks.
+     */
+    public static final int ALPINE_FACES = 41;
+    /**
+     * The named mountains only off the volcanic arcs, and no volcano within reach of one (round 190): the Alps, the
+     * Himalaya and the Karakoram are collision ranges with no arc in them, and the Matterhorn stood in an arc, a
+     * stratovolcano taller than itself four kilometres off. In new worlds the mountains stand in other ranges.
+     */
+    public static final int NAMED_QUIET = 41;
     /** What a world made now gets. */
     public static final int CURRENT = 41;
 

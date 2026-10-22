@@ -48,9 +48,12 @@ public final class SteepSnow {
         Heightmap.Types type = gen ? Heightmap.Types.OCEAN_FLOOR_WG : Heightmap.Types.MOTION_BLOCKING_NO_LEAVES;
         int own = gen ? level.getHeight(type, pos.getX(), pos.getZ()) : pos.getY();
         int[] hs = new int[4];
+        // While a chunk is made, from EDGE_FREE on a neighbour over its edge is read off the terrain itself (EdgeHeights).
+        net.minecraft.world.level.ChunkPos centre = gen && EdgeHeights.free() ? ((WorldGenRegion) level).getCenter() : null;
         for (int d = 0; d < 4; d++) {
             int nx = pos.getX() + DX[d], nz = pos.getZ() + DZ[d];
-            hs[d] = level.hasChunk(nx >> 4, nz >> 4) ? level.getHeight(type, nx, nz) : own;
+            if (centre != null) hs[d] = EdgeHeights.wg(level, centre.x, centre.z, nx, nz);
+            else hs[d] = level.hasChunk(nx >> 4, nz >> 4) ? level.getHeight(type, nx, nz) : own;
         }
         if (faceBare(own, hs[0], hs[1], hs[2], hs[3], pos.getX(), pos.getZ())) {
             BARE.increment();

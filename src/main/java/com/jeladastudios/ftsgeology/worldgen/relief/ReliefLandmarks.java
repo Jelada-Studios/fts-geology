@@ -4,6 +4,7 @@ import com.jeladastudios.ftsgeology.tectonics.GeologyParams;
 import com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary;
 import com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites;
 import com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields;
+import com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision;
 
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -62,7 +63,30 @@ public final class ReliefLandmarks {
         // The two great ones only in a range's high core: put in its lower country, K2 stood up out of rolling hills.
         if (SUMMIT[which] > 6000.0 && s[1][ReliefGround.MTN] < WANT_CORE) return false;
         double lift = (SUMMIT[which] - m) / TerrainFields.landmarkCrest(which);
-        return lift >= LEAST && lift <= SITE_MOST;
+        if (lift < LEAST || lift > SITE_MOST) return false;
+        return !WorldgenRevision.has(WorldgenRevision.NAMED_QUIET) || offArc(which, x, z);
+    }
+
+    /** The most of a subduction zone's volcanic arc a named mountain's crop may reach into (NAMED_QUIET). */
+    private static final double ARC_MOST = 0.05;
+
+    /**
+     * Whether a crop laid here keeps clear of a volcanic arc, at its middle and eight points round its edge (NAMED_QUIET).
+     * The Alps, the Himalaya and the Karakoram are ranges of two continents run together, with no arc and no volcano
+     * in them; laid wherever a range was high, the Matterhorn stood in an arc, four kilometres from a stratovolcano
+     * taller than itself. Read off the same kernel the volcanoes are sited by.
+     */
+    private static boolean offArc(int which, int x, int z) {
+        if (Relief.arc(x, z) > ARC_MOST) return false;
+        double reach = Math.max(DemLibrary.landmarkHalfAlong(which), DemLibrary.landmarkHalfAcross(which))
+                / ReliefGround.METRES_PER_BLOCK;
+        for (int i = 0; i < 8; i++) {
+            double a = Math.PI * 2 * i / 8;
+            if (Relief.arc((int) Math.round(x + Math.cos(a) * reach), (int) Math.round(z + Math.sin(a) * reach)) > ARC_MOST) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

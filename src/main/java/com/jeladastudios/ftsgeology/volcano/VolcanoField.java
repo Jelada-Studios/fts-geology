@@ -553,17 +553,17 @@ public final class VolcanoField {
                     if (HotspotMap.plumeStrength(level, sx, sz) < 0.4 || oceanDepth(level, sx, sz) < SiteCheck.ISLAND_DEPTH) continue;
                     s = SiteCheck.checkOcean(level, sx, sz, isle, VolcanoSetting.ISLAND, 0.0, seed, uncounted, structures);
                 }
-                if (s != null) return new Cell(s, refused);
+                if (s != null && !nearNamed(s)) return new Cell(s, refused);
             }
             VolcanoType type = landCalderas && fallen ? VolcanoType.CALDERA : VolcanoType.SHIELD;
             Site s = SiteCheck.checkNear(level, x, z, type, seed, refused, null, minX, minZ, maxX, maxZ, structures);
-            if (s != null) return new Cell(s, refused);
+            if (s != null && !nearNamed(s)) return new Cell(s, refused);
         }
 
         // Then the islands a plume left behind as the plate carried them off it.
         if (ocean) {
             Site s = SiteCheck.trailSite(level, seed, refused, minX, minZ, maxX, maxZ, structures);
-            if (s != null) return new Cell(s, refused);
+            if (s != null && !nearNamed(s)) return new Cell(s, refused);
         }
 
         for (int i = 0; i < TRIES; i++) {
@@ -606,14 +606,43 @@ public final class VolcanoField {
                     island = SiteCheck.checkOcean(level, x, z, type, VolcanoSetting.ERODED, age, seed, new int[refused.length],
                             structures);
                 }
-                if (island != null) return new Cell(island, refused);
+                if (island != null && !nearNamed(island)) return new Cell(island, refused);
             }
             if (type == VolcanoType.CALDERA && !landCalderas) type = VolcanoType.STRATOVOLCANO;
             Site site = SiteCheck.checkNear(level, x, z, type, seed, refused, belt, minX, minZ, maxX, maxZ,
                     structures);
-            if (site != null) return new Cell(site, refused);
+            if (site != null && !nearNamed(site)) return new Cell(site, refused);
         }
         return new Cell(null, refused);
+    }
+
+    /** How far past a named mountain's crop and a volcano's own reach the two keep apart (NAMED_QUIET), in blocks. */
+    private static final int QUIET_MARGIN = 1000;
+
+    /**
+     * From NAMED_QUIET on, whether a volcano here would stand within reach of a named mountain. The Alps, the Himalaya
+     * and the Karakoram are collision ranges with no live arc in them; the nearest volcanoes are hundreds of kilometres
+     * off. Laid on the relief world's arcs as they fall, a stratovolcano taller than the Matterhorn rose four
+     * kilometres from it.
+     */
+    private static boolean nearNamed(Site site) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.NAMED_QUIET)) return false;
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.landmarksReady()) return false;
+        com.jeladastudios.ftsgeology.tectonics.GeologyParams p = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.params();
+        boolean relief = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
+        double mpb = relief ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.METRES_PER_BLOCK
+                : com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.METRES_PER_BLOCK / p.horizontal();
+        for (com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.Site m
+                : com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.all(
+                        com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.seed(), p)) {
+            double crop = Math.hypot(com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.landmarkHalfAlong(m.which()),
+                    com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.landmarkHalfAcross(m.which())) / mpb;
+            double keep = crop + Math.max(site.reach(), site.edificeReach()) + QUIET_MARGIN;
+            double dx = site.x() - m.x(), dz = site.z() - m.z();
+            if (dx * dx + dz * dz < keep * keep) return true;
+        }
+        return false;
     }
 
     /** Water over the generator's sea floor at a column, or -1 where the column is dry. */

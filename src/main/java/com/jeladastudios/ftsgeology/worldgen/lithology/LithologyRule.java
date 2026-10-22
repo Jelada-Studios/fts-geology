@@ -77,6 +77,8 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
     private static final double WET_FROM = -0.1, WET_FULL = 0.4;
     /** Blocks under the tree line over which plants come back to steep ground. */
     private static final double TREE_LINE_FADE = 12.0;
+    /** Over the tree line (ALPINE_FACES): the rise across two blocks that goes bare, and the band it comes in over. */
+    private static final double ALPINE_RISE = 2.0, ALPINE_FADE = 12.0;
     private static final int SEA = 63;
 
     /**
@@ -214,6 +216,14 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
                     ColumnClimate.At here = ColumnClimate.blend(climate, lx, lz);
                     int ground = height(lx, lz);
                     double need = steepRise(here, x, z, ground), band = SOFT_BAND * green(here, x, z, ground);
+                    // From ALPINE_FACES on, over the tree line a slope of forty-five degrees sheds its soil: grass, podzol
+                    // and coarse earth held on high faces up to fifty-six. Coming in over a band, in patches.
+                    if (WorldgenRevision.has(WorldgenRevision.ALPINE_FACES)) {
+                        double over = Mth.clamp((ground - here.treeLine(x, z, SEA)) / ALPINE_FADE, 0.0, 1.0);
+                        if (over >= 1.0 || over > 0.0 && 0.5 + 0.5 * ValueNoise.noise(x + 2713, z - 5119, BARE_GRAIN) < over) {
+                            need = Math.min(need, ALPINE_RISE);
+                        }
+                    }
                     if (band <= 0.0) {
                         cliff = rise >= need;
                     } else {

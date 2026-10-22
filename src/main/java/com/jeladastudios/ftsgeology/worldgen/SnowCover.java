@@ -152,7 +152,7 @@ public final class SnowCover {
         // ponds all over the mountain's foot. Taken over the column and four round it, so the tongue's edge is a line and
         // not single columns of ice scattered over the grass where the floor is only just low enough.
         double floor = 0;
-        for (int[] o : SPREAD) floor += hollowAt(level, x + o[0], z + o[1], VALLEY);
+        for (int[] o : SPREAD) floor += hollowAt(level, x >> 4, z >> 4, x + o[0], z + o[1], VALLEY);
         floor /= SPREAD.length;
         if (floor < VALLEY_DEEP) return;
         int hollow = (int) floor;
@@ -188,6 +188,9 @@ public final class SnowCover {
     }
 
     private static int rise(WorldGenLevel level, int x, int z, int ox, int oz) {
+        // From EDGE_FREE on, both off the terrain itself: the next chunk's height map said what it said in the state
+        // that chunk was in, and edge rows came out lines of bare rock through the snow (EdgeHeights).
+        if (EdgeHeights.free()) return EdgeHeights.top(x + ox, z + oz) - EdgeHeights.top(x, z);
         return level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x + ox, z + oz) - level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z);
     }
 
@@ -200,15 +203,15 @@ public final class SnowCover {
     }
 
     private static int hollow(WorldGenLevel level, int x, int z, int r) {
-        return Math.max(0, (int) Math.round(hollowAt(level, x, z, r)));
+        return Math.max(0, (int) Math.round(hollowAt(level, x >> 4, z >> 4, x, z, r)));
     }
 
     /** How much lower a column's ground stands than the ring {@code r} blocks round it, in blocks, unrounded. */
-    private static double hollowAt(WorldGenLevel level, int x, int z, int r) {
-        int own = level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z);
+    private static double hollowAt(WorldGenLevel level, int cx, int cz, int x, int z, int r) {
+        int own = EdgeHeights.wg(level, cx, cz, x, z);
         int d = Math.round(r * 0.7071f), sum = 0;
         int[][] ring = {{r, 0}, {-r, 0}, {0, r}, {0, -r}, {d, d}, {-d, d}, {d, -d}, {-d, -d}};
-        for (int[] o : ring) sum += level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x + o[0], z + o[1]);
+        for (int[] o : ring) sum += EdgeHeights.wg(level, cx, cz, x + o[0], z + o[1]);
         return sum / (double) ring.length - own;
     }
 
