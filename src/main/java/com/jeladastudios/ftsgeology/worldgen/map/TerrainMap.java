@@ -169,9 +169,10 @@ public final class TerrainMap {
     }
 
     /**
-     * The large volcanoes' cones over a tile's samples and the ring round it (FAR_VIEW), the ground in {@code g} raised
-     * to each cone's profile and cut down to its crater; null where no cone stands on the tile. The map had none: the
-     * far view showed flat country where a cone stood, and where the chunks were made it rose out of it as a wall.
+     * The large volcanoes' cones and aprons over a tile's samples and the ring round it (FAR_VIEW), the ground in
+     * {@code g} raised to each cone's profile and cut down to its crater, and raised by its apron past the foot; null
+     * where neither reaches the tile. The map had none: the far view showed flat country where a cone stood, and where
+     * the chunks were made it rose out of it as a wall.
      */
     private com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.MapCone[] cones(double[] g, int x0, int z0, int m, int step) {
         int n = m - 2;
@@ -183,15 +184,22 @@ public final class TerrainMap {
         for (int i = -1; i <= n; i++) {
             for (int j = -1; j <= n; j++) {
                 int k = (i + 1) * m + j + 1;
+                // A cone where one stands, else the highest of the aprons round it.
+                com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.MapCone best = null;
                 for (var s : sites) {
                     var cone = com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.mapCone(level, s, x0 + i * step, z0 + j * step,
                             (int) Math.floor(g[k]));
                     if (cone == null) continue;
-                    if (cone.crater() || cone.top() + 0.5 > g[k]) g[k] = cone.top() + 0.5;
-                    out[k] = cone;
-                    any = true;
-                    break;
+                    if (!cone.apron()) {
+                        best = cone;
+                        break;
+                    }
+                    if (best == null || cone.top() > best.top()) best = cone;
                 }
+                if (best == null) continue;
+                if (best.crater() || best.top() + 0.5 > g[k]) g[k] = best.top() + 0.5;
+                out[k] = best;
+                any = true;
             }
         }
         return any ? out : null;
@@ -221,8 +229,8 @@ public final class TerrainMap {
         if (top < sea - 1) water = sea;
         // A dead crater holds a lake.
         if (cone != null && cone.lake() != Integer.MIN_VALUE && cone.lake() > top) water = cone.lake() + 1;
-        // A cone buries the country it is built over, its rivers and lakes with it.
-        if (cone == null && RiverNetwork.ready()) {
+        // A cone buries the country it is built over, its rivers and lakes with it; its apron leaves the rivers their channels.
+        if ((cone == null || cone.apron()) && RiverNetwork.ready()) {
             RiverNetwork.At a = RiverNetwork.at(x, z);
             if (a.distance() != Double.MAX_VALUE && !a.sunk() && (a.lake() || a.inChannel())) {
                 int w = (int) Math.floor(a.water()) + 1;

@@ -16,7 +16,7 @@ public final class MapTile {
 
     public static final int SHIFT = 8, SIZE = 1 << SHIFT, STEP = 4, N = SIZE / STEP + 1;
     /** Bumped whenever what a tile holds or how it is worked out changes: tiles of another version are worked out again. */
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
 
     public final int tx, tz;
     /** The top of the ground, in blocks (fractional: the terrain's own surface). */

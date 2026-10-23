@@ -244,9 +244,10 @@ public final class VolcanoBuilder {
      * A large volcano's cone at one column, as the terrain map draws it for the far view (FAR_VIEW): the top of its rock,
      * whether the column is in its crater, the surface of the lake a dead crater holds there (MIN_VALUE where none) and
      * whether its ground is bare: crater and rim, young lava, a dry highland shield's flank or thick fresh tephra, as
-     * {@link VolcanoGround} lays them.
+     * {@link VolcanoGround} lays them; and whether the column is past the cone on its apron, which keeps the rivers'
+     * channels through it.
      */
-    public record MapCone(int top, boolean crater, int lake, boolean bare) {}
+    public record MapCone(int top, boolean crater, int lake, boolean bare, boolean apron) {}
 
     /** How thick fresh tephra has to lie for the map to show bare ash. */
     private static final double MAP_ASH = 0.5;
@@ -257,22 +258,27 @@ public final class VolcanoBuilder {
 
     /**
      * A chosen large volcano's cone at a column over ground {@code ground}, from the same plan and profile the chunks
-     * build it by ({@link VolcanoEdifice#coneTargetY}); null outside its cone, at sea, or for a volcano that is no cone.
-     * The map had no volcano in it: the far view showed flat country where a cone stood, and where the chunks were made
-     * the mountain rose out of it as a wall.
+     * build it by ({@link VolcanoEdifice#coneTargetY}), and past the cone its apron ({@link ApronEdifice#mapRise});
+     * null outside both, at sea, or for a volcano at sea. The map had no volcano in it: the far view showed flat country
+     * where a cone stood, and where the chunks were made the mountain rose out of it as a wall.
      */
     public static MapCone mapCone(ServerLevel level, VolcanoField.Site site, int x, int z, int ground) {
         if (site.setting() != VolcanoSetting.LAND) return null;
         Ctx c = MAP_PLANS.computeIfAbsent(site.seed(), k -> java.util.Optional.ofNullable(fieldCtx(level, site))).orElse(null);
-        if (c == null || c.coneHeight <= 0 || c.isle != null) return null;
+        if (c == null || c.isle != null) return null;
         double dx = x - c.x, dz = z - c.z;
         double dist = Math.sqrt(dx * dx + dz * dz), ang = Math.atan2(dz, dx);
-        int top = coneTargetY(c, x, z, ground, dist, ang);
-        if (top == Integer.MIN_VALUE) return null;
+        if (dist > Math.max(c.apronReach, c.coneBaseR) + 1) return null;
+        int top = c.coneHeight > 0 ? coneTargetY(c, x, z, ground, dist, ang) : Integer.MIN_VALUE;
+        if (top == Integer.MIN_VALUE) {
+            int rise = ApronEdifice.mapRise(c, x, z, ground, level.getSeaLevel());
+            if (rise <= 0) return null;
+            return new MapCone(ground + rise, false, Integer.MIN_VALUE, VolcanoGround.tephra(c, x, z) > MAP_ASH, true);
+        }
         boolean crater = dist <= craterEdge(c, ang);
         boolean live = c.activity != VolcanoActivity.EXTINCT;
         boolean bare = VolcanoGround.bare(c, x, z, top) || VolcanoGround.bareFlank(c) || VolcanoGround.tephra(c, x, z) > MAP_ASH;
-        return new MapCone(top, crater, crater && !live ? craterLakeY(c) : Integer.MIN_VALUE, bare);
+        return new MapCone(top, crater, crater && !live ? craterLakeY(c) : Integer.MIN_VALUE, bare, false);
     }
 
     /** Forgets the map's plans: the server is stopping, and the next world may be another. */

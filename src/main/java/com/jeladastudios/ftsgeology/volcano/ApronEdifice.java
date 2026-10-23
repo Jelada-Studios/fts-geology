@@ -142,6 +142,50 @@ public final class ApronEdifice {
         if (worldgen) TerrainProbe.clearVegetation(level, gx, ground + top, gz, 2);
     }
 
+    /**
+     * How many blocks the apron raises a column over ground {@code ground}, for the far view's map: its debris and a
+     * big cone's foothills as {@link #apronColumn} lays them, without the speckled edge, which raises nothing. 0 off the
+     * apron, where the map shows water and on a river's channel through the old flows. The map had the cone and not its
+     * skirt: the foothills a large cone raises the better part of a kilometre out stood thirty blocks over the far view.
+     */
+    static int mapRise(Ctx c, int gx, int gz, int ground, int sea) {
+        int dx = gx - c.x, dz = gz - c.z;
+        double dist = apronDistance(c, dx, dz);
+        if (dist > c.apronReach) return 0;
+        double ang = Math.atan2(dz, dx);
+        double localInner = switch (c.type) {
+            case CALDERA -> ringRadius(c, ang) + c.rimWidth;
+            case FISSURE -> 0;
+            default -> coneRadius(c, ang);
+        };
+        if (dist <= localInner) return 0;
+        double wobble = 0.84 + 0.16 * Math.sin(3 * ang + c.phaseC);
+        double edge = c.type == VolcanoType.FISSURE ? c.apronReach * wobble : localInner + c.apronLen * wobble;
+        if (dist > edge || localInner >= edge) return 0;
+        // Water in the map's own terms (TerrainMap.column): there the apron is a skin on the bed.
+        if (ground < sea - 1) return 0;
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
+            var at = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(gx, gz);
+            if (at.distance() != Double.MAX_VALUE && !at.sunk() && at.distance() <= at.halfWidth() + 3.0) return 0;
+        }
+        double t = 1.0 - (dist - localInner) / Math.max(1.0, edge - localInner);
+        double band = 1.0;
+        if (hasRamparts(c)) {
+            double along = dx * c.strikeX + dz * c.strikeZ;
+            double across = -dx * c.strikeZ + dz * c.strikeX;
+            if (Math.abs(along) <= c.fissureHalf) {
+                band = Mth.clamp((Math.abs(across - fissureLateral(c, along)) - 4.0) / 8.0, 0.0, 1.0);
+            }
+        }
+        double fade = c.type == VolcanoType.SHIELD ? 2.5 : c.type == VolcanoType.FISSURE ? 2.2 : 1.5;
+        int thickness = Math.max(0, (int) Math.round(seamHeight(c) * Math.pow(t, fade) * band));
+        int lift = (int) Math.round(foothillHeight(c, gx, gz, t));
+        int aboveSea = ground - sea;
+        if (aboveSea < 3 && lift == 0) thickness = (int) Math.round(thickness * Mth.clamp(aboveSea / 3.0, 0.0, 1.0));
+        return thickness + lift;
+    }
+
     /** Apron distance. A big fissure spreads along its crack, so its field is an ellipse three times as long as wide. */
     static double apronDistance(Ctx c, int dx, int dz) {
         if (!hasRamparts(c)) return Math.sqrt((double) dx * dx + (double) dz * dz);
