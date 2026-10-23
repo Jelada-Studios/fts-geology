@@ -155,6 +155,13 @@ public final class Landslides {
     private static final Deque<Job> JOBS = new ArrayDeque<>();
     private static final PriorityQueue<Slide> DUE = new PriorityQueue<>(Comparator.comparingLong(Slide::at));
 
+    /** The ground a slide's debris could reach, handed to the river upkeep when the falling earth has landed. */
+    private record Repair(ResourceKey<Level> dimension, long at, long[] columns) {}
+
+    private static final Deque<Repair> REPAIRS = new ArrayDeque<>();
+    /** Ticks for the earth thrown down a slope to come to rest. */
+    private static final int SETTLE = 100;
+
     static double reach(double magnitude) {
         return Math.min(GeyserConfig.QUAKE_DAMAGE_RANGE.get(), Math.max(0.0, FeltShaking.distanceFor(magnitude, ONSET)));
     }
@@ -174,6 +181,13 @@ public final class Landslides {
     private static boolean report;
 
     public static void drain(MinecraftServer server, long nanos) {
+        while (!REPAIRS.isEmpty()) {
+            Repair r = REPAIRS.peek();
+            ServerLevel level = server.getLevel(r.dimension());
+            if (level != null && r.at() > level.getGameTime()) break;
+            REPAIRS.poll();
+            if (level != null) com.jeladastudios.ftsgeology.hydrology.RiverRepair.afterQuake(level, r.columns());
+        }
         if (JOBS.isEmpty() && DUE.isEmpty()) {
             if (report) {
                 report = false;
@@ -388,12 +402,25 @@ public final class Landslides {
                 seed.getX() + 0.5, seed.getY() + 1.0, seed.getZ() + 0.5, 60, s.radius(), 1.0, s.radius(), 0.1);
         // Trees left standing on air, and cover left hanging at the scar's edge, come down after.
         Weathering.enqueue(level, emptied);
+        // Earth thrown down the slope may land in a river at its foot: once it has come to rest, the rivers of the ground
+        // it can reach are laid again as after a quake, cut through what fell into them.
+        int reach = s.radius() + SPAN + (s.wet() ? 2 * RUNOUT : RUNOUT);
+        int x1 = seed.getX() - s.radius() - 2 + Math.min(0, down.getStepX() * reach), x2 = seed.getX() + s.radius() + 2 + Math.max(0, down.getStepX() * reach);
+        int z1 = seed.getZ() - s.radius() - 2 + Math.min(0, down.getStepZ() * reach), z2 = seed.getZ() + s.radius() + 2 + Math.max(0, down.getStepZ() * reach);
+        it.unimi.dsi.fastutil.longs.LongArrayList reached = new it.unimi.dsi.fastutil.longs.LongArrayList();
+        for (int cx = x1 >> 4; cx <= x2 >> 4; cx++) {
+            for (int cz = z1 >> 4; cz <= z2 >> 4; cz++) reached.add(((long) (cx * 16 + 8) << 32) | ((cz * 16 + 8) & 0xFFFFFFFFL));
+        }
+        REPAIRS.add(new Repair(level.dimension(), level.getGameTime() + SETTLE, reached.toLongArray()));
         if (s.wet()) WET.increment();
         com.jeladastudios.ftsgeology.util.Diagnostics.info("landslide at {} {} {}: {} blocks down the slope to the {}",
                 seed.getX(), seed.getY(), seed.getZ(), moved, down.getName());
     }
 
-    /** Where debris that is not shown falling comes to rest: down the slope until it flattens out. */
+    /**
+     * Where debris that is not shown falling comes to rest: down the slope until it flattens out, or at the water's edge.
+     * Run on into a river, it filled the channel and the river was gone from there for good (round 191).
+     */
     private static void deposit(ServerLevel level, int x, int z, Direction down, BlockState block, int runout) {
         int y = TerrainProbe.groundY(level, x, z);
         for (int i = 0; i < runout; i++) {
@@ -401,6 +428,7 @@ public final class Landslides {
             if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, new BlockPos(nx, y, nz))) break;
             int g = TerrainProbe.groundY(level, nx, nz);
             if (g == Integer.MIN_VALUE || g >= y) break;
+            if (!level.getFluidState(new BlockPos(nx, g + 1, nz)).isEmpty()) break;
             x = nx;
             z = nz;
             y = g;
@@ -417,6 +445,7 @@ public final class Landslides {
     public static void clear() {
         JOBS.clear();
         DUE.clear();
+        REPAIRS.clear();
     }
 
     @SubscribeEvent
