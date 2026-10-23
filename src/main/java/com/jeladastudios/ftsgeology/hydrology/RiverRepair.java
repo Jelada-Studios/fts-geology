@@ -361,7 +361,10 @@ public final class RiverRepair {
                 if (dryStream(level, chunk, plan, x, z, lx, lz, g, w, m)) continue;
                 if (g >= w) {
                     // Ground the quake lifted into a river's channel is cut through again; a lake's shore is its shore.
-                    if (!moved || lake || g - w >= RECUT || !recut(chunk, x, z, g, w, placed, m)) continue;
+                    // A lid of rock that lava left on the water, where a flow ran out over it, goes whenever the river is
+                    // looked over.
+                    boolean cut = moved ? !lake && g - w < RECUT : lavaLid(chunk, x, z, g, w, m);
+                    if (!cut || !recut(chunk, x, z, g, w, placed, m)) continue;
                     g = w - 1;
                     RECUT_COLUMNS.increment();
                 }
@@ -621,6 +624,25 @@ public final class RiverRepair {
         for (int y = g + 2; y >= w; y--) {
             BlockState s = chunk.getBlockState(m.set(x, y, z));
             if (!s.isAir()) level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
+        }
+        return true;
+    }
+
+    /** How thick a lid of lava's rock on a river's water may be and still be taken off it. */
+    private static final int LID = 2;
+
+    /**
+     * Whether the top of a column is a thin lid of the rock lava leaves where it meets water, lying on the river's own
+     * water: lava run out over a river (a fissure's or a volcano's, carried on by another mod's counted fluids) set on
+     * it as a skin of stone that nothing took off again.
+     */
+    private static boolean lavaLid(LevelChunk chunk, int x, int z, int g, int w, BlockPos.MutableBlockPos m) {
+        if (g - w < 1 || g - w > LID || !chunk.getBlockState(m.set(x, w, z)).is(ModBlocks.RIVER_WATER.get())) return false;
+        for (int y = w + 1; y <= g; y++) {
+            BlockState s = chunk.getBlockState(m.set(x, y, z));
+            if (!(s.is(Blocks.STONE) || s.is(Blocks.COBBLESTONE) || s.is(Blocks.OBSIDIAN) || s.is(Blocks.BASALT)
+                    || s.is(Blocks.SMOOTH_BASALT) || s.is(Blocks.BLACKSTONE) || s.is(Blocks.MAGMA_BLOCK)
+                    || s.is(ModBlocks.COOLING_LAVA_CRUST.get()) || s.is(ModBlocks.BASALT_LAYER.get()))) return false;
         }
         return true;
     }
