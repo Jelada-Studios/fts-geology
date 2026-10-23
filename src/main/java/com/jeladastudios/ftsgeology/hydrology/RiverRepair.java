@@ -175,6 +175,12 @@ public final class RiverRepair {
                     for (int dz = -KEEP_REACH; dz <= KEEP_REACH; dz++) KEEP.add(ChunkPos.asLong(at.x + dx, at.z + dz));
                 }
             }
+            // A chunk a quake moved that is loaded now, with the chunks beside it, is laid again wherever the players
+            // are: one at the edge of the loaded ground waited for a player to come within a few chunks, its river dry
+            // in plain sight meanwhile.
+            for (long k : pending(level).chunks) {
+                if (sidesLoaded(level, ChunkPos.getX(k), ChunkPos.getZ(k))) MOVED.add(k);
+            }
         }
         if (MOVED.isEmpty() && KEEP.isEmpty()) return;
         com.jeladastudios.ftsgeology.util.TickBudget.open(server.getTickCount());
@@ -197,6 +203,9 @@ public final class RiverRepair {
             if (chunk == null) continue;                              // gone: it is laid again when next looked over
             // A chunk a quake moved that was gone before its turn is laid again in full now.
             boolean full = moved || left.contains(key);
+            // Only with the ground beside it there: a bank in a chunk not loaded holds nothing, and the column would be
+            // passed over for good. It waits in the record till they are.
+            if (full && !sidesLoaded(level, cx, cz)) continue;
             if (full && (com.jeladastudios.ftsgeology.quake.Weathering.pendingNear(level, cx * 16 + 8, cz * 16 + 8, 24)
                     || com.jeladastudios.ftsgeology.quake.QuakeQuiet.isQuiet(level, cx * 16 + 8, cz * 16 + 8))) {
                 if (moved) queue.add(key);                            // the settling is not done here yet
@@ -216,6 +225,15 @@ public final class RiverRepair {
             lay(level, chunk, plan, full);
             CHUNKS.increment();
         }
+    }
+
+    /** Whether a chunk and the four beside it are loaded. */
+    private static boolean sidesLoaded(ServerLevel level, int cx, int cz) {
+        if (level.getChunkSource().getChunkNow(cx, cz) == null) return false;
+        for (int[] d : SIDES) {
+            if (level.getChunkSource().getChunkNow(cx + d[0], cz + d[1]) == null) return false;
+        }
+        return true;
     }
 
     /** Whether a chunk, or a loaded one beside it, holds any of the rivers' water. */
@@ -310,7 +328,10 @@ public final class RiverRepair {
                             water.setValue(RiverWaterFluid.FLOW, (int) plan.flow()[Plan.index(lx, lz)]), m);
                     continue;
                 }
-                if (w == Integer.MIN_VALUE) continue;
+                if (w == Integer.MIN_VALUE) {
+                    if (moved) edge(level, chunk, plan, lx, lz, water, m);
+                    continue;
+                }
                 int x = cp.getMinBlockX() + lx, z = cp.getMinBlockZ() + lz;
                 if (Reservoirs.heldBack(x, z)) continue;       // a reservoir filling upstream takes this water
                 clearOver(level, chunk, x, z, w, m);
@@ -363,24 +384,7 @@ public final class RiverRepair {
                 if (!moved && !besideWater(level, chunk, x, z, top, m)) continue;
                 if (!held(level, chunk, plan, x, z, lx, lz, g, top, m)) continue;
                 BlockState run = water.setValue(RiverWaterFluid.FLOW, (int) plan.flow()[Plan.index(lx, lz)]);
-                int here = 0;
-                for (int y = g + 1; y <= top; y++) {
-                    BlockState s = chunk.getBlockState(m.set(x, y, z));
-                    // A block of the river's water left running (another mod moved it) is laid again as the still water it is.
-                    if (s.is(ModBlocks.RIVER_WATER.get()) && s.getFluidState().isSource()) continue;
-                    if (placed.contains(m.asLong())) break;
-                    // Ordinary water standing in the channel above the sea (a bucket emptied into it, or a hole a broken
-                    // block left, which before 0.11.3's fix filled with it and ran without end) is taken into the river.
-                    boolean open = s.isAir() || TerrainProbe.isVegetation(s) && !s.is(Blocks.SNOW)
-                            || s.getFluidState().is(FluidTags.WATER) && !s.getFluidState().isSource()
-                            || s.is(Blocks.WATER) && y > level.getSeaLevel();
-                    if (!open) {
-                        if (s.getFluidState().isSource()) continue;         // the sea's water, or a lake's own
-                        break;                                               // something standing in the channel
-                    }
-                    level.setBlock(m, run, FLAGS);
-                    here++;
-                }
+                int here = fill(level, chunk, x, z, g, top, run, placed, m);
                 if (here == 0) continue;
                 LAID.add(here);
                 // A lake where it snows is frozen over, as the generator left it.
@@ -391,6 +395,110 @@ public final class RiverRepair {
             }
         }
     }
+
+    /**
+     * Fills a column with the river's water from over its ground {@code g} to {@code top}, through what is open; the
+     * number of blocks laid.
+     */
+    private static int fill(ServerLevel level, LevelChunk chunk, int x, int z, int g, int top, BlockState run, LongSet placed,
+                            BlockPos.MutableBlockPos m) {
+        int here = 0;
+        for (int y = g + 1; y <= top; y++) {
+            BlockState s = chunk.getBlockState(m.set(x, y, z));
+            // A block of the river's water left running (another mod moved it) is laid again as the still water it is.
+            if (s.is(ModBlocks.RIVER_WATER.get()) && s.getFluidState().isSource()) continue;
+            if (placed.contains(m.asLong())) break;
+            // Ordinary water standing in the channel above the sea (a bucket emptied into it, or a hole a broken
+            // block left, which before 0.11.3's fix filled with it and ran without end) is taken into the river.
+            boolean open = s.isAir() || TerrainProbe.isVegetation(s) && !s.is(Blocks.SNOW)
+                    || s.getFluidState().is(FluidTags.WATER) && !s.getFluidState().isSource()
+                    || s.is(Blocks.WATER) && y > level.getSeaLevel();
+            if (!open) {
+                if (s.getFluidState().isSource()) continue;         // the sea's water, or a lake's own
+                break;                                               // something standing in the channel
+            }
+            level.setBlock(m, run, FLAGS);
+            here++;
+        }
+        return here;
+    }
+
+    /**
+     * How far under the river's level ground beside it may lie and still be flooded from it after a quake, how far out
+     * from the channel the flooded ground may reach, and over how many columns at most.
+     */
+    private static final int EDGE_DEEPEST = 8, EDGE_REACH = 4, EDGE_MOST = 24;
+
+    /**
+     * Ground at a river's edge, beside its channel but not in it, that a quake let down under the river's level: the
+     * river floods it to its own level where higher ground closes it round, a few columns out at most. The generator's
+     * water reached the edge from the channel; let down along the fault, a strip of it two columns wide lay dry beside
+     * the refilled river, too wide for one column's banks to hold.
+     */
+    private static void edge(ServerLevel level, LevelChunk chunk, Plan plan, int lx, int lz, BlockState water,
+                             BlockPos.MutableBlockPos m) {
+        if (plan.reclaim()[Plan.index(lx, lz)] != Integer.MIN_VALUE) return;
+        int w = Integer.MIN_VALUE, way = 0;
+        for (int[] d : SIDES) {
+            int i = Plan.index(lx + d[0], lz + d[1]);
+            if (plan.water()[i] > w && !plan.lake()[i]) {
+                w = plan.water()[i];
+                way = plan.flow()[i];
+            }
+        }
+        if (w == Integer.MIN_VALUE) return;
+        ChunkPos cp = chunk.getPos();
+        // The let-down ground from here, column by column, while it lies under the river's level.
+        boolean[] seen = new boolean[18 * 18];
+        int[] cols = new int[EDGE_MOST], grounds = new int[EDGE_MOST];
+        int n = 0;
+        int[] queue = new int[18 * 18];
+        int head = 0, tail = 0;
+        queue[tail++] = Plan.index(lx, lz);
+        seen[Plan.index(lx, lz)] = true;
+        while (head < tail) {
+            int i = queue[head++];
+            int cx = i / 18 - 1, cz = i % 18 - 1;
+            if (Math.abs(cx - lx) + Math.abs(cz - lz) > EDGE_REACH) return;           // runs on: not closed in
+            int x = cp.getMinBlockX() + cx, z = cp.getMinBlockZ() + cz;
+            LevelChunk nc = (x >> 4) == cp.x && (z >> 4) == cp.z ? chunk : level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+            if (nc == null) return;
+            int g = ground(nc, x, z, m);
+            if (g == Integer.MIN_VALUE || w - g > EDGE_DEEPEST || Reservoirs.heldBack(x, z)) return;
+            if (g >= w) continue;                                                      // the higher ground round it
+            if (n == EDGE_MOST) return;
+            cols[n] = i;
+            grounds[n++] = g;
+            for (int[] d : SIDES) {
+                int nx = cx + d[0], nz = cz + d[1];
+                if (nx < -1 || nx > 16 || nz < -1 || nz > 16) return;
+                int j = Plan.index(nx, nz);
+                if (seen[j]) continue;
+                if (plan.water()[j] != Integer.MIN_VALUE) continue;                   // the river itself
+                if (plan.reclaim()[j] != Integer.MIN_VALUE) return;
+                seen[j] = true;
+                queue[tail++] = j;
+            }
+        }
+        // Ground a block under the river at its edge is a bank as the generator left it; only ground let down further floods.
+        boolean down = false;
+        for (int k = 0; k < n; k++) down |= grounds[k] <= w - 2;
+        if (!down) return;
+        BlockState run = water.setValue(RiverWaterFluid.FLOW, way);
+        for (int k = 0; k < n; k++) {
+            int cx = cols[k] / 18 - 1, cz = cols[k] % 18 - 1;
+            int x = cp.getMinBlockX() + cx, z = cp.getMinBlockZ() + cz;
+            LevelChunk nc = (x >> 4) == cp.x && (z >> 4) == cp.z ? chunk : level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+            if (nc == null) continue;
+            int here = fill(level, nc, x, z, grounds[k], w, run, PlayerBuilt.inChunk(level, x >> 4, z >> 4), m);
+            if (here > 0) {
+                LAID.add(here);
+                EDGES.increment();
+            }
+        }
+    }
+
+    private static final LongAdder EDGES = new LongAdder();
 
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
@@ -559,8 +667,8 @@ public final class RiverRepair {
 
     public static String summary() {
         return String.format(java.util.Locale.ROOT,
-                "river repair: %d chunks laid again, %d blocks of water, %d channels cut through, %d banks built up, %d stream columns run dry, %d lake columns down a block in a drought, %d blocks of stray water cleared off the rivers, %d of another mod's water taken back",
-                CHUNKS.sum(), LAID.sum(), RECUT_COLUMNS.sum(), BANKS.sum(), DRIED_COLUMNS.sum(), RECEDED.sum(), CLEARED.sum(), RECLAIMED.sum());
+                "river repair: %d chunks laid again, %d blocks of water, %d channels cut through, %d edge columns let down filled, %d banks built up, %d stream columns run dry, %d lake columns down a block in a drought, %d blocks of stray water cleared off the rivers, %d of another mod's water taken back",
+                CHUNKS.sum(), LAID.sum(), RECUT_COLUMNS.sum(), EDGES.sum(), BANKS.sum(), DRIED_COLUMNS.sum(), RECEDED.sum(), CLEARED.sum(), RECLAIMED.sum());
     }
 
     @SubscribeEvent
