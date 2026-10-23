@@ -10,8 +10,10 @@ import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
 import com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -23,6 +25,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -43,8 +46,9 @@ import java.util.concurrent.atomic.LongAdder;
  * <ul>
  *   <li><b>After the ground moves.</b> When a quake's ground has settled, the rivers and lakes of the chunks it moved
  *   are laid again at the network's level, as far as their banks hold them: the water stands no higher than the lowest
- *   bank beside it, and a bank a block or two low is built up, as the generator does. A channel the ground rose into by
- *   a few blocks is cut through again, the way a river keeps its course across a rising fold.</li>
+ *   bank beside it, and a bank a block or two low is built up, as the generator does. A channel the ground rose into is
+ *   cut through again, the way a river keeps its course across a rising fold; a chunk unloaded before its turn is laid
+ *   again in full when next looked over.</li>
  *   <li><b>A little at a time.</b> In the chunks round players, water missing from a channel comes back from the water
  *   beside it, a column a visit, so a drained stretch fills from its ends over a minute or so. A stretch walled off
  *   from the river stays dry.</li>
@@ -59,8 +63,12 @@ public final class RiverRepair {
     private RiverRepair() {}
 
     private static final int FLAGS = Block.UPDATE_CLIENTS;
-    /** How far a channel the ground rose into is cut down again, at most, in blocks over its water. */
-    private static final int RECUT = 4;
+    /**
+     * How far a channel the ground rose into is cut down again, at most, in blocks over its water: as far as a quake lifts
+     * the ground (its core uplift tops out at fourteen). At four, a magnitude 7 lifting a river by five left it dry
+     * across the lifted ground, its bed of gravel standing over the water on either side (round 190).
+     */
+    private static final int RECUT = 15;
     /** How low a bank may be built up to hold the water, in blocks. */
     private static final int BANK_FILL = 2;
     /** How often the chunks round players are looked over, and how far round them, in chunks. */
@@ -97,6 +105,36 @@ public final class RiverRepair {
     /** Chunks to lay again in full after the ground moved, and chunks to look over, in order. */
     private static final LongLinkedOpenHashSet MOVED = new LongLinkedOpenHashSet(), KEEP = new LongLinkedOpenHashSet();
 
+    /**
+     * Chunks a quake moved whose rivers are not laid again yet, kept with the world. One unloaded before its turn came
+     * was dropped from the queue and only looked over after, which does not cut through ground lifted into a channel;
+     * the river stayed dry across it for good. Such a chunk is laid again in full when next looked over.
+     */
+    static final class Pending extends SavedData {
+        final LongOpenHashSet chunks = new LongOpenHashSet();
+
+        static Pending load(CompoundTag tag) {
+            Pending p = new Pending();
+            for (long k : tag.getLongArray("Chunks")) p.chunks.add(k);
+            return p;
+        }
+
+        @Override
+        public CompoundTag save(CompoundTag tag) {
+            tag.putLongArray("Chunks", chunks.toLongArray());
+            return tag;
+        }
+    }
+
+    private static Pending pending(ServerLevel level) {
+        return level.getDataStorage().computeIfAbsent(Pending::load, Pending::new, "fts_geology_river_recut");
+    }
+
+    private static void done(ServerLevel level, long key) {
+        Pending p = pending(level);
+        if (p.chunks.remove(key)) p.setDirty();
+    }
+
     private static final LongAdder LAID = new LongAdder(), RECUT_COLUMNS = new LongAdder(), BANKS = new LongAdder(),
             CHUNKS = new LongAdder(), DRIED_COLUMNS = new LongAdder(), RECEDED = new LongAdder(), CLEARED = new LongAdder();
 
@@ -113,10 +151,14 @@ public final class RiverRepair {
     /** The ground that moved under a quake: the columns it touched, as the settling keeps them ({@code x << 32 | z}). */
     public static void afterQuake(ServerLevel level, long[] columns) {
         if (!enabled(level)) return;
+        Pending p = pending(level);
         for (long c : columns) {
             int x = (int) (c >> 32), z = (int) c;
-            MOVED.add(ChunkPos.asLong(x >> 4, z >> 4));
+            long k = ChunkPos.asLong(x >> 4, z >> 4);
+            MOVED.add(k);
+            p.chunks.add(k);
         }
+        p.setDirty();
     }
 
     @SubscribeEvent
@@ -147,27 +189,31 @@ public final class RiverRepair {
 
     private static void drain(ServerLevel level, LongLinkedOpenHashSet queue, boolean moved, long deadline) {
         int tries = queue.size();
+        LongOpenHashSet left = pending(level).chunks;
         while (!queue.isEmpty() && tries-- > 0 && System.nanoTime() < deadline) {
             long key = queue.removeFirstLong();
             int cx = ChunkPos.getX(key), cz = ChunkPos.getZ(key);
             LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
             if (chunk == null) continue;                              // gone: it is laid again when next looked over
-            if (moved && (com.jeladastudios.ftsgeology.quake.Weathering.pendingNear(level, cx * 16 + 8, cz * 16 + 8, 24)
+            // A chunk a quake moved that was gone before its turn is laid again in full now.
+            boolean full = moved || left.contains(key);
+            if (full && (com.jeladastudios.ftsgeology.quake.Weathering.pendingNear(level, cx * 16 + 8, cz * 16 + 8, 24)
                     || com.jeladastudios.ftsgeology.quake.QuakeQuiet.isQuiet(level, cx * 16 + 8, cz * 16 + 8))) {
-                queue.add(key);                                       // the settling is not done here yet
+                if (moved) queue.add(key);                            // the settling is not done here yet
                 continue;
             }
             Plan plan = PLANS.get(key);
             // Round a player, a chunk with none of the rivers' water in it or beside it has nothing to keep: the network
             // is not asked about it. A drained stretch still fills, from its ends inwards.
-            if (plan == null && !moved && !riverNear(level, chunk)) continue;
+            if (plan == null && !full && !riverNear(level, chunk)) continue;
             if (plan == null) {
                 ask(key, cx, cz, level.getSeaLevel());
                 if (moved) queue.add(key);                            // back when the network has answered
                 continue;
             }
+            if (full) done(level, key);
             if (plan == DRY) continue;
-            lay(level, chunk, plan, moved);
+            lay(level, chunk, plan, full);
             CHUNKS.increment();
         }
     }
