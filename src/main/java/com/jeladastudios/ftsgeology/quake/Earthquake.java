@@ -131,6 +131,23 @@ public final class Earthquake {
         return com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, at.getX(), at.getZ()).faultType();
     }
 
+    /** A fault's name as the API gives it: subduction, collision, rift, transform, or none inside a plate. */
+    public static String faultName(FaultType type) {
+        return switch (type) {
+            case CONVERGENT_SUBDUCTION -> "subduction";
+            case CONVERGENT_COLLISION -> "collision";
+            case DIVERGENT -> "rift";
+            case TRANSFORM -> "transform";
+            default -> "none";
+        };
+    }
+
+    private static List<com.jeladastudios.ftsgeology.api.QuakeEvent.Point> points(List<QuakePlanner.TracePoint> trace) {
+        List<com.jeladastudios.ftsgeology.api.QuakeEvent.Point> out = new java.util.ArrayList<>(trace.size());
+        for (QuakePlanner.TracePoint t : trace) out.add(new com.jeladastudios.ftsgeology.api.QuakeEvent.Point(t.x(), t.z()));
+        return out;
+    }
+
     /**
      * Triggers a quake of an explicit type, so every deformation style can be demonstrated
      * side by side on flat ground regardless of the local geology.
@@ -230,11 +247,12 @@ public final class Earthquake {
         // The ground is held back by the warning window, which gives the planning below that long; the waves leave
         // when it moves, and the instruments know of the quake only as its P wave reaches them.
         long startAt = level.getGameTime() + GeyserConfig.QUAKE_WARNING_TICKS.get();
+        List<QuakePlanner.TracePoint> felt = FeltShaking.rupture(trace, magnitude);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new com.jeladastudios.ftsgeology.api.QuakeEvent(
-                level, epicentreOnFault, magnitude, depthM, startAt, true, aftershock));
+                level, epicentreOnFault, magnitude, depthM, startAt, true, aftershock, faultName(type), sx, sz, points(felt)));
         announce(level, trace, epicentreOnFault, type, magnitude, depthM, aftershock, startAt);
         // Its waves go out from the rupture as it runs, and are felt wherever each player is.
-        FeltShaking.start(level, epicentreOnFault, FeltShaking.rupture(trace, magnitude), magnitude, depthM, startAt);
+        FeltShaking.start(level, epicentreOnFault, felt, magnitude, depthM, startAt);
         // And the fault goes on slipping for days.
         // A main shock has its sequence; a large aftershock a small one of its own, as aftershocks breed theirs (ETAS).
         if (!aftershock) Aftershocks.afterMain(level, trace, type, magnitude);
@@ -305,10 +323,10 @@ public final class Earthquake {
         com.jeladastudios.ftsgeology.instrument.SeismicNetwork.record(level, at, type, magnitude, depthM);
         List<QuakePlanner.TracePoint> trace = List.of(new QuakePlanner.TracePoint(at.getX(), at.getZ(), strikeX, strikeZ, 0.0));
         long startAt = level.getGameTime() + GeyserConfig.QUAKE_WARNING_TICKS.get();
-        net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new com.jeladastudios.ftsgeology.api.QuakeEvent(
-                level, at, magnitude, depthM, startAt, false, aftershock));
-        announce(level, trace, at, type, magnitude, depthM, aftershock, startAt);
         List<QuakePlanner.TracePoint> shaken = FeltShaking.rupture(trace, magnitude);
+        net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new com.jeladastudios.ftsgeology.api.QuakeEvent(
+                level, at, magnitude, depthM, startAt, false, aftershock, faultName(type), strikeX, strikeZ, points(shaken)));
+        announce(level, trace, at, type, magnitude, depthM, aftershock, startAt);
         FeltShaking.start(level, at, shaken, magnitude, depthM, startAt);
         ShakingDamage.start(level, at, shaken, magnitude, depthM, startAt);
         Landslides.start(level, at, shaken, magnitude, depthM, startAt);

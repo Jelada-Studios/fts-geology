@@ -35,7 +35,9 @@ import java.util.Optional;
  * {@link ThunderHeardEvent} on the client when a peal of the mod's thunder is played. For a mod that runs the rivers'
  * water ({@link #registerHydraulics}): {@link RiverBlocksChangedEvent}, {@link FloodEvent}, {@link DroughtEvent}.</p>
  *
- * <p>Version 5 adds boxes the earthquakes leave alone ({@link #protectFromQuakes}) and {@link QuakeEvent}.
+ * <p>Version 6 adds, for a lesson, the plates at a column ({@link #plates}), a quake's fault and rupture on
+ * {@link QuakeEvent} and when its waves reach a place ({@link #arrivals}), starting a quake ({@link #startQuake}) and
+ * slowing the quakes ({@link #setQuakePace}). Version 5 adds boxes the earthquakes leave alone ({@link #protectFromQuakes}) and {@link QuakeEvent}.
  * Version 2 adds the rivers' discharge and sources, the weather's forcing on them, the hydraulics registration and
  * the client's hooks for a mod that runs the rivers' water itself; and the world's generation revision, the regional
  * weather at a point on the server, and a few questions about river water and volcanoes. Nothing of version 1 changed.</p>
@@ -45,7 +47,7 @@ public final class FtsGeologyApi {
     private FtsGeologyApi() {}
 
     /** This API's version: raised when something is added, never when something is taken away. Ask {@code >= 3}. */
-    public static final int VERSION = 5;
+    public static final int VERSION = 6;
 
     // === The server ==========================================================
 
@@ -588,6 +590,139 @@ public final class FtsGeologyApi {
     /** Whether a block stands in a box laid with {@link #protectFromQuakes}. Server; any thread. Since API 5. */
     public static boolean isProtectedFromQuakes(ServerLevel level, BlockPos pos) {
         return com.jeladastudios.ftsgeology.quake.QuakeShelters.covers(level, pos);
+    }
+
+    // === Version 6: the plates and the quakes, for a lesson (FT's Geology: Classroom) ===
+
+    /** P waves through the upper crust, metres a second, as the mod's quakes and seismographs run them. Since API 6. */
+    public static final double P_WAVE_SPEED = com.jeladastudios.ftsgeology.instrument.SeismicWave.VP;
+
+    /** S waves, metres a second: slower, and the strong shaking. Since API 6. */
+    public static final double S_WAVE_SPEED = com.jeladastudios.ftsgeology.instrument.SeismicWave.VS;
+
+    /** How fast a rupture runs along its fault, metres a second. Since API 6. */
+    public static final double RUPTURE_SPEED = 2800.0;
+
+    /** How many metres a block stands for across the ground in a level: 10 in the tall and relief worlds, 25 in the normal one. Since API 6. */
+    public static double metresPerBlock(ServerLevel level) {
+        return com.jeladastudios.ftsgeology.tectonics.DepthScale.metresPerBlockHorizontal();
+    }
+
+    /**
+     * The plates at a column.
+     *
+     * @param boundary   what the nearest boundary does, however far: {@code subduction}, {@code collision}, {@code rift}
+     *                   or {@code transform}
+     * @param onFault    whether the column lies in that boundary's fault zone, where quakes break
+     * @param distance   blocks to the boundary's line, straight across it
+     * @param strikeX    which way the boundary's line runs, a unit vector
+     * @param normalX    the way across it, towards the other plate
+     * @param plate      this plate's crust, {@code oceanic} or {@code continental}; {@code neighbour} the other's
+     * @param plateVelX  this plate's drift, in the model's own units (about -1 to 1; a few centimetres a year)
+     * @param convergence how fast the two close, the same units; below 0 they part
+     * @param shear      how fast they grind past each other
+     * @param downGoing  on a convergent boundary, whether this is the plate that goes under
+     * @param stress     how active the boundary is here, 0 to 1
+     */
+    public record Plates(String boundary, boolean onFault, double distance, double strikeX, double strikeZ,
+                         double normalX, double normalZ, String plate, String neighbour, double plateVelX,
+                         double plateVelZ, double convergence, double shear, boolean downGoing, double stress) {}
+
+    /** The plates at a column, the named mountains' faults among them; null outside the mod's world. Any thread. Since API 6. */
+    public static Plates plates(ServerLevel level, int x, int z) {
+        if (!isGeologyWorld(level)) return null;
+        var s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, x, z);
+        return new Plates(com.jeladastudios.ftsgeology.quake.Earthquake.faultName(s.boundaryType()), s.onFault(),
+                s.faultDistance(), s.faultStrikeX(), s.faultStrikeZ(), s.faultNormalX(), s.faultNormalZ(),
+                s.plateKind().isOceanic() ? "oceanic" : "continental", s.neighbourKind().isOceanic() ? "oceanic" : "continental",
+                s.plateVelX(), s.plateVelZ(), s.convergence(), s.shear(), s.downGoing(), s.stress());
+    }
+
+    /**
+     * When a quake's waves reach a place, and how hard, as a player standing there feels them.
+     *
+     * @param distance  blocks to the nearest point of the rupture
+     * @param sent      the tick the rupture front passes that point and sends its waves
+     * @param pWave     the tick the P wave arrives: a short, quick jolt
+     * @param sWave     the tick the S wave arrives: the strong shaking, which lasts {@code shaking} ticks
+     * @param intensity the shaking on the mod's own scale, soft ground and the rupture's way counted
+     * @param mercalli  the same as a Modified Mercalli class, 1 to 12
+     * @param felt      whether it is felt there at all
+     */
+    public record Arrivals(double distance, long sent, long pWave, long sWave, int shaking, double intensity,
+                           int mercalli, boolean felt) {}
+
+    /** When a quake's waves reach a column, at the quake's pace (see {@link #setQuakePace}). Server thread. Since API 6. */
+    public static Arrivals arrivals(QuakeEvent quake, double x, double z) {
+        java.util.List<com.jeladastudios.ftsgeology.quake.QuakePlanner.TracePoint> trace = new java.util.ArrayList<>();
+        for (QuakeEvent.Point p : quake.rupture()) {
+            trace.add(new com.jeladastudios.ftsgeology.quake.QuakePlanner.TracePoint(p.x(), p.z(), quake.strikeX(), quake.strikeZ(), 0.0));
+        }
+        var a = com.jeladastudios.ftsgeology.quake.FeltShaking.arrival(quake.level(), quake.epicentre(), trace,
+                quake.magnitude(), quake.depthMetres(), quake.startTick(), x, z);
+        return new Arrivals(a.distance(), a.sent(), a.pWave(), a.sWave(), a.lasts(), a.intensity(),
+                com.jeladastudios.ftsgeology.quake.FeltShaking.mercalli(a.intensity()),
+                a.intensity() >= com.jeladastudios.ftsgeology.quake.FeltShaking.floor());
+    }
+
+    /**
+     * What came of asking for a quake: whether it {@code started}, on which {@code fault} ({@code none} where there is
+     * none at the place, {@code quakes_off} where the config has quakes off) and how big.
+     */
+    public record QuakeStart(boolean started, String fault, double magnitude) {}
+
+    /**
+     * Breaks the fault at a place, as nature would: the real local fault, its strike and its kind; a magnitude of 0 or
+     * less rolls one as the fault's own quakes are rolled. The quake comes after the mod's warning window and posts its
+     * {@link QuakeEvent} at once. Nothing where the place lies inside a plate. Server thread. Since API 6.
+     */
+    public static QuakeStart startQuake(ServerLevel level, BlockPos at, double magnitude) {
+        if (!com.jeladastudios.ftsgeology.config.GeyserConfig.QUAKES_ENABLED.get()) return new QuakeStart(false, "quakes_off", 0.0);
+        String fault = com.jeladastudios.ftsgeology.quake.Earthquake.faultName(
+                com.jeladastudios.ftsgeology.quake.Earthquake.faultHere(level, at));
+        double m = com.jeladastudios.ftsgeology.quake.Earthquake.triggerHereMagnitude(level, at, magnitude);
+        if (Double.isNaN(m)) return new QuakeStart(false, "none", 0.0);
+        return new QuakeStart(true, fault, m);
+    }
+
+    /**
+     * Breaks a fault of a given kind at a place, whatever the ground there: {@code subduction}, {@code collision},
+     * {@code rift} or {@code transform}, along the local strike where there is a boundary and east-west where there is
+     * none, so every kind can be shown side by side. The rupture runs its full length through any ground. Server
+     * thread. Since API 6.
+     */
+    public static QuakeStart startQuake(ServerLevel level, BlockPos at, String fault, double magnitude) {
+        if (!com.jeladastudios.ftsgeology.config.GeyserConfig.QUAKES_ENABLED.get()) return new QuakeStart(false, "quakes_off", 0.0);
+        var type = switch (fault) {
+            case "subduction" -> com.jeladastudios.ftsgeology.tectonics.FaultType.CONVERGENT_SUBDUCTION;
+            case "collision" -> com.jeladastudios.ftsgeology.tectonics.FaultType.CONVERGENT_COLLISION;
+            case "rift" -> com.jeladastudios.ftsgeology.tectonics.FaultType.DIVERGENT;
+            case "transform" -> com.jeladastudios.ftsgeology.tectonics.FaultType.TRANSFORM;
+            default -> null;
+        };
+        if (type == null) return new QuakeStart(false, "none", 0.0);
+        var s = com.jeladastudios.ftsgeology.tectonics.TectonicMap.sample(level, at.getX(), at.getZ());
+        double sx = s.onFault() ? s.faultStrikeX() : 1.0, sz = s.onFault() ? s.faultStrikeZ() : 0.0;
+        double m = magnitude > 0 ? magnitude
+                : com.jeladastudios.ftsgeology.quake.Earthquake.rollMagnitude(type, Math.max(0.6, s.stress()), level.random);
+        com.jeladastudios.ftsgeology.quake.Earthquake.trigger(level, at, type, m, sx, sz, true);
+        return new QuakeStart(true, fault, m);
+    }
+
+    /**
+     * Slows the quakes, for a lesson: their rupture, their waves and their shaking run {@code slower} times slower than
+     * in nature (1 to 20; 1 is nature's pace, and what the mod starts with). Everything the waves carry keeps to it --
+     * the view's shaking, the damage, the slides, the seismographs -- so the P and the S wave come in apart, the more so
+     * the further off. It holds for the whole server until set again, and is not kept over a restart; set it before a
+     * quake, not while one is being felt. Server thread. Since API 6.
+     */
+    public static void setQuakePace(ServerLevel level, double slower) {
+        com.jeladastudios.ftsgeology.quake.FeltShaking.pace(slower);
+    }
+
+    /** How many times slower than in nature the quakes run now. Since API 6. */
+    public static double quakePace(ServerLevel level) {
+        return com.jeladastudios.ftsgeology.quake.FeltShaking.pace();
     }
 
     // === The client ==========================================================
