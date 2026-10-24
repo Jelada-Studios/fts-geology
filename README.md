@@ -40,6 +40,10 @@ Terralith (its biomes grow on the mod's terrain), TerraFirmaCraft, Distant Horiz
 
 **FT's Geology: Feel the Nature** is a separate addon. Among other things it plays recorded rain and wind.
 
+## Support
+
+FT's Geology is free and stays free. If you want to help it keep going, you can support Jelada Studios on [Patreon](https://www.patreon.com/c/JeladaStudios). Support does not unlock features or early versions: everyone gets the same mod.
+
 ## Bug reports
 
 Open an [issue](https://github.com/Jelada-Studios/fts-geology/issues) with the mod version, your other mods and `logs/latest.log`. For terrain, add the world seed and the coordinates.
