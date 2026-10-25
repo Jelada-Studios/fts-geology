@@ -711,6 +711,30 @@ public final class FtsGeologyApi {
     }
 
     /**
+     * As {@link #startQuake(ServerLevel, BlockPos, double)}, with the focus this many kilometres down (1 to 700) in place
+     * of a depth rolled for the fault: a shallow focus to watch the waves cross the ground, a deep one to show how far
+     * it is felt. Server thread. Since API 6.
+     */
+    public static QuakeStart startQuake(ServerLevel level, BlockPos at, double magnitude, double depthKm) {
+        com.jeladastudios.ftsgeology.quake.Earthquake.depthOnce(Math.max(1.0, Math.min(700.0, depthKm)) * 1000.0);
+        try {
+            return startQuake(level, at, magnitude);
+        } finally {
+            com.jeladastudios.ftsgeology.quake.Earthquake.depthOnce(Double.NaN);
+        }
+    }
+
+    /** As {@link #startQuake(ServerLevel, BlockPos, String, double)}, with the focus this many kilometres down. Since API 6. */
+    public static QuakeStart startQuake(ServerLevel level, BlockPos at, String fault, double magnitude, double depthKm) {
+        com.jeladastudios.ftsgeology.quake.Earthquake.depthOnce(Math.max(1.0, Math.min(700.0, depthKm)) * 1000.0);
+        try {
+            return startQuake(level, at, fault, magnitude);
+        } finally {
+            com.jeladastudios.ftsgeology.quake.Earthquake.depthOnce(Double.NaN);
+        }
+    }
+
+    /**
      * Slows the quakes, for a lesson: their rupture, their waves and their shaking run {@code slower} times slower than
      * in nature (1 to 20; 1 is nature's pace, and what the mod starts with). Everything the waves carry keeps to it --
      * the view's shaking, the damage, the slides, the seismographs -- so the P and the S wave come in apart, the more so

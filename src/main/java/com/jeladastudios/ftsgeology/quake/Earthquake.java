@@ -108,6 +108,17 @@ public final class Earthquake {
 
     // === Public API =========================================================
 
+    /** The depth, metres, the next quake set off breaks at in place of one rolled for its fault; NaN for a rolled one. */
+    private static double nextDepthMetres = Double.NaN;
+
+    /**
+     * Has the next quake set off break this deep, for a lesson showing a shallow or a deep focus; NaN clears it.
+     * Server thread.
+     */
+    public static void depthOnce(double metres) {
+        nextDepthMetres = metres;
+    }
+
     /**
      * Triggers a quake at a column, taking the fault type and strike from the tectonic model.
      * Returns false when the column is not on a fault - plate interiors do not rupture.
@@ -225,7 +236,8 @@ public final class Earthquake {
         }
         if (trace.isEmpty()) return;
 
-        double depthM = quakeDepthMetres(type, magnitude, level.random);
+        double depthM = Double.isNaN(nextDepthMetres) ? quakeDepthMetres(type, magnitude, level.random) : nextDepthMetres;
+        nextDepthMetres = Double.NaN;
         boolean mayBreak = GeyserConfig.QUAKES_BREAK_BUILDS.get();
         long seed = level.random.nextLong();
         ResourceKey<Level> dim = level.dimension();
