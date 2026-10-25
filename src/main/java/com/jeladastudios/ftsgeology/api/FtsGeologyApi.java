@@ -37,7 +37,8 @@ import java.util.Optional;
  *
  * <p>Version 6 adds, for a lesson, the plates at a column ({@link #plates}), a quake's fault and rupture on
  * {@link QuakeEvent} and when its waves reach a place ({@link #arrivals}), starting a quake ({@link #startQuake}) and
- * slowing the quakes ({@link #setQuakePace}) and holding nature's own hazards back ({@link #holdNaturalHazards}).
+ * slowing the quakes ({@link #setQuakePace}), holding nature's own hazards back ({@link #holdNaturalHazards}) and a
+ * column's climate for a chart ({@link #climate}).
  * Version 5 adds boxes the earthquakes leave alone ({@link #protectFromQuakes}) and {@link QuakeEvent}.
  * Version 2 adds the rivers' discharge and sources, the weather's forcing on them, the hydraulics registration and
  * the client's hooks for a mod that runs the rivers' water itself; and the world's generation revision, the regional
@@ -548,6 +549,48 @@ public final class FtsGeologyApi {
         if (!net.minecraft.world.level.Level.OVERWORLD.equals(level.dimension())) return net.minecraft.world.phys.Vec3.ZERO;
         double a = com.jeladastudios.ftsgeology.weather.RainClimate.prevailing(level);
         return new net.minecraft.world.phys.Vec3(Math.cos(a), 0, Math.sin(a));
+    }
+
+    /**
+     * A column's climate, for a lesson's climate chart.
+     *
+     * @param rainMm     the year's rain, millimetres: the biome's own, more near the sea and on a slope the wind climbs,
+     *                   less behind a range upwind
+     * @param regime     how the year shares it out: {@code mediterranean}, {@code oceanic}, {@code black_sea},
+     *                   {@code continental}, {@code monsoon}, {@code tropical}, {@code arid} or {@code polar}
+     * @param lift       how much the ground lifts the wind's rain, 0 to 1.5 (the rain is {@code 1 + lift} times more)
+     * @param shadow     how much a range upwind takes of it, 0 to 0.75 (the rain is {@code 1 - shadow} times as much)
+     * @param seaC       the year's mean temperature at the sea under the column, degrees Celsius
+     * @param groundC    the same at the column's ground, cooled six and a half degrees a kilometre up
+     * @param summerC    the warmest part of the year's mean at the ground
+     * @param snowLine   the height of the snow line, blocks; {@code treeLine} the tree line's
+     * @param monthMm    each month's rain, January first, as the regime shares out the year's
+     * @param monthC     each month's mean temperature at the ground, January first
+     */
+    public record Climate(double rainMm, String regime, double lift, double shadow, double seaC, double groundC,
+                          double summerC, int snowLine, int treeLine, double[] monthMm, double[] monthC) {}
+
+    /**
+     * The climate of a column; null outside the mod's world. Any thread; off the server's thread in the relief world,
+     * as its ground is worked out for each 256-block square the first time it is asked for. Since API 6.
+     */
+    public static Climate climate(ServerLevel level, int x, int z) {
+        if (!isGeologyWorld(level)) return null;
+        var rain = com.jeladastudios.ftsgeology.weather.RainClimate.at(level, x, z);
+        var c = com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.at(level, x, z);
+        int sea = level.getSeaLevel();
+        double ground = groundHeight(level, x, z);
+        int y = Double.isNaN(ground) ? sea : (int) Math.round(Math.max(sea, ground));
+        double seaC = c.yearAtSea(), groundC = c.yearAt(y, sea), swing = c.swing();
+        double[] mm = new double[12], deg = new double[12];
+        for (int m = 0; m < 12; m++) {
+            // The seasons' year starts with early spring, the first of March; mid-summer stands at 0.4167 of it.
+            double phase = Math.floorMod(m - 2, 12) / 12.0 + 0.5 / 12.0;
+            mm[m] = rain.mm() / 12.0 * com.jeladastudios.ftsgeology.weather.RainClimate.seasonShare(rain.regime(), phase);
+            deg[m] = groundC + swing * Math.cos((phase - 0.4167) * Math.PI * 2);
+        }
+        return new Climate(rain.mm(), rain.regime().name().toLowerCase(Locale.ROOT), rain.lift(), rain.shadow(), seaC,
+                groundC, groundC + swing, c.snowLine(x, z, sea), c.treeLine(x, z, sea), mm, deg);
     }
 
     /** A named mountain laid from real ground: its name ({@code everest}, {@code k2}, {@code matterhorn}), where its crop's middle stands, and which way its long axis runs, radians from +x. */
