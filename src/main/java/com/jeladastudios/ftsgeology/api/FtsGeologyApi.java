@@ -37,7 +37,8 @@ import java.util.Optional;
  *
  * <p>Version 6 adds, for a lesson, the plates at a column ({@link #plates}), a quake's fault and rupture on
  * {@link QuakeEvent} and when its waves reach a place ({@link #arrivals}), starting a quake ({@link #startQuake}) and
- * slowing the quakes ({@link #setQuakePace}). Version 5 adds boxes the earthquakes leave alone ({@link #protectFromQuakes}) and {@link QuakeEvent}.
+ * slowing the quakes ({@link #setQuakePace}) and holding nature's own hazards back ({@link #holdNaturalHazards}).
+ * Version 5 adds boxes the earthquakes leave alone ({@link #protectFromQuakes}) and {@link QuakeEvent}.
  * Version 2 adds the rivers' discharge and sources, the weather's forcing on them, the hydraulics registration and
  * the client's hooks for a mod that runs the rivers' water itself; and the world's generation revision, the regional
  * weather at a point on the server, and a few questions about river water and volcanoes. Nothing of version 1 changed.</p>
@@ -723,6 +724,22 @@ public final class FtsGeologyApi {
     /** How many times slower than in nature the quakes run now. Since API 6. */
     public static double quakePace(ServerLevel level) {
         return com.jeladastudios.ftsgeology.quake.FeltShaking.pace();
+    }
+
+    /**
+     * Holds nature's own hazards back, for a lesson, or lets them go again: the faults' quakes (the large and the small
+     * alike), the volcanoes' eruptions and the rifts' fissure eruptions. A quake started through {@link #startQuake}
+     * still breaks, and its aftershocks still follow; an eruption already under way runs its course, and a volcano held
+     * back only smokes. What might have broken out while held is not made up after. For the whole server; not kept
+     * over a restart. Since API 6.
+     */
+    public static void holdNaturalHazards(ServerLevel level, boolean hold) {
+        com.jeladastudios.ftsgeology.quake.NaturalHazards.hold(hold);
+    }
+
+    /** Whether nature's own hazards are held back now. Since API 6. */
+    public static boolean naturalHazardsHeld(ServerLevel level) {
+        return com.jeladastudios.ftsgeology.quake.NaturalHazards.held();
     }
 
     // === The client ==========================================================

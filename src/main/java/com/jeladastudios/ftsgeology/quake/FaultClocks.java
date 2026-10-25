@@ -184,6 +184,8 @@ public final class FaultClocks {
         for (ServerLevel level : server.getAllLevels()) lookUp(level);
         if (++timer < interval) return;
         timer = 0;
+        // Held back for a lesson: no stretch is rolled, and what might have broken meanwhile is not made up after.
+        if (NaturalHazards.held()) return;
         for (ServerLevel level : server.getAllLevels()) roll(level, interval);
     }
 
