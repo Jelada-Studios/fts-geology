@@ -621,6 +621,11 @@ public final class FtsGeologyApi {
         com.jeladastudios.ftsgeology.quake.PlayerBuilt.markBuilt(level, pos);
     }
 
+    /** No longer counts a block as built by a player, as when a mod puts the ground back. Server thread. Since API 6. */
+    public static void unmarkBuilt(ServerLevel level, BlockPos pos) {
+        com.jeladastudios.ftsgeology.quake.PlayerBuilt.unmark(level, pos);
+    }
+
     /** Whether a block is counted as built by a player. Server thread. Since API 6. */
     public static boolean isBuilt(ServerLevel level, BlockPos pos) {
         return com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, pos);
