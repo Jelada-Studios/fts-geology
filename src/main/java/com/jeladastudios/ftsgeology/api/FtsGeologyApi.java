@@ -38,7 +38,8 @@ import java.util.Optional;
  * <p>Version 6 adds, for a lesson, the plates at a column ({@link #plates}), a quake's fault and rupture on
  * {@link QuakeEvent} and when its waves reach a place ({@link #arrivals}), starting a quake ({@link #startQuake}) and
  * slowing the quakes ({@link #setQuakePace}), holding nature's own hazards back ({@link #holdNaturalHazards}) and a
- * column's climate for a chart ({@link #climate}).
+ * column's climate for a chart ({@link #climate}), the storms and the highs and lows for a weather lesson ({@link #storms},
+ * {@link #startStorm}, {@link #pressureSystems}) and marking a mod's buildings as built ({@link #markBuilt}).
  * Version 5 adds boxes the earthquakes leave alone ({@link #protectFromQuakes}) and {@link QuakeEvent}.
  * Version 2 adds the rivers' discharge and sources, the weather's forcing on them, the hydraulics registration and
  * the client's hooks for a mod that runs the rivers' water itself; and the world's generation revision, the regional
@@ -549,6 +550,80 @@ public final class FtsGeologyApi {
         if (!net.minecraft.world.level.Level.OVERWORLD.equals(level.dimension())) return net.minecraft.world.phys.Vec3.ZERO;
         double a = com.jeladastudios.ftsgeology.weather.RainClimate.prevailing(level);
         return new net.minecraft.world.phys.Vec3(Math.cos(a), 0, Math.sin(a));
+    }
+
+    /**
+     * A storm out now: where its middle is, its radius (blocks), its strength now (0 to 1, the rain under its middle
+     * before the ground's lift and shadow), its drift (blocks a second towards +x and +z) and whether it thunders.
+     */
+    public record Storm(double x, double z, double radius, double strength, double vx, double vz, boolean thunder) {}
+
+    /** The regional storms out now; empty where the {@link #weatherActive regional weather} does not run. Server thread. Since API 6. */
+    public static List<Storm> storms(ServerLevel level) {
+        if (!weatherActive(level)) return List.of();
+        List<Storm> out = new java.util.ArrayList<>();
+        for (double[] s : com.jeladastudios.ftsgeology.weather.Storms.stormsNow(level)) {
+            out.add(new Storm(s[0], s[1], s[2], s[3], s[4] * 20.0, s[5] * 20.0, s[6] > 0));
+        }
+        return out;
+    }
+
+    /**
+     * Sets a storm going for a lesson: {@code radius} blocks to its edge, of {@code strength} (0 to 1; over 0.78 it
+     * thunders), drifting {@code vx, vz} blocks a second for {@code ticks}, at full strength from the start. The storms
+     * where it starts are taken away. False where the {@link #weatherActive regional weather} does not run. Server
+     * thread. Since API 6.
+     */
+    public static boolean startStorm(ServerLevel level, double x, double z, double radius, double strength, double vx,
+                                     double vz, int ticks) {
+        if (!weatherActive(level)) return false;
+        return com.jeladastudios.ftsgeology.weather.Storms.spawnMoving(level, x, z, Mth.clamp(strength, 0.05, 1.0),
+                Math.max(32, radius), vx / 20.0, vz / 20.0, Math.max(200, ticks));
+    }
+
+    /** Millimetres an hour of rain for a rain's strength as {@link #rainAt} gives it, as the mod's rain gauge reads it. Since API 6. */
+    public static double rainMmPerHour(double rain) {
+        return rain < com.jeladastudios.ftsgeology.weather.Storms.WET ? 0 : com.jeladastudios.ftsgeology.weather.Meteorology.rateOf(rain);
+    }
+
+    /** A high or a low: whether a low, where its middle is, its radius (blocks), and its pressure's departure now (hPa). */
+    public record PressureSystem(boolean low, double x, double z, double radius, double hPa) {}
+
+    /** The highs and lows now; empty where the {@link #weatherActive regional weather} does not run. Server thread. Since API 6. */
+    public static List<PressureSystem> pressureSystems(ServerLevel level) {
+        if (!weatherActive(level)) return List.of();
+        List<PressureSystem> out = new java.util.ArrayList<>();
+        for (double[] c : com.jeladastudios.ftsgeology.weather.Atmosphere.systemsNow(level)) {
+            out.add(new PressureSystem(c[0] > 0, c[1], c[2], c[3], c[4]));
+        }
+        return out;
+    }
+
+    /** The pressure at a place reduced to the sea, hectopascals, now. Server thread. Since API 6. */
+    public static double pressureAt(ServerLevel level, double x, double z) {
+        return com.jeladastudios.ftsgeology.weather.Atmosphere.pressure(level, x, z);
+    }
+
+    /**
+     * The ground's broad shape at a column, blocks: the terrain's height without its valleys and fine relief, cheap
+     * enough for a map of many thousands of points. NaN outside the mod's world. Any thread. Since API 6.
+     */
+    public static double coarseGroundHeight(ServerLevel level, int x, int z) {
+        if (!isGeologyWorld(level) || !com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.ready()) return Double.NaN;
+        return com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.coarseAt(x, z);
+    }
+
+    /**
+     * Counts a block as built by a player, as if one had placed it: the quakes then shake it as a building, not as the
+     * ground. For buildings a mod or a command sets. Server thread. Since API 6.
+     */
+    public static void markBuilt(ServerLevel level, BlockPos pos) {
+        com.jeladastudios.ftsgeology.quake.PlayerBuilt.markBuilt(level, pos);
+    }
+
+    /** Whether a block is counted as built by a player. Server thread. Since API 6. */
+    public static boolean isBuilt(ServerLevel level, BlockPos pos) {
+        return com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, pos);
     }
 
     /**

@@ -81,7 +81,7 @@ public final class Meteorology {
     }
 
     /** Millimetres an hour for a rain's strength: a drizzle under one, a steady rain a few, a downpour tens. */
-    static double rateOf(double i) {
+    public static double rateOf(double i) {
         return 40 * i * i;
     }
 
