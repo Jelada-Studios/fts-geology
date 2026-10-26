@@ -6,6 +6,7 @@ import com.jeladastudios.ftsgeology.worldgen.map.TerrainMap;
 import com.jeladastudios.ftsgeology.worldgen.terrain.RawGround;
 import com.seibel.distanthorizons.api.DhApi;
 import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiDistantGeneratorMode;
+import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiWorldGenerationStep;
 import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiWorldGeneratorReturnType;
 import com.seibel.distanthorizons.api.interfaces.block.IDhApiBiomeWrapper;
 import com.seibel.distanthorizons.api.interfaces.block.IDhApiBlockStateWrapper;
@@ -48,8 +49,22 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
     private static final int CANOPY_FROM = 4, CANOPY_THICK = 4;
     /** Full sky light. */
     private static final int SKY = 15;
+    /**
+     * How far along Distant Horizons is told each column is: finished and lit, as far as this generator ever takes it,
+     * its light given span by span. Marked as no further than the surface, below the features its own generator mode
+     * asks for, whole stretches of the far land (a lake's shore, a forest) were drawn black, unlit (round 196).
+     */
+    private static final EDhApiWorldGenerationStep STEP = EDhApiWorldGenerationStep.LIGHT;
 
     private static final LongAdder SOURCES = new LongAdder(), COLUMNS = new LongAdder(), NANOS = new LongAdder();
+    /** For the readout: the sources asked for, by place and detail, how many of them were asked for again, and at what detail. */
+    private static final java.util.Set<Long> ASKED = ConcurrentHashMap.newKeySet();
+    private static final LongAdder AGAIN = new LongAdder();
+    private static final LongAdder[] BY_DETAIL = new LongAdder[COARSEST + 1];
+
+    static {
+        for (int d = 0; d <= COARSEST; d++) BY_DETAIL[d] = new LongAdder();
+    }
 
     private final IDhApiLevelWrapper wrapper;
     private final ServerLevel level;
@@ -96,6 +111,9 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
                                                ExecutorService pool, Consumer<IDhApiFullDataSource> done) {
         return CompletableFuture.runAsync(() -> {
             if (!RawGround.ready()) throw new IllegalStateException("the terrain is not wired yet");
+            if (ASKED.size() > 200_000) ASKED.clear();
+            if (!ASKED.add(((long) (chunkMinX & 0xFFFFFF) << 32) | ((long) (chunkMinZ & 0xFFFFFF) << 8) | (detail & 0xFF))) AGAIN.increment();
+            BY_DETAIL[Math.max(0, Math.min(COARSEST, detail))].increment();
             fill(chunkMinX * 16, chunkMinZ * 16, detail, source);
             // Never kept past this call: Distant Horizons reuses the object.
             done.accept(source);
@@ -118,7 +136,7 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
                 double g = detail <= SMOOTH_DETAIL ? tile.groundAt(x, z) : tile.ground(k);
                 column.clear();
                 column(tile, k, g, column);
-                source.setApiDataPointColumn(i, j, column);
+                source.setApiDataPointColumn(i, j, STEP, column);
             }
         }
         COLUMNS.add((long) width * width);
@@ -193,7 +211,13 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
     }
 
     static String summary() {
-        return String.format(java.util.Locale.ROOT, "Distant Horizons terrain: %d data sources, %d columns, %.1f ms a source",
-                SOURCES.sum(), COLUMNS.sum(), SOURCES.sum() == 0 ? 0.0 : NANOS.sum() / 1.0e6 / SOURCES.sum());
+        StringBuilder details = new StringBuilder();
+        for (int d = 0; d <= COARSEST; d++) {
+            long n = BY_DETAIL[d].sum();
+            if (n > 0) details.append(details.length() == 0 ? "" : " ").append(d).append(':').append(n);
+        }
+        return String.format(java.util.Locale.ROOT,
+                "Distant Horizons terrain: %d data sources (%d asked for again; by detail %s), %d columns, %.1f ms a source",
+                SOURCES.sum(), AGAIN.sum(), details, COLUMNS.sum(), SOURCES.sum() == 0 ? 0.0 : NANOS.sum() / 1.0e6 / SOURCES.sum());
     }
 }
