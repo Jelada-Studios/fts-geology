@@ -122,6 +122,7 @@ public final class LandmarkSites {
                 }
                 if (relief ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefLandmarks.riftUnder(seed, p, which, cx, cz, bearing)
                         : WorldgenRevision.has(WorldgenRevision.CLEAR_LANDMARKS) && riftUnder(seed, p, which, cx, cz, bearing)) continue;
+                if (!relief && WorldgenRevision.has(WorldgenRevision.LANDMARKS_ASHORE) && !cropAshore(seed, p, which, cx, cz, bearing)) continue;
                 return new Site(which, cx, cz, bearing);
             }
         }
@@ -152,6 +153,36 @@ public final class LandmarkSites {
             }
         }
         return false;
+    }
+
+    /**
+     * How the body of a crop is looked over for the sea: its middle this share of its length and width, at this many
+     * points either way. The crop's outer half is the mountain's foothills and valleys, and a range near a coast reached
+     * the sea with them: asked of the whole crop, no site near spawn was left.
+     */
+    private static final double ASHORE_BODY = 0.5;
+    private static final int ASHORE_LOOK = 3;
+
+    /**
+     * Whether the body of the crop stands on a continent (LANDMARKS_ASHORE, the tall world): only its middle was
+     * asked, and a crop two thousand blocks long ran out over an oceanic plate beside a subduction coast. The
+     * Matterhorn of 1524132292291228941 had its summit there, sixty percent of it basalt over y 300 and none of its own
+     * dark gneiss.
+     */
+    private static boolean cropAshore(long seed, GeologyParams p, int which, int x, int z, double bearing) {
+        double mpb = TerrainFields.METRES_PER_BLOCK / p.horizontal();
+        double along = DemLibrary.landmarkHalfAlong(which) / mpb * ASHORE_BODY;
+        double across = DemLibrary.landmarkHalfAcross(which) / mpb * ASHORE_BODY;
+        double c = Math.cos(bearing), sn = Math.sin(bearing);
+        for (int i = -ASHORE_LOOK; i <= ASHORE_LOOK; i++) {
+            for (int j = -ASHORE_LOOK; j <= ASHORE_LOOK; j++) {
+                double u = along * i / ASHORE_LOOK, v = across * j / ASHORE_LOOK;
+                int px = (int) Math.round(x + u * c - v * sn), pz = (int) Math.round(z + u * sn + v * c);
+                if (com.jeladastudios.ftsgeology.tectonics.TectonicMap.sampleSeededEdges(seed, px, pz, p).first()
+                        .plateKind().isOceanic()) return false;
+            }
+        }
+        return true;
     }
 
     private static boolean tooNear(Site[] out, int made, int x, int z, double apart) {

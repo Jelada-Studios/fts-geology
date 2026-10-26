@@ -902,6 +902,24 @@ final class RiverPieces {
                 }
             }
         }
+        // No lower part right beside the raised one (LAKE_WALLS): the river's bed ran on through the ridge into the
+        // part, its points the main part's, and the raised water stood four blocks over it on both sides of it.
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_WALLS)) {
+            for (int i = 0; i < q.size(); i++) {
+                long k = q.getLong(i);
+                int gi = (int) k, gk = (int) (k >>> 32);
+                for (int di = -1; di <= 1; di++) {
+                    for (int dk = -1; dk <= 1; dk++) {
+                        long nk = ColumnCache.key(gi + di, gk + dk);
+                        if (seen.contains(nk)) continue;
+                        int np = part.get(nk);
+                        if (np < 0 || np == c) continue;
+                        if (level - (water + lift.get(nk)) >= 1.0) return false;
+                    }
+                }
+            }
+        }
         float up = (float) (level - water);
         for (long k : keys) {
             if (part.get(k) != c) continue;

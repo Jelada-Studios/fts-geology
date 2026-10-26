@@ -241,6 +241,18 @@ public final class WorldgenRevision {
      * 3 to 16 block steps of still water along every wet crack, none anywhere else).
      */
     public static final int FISSURE_LEVELS = 42;
+    /**
+     * In the tall world a named mountain only where the whole of its crop stands on a continent (round 195): only the
+     * crop's middle was asked, and the Matterhorn of 1524132292291228941 stood with its summit on an oceanic plate,
+     * its faces basalt.
+     */
+    public static final int LANDMARKS_ASHORE = 42;
+    /**
+     * A part of a lake is raised over a ridge only where no lower part lies beside it (round 195): the river's bed ran
+     * on through the ridge into the raised part, its points the main part's, and a trench four blocks down ran through
+     * the raised water along the river, its sides walls of standing water (seed -55175622416382388, -1630,4199).
+     */
+    public static final int LAKE_WALLS = 42;
     /** What a world made now gets. */
     public static final int CURRENT = 42;
 
