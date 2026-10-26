@@ -197,6 +197,29 @@ public final class HotSpringSites {
         return true;
     }
 
+    /**
+     * Whether a pool here would reach over a rift's crack (FISSURE_LEVELS): its water laid over the crack's mouth hung
+     * over twenty blocks of air, and its floor of calcite filled the crack under it. Read every second column, the
+     * crack being five blocks across at its narrowest.
+     */
+    private static boolean overCrack(int x, int z, int stage) {
+        if (!com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FISSURE_LEVELS)) return false;
+        int reach = crackClearance(stage);
+        for (int dx = -reach; dx <= reach; dx += 2) {
+            for (int dz = -reach; dz <= reach; dz += 2) {
+                if (dx * dx + dz * dz > reach * reach) continue;
+                if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.inCrack(x + dx, z + dz)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** How far a pool of this stage reaches from its centre, blocks: its widest wobbled edge and a block of rim. */
+    public static int crackClearance(int stage) {
+        return (int) Math.ceil(HotSpringShape.radiusFor(stage) * 1.34) + 2;
+    }
+
     /** How far under the pool the source sits: well below the deepest a quake digs. */
     static final int SOURCE_DEPTH = 50;
 
@@ -216,6 +239,7 @@ public final class HotSpringSites {
         int ground = TerrainProbe.groundY(level, x, z);
         if (ground == Integer.MIN_VALUE) return refused(x, z, "no ground for the pool");
         if (ground <= level.getSeaLevel() + 2) return refused(x, z, "pool at sea level");
+        if (overCrack(x, z, Math.max(maxStage, stage))) return refused(x, z, "a rift's crack under the pool");
 
         BlockPos source = place(level, new BlockPos(x, ground, z), ground, maxStage);
         if (source == null) return refused(x, z, "nowhere to seat the source");

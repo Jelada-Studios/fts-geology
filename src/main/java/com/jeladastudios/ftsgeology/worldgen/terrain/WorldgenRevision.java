@@ -233,8 +233,16 @@ public final class WorldgenRevision {
      * stratovolcano taller than itself four kilometres off. In new worlds the mountains stand in other ranges.
      */
     public static final int NAMED_QUIET = 41;
+    /**
+     * A rift's crack holds its water at one level across it, a water table under the ground at the crack's line, and
+     * the carvers keep out from under it; no hot spring's pool is laid over a crack (round 194). Each column stood its
+     * water a few blocks over its own floor: the crack's shallower sides held theirs up to fifteen blocks over the
+     * middle's with nothing between, and caves cut under the water left it hanging over air (the long world's seed:
+     * 3 to 16 block steps of still water along every wet crack, none anywhere else).
+     */
+    public static final int FISSURE_LEVELS = 42;
     /** What a world made now gets. */
-    public static final int CURRENT = 41;
+    public static final int CURRENT = 42;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

@@ -278,20 +278,13 @@ public final class ReliefGround {
             long h = segmentHash(seed, k);
             double lateral = segmentLateral(seed, h, along, k);
             double half = segmentHalf(h);
-            double full = FISSURE_DEPTH_MIN + (FISSURE_DEPTH_MAX - FISSURE_DEPTH_MIN)
-                    * com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x22L));
-            double here = full * taper * stretch;
+            double here = segmentDepth(h) * taper * stretch;
             double dist = Math.abs(across - lateral);
             if (dist > half + FISSURE_WALL) continue;
             double d = here * (1.0 - smooth((dist - (half - 0.5)) / FISSURE_EDGE));
             if (d > drop) {
                 drop = d;
-                // What stands in the bottom: water in three segments in five, the rest dry. No lava: a continental rift
-                // opens slowly, and lava stands in an open fissure only while an eruption runs (FissureEruptions);
-                // Thingvellir's cracks are dry or hold groundwater.
-                double r = com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x33L));
-                int want = r < 0.6 ? 2 + (int) (3.0 * com.jeladastudios.ftsgeology.util.SeedHash.rand01(
-                        com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x44L))) : 0;
+                int want = segmentWater(h);
                 // The water stands to the crack's end (RIFT_ECHELON): a crack three deep still holds a block of it.
                 // Dry from six blocks up, the water went thirty blocks before the crack did, and the end read as a gap.
                 pool = echelon ? (want > 0 && d >= 3.0 ? Math.max(1, Math.min(want, (int) (d * 0.3))) : 0)
@@ -302,7 +295,111 @@ public final class ReliefGround {
         if (depth < 1.0) return null;
         if (com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()
                 && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(x, z).within(FISSURE_RIVER)) return null;
+        // Off the lakes as well (FISSURE_LEVELS): a crack run into a lake's shore left the lake's water standing over a
+        // wall a block thick, the crack ten blocks down beside it (the long world's seed, 205,-2374).
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FISSURE_LEVELS)
+                && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()
+                && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.lakeNear(x, z, (int) FISSURE_RIVER)) return null;
         return new Fissure(drop, depth, pool, false);
+    }
+
+    /** The crack's full depth for segment {@code k}'s dice, before its ends and the stretch take it down. */
+    private static double segmentDepth(long h) {
+        return FISSURE_DEPTH_MIN + (FISSURE_DEPTH_MAX - FISSURE_DEPTH_MIN)
+                * com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x22L));
+    }
+
+    /**
+     * How deep the water in segment {@code k}'s crack stands at its deepest, blocks: in three segments in five two to
+     * four, the rest dry. No lava: a continental rift opens slowly, and lava stands in an open fissure only while an
+     * eruption runs (FissureEruptions); Thingvellir's cracks are dry or hold groundwater.
+     */
+    private static int segmentWater(long h) {
+        double r = com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x33L));
+        return r < 0.6 ? 2 + (int) (3.0 * com.jeladastudios.ftsgeology.util.SeedHash.rand01(
+                com.jeladastudios.ftsgeology.util.SeedHash.mix(h ^ 0x44L))) : 0;
+    }
+
+    /** How far under its floor a dry segment's water table lies (FISSURE_LEVELS): out of the crack, and blended across an overlap. */
+    private static final double DRY_TABLE = 4.0;
+    /** The least the water in a crack stands under the column's own ground, blocks. */
+    private static final int WATER_UNDER_LIP = 2;
+    /** How much rock between two overlapping cracks lets each keep its own water table, blocks. */
+    private static final double CRACKS_APART = 6.0;
+
+    /**
+     * The top of the water standing in a rift's crack at a column (FISSURE_LEVELS, round 194), {@code floor} the top of
+     * the column's ground; {@link Integer#MIN_VALUE} for none. The water stands at one level across the crack: a water
+     * table under the ground of the crack's own line, as deep there as the crack less its water, filling every column
+     * whose floor is under it. Where two segments' cracks come together in their overlap, the line and the table's
+     * depth are blended by how much of each segment is there, so the two agree where they meet and a dry crack takes
+     * the water of a wet one it runs into; apart, each keeps its own, a wall of rock between them. Before, each column
+     * stood its water a few blocks over its own floor, and the crack's shallower sides held theirs up to fifteen blocks
+     * over the middle's with nothing to hold it.
+     */
+    public static int fissureWaterTop(int x, int z, int floor) {
+        if (!Relief.active()) return Integer.MIN_VALUE;
+        long seed = Relief.seed();
+        PlateSample s = LargeForm.riftAt(seed, Relief.params(), x, z);
+        if (s == null) return Integer.MIN_VALUE;
+        double stretch = stretchOf(seed, s);
+        if (stretch < 0.05) return Integer.MIN_VALUE;
+        double along = s.along(), across = acrossOf(s);
+        double weight = 0.0, lateral = 0.0, table = 0.0;
+        double[] lat = new double[2], half = new double[2], own = new double[2];
+        int n = 0, mine = -1;
+        int k1 = (int) Math.floor(along / FISSURE_SEG);
+        for (int k = k1; k <= k1 + 1; k++) {
+            double taper = segmentTaper(along, k);
+            if (taper <= 0.0) continue;
+            long h = segmentHash(seed, k);
+            double deep = segmentDepth(h) * stretch;
+            int want = segmentWater(h);
+            lat[n] = segmentLateral(seed, h, along, k);
+            half[n] = segmentHalf(h);
+            own[n] = want > 0 ? deep - want : deep + DRY_TABLE;
+            weight += taper;
+            lateral += taper * lat[n];
+            table += taper * own[n];
+            if (mine < 0 || Math.abs(across - lat[n]) < Math.abs(across - lat[mine])) mine = n;
+            n++;
+        }
+        if (weight <= 0.0) return Integer.MIN_VALUE;
+        lateral /= weight;
+        table /= weight;
+        if (n == 2) {
+            // How far apart the two cracks run here: blended where they touch, their own where rock stands between.
+            double gap = Math.abs(lat[0] - lat[1]) - (half[0] + half[1] + 2.0 * FISSURE_EDGE);
+            double b = 1.0 - smooth(gap / CRACKS_APART);
+            lateral = b * lateral + (1.0 - b) * lat[mine];
+            table = b * table + (1.0 - b) * own[mine];
+        }
+        // The point of the line across from this column: across grows away from the neighbouring plate on one side and
+        // towards it on the other (acrossOf), the boundary's normal pointing at the neighbour.
+        double shift = (lateral - across) * (Long.compareUnsigned(s.plateId(), s.neighbourId()) < 0 ? 1.0 : -1.0);
+        double lip = heightAt(x - shift * s.faultNormalX(), z - shift * s.faultNormalZ());
+        int top = Math.min((int) Math.floor(lip - table), (int) Math.floor(tileAt(x, z).heightAt(x, z)) - WATER_UNDER_LIP);
+        return top > floor ? top : Integer.MIN_VALUE;
+    }
+
+    /** The tiles' ground at a point between columns, before any crack is cut: smooth from one column's line point to the next. */
+    static double heightAt(double x, double z) {
+        int tx = (int) Math.floor(x) >> SHIFT, tz = (int) Math.floor(z) >> SHIFT;
+        Tile t = tile(tx, tz);
+        double lx = x - (tx << SHIFT), lz = z - (tz << SHIFT);
+        int i = Math.max(0, Math.min(N - 2, (int) (lx / STEP))), j = Math.max(0, Math.min(N - 2, (int) (lz / STEP)));
+        double fx = (lx - i * STEP) / STEP, fz = (lz - j * STEP) / STEP;
+        float[] a = t.height();
+        double a00 = a[i * N + j], a10 = a[(i + 1) * N + j], a01 = a[i * N + j + 1], a11 = a[(i + 1) * N + j + 1];
+        return (a00 * (1 - fx) + a10 * fx) * (1 - fz) + (a01 * (1 - fx) + a11 * fx) * fz;
+    }
+
+    /** Whether a column of a made world lies in a rift's crack, for the hot springs: a crack there at least a block deep. */
+    public static boolean inCrack(int x, int z) {
+        if (!Relief.active() || !tileAt(x, z).rift()) return false;
+        Fissure f = fissureAt(x, z);
+        return f != null && f.drop() >= 1.0;
     }
 
     /** One side of the rift's line counted positive, the same side from either plate. */

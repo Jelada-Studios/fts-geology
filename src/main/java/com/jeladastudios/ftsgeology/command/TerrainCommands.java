@@ -549,6 +549,15 @@ public final class TerrainCommands {
         return packed;
     }
 
+    /** The level the water in a rift's crack stands to at a column (FISSURE_LEVELS), for the readout; empty without it. */
+    private static String fissureWater(int x, int z) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FISSURE_LEVELS)) return "";
+        int floor = com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.top(x, z);
+        int w = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.fissureWaterTop(x, z, floor);
+        return w == Integer.MIN_VALUE ? ", dry" : ", water to y " + w;
+    }
+
     /** The plate density fields at this column, as the terrain generator sees them, and the seeds in play. */
     static int terrainHere(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
@@ -591,8 +600,9 @@ public final class TerrainCommands {
                     com.jeladastudios.ftsgeology.worldgen.relief.Relief.arc(at.getX(), at.getZ()),
                     com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.top(at.getX(), at.getZ()),
                     com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHere(at.getX(), at.getZ()),
-                    fissure == null ? "" : String.format(Locale.ROOT, ", fissure drop %.1f depth %.1f pool %d%s",
-                            fissure.drop(), fissure.depth(), fissure.pool(), fissure.lava() ? " lava" : ""));
+                    fissure == null ? "" : String.format(Locale.ROOT, ", fissure drop %.1f depth %.1f pool %d%s%s",
+                            fissure.drop(), fissure.depth(), fissure.pool(), fissure.lava() ? " lava" : "",
+                            fissureWater(at.getX(), at.getZ())));
             source.sendSuccess(() -> Component.literal(kernels).withStyle(ChatFormatting.GRAY), false);
         }
         String made = com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.describe(level);

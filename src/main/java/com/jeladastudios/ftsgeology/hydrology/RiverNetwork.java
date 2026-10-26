@@ -311,6 +311,18 @@ public final class RiverNetwork {
         return lake;
     }
 
+    /**
+     * Whether a drawn lake's water lies at a column or within {@code margin} blocks of it, read at the column and at
+     * eight points round it: for a rift's crack, which keeps off the lakes as it does off the channels.
+     */
+    public static boolean lakeNear(int x, int z, int margin) {
+        if (lattice == null) return false;
+        int d = (int) Math.round(margin * 0.7);
+        return lakeAt(x, z) != null || lakeAt(x + margin, z) != null || lakeAt(x - margin, z) != null
+                || lakeAt(x, z + margin) != null || lakeAt(x, z - margin) != null || lakeAt(x + d, z + d) != null
+                || lakeAt(x + d, z - d) != null || lakeAt(x - d, z + d) != null || lakeAt(x - d, z - d) != null;
+    }
+
     /** Whether, since {@link #within} began on this thread, a square was read as empty for want of waiting. */
     static boolean cutShort() {
         return SHORT.get()[0];

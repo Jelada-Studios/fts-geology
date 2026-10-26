@@ -238,12 +238,17 @@ public final class SurfaceFeatures {
         if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_ECHELON)
                 && com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(x, z) > 0) {
+            // Since FISSURE_LEVELS no nearer than the widest pool reaches: one laid over the crack hung over its air.
+            double clear = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                    com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FISSURE_LEVELS)
+                    ? HotSpringSites.crackClearance(HotSpringShape.MAX_STAGE) : 0;
             double best = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.stripDistance(x, z, 64.0);
             if (best < 0) best = 64.0;
+            else if (best < clear) best = Double.MAX_VALUE;
             for (int i = 0; i < AXIS_SPRING_TRIES; i++) {
                 int cx = cp.getMinBlockX() + rng.nextInt(12) + 2, cz = cp.getMinBlockZ() + rng.nextInt(12) + 2;
                 double d = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.stripDistance(cx, cz, 64.0);
-                if (d >= 0 && d < best) {
+                if (d >= clear && d < best) {
                     best = d;
                     x = cx;
                     z = cz;

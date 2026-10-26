@@ -118,13 +118,13 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
     public CompletableFuture<ChunkAccess> fillFromNoise(Executor executor, Blender blender, RandomState random,
                                                         StructureManager structures, ChunkAccess chunk) {
         return CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("wgen_fill_relief", () -> {
-            int[] top = new int[256];
+            int[] top = new int[256], pool = new int[256];
             float[] part = new float[256];
-            fill(chunk, random, top, part);
+            fill(chunk, random, top, part, pool);
             int lowest = Integer.MAX_VALUE;
             for (int t : top) lowest = Math.min(lowest, t);
             net.minecraft.world.level.biome.BiomeManager biomes = surface(chunk, random, structures, lowest - BAND - 1);
-            if (biomes != null) carve(chunk, random, biomes, top);
+            if (biomes != null) carve(chunk, random, biomes, top, pool);
             geology(chunk);
             drift(chunk, top, part);
             salt(chunk, top);
@@ -214,7 +214,8 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
      * in them, by their biome, and writes nothing but the chunk being carved; so it is done here as vanilla does it,
      * the neighbours' biomes asked of the biome source, and leaves the single queue too.
      */
-    private void carve(ChunkAccess chunk, RandomState random, net.minecraft.world.level.biome.BiomeManager biomes, int[] top) {
+    private void carve(ChunkAccess chunk, RandomState random, net.minecraft.world.level.biome.BiomeManager biomes, int[] top,
+                       int[] pool) {
         if (!(chunk instanceof net.minecraft.world.level.chunk.ProtoChunk proto)) return;
         long t0 = System.nanoTime();
         var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
@@ -222,6 +223,8 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         var step = net.minecraft.world.level.levelgen.GenerationStep.Carving.AIR;
         guardRivers(chunk, step);
         guardSea(proto, step, top);
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FISSURE_LEVELS)) guardCracks(proto, step, top, pool);
         net.minecraft.world.level.biome.Climate.Sampler sampler = random.sampler();
         net.minecraft.world.level.biome.BiomeManager carving = biomes.withDifferentSource(
                 (x, y, z) -> biomeSource.getNoiseBiome(x, y, z, sampler));
@@ -276,6 +279,47 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
                 for (int y = Math.max(bottom, t - SEA_ROOF); y <= SEA_TOP; y++) mask.set(dx, y, dz);
             }
         }
+    }
+
+    /**
+     * The same for the water standing in a rift's crack (FISSURE_LEVELS): a cave cut under it took the crack's floor
+     * and left the water hanging over air, three blocks of it over a three-block gap (the long world's seed, round 194).
+     */
+    private static void guardCracks(net.minecraft.world.level.chunk.ProtoChunk chunk,
+                                    net.minecraft.world.level.levelgen.GenerationStep.Carving step, int[] top, int[] pool) {
+        net.minecraft.world.level.chunk.CarvingMask mask = chunk.getOrCreateCarvingMask(step);
+        int bottom = chunk.getMinBuildHeight();
+        int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
+        // The water's own columns and the rock beside them: a cave cut in the wall at the water's height let it out
+        // as surely as one under it. The water just over the chunk's edge is asked about, its wall being this chunk's.
+        for (int dx = -1; dx <= 16; dx++) {
+            for (int dz = -1; dz <= 16; dz++) {
+                boolean in = dx >= 0 && dx < 16 && dz >= 0 && dz < 16;
+                if (!in && (dx < 0 || dx > 15) && (dz < 0 || dz > 15)) continue;
+                int t, w;
+                if (in) {
+                    t = top[dx * 16 + dz];
+                    w = pool[dx * 16 + dz];
+                } else {
+                    int x = minX + dx, z = minZ + dz;
+                    if (!ReliefGround.tileAt(x, z).rift() || ReliefGround.fissureAt(x, z) == null) continue;
+                    t = (int) Math.floor(RiverDensity.cut(x, z, ReliefGround.groundAt(x, z)));
+                    w = ReliefGround.fissureWaterTop(x, z, t);
+                }
+                if (w <= t) continue;
+                int lo = Math.max(bottom, t - SEA_ROOF);
+                guard(mask, dx, dz, lo, w);
+                guard(mask, dx + 1, dz, lo, w);
+                guard(mask, dx - 1, dz, lo, w);
+                guard(mask, dx, dz + 1, lo, w);
+                guard(mask, dx, dz - 1, lo, w);
+            }
+        }
+    }
+
+    private static void guard(net.minecraft.world.level.chunk.CarvingMask mask, int dx, int dz, int lo, int hi) {
+        if (dx < 0 || dx > 15 || dz < 0 || dz > 15) return;
+        for (int y = lo; y <= hi; y++) mask.set(dx, y, dz);
     }
 
     private static final LongAdder SURFACE_NANOS = new LongAdder();
@@ -336,15 +380,19 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
     private static final BlockState DEEPSLATE = Blocks.DEEPSLATE.defaultBlockState()
             .setValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS, net.minecraft.core.Direction.Axis.Y);
 
-    private ChunkAccess fill(ChunkAccess chunk, RandomState random, int[] top, float[] part) {
+    /**
+     * @param pool filled with the level the water or lava standing in the bottom of a rift's fissure stands up to,
+     *             where there is any, {@link Integer#MIN_VALUE} elsewhere
+     */
+    private ChunkAccess fill(ChunkAccess chunk, RandomState random, int[] top, float[] part, int[] pool) {
         long t0 = System.nanoTime();
         int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
         int minY = chunk.getMinBuildHeight(), maxY = chunk.getMaxBuildHeight() - 1;
         int lowest = Integer.MAX_VALUE, highest = Integer.MIN_VALUE;
-        // Water or lava standing in the bottom of a rift's fissure: the level it stands up to, where there is any.
-        int[] pool = new int[256];
         boolean[] lava = new boolean[256];
         boolean rift = ReliefGround.tileAt(minX, minZ).rift();
+        boolean levels = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FISSURE_LEVELS);
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int k = dx * 16 + dz;
@@ -355,8 +403,11 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
                 pool[k] = Integer.MIN_VALUE;
                 if (rift) {
                     ReliefGround.Fissure f = ReliefGround.fissureAt(minX + dx, minZ + dz);
-                    if (f != null && f.pool() > 0 && t + f.pool() <= maxY) {
-                        pool[k] = t + f.pool();
+                    // One level across the crack (FISSURE_LEVELS); before, each column's water stood on its own floor.
+                    int w = f == null ? Integer.MIN_VALUE : levels ? ReliefGround.fissureWaterTop(minX + dx, minZ + dz, t)
+                            : f.pool() > 0 ? t + f.pool() : Integer.MIN_VALUE;
+                    if (w > t && w <= maxY) {
+                        pool[k] = w;
                         lava[k] = f.lava();
                     }
                 }
