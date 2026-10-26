@@ -404,7 +404,11 @@ public final class FeltShaking {
     }
 
     public static void tick(MinecraftServer server) {
-        if (QUAKES.isEmpty()) return;
+        if (QUAKES.isEmpty()) {
+            STILL.clear();
+            return;
+        }
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) watchStill(p, server.overworld().getGameTime());
         QUAKES.removeIf(q -> {
             ServerLevel level = server.getLevel(q.dimension);
             if (level == null) return true;
@@ -414,6 +418,29 @@ public final class FeltShaking {
             for (ServerPlayer p : level.players()) feel(level, q, p, now);
             return false;
         });
+    }
+
+    /**
+     * Where each player stood, and since when, while a quake is about ({x, y, z, tick}): Mercalli II is what "a few people
+     * at rest" feel, and a player running or flying through it felt a magnitude 3 thirty kilometres away.
+     */
+    private static final Map<UUID, double[]> STILL = new HashMap<>();
+    /** Ticks of standing still before a faint quake is felt, and the drift that still counts as standing. */
+    private static final int REST_TICKS = 40;
+    private static final double REST_DRIFT = 0.15;
+
+    private static void watchStill(ServerPlayer p, long now) {
+        double[] s = STILL.get(p.getUUID());
+        if (s == null || p.distanceToSqr(s[0], s[1], s[2]) > REST_DRIFT * REST_DRIFT) {
+            STILL.put(p.getUUID(), new double[]{p.getX(), p.getY(), p.getZ(), now});
+        }
+    }
+
+    /** Whether a player is at rest for a faint quake: asleep, or not moved for {@link #REST_TICKS}. */
+    private static boolean atRest(ServerPlayer p, long now) {
+        if (!GeyserConfig.QUAKE_FAINT_AT_REST.get() || p.isSleeping()) return true;
+        double[] s = STILL.get(p.getUUID());
+        return s != null && now - (long) s[3] >= REST_TICKS;
     }
 
     private static void feel(ServerLevel level, Quake q, ServerPlayer p, long now) {
@@ -427,8 +454,10 @@ public final class FeltShaking {
         }
         double floor = floor();
         if (intensity < floor) return;
-        // Under a light quake's shaking (Mercalli III) only a faint tremor in the view and a far rumble: nothing told.
+        // Under a light quake's shaking (Mercalli III) only a faint tremor in the view and a far rumble: nothing told, and
+        // only to a player at rest.
         boolean faint = intensity < FELT;
+        if (faint && !atRest(p, now)) return;
         long sent = q.startAt + ruptureDelay(q.epicentre, at);
         long pAt = sent + travelTicks(d[0], q.depthMetres, SeismicWave.VP);
         long sAt = sent + travelTicks(d[0], q.depthMetres, SeismicWave.VS);

@@ -745,6 +745,10 @@
 	#written. 3 turns the faint ones off; 2 is felt twice as often as 2.5.
 	#Range: 1.0 ~ 3.0
 	quakeFeltFloor = 2.5
+	#A faint quake (under Mercalli III) is felt only by a player at rest: one who has not moved for
+	#two seconds, or is asleep. Walking, riding or flying, it passes unnoticed, as it does in life,
+	#where only a few people sitting or lying still feel one. The seismographs record it either way.
+	faintQuakesOnlyAtRest = true
 	#A quake's size, place and depth are told only to a player near a seismograph that recorded
 	#it (or a station terminal on the network): without one a player only feels it -- the P wave
 	#and then the S wave and how hard it shook. The instruments' screens list every quake heard.

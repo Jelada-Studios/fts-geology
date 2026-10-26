@@ -188,6 +188,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.DoubleValue INDUCED_QUAKE_RATE;
     public static final ForgeConfigSpec.DoubleValue SMALL_QUAKE_RATE;      // small quakes a day per stretch
     public static final ForgeConfigSpec.DoubleValue QUAKE_FELT_FLOOR;      // the faintest shaking felt
+    public static final ForgeConfigSpec.BooleanValue QUAKE_FAINT_AT_REST;  // faint quakes felt only standing still
     public static final ForgeConfigSpec.BooleanValue QUAKE_INFO_NEEDS_INSTRUMENT; // size and place only off an instrument
     public static final ForgeConfigSpec.IntValue QUAKE_MAX_FISSURE_DEPTH;  // divergent rift depth cap
     public static final ForgeConfigSpec.IntValue QUAKE_MAX_RUPTURE;        // cap on rupture length, blocks
@@ -1094,6 +1095,11 @@ public final class GeyserConfig {
                         "between this and 3 a quake is only a faint tremor in the view and a far rumble, with nothing",
                         "written. 3 turns the faint ones off; 2 is felt twice as often as 2.5.")
                 .defineInRange("quakeFeltFloor", 2.5, 1.0, 3.0);
+        QUAKE_FAINT_AT_REST = b
+                .comment("A faint quake (under Mercalli III) is felt only by a player at rest: one who has not moved for",
+                        "two seconds, or is asleep. Walking, riding or flying, it passes unnoticed, as it does in life,",
+                        "where only a few people sitting or lying still feel one. The seismographs record it either way.")
+                .define("faintQuakesOnlyAtRest", true);
         QUAKE_INFO_NEEDS_INSTRUMENT = b
                 .comment("A quake's size, place and depth are told only to a player near a seismograph that recorded",
                         "it (or a station terminal on the network): without one a player only feels it -- the P wave",
