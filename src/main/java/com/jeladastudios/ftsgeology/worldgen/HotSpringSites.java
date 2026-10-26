@@ -71,7 +71,8 @@ public final class HotSpringSites {
     private static final java.util.concurrent.atomic.LongAdder PLACED = new java.util.concurrent.atomic.LongAdder();
 
     public static String summary() {
-        StringBuilder sb = new StringBuilder("hot spring sites: ").append(PLACED.sum()).append(" placed");
+        StringBuilder sb = new StringBuilder("hot spring sites: ").append(PLACED.sum()).append(" placed, ")
+                .append(HotSpringShape.rills()).append(" overflowing into water");
         REFUSALS.forEach((k, v) -> sb.append(", ").append(v.sum()).append(' ').append(k));
         return sb.toString();
     }
@@ -167,13 +168,18 @@ public final class HotSpringSites {
         String why = "no pool could be built";
         boolean held = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEEDED_SITES);
+        List<SpringSourceBlockEntity> built = new java.util.ArrayList<>();
         for (int i = 0; i < terraces; i++) {
             if (held && !onHeldGround(x, z, px, pz)) { why = "the edge of the ground held for it"; break; }
             // A pool that would reach into an unloaded chunk ends the chain rather than loading it.
             if (!areaLoaded(level, (px - POOL_REACH) >> 4, (pz - POOL_REACH) >> 4,
                     (px + POOL_REACH) >> 4, (pz + POOL_REACH) >> 4)) { why = "an unloaded chunk within pool reach"; break; }
             // Every pool is a mineral water line run to maturity: the same builder as after a quake.
-            if (openSpring(level, px, pz, chainStage, stage)) placed++;
+            SpringSourceBlockEntity be = openSpringAt(level, px, pz, chainStage, stage);
+            if (be != null) {
+                placed++;
+                built.add(be);
+            }
             // Step downhill clear of this pool's widest wobbled edge, with bearing and stride varied so
             // the chain wanders.
             int stride = (int) Math.ceil(matureR * 1.34) * 2 + 2 + SiteDice.of(level).nextInt(4);
@@ -189,12 +195,37 @@ public final class HotSpringSites {
             if (waterY <= lo - 6) break;
         }
         if (placed == 0) return refused(x, z, why);
+        int rills = layRills(level, built);
         PLACED.increment();
         // Logged so the stage distribution can be counted.
         com.jeladastudios.ftsgeology.util.Diagnostics.info(
-                "Hot spring at {},{}: {} pool(s), stage {}, relief {}, basin {}",
-                x, z, placed, chainStage, relief, String.format("%.2f", basinHere));
+                "Hot spring at {},{}: {} pool(s), stage {}, relief {}, basin {}, {} running on into water",
+                x, z, placed, chainStage, relief, String.format("%.2f", basinHere), rills);
         return true;
+    }
+
+    /**
+     * The overflow of each pool of a system that spills into standing water, run to it as a thin stream (SPRING_RILLS):
+     * every way is found first, with the whole chain built, and only then laid, so no stream is taken for the water the
+     * next one runs into and none runs where a lower terrace was still to be built.
+     *
+     * @return how many pools got one
+     */
+    private static int layRills(ServerLevel level, List<SpringSourceBlockEntity> built) {
+        if (com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.active() || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SPRING_RILLS)) return 0;
+        List<HotSpringShape.Rill> ways = new java.util.ArrayList<>();
+        for (int i = 0; i < built.size(); i++) {
+            SpringSourceBlockEntity be = built.get(i);
+            long[] below = i + 1 < built.size() ? built.get(i + 1).poolCells() : null;
+            HotSpringShape.Rill r = HotSpringShape.overflow(level, be.poolCells(), be.waterLine(), be.stage(), below);
+            if (r != null) ways.add(r);
+        }
+        int laid = 0;
+        for (HotSpringShape.Rill r : ways) {
+            if (HotSpringShape.layRill(level, r)) laid++;
+        }
+        return laid;
     }
 
     /**
@@ -236,21 +267,30 @@ public final class HotSpringSites {
 
     /** Seats a mineral water line and runs it up to a spring. The only way a hot spring is built. */
     static boolean openSpring(ServerLevel level, int x, int z, int maxStage, int stage) {
+        return openSpringAt(level, x, z, maxStage, stage) != null;
+    }
+
+    /** {@link #openSpring}, giving the spring built, or null where none was. */
+    private static SpringSourceBlockEntity openSpringAt(ServerLevel level, int x, int z, int maxStage, int stage) {
         int ground = TerrainProbe.groundY(level, x, z);
-        if (ground == Integer.MIN_VALUE) return refused(x, z, "no ground for the pool");
-        if (ground <= level.getSeaLevel() + 2) return refused(x, z, "pool at sea level");
-        if (overCrack(x, z, Math.max(maxStage, stage))) return refused(x, z, "a rift's crack under the pool");
+        if (ground == Integer.MIN_VALUE) return unbuilt(x, z, "no ground for the pool");
+        if (ground <= level.getSeaLevel() + 2) return unbuilt(x, z, "pool at sea level");
+        if (overCrack(x, z, Math.max(maxStage, stage))) return unbuilt(x, z, "a rift's crack under the pool");
 
         BlockPos source = place(level, new BlockPos(x, ground, z), ground, maxStage);
-        if (source == null) return refused(x, z, "nowhere to seat the source");
-        if (!(level.getBlockEntity(source) instanceof SpringSourceBlockEntity be)) return refused(x, z, "source did not seat");
+        if (source == null) return unbuilt(x, z, "nowhere to seat the source");
+        if (!(level.getBlockEntity(source) instanceof SpringSourceBlockEntity be)) return unbuilt(x, z, "source did not seat");
 
         BlockPos vent = new BlockPos(x, ground, z);
         be.setVent(vent);
-        boolean built = be.growTo(level, stage);
-        if (built) boreConduit(level, source, ground);
-        else refused(x, z, "the pool would not grow");
-        return built;
+        if (!be.growTo(level, stage)) return unbuilt(x, z, "the pool would not grow");
+        boreConduit(level, source, ground);
+        return be;
+    }
+
+    private static SpringSourceBlockEntity unbuilt(int x, int z, String why) {
+        refused(x, z, why);
+        return null;
     }
 
     /**

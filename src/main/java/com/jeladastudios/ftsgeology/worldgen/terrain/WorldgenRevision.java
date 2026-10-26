@@ -253,6 +253,12 @@ public final class WorldgenRevision {
      * the raised water along the river, its sides walls of standing water (seed -55175622416382388, -1630,4199).
      */
     public static final int LAKE_WALLS = 42;
+    /**
+     * A hot spring that spills into standing water runs into it (round 195): the terraces of a chain stood a few blocks
+     * apart, each held at its own level, with only a dry streak of crust from one down to the next. The overflow now
+     * runs in a thin stream of still water over its streak and falls into the pool below.
+     */
+    public static final int SPRING_RILLS = 42;
     /** What a world made now gets. */
     public static final int CURRENT = 42;
 
