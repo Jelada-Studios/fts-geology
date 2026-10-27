@@ -175,6 +175,11 @@ final class RiverPieces {
     /** Cells drawn as one curve, and cells where the curve strayed and the old way was drawn instead. */
     final LongAdder curved = new LongAdder(), cornered = new LongAdder();
     final int areaMin;
+    /**
+     * The catchment a lake's outflow needs for the lake to be drawn: the old smallest river's, whatever the smallest river
+     * drawn now (SMALL_STREAMS), so the smaller streams do not bring a pond into every dimple their heads lie in.
+     */
+    static final int LAKE_MIN = RiverNetwork.AREA_MIN;
     /** Blocks between the points a way is traced over and a lake is flooded on. */
     final int grid;
     private final long seed;
@@ -347,7 +352,7 @@ final class RiverPieces {
         boolean yes = false;
         boolean closed = held(lake);
         for (long m : lake.members) {
-            if (closed ? lat.area(m) >= areaMin : outlet(lake, m) != Long.MIN_VALUE) {
+            if (closed ? lat.area(m) >= LAKE_MIN : outlet(lake, m) != Long.MIN_VALUE) {
                 yes = true;
                 break;
             }
@@ -359,7 +364,7 @@ final class RiverPieces {
     /** Where a river leaves a lake from this member, or {@link Long#MIN_VALUE}. */
     private long outlet(DrainageLattice.Lake lake, long m) {
         long out = lake.next.get(m);
-        if (out == Long.MIN_VALUE || Arrays.binarySearch(lake.members, out) >= 0 || lat.area(m) < areaMin) {
+        if (out == Long.MIN_VALUE || Arrays.binarySearch(lake.members, out) >= 0 || lat.area(m) < LAKE_MIN) {
             return Long.MIN_VALUE;
         }
         return out;
@@ -1953,7 +1958,10 @@ final class RiverPieces {
      * worth of water.
      */
     private double halfFor(int area) {
-        double t = (Math.sqrt(area / (double) areaMin) - 1.0) / (Math.sqrt(lat.areaCap / (double) areaMin) - 1.0);
+        // On the ruler of the old smallest river (AREA_MIN), so a world drawing smaller streams (SMALL_STREAMS) gives
+        // every river it had the width it had, and the new streams the narrowest.
+        double from = RiverNetwork.AREA_MIN;
+        double t = (Math.sqrt(area / from) - 1.0) / (Math.sqrt(lat.areaCap / from) - 1.0);
         t = Math.max(0.0, Math.min(1.0, t));
         return HALF_MIN + (HALF_GROWN * h - HALF_MIN) * Math.pow(t, WIDEN);
     }

@@ -41,6 +41,8 @@ public final class RiverNetwork {
      * cent of the ground in a channel, near the old rivers' share, and 64 halved it.
      */
     static final int AREA_MIN = 32, AREA_CAP = 2048;
+    /** The smallest river in relief worlds made since SMALL_STREAMS: about ten square kilometres in the tall layout. */
+    static final int AREA_MIN_SMALL = 16;
     /**
      * How much bigger a river beside a node has to be to take its water in (relief world), and how big it has to be
      * at least, in nodes: twice what a river begins at.
@@ -208,7 +210,13 @@ public final class RiverNetwork {
         INDEX.clear();
         RiverFlow.clear();
         horizontal = h;
-        pieces = new RiverPieces(l, g, h, AREA_MIN);
+        // From SMALL_STREAMS on the relief world draws streams from half the catchment: its belts had a quarter fewer
+        // rivers of twenty square kilometres and over than real ranges (HydroRIVERS, round 196), the streams between the
+        // parallel ones missing, and every stream of ten to twenty left out besides.
+        boolean small = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
+                && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SMALL_STREAMS);
+        pieces = new RiverPieces(l, g, h, small ? AREA_MIN_SMALL : AREA_MIN);
         ground = g;
         lattice = l;
     }
