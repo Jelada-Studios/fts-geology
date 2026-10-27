@@ -190,6 +190,8 @@
   "command.fts_geology.placed_here": "Placed %s here (suitability gate bypassed). Large volcanoes build over a few seconds.",
   "command.fts_geology.cannot_place_here": "Could not place %s here.",
   "command.fts_geology.field.searching": "Looking for the nearest large volcano...",
+  "command.fts_geology.field.progress": "Still looking: out to about %s blocks (ring %s of %s).",
+  "command.fts_geology.field.superseded": "Volcano search called off: a new one was started.",
   "command.fts_geology.field.none": "No large volcano within about %s blocks. They form on subduction arcs, rifts and mantle plumes, on land and in the sea, in terrain generated with the mod installed.",
   "volcano.fts_geology.kind.stratovolcano": "stratovolcano",
   "volcano.fts_geology.kind.shield": "shield volcano",

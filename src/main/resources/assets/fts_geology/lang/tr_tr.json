@@ -190,6 +190,8 @@
   "command.fts_geology.placed_here": "Buraya %s kuruldu (uygunluk kontrolü atlandı). Büyük volkanlar birkaç saniyede inşa edilir.",
   "command.fts_geology.cannot_place_here": "Buraya %s kurulamadı.",
   "command.fts_geology.field.searching": "En yakın büyük volkan aranıyor...",
+  "command.fts_geology.field.progress": "Arama sürüyor: yaklaşık %s bloğa kadar bakıldı (halka %s / %s).",
+  "command.fts_geology.field.superseded": "Volkan araması durduruldu: yenisi başlatıldı.",
   "command.fts_geology.field.none": "Yaklaşık %s blok içinde büyük volkan yok. Dalma-batma yaylarında, riftlerde ve manto sorgucu üstünde, karada ve denizde, mod kuruluyken üretilen arazide oluşurlar.",
   "volcano.fts_geology.kind.stratovolcano": "stratovolkan",
   "volcano.fts_geology.kind.shield": "kalkan volkan",

@@ -84,7 +84,15 @@ public final class VolcanoField {
      * down, at type ordinal times {@link #REASONS} plus the reason; how many were in each setting; and how alive those
      * on land and live islands were.
      */
-    public record Found(Site site, int count, int[] byType, int[] refused, int[] bySetting, int[] byActivity) {}
+    public record Found(Site site, int count, int[] byType, int[] refused, int[] bySetting, int[] byActivity,
+                        int ringsSearched) {}
+
+    /** A search's view of itself: whether it should give up, and word of each ring of cells worked out. */
+    public interface Watch {
+        boolean stopped();
+
+        void ring(int done, int of);
+    }
 
     /** Why a candidate was turned down: water under it, broken ground, a structure due, anything else. */
     public static final int WATER = 0, RELIEF = 1, STRUCTURE = 2, OTHER = 3, REASONS = 4;
@@ -118,7 +126,7 @@ public final class VolcanoField {
      * The cell, its margin and the plume pull in this world: the base sizes times the horizontal scale, since a
      * large volcano is built that much bigger ({@link VolcanoPlan#largeScale}) and the margin has to keep clear of it.
      */
-    static int cell() { return (int) Math.round(CELL_BASE * com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().horizontal()); }
+    public static int cell() { return (int) Math.round(CELL_BASE * com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().horizontal()); }
     static int margin() { return (int) Math.round(MARGIN_BASE * com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().horizontal()); }
     static int plumePull() { return (int) Math.round(PLUME_PULL_BASE * com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().horizontal()); }
 
@@ -301,7 +309,21 @@ public final class VolcanoField {
      */
     public static Found nearest(ServerLevel level, int x, int z, int rings, VolcanoType only,
                                 VolcanoSetting onlySetting, VolcanoActivity onlyActivity) {
-        int cx0 = Math.floorDiv(x, cell()), cz0 = Math.floorDiv(z, cell());
+        return nearest(level, x, z, rings, only, onlySetting, onlyActivity, null);
+    }
+
+    /**
+     * {@link #nearest}, ring by ring out from the point's own cell, stopping once no cell further out can hold a site
+     * nearer than the one found. A ring of cells is worked out on the search's own threads, so a search never holds up
+     * the game's workers, and the watch hears of each ring and can call the search off: then the answer is null.
+     *
+     * <p>The answer is the one the whole square would give. The counts are of the rings searched: all of them when
+     * nothing was found near.</p>
+     */
+    public static Found nearest(ServerLevel level, int x, int z, int rings, VolcanoType only,
+                                VolcanoSetting onlySetting, VolcanoActivity onlyActivity, Watch watch) {
+        int size = cell();
+        int cx0 = Math.floorDiv(x, size), cz0 = Math.floorDiv(z, size);
         Site best = null;
         double bestD = Double.MAX_VALUE;
         int count = 0;
@@ -309,31 +331,29 @@ public final class VolcanoField {
         int[] bySetting = new int[VolcanoSetting.values().length];
         int[] byActivity = new int[VolcanoActivity.values().length];
         int[] refused = new int[VolcanoType.values().length * REASONS];
-        int side = 2 * rings + 1;
-        Cell[] cells = new Cell[side * side];
-        // A cell is slow to work out the first time and needs no other, so off the server thread a search spreads
-        // them over a few workers. The answer is put together in the same order either way.
-        int workers = level.getServer().isSameThread() ? 1
-                : Mth.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 8);
-        CompletableFuture<?>[] parts = new CompletableFuture<?>[workers];
-        for (int w = 0; w < workers; w++) {
-            int first = w;
-            Runnable part = () -> {
-                for (int i = first; i < cells.length; i += workers) {
-                    cells[i] = cell(level, cx0 - rings + i / side, cz0 - rings + i % side);
-                }
-            };
-            if (workers == 1) {
-                part.run();
-                parts[w] = CompletableFuture.completedFuture(null);
-            } else {
-                parts[w] = CompletableFuture.runAsync(part, net.minecraft.Util.backgroundExecutor());
+        // A cell is slow to work out the first time and needs no other, so off the server thread a search spreads them
+        // over its two threads. Over the game's own workers, all of them on a small server, the chunks the players
+        // waited for queued behind it, and the game seemed to stop for minutes.
+        int workers = level.getServer().isSameThread() || Runtime.getRuntime().availableProcessors() <= 4 ? 1 : 2;
+        int searched = 0;
+        for (int r = 0; r <= rings; r++) {
+            int[] ring = ring(r);
+            int n = ring.length / 2;
+            Cell[] cells = new Cell[n];
+            CompletableFuture<?>[] parts = new CompletableFuture<?>[workers];
+            for (int w = 0; w < workers; w++) {
+                int first = w;
+                Runnable part = () -> {
+                    for (int i = first; i < n; i += workers) {
+                        if (watch != null && watch.stopped()) return;
+                        cells[i] = cell(level, cx0 + ring[2 * i], cz0 + ring[2 * i + 1]);
+                    }
+                };
+                parts[w] = w == workers - 1 ? run(part) : CompletableFuture.runAsync(part, SEARCH_CELLS);
             }
-        }
-        CompletableFuture.allOf(parts).join();
-        for (int ox = -rings; ox <= rings; ox++) {
-            for (int oz = -rings; oz <= rings; oz++) {
-                Cell cell = cells[(ox + rings) * side + (oz + rings)];
+            CompletableFuture.allOf(parts).join();
+            if (watch != null && watch.stopped()) return null;
+            for (Cell cell : cells) {
                 for (int i = 0; i < refused.length; i++) refused[i] += cell.refused()[i];
                 Site s = cell.site();
                 if (s == null || !s.chosen()) continue;
@@ -348,9 +368,43 @@ public final class VolcanoField {
                 double d = Math.hypot(x - s.x(), z - s.z());
                 if (d < bestD) { bestD = d; best = s; }
             }
+            searched = r;
+            if (watch != null) watch.ring(r, rings);
+            // Every cell further out lies past this ring's square, and its site at least a margin inside it.
+            double beyond = Math.min(Math.min(x - (cx0 - r) * (double) size, (cx0 + r + 1) * (double) size - x),
+                    Math.min(z - (cz0 - r) * (double) size, (cz0 + r + 1) * (double) size - z)) + margin();
+            if (best != null && bestD <= beyond) break;
         }
-        return new Found(best, count, byType, refused, bySetting, byActivity);
+        return new Found(best, count, byType, refused, bySetting, byActivity, searched);
     }
+
+    /** The cell offsets at a ring's square, x and z in turn; ring 0 is the cell itself. */
+    private static int[] ring(int r) {
+        if (r == 0) return new int[] {0, 0};
+        int[] out = new int[16 * r];
+        int k = 0;
+        for (int i = -r; i < r; i++) {
+            out[k++] = i;      out[k++] = -r;
+            out[k++] = r;      out[k++] = i;
+            out[k++] = -i;     out[k++] = r;
+            out[k++] = -r;     out[k++] = -i;
+        }
+        return out;
+    }
+
+    private static CompletableFuture<?> run(Runnable part) {
+        part.run();
+        return CompletableFuture.completedFuture(null);
+    }
+
+    /** The second thread a search works its cells out on; the first is the search's own. */
+    private static final java.util.concurrent.ExecutorService SEARCH_CELLS =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "FTs Geology volcano search");
+                t.setDaemon(true);
+                t.setPriority(Thread.MIN_PRIORITY);
+                return t;
+            });
 
     public static void clearCache() {
         CACHE.clear();
