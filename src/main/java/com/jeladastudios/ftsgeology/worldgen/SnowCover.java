@@ -79,15 +79,21 @@ public final class SnowCover {
         // snowfield lay under a thin layer for a hundred blocks and more under it.
         boolean climate = isClimateLine();
         if (climate) corners = ColumnClimate.corners(level.getLevel(), cp.getMinBlockX(), cp.getMinBlockZ());
+        // From ALL_GLACIERS on, every high range of the relief world wet enough for it carries glaciers, not only the
+        // three named mountains, and their tongues' lower reaches lie under the rubble they carry down.
+        boolean glaciers = relief && climate && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.ALL_GLACIERS);
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int g = top[dx][dz];
                 int x = cp.getMinBlockX() + dx, z = cp.getMinBlockZ() + dz;
-                int line = climate ? ColumnClimate.blend(corners, dx, dz).snowLine(x, z, level.getSeaLevel()) : fixed;
+                ColumnClimate.At here = climate ? ColumnClimate.blend(corners, dx, dz) : null;
+                int line = climate ? here.snowLine(x, z, level.getSeaLevel()) : fixed;
                 if (g < line - TONGUE) continue;
-                boolean iced = mountain != null && mountain.share(x, z) >= GLACIER_FROM;
+                boolean named = mountain != null && mountain.share(x, z) >= GLACIER_FROM;
+                boolean iced = named || glaciers && here.humidity() >= GLACIER_WET;
                 if (g < line) {
-                    if (iced) tongue(level, at, x, z, g, around(level, top, dx, dz, x, z, true));
+                    if (iced) tongue(level, at, x, z, g, around(level, top, dx, dz, x, z, true), glaciers ? line : Integer.MIN_VALUE);
                     continue;
                 }
                 BlockState ground = level.getBlockState(at.set(x, g, z));
@@ -119,9 +125,11 @@ public final class SnowCover {
                     level.setBlock(at, Blocks.SNOW_BLOCK.defaultBlockState(), FLAGS);
                 }
                 SNOWED.increment();
-                if (iced) {
+                // Any other range's ice lies in its hollows, the cirques and the valley heads its glaciers fill.
+                int bowl = iced && !named ? hollow(level, x, z) : 0;
+                if (iced && (named || bowl >= GLACIER_BOWL)) {
                     // The snow on a named mountain's gentle ground is a glacier's: ice under it, thicker in a hollow.
-                    int ice = Math.max(2, Math.min(6, 2 + hollow(level, x, z) / 2));
+                    int ice = Math.max(2, Math.min(6, 2 + (named ? hollow(level, x, z) : bowl) / 2));
                     for (int k = 0; k < ice; k++) {
                         BlockState s = level.getBlockState(at.set(x, g - depth - k, z));
                         if (!natural(s)) break;
@@ -141,7 +149,7 @@ public final class SnowCover {
      * and blue, in the floor of the hollow. Only on gentle ground that lies lower than the ground round it, in the meadow
      * and scree belts and the mountain's own snow, so the ice keeps to the valleys under the faces and not to every slope.
      */
-    private static void tongue(WorldGenLevel level, BlockPos.MutableBlockPos at, int x, int z, int g, int[] n) {
+    private static void tongue(WorldGenLevel level, BlockPos.MutableBlockPos at, int x, int z, int g, int[] n, int line) {
         int rise = 0;
         for (int k = 0; k < 4; k++) rise = Math.max(rise, Math.abs(g - n[k]));
         if (rise > GENTLE) return;
@@ -154,22 +162,65 @@ public final class SnowCover {
         double floor = 0;
         for (int[] o : SPREAD) floor += hollowAt(level, x >> 4, z >> 4, x + o[0], z + o[1], VALLEY);
         floor /= SPREAD.length;
-        if (floor < VALLEY_DEEP) return;
+        boolean rubbled = line != Integer.MIN_VALUE;
+        if (floor < VALLEY_DEEP) {
+            // Just outside the ice, on the valley's floor, the rubble it pushed to its sides: the lateral moraines.
+            if (rubbled && floor >= VALLEY_DEEP - MORAINE) {
+                clearPlants(level, at, x, g, z);
+                level.setBlock(at.set(x, g, z), rubble(level, at, x, g, z), FLAGS);
+                MORAINES.increment();
+            }
+            return;
+        }
         int hollow = (int) floor;
         // What grew on the ground is gone with it; a layer of snow stays on the ice.
+        clearPlants(level, at, x, g, z);
+        int ice = Math.max(2, Math.min(5, hollow / 3));
+        // Lower down the tongue carries more of what fell on it from the faces over it, until near its snout it is a
+        // field of grey rubble with the ice under it (Khumbu, Baltoro, the Zmutt glacier under the Matterhorn).
+        double low = rubbled ? (line - g) / (double) TONGUE : 0.0;
+        double cover = Math.min(1.0, Math.max(0.0, (low - DEBRIS_FROM) / (1.0 - DEBRIS_FROM)));
+        boolean covered = cover > 0.0 && 0.5 + 0.5 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(x + 4111, z - 2213, DEBRIS_GRAIN) < 0.25 + 0.75 * cover;
+        BlockState debris = covered ? rubble(level, at, x, g, z) : null;
+        for (int k = 0; k < ice; k++) {
+            BlockState s = level.getBlockState(at.set(x, g - k, z));
+            if (!natural(s)) break;
+            BlockState put = k == 0 && debris != null ? debris
+                    : k == 0 || hollow < 2 * VALLEY_DEEP ? Blocks.PACKED_ICE.defaultBlockState() : Blocks.BLUE_ICE.defaultBlockState();
+            level.setBlock(at, put, FLAGS);
+        }
+        TONGUES.increment();
+        if (debris != null) DEBRIS.increment();
+    }
+
+    /** The plant over a column's ground taken off, as the ice or the rubble comes over it. */
+    private static void clearPlants(WorldGenLevel level, BlockPos.MutableBlockPos at, int x, int g, int z) {
         BlockState above = level.getBlockState(at.set(x, g + 1, z));
         if (!above.isAir() && !above.is(Blocks.SNOW) && above.canBeReplaced() && above.getFluidState().isEmpty()) {
             level.setBlock(at, Blocks.AIR.defaultBlockState(), FLAGS);
         }
-        int ice = Math.max(2, Math.min(5, hollow / 3));
-        for (int k = 0; k < ice; k++) {
-            BlockState s = level.getBlockState(at.set(x, g - k, z));
-            if (!natural(s)) break;
-            BlockState put = k == 0 || hollow < 2 * VALLEY_DEEP ? Blocks.PACKED_ICE.defaultBlockState() : Blocks.BLUE_ICE.defaultBlockState();
-            level.setBlock(at, put, FLAGS);
-        }
-        TONGUES.increment();
     }
+
+    /**
+     * A glacier's rubble at a column: gravel and broken stone with blocks of the range's own rock in it, in patches a few
+     * blocks across, the rock read off the ground a few blocks down.
+     */
+    private static BlockState rubble(WorldGenLevel level, BlockPos.MutableBlockPos at, int x, int g, int z) {
+        double n = 0.5 + 0.5 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(x - 733, z + 1291, RUBBLE_GRAIN);
+        if (n < 0.45) return Blocks.GRAVEL.defaultBlockState();
+        if (n < 0.65) return Blocks.COBBLESTONE.defaultBlockState();
+        if (n < 0.75) return Blocks.ANDESITE.defaultBlockState();
+        BlockState rock = level.getBlockState(at.set(x, g - 4, z));
+        return rock.is(BlockTags.BASE_STONE_OVERWORLD) && !EruptionHandler.isPlayerPlaced(rock) ? rock : Blocks.GRAVEL.defaultBlockState();
+    }
+
+    /** How far down a tongue, as a share of its reach under the line, rubble starts to lie on it, and its patches. */
+    private static final double DEBRIS_FROM = 0.3, DEBRIS_GRAIN = 6.0, RUBBLE_GRAIN = 3.0;
+    /** How far under a tongue's own floor its moraines lie, in blocks of the valley's depth. */
+    private static final double MORAINE = 2.0;
+    /** The climate's humidity a range has to have for glaciers, and how deep a hollow has to be for its snow to be ice. */
+    private static final double GLACIER_WET = -0.25;
+    private static final int GLACIER_BOWL = 2;
 
     /**
      * A column's ground and its four neighbours' (east, west, south, north), for its steepness. Inside the chunk the
@@ -232,7 +283,8 @@ public final class SnowCover {
     private static final net.minecraft.resources.ResourceKey<net.minecraft.world.level.biome.Biome> VOLCANIC =
             net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BIOME,
                     new net.minecraft.resources.ResourceLocation("fts_geology", "volcanic_highland"));
-    private static final LongAdder THAWED = new LongAdder(), CLEARED = new LongAdder(), ICED = new LongAdder(), TONGUES = new LongAdder();
+    private static final LongAdder THAWED = new LongAdder(), CLEARED = new LongAdder(), ICED = new LongAdder(), TONGUES = new LongAdder(),
+            DEBRIS = new LongAdder(), MORAINES = new LongAdder();
 
     /**
      * A layer of snow that reached a cliff all the same (round 184) is taken off again: a seasons mod's winter or
@@ -295,9 +347,9 @@ public final class SnowCover {
     /** Columns over the snow line seen, how many took snow and how many were too steep, for a test to read. */
     public static String summary() {
         return String.format(java.util.Locale.ROOT, "snow: %d columns over the snow line, %d snowed, %d steep; %d layers kept off cliffs, %d taken off;"
-                        + " glaciers: %d columns iced under snow, %d tongue columns; %d plantings kept off named summits;"
+                        + " glaciers: %d columns iced under snow, %d tongue columns (%d under rubble), %d moraine columns; %d plantings kept off named summits;"
                         + " %d places kept free of hot ground on named mountains",
-                COLUMNS.sum(), SNOWED.sum(), STEEP.sum(), SteepSnow.bareCount(), CLEARED.sum(), ICED.sum(), TONGUES.sum(),
+                COLUMNS.sum(), SNOWED.sum(), STEEP.sum(), SteepSnow.bareCount(), CLEARED.sum(), ICED.sum(), TONGUES.sum(), DEBRIS.sum(), MORAINES.sum(),
                 BareSummits.keptOff(), NamedMountain.keptOff());
     }
 }

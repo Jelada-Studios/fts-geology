@@ -259,8 +259,39 @@ public final class WorldgenRevision {
      * runs in a thin stream of still water over its streak and falls into the pool below.
      */
     public static final int SPRING_RILLS = 42;
+    /**
+     * The relief world's mountains clothed by their own climate all the way up (round 197): the tall world's rule that
+     * every column over y 330 and not under snow is bare rock stood in its surface rules, and in a warm country, where
+     * the tree line is over three hundred and fifty and the meadow goes on to four hundred and thirty, a whole range's
+     * forest edge and meadow came out as bare stone.
+     */
+    public static final int BELT_GROUND = 43;
+    /**
+     * The relief world's collision belts in folded rock across the whole belt it raises (round 197), not only in the
+     * tall world's fault zone a few kilometres wide down the middle, and their cores banded with less plain stone:
+     * gneiss, schist, pale granite sills, marble and quartzite. A range's high country was gneiss bodies in stone.
+     */
+    public static final int BELT_ROCKS = 43;
+    /**
+     * Glaciers on every high range of the relief world wet enough for them (round 197), not only on the three named
+     * mountains: ice under the snow of its cirques and valley heads, tongues down the valley floors under the snow
+     * line, their lower reaches under the rubble they carry, with moraines along their sides.
+     */
+    public static final int ALL_GLACIERS = 43;
+    /**
+     * The relief world's streams from half the catchment (round 197): its ranges had a quarter fewer rivers of twenty
+     * square kilometres and over than real ones (HydroRIVERS), and the streams of ten to twenty were not drawn at all,
+     * so the parallel streams down a range's flank stood apart like the teeth of a comb.
+     */
+    public static final int SMALL_STREAMS = 43;
+    /**
+     * A foreland basin along the front of every collision belt in the relief world (round 197), the plate bent down
+     * under the range: the belt's rivers come out into it and gather into one running along the range, as the Po, the
+     * Ganges and the Kura do, where they had crossed the plain to the sea straight and side by side.
+     */
+    public static final int FOREDEEPS = 44;
     /** What a world made now gets. */
-    public static final int CURRENT = 42;
+    public static final int CURRENT = 43;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

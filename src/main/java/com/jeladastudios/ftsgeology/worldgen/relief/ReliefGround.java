@@ -795,6 +795,10 @@ public final class ReliefGround {
 
     /** How much of a young belt's lift its suture's furrow takes away at its middle (LargeForm.FURROW_HALF). */
     private static final double FURROW_SHARE = 0.7;
+    /** How far a young belt's foreland basin is let down at its deepest, metres (FOREDEEPS). */
+    private static final double FOREDEEP_DROP = 220.0;
+    /** How much of a young belt's lift the longitudinal valleys in its flanks take away at their middle (FOREDEEPS). */
+    private static final double FLANK_SHARE = 0.3;
 
     /** Blocks between the samples the valleys' cut is worked out at in a tile, and samples along a side. */
     private static final int VSTEP = 8, VN = SIZE / VSTEP + 1;
@@ -903,6 +907,17 @@ public final class ReliefGround {
         double furrow = fields[LargeForm.FURROW];
         base -= FURROW_SHARE * lift * furrow;
         base += 750.0 * worn;
+        // From FOREDEEPS on, the foreland basin along a belt's front let down a couple of hundred metres: the belt's
+        // rivers come out into it and gather into one that runs along the range (the Po, the Ganges, the Kura), where
+        // they had run on straight and parallel across the plain to the sea.
+        // And the lesser longitudinal valleys in a belt's flanks, a third as deep as the furrow along its suture.
+        double flank = 0.0;
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FOREDEEPS)) {
+            base -= FOREDEEP_DROP * fields[LargeForm.FOREDEEP] * Math.max(0.0, 1.0 - collision) * landness;
+            flank = fields[LargeForm.FLANK];
+            base -= FLANK_SHARE * lift * flank;
+        }
         base += (landness > 0.5 ? 1500.0 : 3600.0) * arc;
         base -= 2600.0 * trench * (1 - landness);
         // The rift: its floor let down to a level of its own, its walls coming down in fault blocks, a trough along
@@ -914,7 +929,7 @@ public final class ReliefGround {
         // What kind of country it is: the tectonic grip first, the quiet interior split by a slow noise.
         // A collision belt is mountains for as high as it is lifted, gentle or not: read by its strength alone, a slow
         // collision's belt -- lifted a kilometre and more -- was country of hills, with the hills' texture and slopes.
-        double tect = Math.max(Math.max(collision * (0.72 + 0.28 * strength) * (1 - 0.5 * furrow), worn * 0.62),
+        double tect = Math.max(Math.max(collision * (0.72 + 0.28 * strength) * (1 - 0.5 * furrow - 0.3 * flank), worn * 0.62),
                 Math.max(Math.max(arc * 0.85, shoulder * 0.75), Math.max(transform * 0.45, plume * 0.4)));
         double mtn = smooth((tect - 0.55) / 0.3);
         double low = smooth((tect - 0.3) / 0.25) - mtn;

@@ -128,6 +128,18 @@ public final class Lithology {
                 setting = Setting.ARC;
                 weight = ownArc;
             }
+            // From BELT_ROCKS on, a collision belt's folded rock across the whole belt this world raises, ninety
+            // kilometres of it, and not only in the tall world's fault zone down its middle: out of that zone the
+            // belt's high country was the platform's basement, gneiss and granite bodies in plain stone. An old worn
+            // belt's grade comes out lower.
+            if (ownBelts && WorldgenRevision.has(WorldgenRevision.BELT_ROCKS)) {
+                double fold = Math.max(com.jeladastudios.ftsgeology.worldgen.relief.Relief.belt(x, z),
+                        WORN_GRADE * com.jeladastudios.ftsgeology.worldgen.relief.Relief.wornBelt(x, z));
+                if (fold > (setting == fallback ? 0.0 : weight)) {
+                    setting = Setting.FOLD_BELT;
+                    weight = fold;
+                }
+            }
             if (apron > weight) {
                 setting = Setting.FORELAND;
                 weight = apron;
@@ -263,8 +275,8 @@ public final class Lithology {
         return weathered(c, surface, h, switch (setting) {
             case PLATFORM -> depth < c.cover() ? bed(c, salt, y + c.bedShift() + c.ragged(), PLATFORM_BEDS, PLATFORM_BANDS)
                     : basement(seed, c, x, y, z, depth - c.cover(), cur);
-            case FOLD_BELT -> depth > c.plutonTop() ? Rock.GRANITE
-                    : folds ? pick(c.grade() > 0.66 ? FOLD_HIGH : c.grade() > 0.33 ? FOLD_MID : FOLD_LOW, salt ^ 0x41L,
+            case FOLD_BELT -> depth > c.plutonTop() ? (ownBelts() ? c.pluton() : Rock.GRANITE)
+                    : folds ? pick(foldBands(c.grade()), salt ^ 0x41L,
                             Math.floorDiv((int) Math.floor(uneven(y + c.foldOffset() + c.ragged())), thick(c, 16)))
                     : pick(FOLD_BANDS, salt ^ 0x40L, Math.floorDiv((int) Math.floor(c.folded() + 0.5 * tilt * y),
                             thick(c, 12)));
@@ -457,6 +469,33 @@ public final class Lithology {
     private static final Rock[] FOLD_LOW = {
             Rock.SLATE, Rock.SLATE, Rock.SLATE, Rock.SLATE, Rock.SLATE, Rock.QUARTZITE, Rock.MARBLE, Rock.CHERT,
             Rock.SCHIST, Rock.KEEP, Rock.KEEP, Rock.KEEP, Rock.KEEP, Rock.KEEP, Rock.KEEP, Rock.KEEP};
+    // From BELT_ROCKS on, less of the plain stone between: seven bands in sixteen of the hot core were stone, and a
+    // range's high country read as two greys. A real core is banded gneiss and schist cut by pale granite sills -- the
+    // white bands across Nuptse and Lhotse are leucogranite -- with marble and quartzite between.
+    private static final Rock[] FOLD_HIGH_RICH = {
+            Rock.GNEISS, Rock.GNEISS, Rock.GNEISS, Rock.GNEISS, Rock.GNEISS, Rock.SCHIST, Rock.SCHIST, Rock.SCHIST,
+            Rock.DIORITE, Rock.DIORITE, Rock.MARBLE, Rock.QUARTZITE, Rock.KEEP, Rock.KEEP, Rock.KEEP, Rock.GNEISS};
+    private static final Rock[] FOLD_MID_RICH = {
+            Rock.SCHIST, Rock.SCHIST, Rock.SCHIST, Rock.SCHIST, Rock.SCHIST, Rock.GNEISS, Rock.GNEISS, Rock.QUARTZITE,
+            Rock.QUARTZITE, Rock.MARBLE, Rock.MARBLE, Rock.SLATE, Rock.KEEP, Rock.KEEP, Rock.KEEP, Rock.KEEP};
+    private static final Rock[] FOLD_LOW_RICH = {
+            Rock.SLATE, Rock.SLATE, Rock.SLATE, Rock.SLATE, Rock.SLATE, Rock.SCHIST, Rock.SCHIST, Rock.QUARTZITE,
+            Rock.QUARTZITE, Rock.MARBLE, Rock.CHERT, Rock.KEEP, Rock.KEEP, Rock.KEEP, Rock.KEEP, Rock.KEEP};
+    /** How high a worn old belt's grade goes, against a young belt's core. */
+    private static final double WORN_GRADE = 0.75;
+
+    /** Whether the relief world running lays its belts' rock its own way (BELT_ROCKS). */
+    private static boolean ownBelts() {
+        return WorldgenRevision.has(WorldgenRevision.BELT_ROCKS) && com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
+    }
+
+    /** A fold belt's bands for its metamorphic grade here. */
+    private static Rock[] foldBands(double grade) {
+        boolean rich = ownBelts();
+        if (grade > 0.66) return rich ? FOLD_HIGH_RICH : FOLD_HIGH;
+        if (grade > 0.33) return rich ? FOLD_MID_RICH : FOLD_MID;
+        return rich ? FOLD_LOW_RICH : FOLD_LOW;
+    }
     /** A fold's wavelength across its axes, blocks at the normal scale: a ridge of folds every hundred blocks. */
     private static final double FOLD_WAVE = 96.0;
     /**

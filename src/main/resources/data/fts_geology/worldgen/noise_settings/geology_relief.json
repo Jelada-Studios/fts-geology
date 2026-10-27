@@ -387,8 +387,12 @@
                 "type": "minecraft:not"
               },
               "then_run": {
-                "bare": true,
-                "type": "fts_geology:lithology"
+                "test": "fixed_snow_line",
+                "then_run": {
+                  "bare": true,
+                  "type": "fts_geology:lithology"
+                },
+                "type": "fts_geology:column_test"
               },
               "type": "minecraft:condition"
             },

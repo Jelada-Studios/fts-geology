@@ -209,10 +209,25 @@ public final class TerrainMap {
      * The snow line's surface on a slope (FAR_VIEW) as the snow lies there (SteepSnow): whole on gentle ground, in
      * streaks from thirty-five degrees and none over fifty-two, where the rock shows; a named mountain's face in its own.
      */
-    private static String snowOrRock(int x, int z, double tan) {
+    private String snowOrRock(int x, int z, double tan, int top) {
         double bare = tan >= STEEP_BARE ? 1.0 : tan <= STEEP_PATCHY ? 0.0 : (tan - STEEP_PATCHY) / (STEEP_BARE - STEEP_PATCHY);
         if (bare <= 0.0 || SeedHash.rand01(SeedHash.hash(0L, x >> 3, z >> 3, 0x5A0BL)) >= bare) return "minecraft:snow_block";
-        return faceOr(x, z, tan, "minecraft:stone");
+        String face = faceOr(x, z, tan, null);
+        return face != null ? face : bareRock(x, z, top);
+    }
+
+    /**
+     * The bare rock at a sample's ground: plain stone, or in relief worlds made since BELT_ROCKS the rock the column
+     * shows there, so a range's gneiss, schist and pale granite read from far off as they do close to.
+     */
+    private static String bareRock(int x, int z, int top) {
+        if (!WorldgenRevision.has(WorldgenRevision.BELT_ROCKS) || !com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                || !com.jeladastudios.ftsgeology.config.GeyserConfig.LITHOLOGY.get()) {
+            return "minecraft:stone";
+        }
+        net.minecraft.world.level.block.state.BlockState rock =
+                com.jeladastudios.ftsgeology.worldgen.lithology.LithologyRule.surfaceRock(x, z, top);
+        return net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(rock.getBlock()).toString();
     }
 
     /** A named mountain's own rock at a face, or {@code otherwise}. */
@@ -255,9 +270,10 @@ public final class TerrainMap {
             surface = "minecraft:basalt";
             soil = "minecraft:tuff";
         } else if (!belted && top >= snowLine || biome.value().coldEnoughToSnow(new BlockPos(x, top + 1, z))) {
-            surface = !Double.isNaN(tan) ? snowOrRock(x, z, tan) : slope > BARE_SLOPE * 1.5 ? "minecraft:stone" : "minecraft:snow_block";
+            surface = !Double.isNaN(tan) ? snowOrRock(x, z, tan, top) : slope > BARE_SLOPE * 1.5 ? bareRock(x, z, top) : "minecraft:snow_block";
         } else if (slope > BARE_SLOPE && slope > bareSlope(greener, x, z, top) || belt.equals("alpine_scree")) {
-            surface = Double.isNaN(tan) ? "minecraft:stone" : faceOr(x, z, tan, "minecraft:stone");
+            String face = Double.isNaN(tan) ? null : faceOr(x, z, tan, null);
+            surface = face != null ? face : bareRock(x, z, top);
             soil = "minecraft:stone";
         } else if (cone != null && cone.bare()) {
             // A volcano's bare ground: its crater, young lava and fresh ash, where nothing grows yet.

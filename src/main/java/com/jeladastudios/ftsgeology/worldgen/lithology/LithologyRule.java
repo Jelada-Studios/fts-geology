@@ -355,6 +355,17 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
     }
 
     /**
+     * The bare rock a column's surface shows at {@code ground}, as the bare rule lays it, without a level or a chunk:
+     * for the far view's map, which drew every bare slope plain stone whatever the range was made of.
+     */
+    public static BlockState surfaceRock(int x, int z, int ground) {
+        long seed = TerrainContext.seed();
+        Column c = Lithology.column(seed, TerrainContext.params(), x, z);
+        Rock r = Lithology.rockAt(seed, c, x, ground, z, ground);
+        return States.ALL[(r == Rock.KEEP ? Rock.STONE : r).ordinal()];
+    }
+
+    /**
      * The rock a block deep in a column is, as the plain rule ({@code fts_geology:lithology}, neither steep nor bare)
      * would make it, or null where that rule leaves the stone as it is. For the relief world, which lays the deep rock
      * with its fill instead of through the surface rules.

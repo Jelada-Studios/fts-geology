@@ -189,6 +189,15 @@ public final class Relief {
         return LargeForm.arcAt(seed, params(), x, z);
     }
 
+    /** How much a column lies in a young collision belt, 0 to 1, and in a worn old one, as this world lays its belts out. */
+    public static double belt(int x, int z) {
+        return LargeForm.beltAt(seed, params(), x, z);
+    }
+
+    public static double wornBelt(int x, int z) {
+        return LargeForm.wornAt(seed, params(), x, z);
+    }
+
     /** The tall world's numbers with the plates, plumes and fault zones widened as this world lays them. */
     public static GeologyParams widen(GeologyParams p) {
         return new GeologyParams(p.plateScale() * WIDEN, p.plateJitter(), p.faultWidth() * WIDEN_FAULTS, p.oceanShare(),

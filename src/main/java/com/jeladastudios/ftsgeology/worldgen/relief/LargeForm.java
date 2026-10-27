@@ -40,9 +40,9 @@ public final class LargeForm {
 
     // The fields, in the order they are kept.
     static final int CRUST = 0, COLLISION = 1, WORN = 2, ARC = 3, TRENCH = 4, GRABEN = 5, SHOULDER = 6, RIDGE = 7,
-            TRANSFORM = 8, PLUME = 9, STRENGTH = 10, FURROW = 11, FIELDS = 12;
+            TRANSFORM = 8, PLUME = 9, STRENGTH = 10, FURROW = 11, FOREDEEP = 12, FLANK = 13, FIELDS = 14;
     /** How wide each field is blurred, in blocks (one standard deviation). */
-    private static final double[] BLUR = {1400, 700, 700, 600, 500, 300, 300, 1000, 300, 300, 900, 300};
+    private static final double[] BLUR = {1400, 700, 700, 600, 500, 300, 300, 1000, 300, 300, 900, 300, 1400, 300};
     /**
      * The half-width of a young belt's longitudinal furrow along its suture, in blocks: the sheared, broken rock of the
      * join between the two plates, worn down faster than the ranges either side of it. Its rivers gather the valleys
@@ -56,6 +56,12 @@ public final class LargeForm {
     // How far each kernel reaches from its boundary, in blocks.
     /** A collision belt's half-width. */
     static final double COLLISION_HALF = 4500;
+    /** How far from the suture a belt's foreland basin lies at its deepest, and its half-width, in blocks. */
+    static final double FOREDEEP_AT = 6500, FOREDEEP_HALF = 2600;
+    /** Where in each flank of a young belt its lesser longitudinal valleys run, their half-width, and how much of a
+     *  flank has one, as for the furrow. */
+    static final double FLANK_AT = 2600, FLANK_HALF = 550;
+    private static final double FLANK_RUN = 28000, FLANK_FROM = 0.0;
     /** An arc's distance behind its trench and the half-width of its band. */
     static final double ARC_AT = 2600, ARC_HALF = 2000;
     static final double TRENCH_HALF = 1200;
@@ -350,7 +356,7 @@ public final class LargeForm {
      * there (round 180); the rift's own table, one way and half the size, missed on most of a chunk's columns by the
      * time its surface was laid.
      */
-    private record Plates(long seed, GeologyParams params, PlateSample rift, double arc) {}
+    private record Plates(long seed, GeologyParams params, PlateSample rift, double arc, double belt, double worn) {}
 
     private static final com.jeladastudios.ftsgeology.util.SetCache<Plates> READS = new com.jeladastudios.ftsgeology.util.SetCache<>(16);
 
@@ -361,11 +367,14 @@ public final class LargeForm {
         TectonicMap.Edges e = TectonicMap.sampleSeededEdges(seed, x, z, p);
         PlateSample best = continentalRift(e.first()) ? e.first() : null;
         double arc = arcOf(e.first());
+        double[] belts = new double[2];
+        beltsOf(seed, e.first(), belts);
         for (PlateSample s : e.rest()) {
             if (continentalRift(s) && (best == null || s.faultDistance() < best.faultDistance())) best = s;
             arc = Math.max(arc, arcOf(s));
+            beltsOf(seed, s, belts);
         }
-        Plates made = new Plates(seed, p, best, arc);
+        Plates made = new Plates(seed, p, best, arc, belts[0], belts[1]);
         READS.put(key, made);
         return made;
     }
@@ -388,6 +397,27 @@ public final class LargeForm {
      */
     public static double arcAt(long seed, GeologyParams p, int x, int z) {
         return plates(seed, p, x, z).arc;
+    }
+
+    /**
+     * A collision belt's own profile at a column, unblurred: how far into the belt this world raises, 0 to 1, the young
+     * belts and the worn old ones apart. For the belt's rock, which the plate model alone lays in a fault zone a few
+     * kilometres wide in the middle of a belt ninety across.
+     */
+    public static double beltAt(long seed, GeologyParams p, int x, int z) {
+        return plates(seed, p, x, z).belt;
+    }
+
+    public static double wornAt(long seed, GeologyParams p, int x, int z) {
+        return plates(seed, p, x, z).worn;
+    }
+
+    /** The young and the worn belt's profile at one reading, the strongest kept in {@code out[0]} and {@code out[1]}. */
+    private static void beltsOf(long seed, PlateSample s, double[] out) {
+        if (s.boundaryType() != FaultType.CONVERGENT_COLLISION) return;
+        double k = plateau(s.faultDistance() / COLLISION_HALF);
+        int which = TerrainFields.worn(s, seed) ? 1 : 0;
+        out[which] = Math.max(out[which], k);
     }
 
     private static double arcOf(PlateSample s) {
@@ -415,7 +445,13 @@ public final class LargeForm {
         switch (type) {
             case CONVERGENT_COLLISION -> {
                 double k = plateau(d / COLLISION_HALF);
-                if (TerrainFields.worn(s, seed)) out[WORN] = Math.max(out[WORN], k);
+                boolean worn = TerrainFields.worn(s, seed);
+                // The foreland basin in front of the belt, the plate bent down under the range's weight: the Po's plain,
+                // the Ganges', the Molasse in front of the Alps. An old belt's has long been filled and lifted.
+                // Deeper on the plate that went under, whose edge the range loads (the Ganges' plain against Tibet's side).
+                out[FOREDEEP] = Math.max(out[FOREDEEP], kernel((d - FOREDEEP_AT) / FOREDEEP_HALF)
+                        * (worn ? 0.4 : 1.0) * (s.downGoing() ? 1.0 : 0.6));
+                if (worn) out[WORN] = Math.max(out[WORN], k);
                 else {
                     out[COLLISION] = Math.max(out[COLLISION], k);
                     out[STRENGTH] = Math.max(out[STRENGTH], k * (0.45 + 0.55 * motion));
@@ -423,6 +459,11 @@ public final class LargeForm {
                     double run = Simplex.fbm(seed ^ 0x5A7E1L, s.along(), 0.0, FURROW_RUN, 2, 0.5);
                     double seg = ReliefGround.smooth((run - FURROW_FROM) / 0.2);
                     if (seg > 0) out[FURROW] = Math.max(out[FURROW], kernel(d / FURROW_HALF) * seg);
+                    // The lesser longitudinal valleys in each flank, along the faults the range is stacked on (the Inn,
+                    // the Drava, the Enns): stretches of their own on either side of the line.
+                    double side = Simplex.fbm(seed ^ 0x5A7E3L ^ s.plateId() * 0x9E3779B97F4A7C15L, s.along(), 0.0, FLANK_RUN, 2, 0.5);
+                    double stretch = ReliefGround.smooth((side - FLANK_FROM) / 0.2);
+                    if (stretch > 0) out[FLANK] = Math.max(out[FLANK], kernel((d - FLANK_AT) / FLANK_HALF) * stretch);
                 }
             }
             case CONVERGENT_SUBDUCTION -> {
