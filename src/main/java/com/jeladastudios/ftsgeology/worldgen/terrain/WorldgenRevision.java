@@ -284,12 +284,6 @@ public final class WorldgenRevision {
      * so the parallel streams down a range's flank stood apart like the teeth of a comb.
      */
     public static final int SMALL_STREAMS = 43;
-    /**
-     * A foreland basin along the front of every collision belt in the relief world (round 197), the plate bent down
-     * under the range: the belt's rivers come out into it and gather into one running along the range, as the Po, the
-     * Ganges and the Kura do, where they had crossed the plain to the sea straight and side by side.
-     */
-    public static final int FOREDEEPS = 44;
     /** What a world made now gets. */
     public static final int CURRENT = 43;
 
