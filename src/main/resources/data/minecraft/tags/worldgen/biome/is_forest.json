@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "fts_geology:montane_forest",
+    "fts_geology:subalpine_forest"
+  ]
+}
