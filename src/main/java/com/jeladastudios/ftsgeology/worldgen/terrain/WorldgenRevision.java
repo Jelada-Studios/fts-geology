@@ -284,8 +284,15 @@ public final class WorldgenRevision {
      * so the parallel streams down a range's flank stood apart like the teeth of a comb.
      */
     public static final int SMALL_STREAMS = 43;
+    /**
+     * A river column that lies in a neck of a lake gets the river's water when the lake's is refused (round 202): the
+     * neck's fill wants every side under the lake's water to be lake, and a channel beside it is not, so the column was
+     * left with neither -- a dry line of grass, a block wide and tens long, between a lake and the river running out of
+     * it, and single dry columns in a wide river along a chunk's edge.
+     */
+    public static final int GAP_RIVERS = 44;
     /** What a world made now gets. */
-    public static final int CURRENT = 43;
+    public static final int CURRENT = 44;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

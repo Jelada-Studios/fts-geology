@@ -203,8 +203,10 @@ public final class RiverWater {
                     double gap = RiverNetwork.lakeGap(x, z);
                     if (!Double.isNaN(gap) && (a.distance() == Double.MAX_VALUE
                             || a.floor() > Math.floor(a.water()) - 0.5 || gap > a.water())) {
-                        placed += fillGap(level, at, x, z, (int) Math.floor(gap), water);
-                        continue;
+                        int laid = fillGap(level, at, x, z, (int) Math.floor(gap), water);
+                        placed += laid;
+                        // Refused, a column of the channel still takes the river's water (GAP_RIVERS).
+                        if (laid > 0 || !WorldgenRevision.has(WorldgenRevision.GAP_RIVERS)) continue;
                     }
                 }
                 if (a.distance() == Double.MAX_VALUE) continue;
