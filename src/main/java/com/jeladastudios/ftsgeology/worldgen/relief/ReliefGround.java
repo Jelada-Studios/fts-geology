@@ -903,13 +903,18 @@ public final class ReliefGround {
         double furrow = fields[LargeForm.FURROW];
         base -= FURROW_SHARE * lift * furrow;
         base += 750.0 * worn;
-        base += (landness > 0.5 ? 1500.0 : 3600.0) * arc;
+        // Across the coast's band an arc's lift goes over from an island arc's, raised off the deep sea floor, to a
+        // continental arc's (COAST_ARCS). Switched half way across, an arc the coast wandered through stood as a wall a
+        // kilometre high along that line, straight for kilometres; so did a plume's swell, a few hundred metres.
+        boolean coastArcs = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.COAST_ARCS);
+        base += (coastArcs ? lerp(landness, 3600.0, 1500.0) : landness > 0.5 ? 1500.0 : 3600.0) * arc;
         base -= 2600.0 * trench * (1 - landness);
         // The rift: its floor let down to a level of its own, its walls coming down in fault blocks, a trough along
         // its axis and the floor between broken by lesser faults (riftDrop); its shoulders lifted either side.
         base += -riftDrop(seed, p, x, z, graben, base) + RIFT_SHOULDER * shoulder;
         base += 2300.0 * ridge * (1 - landness);
-        base += (landness > 0.5 ? 600.0 : 900.0) * plume;
+        base += (coastArcs ? lerp(landness, 900.0, 600.0) : landness > 0.5 ? 600.0 : 900.0) * plume;
 
         // What kind of country it is: the tectonic grip first, the quiet interior split by a slow noise.
         // A collision belt is mountains for as high as it is lifted, gentle or not: read by its strength alone, a slow

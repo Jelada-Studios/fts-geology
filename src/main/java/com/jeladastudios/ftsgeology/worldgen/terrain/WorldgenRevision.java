@@ -291,8 +291,14 @@ public final class WorldgenRevision {
      * it, and single dry columns in a wide river along a chunk's edge.
      */
     public static final int GAP_RIVERS = 44;
+    /**
+     * The relief world's volcanic arcs and plumes lifted by an amount that goes over smoothly from the sea's to the
+     * land's across the coast's band (round 202): it switched half way across, and where a coast wandered through an
+     * arc the ground stood as a wall up to a kilometre high along that line, straight for kilometres.
+     */
+    public static final int COAST_ARCS = 45;
     /** What a world made now gets. */
-    public static final int CURRENT = 44;
+    public static final int CURRENT = 45;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;
