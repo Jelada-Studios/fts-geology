@@ -298,6 +298,16 @@ public final class ModBlocks {
                     .forceSolidOn()
                     .isViewBlocking((s, l, p) -> s.getValue(com.jeladastudios.ftsgeology.block.BasaltLayerBlock.LAYERS) >= 8)));
 
+    /**
+     * Salt crust: the white skin a closed basin's lake leaves on its floor as it dries, cracked into polygons with
+     * low ridges along their rims (Tuz Golu, Salar de Uyuni). Laid on the relief world's playas.
+     */
+    public static final DeferredHolder<Block, Block> SALT_CRUST = BLOCKS.register("salt_crust",
+            () -> new Block(BlockBehaviour.Properties.ofLegacyCopy(Blocks.CALCITE)
+                    .mapColor(MapColor.SNOW)
+                    .strength(0.6F, 0.6F)
+                    .sound(SoundType.CALCITE)));
+
     /** Volcanic black sand: basalt shattered by the sea and ground down by waves, as on Hawaiian beaches. */
     public static final DeferredHolder<Block, Block> VOLCANIC_BLACK_SAND = BLOCKS.register("volcanic_black_sand",
             () -> new net.minecraft.world.level.block.ColoredFallingBlock(new net.minecraft.util.ColorRGBA(0x141414), BlockBehaviour.Properties.ofLegacyCopy(Blocks.SAND)
@@ -610,8 +620,19 @@ public final class ModBlocks {
                     .strength(3.0F, 6.0F)
                     .noOcclusion()));
 
+    // The same three hung on a wall; one item places either (see ModItems).
+    public static final DeferredHolder<Block, Block> WALL_BAROMETER = wallInstrument("wall_barometer", com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock.Instrument.BAROMETER, Block.box(4, 1, 13, 12, 15, 16), Blocks.DARK_OAK_PLANKS, MapColor.COLOR_BROWN);
+    public static final DeferredHolder<Block, Block> WALL_HYGROMETER = wallInstrument("wall_hygrometer", com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock.Instrument.HYGROMETER, Block.box(3.5, 0, 11.5, 12.5, 12, 16), Blocks.SPRUCE_PLANKS, MapColor.PODZOL);
+    public static final DeferredHolder<Block, Block> WALL_THERMOMETER = wallInstrument("wall_thermometer", com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock.Instrument.THERMOMETER, Block.box(6, 0, 13, 10, 16, 16), Blocks.BIRCH_PLANKS, MapColor.SAND);
+
     private static DeferredHolder<Block, Block> instrument(String name, com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock.Instrument kind, Block like, MapColor color) {
         return BLOCKS.register(name, () -> new com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock(kind,
+                BlockBehaviour.Properties.ofLegacyCopy(like).mapColor(color).strength(1.5F, 3.0F).noOcclusion()));
+    }
+
+    private static DeferredHolder<Block, Block> wallInstrument(String name, com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock.Instrument kind,
+                                                        net.minecraft.world.phys.shapes.VoxelShape north, Block like, MapColor color) {
+        return BLOCKS.register(name, () -> new com.jeladastudios.ftsgeology.block.WallInstrumentBlock(kind, north,
                 BlockBehaviour.Properties.ofLegacyCopy(like).mapColor(color).strength(1.5F, 3.0F).noOcclusion()));
     }
 

@@ -101,6 +101,11 @@ public final class ModItems {
     public static final DeferredHolder<Item, Item> COOLING_LAVA_CRUST = ITEMS.register("cooling_lava_crust",
             () -> new BlockItem(ModBlocks.COOLING_LAVA_CRUST.get(), new Item.Properties()));
 
+    public static final DeferredHolder<Item, Item> SALT_CRUST = ITEMS.register("salt_crust",
+            () -> new BlockItem(ModBlocks.SALT_CRUST.get(), new Item.Properties()));
+    /** Salt from a playa's crust, where no other mod's salt is installed (see the crust's loot table). */
+    public static final DeferredHolder<Item, Item> SALT = ITEMS.register("salt", () -> new Item(new Item.Properties()));
+
     public static final DeferredHolder<Item, Item> VOLCANIC_BLACK_SAND = ITEMS.register("volcanic_black_sand",
             () -> new BlockItem(ModBlocks.VOLCANIC_BLACK_SAND.get(), new Item.Properties()));
 
@@ -330,11 +335,11 @@ public final class ModItems {
             () -> new DescribedBlockItem(ModBlocks.SEISMOGRAPH.get(), new Item.Properties(), 3));
 
     // A weather station: each instrument says in its tooltip what it reads and where it wants to stand.
-    public static final DeferredHolder<Item, Item> BAROMETER = described("barometer", ModBlocks.BAROMETER, 2);
+    public static final DeferredHolder<Item, Item> BAROMETER = describedWall("barometer", ModBlocks.BAROMETER, ModBlocks.WALL_BAROMETER, 2);
     public static final DeferredHolder<Item, Item> ANEMOMETER = described("anemometer", ModBlocks.ANEMOMETER, 2);
-    public static final DeferredHolder<Item, Item> HYGROMETER = described("hygrometer", ModBlocks.HYGROMETER, 2);
+    public static final DeferredHolder<Item, Item> HYGROMETER = describedWall("hygrometer", ModBlocks.HYGROMETER, ModBlocks.WALL_HYGROMETER, 2);
     public static final DeferredHolder<Item, Item> RAIN_GAUGE = described("rain_gauge", ModBlocks.RAIN_GAUGE, 2);
-    public static final DeferredHolder<Item, Item> THERMOMETER = described("thermometer", ModBlocks.THERMOMETER, 2);
+    public static final DeferredHolder<Item, Item> THERMOMETER = describedWall("thermometer", ModBlocks.THERMOMETER, ModBlocks.WALL_THERMOMETER, 2);
     public static final DeferredHolder<Item, Item> SOIL_PROBE = described("soil_probe", ModBlocks.SOIL_PROBE, 2);
     public static final DeferredHolder<Item, Item> TILTMETER = described("tiltmeter", ModBlocks.TILTMETER, 2);
     public static final DeferredHolder<Item, Item> GPS_STATION = described("gps_station", ModBlocks.GPS_STATION, 2);
@@ -343,6 +348,12 @@ public final class ModItems {
 
     private static DeferredHolder<Item, Item> described(String name, DeferredHolder<net.minecraft.world.level.block.Block, net.minecraft.world.level.block.Block> block, int lines) {
         return ITEMS.register(name, () -> new com.jeladastudios.ftsgeology.item.DescribedBlockItem(block.get(), new Item.Properties(), lines));
+    }
+
+    /** A described block item that places {@code block} on the ground and {@code wall} against a wall. */
+    private static DeferredHolder<Item, Item> describedWall(String name, DeferredHolder<net.minecraft.world.level.block.Block, net.minecraft.world.level.block.Block> block,
+                                                      DeferredHolder<net.minecraft.world.level.block.Block, net.minecraft.world.level.block.Block> wall, int lines) {
+        return ITEMS.register(name, () -> new com.jeladastudios.ftsgeology.item.DescribedStandingAndWallBlockItem(block.get(), wall.get(), new Item.Properties(), lines));
     }
 
     /**

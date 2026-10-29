@@ -27,7 +27,8 @@ import java.util.Map;
  */
 public class WeatherTerminalBlockEntity extends BlockEntity {
 
-    public static final int REACH = 12, SLOTS = 48;
+    /** How far round it, sideways and up or down, a terminal reads its instruments. */
+    public static final int REACH = 12, REACH_UP = 12, SLOTS = 48;
     /** Game ticks in half an hour. */
     private static final int HALF_HOUR = 500;
 
@@ -76,7 +77,7 @@ public class WeatherTerminalBlockEntity extends BlockEntity {
         Map<Instrument, BlockPos> found = new EnumMap<>(Instrument.class);
         Map<Instrument, Double> near = new EnumMap<>(Instrument.class);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int dy = -6; dy <= 6; dy++) {
+        for (int dy = -REACH_UP; dy <= REACH_UP; dy++) {
             for (int dx = -REACH; dx <= REACH; dx++) {
                 for (int dz = -REACH; dz <= REACH; dz++) {
                     m.set(worldPosition.getX() + dx, worldPosition.getY() + dy, worldPosition.getZ() + dz);

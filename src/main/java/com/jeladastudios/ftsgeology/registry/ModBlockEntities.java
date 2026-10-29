@@ -86,7 +86,8 @@ public final class ModBlockEntities {
             BLOCK_ENTITIES.register("weather_instrument", () -> BlockEntityType.Builder
                     .of(com.jeladastudios.ftsgeology.blockentity.InstrumentBlockEntity::new, ModBlocks.BAROMETER.get(), ModBlocks.ANEMOMETER.get(),
                             ModBlocks.HYGROMETER.get(), ModBlocks.RAIN_GAUGE.get(), ModBlocks.THERMOMETER.get(), ModBlocks.SOIL_PROBE.get(),
-                            ModBlocks.TILTMETER.get(), ModBlocks.GPS_STATION.get(), ModBlocks.GAS_METER.get())
+                            ModBlocks.TILTMETER.get(), ModBlocks.GPS_STATION.get(), ModBlocks.GAS_METER.get(),
+                            ModBlocks.WALL_BAROMETER.get(), ModBlocks.WALL_HYGROMETER.get(), ModBlocks.WALL_THERMOMETER.get())
                     .build(null));
 
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<com.jeladastudios.ftsgeology.blockentity.WeatherTerminalBlockEntity>> WEATHER_TERMINAL =

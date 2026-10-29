@@ -32,6 +32,7 @@ public class GeysersMod {
 
         ModBlocks.BLOCKS.register(modBus);
         ModItems.ITEMS.register(modBus);
+        com.jeladastudios.ftsgeology.registry.ModLootFunctions.LOOT_FUNCTIONS.register(modBus);
         com.jeladastudios.ftsgeology.registry.ModFluids.FLUID_TYPES.register(modBus);
         com.jeladastudios.ftsgeology.registry.ModFluids.FLUIDS.register(modBus);
         ModBlockEntities.BLOCK_ENTITIES.register(modBus);
@@ -227,6 +228,8 @@ public class GeysersMod {
             event.accept(ModItems.STEAM_VENT.get());
             event.accept(ModItems.VOLCANIC_ASH.get());
             event.accept(ModItems.VOLCANIC_BLACK_SAND.get());
+            event.accept(ModItems.SALT_CRUST.get());
+            event.accept(ModItems.SALT.get());
             event.accept(ModItems.TRAVERTINE.get());
             event.accept(ModItems.RHYOLITE.get());
             event.accept(ModItems.GABBRO.get());

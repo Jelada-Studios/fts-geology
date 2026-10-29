@@ -3,6 +3,9 @@
   "values": [
     "fts_geology:barometer",
     "fts_geology:hygrometer",
-    "fts_geology:thermometer"
+    "fts_geology:thermometer",
+    "fts_geology:wall_barometer",
+    "fts_geology:wall_hygrometer",
+    "fts_geology:wall_thermometer"
   ]
 }
