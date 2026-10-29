@@ -189,13 +189,24 @@ public final class RiverWater {
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int x = cp.getMinBlockX() + dx, z = cp.getMinBlockZ() + dz;
+                // A tunnel between two parts of a lake runs under the ridge here: the ridge keeps its ground.
+                double tw = RiverNetwork.tunnelAt(x, z);
+                if (!Double.isNaN(tw)) {
+                    int laid = tunnel(level, at, x, z, (int) Math.floor(tw), water);
+                    if (laid > 0) {
+                        placed += laid;
+                        continue;
+                    }
+                }
                 RiverNetwork.At a = RiverNetwork.at(x, z);
                 if (!a.lake()) {
                     double gap = RiverNetwork.lakeGap(x, z);
                     if (!Double.isNaN(gap) && (a.distance() == Double.MAX_VALUE
                             || a.floor() > Math.floor(a.water()) - 0.5 || gap > a.water())) {
-                        placed += fillGap(level, at, x, z, (int) Math.floor(gap), water);
-                        continue;
+                        int laid = fillGap(level, at, x, z, (int) Math.floor(gap), water);
+                        placed += laid;
+                        // Refused, a column of the channel still takes the river's water (GAP_RIVERS).
+                        if (laid > 0 || !WorldgenRevision.has(WorldgenRevision.GAP_RIVERS)) continue;
                     }
                 }
                 if (a.distance() == Double.MAX_VALUE) continue;
@@ -231,7 +242,7 @@ public final class RiverWater {
                 boolean inland = mouth && !a.lake() && WorldgenRevision.has(WorldgenRevision.RIVER_SHAPES)
                         && !com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.wet(x, z);
                 int drawn = mouth && !a.lake() && WorldgenRevision.has(WorldgenRevision.RIVER_SHAPES)
-                        ? mouthBed(a, w) : Integer.MIN_VALUE;
+                        ? mouthBed(a, w, sea, inland) : Integer.MIN_VALUE;
                 CANDIDATES.increment();
                 int g = TerrainProbe.groundY(level, x, z);
                 if (g == Integer.MIN_VALUE) {
@@ -809,8 +820,11 @@ public final class RiverWater {
      * two under the line the sea's nodes stand at), and the fill brings it up to the sea's: a river drawn four blocks
      * deep held seven at its mouth, and ended in a step of three or four where its bed met a shallow sea floor.
      */
-    private static int mouthBed(RiverNetwork.At a, int w) {
-        int depth = (int) Math.ceil(Math.max(1.0, a.water() - a.floor()));
+    private static int mouthBed(RiverNetwork.At a, int w, int sea, boolean inland) {
+        // Over the sea's own floor (SEA_BEDS) the water over the drawn floor is the sea's, whose surface stands over
+        // the river's drawn water: read against the river's, a floor drawn on a deep sea floor came out a sill.
+        double over = !inland && WorldgenRevision.has(WorldgenRevision.SEA_BEDS) ? Math.max(a.water(), sea) : a.water();
+        int depth = (int) Math.ceil(Math.max(1.0, over - a.floor()));
         return Math.max((int) Math.round(a.floor()) - 1, w - depth);
     }
 
@@ -948,7 +962,7 @@ public final class RiverWater {
                 if (w <= sea) w = sea - 1;
                 for (int y = w - 3; y <= w + 1; y++) {
                     BlockState s = level.getBlockState(at.set(x, y, z));
-                    if (!TerrainProbe.isVegetation(s) || !s.getFluidState().isEmpty()) continue;
+                    if (!(TerrainProbe.isVegetation(s) || laidOver(s)) || !s.getFluidState().isEmpty()) continue;
                     BlockState under = level.getBlockState(at.set(x, y - 1, z));
                     boolean wetUnder = under.is(ModBlocks.RIVER_WATER.get());
                     at.set(x, y, z);
@@ -966,10 +980,53 @@ public final class RiverWater {
     }
 
     /**
+     * A block another mod's decoration laid over the ground by its height, as it lay before the river was in: Burnt's
+     * sulphur came down on the river's surface in lines across it, standing on the water. Not the game's own blocks
+     * nor the mod's, and nothing with a block entity (a structure's chest, a machine).
+     */
+    public static boolean laidOver(BlockState s) {
+        if (s.isAir() || s.hasBlockEntity()) return false;
+        String ns = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(s.getBlock()).getNamespace();
+        return !ns.equals("minecraft") && !ns.equals(com.jeladastudios.ftsgeology.GeysersMod.MODID);
+    }
+
+    /**
      * Water in a neck of a lake the grid missed ({@link RiverNetwork#lakeGap}): only where the ground lies under the
      * lake's water, on solid ground, and with each side either as high as the water or water itself, so nothing is
      * poured that could not be held.
      */
+    /** A tunnel between two parts of a lake: how tall over its water, and the least rock it keeps over that. */
+    private static final int TUNNEL_HEIGHT = 3, TUNNEL_ROOF = 2;
+
+    /**
+     * A column of the tunnel joining two parts of a lake under the ridge between them (LAKE_TUNNELS): the lake's water
+     * a block deep at its level, air to the roof, the rock over it left standing. Nothing where the ground is open or
+     * too thin for a roof: there the lake's own water lies, or the ridge is no ridge. Returns the blocks placed.
+     */
+    private static int tunnel(WorldGenLevel level, BlockPos.MutableBlockPos at, int x, int z, int w, BlockState water) {
+        int g = TerrainProbe.groundY(level, x, z);
+        if (g == Integer.MIN_VALUE || g <= w) return 0;
+        if (!level.getBlockState(at.set(x, w - 2, z)).isSolidRender(level, at) && !plug(level, at, x, w - 2, z)) return 0;
+        // Where the ground over the water is too thin for a roof -- at the mouths, where the ridge comes down to the
+        // lake -- the way is cut open to the sky, a short gorge into the cave.
+        boolean open = g < w + TUNNEL_HEIGHT + TUNNEL_ROOF;
+        int top = open ? g : w + TUNNEL_HEIGHT;
+        BlockState air = open ? Blocks.AIR.defaultBlockState() : Blocks.CAVE_AIR.defaultBlockState();
+        int laid = 0;
+        for (int y = w - 1; y <= top; y++) {
+            if (built(level.getBlockState(at.set(x, y, z)))) break;
+            level.setBlock(at, y <= w ? water : air, FLAGS);
+            laid++;
+        }
+        if (laid > 0) {
+            if (open) clearPlants(level, at, x, top + 1, z);
+            TUNNELLED.increment();
+        }
+        return laid;
+    }
+
+    private static final LongAdder TUNNELLED = new LongAdder();
+
     private static int fillGap(WorldGenLevel level, BlockPos.MutableBlockPos at, int x, int z, int w, BlockState water) {
         int g = TerrainProbe.groundY(level, x, z);
         if (g == Integer.MIN_VALUE || g >= w) return 0;

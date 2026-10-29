@@ -44,6 +44,15 @@ public final class DrainageLattice {
         }
 
         /**
+         * The level a hollow whose deepest point is here holds its water at, where that is under its brim: an arid
+         * basin's lake loses to the air what its rivers bring before it can fill and spill. Given the hollow's floor, the
+         * level it would spill at and how many nodes lie under that level; NaN where it fills and spills.
+         */
+        default double heldUnder(int x, int z, double floor, double spill, int nodes) {
+            return Double.NaN;
+        }
+
+        /**
          * The top of the ground here as the generator builds it, before any channel is cut, near the sea's level; NaN
          * where it does not know. The raw ground reads a shallow sea's floor a few blocks lower than it is built.
          */
@@ -85,7 +94,11 @@ public final class DrainageLattice {
     /** Where catchment area stops being counted, in nodes. */
     final int areaCap;
 
-    private final SetCache<Tile> tiles = new SetCache<>(9);
+    /**
+     * Up to four thousand tiles of ten kilobytes (round 181): with half as many, a big basin's tiles were thrown out and
+     * worked out again while its rivers were still being drawn.
+     */
+    private final SetCache<Tile> tiles = new SetCache<>(10);
     private final SetCache<Pit> pits = new SetCache<>(10);
     private final SetCache<Lake> lakes = new SetCache<>(8);
 
@@ -109,13 +122,43 @@ public final class DrainageLattice {
         return groundReads.sum();
     }
 
+    /**
+     * How freely the water picks its way down: 0, the steepest edge always; above 0, any edge down, picked by the
+     * node's own hash with a weight of its slope to this power. On a broad even slope the steepest edge is the same one
+     * node after node, and a river ran down the lattice's axis for tens of kilometres; picked this way it wanders round
+     * the fall line, and the streams beside it run into it at a slant instead of beside it all the way down.
+     */
+    private final double wander;
+
+    /**
+     * How much bigger a river beside a node, lower than it, has to be for the node's water to go into it rather than on
+     * down its own slope; 0 for never. Down a broad slope the steepest way down is the slope's own, and every stream
+     * ran beside the next down it, joining the big river at a slant kilometres on, a comb of parallel streams on every
+     * valley floor; real streams fall into the river beside them (round 168).
+     */
+    private final double capture;
+    /** The least a river taking another in this way drains, in nodes. */
+    private final int captureLeast;
+
     public DrainageLattice(Ground ground, long seed, double cell, double sea, int maxPops, int areaCap) {
+        this(ground, seed, cell, sea, maxPops, areaCap, 0.0);
+    }
+
+    public DrainageLattice(Ground ground, long seed, double cell, double sea, int maxPops, int areaCap, double wander) {
+        this(ground, seed, cell, sea, maxPops, areaCap, wander, 0.0, 0);
+    }
+
+    public DrainageLattice(Ground ground, long seed, double cell, double sea, int maxPops, int areaCap, double wander,
+                           double capture, int captureLeast) {
         this.ground = ground;
         this.seed = seed;
         this.cell = cell;
         this.sea = sea;
         this.maxPops = maxPops;
         this.areaCap = areaCap;
+        this.wander = wander;
+        this.capture = capture;
+        this.captureLeast = captureLeast;
     }
 
     long seed() {
@@ -155,15 +198,17 @@ public final class DrainageLattice {
         /** Which diagonal that square has: south-west to north-east, or south-east to north-west. */
         final boolean[] rising = new boolean[TILE * TILE];
         // What has been worked out so far. Every value is a pure function of the node, so a race only repeats work.
-        final byte[] raw = new byte[TILE * TILE], flow = new byte[TILE * TILE];
+        final byte[] raw = new byte[TILE * TILE], flow = new byte[TILE * TILE], taken = new byte[TILE * TILE];
         final float[] fill = new float[TILE * TILE];
-        final short[] area = new short[TILE * TILE];
+        final short[] area = new short[TILE * TILE], slopeArea = new short[TILE * TILE];
 
         Tile() {
             Arrays.fill(raw, UNKNOWN);
             Arrays.fill(flow, UNKNOWN);
+            Arrays.fill(taken, UNKNOWN);
             Arrays.fill(fill, Float.NaN);
             Arrays.fill(area, (short) -1);
+            Arrays.fill(slopeArea, (short) -1);
         }
     }
 
@@ -233,10 +278,63 @@ public final class DrainageLattice {
         long k = key(ti, tj);
         Tile t = tiles.get(k);
         if (t != null) return t;
-        t = buildTile(ti, tj);
-        tiles.put(k, t);
-        return t;
+        return once(tilesBuilding, k, tiles, () -> buildTile(ti, tj));
     }
+
+    // === Once ===============================================================
+
+    /**
+     * Something worked out once while every other thread that asks for it waits (round 185). The caches miss the
+     * same key on every worker at once: the parallel features' twenty threads at a new basin each ran the whole
+     * search round its pit, tens of thousands of steps, and each built the same tiles on the way. Nothing worked out
+     * here asks for its own kind on the same lattice while it is being worked out, so no two of these wait on each
+     * other; a lake's mask asks for the masks of the lakes above it, which the water's one way down keeps from
+     * waiting back. Should a wait outlast a minute all the same, the thread works the thing out itself: the same
+     * answer, only later.
+     */
+    static <T> T once(java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<T>> building,
+                      long k, SetCache<T> cache, java.util.function.Supplier<T> make) {
+        java.util.concurrent.CompletableFuture<T> mine = new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.CompletableFuture<T> theirs = building.putIfAbsent(k, mine);
+        if (theirs != null) {
+            try {
+                return theirs.get(60, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (java.util.concurrent.TimeoutException e) {
+                waitedOut.increment();
+                T made = make.get();
+                cache.put(k, made);
+                return made;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            } catch (java.util.concurrent.ExecutionException e) {
+                Throwable c = e.getCause();
+                throw c instanceof RuntimeException r ? r : new IllegalStateException(c);
+            }
+        }
+        try {
+            T made = make.get();
+            cache.put(k, made);
+            mine.complete(made);
+            return made;
+        } catch (RuntimeException | Error e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            building.remove(k);
+        }
+    }
+
+    /** How often a thread gave up waiting on another's work and did it itself, for a test to read. */
+    static final LongAdder waitedOut = new LongAdder();
+
+    public static long waitedOutCount() {
+        return waitedOut.sum();
+    }
+
+    private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<Tile>> tilesBuilding = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<Pit>> pitsSearching = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<Lake>> lakesBuilding = new java.util.concurrent.ConcurrentHashMap<>();
 
     private Tile buildTile(int ti, int tj) {
         int n = TILE + 1;
@@ -393,6 +491,7 @@ public final class DrainageLattice {
         byte best = seaGround(gk) ? NONE : PIT;
         if (best == PIT) {
             double steep = 0;
+            double[] slopes = wander > 0 ? new double[8] : null;
             for (int s = 0; s < 8; s++) {
                 double sl = sill(i, j, s);
                 if (Double.isNaN(sl) || sl > gk) continue;
@@ -400,14 +499,33 @@ public final class DrainageLattice {
                 double gn = g(n);
                 if (gn >= gk) continue;
                 double v = (gk - gn) / dist(k, n);
+                if (slopes != null) slopes[s] = v;
                 if (v > steep) {
                     steep = v;
                     best = (byte) s;
                 }
             }
+            if (slopes != null && best >= 0) best = pick(i, j, slopes, best);
         }
         t.raw[l] = best;
         return best;
+    }
+
+    /**
+     * One of the edges down, by the node's hash, each weighted by its slope to the power {@link #wander}; the same
+     * draw for the bare ground and the filled surface, so the two ways down agree where both are open.
+     */
+    private byte pick(int i, int j, double[] slopes, byte steepest) {
+        double total = 0;
+        for (double v : slopes) if (v > 0) total += Math.pow(v, wander);
+        if (!(total > 0)) return steepest;
+        double u = SeedHash.rand01(SeedHash.hash(seed, i, j, 0x3A7DE5L)) * total;
+        for (int s = 0; s < 8; s++) {
+            if (slopes[s] <= 0) continue;
+            u -= Math.pow(slopes[s], wander);
+            if (u <= 0) return (byte) s;
+        }
+        return steepest;
     }
 
     // === Pits ===============================================================
@@ -433,9 +551,7 @@ public final class DrainageLattice {
     Pit pit(long p) {
         Pit hit = pits.get(p);
         if (hit != null) return hit;
-        Pit made = search(p);
-        pits.put(p, made);
-        return made;
+        return once(pitsSearching, p, pits, () -> search(p));
     }
 
     /**
@@ -464,6 +580,14 @@ public final class DrainageLattice {
                 long[] u = under.toLongArray();
                 int keep = 0;
                 for (long w : u) if (best.get(w) < lv) u[keep++] = w;
+                // Unless the hollow holds its water under its brim: then it is closed, at that level.
+                double held = ground.heldUnder((int) Math.floor(x(p)), (int) Math.floor(z(p)), floor, lv, keep);
+                if (held < lv) {
+                    int in = 0;
+                    for (int w = 0; w < keep; w++) if (best.get(u[w]) < held) u[in++] = u[w];
+                    closedPits.increment();
+                    return new Pit(Math.max(floor, held), p, true, Arrays.copyOf(u, in));
+                }
                 return new Pit(lv, v, false, Arrays.copyOf(u, keep));
             }
             if (++pops > maxPops) break;
@@ -520,8 +644,10 @@ public final class DrainageLattice {
                 if (r == PIT) {
                     Pit pit = pit(cur);
                     if (pit.closed) {
-                        setFill(cur, gc);
-                        base = gc;
+                        // A closed pit's water stands at its own level: its floor, or the level it holds under its brim.
+                        double held = Math.max(gc, pit.spill);
+                        setFill(cur, held);
+                        base = held;
                         break;
                     }
                     double below = memoFill(pit.below);
@@ -602,14 +728,17 @@ public final class DrainageLattice {
             this.members = members;
             this.next = next;
         }
+
+        /** Whether no water leaves the lake: one held under its brim (or one whose way out was never found). */
+        public boolean closed() {
+            return next.isEmpty();
+        }
     }
 
     public Lake lake(long owner) {
         Lake hit = lakes.get(owner);
         if (hit != null) return hit;
-        Lake made = buildLake(owner);
-        lakes.put(owner, made);
-        return made;
+        return once(lakesBuilding, owner, lakes, () -> buildLake(owner));
     }
 
     /**
@@ -627,7 +756,8 @@ public final class DrainageLattice {
         Long2LongOpenHashMap next = new Long2LongOpenHashMap(members.length);
         next.defaultReturnValue(Long.MIN_VALUE);
         LongArrayList queue = new LongArrayList();
-        for (long m : members) {
+        // A lake held under its brim has no way out: its water goes nowhere, and every node under it is an end.
+        for (long m : pit.closed ? new long[0] : members) {
             long out = Long.MIN_VALUE;
             double outFill = Double.MAX_VALUE;
             for (int s = 0; s < 8; s++) {
@@ -646,6 +776,24 @@ public final class DrainageLattice {
                 next.put(m, out);
                 queue.add(m);
             }
+        }
+        if (wander > 0) {
+            // Out from the outlets lowest ground first, so the water under a lake runs to them along the lake's floor.
+            // Led nearest first, a river through a long lake ran straight across the lattice to its outlet, and once its
+            // bed was cut under the lake, that was a valley dead straight for tens of kilometres.
+            Heap open = new Heap();
+            for (int q = 0; q < queue.size(); q++) open.push(g(queue.getLong(q)), queue.getLong(q));
+            while (!open.isEmpty()) {
+                long m = open.pop();
+                for (int s = 0; s < 8; s++) {
+                    if (!has(m, s)) continue;
+                    long n = step(m, s);
+                    if (!in.contains(n) || next.containsKey(n) || weight(m, s) > level) continue;
+                    next.put(n, m);
+                    open.push(g(n), n);
+                }
+            }
+            return new Lake(o, level, members, next);
         }
         for (int q = 0; q < queue.size(); q++) {
             long m = queue.getLong(q);
@@ -680,6 +828,76 @@ public final class DrainageLattice {
      * lake, the lake's own way out.
      */
     public long receiver(long k) {
+        if (capture <= 0) return slopeReceiver(k);
+        int i = ki(k), j = kj(k);
+        Tile t = tileOf(i, j);
+        int l = local(i, j);
+        byte hit = t.taken[l];
+        if (hit >= 0) return step(k, hit);
+        if (hit == NONE) return slopeReceiver(k);
+        long own = slopeReceiver(k);
+        byte best = NONE;
+        if (own != Long.MIN_VALUE && t.flow[l] >= 0) {
+            // Only a node of the open ground, its water going down an edge: not a lake's, not the sea's.
+            double f = fill(k);
+            int mine = slopeArea(k), ownArea = slopeArea(own), most = 0;
+            for (int s = 0; s < 8; s++) {
+                if (s == t.flow[l] || !has(k, s) || weight(k, s) > f) continue;
+                long n = step(k, s);
+                if (fill(n) >= f) continue;
+                int a = slopeArea(n);
+                if (a > most) {
+                    most = a;
+                    best = (byte) s;
+                }
+            }
+            if (best >= 0 && !(most >= captureLeast && most >= capture * mine && most >= 2 * ownArea)) best = NONE;
+        }
+        t.taken[l] = best;
+        return best >= 0 ? step(k, best) : own;
+    }
+
+    /** How many nodes drain through this one down the slopes alone, before any is taken in by a river beside it. */
+    private int slopeArea(long k) {
+        int i0 = ki(k), j0 = kj(k);
+        int known = tileOf(i0, j0).slopeArea[local(i0, j0)];
+        if (known >= 0) return known;
+        LongArrayList stack = new LongArrayList();
+        stack.add(k);
+        while (!stack.isEmpty()) {
+            if (stack.size() > 1 << 20) throw new IllegalStateException("drainage runs in a loop above " + k);
+            long u = stack.getLong(stack.size() - 1);
+            int ui = ki(u), uj = kj(u);
+            Tile tu = tileOf(ui, uj);
+            if (tu.slopeArea[local(ui, uj)] >= 0) {
+                stack.removeLong(stack.size() - 1);
+                continue;
+            }
+            int sum = 1;
+            boolean waiting = false;
+            for (int s = 0; s < 8; s++) {
+                if (!has(u, s)) continue;
+                long n = step(u, s);
+                if (slopeReceiver(n) != u) continue;
+                int ni = ki(n), nj = kj(n);
+                int a = tileOf(ni, nj).slopeArea[local(ni, nj)];
+                if (a < 0) {
+                    stack.add(n);
+                    waiting = true;
+                    break;
+                }
+                sum += a;
+                if (sum >= areaCap) break;
+            }
+            if (waiting) continue;
+            tu.slopeArea[local(ui, uj)] = (short) Math.min(sum, areaCap);
+            stack.removeLong(stack.size() - 1);
+        }
+        return tileOf(i0, j0).slopeArea[local(i0, j0)];
+    }
+
+    /** The way down the filled surface alone: see {@link #receiver}. */
+    private long slopeReceiver(long k) {
         int i = ki(k), j = kj(k);
         Tile t = tileOf(i, j);
         int l = local(i, j);
@@ -699,17 +917,20 @@ public final class DrainageLattice {
         }
         byte best = NONE;
         double steep = 0;
+        double[] slopes = wander > 0 ? new double[8] : null;
         for (int s = 0; s < 8; s++) {
             if (!has(k, s) || weight(k, s) > f) continue;
             long n = step(k, s);
             double fn = fill(n);
             if (fn >= f) continue;
             double v = (f - fn) / dist(k, n);
+            if (slopes != null) slopes[s] = v;
             if (v > steep) {
                 steep = v;
                 best = (byte) s;
             }
         }
+        if (slopes != null && best >= 0) best = pick(i, j, slopes, best);
         t.flow[l] = best;
         return best >= 0 ? step(k, best) : Long.MIN_VALUE;
     }

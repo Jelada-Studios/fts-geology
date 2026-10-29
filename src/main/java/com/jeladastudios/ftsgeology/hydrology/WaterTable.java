@@ -72,17 +72,20 @@ public final class WaterTable {
             ServerChunkCache chunkSource = level.getChunkSource();
 
             int local = heightAt(chunkSource, level, blockX, blockZ);
+            if (local == UNKNOWN) return new Sample(sea, sea, sea, sea, sea, 0);
 
             // Eight neighbours on a ring, plus this column. The MEAN of them is what recharges the
             // aquifer - the land rain falls on. The MINIMUM is the drain it runs to. The offsets are whole
             // lattice steps, so each of them is a point some other sample reads as its own middle.
-            int sum = local, base = local;
+            int sum = local, base = local, count = 1;
             for (int[] o : RING) {
                 int h = heightAt(chunkSource, level, blockX + o[0] * GRID, blockZ + o[1] * GRID);
+                if (h == UNKNOWN) continue;
                 sum += h;
+                count++;
                 base = Math.min(base, h);
             }
-            int regional = Math.round(sum / 9.0f);
+            int regional = Math.round(sum / (float) count);
 
             int unsaturated = unsaturatedThickness(chunkSource, level, blockX, blockZ, local);
 
@@ -122,10 +125,48 @@ public final class WaterTable {
         long key = ColumnCache.key(gx, gz);
         Sample hit = CACHE.get(key);
         if (hit != null) return hit;
+        PROVISIONAL.get()[0] = false;
         Sample s = sample(level, gx, gz);
-        CACHE.put(key, s);
+        // Read off the coarse ground where a tile was not built yet: answered, not kept, so a later question reads it right.
+        if (!PROVISIONAL.get()[0]) CACHE.put(key, s);
         return s;
     }
+
+    /**
+     * Whether every height a sample here reads is the relief world's own ground tile, in worlds made since
+     * SEEDED_SITES; the missing tiles are built off the server's thread meanwhile, and the caller comes back. On the
+     * server's thread a sample reads the coarse ground wherever a tile has dropped out of the cache, so a spring
+     * decided there came out on one ground one time and on the other the next.
+     */
+    public static boolean groundReady(ServerLevel level, int blockX, int blockZ) {
+        if (!RawGround.relief() || !GeologyWorld.isOwn(level) || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision
+                .has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEEDED_SITES)) return true;
+        int gx = blockX & ~(GRID - 1), gz = blockZ & ~(GRID - 1);
+        boolean ready = tileReady(gx, gz);
+        for (int[] o : RING) ready &= tileReady(gx + o[0] * GRID, gz + o[1] * GRID);
+        return ready;
+    }
+
+    private static final java.util.Set<Long> BUILDING = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private static boolean tileReady(int x, int z) {
+        if (!Double.isNaN(com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundIfTiled(x, z))) return true;
+        int shift = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.SHIFT;
+        long key = ColumnCache.key(x >> shift, z >> shift);
+        if (BUILDING.add(key)) {
+            net.minecraft.Util.backgroundExecutor().execute(() -> {
+                try {
+                    com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.tileAt(x, z);
+                } finally {
+                    BUILDING.remove(key);
+                }
+            });
+        }
+        return false;
+    }
+
+    /** Set while a sample is worked out if any height of it was the coarse ground's (see {@link #surfaceAt}). */
+    private static final ThreadLocal<boolean[]> PROVISIONAL = ThreadLocal.withInitial(() -> new boolean[1]);
 
     /** Y of the water table, capped at the land. Shorthand for {@code sampleCached(..).tableY()}. */
     public static int tableY(ServerLevel level, int blockX, int blockZ) {
@@ -194,7 +235,27 @@ public final class WaterTable {
      */
     private static int surfaceAt(ServerChunkCache chunkSource, ServerLevel level, int x, int z) {
         if (RawGround.ready() && GeologyWorld.isOwn(level)) {
+            // The relief world: the ground's own tile where it is built (the chunks round a player have built theirs),
+            // and on the server's thread, where it is not, the coarse ground for now, not kept. Asked exactly, every
+            // column built a valley tile with its drainage there (round 174's spark: three and a half per cent).
+            // Off it the same tile is built, so every thread reads one ground and the table is the same whoever asks first.
+            if (RawGround.relief()) {
+                double g = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundIfTiled(x, z);
+                if (!Double.isNaN(g)) return (int) Math.floor(g) + 1;
+                if (level.getServer().isSameThread()) {
+                    PROVISIONAL.get()[0] = true;
+                    return (int) Math.floor(RawGround.coarseAt(x, z)) + 1;
+                }
+                return (int) Math.floor(com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.tileAt(x, z).heightAt(x, z)) + 1;
+            }
             return (int) Math.floor(RawGround.heightAt(x, z)) + 1;
+        }
+        // Another mod's world, asked on the server's own thread (the soil water does every tick): only what is loaded.
+        // Its generator's base height can take seconds where it has to work the ground out first, and with
+        // cgputerrain's it held the tick until it had (its port notes, 2026-10-15).
+        if (level.getServer().isSameThread()) {
+            net.minecraft.world.level.chunk.LevelChunk chunk = chunkSource.getChunkNow(x >> 4, z >> 4);
+            return chunk == null ? UNKNOWN : chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15) + 1;
         }
         COLUMNS.increment();
         return chunkSource.getGenerator().getBaseHeight(
@@ -213,10 +274,17 @@ public final class WaterTable {
         long key = ColumnCache.key(gx, gz);
         int[] hit = HEIGHTS.get(key);
         if (hit != null) return hit[0];
+        boolean was = PROVISIONAL.get()[0];
+        PROVISIONAL.get()[0] = false;
         int h = surfaceAt(chunkSource, level, gx, gz);
-        HEIGHTS.put(key, new int[]{h});
+        boolean coarse = PROVISIONAL.get()[0];
+        PROVISIONAL.get()[0] = was || coarse;
+        if (h != UNKNOWN && !coarse) HEIGHTS.put(key, new int[]{h});
         return h;
     }
+
+    /** A column not loaded in another mod's world, asked on the server's thread: left out, not guessed. */
+    private static final int UNKNOWN = Integer.MIN_VALUE;
 
     /**
      * Thickness of dry ground above the table, from biome temperature and rainfall, so it matches

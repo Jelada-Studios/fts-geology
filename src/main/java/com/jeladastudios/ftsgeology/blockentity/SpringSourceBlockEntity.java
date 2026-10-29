@@ -143,6 +143,21 @@ public class SpringSourceBlockEntity extends BlockEntity {
         return outletY == Integer.MIN_VALUE ? null : new BlockPos(outletX, outletY, outletZ);
     }
 
+    /** The columns of the pool this spring last built, packed as {@link HotSpringShape#pack} packs them. */
+    public long[] poolCells() {
+        return poolCells.clone();
+    }
+
+    /** The water line of that pool, or {@link Integer#MIN_VALUE} before one is built. */
+    public int waterLine() {
+        return datumY == Integer.MIN_VALUE ? Integer.MIN_VALUE : datumY - 1;
+    }
+
+    /** How old a spring this is, 0 before it reaches daylight. */
+    public int stage() {
+        return stage;
+    }
+
     /** Records the vent the generator has just opened. */
     public void setVent(BlockPos vent) {
         this.outletX = vent.getX();

@@ -62,6 +62,13 @@ final class RiverPieces {
      * dotted every plain with ponds and put a tenth of the land under water.
      */
     static final double LAKE_MIN_DEPTH = 4.0;
+    /** The least depth an arid hollow's lake, held under its brim, is drawn at: a salt lake is a shallow sheet. */
+    static final double HELD_MIN_DEPTH = 1.0;
+
+    /** Whether a lake is one held under its brim with no way out: an arid basin's, in the relief world only. */
+    private static boolean held(DrainageLattice.Lake lake) {
+        return lake.closed() && lake.members.length > 0 && com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief();
+    }
     /** How far under its raw ground a channel may be cut; the density clamps the cut at this. */
     static final double MAX_SHAVE = 12.0;
     /** The deepest gorge a channel cuts through a hill in its way, in blocks at the normal world's layout. */
@@ -119,8 +126,16 @@ final class RiverPieces {
     private static final double LEAD = 1.1;
     /** Corner-cutting passes over a way. */
     private static final int SMOOTH_PASSES = 1;
+    /** Grid steps either side of a crossing a smooth way ({@link #curve}) keeps no point of its own in. */
+    private static final double CURVE_CLEAR = 2.5;
     /** How far round a river bends, in its own half widths: a bend two to three channel widths across. */
     private static final double FILLET = 5.0;
+    /**
+     * A wide river's curve may run where the ground stands no more than this over the ground at the crossings, blocks
+     * (WIDE_BENDS): the valley's floor, a block and a half over the water, not its sides, which rise two blocks for
+     * every block out.
+     */
+    private static final double WIDE_RISE = 4.0;
     /**
      * How far from a straight line the grid's way may stray before it is kept, in half widths: a wide river does not
      * follow every kink of a trace laid out a grid step at a time.
@@ -143,7 +158,28 @@ final class RiverPieces {
     private final double h;
     /** Rivers shallower and of a steadier width (RIVER_SHAPES, round 165): only in worlds made since. */
     private final boolean shapes;
+    /** A river held up only by water that is held up itself (JOIN_BACKWATER): see {@link #heldBelow}. */
+    private final boolean heldOnly;
+    /** A river swung round to come into the river it joins at an angle (ENTRY_ANGLES): see {@link #steer}. */
+    private final boolean entries;
+    /** A way drawn as one smooth curve from crossing to crossing (SMOOTH_WAYS): see {@link #curve}. */
+    private final boolean smooth;
+    /** A mouth's bed past the shore at the sea's own floor (SEA_BEDS): see {@link #rampBed}. */
+    private final boolean seaBeds;
+    /** A river's turn between two cells shared between them (SMOOTH_BENDS): see {@link #heading}. */
+    private final boolean bends;
+    /** A wide river's bends taken over as many cells as its width asks (WIDE_BENDS): see {@link #heading} and {@link #curve}. */
+    private final boolean wide;
+    /** A wide river's curve spaced by the distance between its controls (ROUND_BENDS): see {@link #centripetal}. */
+    private final boolean round;
+    /** Cells drawn as one curve, and cells where the curve strayed and the old way was drawn instead. */
+    final LongAdder curved = new LongAdder(), cornered = new LongAdder();
     final int areaMin;
+    /**
+     * The catchment a lake's outflow needs for the lake to be drawn: the old smallest river's, whatever the smallest river
+     * drawn now (SMALL_STREAMS), so the smaller streams do not bring a pond into every dimple their heads lie in.
+     */
+    static final int LAKE_MIN = RiverNetwork.AREA_MIN;
     /** Blocks between the points a way is traced over and a lake is flooded on. */
     final int grid;
     private final long seed;
@@ -158,7 +194,9 @@ final class RiverPieces {
     final LongAdder channels = new LongAdder(), joins = new LongAdder(), fallbacks = new LongAdder(),
             dams = new LongAdder(), gorges = new LongAdder(), eyes = new LongAdder(), pools = new LongAdder(), inlets = new LongAdder(), inletOpen = new LongAdder(), inletBig = new LongAdder(), inletShut = new LongAdder(), bankClamps = new LongAdder(), lakeMasks = new LongAdder(), sinks = new LongAdder(),
             mouths = new LongAdder(), dryJoins = new LongAdder(), gridReads = new LongAdder(), backwater = new LongAdder(),
-            sunk = new LongAdder(), plainLakes = new LongAdder(), berms = new LongAdder(), ramped = new LongAdder();
+            sunk = new LongAdder(), plainLakes = new LongAdder(), berms = new LongAdder(), ramped = new LongAdder(),
+            lakeStraits = new LongAdder(), lakeDams = new LongAdder(), lakeTunnels = new LongAdder(), steered = new LongAdder(),
+            cascaded = new LongAdder();
 
     RiverPieces(DrainageLattice lat, DrainageLattice.Ground ground, double horizontal, int areaMin) {
         this.lat = lat;
@@ -166,6 +204,20 @@ final class RiverPieces {
         this.h = horizontal;
         this.shapes = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIVER_SHAPES);
+        this.heldOnly = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.JOIN_BACKWATER);
+        this.entries = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.ENTRY_ANGLES);
+        this.smooth = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SMOOTH_WAYS);
+        this.seaBeds = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEA_BEDS);
+        this.bends = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SMOOTH_BENDS);
+        this.wide = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.WIDE_BENDS);
+        this.round = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.ROUND_BENDS);
         this.areaMin = areaMin;
         // Eight grid steps to a cell. Every grid point is a read of the ground, and a finer grid made the rivers cost
         // several times what the lattice did; the ground itself is no finer than this in either world.
@@ -256,8 +308,9 @@ final class RiverPieces {
             floor = Math.min(floor, lat.g(m));
             lifted |= lat.lifted(m);
         }
-        boolean yes = lake.level - floor >= LAKE_MIN_DEPTH && !lifted;
-        if (lifted && lake.level - floor >= LAKE_MIN_DEPTH) plainLakes.increment();
+        double least = held(lake) ? HELD_MIN_DEPTH : LAKE_MIN_DEPTH;
+        boolean yes = lake.level - floor >= least && !lifted;
+        if (lifted && lake.level - floor >= least) plainLakes.increment();
         deep.put(lake.owner, yes);
         return yes;
     }
@@ -278,13 +331,28 @@ final class RiverPieces {
         return underLake(v) ? lat.fill(v) : lat.g(v);
     }
 
-    /** Whether a lake is drawn: only one that a river leaves, so a dimple on a hillside stays a dimple. */
+    /**
+     * The level a river's way into node {@code r} comes down to where it crosses in at {@code at}: the node's, or
+     * under a lake the water's level there, a raised part's where the point lies in or by one (LAKE_CASCADES). Brought
+     * down to the lake's own level, a river came into a raised part two blocks under its water.
+     */
+    private double levelInto(long r, double[] at) {
+        if (!underLake(r)) return level(r);
+        LakeMask mask = maskOf(r);
+        return mask == null ? level(r) : mask.highestNear(at[0], at[1], 2) + 1.0;
+    }
+
+    /**
+     * Whether a lake is drawn: only one that a river leaves, so a dimple on a hillside stays a dimple, or one held under
+     * its brim with no way out that a river runs into, an arid basin's lake.
+     */
     boolean drawn(DrainageLattice.Lake lake) {
         Boolean hit = drawn.get(lake.owner);
         if (hit != null) return hit;
         boolean yes = false;
+        boolean closed = held(lake);
         for (long m : lake.members) {
-            if (outlet(lake, m) != Long.MIN_VALUE) {
+            if (closed ? lat.area(m) >= LAKE_MIN : outlet(lake, m) != Long.MIN_VALUE) {
                 yes = true;
                 break;
             }
@@ -296,7 +364,7 @@ final class RiverPieces {
     /** Where a river leaves a lake from this member, or {@link Long#MIN_VALUE}. */
     private long outlet(DrainageLattice.Lake lake, long m) {
         long out = lake.next.get(m);
-        if (out == Long.MIN_VALUE || Arrays.binarySearch(lake.members, out) >= 0 || lat.area(m) < areaMin) {
+        if (out == Long.MIN_VALUE || Arrays.binarySearch(lake.members, out) >= 0 || lat.area(m) < LAKE_MIN) {
             return Long.MIN_VALUE;
         }
         return out;
@@ -363,15 +431,33 @@ final class RiverPieces {
                 intoLake(path, mask);
                 java.util.Collections.reverse(path);
                 double w = mask.water;
-                List<RiverNetwork.Point> pts = tag(lay(tidy(c, new Led(path, false, false), halfFor(lat.area(m))), w, w, w, FROM_LAKE, halfFor(lat.area(m)), JOIN, w, 0), m);
+                List<RiverNetwork.Point> pts = tag(lay(fit(c, path, null, null, halfFor(lat.area(m))), w, w, w, FROM_LAKE, halfFor(lat.area(m)), JOIN, w, 0), m);
                 out.addAll(pts);
                 segments(pts, segs);
                 joins.increment();
             }
         }
         for (long d : riverDonors(m, lake)) join(c, d, m, segs, out, local, wet, mask.water, mask, hop);
+        // A raised part's cascade over the ridge down to the main part (LAKE_CASCADES), or its cave under it in karst.
+        for (Cascade k : mask.cascadesOf(m)) {
+            List<RiverNetwork.Point> pts = tag(lay(k.path(), k.top(), mask.water, k.top(), FROM_LAKE, CASCADE_HALF, JOIN,
+                    mask.water, mask.water, 0), m);
+            if (k.sunk()) {
+                List<RiverNetwork.Point> under = new ArrayList<>(pts.size());
+                for (RiverNetwork.Point p : pts) under.add(p.withUnder((byte) 1));
+                pts = under;
+            }
+            out.addAll(pts);
+            segments(pts, segs);
+            cascaded.increment();
+        }
         return out.toArray(NONE);
     }
+
+    /** A cascade's half width, blocks: a stream, whatever the lake. */
+    private static final double CASCADE_HALF = 1.75;
+    /** How far under a river's level the part of a lake it comes into may be raised to, blocks (LAKE_CASCADES). */
+    private static final double ENTRY_DROP = 0.5;
 
     /**
      * The lake's water: flooded outwards from the deepest point of each of its nodes' cells over every grid point
@@ -383,6 +469,15 @@ final class RiverPieces {
     private LakeMask mask(DrainageLattice.Lake lake) {
         LakeMask hit = masks.get(lake.owner);
         if (hit != null && hit.owner == lake.owner) return hit;
+        // Once, the other threads asking for it waiting (round 185): a big lake's mask took every thread that reached
+        // the lake through its joining, each for a minute.
+        return DrainageLattice.once(masksBuilding, lake.owner, masks, () -> buildMask(lake));
+    }
+
+    private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<LakeMask>> masksBuilding =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private LakeMask buildMask(DrainageLattice.Lake lake) {
         double water = lake.level - 1.0;
         LongOpenHashSet own = new LongOpenHashSet();
         LongArrayList seeds = new LongArrayList();
@@ -396,6 +491,10 @@ final class RiverPieces {
             }
             if (low >= 0 && c.hgt[low] < water) seeds.add(ColumnCache.key(c.gi(low), c.gk(low)));
         }
+        // The relief world's ground is real ground's texture cut by its own valleys, finer than the lattice: a lake's
+        // hollow there can be open past the reach (a valley through its rim) or broken in two by a ridge.
+        boolean relief = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
+        LongOpenHashSet leaks = new LongOpenHashSet();
         Long2FloatOpenHashMap depth = new Long2FloatOpenHashMap();
         Long2FloatOpenHashMap shore = new Long2FloatOpenHashMap();
         Long2IntOpenHashMap outside = new Long2IntOpenHashMap();
@@ -421,6 +520,8 @@ final class RiverPieces {
                     // read off the ground between a wet point and a dry one instead of stopping short at the wet one.
                     if (st > LAKE_REACH) {
                         shore.putIfAbsent(nk, -1.0f);
+                        // Ground still under the water past the reach: the water stood there as a wall over it.
+                        if (relief && height(gi + di, gk + dk) < water - 0.5) leaks.add(nk);
                         continue;
                     }
                     double gh = height(gi + di, gk + dk);
@@ -434,6 +535,17 @@ final class RiverPieces {
                 }
             }
         }
+        LongOpenHashSet straits = new LongOpenHashSet();
+        LongOpenHashSet dams = new LongOpenHashSet();
+        LongOpenHashSet tunnels = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_TUNNELS) ? new LongOpenHashSet() : null;
+        List<Cascade> cascades = new ArrayList<>();
+        Long2FloatOpenHashMap lift = new Long2FloatOpenHashMap();
+        if (relief && !depth.isEmpty()) {
+            joinParts(lake, water, depth, shore, own, outside, straits, tunnels, cascades, lift);
+            damLeaks(lake, leaks, depth, dams);
+        }
+        if (tunnels == null) tunnels = new LongOpenHashSet();
         if (!depth.isEmpty()) {
             for (Long2FloatOpenHashMap.Entry e : shore.long2FloatEntrySet()) depth.putIfAbsent(e.getLongKey(), e.getFloatValue());
         }
@@ -457,10 +569,466 @@ final class RiverPieces {
                 d[((int) k - gi0) + wi * ((int) (k >>> 32) - gk0)] = e.getFloatValue();
             }
             made = new LakeMask(lake.owner, water, water - LAKE_BED * h, grid, gi0, gk0, wi, wk, d);
+            if (!lift.isEmpty()) {
+                float[] lf = new float[wi * wk];
+                for (Long2FloatOpenHashMap.Entry e : lift.long2FloatEntrySet()) {
+                    long k = e.getLongKey();
+                    int a = (int) k - gi0, b = (int) (k >>> 32) - gk0;
+                    if (a >= 0 && b >= 0 && a < wi && b < wk) lf[a + wi * b] = e.getFloatValue();
+                }
+                made.lift(lf);
+            }
+            if (!cascades.isEmpty()) {
+                // Each cascade drawn by the member whose node is nearest its head, once.
+                Long2ObjectOpenHashMap<List<Cascade>> byNode = new Long2ObjectOpenHashMap<>();
+                for (Cascade k : cascades) {
+                    double[] s = k.path().get(0);
+                    long best = lake.members[0];
+                    double bd = Double.MAX_VALUE;
+                    for (long m : lake.members) {
+                        double dd = Math.hypot(lat.x(m) - s[0], lat.z(m) - s[1]);
+                        if (dd < bd) {
+                            bd = dd;
+                            best = m;
+                        }
+                    }
+                    byNode.computeIfAbsent(best, kk -> new ArrayList<>()).add(k);
+                }
+                made.cascades(byNode);
+            }
+            if (!straits.isEmpty() || !dams.isEmpty() || !tunnels.isEmpty()) {
+                byte[] f = new byte[wi * wk];
+                for (long k : straits) f[((int) k - gi0) + wi * ((int) (k >>> 32) - gk0)] = LakeMask.STRAIT;
+                for (long k : dams) f[((int) k - gi0) + wi * ((int) (k >>> 32) - gk0)] = LakeMask.DAM;
+                for (long k : tunnels) f[((int) k - gi0) + wi * ((int) (k >>> 32) - gk0)] = LakeMask.TUNNEL;
+                made.marks(f, dams.size());
+                lakeStraits.add(straits.size());
+                lakeDams.add(dams.size());
+                lakeTunnels.add(tunnels.size());
+            }
         }
-        masks.put(lake.owner, made);
         lakeMasks.increment();
         return made;
+    }
+
+    /**
+     * How far over the water a ridge between two parts of one lake may stand and still be cut through, in blocks: a low
+     * neck only. Fifteen blocks were allowed, and the narrows ran through hills between straight walls, plainly cut;
+     * two parts with a hill between are left two lakes.
+     */
+    private static final double STRAIT_MAX = 2.0;
+    /** How deep the water stands in a cut joining two parts of a lake, in blocks. */
+    private static final double STRAIT_DEPTH = 1.5;
+    /** The most grid points a search for the way between two parts of a lake looks at. */
+    private static final int STRAIT_POPS = 6000;
+
+    /**
+     * Joins the parts of one lake that a ridge finer than the lattice parts (relief world). The lattice floods its nodes
+     * to one level; the ground between them can stand over it, and the lake was drawn as two waters at one level with
+     * dry ground between -- a river that ran into the lake ended in a pond short of it. Each part is joined to the
+     * deepest over the lowest way between them, cut a little under the water (a narrows), if that way stands no higher
+     * over the water than a ridge a river could have cut through.
+     */
+    private void joinParts(DrainageLattice.Lake lake, double water, Long2FloatOpenHashMap depth, Long2FloatOpenHashMap shore,
+                           LongOpenHashSet own, Long2IntOpenHashMap outside, LongOpenHashSet straits, LongOpenHashSet tunnels,
+                           List<Cascade> cascades, Long2FloatOpenHashMap lift) {
+        boolean cascading = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_CASCADES);
+        long[] keys = depth.keySet().toLongArray();
+        Arrays.sort(keys);
+        Long2IntOpenHashMap part = new Long2IntOpenHashMap();
+        part.defaultReturnValue(-1);
+        int parts = 0, main = -1;
+        double deepest = Double.NEGATIVE_INFINITY;
+        LongArrayList q = new LongArrayList();
+        for (long k0 : keys) {
+            if (part.get(k0) >= 0) continue;
+            int id = parts++;
+            q.clear();
+            q.add(k0);
+            part.put(k0, id);
+            for (int i = 0; i < q.size(); i++) {
+                long k = q.getLong(i);
+                if (depth.get(k) > deepest) {
+                    deepest = depth.get(k);
+                    main = id;
+                }
+                int gi = (int) k, gk = (int) (k >>> 32);
+                for (int di = -1; di <= 1; di++) {
+                    for (int dk = -1; dk <= 1; dk++) {
+                        long nk = ColumnCache.key(gi + di, gk + dk);
+                        if (depth.containsKey(nk) && part.get(nk) < 0) {
+                            part.put(nk, id);
+                            q.add(nk);
+                        }
+                    }
+                }
+            }
+        }
+        if (parts < 2) return;
+        Long2FloatOpenHashMap mins = new Long2FloatOpenHashMap();
+        mins.defaultReturnValue(Float.NaN);
+        long[][] inflows = null;
+        for (int c = 0; c < parts; c++) {
+            if (c == main) continue;
+            boolean joined = false;
+            // First a narrows over a low neck; failing that, the part at its own level with a cascade over the ridge
+            // (LAKE_CASCADES), or before that a tunnel under it (LAKE_TUNNELS).
+            for (int pass = 0; pass < (tunnels != null || cascading ? 2 : 1) && !joined; pass++) {
+            double most = pass == 0 ? STRAIT_MAX : TUNNEL_MAX;
+            // The lowest way out of this part to the main one: each step costs the highest ground on the way so far.
+            Long2FloatOpenHashMap best = new Long2FloatOpenHashMap();
+            best.defaultReturnValue(Float.MAX_VALUE);
+            it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap from = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
+            java.util.PriorityQueue<double[]> open = new java.util.PriorityQueue<>(
+                    (a, b) -> a[0] != b[0] ? Double.compare(a[0], b[0]) : Double.compare(a[1], b[1]));
+            // Every cost a float, as the map holds them: a cost held rounded up read as higher than the same cost
+            // found again, and two points of one cost took each other for parent, a ring the way back ran round
+            // for ever.
+            float w = (float) water;
+            for (long k : keys) {
+                if (part.get(k) != c) continue;
+                best.put(k, w);
+                open.add(new double[] {w, k});
+            }
+            long reached = Long.MIN_VALUE;
+            double over = 0;
+            int pops = 0;
+            while (!open.isEmpty() && pops++ < STRAIT_POPS) {
+                double[] top = open.poll();
+                long k = (long) top[1];
+                if (top[0] > best.get(k)) continue;
+                if (part.get(k) == main) {
+                    reached = k;
+                    over = top[0] - water;
+                    break;
+                }
+                int gi = (int) k, gk = (int) (k >>> 32);
+                // Four ways only: a narrows laid corner to corner came out a string of ponds, the water between two of
+                // its points read off two dry corners.
+                for (int s = 0; s < 4; s++) {
+                    int di = s == 0 ? 1 : s == 1 ? -1 : 0, dk = s == 2 ? 1 : s == 3 ? -1 : 0;
+                    {
+                        long nk = ColumnCache.key(gi + di, gk + dk);
+                        if (!own.contains(nk) && !depth.containsKey(nk) && !shore.containsKey(nk)) continue;
+                        int np = part.get(nk);
+                        if (np >= 0 && np != main && np != c) continue;
+                        float lv = (float) Math.max(top[0], np >= 0 ? w : cascading ? lowest(gi + di, gk + dk, mins) : height(gi + di, gk + dk));
+                        if (lv - w > most) continue;
+                        if (lv < best.get(nk)) {
+                            best.put(nk, lv);
+                            from.put(nk, k);
+                            open.add(new double[] {lv, nk});
+                        }
+                    }
+                }
+            }
+            if (reached == Long.MIN_VALUE || over > most) continue;
+            if (pass == 0) {
+                int guard = 0;
+                for (long k = reached; from.containsKey(k) && guard++ < STRAIT_POPS; k = from.get(k)) {
+                    if (part.get(k) >= 0) continue;
+                    shore.remove(k);
+                    part.put(k, main);
+                    // Ground the grid's one sample read over the water but that lies under it somewhere in its cell
+                    // is open water already: no cut.
+                    double low = cascading ? lowest((int) k, (int) (k >>> 32), mins) : Double.MAX_VALUE;
+                    if (low < water) {
+                        depth.put(k, (float) (water - low));
+                        continue;
+                    }
+                    depth.put(k, (float) STRAIT_DEPTH);
+                    straits.add(k);
+                }
+                for (long k : keys) if (part.get(k) == c) part.put(k, main);
+            } else if (cascading) {
+                if (inflows == null) inflows = inflows(lake);
+                if (!cascade(lake, c, main, water, over, reached, from, best, part, keys, depth, shore, own, outside, cascades, lift, mins,
+                        inflows)) continue;
+            } else {
+                // The way under the ridge, at the lake's level: the ground over it stays, the parts stay two waters.
+                int guard = 0;
+                for (long k = reached; from.containsKey(k) && guard++ < STRAIT_POPS; k = from.get(k)) {
+                    if (part.get(k) >= 0) continue;
+                    tunnels.add(k);
+                }
+            }
+            joined = true;
+            }
+        }
+    }
+
+    /**
+     * The rivers that come into each of a lake's nodes, in the order of its members, asked for once per lake. Each part
+     * raised over a ridge asked them again of every node nearer it than the main part, and a big lake broken into many
+     * parts held a chunk for a minute (round 182).
+     */
+    private long[][] inflows(DrainageLattice.Lake lake) {
+        long[][] out = new long[lake.members.length][];
+        for (int i = 0; i < out.length; i++) out[i] = riverDonors(lake.members[i], lake);
+        return out;
+    }
+
+    /** A cascade from a raised part of a lake over the ridge to its main part: its way, the part's water, and whether it runs underground. */
+    record Cascade(List<double[]> path, double top, boolean sunk) {}
+
+    /**
+     * The lowest ground in the cell round a grid point, read at block resolution (LAKE_CASCADES). The ways between
+     * two parts of a lake were found over the grid's one sample at each point: a ridge stood where the sample hit a
+     * bump on ground that lay under the water round it, so a part was raised over a ridge that was not there, and its
+     * water stood as a wall six blocks high against the main part's. Cached over one lake's joining.
+     */
+    private float lowest(int gi, int gk, Long2FloatOpenHashMap mins) {
+        long key = ColumnCache.key(gi, gk);
+        float known = mins.get(key);
+        if (!Float.isNaN(known)) return known;
+        int half = grid / 2, step = Math.max(1, grid / 5);
+        double low = Double.MAX_VALUE;
+        for (int dx = -half; dx < grid - half; dx += step) {
+            for (int dz = -half; dz < grid - half; dz += step) {
+                low = Math.min(low, read(gi * (double) grid + dx, gk * (double) grid + dz));
+            }
+        }
+        float f = (float) low;
+        mins.put(key, f);
+        return f;
+    }
+
+    /**
+     * Whether a place, in blocks, lies nearer the points of part {@code c} than those of the other part in
+     * {@code sides} (points by their grid cell, {@code box} the cells' least and greatest i and k): read ring by ring
+     * of cells out from the place's own, until no ring further out could hold a point nearer than the nearest found.
+     * The same answer as measuring to every point, which in a lake of tens of thousands of them, asked for every node
+     * of the lake, held a chunk's generation for minutes.
+     */
+    static boolean nearerTo(Long2IntOpenHashMap sides, int c, double x, double z, int grid, int[] box) {
+        if (sides.isEmpty()) return false;
+        int ci = (int) Math.round(x / grid), ck = (int) Math.round(z / grid);
+        int reach = Math.max(Math.max(Math.abs(ci - box[0]), Math.abs(ci - box[1])),
+                Math.max(Math.abs(ck - box[2]), Math.abs(ck - box[3])));
+        double toC = Double.MAX_VALUE, toOther = Double.MAX_VALUE;
+        for (int r = 0; r <= reach; r++) {
+            // Every point on this ring and past it is at least this far from the place.
+            if (grid * (r - 0.5) > Math.min(toC, toOther)) break;
+            for (int gi = ci - r; gi <= ci + r; gi++) {
+                if (gi < box[0] || gi > box[1]) continue;
+                boolean edge = gi == ci - r || gi == ci + r;
+                for (int gk = ck - r; gk <= ck + r; gk += edge || r == 0 ? 1 : 2 * r) {
+                    if (gk < box[2] || gk > box[3]) continue;
+                    int pk = sides.get(ColumnCache.key(gi, gk));
+                    if (pk < 0) continue;
+                    double dd = Math.hypot(gi * (double) grid - x, gk * (double) grid - z);
+                    if (pk == c) toC = Math.min(toC, dd);
+                    else toOther = Math.min(toOther, dd);
+                }
+            }
+        }
+        return toC < toOther;
+    }
+
+    /**
+     * The upper of two parts of a lake a ridge keeps apart given its own level (LAKE_CASCADES): the ridge's lowest
+     * point, which it fills to and spills over, down a cascade cut through the ridge to the main part; in soluble
+     * rock through a swallow hole and a cave to a spring on the main part's shore instead. A tunnel at the lake's level
+     * joined the two before, and read as a cut made with a tool. The part's water is raised over every point it reaches
+     * under the new level on its own side of the ridge; where it would reach past the lake's cells and their margin
+     * over ground still under it, it is left as it was. False where it is left.
+     */
+    private boolean cascade(DrainageLattice.Lake lake, int c, int main, double water, double over, long reached,
+                            it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap from, Long2FloatOpenHashMap best,
+                            Long2IntOpenHashMap part, long[] keys, Long2FloatOpenHashMap depth, Long2FloatOpenHashMap shore,
+                            LongOpenHashSet own, Long2IntOpenHashMap outside, List<Cascade> cascades, Long2FloatOpenHashMap lift,
+                            Long2FloatOpenHashMap mins, long[][] inflows) {
+        // No higher than the rivers that come into the part: their levels were set from the lake's, and a river
+        // brought in at its own level under a part raised over it ended six blocks under the part's water, the
+        // wall at a lake's entry again. A part a river comes into is raised to just under the river's level, and
+        // where that leaves no fall worth a cascade it is left as it was.
+        double cap = Double.MAX_VALUE;
+        // The two parts' points by cell, and the box round them, for asking which part each of the lake's nodes lies
+        // nearer (see nearerTo).
+        Long2IntOpenHashMap sides = new Long2IntOpenHashMap();
+        sides.defaultReturnValue(-1);
+        int[] box = {Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE};
+        for (long k : keys) {
+            int pk = part.get(k);
+            if (pk != c && pk != main) continue;
+            sides.put(k, pk);
+            int gi = (int) k, gk = (int) (k >>> 32);
+            box[0] = Math.min(box[0], gi);
+            box[1] = Math.max(box[1], gi);
+            box[2] = Math.min(box[2], gk);
+            box[3] = Math.max(box[3], gk);
+        }
+        for (int i = 0; i < lake.members.length; i++) {
+            if (inflows[i].length == 0) continue;
+            long m = lake.members[i];
+            if (!nearerTo(sides, c, lat.x(m), lat.z(m), grid, box)) continue;
+            for (long d : inflows[i]) {
+                // The river's water where it crosses in can stand no higher than a block under the lowest ground round
+                // the crossing, whatever its node's level: held higher than its banks, it came in a block under the part.
+                double[] hp = handoff(d, m);
+                double bank = lowest((int) Math.round(hp[0] / grid), (int) Math.round(hp[1] / grid), mins) - 1.0;
+                cap = Math.min(cap, Math.min(level(d) - ENTRY_DROP, bank - ENTRY_DROP));
+            }
+        }
+        over = Math.min(over, cap - water);
+        double level = water + over;
+        if (over < 1.0) return false;
+        // The part's water raised: every point under the new level reached from the part on its own side of the ridge
+        // (a way to it that never climbs to the ridge's lowest point).
+        LongOpenHashSet seen = new LongOpenHashSet();
+        LongArrayList q = new LongArrayList(), grown = new LongArrayList();
+        for (long k : keys) {
+            if (part.get(k) != c) continue;
+            q.add(k);
+            seen.add(k);
+        }
+        for (int i = 0; i < q.size(); i++) {
+            long k = q.getLong(i);
+            int gi = (int) k, gk = (int) (k >>> 32), steps = outside.get(k);
+            for (int di = -1; di <= 1; di++) {
+                for (int dk = -1; dk <= 1; dk++) {
+                    if (di == 0 && dk == 0) continue;
+                    long nk = ColumnCache.key(gi + di, gk + dk);
+                    if (seen.contains(nk)) continue;
+                    int np = part.get(nk);
+                    if (np >= 0 && np != c) continue;
+                    if (!best.containsKey(nk) || best.get(nk) >= level - 1e-3) continue;
+                    double gh = height(gi + di, gk + dk);
+                    if (gh >= level) continue;
+                    int st = own.contains(nk) ? 0 : steps + 1;
+                    if (st > LAKE_REACH) return false;
+                    seen.add(nk);
+                    q.add(nk);
+                    if (np < 0) {
+                        grown.add(nk);
+                        outside.put(nk, st);
+                    }
+                }
+            }
+        }
+        // No lower part right beside the raised one (LAKE_WALLS): the river's bed ran on through the ridge into the
+        // part, its points the main part's, and the raised water stood four blocks over it on both sides of it.
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_WALLS)) {
+            for (int i = 0; i < q.size(); i++) {
+                long k = q.getLong(i);
+                int gi = (int) k, gk = (int) (k >>> 32);
+                for (int di = -1; di <= 1; di++) {
+                    for (int dk = -1; dk <= 1; dk++) {
+                        long nk = ColumnCache.key(gi + di, gk + dk);
+                        if (seen.contains(nk)) continue;
+                        int np = part.get(nk);
+                        if (np < 0 || np == c) continue;
+                        if (level - (water + lift.get(nk)) >= 1.0) return false;
+                    }
+                }
+            }
+        }
+        float up = (float) (level - water);
+        for (long k : keys) {
+            if (part.get(k) != c) continue;
+            depth.put(k, depth.get(k) + up);
+            lift.put(k, up);
+        }
+        for (int i = 0; i < grown.size(); i++) {
+            long k = grown.getLong(i);
+            depth.put(k, (float) (level - height((int) k, (int) (k >>> 32))));
+            shore.remove(k);
+            lift.put(k, up);
+            part.put(k, c);
+        }
+        // The shore round the raised part, as how far the ground stands over its water. Only on the part's own side
+        // of the ridge: a point over the ridge under the raised level, read as under water, would have hung the
+        // raised water over the main part's shore.
+        for (int i = 0; i < q.size(); i++) {
+            long k = q.getLong(i);
+            int gi = (int) k, gk = (int) (k >>> 32);
+            for (int di = -1; di <= 1; di++) {
+                for (int dk = -1; dk <= 1; dk++) {
+                    long nk = ColumnCache.key(gi + di, gk + dk);
+                    if (seen.contains(nk) || depth.containsKey(nk)) continue;
+                    float v = (float) (level - height(gi + di, gk + dk));
+                    if (v > 0 && !(best.containsKey(nk) && best.get(nk) < level - 1e-3)) continue;
+                    shore.put(nk, v);
+                    lift.put(nk, up);
+                }
+            }
+        }
+        // The cascade's way: from the raised part's edge over the ridge's lowest point down to the main part.
+        LongArrayList chain = new LongArrayList();
+        for (long k = reached; ; k = from.get(k)) {
+            chain.add(k);
+            if (part.get(k) == c || !from.containsKey(k)) break;
+            if (chain.size() > STRAIT_POPS) return false;
+        }
+        if (chain.size() < 2) return false;
+        List<double[]> path = new ArrayList<>();
+        double saddle = Double.NEGATIVE_INFINITY;
+        int saddleX = 0, saddleZ = 0;
+        for (int i = chain.size() - 1; i >= 0; i--) {
+            long k = chain.getLong(i);
+            int gi = (int) k, gk = (int) (k >>> 32);
+            path.add(new double[] {gi * (double) grid, gk * (double) grid});
+            double gh = part.get(k) >= 0 ? water : lowest(gi, gk, mins);
+            if (gh > saddle) {
+                saddle = gh;
+                saddleX = gi * grid;
+                saddleZ = gk * grid;
+            }
+        }
+        boolean sunk = Karst.soluble(saddleX, saddleZ, saddle);
+        // The cave comes out on the main part's shore, not under its water: its spring ran into the lake's floor and
+        // on into any cave the carvers had cut there.
+        if (sunk && path.size() > 2) path.remove(path.size() - 1);
+        cascades.add(new Cascade(path, level, sunk));
+        return true;
+    }
+
+    /**
+     * How high over the water a ridge between two parts of one lake may stand for the parts to be joined under it, in
+     * blocks: a tunnel at the lake's level through the ridge, its mouths open on both waters (LAKE_TUNNELS). Two
+     * parts a ridge too high for a narrows kept apart were two ponds at one level with a river running into the upper
+     * one and nothing running out of it; a lake does drain through its floor into the next, as Prespa drains into
+     * Ohrid through the limestone between them.
+     */
+    private static final double TUNNEL_MAX = 14.0;
+
+    /**
+     * Marks for a dam the points past a lake's reach where the ground still lies under its water (relief world): there
+     * the lake's water stood as a wall over the low ground beyond, a valley the lattice's coarse ground did not see. A
+     * dam of ground closes the gap, as a moraine or a landslide closes a valley lake. Never where the lake runs out.
+     */
+    private void damLeaks(DrainageLattice.Lake lake, LongOpenHashSet leaks, Long2FloatOpenHashMap depth, LongOpenHashSet dams) {
+        if (leaks.isEmpty()) return;
+        it.unimi.dsi.fastutil.doubles.DoubleArrayList out = new it.unimi.dsi.fastutil.doubles.DoubleArrayList();
+        for (long m : lake.members) {
+            long r = lat.receiver(m);
+            if (r == Long.MIN_VALUE || Arrays.binarySearch(lake.members, r) >= 0) continue;
+            out.add(lat.x(m));
+            out.add(lat.z(m));
+            out.add(lat.x(r));
+            out.add(lat.z(r));
+        }
+        long[] keys = leaks.toLongArray();
+        Arrays.sort(keys);
+        for (long k : keys) {
+            if (depth.containsKey(k)) continue;
+            double x = (int) k * (double) grid, z = (int) (k >>> 32) * (double) grid;
+            boolean outlet = false;
+            for (int i = 0; i < out.size() && !outlet; i += 4) {
+                double ax = out.getDouble(i), az = out.getDouble(i + 1), bx = out.getDouble(i + 2), bz = out.getDouble(i + 3);
+                // The water follows the outlet's valley out to the reach: points along the way out are the outlet's.
+                outlet = toSegment(x, z, ax, az, bx, bz) <= 2.5 * grid;
+            }
+            if (!outlet) dams.add(k);
+        }
+    }
+
+    private static double toSegment(double x, double z, double ax, double az, double bx, double bz) {
+        double dx = bx - ax, dz = bz - az, len2 = dx * dx + dz * dz;
+        double t = len2 < 1e-9 ? 0.0 : Math.max(0.0, Math.min(1.0, ((x - ax) * dx + (z - az) * dz) / len2));
+        return Math.hypot(ax + dx * t - x, az + dz * t - z);
     }
 
     /**
@@ -555,6 +1123,105 @@ final class RiverPieces {
             return Float.isNaN(v) ? -grid : v;
         }
 
+        /**
+         * Marks on the grid: a narrows cut between two parts of the lake, a dam across a gap in its rim, a tunnel
+         * under a ridge between two parts.
+         */
+        static final byte STRAIT = 1, DAM = 2, TUNNEL = 3;
+        private byte[] marks;
+        private int dams;
+        /** How far over the lake's water a raised part's stands at each point (LAKE_CASCADES); null where no part is raised. */
+        private float[] lift;
+        private Long2ObjectOpenHashMap<List<Cascade>> cascades;
+
+        void marks(byte[] f, int damCount) {
+            marks = f;
+            dams = damCount;
+        }
+
+        void lift(float[] l) {
+            lift = l;
+        }
+
+        void cascades(Long2ObjectOpenHashMap<List<Cascade>> c) {
+            cascades = c;
+        }
+
+        /** The cascades the member {@code node} draws. */
+        List<Cascade> cascadesOf(long node) {
+            return cascades == null ? List.of() : cascades.getOrDefault(node, List.of());
+        }
+
+        /** The water's level at a column: the lake's, or a raised part's where the column is one of its. */
+        double waterAt(double x, double z) {
+            if (lift == null) return water;
+            int a = (int) Math.round(x / grid) - gi0, b = (int) Math.round(z / grid) - gk0;
+            if (a < 0 || b < 0 || a >= wi || b >= wk) return water;
+            return water + lift[a + wi * b];
+        }
+
+        /** The highest water within {@code steps} grid points of a column: a raised part's where one lies near. */
+        double highestNear(double x, double z, int steps) {
+            if (lift == null) return water;
+            int ci = (int) Math.round(x / grid) - gi0, ck = (int) Math.round(z / grid) - gk0;
+            float most = 0f;
+            for (int b = ck - steps; b <= ck + steps; b++) {
+                for (int a = ci - steps; a <= ci + steps; a++) {
+                    if (a < 0 || b < 0 || a >= wi || b >= wk) continue;
+                    most = Math.max(most, lift[a + wi * b]);
+                }
+            }
+            return water + most;
+        }
+
+        boolean hasDams() {
+            return dams > 0;
+        }
+
+        private byte mark(int gi, int gk) {
+            int a = gi - gi0, b = gk - gk0;
+            if (marks == null || a < 0 || b < 0 || a >= wi || b >= wk) return 0;
+            return marks[a + wi * b];
+        }
+
+        /** Whether a column lies in a narrows cut between two parts of the lake: its ground is taken down to the bed. */
+        boolean strait(double x, double z) {
+            return marked(x, z, STRAIT);
+        }
+
+        /** Whether a column lies on a tunnel between two parts of the lake: a cave at the water's level under its ground. */
+        boolean tunnel(double x, double z) {
+            return marked(x, z, TUNNEL);
+        }
+
+        private boolean marked(double x, double z, byte what) {
+            if (marks == null) return false;
+            int i0 = (int) Math.floor(x / grid), k0 = (int) Math.floor(z / grid);
+            for (int di = 0; di <= 1; di++) {
+                for (int dk = 0; dk <= 1; dk++) if (mark(i0 + di, k0 + dk) == what) return true;
+            }
+            return false;
+        }
+
+        /**
+         * How high a dam across a gap in the rim holds the ground here, in blocks: a block over the water within
+         * {@code core} of its points, falling away at {@code slope} beyond; NaN past {@code reach}.
+         */
+        double damTop(double x, double z, double core, double slope, double reach) {
+            if (dams == 0) return Double.NaN;
+            int r = (int) Math.ceil(reach / grid) + 1;
+            int ci = (int) Math.round(x / grid), ck = (int) Math.round(z / grid);
+            double best = Double.MAX_VALUE;
+            for (int gk = ck - r; gk <= ck + r; gk++) {
+                for (int gi = ci - r; gi <= ci + r; gi++) {
+                    if (mark(gi, gk) != DAM) continue;
+                    best = Math.min(best, Math.hypot(gi * (double) grid - x, gk * (double) grid - z));
+                }
+            }
+            if (best > reach) return Double.NaN;
+            return water + 1.0 - slope * Math.max(0.0, best - core);
+        }
+
         /** How deep the water stands here, from the four grid points round the column; at or under 0 it is dry. */
         double depthAt(double x, double z) {
             if (wi == 0) return -grid;
@@ -573,6 +1240,7 @@ final class RiverPieces {
             h = (h ^ gi0) * 0x100000001b3L;
             h = (h ^ gk0) * 0x100000001b3L;
             for (float v : depth) h = (h ^ Float.floatToIntBits(v)) * 0x100000001b3L;
+            if (marks != null) for (byte v : marks) h = (h ^ v) * 0x100000001b3L;
             return h;
         }
     }
@@ -663,7 +1331,7 @@ final class RiverPieces {
                     double g = read(sx, sz);
                     if (g < floorLine && (!shapes || ground.wet((int) Math.floor(sx), (int) Math.floor(sz)))) {
                         shore = run + len * t;
-                        shoreFloor = seaFloor(sx, sz, g) - 1.0;
+                        shoreFloor = seaBeds ? Math.floor(seaFloor(sx, sz, g)) + 1.0 : seaFloor(sx, sz, g) - 1.0;
                         break;
                     }
                 }
@@ -671,11 +1339,37 @@ final class RiverPieces {
             run += len;
             end[i] = run;
         }
+        if (Double.isNaN(shore) && onlyAtShore && seaBeds) {
+            // The shore a little past these lengths, in the sea's cell: ramped only there, a river that crossed into
+            // the sea's cell at the shore had no room and came up to the sea's floor in a step of three.
+            RiverNetwork.Point last = out.get(out.size() - 1);
+            RiverNetwork.Point prev = out.size() > 1 ? out.get(out.size() - 2) : last;
+            // Along the way the river was going, read over its last two lengths, and failing that straight out any
+            // way: the sea lies past the end whichever way the last length happened to turn.
+            double dx = last.ex() - prev.x(), dz = last.ez() - prev.z(), len = Math.hypot(dx, dz);
+            double[][] ways = len > 1e-6 ? new double[][] {{dx / len, dz / len}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}
+                    : new double[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+            int steps = (int) Math.ceil(MOUTH_RAMP * h);
+            for (double[] way : ways) {
+                for (int k = 1; k <= steps; k++) {
+                    double px = last.ex() + way[0] * k, pz = last.ez() + way[1] * k;
+                    double g = read(px, pz);
+                    if (g < floorLine && (!shapes || ground.wet((int) Math.floor(px), (int) Math.floor(pz)))) {
+                        if (Double.isNaN(shore) || run + k < shore) {
+                            shore = run + k;
+                            shoreFloor = Math.floor(seaFloor(px, pz, g)) + 1.0;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
         if (Double.isNaN(shore)) {
             if (onlyAtShore) return;
             RiverNetwork.Point last = out.get(out.size() - 1);
             shore = run;
-            shoreFloor = seaFloor(last.ex(), last.ez(), read(last.ex(), last.ez())) - 1.0;
+            double g = read(last.ex(), last.ez());
+            shoreFloor = seaBeds ? Math.floor(seaFloor(last.ex(), last.ez(), g)) + 1.0 : seaFloor(last.ex(), last.ez(), g) - 1.0;
         }
         // A shore near the top of these lengths ramps over what is left, so the bed meets the river above it level.
         double reach = Math.max(1.0, Math.min(MOUTH_RAMP * h, shore));
@@ -704,9 +1398,32 @@ final class RiverPieces {
         return Double.isNaN(built) ? raw : Math.max(raw, built);
     }
 
-    /** The bed at a point {@code before} blocks up from the shore (under 0: past it), for {@link #ramp}. */
+    /**
+     * The bed at a point {@code before} blocks up from the shore (under 0: past it), for {@link #ramp}. {@code shoreFloor}
+     * is the floor drawn at the shore: the top face of the sea's floor there (SEA_BEDS), before that a block under it.
+     *
+     * <p>A mouth's drawn floor used to lie a block under the sea's floor past the shore, the river drawn no shallower
+     * than a rill under its own water, which the network carries down under the sea's level; the channel's cut, which
+     * scours the sea's floor by a block wherever the drawn floor lies under it, dug a groove out from every mouth
+     * through the shallows that ended in a step up where the cut stopped. Now past the shore the drawn floor is the
+     * top face of the sea's floor itself, so nothing is cut and the fill lays the bed on the floor the sea has (the
+     * fill reads the depth under the sea's surface there), and the ramp comes down to that floor at the shore. Over
+     * raw ground that stands dry past the shore, a bar or the strip a berm is cut through, the bed is as before.</p>
+     */
     private double rampBed(double bed, double water, double half, double x, double z, double before, double reach,
                            double shoreFloor) {
+        if (seaBeds) {
+            if (before <= 0) {
+                double g = seaFloor(x, z, read(x, z));
+                if (g < lat.sea + 1.0) return Math.max(bed, Math.floor(g) + 1.0);
+                return Math.max(bed, Math.min(water - DEPTH_LEAST, g - 1.0));
+            }
+            if (before >= reach) return bed;
+            double full = depthFor(half), atShore = water - shoreFloor;
+            if (atShore >= full) return bed;
+            double t = before / reach, s = t * t * (3.0 - 2.0 * t);
+            return Math.max(bed, water - (atShore + (full - atShore) * s));
+        }
         double most = water - DEPTH_LEAST;
         if (before <= 0) return Math.max(bed, Math.min(most, seaFloor(x, z, read(x, z)) - 1.0));
         if (before >= reach) return bed;
@@ -923,24 +1640,29 @@ final class RiverPieces {
         double[] s = main == Long.MIN_VALUE ? new double[]{lat.x(u), lat.z(u)} : handoff(main, u);
         double tS = main == Long.MIN_VALUE ? fu - 1.0 : (level(main) + fu) * 0.5 - 1.0;
         double[] e;
-        double tE;
+        double tE, lr = Double.NaN;
         if (r != Long.MIN_VALUE) {
             e = handoff(u, r);
-            tE = (fu + level(r)) * 0.5 - 1.0;
+            lr = levelInto(r, e);
+            tE = (fu + lr) * 0.5 - 1.0;
         } else {
             e = new double[]{lat.x(u), lat.z(u)};
             tE = fu - 1.0;
         }
-        List<double[]> path = route(c, s, e, null);
+        List<double[]> path = main == Long.MIN_VALUE || r == Long.MIN_VALUE ? null : widePath(c, u, main, r, s, e, halfFor(lat.area(u)));
         if (path == null) {
-            fallbacks.increment();
-            path = new ArrayList<>(List.of(s, new double[]{lat.x(u), lat.z(u)}, e));
-        } else {
-            path = tidy(c, lead(c, path, main == Long.MIN_VALUE ? null : across(main, u),
-                    r == Long.MIN_VALUE ? null : across(u, r)), halfFor(lat.area(u)));
+            path = route(c, s, e, null);
+            if (path == null) {
+                fallbacks.increment();
+                path = new ArrayList<>(List.of(s, new double[]{lat.x(u), lat.z(u)}, e));
+            } else {
+                path = fit(c, path, main == Long.MIN_VALUE ? null : heading(main, u),
+                        r == Long.MIN_VALUE ? null : heading(u, r), halfFor(lat.area(u)));
+            }
         }
-        List<RiverNetwork.Point> pts = tag(lay(path, tS, tE, wIn, lenIn, halfFor(lat.area(u)), CHANNEL,
-                r == Long.MIN_VALUE ? Double.NEGATIVE_INFINITY : level(r) - 1.0,
+        double least = r == Long.MIN_VALUE ? Double.NEGATIVE_INFINITY : lr - 1.0;
+        List<RiverNetwork.Point> pts = tag(lay(path, tS, tE, wIn, lenIn, halfFor(lat.area(u)), CHANNEL, least,
+                heldOnly && r != Long.MIN_VALUE && isRiver(r) ? heldBelow(r) : least,
                 main != Long.MIN_VALUE && underLake(main) ? LAKE_HOLD : 0), u);
         if (main == Long.MIN_VALUE) eye(pts);
         // A river whose own length reaches the shore before it runs into the sea's node comes up to the sea floor in it
@@ -1025,19 +1747,43 @@ final class RiverPieces {
             target[i] = (wet != null && wet[i]) || nearSegs(segs, c.x(i), c.z(i), grid);
             any |= target[i];
         }
-        if (!any) {
-            dryJoins.increment();
-            return;
+        List<double[]> path = null;
+        if (any) {
+            // The river's own banks are dear ground for the way in (ENTRY_ANGLES): routed down the ground alone, a
+            // tributary ran beside its river along the lowest ground for a kilometre or two before it met it, and a
+            // quarter of them came in at under 20 degrees. Made to pay for every step along the bank, the way crosses
+            // it where it first reaches it, straight in.
+            double[] dear = null;
+            if (entries) {
+                dear = new double[c.in.length];
+                double wide = BANK_WIDE * grid;
+                for (int i = 0; i < dear.length; i++) {
+                    dear[i] = 1.0;
+                    if (!c.in[i] || target[i]) continue;
+                    double off = distToSegs(segs, c.x(i), c.z(i));
+                    if (off < wide) dear[i] = 1.0 + BANK_COST * (1.0 - off / wide);
+                }
+            }
+            path = route(c, s, null, target, dear);
         }
-        List<double[]> path = route(c, s, null, target);
         if (path == null) {
-            dryJoins.increment();
-            return;
+            // A wide river's curve may run past the cell's own grid (WIDE_BENDS), where no grid point lies near the
+            // water: then the way in goes straight to the nearest water drawn. Left out, the river coming in ended in
+            // the air at the crossing, taken on by nothing.
+            // However far: the water drawn lies within a cell and a half of the node, and so then does the way in.
+            double[] snap = wide && !segs.isEmpty() ? nearestOnSegs(segs, s[0], s[1]) : null;
+            if (snap == null) {
+                dryJoins.increment();
+                return;
+            }
+            path = new ArrayList<>(List.of(s));
         }
         double[] last = path.get(path.size() - 1);
         double endWater = wetWater;
         double[] snap = nearestOnSegs(segs, last[0], last[1]);
         boolean ontoWater = wet != null && c.in.length > 0 && isWetPoint(c, wet, last);
+        // Into a raised part of the lake, at that part's level (LAKE_CASCADES).
+        if (ontoWater && lake != null) endWater = lake.waterAt(last[0], last[1]);
         if (!ontoWater && snap != null) {
             path.add(new double[]{snap[0], snap[1]});
             endWater = snap[2];
@@ -1047,12 +1793,85 @@ final class RiverPieces {
             if (w != null) path.add(w);
         }
         if (ontoWater && lake != null) intoLake(path, lake);
-        path = tidy(c, lead(c, path, across(d, owner), null), from.half());
+        if (!ontoWater && entries) steer(c, path, segs);
+        path = fit(c, path, across(d, owner), null, from.half());
         List<RiverNetwork.Point> pts = tag(lay(path, from.water(), Math.min(from.water(), endWater), from.water(),
                 from.length(), from.half(), JOIN, endWater, 0), d);
         out.addAll(pts);
         segments(pts, segs);
         joins.increment();
+    }
+
+    /**
+     * The angle a river comes into the river it joins at, degrees, leaning downstream; under what angle it is swung
+     * round to that; how far back from the join the swing starts, in grid steps, and over how far back the way in is
+     * read.
+     */
+    private static final double ENTRY = 62.0, ENTRY_MIN = 35.0, ENTRY_BACK = 2.0, ENTRY_READ = 4.0;
+    /** How far from a river its banks are dear ground for a way in, in grid steps, and how much dearer at its side. */
+    private static final double BANK_WIDE = 6.0, BANK_COST = 2.5;
+
+    private static double distToSegs(List<double[]> segs, double x, double z) {
+        double best = Double.MAX_VALUE;
+        for (double[] s : segs) best = Math.min(best, distToSeg(s, x, z));
+        return best;
+    }
+
+    /**
+     * Bends the end of a river's way so that it comes into the river it joins at an angle, not alongside it
+     * (ENTRY_ANGLES). Real rivers meet the river they join at 50 to 90 degrees (HydroRIVERS and DEM3 drainage, round
+     * 168: medians 51 to 82 degrees, one in eight under 20); routed down the ground alone a quarter of ours came in
+     * under 20 degrees, running beside their river for a last length before they met it. The last steps are swung round
+     * to come in at ENTRY, leaning downstream as a tributary does, from the side it comes from.
+     */
+    private void steer(Cell c, List<double[]> path, List<double[]> segs) {
+        if (path.size() < 3) return;
+        double[] e = path.get(path.size() - 1);
+        double[] m = directionOnSegs(segs, e[0], e[1]);
+        if (m == null) return;
+        // The way in, read back from the join: the last step alone is the snap onto the river, square to it.
+        double read = ENTRY_READ * grid;
+        double[] p = path.get(path.size() - 2);
+        for (int i = path.size() - 2; i > 0; i--) {
+            p = path.get(i);
+            if (Math.hypot(p[0] - e[0], p[1] - e[1]) >= read) break;
+        }
+        double vx = e[0] - p[0], vz = e[1] - p[1], vl = Math.hypot(vx, vz);
+        if (vl < 1e-6) return;
+        double cos = Math.abs(vx * m[0] + vz * m[1]) / vl;
+        if (Math.toDegrees(Math.acos(Math.min(1.0, cos))) >= ENTRY_MIN) return;
+        // Across the river's line towards it from the side the way comes from.
+        double nx = -m[1], nz = m[0];
+        if (nx * (p[0] - e[0]) + nz * (p[1] - e[1]) > 0) {
+            nx = -nx;
+            nz = -nz;
+        }
+        double a = Math.toRadians(ENTRY);
+        double ax = Math.cos(a) * m[0] + Math.sin(a) * nx, az = Math.cos(a) * m[1] + Math.sin(a) * nz;
+        double len = ENTRY_BACK * grid;
+        double[] q = {e[0] - ax * len, e[1] - az * len};
+        if (!c.contains(q[0], q[1])) return;
+        // The steps the swing replaces: those within its reach of the join, the way's start never.
+        while (path.size() > 2 && Math.hypot(path.get(path.size() - 2)[0] - e[0], path.get(path.size() - 2)[1] - e[1]) < len * 1.5) {
+            path.remove(path.size() - 2);
+        }
+        path.add(path.size() - 1, q);
+        steered.increment();
+    }
+
+    /** The way the water runs on the nearest of these segments to a point, as a unit vector, or null. */
+    private static double[] directionOnSegs(List<double[]> segs, double x, double z) {
+        double best = Double.MAX_VALUE;
+        double[] out = null;
+        for (double[] s : segs) {
+            double d = distToSeg(s, x, z);
+            if (d >= best) continue;
+            double ax = s[2] - s[0], az = s[3] - s[1], l = Math.hypot(ax, az);
+            if (l < 1e-6) continue;
+            best = d;
+            out = new double[]{ax / l, az / l};
+        }
+        return out;
     }
 
     /**
@@ -1139,7 +1958,10 @@ final class RiverPieces {
      * worth of water.
      */
     private double halfFor(int area) {
-        double t = (Math.sqrt(area / (double) areaMin) - 1.0) / (Math.sqrt(lat.areaCap / (double) areaMin) - 1.0);
+        // On the ruler of the old smallest river (AREA_MIN), so a world drawing smaller streams (SMALL_STREAMS) gives
+        // every river it had the width it had, and the new streams the narrowest.
+        double from = RiverNetwork.AREA_MIN;
+        double t = (Math.sqrt(area / from) - 1.0) / (Math.sqrt(lat.areaCap / from) - 1.0);
         t = Math.max(0.0, Math.min(1.0, t));
         return HALF_MIN + (HALF_GROWN * h - HALF_MIN) * Math.pow(t, WIDEN);
     }
@@ -1192,6 +2014,36 @@ final class RiverPieces {
      */
     private List<RiverNetwork.Point> lay(List<double[]> path, double tS, double tE, double wIn, double lenIn,
                                          double half, byte kind, double least, int hold) {
+        return lay(path, tS, tE, wIn, lenIn, half, kind, least, least, hold);
+    }
+
+    /** How many rivers up from a lake or the sea the water they are held at is looked for. */
+    private static final int HELD_REACH = 8;
+
+    /**
+     * The water a river is held up at where it runs into another river: none, unless that river is held up itself,
+     * all the way down to a lake or the sea a few rivers on. A river's own ground is only where its water is meant to be;
+     * the water runs lower wherever its banks do not hold it, and the river above held up to that ground stood over the
+     * rivers that joined it: water climbing up into the confluence (JOIN_BACKWATER).
+     */
+    private double heldBelow(long r) {
+        long v = r;
+        for (int i = 0; i < HELD_REACH; i++) {
+            long down = lat.receiver(v);
+            if (down == Long.MIN_VALUE) return Double.NEGATIVE_INFINITY;
+            if (lat.isSea(down) || underLake(down)) return level(down) - 1.0;
+            if (!isRiver(down)) return Double.NEGATIVE_INFINITY;
+            v = down;
+        }
+        return Double.NEGATIVE_INFINITY;
+    }
+
+    /**
+     * As above, with the water the river is held up at from its end given apart from the floor it may not fall under:
+     * {@code held}, at most {@code least}.
+     */
+    private List<RiverNetwork.Point> lay(List<double[]> path, double tS, double tE, double wIn, double lenIn,
+                                         double half, byte kind, double least, double held, int hold) {
         // Never under the water this length runs into, and never over where it started: the floor is only a floor.
         double floorW = Math.min(least, wIn);
         int m = path.size();
@@ -1243,11 +2095,12 @@ final class RiverPieces {
         // Only where the floor is the water run into: a length out of a lake passes its own start as the floor, and
         // raising that would lift a lake's outflow back up to the lake. The banks may be built up as far as the water
         // may be held over them anywhere else.
-        if ((kind == CHANNEL || least != wIn) && least > qw[n] + 0.5) {
+        held = Math.min(held, least);
+        if ((kind == CHANNEL || least != wIn) && held > qw[n] + 0.5) {
             for (int q = n; q >= 0; q--) {
-                if (qw[q] >= least) break;
-                if (qr[q] - 1.0 + BANK_HOLD < least) break;
-                qw[q] = least;
+                if (qw[q] >= held) break;
+                if (qr[q] - 1.0 + BANK_HOLD < held) break;
+                qw[q] = held;
                 backwater.increment();
             }
         }
@@ -1532,6 +2385,11 @@ final class RiverPieces {
      * the end; null where the cell gives no way.
      */
     private List<double[]> route(Cell c, double[] s, double[] e, boolean[] target) {
+        return route(c, s, e, target, null);
+    }
+
+    /** As above, with each grid point's own cost multiplied by {@code dear} where that is given. */
+    private List<double[]> route(Cell c, double[] s, double[] e, boolean[] target, double[] dear) {
         int n = c.in.length;
         if (n == 0) return null;
         boolean[] end = target;
@@ -1568,7 +2426,7 @@ final class RiverPieces {
                     int j = c.index(gi + di, gk + dk);
                     if (j < 0 || !c.in[j]) continue;
                     double len = (di != 0 && dk != 0) ? grid * Math.sqrt(2.0) : grid;
-                    double nd = d + len * factor(c, j, base) + UPHILL * Math.max(0.0, c.hgt[j] - c.hgt[i]);
+                    double nd = d + len * factor(c, j, base) * (dear == null ? 1.0 : dear[j]) + UPHILL * Math.max(0.0, c.hgt[j] - c.hgt[i]);
                     if (nd < dist[j]) {
                         dist[j] = nd;
                         prev[j] = i;
@@ -1624,6 +2482,317 @@ final class RiverPieces {
             if (any) return out;
         }
         return null;
+    }
+
+    /**
+     * A way made fit to draw, from the grid's way and the directions it leaves and enters the cell by ({@code in},
+     * {@code out}, null where there is nothing to match): one smooth curve where the world has them
+     * ({@link #curve}), else a lead along each crossing's line and the corners cut ({@link #lead}, {@link #tidy}).
+     */
+    private List<double[]> fit(Cell c, List<double[]> path, double[] in, double[] out, double half) {
+        if (smooth) {
+            List<double[]> curved = curve(c, path, in, out, half);
+            if (curved != null) {
+                this.curved.increment();
+                return curved;
+            }
+            cornered.increment();
+        }
+        return tidy(c, lead(c, path, in, out), half);
+    }
+
+    /**
+     * A way drawn as one smooth curve (SMOOTH_WAYS): the grid's way straightened as in {@link #tidy}, and a cubic curve
+     * run through what is left, from the crossing in to the crossing out, leaving and entering along the crossings'
+     * lines. Both cells at a crossing take the same line there, so one cell's way runs on into the next without a
+     * corner, and the bend from one cell's heading to the next is taken over the length of the cell. A straight lead
+     * from the crossing and a corner cut at a quarter of each side left a street corner where the lead met the way,
+     * and where the cells stepped, a staircase: turns of forty-five and ninety degrees every cell. Null where the
+     * curve strays more than a grid step out of the cell, for the old way.
+     */
+    private List<double[]> curve(Cell c, List<double[]> path, double[] in, double[] out, double half) {
+        if (path.size() < 2) return null;
+        boolean[] keep = new boolean[path.size()];
+        keep[0] = true;
+        keep[path.size() - 1] = true;
+        simplify(path, 0, path.size() - 1, Math.max(0.5 * grid, STRAIGHTEN * half), keep);
+        List<double[]> p = new ArrayList<>();
+        for (int i = 0; i < path.size(); i++) if (keep[i]) p.add(path.get(i));
+        double[] s = p.get(0), e = p.get(p.size() - 1);
+        // No point near a crossing: the bend from the crossing's line to the way's own heading is then taken over
+        // CURVE_CLEAR blocks, or over the river's own width, not in the first few steps. Kept close, the points turned
+        // the curve back against the crossing's line, and a cell's share of a right-angle turn was still a corner.
+        double len = Math.max(CURVE_CLEAR * grid, 2.0 * half);
+        for (int i = 1; i < p.size() - 1; ) {
+            double[] q = p.get(i);
+            if (in != null && Math.hypot(q[0] - s[0], q[1] - s[1]) < len
+                    || out != null && Math.hypot(q[0] - e[0], q[1] - e[1]) < len) p.remove(i);
+            else i++;
+        }
+        int m = p.size();
+        if (m < 2) return null;
+        // The tangent at each point: along the crossing's line at the ends, as long as the first and last sides; between,
+        // along the line from the point before to the point after, at half its length (Catmull-Rom).
+        double[][] t = new double[m][];
+        for (int i = 0; i < m; i++) {
+            double[] a = p.get(Math.max(0, i - 1)), b = p.get(Math.min(m - 1, i + 1));
+            t[i] = new double[]{(b[0] - a[0]) * (i == 0 || i == m - 1 ? 1.0 : 0.5), (b[1] - a[1]) * (i == 0 || i == m - 1 ? 1.0 : 0.5)};
+        }
+        if (in != null) {
+            double d = Math.hypot(p.get(1)[0] - s[0], p.get(1)[1] - s[1]);
+            t[0] = new double[]{in[0] * d, in[1] * d};
+        }
+        if (out != null) {
+            double d = Math.hypot(e[0] - p.get(m - 2)[0], e[1] - p.get(m - 2)[1]);
+            t[m - 1] = new double[]{out[0] * d, out[1] * d};
+        }
+        List<double[]> curve = new ArrayList<>();
+        curve.add(s);
+        double step = Math.max(1.0, 0.5 * grid);
+        // A wide river's curve may swing out of the cell as far as its bend is long, over the valley's floor only
+        // (WIDE_BENDS): ground no higher than the crossings' by WIDE_RISE. Kept to a grid step out, a river sixty wide
+        // could not take a turn on the radius its heading asked for, and the old way, a corner, was drawn.
+        double escape = wide ? Math.max(grid, Math.min(FILLET * half, lat.cell)) : grid;
+        double floor = wide && escape > grid ? Math.max(read(s[0], s[1]), read(e[0], e[1])) + WIDE_RISE : Double.NaN;
+        for (int i = 0; i < m - 1; i++) {
+            double[] a = p.get(i), b = p.get(i + 1), ta = t[i], tb = t[i + 1];
+            double[] chord = {a[0], a[1], b[0], b[1]};
+            int steps = Math.max(1, (int) Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+            for (int k = 1; k <= steps; k++) {
+                double u = (double) k / steps, u2 = u * u, u3 = u2 * u;
+                double h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
+                double x = h00 * a[0] + h10 * ta[0] + h01 * b[0] + h11 * tb[0];
+                double z = h00 * a[1] + h10 * ta[1] + h01 * b[1] + h11 * tb[1];
+                if (!c.contains(x, z)) {
+                    double off = distToSeg(chord, x, z);
+                    if (off > escape) return null;
+                    if (off > grid && read(x, z) > floor) return null;
+                }
+                curve.add(new double[]{x, z});
+            }
+        }
+        return curve;
+    }
+
+    /**
+     * The controls gathered up and down a wide river past its crossings, two: the one the curve runs to and the one
+     * that sets its heading there; and the most cells walked for them, far more than two controls ever take, so the
+     * two cells at a crossing gather the same controls and draw the same curve. Stopped short at a count of cells,
+     * the cell further up found a control the other had not, and the pieces met with a jog.
+     */
+    private static final int WIDE_WALK = 48, WIDE_CONTROLS = 2;
+
+    /**
+     * How far apart a wide river's control points lie along it, in lengths of its bend ({@link #FILLET} half widths): a
+     * curve through points this far apart rounds a right angle of the lattice between them on about a third of their
+     * spacing, a bend of a few widths.
+     */
+    private static final double WIDE_SPAN = 3.0;
+
+    /**
+     * The share of a river's crossings that are control points, by its width at a node: the cell over the spacing the
+     * bend asks for, 1 for a river narrow enough that the cell itself is wider than that, which keeps its old ways.
+     */
+    private double controlShare(long node) {
+        double span = WIDE_SPAN * FILLET * halfFor(lat.area(node));
+        return span <= lat.cell ? 1.0 : lat.cell / span;
+    }
+
+    /**
+     * Whether the crossing from {@code a} into {@code b} is one of the control points a wide river's curve runs through
+     * (WIDE_BENDS, see {@link #widePath}): every crossing where either cell is narrow, or where the river begins, ends,
+     * joins a bigger one or meets a lake or the sea, so the old ways and the new meet exactly there; otherwise the
+     * river's share of them by the hash of the pair, read alike from both cells.
+     */
+    private boolean control(long a, long b) {
+        double share = controlShare(b);
+        if (share >= 1.0 || controlShare(a) >= 1.0 || !isRiver(a) || !isRiver(b) || lat.isSea(b) || underLake(a) || underLake(b)) return true;
+        // A river joining a bigger one ends at the crossing, where the join picks it up: exactly there.
+        long[] ds = riverDonors(b, null);
+        if (ds.length == 0 || ds[0] != a) return true;
+        long lo = Math.min(a, b), hi = Math.max(a, b);
+        return SeedHash.rand01(SeedHash.mix(seed ^ (lo * 0x9E3779B97F4A7C15L) ^ (hi * 0xC2B2AE3D27D4EB4FL))) < share;
+    }
+
+    /**
+     * A wide river's way through a cell as its piece of one curve run along the river (WIDE_BENDS): a Catmull-Rom curve
+     * through the control points among the crossings up and down the river, which the river passes through, the other
+     * crossings only near. The cell draws the curve from the point of it that stands for its crossing in to the one for
+     * its crossing out, each the curve's point at the crossing's own share of the way between the controls either side,
+     * read alike from both cells, so the pieces meet. A river drawn through every crossing turned a right angle of the
+     * lattice inside one cell whatever the heading there: a radius under a cell, a width and a half on a river sixty
+     * wide, where a real one bends on three to five widths. Null for a narrow river, a head or a sink. Where the curve
+     * leaves the valley's floor (ground over the crossings' by WIDE_RISE) or strays a cell and a half from the node,
+     * the old way is drawn, but between the curve's own crossing points, so the pieces still meet.
+     */
+    private List<double[]> widePath(Cell c, long u, long main, long r, double[] s, double[] e, double half) {
+        if (!wide || controlShare(u) >= 1.0) return null;
+        // The controls in flow order: up the biggest donors from the crossing in, the crossings in and out where they
+        // are controls, then down the receivers from the crossing out.
+        List<double[]> up = new ArrayList<>();
+        long cur = main;
+        for (int i = 0; i < WIDE_WALK && up.size() < WIDE_CONTROLS; i++) {
+            long[] ds = riverDonors(cur, null);
+            if (ds.length == 0 || underLake(cur)) {
+                up.add(new double[]{lat.x(cur), lat.z(cur)});
+                break;
+            }
+            long d = ds[0];
+            if (control(d, cur)) up.add(handoff(d, cur));
+            cur = d;
+        }
+        if (up.isEmpty()) return null;
+        List<double[]> pts = new ArrayList<>();
+        for (int i = up.size() - 1; i >= 0; i--) pts.add(up.get(i));
+        boolean sControl = control(main, u), eControl = control(u, r);
+        int is = pts.size() - 1;
+        if (sControl) {
+            pts.add(s);
+            is = pts.size() - 1;
+        }
+        int ie = pts.size() - 1;
+        if (eControl) {
+            pts.add(e);
+            ie = pts.size() - 1;
+        }
+        cur = r;
+        int found = 0;
+        for (int i = 0; i < WIDE_WALK && found < WIDE_CONTROLS; i++) {
+            long rr = lat.receiver(cur);
+            if (rr == Long.MIN_VALUE || underLake(cur) || lat.isSea(cur)) {
+                pts.add(new double[]{lat.x(cur), lat.z(cur)});
+                found++;
+                break;
+            }
+            if (control(cur, rr)) {
+                pts.add(handoff(cur, rr));
+                found++;
+            }
+            cur = rr;
+        }
+        if (ie + 1 >= pts.size() || is + 1 >= pts.size()) return null;
+        double gs = is + (sControl ? 0.0 : along(main, u));
+        double ge = ie + (eControl ? 0.0 : along(u, r));
+        if (ge <= gs + 1e-6) return null;
+        // The curve sampled from gs to ge, segment by segment, and looked at against the floor and the cell.
+        double floor = Math.max(read(s[0], s[1]), read(e[0], e[1])) + WIDE_RISE;
+        double step = Math.max(1.0, 0.5 * grid), far = 1.6 * lat.cell;
+        List<double[]> out = new ArrayList<>();
+        boolean clean = true;
+        for (int i = (int) Math.floor(gs); i < Math.ceil(ge); i++) {
+            double t0 = Math.max(0.0, gs - i), t1 = Math.min(1.0, ge - i);
+            if (t1 <= t0) continue;
+            double[] a = pts.get(i), b = pts.get(i + 1);
+            int steps = Math.max(1, (int) Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) * (t1 - t0) / step));
+            for (int k = out.isEmpty() ? 0 : 1; k <= steps; k++) {
+                double[] p = round ? centripetal(pts, i, t0 + (t1 - t0) * k / steps) : spline(pts, i, t0 + (t1 - t0) * k / steps);
+                if (clean && (Math.hypot(p[0] - lat.x(u), p[1] - lat.z(u)) > far || read(p[0], p[1]) > floor)) clean = false;
+                out.add(p);
+            }
+        }
+        if (out.size() < 2) return null;
+        if (clean) {
+            curved.increment();
+            return out;
+        }
+        cornered.increment();
+        double[] s2 = out.get(0), e2 = out.get(out.size() - 1);
+        List<double[]> old = route(c, s2, e2, null);
+        if (old == null) return new ArrayList<>(List.of(s2, e2));
+        if (!round) return fit(c, old, null, null, half);
+        // The old way leaves and meets the crossings along the curve, as the next cell's piece of it does: left free, it
+        // set off towards its first point on the grid, back the way the river had come, and the two cells' pieces made
+        // a hairpin at the crossing.
+        return fit(c, old, unit(out.get(0), out.get(1)), unit(out.get(out.size() - 2), out.get(out.size() - 1)), half);
+    }
+
+    /** The direction from {@code a} to {@code b}; null where they are the same point. */
+    private static double[] unit(double[] a, double[] b) {
+        double dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+        return l < 1e-9 ? null : new double[]{dx / l, dz / l};
+    }
+
+    /**
+     * How far along the curve's segment the crossing from {@code a} into {@code b}, not a control itself, stands: its
+     * share of the lattice's own way from the control before it to the control after, by length from crossing to
+     * crossing, read alike from both cells. Projected on the chord between the controls, two crossings of a way that
+     * doubled back came out of order, and the cell between them, finding nothing to draw, fell back to the old way
+     * while its neighbours kept to the curve: the pieces met with a jog.
+     */
+    private double along(long a, long b) {
+        double[] p = handoff(a, b);
+        double up = 0.0, down = 0.0;
+        long cur = a;
+        for (int i = 0; i < WIDE_WALK; i++) {
+            long[] ds = riverDonors(cur, null);
+            if (ds.length == 0 || underLake(cur)) {
+                up += Math.hypot(lat.x(cur) - p[0], lat.z(cur) - p[1]);
+                break;
+            }
+            long d = ds[0];
+            double[] q = handoff(d, cur);
+            up += Math.hypot(q[0] - p[0], q[1] - p[1]);
+            p = q;
+            if (control(d, cur)) break;
+            cur = d;
+        }
+        p = handoff(a, b);
+        cur = b;
+        for (int i = 0; i < WIDE_WALK; i++) {
+            long rr = lat.receiver(cur);
+            if (rr == Long.MIN_VALUE || underLake(cur) || lat.isSea(cur)) {
+                down += Math.hypot(lat.x(cur) - p[0], lat.z(cur) - p[1]);
+                break;
+            }
+            double[] q = handoff(cur, rr);
+            down += Math.hypot(q[0] - p[0], q[1] - p[1]);
+            p = q;
+            if (control(cur, rr)) break;
+            cur = rr;
+        }
+        double len = up + down;
+        return len < 1e-9 ? 0.5 : Math.max(0.01, Math.min(0.99, up / len));
+    }
+
+    /**
+     * The point {@code t} of the way along segment {@code i} of the centripetal Catmull-Rom curve through {@code pts}
+     * (ROUND_BENDS): the curve's pace between two points set by the square root of how far apart they are, which keeps
+     * it from looping or turning to a point inside a segment. Spaced evenly ({@link #spline}), a short segment between
+     * long ones overshot its ends and came back on itself. At the ends of the run the missing point is the next one's
+     * mirror, so the curve leaves the end towards the next point as before.
+     */
+    private static double[] centripetal(List<double[]> pts, int i, double t) {
+        int n = pts.size();
+        double[] p1 = pts.get(i), p2 = pts.get(i + 1);
+        double[] p0 = i > 0 ? pts.get(i - 1) : null, p3 = i + 2 < n ? pts.get(i + 2) : null;
+        if (p0 == null || Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) < 1e-6) p0 = new double[]{2 * p1[0] - p2[0], 2 * p1[1] - p2[1]};
+        if (p3 == null || Math.hypot(p3[0] - p2[0], p3[1] - p2[1]) < 1e-6) p3 = new double[]{2 * p2[0] - p1[0], 2 * p2[1] - p1[1]};
+        double k1 = knot(p0, p1), k2 = k1 + knot(p1, p2), k3 = k2 + knot(p2, p3);
+        if (k2 - k1 < 1e-9) return new double[]{p1[0], p1[1]};
+        double u = k1 + (k2 - k1) * t;
+        double[] a1 = mix(p0, p1, 0.0, k1, u), a2 = mix(p1, p2, k1, k2, u), a3 = mix(p2, p3, k2, k3, u);
+        double[] b1 = mix(a1, a2, 0.0, k2, u), b2 = mix(a2, a3, k1, k3, u);
+        return mix(b1, b2, k1, k2, u);
+    }
+
+    /** The centripetal spacing of two points: the square root of the distance between them. */
+    private static double knot(double[] a, double[] b) {
+        return Math.max(1e-3, Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])));
+    }
+
+    /** The point between {@code a} at knot {@code ka} and {@code b} at {@code kb}, at knot {@code u}. */
+    private static double[] mix(double[] a, double[] b, double ka, double kb, double u) {
+        double w = (u - ka) / (kb - ka);
+        return new double[]{a[0] + (b[0] - a[0]) * w, a[1] + (b[1] - a[1]) * w};
+    }
+
+    /** The point {@code t} of the way along segment {@code i} of the Catmull-Rom curve through {@code pts}. */
+    private static double[] spline(List<double[]> pts, int i, double t) {
+        double[] p0 = pts.get(Math.max(0, i - 1)), p1 = pts.get(i), p2 = pts.get(i + 1), p3 = pts.get(Math.min(pts.size() - 1, i + 2));
+        double m1x = (p2[0] - p0[0]) * 0.5, m1z = (p2[1] - p0[1]) * 0.5, m2x = (p3[0] - p1[0]) * 0.5, m2z = (p3[1] - p1[1]) * 0.5;
+        double t2 = t * t, t3 = t2 * t;
+        double h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
+        return new double[]{h00 * p1[0] + h10 * m1x + h01 * p2[0] + h11 * m2x, h00 * p1[1] + h10 * m1z + h01 * p2[1] + h11 * m2z};
     }
 
     /**
@@ -1724,6 +2893,54 @@ final class RiverPieces {
         if (al < 1e-9 || cl < 1e-9) return null;
         double tx = ax / al + cx / cl, tz = az / al + cz / cl, tl = Math.hypot(tx, tz);
         return tl < 1e-9 ? null : new double[]{tx / tl, tz / tl};
+    }
+
+    /**
+     * The heading a river crosses from {@code from}'s cell into {@code to}'s with (SMOOTH_BENDS): along the chord
+     * from the crossing it came in by to the crossing it goes on by, read alike from both cells. Crossing along the
+     * lattice's own step, a river that stepped from east to south turned the whole right angle inside one cell, a
+     * turn of a width and a half on a wide river; along the chord the turn is shared between the two cells, as a
+     * Catmull-Rom curve shares it. {@link #across} where there is no crossing before or after, or the world is older.
+     */
+    private double[] heading(long from, long to) {
+        if (!bends) return across(from, to);
+        double[] before = crossingInto(from, 1), after = crossingOutOf(to, 1);
+        if (before == null || after == null) return across(from, to);
+        double tx = after[0] - before[0], tz = after[1] - before[1], tl = Math.hypot(tx, tz);
+        if (tl < 1e-9) return across(from, to);
+        double[] here = across(from, to);
+        // Never turned back against the crossing's own line: the curve would loop.
+        if (here != null && (tx * here[0] + tz * here[1]) / tl < 0.2) return here;
+        return new double[]{tx / tl, tz / tl};
+    }
+
+    /**
+     * Where the river came into the cell {@code k} cells up its biggest donors from {@code u}: that cell's crossing in,
+     * or the node itself at a head, or the last crossing found where the river is shorter than that.
+     */
+    private double[] crossingInto(long u, int k) {
+        long cur = u;
+        double[] at = null;
+        for (int i = 0; i < k; i++) {
+            long[] ds = riverDonors(cur, null);
+            if (ds.length == 0) return at != null ? at : new double[]{lat.x(cur), lat.z(cur)};
+            at = handoff(ds[0], cur);
+            cur = ds[0];
+        }
+        return at;
+    }
+
+    /** Where the river goes on out of the cell {@code k} cells down its receivers from {@code u}; the node itself at a sink. */
+    private double[] crossingOutOf(long u, int k) {
+        long cur = u;
+        double[] at = null;
+        for (int i = 0; i < k; i++) {
+            long r = lat.receiver(cur);
+            if (r == Long.MIN_VALUE) return at != null ? at : new double[]{lat.x(cur), lat.z(cur)};
+            at = handoff(cur, r);
+            cur = r;
+        }
+        return at;
     }
 
     /**

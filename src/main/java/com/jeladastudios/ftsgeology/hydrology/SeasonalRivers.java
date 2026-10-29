@@ -44,6 +44,15 @@ public final class SeasonalRivers {
 
     /** Ticks between looks, the chunks looked at round each player, and how long a rise holds after it was last renewed. */
     private static final int EVERY = 600, REACH = 3, HOLD = 2400, RECEDE = 600;
+    /** The most chunks round a player a look reaches, whatever the server's simulation distance. */
+    private static final int MOST_REACH = 10;
+    /** Under this half width a river is a creek, which rises a block at most. */
+    private static final double CREEK_HALF = 3.0;
+    /**
+     * How far over a river's ground the winter's snow line may stand and the river still be snow-fed: its country rises
+     * over it, and the snow on the slopes round it is what melts into it.
+     */
+    private static final int SNOW_FED_OVER = 40;
 
     private static long risen;
 
@@ -60,14 +69,22 @@ public final class SeasonalRivers {
     public static void onServerTick(ServerTickEvent.Post event) {
         if (event.getServer() == null) return;
         ServerLevel level = event.getServer().overworld();
-        if (level == null || !GeyserConfig.SEASONAL_RIVERS.get() || !com.jeladastudios.ftsgeology.worldgen.terrain.RiverSystem.ourWater() || !SereneSeasons.active() || HydraulicsHooks.active(level)) return;
+        // The high water is laid only where asked for (seasonalHighWater): laid round the players chunk by chunk, it stood a
+        // block or two over the water that had not risen, a wall across the river. What was laid before goes down as its
+        // hold runs out (Floods).
+        if (level == null || !GeyserConfig.SEASONAL_RIVERS.get() || !GeyserConfig.SEASONAL_HIGH_WATER.get()
+                || !com.jeladastudios.ftsgeology.worldgen.terrain.RiverSystem.ourWater() || !SereneSeasons.active() || HydraulicsHooks.active(level)) return;
         long now = level.getGameTime();
         if (now % EVERY == 0 && PENDING.isEmpty()) {
             LongOpenHashSet seen = new LongOpenHashSet();
+            // As far as the chunks round a player are run, not three: a river risen in the chunks near a player and not
+            // in the next ones stood a block or two over itself there, a wall of water across it or a raised strip down
+            // one bank where it ran along a chunk's edge (round 190).
+            int reach = Math.max(REACH, Math.min(MOST_REACH, event.getServer().getPlayerList().getSimulationDistance()));
             for (ServerPlayer p : level.players()) {
                 ChunkPos at = p.chunkPosition();
-                for (int dx = -REACH; dx <= REACH; dx++) {
-                    for (int dz = -REACH; dz <= REACH; dz++) {
+                for (int dx = -reach; dx <= reach; dx++) {
+                    for (int dz = -reach; dz <= reach; dz++) {
                         long k = ChunkPos.asLong(at.x + dx, at.z + dz);
                         if (seen.add(k)) PENDING.enqueue(k);
                     }
@@ -96,8 +113,21 @@ public final class SeasonalRivers {
      */
     public static int stage(ServerLevel level, int x, int z, double phase) {
         RainClimate.Here h = RainClimate.at(level, x, z);
-        float t = level.getBiome(new BlockPos(x, level.getSeaLevel() + 8, z)).value().getBaseTemperature();
-        boolean snowFed = t < 0.5f && h.regime() != RainClimate.Regime.POLAR;
+        boolean snowFed;
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) {
+            // In the mod's world, by its climate: snow-fed where the winter's snow line comes down over the river's
+            // country. Read off the biome eight blocks over the sea, which in the relief world lies under the ground
+            // here, it came out by whatever cave biome stood there, and one river rose two blocks in a world and not
+            // at all in the next made from the same seed (round 190).
+            com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.At c =
+                    com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.at(level, x, z);
+            int winter = c.snowLineAt(c.yearAtSea() - c.swing(), x, z, level.getSeaLevel());
+            int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            snowFed = winter < ground + SNOW_FED_OVER && h.regime() != RainClimate.Regime.POLAR;
+        } else {
+            float t = level.getBiome(new BlockPos(x, level.getSeaLevel() + 8, z)).value().getBaseTemperature();
+            snowFed = t < 0.5f && h.regime() != RainClimate.Regime.POLAR;
+        }
         double flow;
         if (snowFed) {
             // The melt: late winter into mid spring, the most at the turn of the year.
@@ -153,9 +183,14 @@ public final class SeasonalRivers {
                 tops.add(new BlockPos(x, y, z));
             }
         }
-        if (tops.size() < 4) return;
-        // A creek rises a block at most.
-        if (tops.size() < 24) stage = Math.min(stage, 1);
+        if (tops.isEmpty()) return;
+        // A creek rises a block at most. Told by the river's own width, not by how much of it lies in this chunk: a river
+        // crossing a chunk's corner rose a block less there than in the next chunk, and stood a block over itself.
+        double half = 0;
+        for (int i = 0; i < tops.size(); i += Math.max(1, tops.size() / 8)) {
+            half = Math.max(half, RiverNetwork.at(tops.get(i).getX(), tops.get(i).getZ()).halfWidth());
+        }
+        if (half < CREEK_HALF) stage = Math.min(stage, 1);
         BlockPos middle = new BlockPos(cx * 16 + 8, tops.get(0).getY(), cz * 16 + 8);
         // As wide as the season's flow makes the river, and no wider: on a plain a rise left to spread anywhere covered
         // every flat column in reach, a square pool round the head of a river.

@@ -25,6 +25,7 @@ public abstract class SodiumRiverFlowMixin {
     private Vec3 fts_geology$riverFlow(Vec3 flow, @Local(argsOnly = true) FluidState fluid,
                                        @Local(argsOnly = true, ordinal = 0) BlockPos pos) {
         if (!(fluid.getType() instanceof RiverWaterFluid)) return flow;
+        if (com.jeladastudios.ftsgeology.client.ShaderWater.packInUse()) return Vec3.ZERO;
         // The river's way is in its own block state; the level is only asked by a mod that runs the water itself.
         var level = Minecraft.getInstance().level;
         return level == null ? flow : fluid.getFlow(level, pos);

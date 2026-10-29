@@ -3,10 +3,13 @@ package com.jeladastudios.ftsgeology.hydrology;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.fluid.RiverWaterFluid;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 
@@ -15,21 +18,27 @@ import java.util.Locale;
 /**
  * A river let out through its bank. The rivers' water stands still (see {@link RiverWaterFluid}): it is laid at its
  * river's level and never runs. When a block beside it is taken away -- a bank dug through, blown open, or dropped
- * by a quake -- the river gives running water into the gap, ordinary water that runs down and fills the hole the way
- * water does, and keeps giving it for as long as the hole takes it (a hole under its bed, or in the river itself where a
- * block put into it was broken, it fills with its own still water): with Flowing Fluids, whose water is counted, the water at the gap is kept full from the river. The river
- * itself is not drawn down; its upkeep keeps it at its level. Nothing happens where the water is taken out on purpose
- * without a block update (the mod's own reservoirs and floods).
+ * by a quake -- the river runs into the gap the way water runs out of a hole in a bank in vanilla: its running form
+ * ({@link RiverWaterFluid#RUN}) is put into the gap at the full running level, and from there vanilla's own rules take
+ * it, fed from the still river beside it: it falls where it can, runs downhill, and thins a level a block over flat
+ * ground until it can go no further; a hollow beside the river takes a sheet of it over its floor, not a pool to the
+ * river's level. It keeps coming as long as the gap is open, and goes when the gap is closed. A hole under the bed,
+ * or in the river itself where a block put into it was broken, closes with its own still water at once.
+ *
+ * <p>Ordinary water used to be given into the gap and kept full from the river. With Flowing Fluids, whose water is
+ * counted, that water ran off and was topped up without end: a spring of plain water beside every opened bank,
+ * running over the river's own surface and, with a mod that wears the banks away, opening the bank further as it
+ * went. The river's own water laid still into the gap, lowest first, came to the same: it filled whatever lay within
+ * reach, the air over a lower river's surface among it. The running form is left alone by Flowing Fluids (see
+ * {@code FlowingFluidsRivers}) and by the river's upkeep ({@code RiverRepair}). Plain water that comes onto a river's
+ * surface from anywhere is taken away ({@link #absorb}): the river and it do not mix. Nothing happens where the water
+ * is taken out on purpose without a block update (the mod's own reservoirs and floods).</p>
  */
 public final class RiverSpill {
 
     private RiverSpill() {}
 
-    private static long opened, kept, refilled;
-
-    /** The gaps the rivers have run into, the latest kept: only these are kept full, not any water that comes by. */
-    private static final it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet GAPS = new it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet();
-    private static final int GAPS_KEPT = 4096;
+    private static long opened, refilled, absorbed;
 
     /** A block next to a river's water at {@code pos} changed, at {@code from}. */
     public static void consider(ServerLevel level, BlockPos pos, BlockPos from) {
@@ -44,40 +53,48 @@ public final class RiverSpill {
         // something put into it, is no river, and kept a spring of water running off it without end.
         if (!inRiver(level, pos)) return;
         BlockState s = level.getBlockState(from);
-        FluidState f = s.getFluidState();
+        if (!s.isAir()) return;
         if (from.getY() < pos.getY()) {
-            // A hole under the bed is filled by the river itself, with its own still water: ordinary water there was
-            // pushed up over the river when the hole was closed again, and lay on it.
-            if (s.isAir()) {
-                level.setBlock(from, here.createLegacyBlock(), Block.UPDATE_ALL);
-                opened++;
-            }
+            // A hole under the bed is filled by the river itself, with its own still water.
+            level.setBlock(from, here.createLegacyBlock(), Block.UPDATE_ALL);
+            opened++;
             return;
         }
-        if (s.isAir() && inChannel(level, from)) {
+        if (inChannel(level, from)) {
             // Not a gap in the bank but a hole in the river itself, where a block put into it was taken out: the river's
-            // own still water closes it. Ordinary water there ran with Flowing Fluids and was kept full without end.
+            // own still water closes it.
             level.setBlock(from, here.createLegacyBlock(), Block.UPDATE_ALL);
             refilled++;
             return;
         }
-        if (s.isAir()) {
-            // A gap just opened in the bank: the river runs into it.
-            level.setBlock(from, Blocks.WATER.defaultBlockState(), Block.UPDATE_ALL);
-            opened++;
-            GAPS.add(from.asLong());
-            if (GAPS.size() > GAPS_KEPT) GAPS.removeFirstLong();
-        } else if ((f.getType() == Fluids.FLOWING_WATER || f.getType() == Fluids.WATER && !f.isSource()) && GAPS.contains(from.asLong())) {
-            // The water run out through the gap, drawn down by another mod's counted water: the river tops it up. Water
-            // that came to the river from elsewhere (a stream, a spring's outflow, a bucket) is not made a spring by it.
-            level.setBlock(from, Blocks.WATER.defaultBlockState(), Block.UPDATE_ALL);
-            kept++;
-        }
+        // A gap just opened in the bank: the river runs into it. The running form at the full running level, as a
+        // vanilla source would give the block beside it; placed with its neighbours told, it is given its first tick
+        // by its block and runs on from there by vanilla's rules, the still river beside it feeding it.
+        FluidState run = ((FlowingFluid) here.getType()).getFlowing(7, false);
+        level.setBlock(from, run.createLegacyBlock(), Block.UPDATE_ALL);
+        opened++;
+    }
+
+    /**
+     * Plain water that came onto a river's surface -- poured from a bucket, run there by another mod's counted water,
+     * rained into a hollow over it -- is taken away: the river takes no water from outside, and the two, lying one on
+     * the other, were drawn as two waters. Only the block straight over a river's water: beside it, at the sea or in a
+     * stream running in, plain water is its own and stays.
+     */
+    public static void absorb(ServerLevel level, BlockPos pos, BlockPos from) {
+        if (from.getY() != pos.getY() + 1 || from.getX() != pos.getX() || from.getZ() != pos.getZ()) return;
+        BlockState s = level.getBlockState(from);
+        if (!(s.getBlock() instanceof LiquidBlock)) return;
+        FluidState f = s.getFluidState();
+        if (f.getType() != Fluids.WATER && f.getType() != Fluids.FLOWING_WATER) return;
+        if (!(level.getFluidState(pos).getType() instanceof RiverWaterFluid)) return;
+        level.setBlock(from, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        absorbed++;
     }
 
     /** Whether the rivers' water at a block is part of a river: more of it beside it at the same height. */
     static boolean inRiver(net.minecraft.world.level.LevelReader level, BlockPos pos) {
-        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+        for (Direction d : Direction.Plane.HORIZONTAL) {
             if (level.getFluidState(pos.relative(d)).getType() instanceof RiverWaterFluid) return true;
         }
         return false;
@@ -90,22 +107,22 @@ public final class RiverSpill {
     static boolean inChannel(net.minecraft.world.level.LevelReader level, BlockPos pos) {
         if (level.getFluidState(pos.below()).getType() instanceof RiverWaterFluid) return true;
         int sides = 0;
-        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+        for (Direction d : Direction.Plane.HORIZONTAL) {
             if (level.getFluidState(pos.relative(d)).getType() instanceof RiverWaterFluid && ++sides >= 2) return true;
         }
         return false;
     }
 
     public static String summary() {
-        return String.format(Locale.ROOT, "river spills: %d gaps opened, %d kept full, %d holes in a river closed", opened, kept, refilled);
+        return String.format(Locale.ROOT, "river spills: %d gaps the rivers ran out through, %d holes in a river closed, %d blocks of plain water taken off the rivers",
+                opened, refilled, absorbed);
     }
 
     public static boolean any() {
-        return opened + kept + refilled > 0;
+        return opened + refilled + absorbed > 0;
     }
 
     public static void clear() {
-        opened = kept = refilled = 0;
-        GAPS.clear();
+        opened = refilled = absorbed = 0;
     }
 }
