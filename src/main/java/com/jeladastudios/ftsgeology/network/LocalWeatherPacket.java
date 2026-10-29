@@ -13,8 +13,10 @@ import net.neoforged.api.distmarker.Dist;
  * @param windX   the wind towards +x, blocks a second
  * @param windZ   the wind towards +z, blocks a second
  * @param fog     how thick a ground fog lies where the player stands, 0 to 1 (see {@code Moisture})
+ * @param snowLine the day's snow line over the player's column, blocks, by the season (see {@code SeasonLine});
+ *                 {@code Integer.MIN_VALUE} where the line does not move
  */
-public record LocalWeatherPacket(float rain, float thunder, float windX, float windZ, float fog) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
+public record LocalWeatherPacket(float rain, float thunder, float windX, float windZ, float fog, int snowLine) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
 
     public static final Type<LocalWeatherPacket> TYPE = new Type<>(
             net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(com.jeladastudios.ftsgeology.GeysersMod.MODID, "local_weather"));
@@ -26,17 +28,18 @@ public record LocalWeatherPacket(float rain, float thunder, float windX, float w
         return TYPE;
     }
 
-
     public static void encode(LocalWeatherPacket p, FriendlyByteBuf buf) {
         buf.writeFloat(p.rain);
         buf.writeFloat(p.thunder);
         buf.writeFloat(p.windX);
         buf.writeFloat(p.windZ);
         buf.writeFloat(p.fog);
+        buf.writeInt(p.snowLine);
     }
 
     public static LocalWeatherPacket decode(FriendlyByteBuf buf) {
-        return new LocalWeatherPacket(buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat());
+        return new LocalWeatherPacket(buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(),
+                buf.readInt());
     }
 
     public static void handle(LocalWeatherPacket p, net.neoforged.neoforge.network.handling.IPayloadContext ctx) {

@@ -201,6 +201,12 @@ public final class ClientWeather {
         event.setBlue(Mth.lerp(h, event.getBlue(), grey * 1.05f));
     }
 
+    /** The belt biomes of this world's registry, for the season's snow line (SeasonLine) on the client's side. */
+    @SubscribeEvent
+    public static void onLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
+        if (event.getPlayer() != null) com.jeladastudios.ftsgeology.worldgen.SeasonLine.bind(event.getPlayer().level().registryAccess());
+    }
+
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         LocalWeather.reset();

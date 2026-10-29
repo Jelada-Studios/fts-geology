@@ -43,7 +43,13 @@ public final class SnowLineSpawns {
         ServerLevelAccessor level = e.getLevel();
         if (!GeologyWorld.isOwn(level.getLevel())) return;
         BlockPos pos = e.getPos();
-        if (pos.getY() < SnowCover.line() || !level.getBiome(pos).value().coldEnoughToSnow(pos)) return;
+        if (!level.getBiome(pos).value().coldEnoughToSnow(pos)) return;
+        // The line the snow lies by (CLIMATE_SNOW: the climate's, column by column), so the animals keep to the same one.
+        int line = SnowCover.isClimateLine()
+                ? com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.at(level.getLevel(), pos.getX(), pos.getZ())
+                        .snowLine(pos.getX(), pos.getZ(), level.getLevel().getSeaLevel())
+                : SnowCover.line();
+        if (pos.getY() < line) return;
         e.setResult(net.neoforged.neoforge.event.entity.living.MobSpawnEvent.SpawnPlacementCheck.Result.FAIL);
         KEPT_DOWN.increment();
     }
