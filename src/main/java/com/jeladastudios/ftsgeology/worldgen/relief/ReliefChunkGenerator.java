@@ -107,6 +107,25 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
     }
 
     /**
+     * The top block of a column under {@code WORLD_SURFACE_WG} as the fill sets it -- the ground, or the sea's water
+     * where the ground is under it, or a crack's water (see {@link #fill}) -- as a chunk's {@code getHeight} gives it,
+     * a block under the height map's own value. For a column in a chunk not yet filled.
+     */
+    public static int surfaceWg(int x, int z) {
+        int t = top(x, z);
+        if (t < SEA_TOP) return SEA_TOP;
+        if (ReliefGround.tileAt(x, z).rift()) {
+            ReliefGround.Fissure f = ReliefGround.fissureAt(x, z);
+            int w = f == null ? Integer.MIN_VALUE
+                    : com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                            com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FISSURE_LEVELS)
+                    ? ReliefGround.fissureWaterTop(x, z, t) : f.pool() > 0 ? t + f.pool() : Integer.MIN_VALUE;
+            if (w > t) return w;
+        }
+        return t;
+    }
+
+    /**
      * The fill, and the surface with it. Vanilla runs every step after the noise -- surface, carvers, features -- one
      * chunk at a time on a single queue for the whole world, so however many threads the machine has, the world
      * generates as fast as one thread gets through those steps; the noise and the biomes are the only steps it runs

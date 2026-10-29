@@ -200,9 +200,8 @@ public final class RiverWater {
                 }
                 RiverNetwork.At a = RiverNetwork.at(x, z);
                 if (!a.lake()) {
-                    double gap = RiverNetwork.lakeGap(x, z);
-                    if (!Double.isNaN(gap) && (a.distance() == Double.MAX_VALUE
-                            || a.floor() > Math.floor(a.water()) - 0.5 || gap > a.water())) {
+                    double gap = gapLevel(a, x, z);
+                    if (!Double.isNaN(gap)) {
                         int laid = fillGap(level, at, x, z, (int) Math.floor(gap), water);
                         placed += laid;
                         // Refused, a column of the channel still takes the river's water (GAP_RIVERS).
@@ -354,14 +353,15 @@ public final class RiverWater {
         placed += banks(level, cp, sea, at);
         placed += curtains(level, cp, sea, at);
         placed += walls(level, cp, sea, at);
+        placed += lakeRims(level, cp, sea, at);
         placed += glaciers(level, cp, at);
         BLOCKS.add(placed);
         if (CHUNKS.incrementAndGet() % 100 == 0) {
             com.jeladastudios.ftsgeology.util.Diagnostics.info("River water over {} chunks: {} columns in a channel, {} kept, {} of them wet, "
                             + "{} levelled, {} let go, {} springs, {} blocks, {} banks built up, {} left as cliffs, "
-                            + "{} lake columns iced, {} glacier columns, {} hollows stopped up, {} steps hung with falling water, {} lake shore columns taken down, {} lake necks filled, {} plants cleared off the water, {} lake floor columns eased, {} floors under the water dug to the drawn floor, {} sea floor columns by a mouth laid with sand, {} blocks of another mod's water taken back, {} estuary beds raised, {} blocks at the sides of a river at sea level made its own, {} river edges made bank over a drop, {} left, {} curtains trimmed; {}; {}; {}",
+                            + "{} lake columns iced, {} glacier columns, {} hollows stopped up, {} steps hung with falling water, {} lake shore columns taken down, {} lake necks filled, {} plants cleared off the water, {} lake floor columns eased, {} floors under the water dug to the drawn floor, {} sea floor columns by a mouth laid with sand, {} blocks of another mod's water taken back, {} estuary beds raised, {} blocks at the sides of a river at sea level made its own, {} river edges made bank over a drop, {} left, {} curtains trimmed, {} lake falls, {} lake edges made shore, {} left; {}; {}; {}",
                     CHUNKS.get(), CANDIDATES.sum(), KEPT.sum(), WET.sum(), LEVELLED.sum(), DROPPED.sum(),
-                    SPRINGS.sum(), BLOCKS.sum(), BANKED.sum(), CLIFFS.sum(), ICED.sum(), GLACIERS.sum(), PLUGGED.sum(), CURTAINS.sum(), SHORED.sum(), GAPS.sum(), REEDS.sum(), EASED.sum(), DEEPENED.sum(), SEA_FLOORS.sum(), RECLAIMED.sum(), RAISED.sum(), SIDES_TAKEN.sum(), WALLS.sum(), WALLS_LEFT.sum(), WALL_CURTAINS.sum(),
+                    SPRINGS.sum(), BLOCKS.sum(), BANKED.sum(), CLIFFS.sum(), ICED.sum(), GLACIERS.sum(), PLUGGED.sum(), CURTAINS.sum(), SHORED.sum(), GAPS.sum(), REEDS.sum(), EASED.sum(), DEEPENED.sum(), SEA_FLOORS.sum(), RECLAIMED.sum(), RAISED.sum(), SIDES_TAKEN.sum(), WALLS.sum(), WALLS_LEFT.sum(), WALL_CURTAINS.sum(), SPILLS.sum(), RIMS.sum(), RIMS_LEFT.sum(),
                     RiverNetwork.summary(), GeologyChunkGenerator.summary(), SnowCover.summary() + "; " + SnowLineSpawns.summary() + "; " + KarstCaves.summary() + "; " + Dolines.summary());
         }
         return placed;
@@ -464,6 +464,7 @@ public final class RiverWater {
      */
     private static int curtains(WorldGenLevel level, ChunkPos cp, int sea, BlockPos.MutableBlockPos at) {
         BlockState falling = ModBlocks.RIVER_WATER.get().defaultBlockState().setValue(LiquidBlock.LEVEL, 8);
+        BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
         int placed = 0;
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
@@ -479,7 +480,20 @@ public final class RiverWater {
                         from = d;
                     }
                 }
-                top = Math.min(top, w + CURTAIN_MAX);
+                int most = CURTAIN_MAX;
+                // Out of a lake standing over it, the lake's fall (LAKE_EDGES): no lake's edge counts as higher water
+                // where a river runs well below it, so only the river running out of the lake takes it.
+                if (WorldgenRevision.has(WorldgenRevision.LAKE_EDGES)) {
+                    for (int[] d : SIDES) {
+                        int n = spillInto(level, probe, x, z, w, d);
+                        if (n > top) {
+                            top = n;
+                            from = d;
+                            most = SPILL_MAX;
+                        }
+                    }
+                }
+                top = Math.min(top, w + most);
                 if (top <= w) continue;
                 // Falling the way the water comes over the step: from the higher water beside, down into this column. Drawn
                 // the way the river runs instead, a curtain where a river met a lake higher than itself ran up the fall.
@@ -493,7 +507,132 @@ public final class RiverWater {
                     laid++;
                 }
                 if (laid > 0) CURTAINS.increment();
+                if (laid > 0 && most == SPILL_MAX) SPILLS.increment();
                 placed += laid;
+            }
+        }
+        return placed;
+    }
+
+    /** How nearly straight out of a lake a river below it has to run for the lake to fall into it (LAKE_EDGES). */
+    private static final double SPILL_ALONG = 0.8;
+    /** The highest fall hung from a lake down into the river it runs out into (LAKE_EDGES). */
+    private static final int SPILL_MAX = 48;
+    /** The deepest edge of a lake that is made shore over a river below it (LAKE_EDGES). */
+    private static final int RIM_DEEP = 16;
+    private static final LongAdder SPILLS = new LongAdder(), RIMS = new LongAdder(), RIMS_LEFT = new LongAdder();
+
+    /**
+     * The top of the water of the lake at the side {@code d} of a river's column, where the river runs out of that
+     * lake standing at least {@link #WALL_DROP} over its water {@code w}; {@link Integer#MIN_VALUE} otherwise. Off the
+     * network and the ground, so the lake's column and the river's agree from either chunk.
+     */
+    private static int spillInto(WorldGenLevel level, BlockPos.MutableBlockPos probe, int x, int z, int w, int[] d) {
+        RiverNetwork.At a = RiverNetwork.at(x, z);
+        if (a.lake() || !runsOut(a, -d[0], -d[1]) || lakeTop(level, probe, x, z) != Integer.MIN_VALUE) return Integer.MIN_VALUE;
+        int nw = lakeTop(level, probe, x + d[0], z + d[1]);
+        return nw == Integer.MIN_VALUE || nw - w < WALL_DROP ? Integer.MIN_VALUE : nw;
+    }
+
+    /**
+     * The water a lake's neck fills a column that is not the lake's own to ({@link RiverNetwork#lakeGap}), or NaN:
+     * where there is a neck, and the column holds no river's water or the neck's stands over it. From LAKE_EDGES on not
+     * over a river's water two blocks or more under it: a river a neck lay across was filled to the lake's level
+     * where the neck crossed it and ran on below everywhere else, the lake's water standing over it on every side.
+     */
+    private static double gapLevel(RiverNetwork.At a, int x, int z) {
+        double gap = RiverNetwork.lakeGap(x, z);
+        if (Double.isNaN(gap)) return Double.NaN;
+        boolean holds = a.distance() != Double.MAX_VALUE && a.floor() <= Math.floor(a.water()) - 0.5;
+        if (!holds) return gap;
+        if (gap <= a.water()) return Double.NaN;
+        if (WorldgenRevision.has(WorldgenRevision.LAKE_EDGES) && Math.floor(gap) - Math.floor(a.water()) >= WALL_DROP) return Double.NaN;
+        return gap;
+    }
+
+    /**
+     * The top of the water a column holds as a lake's, its own or a neck's, or {@link Integer#MIN_VALUE} where it holds
+     * none: off the network, and for a neck off the ground as the neck's fill reads it ({@link #gapFills}).
+     */
+    private static int lakeTop(WorldGenLevel level, BlockPos.MutableBlockPos probe, int x, int z) {
+        RiverNetwork.At a = RiverNetwork.at(x, z);
+        if (!Double.isNaN(RiverNetwork.tunnelAt(x, z))) return Integer.MIN_VALUE;
+        if (a.lake()) {
+            int w = (int) Math.floor(a.water());
+            return a.sunk() || a.floor() > w - 0.5 ? Integer.MIN_VALUE : w;
+        }
+        double gap = gapLevel(a, x, z);
+        if (Double.isNaN(gap)) return Integer.MIN_VALUE;
+        int w = (int) Math.floor(gap);
+        return gapFills(level, probe, x, z, w) ? w : Integer.MIN_VALUE;
+    }
+
+    /** Whether the river at {@code a} runs nearly along ({@code ox}, {@code oz}), the way out of a lake beside it. */
+    private static boolean runsOut(RiverNetwork.At a, int ox, int oz) {
+        double f = Math.hypot(a.fx(), a.fz());
+        return f > 1e-6 && (a.fx() * ox + a.fz() * oz) / f >= SPILL_ALONG;
+    }
+
+    /**
+     * The edge of a lake made shore where the lake stands over what lies beside it (LAKE_EDGES): a river running well
+     * below it that does not run out of it, or dry ground. The lake's hollow is worked out on the ground before the
+     * rivers are cut into it, and where a river's valley came up to a lake on a shelf, or wound round one, the lake
+     * reached to the lip and stood over the river as an upright sheet of water; the column takes the ground up to the
+     * water instead, the rock the gorge shows and the ground's own top. A lake column a river runs out of below it is
+     * left, and falls into it ({@link #curtains}). A neck's water ({@link #gapLevel}) is the lake's for this.
+     */
+    private static int lakeRims(WorldGenLevel level, ChunkPos cp, int sea, BlockPos.MutableBlockPos at) {
+        if (!WorldgenRevision.has(WorldgenRevision.LAKE_EDGES)) return 0;
+        BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
+        int placed = 0;
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int x = cp.getMinBlockX() + dx, z = cp.getMinBlockZ() + dz;
+                int w = lakeTop(level, probe, x, z);
+                if (w == Integer.MIN_VALUE || w < sea) continue;
+                BlockState was = level.getBlockState(at.set(x, w, z));
+                if (!was.is(ModBlocks.RIVER_WATER.get()) && !was.is(Blocks.ICE)) continue;
+                boolean low = false, spill = false;
+                BlockState cap = null;
+                for (int[] d : SIDES) {
+                    int nx = x + d[0], nz = z + d[1];
+                    if (lakeTop(level, probe, nx, nz) != Integer.MIN_VALUE) continue;
+                    RiverNetwork.At n = RiverNetwork.at(nx, nz);
+                    boolean river = n.distance() != Double.MAX_VALUE && !n.sunk() && n.floor() <= Math.floor(n.water()) - 0.5
+                            && Double.isNaN(RiverNetwork.tunnelAt(nx, nz));
+                    int beside;
+                    if (river) {
+                        beside = Math.max(sea - 1, (int) Math.floor(n.water()));
+                    } else {
+                        beside = Math.max(sea - 1, level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, nx, nz) - 1);
+                        BlockState s = level.getBlockState(at.set(nx, beside, nz));
+                        if (cap == null && beside >= w - 1 && s.getFluidState().isEmpty() && !built(s)
+                                && (s.is(BlockTags.DIRT) || s.is(BlockTags.SAND) || s.is(Blocks.GRAVEL) || s.is(Blocks.SNOW_BLOCK))) {
+                            cap = s;
+                        }
+                    }
+                    if (w - beside < WALL_DROP) continue;
+                    if (river && runsOut(n, d[0], d[1])) spill = true;
+                    else low = true;
+                }
+                if (!low || spill) continue;
+                int g = w;
+                while (g > level.getMinBuildHeight() + 1) {
+                    BlockState s = level.getBlockState(at.set(x, g, z));
+                    if (!s.is(ModBlocks.RIVER_WATER.get()) && !s.is(Blocks.ICE)) break;
+                    g--;
+                }
+                if (w - g > RIM_DEEP) {
+                    RIMS_LEFT.increment();
+                    continue;
+                }
+                for (int y = g + 1; y <= w; y++) {
+                    BlockState b = y == w && cap != null ? cap
+                            : com.jeladastudios.ftsgeology.worldgen.lithology.LithologyRule.surfaceRock(x, z, y);
+                    level.setBlock(at.set(x, y, z), b, FLAGS);
+                }
+                placed += w - g;
+                RIMS.increment();
             }
         }
         return placed;
@@ -1027,16 +1166,26 @@ public final class RiverWater {
 
     private static final LongAdder TUNNELLED = new LongAdder();
 
-    private static int fillGap(WorldGenLevel level, BlockPos.MutableBlockPos at, int x, int z, int w, BlockState water) {
+    /**
+     * Whether a lake's neck fills the column at ({@code x}, {@code z}) to {@code w}: its ground under that, solid, and
+     * every side of it under the water the lake's or a neck's too. Off the ground, the same from either chunk.
+     */
+    private static boolean gapFills(WorldGenLevel level, BlockPos.MutableBlockPos at, int x, int z, int w) {
         int g = TerrainProbe.groundY(level, x, z);
-        if (g == Integer.MIN_VALUE || g >= w) return 0;
-        if (!level.getBlockState(at.set(x, g, z)).isSolidRender(level, at)) return 0;
+        if (g == Integer.MIN_VALUE || g >= w) return false;
+        if (!level.getBlockState(at.set(x, g, z)).isSolidRender(level, at)) return false;
         for (int[] d : SIDES) {
             int nx = x + d[0], nz = z + d[1];
             if (TerrainProbe.groundY(level, nx, nz) >= w) continue;
             if (RiverNetwork.at(nx, nz).lake() || !Double.isNaN(RiverNetwork.lakeGap(nx, nz))) continue;
-            return 0;
+            return false;
         }
+        return true;
+    }
+
+    private static int fillGap(WorldGenLevel level, BlockPos.MutableBlockPos at, int x, int z, int w, BlockState water) {
+        if (!gapFills(level, at, x, z, w)) return 0;
+        int g = TerrainProbe.groundY(level, x, z);
         int laid = 0;
         for (int y = g + 1; y <= w; y++) {
             BlockState was = level.getBlockState(at.set(x, y, z));
