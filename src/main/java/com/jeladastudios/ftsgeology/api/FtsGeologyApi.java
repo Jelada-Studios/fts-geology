@@ -35,7 +35,13 @@ import java.util.Optional;
  * {@link ThunderHeardEvent} on the client when a peal of the mod's thunder is played. For a mod that runs the rivers'
  * water ({@link #registerHydraulics}): {@link RiverBlocksChangedEvent}, {@link FloodEvent}, {@link DroughtEvent}.</p>
  *
- * <p>Version 2 adds the rivers' discharge and sources, the weather's forcing on them, the hydraulics registration and
+ * <p>Version 6 adds, for a lesson, the plates at a column ({@link #plates}), a quake's fault and rupture on
+ * {@link QuakeEvent} and when its waves reach a place ({@link #arrivals}), starting a quake ({@link #startQuake}) and
+ * slowing the quakes ({@link #setQuakePace}), holding nature's own hazards back ({@link #holdNaturalHazards}) and a
+ * column's climate for a chart ({@link #climate}), the storms and the highs and lows for a weather lesson ({@link #storms},
+ * {@link #startStorm}, {@link #pressureSystems}) and marking a mod's buildings as built ({@link #markBuilt}).
+ * Version 5 adds boxes the earthquakes leave alone ({@link #protectFromQuakes}) and {@link QuakeEvent}.
+ * Version 2 adds the rivers' discharge and sources, the weather's forcing on them, the hydraulics registration and
  * the client's hooks for a mod that runs the rivers' water itself; and the world's generation revision, the regional
  * weather at a point on the server, and a few questions about river water and volcanoes. Nothing of version 1 changed.</p>
  */
@@ -43,8 +49,8 @@ public final class FtsGeologyApi {
 
     private FtsGeologyApi() {}
 
-    /** This API's version: raised when something is added, never when something is taken away. Ask {@code >= 2}. */
-    public static final int VERSION = 2;
+    /** This API's version: raised when something is added, never when something is taken away. Ask {@code >= 3}. */
+    public static final int VERSION = 6;
 
     // === The server ==========================================================
 
@@ -86,8 +92,10 @@ public final class FtsGeologyApi {
     }
 
     /**
-     * What the plates make of a column, by name: {@code fold_belt}, {@code volcanic_arc}, {@code rift}, ... as the
-     * mod's {@code /geology terrain here} names them; {@code none} outside the mod's world.
+     * What the plates make of a column, by name, the role its ground and biome are laid by: {@code geothermal_basin},
+     * {@code rift_valley}, {@code volcanic_highland}, {@code orogenic_highland}, {@code alluvial_plain},
+     * {@code oceanic_ridge}, or {@code none} where the plates make nothing particular of it and outside the mod's
+     * world. Cached: cheap enough to ask once a chunk during world generation.
      */
     public static String role(ServerLevel level, int x, int z) {
         if (!isGeologyWorld(level)) return "none";
@@ -129,9 +137,45 @@ public final class FtsGeologyApi {
     /**
      * The rock that lies at a point by the mod's lithology -- what the plates put there before any soil, as it shows on
      * a cliff -- as a block state; plain stone where the model has nothing particular, or outside the mod's world.
+     *
+     * <p><b>Never from a worldgen feature:</b> it reads the ground off the level, which waits on the server thread for
+     * the chunk, and the server thread is waiting for the feature. From a feature use
+     * {@link #surfaceRock(net.minecraft.world.level.WorldGenLevel, int, int, int)} with the region the feature is given.</p>
      */
     public static BlockState surfaceRock(ServerLevel level, int x, int y, int z) {
         return com.jeladastudios.ftsgeology.worldgen.lithology.LithologyRule.rockState(level, x, y, z);
+    }
+
+    /**
+     * The same from a worldgen feature (version 4): the ground is read off the region the feature is given, whose
+     * chunks are in hand, so nothing waits. The column must lie in the region, as a feature's own writes must.
+     */
+    public static BlockState surfaceRock(net.minecraft.world.level.WorldGenLevel region, int x, int y, int z) {
+        return com.jeladastudios.ftsgeology.worldgen.lithology.LithologyRule.rockState(region, x, y, z);
+    }
+
+    /**
+     * A fall on a river (version 4): where the water lands, at the foot of the fall, and the water above and below it.
+     */
+    public record Fall(int x, int z, double top, double bottom) {}
+
+    /**
+     * The falls of the mod's rivers near a point (version 4): every length of river in the open whose water comes down
+     * {@code minDrop} blocks or more over its own run, the length starting within {@code radius} blocks of the point.
+     * The water falls as a curtain down each such step and scours a plunge pool at its foot where the drop is four
+     * blocks (the tall and relief worlds: ten) or more. Falls come where a river's valley is steep -- a gorge, a lake's
+     * outlet, a mountain stream -- not on a plain; in the normal world a four-block step wants a mountain cell. The
+     * lengths not yet worked out are left out: ask again later for a cold region. Empty outside the mod's world.
+     */
+    public static List<Fall> falls(ServerLevel level, int x, int z, int radius, double minDrop) {
+        if (!isGeologyWorld(level)) return List.of();
+        List<Fall> out = new java.util.ArrayList<>();
+        for (RiverNetwork.Point p : RiverNetwork.lengthsStartingIn(x - radius, z - radius, x + radius, z + radius)) {
+            double drop = p.water() - p.waterEnd();
+            if (drop < minDrop) continue;
+            out.add(new Fall(Math.round(p.ex()), Math.round(p.ez()), p.water(), p.waterEnd()));
+        }
+        return out;
     }
 
     /** The soils the mod paints by the rock under the ground and the climate. */
@@ -361,9 +405,11 @@ public final class FtsGeologyApi {
 
     /**
      * Which of the mod's terrain revisions a world was made with: a world keeps the ground of the version that made it,
-     * and new ground in it is laid as then. 0 outside the mod's world. Changes this API names: 7 the volcanic arcs belted
-     * by height (wet arcs no longer {@code volcanic_highland}), 8 the large volcanoes' own ground, 9 green ledges, 10 no
-     * beach well over the sea, 11 rivers cut on through a strip of sand to the sea.
+     * and new ground in it is laid as then. 0 outside the mod's world. What each revision changed is listed, with its
+     * number, on the constants of {@code com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision}; among them 3
+     * the mountains belted by height, 7 the volcanic arcs belted too (wet arcs no longer {@code volcanic_highland}), 8
+     * the large volcanoes' own ground, 9 green ledges, 13 basalt cliffs only on basalt coasts, 19 ore bodies cropping
+     * out, 32 and 36 the rift's fissures, 37 wide rivers drawn as one curve.
      */
     public static int worldgenRevision(ServerLevel level) {
         return isGeologyWorld(level) ? com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.revision() : 0;
@@ -440,7 +486,8 @@ public final class FtsGeologyApi {
     /**
      * Whether a large volcano's crater lies within {@code radius} blocks of a column (only one not extinct, with
      * {@code activeOnly}). Unlike {@link #nearActiveVent} it reads nothing loaded: the same at world generation as later,
-     * and safe there. Any thread.
+     * and safe there. Any thread; on the server's thread, ground no volcano search has reached yet reads as none until a
+     * background thread has worked it out, a second or so.
      */
     public static boolean nearVolcano(ServerLevel level, int x, int z, int radius, boolean activeOnly) {
         for (var s : com.jeladastudios.ftsgeology.volcano.VolcanoField.sitesInBox(level, x - radius, z - radius, x + radius, z + radius)) {
@@ -452,7 +499,8 @@ public final class FtsGeologyApi {
 
     /**
      * Whether a live vent lies within {@code radius} blocks of a column: the crater of a large volcano that is not extinct,
-     * or a geyser's vent loaded now. It reads what is loaded: not for world generation (see {@link #nearVolcano}).
+     * or a geyser's vent loaded now. It reads what is loaded: not for world generation (see {@link #nearVolcano}, also for
+     * the server's thread).
      */
     public static boolean nearActiveVent(ServerLevel level, int x, int z, int radius) {
         for (var s : com.jeladastudios.ftsgeology.volcano.VolcanoField.sitesInBox(level, x - radius, z - radius, x + radius, z + radius)) {
@@ -460,6 +508,385 @@ public final class FtsGeologyApi {
             if (Math.hypot(s.x() - x, s.z() - z) <= radius) return true;
         }
         return com.jeladastudios.ftsgeology.blockentity.GeyserCoreBlockEntity.anyWithin(level, x, z, radius);
+    }
+
+    // === Version 3: the ground and the landmarks (Feel the Nature) ===========
+
+    /**
+     * The ground the terrain lays at a column, in blocks: the natural surface before any river is cut into it, read
+     * off the terrain's own model and not off the chunk, so it is the same loaded or not and costs no chunk. NaN
+     * outside the mod's world or before its terrain is bound. Any thread. Since API 3.
+     */
+    public static double groundHeight(ServerLevel level, int x, int z) {
+        if (!isGeologyWorld(level) || !com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.ready()) return Double.NaN;
+        return com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.heightAt(x, z);
+    }
+
+    /**
+     * How far a column's ground stands over the country round it, in blocks: its {@link #groundHeight} less the mean
+     * of eight readings {@code reach} blocks out from it. Positive on a ridge or a summit, about zero on a slope or a
+     * plain, negative in a hollow: for wind and sound by exposure. NaN where the ground is not known. Any thread.
+     * Since API 3.
+     */
+    public static double prominence(ServerLevel level, int x, int z, int reach) {
+        double here = groundHeight(level, x, z);
+        if (Double.isNaN(here)) return Double.NaN;
+        double sum = 0;
+        for (int i = 0; i < 8; i++) {
+            double a = i * Math.PI / 4;
+            double g = groundHeight(level, x + (int) Math.round(Math.cos(a) * reach), z + (int) Math.round(Math.sin(a) * reach));
+            if (Double.isNaN(g)) return Double.NaN;
+            sum += g;
+        }
+        return here - sum / 8.0;
+    }
+
+    /**
+     * The world's prevailing wind, a unit vector towards +x and +z: the way the wind blows long taken, which the highs
+     * and lows turn round from day to day ({@link #windAt}) and the rain shadows lie down. Fixed by the seed. Zero in
+     * any level but the overworld. Any thread. Since API 3.
+     */
+    public static net.minecraft.world.phys.Vec3 prevailingWind(ServerLevel level) {
+        if (!net.minecraft.world.level.Level.OVERWORLD.equals(level.dimension())) return net.minecraft.world.phys.Vec3.ZERO;
+        double a = com.jeladastudios.ftsgeology.weather.RainClimate.prevailing(level);
+        return new net.minecraft.world.phys.Vec3(Math.cos(a), 0, Math.sin(a));
+    }
+
+    /**
+     * A storm out now: where its middle is, its radius (blocks), its strength now (0 to 1, the rain under its middle
+     * before the ground's lift and shadow), its drift (blocks a second towards +x and +z) and whether it thunders.
+     */
+    public record Storm(double x, double z, double radius, double strength, double vx, double vz, boolean thunder) {}
+
+    /** The regional storms out now; empty where the {@link #weatherActive regional weather} does not run. Server thread. Since API 6. */
+    public static List<Storm> storms(ServerLevel level) {
+        if (!weatherActive(level)) return List.of();
+        List<Storm> out = new java.util.ArrayList<>();
+        for (double[] s : com.jeladastudios.ftsgeology.weather.Storms.stormsNow(level)) {
+            out.add(new Storm(s[0], s[1], s[2], s[3], s[4] * 20.0, s[5] * 20.0, s[6] > 0));
+        }
+        return out;
+    }
+
+    /**
+     * Sets a storm going for a lesson: {@code radius} blocks to its edge, of {@code strength} (0 to 1; over 0.78 it
+     * thunders), drifting {@code vx, vz} blocks a second for {@code ticks}, at full strength from the start. The storms
+     * where it starts are taken away. False where the {@link #weatherActive regional weather} does not run. Server
+     * thread. Since API 6.
+     */
+    public static boolean startStorm(ServerLevel level, double x, double z, double radius, double strength, double vx,
+                                     double vz, int ticks) {
+        if (!weatherActive(level)) return false;
+        return com.jeladastudios.ftsgeology.weather.Storms.spawnMoving(level, x, z, Mth.clamp(strength, 0.05, 1.0),
+                Math.max(32, radius), vx / 20.0, vz / 20.0, Math.max(200, ticks));
+    }
+
+    /** Millimetres an hour of rain for a rain's strength as {@link #rainAt} gives it, as the mod's rain gauge reads it. Since API 6. */
+    public static double rainMmPerHour(double rain) {
+        return rain < com.jeladastudios.ftsgeology.weather.Storms.WET ? 0 : com.jeladastudios.ftsgeology.weather.Meteorology.rateOf(rain);
+    }
+
+    /** A high or a low: whether a low, where its middle is, its radius (blocks), and its pressure's departure now (hPa). */
+    public record PressureSystem(boolean low, double x, double z, double radius, double hPa) {}
+
+    /** The highs and lows now; empty where the {@link #weatherActive regional weather} does not run. Server thread. Since API 6. */
+    public static List<PressureSystem> pressureSystems(ServerLevel level) {
+        if (!weatherActive(level)) return List.of();
+        List<PressureSystem> out = new java.util.ArrayList<>();
+        for (double[] c : com.jeladastudios.ftsgeology.weather.Atmosphere.systemsNow(level)) {
+            out.add(new PressureSystem(c[0] > 0, c[1], c[2], c[3], c[4]));
+        }
+        return out;
+    }
+
+    /** The pressure at a place reduced to the sea, hectopascals, now. Server thread. Since API 6. */
+    public static double pressureAt(ServerLevel level, double x, double z) {
+        return com.jeladastudios.ftsgeology.weather.Atmosphere.pressure(level, x, z);
+    }
+
+    /**
+     * The ground's broad shape at a column, blocks: the terrain's height without its valleys and fine relief, cheap
+     * enough for a map of many thousands of points. NaN outside the mod's world. Any thread. Since API 6.
+     */
+    public static double coarseGroundHeight(ServerLevel level, int x, int z) {
+        if (!isGeologyWorld(level) || !com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.ready()) return Double.NaN;
+        return com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.coarseAt(x, z);
+    }
+
+    /**
+     * Counts a block as built by a player, as if one had placed it: the quakes then shake it as a building, not as the
+     * ground. For buildings a mod or a command sets. Server thread. Since API 6.
+     */
+    public static void markBuilt(ServerLevel level, BlockPos pos) {
+        com.jeladastudios.ftsgeology.quake.PlayerBuilt.markBuilt(level, pos);
+    }
+
+    /** No longer counts a block as built by a player, as when a mod puts the ground back. Server thread. Since API 6. */
+    public static void unmarkBuilt(ServerLevel level, BlockPos pos) {
+        com.jeladastudios.ftsgeology.quake.PlayerBuilt.unmark(level, pos);
+    }
+
+    /** Whether a block is counted as built by a player. Server thread. Since API 6. */
+    public static boolean isBuilt(ServerLevel level, BlockPos pos) {
+        return com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, pos);
+    }
+
+    /**
+     * A column's climate, for a lesson's climate chart.
+     *
+     * @param rainMm     the year's rain, millimetres: the biome's own, more near the sea and on a slope the wind climbs,
+     *                   less behind a range upwind
+     * @param regime     how the year shares it out: {@code mediterranean}, {@code oceanic}, {@code black_sea},
+     *                   {@code continental}, {@code monsoon}, {@code tropical}, {@code arid} or {@code polar}
+     * @param lift       how much the ground lifts the wind's rain, 0 to 1.5 (the rain is {@code 1 + lift} times more)
+     * @param shadow     how much a range upwind takes of it, 0 to 0.75 (the rain is {@code 1 - shadow} times as much)
+     * @param seaC       the year's mean temperature at the sea under the column, degrees Celsius
+     * @param groundC    the same at the column's ground, cooled six and a half degrees a kilometre up
+     * @param summerC    the warmest part of the year's mean at the ground
+     * @param snowLine   the height of the snow line, blocks; {@code treeLine} the tree line's
+     * @param monthMm    each month's rain, January first, as the regime shares out the year's
+     * @param monthC     each month's mean temperature at the ground, January first
+     */
+    public record Climate(double rainMm, String regime, double lift, double shadow, double seaC, double groundC,
+                          double summerC, int snowLine, int treeLine, double[] monthMm, double[] monthC) {}
+
+    /**
+     * The climate of a column; null outside the mod's world. Any thread; off the server's thread in the relief world,
+     * as its ground is worked out for each 256-block square the first time it is asked for. Since API 6.
+     */
+    public static Climate climate(ServerLevel level, int x, int z) {
+        if (!isGeologyWorld(level)) return null;
+        var rain = com.jeladastudios.ftsgeology.weather.RainClimate.at(level, x, z);
+        var c = com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.at(level, x, z);
+        int sea = level.getSeaLevel();
+        double ground = groundHeight(level, x, z);
+        int y = Double.isNaN(ground) ? sea : (int) Math.round(Math.max(sea, ground));
+        double seaC = c.yearAtSea(), groundC = c.yearAt(y, sea), swing = c.swing();
+        double[] mm = new double[12], deg = new double[12];
+        for (int m = 0; m < 12; m++) {
+            // The seasons' year starts with early spring, the first of March; mid-summer stands at 0.4167 of it.
+            double phase = Math.floorMod(m - 2, 12) / 12.0 + 0.5 / 12.0;
+            mm[m] = rain.mm() / 12.0 * com.jeladastudios.ftsgeology.weather.RainClimate.seasonShare(rain.regime(), phase);
+            deg[m] = groundC + swing * Math.cos((phase - 0.4167) * Math.PI * 2);
+        }
+        return new Climate(rain.mm(), rain.regime().name().toLowerCase(Locale.ROOT), rain.lift(), rain.shadow(), seaC,
+                groundC, groundC + swing, c.snowLine(x, z, sea), c.treeLine(x, z, sea), mm, deg);
+    }
+
+    /** A named mountain laid from real ground: its name ({@code everest}, {@code k2}, {@code matterhorn}), where its crop's middle stands, and which way its long axis runs, radians from +x. */
+    public record Landmark(String name, int x, int z, double bearing) {}
+
+    /**
+     * The named mountains of the mod's world: three, worked out once from the seed, empty outside the mod's world or
+     * before its terrain is bound. The summit is near the crop's middle; {@link #groundHeight} finds it. Any thread.
+     * Since API 3.
+     */
+    public static java.util.List<Landmark> landmarks(ServerLevel level) {
+        if (!isGeologyWorld(level) || !com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.ready()) return java.util.List.of();
+        var p = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.params();
+        if (p == null) return java.util.List.of();
+        java.util.List<Landmark> out = new java.util.ArrayList<>();
+        for (var s : com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.all(com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.seed(), p)) {
+            out.add(new Landmark(com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.LANDMARKS[s.which()], s.x(), s.z(), s.bearing()));
+        }
+        return out;
+    }
+
+    /**
+     * Asks the earthquakes to leave a box alone: nothing in it is shaken off, felled or brought down, the rupture does
+     * not move the ground under it, and no slide starts at it or the ground under it sinks. The shaking is still felt and
+     * heard there, and dust still comes down. Kept with the level, so a box laid once stays after a restart. For a
+     * feature built from plain blocks that a quake would read as a building: call it from the feature's own placing,
+     * with its {@link net.minecraft.world.level.WorldGenLevel}, or from the server with the {@link ServerLevel}. Any
+     * thread. Since API 5.
+     */
+    public static void protectFromQuakes(net.minecraft.world.level.LevelAccessor level,
+                                         net.minecraft.world.level.levelgen.structure.BoundingBox box) {
+        com.jeladastudios.ftsgeology.quake.QuakeShelters.protect(level, box);
+    }
+
+    /** Takes back a box laid with {@link #protectFromQuakes} (the same corners); whether one was there. Any thread. Since API 5. */
+    public static boolean unprotect(net.minecraft.world.level.LevelAccessor level,
+                                    net.minecraft.world.level.levelgen.structure.BoundingBox box) {
+        return com.jeladastudios.ftsgeology.quake.QuakeShelters.unprotect(level, box);
+    }
+
+    /** Whether a block stands in a box laid with {@link #protectFromQuakes}. Server; any thread. Since API 5. */
+    public static boolean isProtectedFromQuakes(ServerLevel level, BlockPos pos) {
+        return com.jeladastudios.ftsgeology.quake.QuakeShelters.covers(level, pos);
+    }
+
+    // === Version 6: the plates and the quakes, for a lesson (FT's Geology: Classroom) ===
+
+    /** P waves through the upper crust, metres a second, as the mod's quakes and seismographs run them. Since API 6. */
+    public static final double P_WAVE_SPEED = com.jeladastudios.ftsgeology.instrument.SeismicWave.VP;
+
+    /** S waves, metres a second: slower, and the strong shaking. Since API 6. */
+    public static final double S_WAVE_SPEED = com.jeladastudios.ftsgeology.instrument.SeismicWave.VS;
+
+    /** How fast a rupture runs along its fault, metres a second. Since API 6. */
+    public static final double RUPTURE_SPEED = 2800.0;
+
+    /** How many metres a block stands for across the ground in a level: 10 in the tall and relief worlds, 25 in the normal one. Since API 6. */
+    public static double metresPerBlock(ServerLevel level) {
+        return com.jeladastudios.ftsgeology.tectonics.DepthScale.metresPerBlockHorizontal();
+    }
+
+    /**
+     * The plates at a column.
+     *
+     * @param boundary   what the nearest boundary does, however far: {@code subduction}, {@code collision}, {@code rift}
+     *                   or {@code transform}
+     * @param onFault    whether the column lies in that boundary's fault zone, where quakes break
+     * @param distance   blocks to the boundary's line, straight across it
+     * @param strikeX    which way the boundary's line runs, a unit vector
+     * @param normalX    the way across it, towards the other plate
+     * @param plate      this plate's crust, {@code oceanic} or {@code continental}; {@code neighbour} the other's
+     * @param plateVelX  this plate's drift, in the model's own units (about -1 to 1; a few centimetres a year)
+     * @param convergence how fast the two close, the same units; below 0 they part
+     * @param shear      how fast they grind past each other
+     * @param downGoing  on a convergent boundary, whether this is the plate that goes under
+     * @param stress     how active the boundary is here, 0 to 1
+     */
+    public record Plates(String boundary, boolean onFault, double distance, double strikeX, double strikeZ,
+                         double normalX, double normalZ, String plate, String neighbour, double plateVelX,
+                         double plateVelZ, double convergence, double shear, boolean downGoing, double stress) {}
+
+    /** The plates at a column, the named mountains' faults among them; null outside the mod's world. Any thread. Since API 6. */
+    public static Plates plates(ServerLevel level, int x, int z) {
+        if (!isGeologyWorld(level)) return null;
+        var s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, x, z);
+        return new Plates(com.jeladastudios.ftsgeology.quake.Earthquake.faultName(s.boundaryType()), s.onFault(),
+                s.faultDistance(), s.faultStrikeX(), s.faultStrikeZ(), s.faultNormalX(), s.faultNormalZ(),
+                s.plateKind().isOceanic() ? "oceanic" : "continental", s.neighbourKind().isOceanic() ? "oceanic" : "continental",
+                s.plateVelX(), s.plateVelZ(), s.convergence(), s.shear(), s.downGoing(), s.stress());
+    }
+
+    /**
+     * When a quake's waves reach a place, and how hard, as a player standing there feels them.
+     *
+     * @param distance  blocks to the nearest point of the rupture
+     * @param sent      the tick the rupture front passes that point and sends its waves
+     * @param pWave     the tick the P wave arrives: a short, quick jolt
+     * @param sWave     the tick the S wave arrives: the strong shaking, which lasts {@code shaking} ticks
+     * @param intensity the shaking on the mod's own scale, soft ground and the rupture's way counted
+     * @param mercalli  the same as a Modified Mercalli class, 1 to 12
+     * @param felt      whether it is felt there at all
+     */
+    public record Arrivals(double distance, long sent, long pWave, long sWave, int shaking, double intensity,
+                           int mercalli, boolean felt) {}
+
+    /** When a quake's waves reach a column, at the quake's pace (see {@link #setQuakePace}). Server thread. Since API 6. */
+    public static Arrivals arrivals(QuakeEvent quake, double x, double z) {
+        java.util.List<com.jeladastudios.ftsgeology.quake.QuakePlanner.TracePoint> trace = new java.util.ArrayList<>();
+        for (QuakeEvent.Point p : quake.rupture()) {
+            trace.add(new com.jeladastudios.ftsgeology.quake.QuakePlanner.TracePoint(p.x(), p.z(), quake.strikeX(), quake.strikeZ(), 0.0));
+        }
+        var a = com.jeladastudios.ftsgeology.quake.FeltShaking.arrival(quake.level(), quake.epicentre(), trace,
+                quake.magnitude(), quake.depthMetres(), quake.startTick(), x, z);
+        return new Arrivals(a.distance(), a.sent(), a.pWave(), a.sWave(), a.lasts(), a.intensity(),
+                com.jeladastudios.ftsgeology.quake.FeltShaking.mercalli(a.intensity()),
+                a.intensity() >= com.jeladastudios.ftsgeology.quake.FeltShaking.floor());
+    }
+
+    /**
+     * What came of asking for a quake: whether it {@code started}, on which {@code fault} ({@code none} where there is
+     * none at the place, {@code quakes_off} where the config has quakes off) and how big.
+     */
+    public record QuakeStart(boolean started, String fault, double magnitude) {}
+
+    /**
+     * Breaks the fault at a place, as nature would: the real local fault, its strike and its kind; a magnitude of 0 or
+     * less rolls one as the fault's own quakes are rolled. The quake comes after the mod's warning window and posts its
+     * {@link QuakeEvent} at once. Nothing where the place lies inside a plate. Server thread. Since API 6.
+     */
+    public static QuakeStart startQuake(ServerLevel level, BlockPos at, double magnitude) {
+        if (!com.jeladastudios.ftsgeology.config.GeyserConfig.QUAKES_ENABLED.get()) return new QuakeStart(false, "quakes_off", 0.0);
+        String fault = com.jeladastudios.ftsgeology.quake.Earthquake.faultName(
+                com.jeladastudios.ftsgeology.quake.Earthquake.faultHere(level, at));
+        double m = com.jeladastudios.ftsgeology.quake.Earthquake.triggerHereMagnitude(level, at, magnitude);
+        if (Double.isNaN(m)) return new QuakeStart(false, "none", 0.0);
+        return new QuakeStart(true, fault, m);
+    }
+
+    /**
+     * Breaks a fault of a given kind at a place, whatever the ground there: {@code subduction}, {@code collision},
+     * {@code rift} or {@code transform}, along the local strike where there is a boundary and east-west where there is
+     * none, so every kind can be shown side by side. The rupture runs its full length through any ground. Server
+     * thread. Since API 6.
+     */
+    public static QuakeStart startQuake(ServerLevel level, BlockPos at, String fault, double magnitude) {
+        if (!com.jeladastudios.ftsgeology.config.GeyserConfig.QUAKES_ENABLED.get()) return new QuakeStart(false, "quakes_off", 0.0);
+        var type = switch (fault) {
+            case "subduction" -> com.jeladastudios.ftsgeology.tectonics.FaultType.CONVERGENT_SUBDUCTION;
+            case "collision" -> com.jeladastudios.ftsgeology.tectonics.FaultType.CONVERGENT_COLLISION;
+            case "rift" -> com.jeladastudios.ftsgeology.tectonics.FaultType.DIVERGENT;
+            case "transform" -> com.jeladastudios.ftsgeology.tectonics.FaultType.TRANSFORM;
+            default -> null;
+        };
+        if (type == null) return new QuakeStart(false, "none", 0.0);
+        var s = com.jeladastudios.ftsgeology.tectonics.TectonicMap.sample(level, at.getX(), at.getZ());
+        double sx = s.onFault() ? s.faultStrikeX() : 1.0, sz = s.onFault() ? s.faultStrikeZ() : 0.0;
+        double m = magnitude > 0 ? magnitude
+                : com.jeladastudios.ftsgeology.quake.Earthquake.rollMagnitude(type, Math.max(0.6, s.stress()), level.random);
+        com.jeladastudios.ftsgeology.quake.Earthquake.trigger(level, at, type, m, sx, sz, true);
+        return new QuakeStart(true, fault, m);
+    }
+
+    /**
+     * As {@link #startQuake(ServerLevel, BlockPos, double)}, with the focus this many kilometres down (1 to 700) in place
+     * of a depth rolled for the fault: a shallow focus to watch the waves cross the ground, a deep one to show how far
+     * it is felt. Server thread. Since API 6.
+     */
+    public static QuakeStart startQuake(ServerLevel level, BlockPos at, double magnitude, double depthKm) {
+        com.jeladastudios.ftsgeology.quake.Earthquake.depthOnce(Math.max(1.0, Math.min(700.0, depthKm)) * 1000.0);
+        try {
+            return startQuake(level, at, magnitude);
+        } finally {
+            com.jeladastudios.ftsgeology.quake.Earthquake.depthOnce(Double.NaN);
+        }
+    }
+
+    /** As {@link #startQuake(ServerLevel, BlockPos, String, double)}, with the focus this many kilometres down. Since API 6. */
+    public static QuakeStart startQuake(ServerLevel level, BlockPos at, String fault, double magnitude, double depthKm) {
+        com.jeladastudios.ftsgeology.quake.Earthquake.depthOnce(Math.max(1.0, Math.min(700.0, depthKm)) * 1000.0);
+        try {
+            return startQuake(level, at, fault, magnitude);
+        } finally {
+            com.jeladastudios.ftsgeology.quake.Earthquake.depthOnce(Double.NaN);
+        }
+    }
+
+    /**
+     * Slows the quakes, for a lesson: their rupture, their waves and their shaking run {@code slower} times slower than
+     * in nature (1 to 20; 1 is nature's pace, and what the mod starts with). Everything the waves carry keeps to it --
+     * the view's shaking, the damage, the slides, the seismographs -- so the P and the S wave come in apart, the more so
+     * the further off. It holds for the whole server until set again, and is not kept over a restart; set it before a
+     * quake, not while one is being felt. Server thread. Since API 6.
+     */
+    public static void setQuakePace(ServerLevel level, double slower) {
+        com.jeladastudios.ftsgeology.quake.FeltShaking.pace(slower);
+    }
+
+    /** How many times slower than in nature the quakes run now. Since API 6. */
+    public static double quakePace(ServerLevel level) {
+        return com.jeladastudios.ftsgeology.quake.FeltShaking.pace();
+    }
+
+    /**
+     * Holds nature's own hazards back, for a lesson, or lets them go again: the faults' quakes (the large and the small
+     * alike), the volcanoes' eruptions and the rifts' fissure eruptions. A quake started through {@link #startQuake}
+     * still breaks, and its aftershocks still follow; an eruption already under way runs its course, and a volcano held
+     * back only smokes. What might have broken out while held is not made up after. For the whole server; not kept
+     * over a restart. Since API 6.
+     */
+    public static void holdNaturalHazards(ServerLevel level, boolean hold) {
+        com.jeladastudios.ftsgeology.quake.NaturalHazards.hold(hold);
+    }
+
+    /** Whether nature's own hazards are held back now. Since API 6. */
+    public static boolean naturalHazardsHeld(ServerLevel level) {
+        return com.jeladastudios.ftsgeology.quake.NaturalHazards.held();
     }
 
     // === The client ==========================================================
