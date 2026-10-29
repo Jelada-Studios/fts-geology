@@ -259,6 +259,21 @@ public final class TectonicCommands {
                                         .then(Commands.argument("pos", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
                                                 .executes(ctx -> TerrainCommands.terrainStrike(ctx,
                                                         net.minecraft.commands.arguments.coordinates.BlockPosArgument.getLoadedBlockPos(ctx, "pos")))))
+                                .then(Commands.literal("density")
+                                        .then(Commands.argument("pos", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
+                                                .executes(ctx -> TerrainCommands.terrainDensity(ctx,
+                                                        net.minecraft.commands.arguments.coordinates.BlockPosArgument.getLoadedBlockPos(ctx, "pos")))))
+                                .then(Commands.literal("pan")
+                                        .then(Commands.literal("reef")
+                                                .executes(ctx -> TerrainCommands.terrainPan(ctx,
+                                                        BlockPos.containing(ctx.getSource().getPosition()), 1, true)))
+                                        .then(Commands.argument("pos", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
+                                                .then(Commands.argument("times", IntegerArgumentType.integer(1, 20))
+                                                        .executes(ctx -> TerrainCommands.terrainPan(ctx,
+                                                                net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(ctx, "pos"),
+                                                                IntegerArgumentType.getInteger(ctx, "times"), false)))))
+                                .then(Commands.literal("notebook").executes(TerrainCommands::terrainNotebook)
+                                        .then(Commands.literal("open").executes(TerrainCommands::terrainNotebookOpen)))
                                 .then(Commands.literal("core")
                                         .then(Commands.argument("pos", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
                                                 .executes(ctx -> TerrainCommands.terrainCore(ctx,

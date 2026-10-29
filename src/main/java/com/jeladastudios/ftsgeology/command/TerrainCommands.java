@@ -1047,12 +1047,103 @@ public final class TerrainCommands {
         CommandSourceStack src = ctx.getSource();
         net.minecraft.world.level.block.state.BlockState struck = level.getBlockState(pos);
         String name = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(struck.getBlock()).toString();
+        // Run as a player, it writes in their notebook as the hammer would.
+        if (src.getPlayer() != null) com.jeladastudios.ftsgeology.instrument.FieldNotebook.struck(src.getPlayer(), struck, pos);
         com.jeladastudios.ftsgeology.instrument.OreBodyReading.read(level, pos, struck).thenAcceptAsync(line -> {
+            if (line != null && src.getPlayer() != null) com.jeladastudios.ftsgeology.instrument.FieldNotebook.find(src.getPlayer(), line, pos);
             String out = String.format(Locale.ROOT, "strike %s at %d %d %d: %s", name, pos.getX(), pos.getY(), pos.getZ(),
                     line == null ? "nothing on a large body" : line.getString());
             com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(out);
             src.sendSuccess(() -> Component.literal(out), false);
         }, level.getServer());
+        return 1;
+    }
+
+    /** The hammer's density reading struck at this block, logged too. */
+    public static int terrainDensity(CommandContext<CommandSourceStack> ctx, BlockPos pos) {
+        StringBuilder sb = new StringBuilder("density at " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + ":");
+        for (Component c : com.jeladastudios.ftsgeology.instrument.DensityReading.read(ctx.getSource().getLevel(), pos, new boolean[1])) {
+            sb.append("\n  ").append(c.getString());
+        }
+        com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(sb.toString());
+        ctx.getSource().sendSuccess(() -> Component.literal(sb.toString()), false);
+        return 1;
+    }
+
+    /**
+     * A pan dipped at the top of this column, {@code times} over, the spot counted as panned each time: what came up,
+     * logged. With {@code reef}, at points down the stream below the nearest gold-bearing reef instead, a pan each.
+     */
+    public static int terrainPan(CommandContext<CommandSourceStack> ctx, BlockPos pos, int times, boolean reef) {
+        ServerLevel level = ctx.getSource().getLevel();
+        CommandSourceStack src = ctx.getSource();
+        java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+            List<int[]> spots = new java.util.ArrayList<>();
+            if (!reef) {
+                spots.add(new int[]{pos.getX(), pos.getZ(), -1});
+                return spots;
+            }
+            var near = com.jeladastudios.ftsgeology.worldgen.OreOutcrops.nearest(level, pos.getX(), pos.getZ(),
+                    com.jeladastudios.ftsgeology.worldgen.OreOutcrops.Kind.REEF, 3000);
+            if (near == null) return spots;
+            // A point on each length of stream below it, in order down the stream.
+            var segs = new java.util.ArrayList<>(com.jeladastudios.ftsgeology.worldgen.OreOutcrops.path(near));
+            segs.sort(java.util.Comparator.comparingDouble(s -> s.d0()));
+            for (var s : segs) {
+                spots.add(new int[]{(int) Math.floor((s.x() + s.ex()) / 2), (int) Math.floor((s.z() + s.ez()) / 2),
+                        (int) ((s.d0() + s.d1()) / 2)});
+            }
+            return spots;
+        }, net.minecraft.Util.backgroundExecutor()).thenAcceptAsync(spots -> {
+            if (spots.isEmpty()) {
+                src.sendSuccess(() -> Component.literal("pan: no reef with a stream below it in reach"), false);
+                return;
+            }
+            for (int[] s : spots) {
+                int top = level.getChunk(s[0] >> 4, s[1] >> 4).getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, s[0] & 15, s[1] & 15);
+                BlockPos water = new BlockPos(s[0], top, s[1]);
+                BlockPos bed = com.jeladastudios.ftsgeology.instrument.Panning.bed(level, water);
+                String where = String.format(Locale.ROOT, "pan at %d %d %d%s", s[0], top, s[1], s[2] >= 0 ? " (" + s[2] + " down the stream)" : "");
+                if (bed == null) {
+                    com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info("{}: no bed ({})", where,
+                            net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(water).getBlock()));
+                    continue;
+                }
+                for (int i = 0; i < times; i++) {
+                    int n = i;
+                    com.jeladastudios.ftsgeology.instrument.Panning.swirl(level, bed).thenAccept(o -> {
+                        String out = String.format(Locale.ROOT, "%s #%d on %s: %d gold; %s; %s", where, n + 1,
+                                net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(bed).getBlock()),
+                                o.gold(), o.heavy().getString(), o.found() == null ? (o.workedOut() ? "worked out" : "nothing")
+                                        : o.found().getString());
+                        com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(out);
+                        src.sendSuccess(() -> Component.literal(out), false);
+                    });
+                }
+            }
+        }, level.getServer());
+        return 1;
+    }
+
+    /** The notebook of the player running this (as with {@code execute as}), logged. */
+    public static int terrainNotebook(CommandContext<CommandSourceStack> ctx) {
+        net.minecraft.server.level.ServerPlayer p = ctx.getSource().getPlayer();
+        String out = p == null ? "notebook: run as a player" : "notebook of " + p.getName().getString() + ": "
+                + com.jeladastudios.ftsgeology.instrument.FieldNotebook.pages(p);
+        com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(out);
+        ctx.getSource().sendSuccess(() -> Component.literal(out), false);
+        return 1;
+    }
+
+    /** The notebook's screen opened for the player running this, as the notebook opens it: for a look without a click. */
+    public static int terrainNotebookOpen(CommandContext<CommandSourceStack> ctx) {
+        net.minecraft.server.level.ServerPlayer p = ctx.getSource().getPlayer();
+        if (p == null) return 0;
+        net.minecraft.nbt.CompoundTag data = com.jeladastudios.ftsgeology.instrument.FieldNotebook.pages(p);
+        data.putBoolean("Notebook", true);
+        com.jeladastudios.ftsgeology.network.ModNetwork.CHANNEL.send(net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> p),
+                new com.jeladastudios.ftsgeology.network.TerminalPacket(p.blockPosition(), data, true));
         return 1;
     }
 

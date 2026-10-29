@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    { "item": "minecraft:book" },
+    { "item": "minecraft:string" },
+    { "tag": "minecraft:coals" }
+  ],
+  "result": { "item": "fts_geology:field_notebook" }
+}

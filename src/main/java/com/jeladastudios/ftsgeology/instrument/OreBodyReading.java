@@ -27,7 +27,9 @@ public final class OreBodyReading {
     /** Reads the body a struck block belongs to, and sends the line to the player when it is worked out. */
     public static void send(ServerLevel level, ServerPlayer player, BlockPos at, BlockState struck) {
         read(level, at, struck).thenAcceptAsync(line -> {
-                    if (line != null && !player.hasDisconnected()) player.sendSystemMessage(line);
+                    if (line == null || player.hasDisconnected()) return;
+                    player.sendSystemMessage(line);
+                    FieldNotebook.find(player, line, at);
                 }, level.getServer())
                 .exceptionally(t -> null);
     }

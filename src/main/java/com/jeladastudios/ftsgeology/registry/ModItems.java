@@ -386,6 +386,14 @@ public final class ModItems {
     public static final RegistryObject<Item> GEOTHERMAL_PROBE = ITEMS.register("geothermal_probe",
             () -> new com.jeladastudios.ftsgeology.item.GeothermalProbeItem(new Item.Properties().stacksTo(1)));
 
+    /** Swirled in a stream over its gravel: the heavy grains the stream carries down, gold among them below a reef. */
+    public static final RegistryObject<Item> GOLD_PAN = ITEMS.register("gold_pan",
+            () -> new com.jeladastudios.ftsgeology.item.GoldPanItem(new Item.Properties().durability(256)));
+
+    /** Carried, it takes down the rocks, the finds and the quakes; opened, it shows them. */
+    public static final RegistryObject<Item> FIELD_NOTEBOOK = ITEMS.register("field_notebook",
+            () -> new com.jeladastudios.ftsgeology.item.FieldNotebookItem(new Item.Properties().stacksTo(1)));
+
     /** A blank geological map; opened, it fills in with the rock and the faults as its holder walks. */
     public static final RegistryObject<Item> GEOLOGY_MAP = ITEMS.register("geology_map",
             () -> new com.jeladastudios.ftsgeology.item.GeologyMapItem(new Item.Properties()));
