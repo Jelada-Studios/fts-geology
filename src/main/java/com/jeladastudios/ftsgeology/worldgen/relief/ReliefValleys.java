@@ -90,13 +90,18 @@ final class ReliefValleys {
     private static volatile DrainageLattice lattice;
     private static volatile long forSeed = Long.MIN_VALUE;
 
-    /** Long profiles already worked out, by node: blocks. */
-    private static final Map<Long, Float> PROFILE = new LinkedHashMap<>(1 << 16, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, Float> e) {
-            return size() > 1_500_000;
-        }
-    };
+    /**
+     * Long profiles already worked out, by node: blocks, the least recently asked first. Keyed by boxed node keys, whose
+     * hash is the two indices' exclusive or, a region's nodes filled a few hash buckets each and the map searched them
+     * as trees (round 206); at a million and a half entries it also took some hundred megabytes.
+     */
+    private static final it.unimi.dsi.fastutil.longs.Long2FloatLinkedOpenHashMap PROFILE =
+            new it.unimi.dsi.fastutil.longs.Long2FloatLinkedOpenHashMap(1 << 16);
+    private static final int PROFILE_KEPT = 1_500_000;
+
+    static {
+        PROFILE.defaultReturnValue(Float.NaN);
+    }
 
     private static final ThreadLocal<double[][]> SCRATCH =
             ThreadLocal.withInitial(() -> new double[][] {new double[LargeForm.FIELDS], new double[ReliefGround.CLASSES]});
@@ -228,18 +233,23 @@ final class ReliefValleys {
             below = z;
             down = n;
         }
-        return known(k);
+        // The last node worked out is this one, unless it was where the walk stopped.
+        return path.isEmpty() ? base : below;
     }
 
+    /** A node's profile if it is known, or null. A profile is never NaN: one that was would only be worked out again. */
     private static Float known(long k) {
+        float z;
         synchronized (PROFILE) {
-            return PROFILE.get(k);
+            z = PROFILE.getAndMoveToLast(k);
         }
+        return Float.isNaN(z) ? null : z;
     }
 
     private static void remember(long k, double z) {
         synchronized (PROFILE) {
-            PROFILE.put(k, (float) z);
+            PROFILE.putAndMoveToLast(k, (float) z);
+            if (PROFILE.size() > PROFILE_KEPT) PROFILE.removeFirstFloat();
         }
     }
 
