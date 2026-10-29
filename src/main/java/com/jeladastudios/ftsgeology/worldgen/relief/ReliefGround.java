@@ -987,6 +987,8 @@ public final class ReliefGround {
     private static final double INNER_HALF = 0.15, INNER_SCARP = 0.025, INNER_DROP = 100.0, INNER_LEAST = 0.3;
     /** The share of a floor fault's spacing that is its scarp: a 30 m throw over some 60 blocks, not 150. */
     private static final double FLOOR_SCARP = 0.06;
+    /** Over how much of the way across, as a share of the half width, the floor's faults die out before its edge. */
+    private static final double FLOOR_EDGE_FADE = 0.05;
     /**
      * The lesser faults across the floor between the trough and the walls, each a scarp facing the axis and a block
      * tilted gently away from it, in stretches: how many across the floor and the throw of each, metres. The Ethiopian
@@ -1046,6 +1048,12 @@ public final class ReliefGround {
             double v = (u - INNER_HALF) / (RIFT_FLOOR - INNER_HALF) * FLOOR_FAULTS;
             double frac = v - Math.floor(v);
             steps = FLOOR_THROW * faulted * (smooth(frac / FLOOR_SCARP) - frac);
+            // The faults die out at the floor's edge (FLOOR_EDGE): cut off there at whatever throw the last one had,
+            // the floor stood a straight step of up to thirty metres along the foot of the rift's wall.
+            if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                    com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FLOOR_EDGE)) {
+                steps *= 1.0 - smooth((t - (RIFT_FLOOR - FLOOR_EDGE_FADE)) / FLOOR_EDGE_FADE);
+            }
         }
         return trough - steps;
     }
@@ -1094,8 +1102,18 @@ public final class ReliefGround {
      */
     private static double buried(double tex) {
         double raise = raise();
+        // A hollow of the texture fills no faster than a few times the fill's own depth (BASIN_RIMS): kept in proportion
+        // alone, a hollow a hundred metres deep came back within the last few metres of fill at a basin's rim, and the
+        // ground stood up there in a wall seven blocks high in a block.
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BASIN_RIMS)) {
+            return Math.max(tex - raise, Math.min(ReliefBasins.keep(raise) * tex, tex + RIM_FILL * raise));
+        }
         return Math.max(tex - raise, ReliefBasins.keep(raise) * tex);
     }
+
+    /** How many metres of a texture's hollow a metre of fill may take up (BASIN_RIMS). */
+    private static final double RIM_FILL = 3.0;
 
     private static final ThreadLocal<double[]> RAISE = ThreadLocal.withInitial(() -> new double[1]);
 

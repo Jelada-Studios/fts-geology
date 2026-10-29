@@ -297,8 +297,26 @@ public final class WorldgenRevision {
      * arc the ground stood as a wall up to a kilometre high along that line, straight for kilometres.
      */
     public static final int COAST_ARCS = 45;
+    /**
+     * The relief world's height over a valley's floor counts a valley only as far as it cuts (round 204): taken whole up
+     * to the edge of its reach, and from the first block of depth, it jumped by tens of metres where a valley came into
+     * the count, and the ground's texture, faded on a valley's floor by that height, stood up in short straight cliffs of
+     * ten to twenty blocks on the high ground between valleys.
+     */
+    public static final int FLOOR_REACH = 46;
+    /**
+     * The faults across a relief rift's floor die out at the floor's edge (round 204): they were cut off there at
+     * whatever throw the last had, and the floor stood a straight step of up to thirty metres along the wall's foot.
+     */
+    public static final int FLOOR_EDGE = 46;
+    /**
+     * A relief basin's fill takes up its texture's hollows no faster than three times its own depth (round 204): kept in
+     * proportion alone, a hollow a hundred metres deep came back within the last few metres of fill at the basin's rim,
+     * and the ground stood up in a wall along the rim's lattice cells, straight and up to eighteen blocks high.
+     */
+    public static final int BASIN_RIMS = 46;
     /** What a world made now gets. */
-    public static final int CURRENT = 45;
+    public static final int CURRENT = 46;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

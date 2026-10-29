@@ -249,6 +249,13 @@ final class ReliefValleys {
      * swells of old hills between steep sides.
      */
     private static final double SOFT = 18.0, SOFT_HIGH = 7.0;
+    /**
+     * How far over the floor a valley at the edge of its reach, or with its bed at the ground, counts as standing, blocks
+     * (FLOOR_REACH): past the 25 the texture's fade reads, so it changes nothing there; over how many blocks of depth a
+     * bed comes into the count; and how far over the lowest floor another valley's still shares its flatness.
+     */
+    private static final double FLOOR_FAR = 40.0, FLOOR_DEPTH = 4.0, ICE_BLEND = 8.0;
+    private static final ThreadLocal<double[][]> FLOORS = ThreadLocal.withInitial(() -> new double[2][]);
     /** Between these side slopes the joins go from the one to the other. */
     private static final double SOFT_FROM = 0.36, SOFT_TO = 0.7;
 
@@ -338,6 +345,14 @@ final class ReliefValleys {
             double best = Double.NEGATIVE_INFINITY, second = Double.NEGATIVE_INFINITY, floor = Double.POSITIVE_INFINITY, ice = 0;
             int[] runs = index == null ? null : index.near(x, z);
             int count = runs == null ? n : runs.length;
+            boolean smoothFloors = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                    com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FLOOR_REACH);
+            double[][] scratch = smoothFloors ? FLOORS.get() : null;
+            if (scratch != null && (scratch[0] == null || scratch[0].length < count)) {
+                scratch[0] = new double[Math.max(count, 64)];
+                scratch[1] = new double[scratch[0].length];
+            }
+            int kept = 0;
             for (int r = 0; r < count; r++) {
                 int i = runs == null ? r : runs[r];
                 double ex = bx[i] - ax[i], ez = bz[i] - az[i];
@@ -368,11 +383,25 @@ final class ReliefValleys {
                     second = best;
                     best = c;
                 } else if (c > second) second = c;
-                if (depth > 0 && side + excess < floor) {
+                if (smoothFloors) {
+                    // A valley counts towards the height over the floor only as far as it cuts here: less towards the
+                    // reach and as its bed comes up to the ground (FLOOR_REACH). Counted whole up to the reach, and from
+                    // the first block of depth, a valley coming into the count moved the floor under a column by tens of
+                    // metres at once, and the texture, faded on a floor, stood up in a cliff along that line.
+                    double over = side + excess + FLOOR_FAR * ((1 - fade) + (1 - ReliefGround.smooth(depth / FLOOR_DEPTH)));
+                    if (over < floor) floor = over;
+                    scratch[0][kept] = over;
+                    scratch[1][kept++] = Math.max(trough[i], ReliefGround.smooth((half[i] - WIDE_FROM) / WIDE_OVER));
+                } else if (depth > 0 && side + excess < floor) {
                     floor = side + excess;
                     // How flat the floor lies: a glacier's trough, or a big river's broad floodplain.
                     ice = Math.max(trough[i], ReliefGround.smooth((half[i] - WIDE_FROM) / WIDE_OVER));
                 }
+            }
+            // The floor's flatness from the valleys standing nearly as low as the lowest, not from the lowest alone:
+            // where two valleys' floors traded places the flatness jumped from one's to the other's.
+            for (int k = 0; k < kept; k++) {
+                ice = Math.max(ice, scratch[1][k] * (1 - ReliefGround.smooth((scratch[0][k] - floor) / ICE_BLEND)));
             }
             if (above != null) {
                 above[0] = floor;
