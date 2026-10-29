@@ -1002,10 +1002,10 @@ public final class RiverNetwork {
         if (l == null || pc == null) return "no river network";
         return String.format(Locale.ROOT,
                 "%d channel nodes (%d joins, %d with nothing to join, %d not traced, %d dam samples, %d gorge lengths, %d spring eyes, %d inlets cut through a bar (%d open, %d big, %d shut), %d plunge pools, %d backwater points, %d held under a "
-                        + "bank, %d swung round to come in at an angle), %d lakes drawn (%d on a plain cut through, %d narrows cut between parts, %d tunnel points between parts, %d cascades between parts, %d dam points closing a rim), %d mouths (%d cut through a berm, %d lengths ramped to the sea floor), %d sinks, %d cells sunk into a cave; %d hollows (%d closed), %d lakes, %d ground reads "
+                        + "bank, %d swung round to come in at an angle), %d lakes drawn (%d on a plain cut through, %d narrows cut between parts, %d parts left apart, %d tunnel points between parts, %d cascades between parts, %d dam points closing a rim), %d mouths (%d cut through a berm, %d lengths ramped to the sea floor), %d sinks, %d cells sunk into a cave; %d hollows (%d closed), %d lakes, %d ground reads "
                         + "and %d on the grid; %d ways drawn as one curve, %d cornered; %d squares in %.0f ms, slowest %.0f ms",
                 pc.channels.sum(), pc.joins.sum(), pc.dryJoins.sum(), pc.fallbacks.sum(), pc.dams.sum(), pc.gorges.sum(), pc.eyes.sum(), pc.inlets.sum(), pc.inletOpen.sum(), pc.inletBig.sum(), pc.inletShut.sum(), pc.pools.sum(), pc.backwater.sum(),
-                pc.bankClamps.sum(), pc.steered.sum(), pc.lakeMasks.sum(), pc.plainLakes.sum(), pc.lakeStraits.sum(), pc.lakeTunnels.sum(), pc.cascaded.sum(), pc.lakeDams.sum(), pc.mouths.sum(), pc.berms.sum(), pc.ramped.sum(), pc.sinks.sum(), pc.sunk.sum(), l.pitsFoundCount(),
+                pc.bankClamps.sum(), pc.steered.sum(), pc.lakeMasks.sum(), pc.plainLakes.sum(), pc.lakeStraits.sum(), pc.lakeApart.sum(), pc.lakeTunnels.sum(), pc.cascaded.sum(), pc.lakeDams.sum(), pc.mouths.sum(), pc.berms.sum(), pc.ramped.sum(), pc.sinks.sum(), pc.sunk.sum(), l.pitsFoundCount(),
                 l.closedCount(), l.lakesCount(), l.readsCount(), pc.gridReads.sum(), pc.curved.sum(), pc.cornered.sum(), SQUARES.sum(),
                 SQUARE_NANOS.sum() / 1e6, SLOWEST.get() / 1e6);
     }
@@ -1226,6 +1226,133 @@ public final class RiverNetwork {
             out.add(path);
         }
         return out;
+    }
+
+    /**
+     * Where the rivers round here start and end, as drawn (round 209): a head with nothing above it, and each river's
+     * last length by what it runs into -- the sea, a drawn lake, another river (all fine), a lake that drew nothing, a
+     * node no river was drawn through, nothing at all -- and the lengths sunk into karst. A test of rivers that stop dead.
+     */
+    public static String endSurvey(int cx, int cz, int half, int worst) {
+        DrainageLattice l = lattice;
+        RiverPieces pc = pieces;
+        if (l == null || pc == null) return "no river network";
+        int i0 = (int) Math.floor((cx - half) / l.cell), i1 = (int) Math.floor((cx + half) / l.cell);
+        int j0 = (int) Math.floor((cz - half) / l.cell), j1 = (int) Math.floor((cz + half) / l.cell);
+        String[] kinds = {"sea", "lake", "river", "lake undrawn", "not drawn", "nothing", "sunk"};
+        int[] count = new int[kinds.length];
+        List<List<String>> where = new ArrayList<>();
+        for (int k = 0; k < kinds.length; k++) where.add(new ArrayList<>());
+        int heads = 0;
+        double headHalf = 0, headMin = Double.MAX_VALUE, headMax = 0;
+        for (int j = j0; j <= j1; j++) {
+            for (int i = i0; i <= i1; i++) {
+                long k = DrainageLattice.key(i, j);
+                if (l.isSea(k) || !pc.isRiver(k)) continue;
+                Point first = null, last = null;
+                boolean sunk = false;
+                for (Point p : pc.of(k)) {
+                    if (p.kind != RiverPieces.CHANNEL) continue;
+                    if (first == null) first = p;
+                    last = p;
+                    sunk |= p.sunk();
+                }
+                if (last == null) continue;
+                if (pc.riverDonors(k, null).length == 0) {
+                    heads++;
+                    headHalf += first.halfWidth;
+                    headMin = Math.min(headMin, first.halfWidth);
+                    headMax = Math.max(headMax, first.halfWidth);
+                }
+                long r = l.receiver(k);
+                int c;
+                if (sunk) c = 6;
+                else if (r == Long.MIN_VALUE) c = 5;
+                else if (l.isSea(r)) c = 0;
+                else if (pc.underLake(r)) {
+                    RiverPieces.LakeMask m = pc.maskOf(r);
+                    c = m == null || m.wi == 0 ? 3 : 1;
+                } else if (pc.isRiver(r)) c = 2;
+                else c = 4;
+                count[c]++;
+                if (where.get(c).size() < worst) where.get(c).add(String.format(java.util.Locale.ROOT, "%.0f,%.0f w%.1f half %.1f",
+                        last.ex, last.ez, last.waterEnd, last.halfWidth));
+            }
+        }
+        StringBuilder sb = new StringBuilder(String.format(java.util.Locale.ROOT,
+                "river ends within %d of %d,%d: heads %d (half width at the head %.1f mean, %.1f-%.1f)", half, cx, cz, heads,
+                heads == 0 ? 0 : headHalf / heads, heads == 0 ? 0 : headMin, headMax));
+        for (int c = 0; c < kinds.length; c++) sb.append("; ").append(kinds[c]).append(' ').append(count[c]);
+        for (int c = 3; c < kinds.length; c++) if (!where.get(c).isEmpty()) sb.append(" | ").append(kinds[c]).append(": ").append(String.join("; ", where.get(c)));
+        return sb.toString();
+    }
+
+    /**
+     * The rivers out of the lakes round here, as drawn: how far under its lake's water each river stands while it
+     * still runs within its own half width and {@code near} blocks of that lake's water, through the lake's own
+     * outflow node and the next {@code downstream} nodes. A test of the outlets (round 208): a river that keeps beside
+     * its lake but under it leaves the lake standing over it.
+     */
+    public static String outletSurvey(int cx, int cz, int half, double near, int downstream, int worst) {
+        DrainageLattice l = lattice;
+        RiverPieces pc = pieces;
+        if (l == null || pc == null) return "no river network";
+        int i0 = (int) Math.floor((cx - half) / l.cell), i1 = (int) Math.floor((cx + half) / l.cell);
+        int j0 = (int) Math.floor((cz - half) / l.cell), j1 = (int) Math.floor((cz + half) / l.cell);
+        int outlets = 0, lowOutlets = 0, nearPts = 0, lowPts = 0, laterLow = 0;
+        int[] hist = new int[6];
+        String[] bins = {"0-2", "3-5", "6-10", "11-20", "21-40", ">40"};
+        List<double[]> bad = new ArrayList<>();
+        for (int j = j0; j <= j1; j++) {
+            for (int i = i0; i <= i1; i++) {
+                long k = DrainageLattice.key(i, j);
+                if (l.isSea(k) || !pc.isRiver(k)) continue;
+                long[] ds = pc.riverDonors(k, null);
+                if (ds.length == 0 || !pc.underLake(ds[0])) continue;
+                RiverPieces.LakeMask mask = pc.maskOf(ds[0]);
+                if (mask == null || mask.wi == 0) continue;
+                outlets++;
+                double most = 0, mx = 0, mz = 0;
+                long v = k;
+                for (int step = 0; step <= downstream && v != Long.MIN_VALUE && !l.isSea(v) && pc.isRiver(v); step++) {
+                    for (Point p : pc.of(v)) {
+                        if (p.kind != RiverPieces.CHANNEL || p.sunk()) continue;
+                        double d = mask.distanceToWater(p.x, p.z, p.halfWidth + near + mask.grid);
+                        if (d > p.halfWidth + near) continue;
+                        nearPts++;
+                        double drop = mask.water - p.water;
+                        if (drop >= 3) {
+                            lowPts++;
+                            if (step > 0) laterLow++;
+                        }
+                        if (drop > most) {
+                            most = drop;
+                            mx = p.x;
+                            mz = p.z;
+                        }
+                    }
+                    v = l.receiver(v);
+                }
+                int b = most < 3 ? 0 : most < 6 ? 1 : most < 11 ? 2 : most < 21 ? 3 : most < 41 ? 4 : 5;
+                hist[b]++;
+                if (most >= 3) {
+                    lowOutlets++;
+                    bad.add(new double[]{most, mx, mz, mask.water});
+                }
+            }
+        }
+        bad.sort((a, b) -> Double.compare(b[0], a[0]));
+        StringBuilder sb = new StringBuilder(String.format(java.util.Locale.ROOT,
+                "lake outlets within %d of %d,%d (near %.0f, %d nodes on): %d, %d stand 3+ under their lake beside it;"
+                        + " near points %d, 3+ under %d (%d past the outflow node); most under:",
+                half, cx, cz, near, downstream, outlets, lowOutlets, nearPts, lowPts, laterLow));
+        for (int b = 0; b < bins.length; b++) sb.append(' ').append(bins[b]).append('=').append(hist[b]);
+        sb.append("; worst:");
+        for (int q = 0; q < Math.min(worst, bad.size()); q++) {
+            double[] w = bad.get(q);
+            sb.append(String.format(java.util.Locale.ROOT, " %.0f,%.0f lake %.1f under %.1f;", w[1], w[2], w[3], w[0]));
+        }
+        return sb.toString();
     }
 
     /**
