@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.volcano;
 
+import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -25,7 +26,7 @@ public final class ApronEdifice {
     static void buildApronRow(ServerLevel level, Ctx c, int dx) {
         int reach = c.apronReach;
         for (int dz = -reach; dz <= reach; dz++) {
-            apronColumn(level, c, c.x + dx, c.z + dz, level.random, false);
+            apronColumn(level, c, c.x + dx, c.z + dz, SiteDice.of(level), false);
         }
     }
 
@@ -82,9 +83,16 @@ public final class ApronEdifice {
         // left sunk between its neighbours.
         if (top == 0 && !flow && rng.nextDouble() > Mth.clamp(t * 1.7, 0.0, 1.0)) return;
 
+        // The rivers keep their channels through the old flows (relief world): a river crossing the field ran into the
+        // flows' front and stopped, the rock laid over its bed.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && worldgen) {
+            var at = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(gx, gz);
+            if (at.distance() != Double.MAX_VALUE && !at.sunk() && at.distance() <= at.halfWidth() + 3.0) return;
+        }
         int ground = TerrainProbe.groundY(level, gx, gz);
         if (ground == Integer.MIN_VALUE) return;
-        if (floor != Integer.MIN_VALUE) ground = Math.max(ground, floor);
+        // The floor given is the ground (see VolcanoEdifice.coneColumn): not the higher of it and the probe.
+        if (floor != Integer.MIN_VALUE) ground = floor;
         // Checked directly: hasFluidAbove would walk the column a second time.
         int water = 0;
         while (water < 8 && !level.getBlockState(new BlockPos(gx, ground + 1 + water, gz)).getFluidState().isEmpty()) {
@@ -132,6 +140,50 @@ public final class ApronEdifice {
         }
         // Only plants: a tree beside the apron still stands on real ground.
         if (worldgen) TerrainProbe.clearVegetation(level, gx, ground + top, gz, 2);
+    }
+
+    /**
+     * How many blocks the apron raises a column over ground {@code ground}, for the far view's map: its debris and a
+     * big cone's foothills as {@link #apronColumn} lays them, without the speckled edge, which raises nothing. 0 off the
+     * apron, where the map shows water and on a river's channel through the old flows. The map had the cone and not its
+     * skirt: the foothills a large cone raises the better part of a kilometre out stood thirty blocks over the far view.
+     */
+    static int mapRise(Ctx c, int gx, int gz, int ground, int sea) {
+        int dx = gx - c.x, dz = gz - c.z;
+        double dist = apronDistance(c, dx, dz);
+        if (dist > c.apronReach) return 0;
+        double ang = Math.atan2(dz, dx);
+        double localInner = switch (c.type) {
+            case CALDERA -> ringRadius(c, ang) + c.rimWidth;
+            case FISSURE -> 0;
+            default -> coneRadius(c, ang);
+        };
+        if (dist <= localInner) return 0;
+        double wobble = 0.84 + 0.16 * Math.sin(3 * ang + c.phaseC);
+        double edge = c.type == VolcanoType.FISSURE ? c.apronReach * wobble : localInner + c.apronLen * wobble;
+        if (dist > edge || localInner >= edge) return 0;
+        // Water in the map's own terms (TerrainMap.column): there the apron is a skin on the bed.
+        if (ground < sea - 1) return 0;
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
+            var at = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(gx, gz);
+            if (at.distance() != Double.MAX_VALUE && !at.sunk() && at.distance() <= at.halfWidth() + 3.0) return 0;
+        }
+        double t = 1.0 - (dist - localInner) / Math.max(1.0, edge - localInner);
+        double band = 1.0;
+        if (hasRamparts(c)) {
+            double along = dx * c.strikeX + dz * c.strikeZ;
+            double across = -dx * c.strikeZ + dz * c.strikeX;
+            if (Math.abs(along) <= c.fissureHalf) {
+                band = Mth.clamp((Math.abs(across - fissureLateral(c, along)) - 4.0) / 8.0, 0.0, 1.0);
+            }
+        }
+        double fade = c.type == VolcanoType.SHIELD ? 2.5 : c.type == VolcanoType.FISSURE ? 2.2 : 1.5;
+        int thickness = Math.max(0, (int) Math.round(seamHeight(c) * Math.pow(t, fade) * band));
+        int lift = (int) Math.round(foothillHeight(c, gx, gz, t));
+        int aboveSea = ground - sea;
+        if (aboveSea < 3 && lift == 0) thickness = (int) Math.round(thickness * Mth.clamp(aboveSea / 3.0, 0.0, 1.0));
+        return thickness + lift;
     }
 
     /** Apron distance. A big fissure spreads along its crack, so its field is an ellipse three times as long as wide. */
@@ -289,8 +341,24 @@ public final class ApronEdifice {
             case STRATOVOLCANO -> stratoSurface(rng, c, gx, y, gz, rock);
             case SHIELD -> shieldSurface(rng, c, gx, y, gz, rock);
             case CALDERA -> calderaSurface(rng, gx, gz, rock);
-            case FISSURE -> rock;
+            case FISSURE -> com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() ? oldFlows(gx, gz, rock) : rock;
         };
+    }
+
+    /**
+     * A fissure's field of old flows (relief world): the lava of eruptions long past, grown over in patches -- moss and
+     * grass where soil has gathered in its hollows, ash and cinder between, the rock showing through. Bare from edge to
+     * edge, a field a hundred and fifty blocks across read as one sheet of fresh rock. A live eruption's own flows are
+     * laid fresh (see flowRock).
+     */
+    static BlockState oldFlows(int gx, int gz, BlockState rock) {
+        double n = com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx + 3011, gz - 787, 11.0)
+                + 0.5 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx - 191, gz + 4403, 4.0);
+        if (n > 0.35) return Blocks.GRASS_BLOCK.defaultBlockState();
+        if (n > 0.15) return Blocks.MOSS_BLOCK.defaultBlockState();
+        if (n > -0.05) return Blocks.COARSE_DIRT.defaultBlockState();
+        if (n > -0.25) return Blocks.TUFF.defaultBlockState();
+        return rock;
     }
 
     /** A fissure's apron: basalt more likely near the crack, tephra towards the edge, native ground at the very edge. */

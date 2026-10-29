@@ -217,6 +217,8 @@ public final class Liquefaction {
                 int x = BlockPos.getX(e.getLongKey()), z = BlockPos.getZ(e.getLongKey());
                 int base = e.getIntValue();
                 if (!susceptible(level, chunk, m, x, base - 1, z)) continue;
+                // Under a box an addon asked the quakes to leave alone (QuakeShelters) the ground does not sink.
+                if (QuakeShelters.coversColumn(level, x, z, 1)) continue;
                 if (job.settled()[0]++ >= MOST) break;
                 double lean = 1.0 + (((x & 15) - 7.5) / 7.5 * tiltX + ((z & 15) - 7.5) / 7.5 * tiltZ) / 4.0;
                 int sink = Mth.clamp((int) Math.round((0.6 + strength * 1.2) * lean), 1, SINK);

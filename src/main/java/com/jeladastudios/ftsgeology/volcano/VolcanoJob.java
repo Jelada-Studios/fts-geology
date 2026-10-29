@@ -59,6 +59,16 @@ public final class VolcanoJob {
         steps.add(step);
     }
 
+    /** The job's own dice, from its site (util.SiteDice), each step rolling from its place in the job; none, the level's. */
+    private long dice;
+    private boolean seeded;
+
+    public VolcanoJob dice(long seed) {
+        this.dice = seed;
+        this.seeded = true;
+        return this;
+    }
+
     /**
      * The ground the steps write on. A step builds only where the ground is loaded: a column of a chunk that has gone
      * reads as no ground, and the step passes over it. A small volcano placed as a player flew past was built after its
@@ -169,10 +179,14 @@ public final class VolcanoJob {
             while (!job.steps.isEmpty() && System.nanoTime() < deadline) {
                 Step s = job.steps.poll();
                 long started = System.nanoTime();
+                net.minecraft.util.RandomSource before = job.seeded ? com.jeladastudios.ftsgeology.util.SiteDice.hold(
+                        net.minecraft.util.RandomSource.create(com.jeladastudios.ftsgeology.util.SeedHash.mix(job.dice + job.done))) : null;
                 try {
                     s.run(level);
                 } catch (Exception e) {
                     GeysersMod.LOGGER.warn("Volcano step failed ({}): {}", job.label, e.toString());
+                } finally {
+                    if (job.seeded) com.jeladastudios.ftsgeology.util.SiteDice.release(before);
                 }
                 long took = System.nanoTime() - started;
                 job.nanos += took;

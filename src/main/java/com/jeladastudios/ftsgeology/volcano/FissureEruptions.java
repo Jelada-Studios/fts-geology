@@ -480,7 +480,8 @@ public final class FissureEruptions {
         long now = level.getGameTime();
         Store st = level.getDataStorage().get(new net.minecraft.world.level.saveddata.SavedData.Factory<>(Store::new, Store::load, null), NAME);
         // One at a time, but one left a day with nobody near does not keep the others off.
-        if (now % ROLL == 0 && GeyserConfig.FISSURE_ERUPTIONS.get() && GeyserConfig.VOLCANO_ERUPTIONS.get() && (st == null || st.all.stream().allMatch(e -> e.held > 24000))) roll(level);
+        if (now % ROLL == 0 && GeyserConfig.FISSURE_ERUPTIONS.get() && GeyserConfig.VOLCANO_ERUPTIONS.get()
+                && !com.jeladastudios.ftsgeology.quake.NaturalHazards.held() && (st == null || st.all.stream().allMatch(e -> e.held > 24000))) roll(level);
         if (st == null || st.all.isEmpty()) return;
         long t0 = System.nanoTime();
         TickBudget.open(event.getServer().getTickCount());
@@ -586,6 +587,7 @@ public final class FissureEruptions {
             if (f.cool2 >= f.cells.size() && f.cool1 >= f.cells.size() && f.swept && f.restored) {
                 f.done = true;
                 VolcanoUnrest.settle(centre);
+                riversAfter(level, f);
             }
             return;
         }
@@ -595,6 +597,35 @@ public final class FissureEruptions {
         if (next == Stage.COOL) f.owed = 0;
         f.stage = next;
         f.stageAt = now;
+    }
+
+    /**
+     * The rivers over the graben and the lava field are laid again as after a quake: the graben let their ground down,
+     * and lava that another mod's counted fluids carried out past the noted shore set on their water as a lid of stone,
+     * which nothing took off again.
+     */
+    /** How far past the swept field lava carried off by counted fluids may have run, blocks. */
+    private static final int FLOWED = 32;
+
+    private static void riversAfter(ServerLevel level, Fissure f) {
+        LongOpenHashSet chunks = new LongOpenHashSet(f.band);
+        for (int i = 0; i < f.cells.size(); i++) {
+            long p = f.cells.getLong(i);
+            chunks.add(chunkKey(BlockPos.getX(p) >> 4, BlockPos.getZ(p) >> 4));
+        }
+        // And round the field the sweep went over: lava the counted fluids carried off ran on past the laid cells.
+        if (f.box != null) {
+            for (int cx = (f.box[0] - FLOWED) >> 4; cx <= (f.box[2] + FLOWED) >> 4; cx++) {
+                for (int cz = (f.box[1] - FLOWED) >> 4; cz <= (f.box[3] + FLOWED) >> 4; cz++) chunks.add(chunkKey(cx, cz));
+            }
+        }
+        long[] columns = new long[chunks.size()];
+        int n = 0;
+        for (long k : chunks) {
+            int cx = (int) (k >> 32), cz = (int) k;
+            columns[n++] = ((long) (cx * 16 + 8) << 32) | ((cz * 16 + 8) & 0xFFFFFFFFL);
+        }
+        com.jeladastudios.ftsgeology.hydrology.RiverRepair.afterQuake(level, columns);
     }
 
     /** Every tick, within the mod's budget: the graben, the lava owed, the cooling. */

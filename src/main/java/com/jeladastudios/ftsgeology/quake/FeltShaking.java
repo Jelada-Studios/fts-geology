@@ -262,9 +262,26 @@ public final class FeltShaking {
         return Math.min(GeyserConfig.QUAKE_FELT_RANGE.get(), Math.max(0.0, distanceFor(magnitude, floor())));
     }
 
+    /**
+     * How many times slower than in nature a quake runs: its rupture, its waves and its shaking alike, for a lesson
+     * that has to watch the P and the S wave come in one after the other. 1 in play; set through the API.
+     */
+    private static volatile double pace = 1.0;
+
+    /** The most a quake is slowed. */
+    public static final double SLOWEST = 20.0;
+
+    public static void pace(double slower) {
+        pace = Mth.clamp(slower, 1.0, SLOWEST);
+    }
+
+    public static double pace() {
+        return pace;
+    }
+
     /** Ticks for a wave at {@code speed} to reach a point this far from a hypocentre this deep. */
     public static int travelTicks(double blocks, double depthMetres, double speed) {
-        return (int) Math.round(SeismicWave.hypocentralMetres(blocks, depthMetres) / speed * 20.0);
+        return (int) Math.round(SeismicWave.hypocentralMetres(blocks, depthMetres) / speed * 20.0 * pace);
     }
 
     /**
@@ -274,7 +291,7 @@ public final class FeltShaking {
     public static int durationTicks(double magnitude, double blocks) {
         double km = blocks * DepthScale.metresPerBlockHorizontal() / 1000.0;
         double seconds = Math.pow(10.0, 0.32 * magnitude - 1.1) + 0.05 * km;
-        return Mth.clamp((int) Math.round(seconds * 20.0), 40, 1800);
+        return (int) Math.round(Mth.clamp((int) Math.round(seconds * 20.0), 40, 1800) * pace);
     }
 
     /** Horizontal distance from a point to the nearest traced point of the rupture, and that point. */
@@ -299,7 +316,28 @@ public final class FeltShaking {
      */
     static int ruptureDelay(BlockPos epicentre, QuakePlanner.TracePoint t) {
         double blocks = Math.hypot(t.x() - epicentre.getX(), t.z() - epicentre.getZ());
-        return (int) Math.round(blocks * DepthScale.metresPerBlockHorizontal() / RUPTURE_SPEED * 20.0);
+        return (int) Math.round(blocks * DepthScale.metresPerBlockHorizontal() / RUPTURE_SPEED * 20.0 * pace);
+    }
+
+    /**
+     * When a quake's waves reach a column, reckoned as a player standing there feels them: the distance to the
+     * rupture's nearest point, the tick that point sends its waves, the P and S arrivals, how long the shaking lasts and
+     * how hard it is there (soft ground and the rupture's way counted where it is felt at all).
+     */
+    public record Arrival(double distance, long sent, long pWave, long sWave, int lasts, double intensity) {}
+
+    public static Arrival arrival(ServerLevel level, BlockPos epicentre, List<QuakePlanner.TracePoint> trace, double magnitude,
+                                  double depthMetres, long startAt, double x, double z) {
+        double[] d = new double[1];
+        QuakePlanner.TracePoint at = nearest(trace, x, z, d);
+        if (at == null) return new Arrival(Double.MAX_VALUE, startAt, startAt, startAt, 0, 0.0);
+        double intensity = intensity(magnitude, d[0], depthMetres);
+        if (intensity >= FELT - 1.2) {
+            intensity += SiteResponse.ground(level, Mth.floor(x), Mth.floor(z)) + SiteResponse.directivity(epicentre, at, trace);
+        }
+        long sent = startAt + ruptureDelay(epicentre, at);
+        return new Arrival(d[0], sent, sent + travelTicks(d[0], depthMetres, SeismicWave.VP),
+                sent + travelTicks(d[0], depthMetres, SeismicWave.VS), durationTicks(magnitude, d[0]), intensity);
     }
 
     // === Quakes being felt ==================================================
@@ -366,7 +404,11 @@ public final class FeltShaking {
     }
 
     public static void tick(MinecraftServer server) {
-        if (QUAKES.isEmpty()) return;
+        if (QUAKES.isEmpty()) {
+            STILL.clear();
+            return;
+        }
+        for (ServerPlayer p : server.getPlayerList().getPlayers()) watchStill(p, server.overworld().getGameTime());
         QUAKES.removeIf(q -> {
             ServerLevel level = server.getLevel(q.dimension);
             if (level == null) return true;
@@ -376,6 +418,29 @@ public final class FeltShaking {
             for (ServerPlayer p : level.players()) feel(level, q, p, now);
             return false;
         });
+    }
+
+    /**
+     * Where each player stood, and since when, while a quake is about ({x, y, z, tick}): Mercalli II is what "a few people
+     * at rest" feel, and a player running or flying through it felt a magnitude 3 thirty kilometres away.
+     */
+    private static final Map<UUID, double[]> STILL = new HashMap<>();
+    /** Ticks of standing still before a faint quake is felt, and the drift that still counts as standing. */
+    private static final int REST_TICKS = 40;
+    private static final double REST_DRIFT = 0.15;
+
+    private static void watchStill(ServerPlayer p, long now) {
+        double[] s = STILL.get(p.getUUID());
+        if (s == null || p.distanceToSqr(s[0], s[1], s[2]) > REST_DRIFT * REST_DRIFT) {
+            STILL.put(p.getUUID(), new double[]{p.getX(), p.getY(), p.getZ(), now});
+        }
+    }
+
+    /** Whether a player is at rest for a faint quake: asleep, or not moved for {@link #REST_TICKS}. */
+    private static boolean atRest(ServerPlayer p, long now) {
+        if (!GeyserConfig.QUAKE_FAINT_AT_REST.get() || p.isSleeping()) return true;
+        double[] s = STILL.get(p.getUUID());
+        return s != null && now - (long) s[3] >= REST_TICKS;
     }
 
     private static void feel(ServerLevel level, Quake q, ServerPlayer p, long now) {
@@ -389,8 +454,10 @@ public final class FeltShaking {
         }
         double floor = floor();
         if (intensity < floor) return;
-        // Under a light quake's shaking (Mercalli III) only a faint tremor in the view and a far rumble: nothing told.
+        // Under a light quake's shaking (Mercalli III) only a faint tremor in the view and a far rumble: nothing told, and
+        // only to a player at rest.
         boolean faint = intensity < FELT;
+        if (faint && !atRest(p, now)) return;
         long sent = q.startAt + ruptureDelay(q.epicentre, at);
         long pAt = sent + travelTicks(d[0], q.depthMetres, SeismicWave.VP);
         long sAt = sent + travelTicks(d[0], q.depthMetres, SeismicWave.VS);

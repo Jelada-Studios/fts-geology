@@ -636,6 +636,7 @@ public final class EruptionHandler {
         if (s.is(ModBlocks.HOT_SPRING.get())
                 || s.is(ModBlocks.SINTER.get())
                 || s.is(ModBlocks.SINTER_CRUST.get())
+                || s.is(ModBlocks.SALT_CRUST.get())
                 || s.is(ModBlocks.MUD_POT.get())
                 || s.is(ModBlocks.STEAM_VENT.get())
                 || s.is(ModBlocks.VOLCANIC_ASH.get())

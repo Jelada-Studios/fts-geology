@@ -108,6 +108,17 @@ public final class Earthquake {
 
     // === Public API =========================================================
 
+    /** The depth, metres, the next quake set off breaks at in place of one rolled for its fault; NaN for a rolled one. */
+    private static double nextDepthMetres = Double.NaN;
+
+    /**
+     * Has the next quake set off break this deep, for a lesson showing a shallow or a deep focus; NaN clears it.
+     * Server thread.
+     */
+    public static void depthOnce(double metres) {
+        nextDepthMetres = metres;
+    }
+
     /**
      * Triggers a quake at a column, taking the fault type and strike from the tectonic model.
      * Returns false when the column is not on a fault - plate interiors do not rupture.
@@ -129,6 +140,23 @@ public final class Earthquake {
     /** The fault a quake set off here would break: for a command to name it. */
     public static FaultType faultHere(ServerLevel level, BlockPos at) {
         return com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, at.getX(), at.getZ()).faultType();
+    }
+
+    /** A fault's name as the API gives it: subduction, collision, rift, transform, or none inside a plate. */
+    public static String faultName(FaultType type) {
+        return switch (type) {
+            case CONVERGENT_SUBDUCTION -> "subduction";
+            case CONVERGENT_COLLISION -> "collision";
+            case DIVERGENT -> "rift";
+            case TRANSFORM -> "transform";
+            default -> "none";
+        };
+    }
+
+    private static List<com.jeladastudios.ftsgeology.api.QuakeEvent.Point> points(List<QuakePlanner.TracePoint> trace) {
+        List<com.jeladastudios.ftsgeology.api.QuakeEvent.Point> out = new java.util.ArrayList<>(trace.size());
+        for (QuakePlanner.TracePoint t : trace) out.add(new com.jeladastudios.ftsgeology.api.QuakeEvent.Point(t.x(), t.z()));
+        return out;
     }
 
     /**
@@ -163,6 +191,19 @@ public final class Earthquake {
                     epicentre.getY(),
                     epicentre.getZ() + (int) Math.round(here.faultNormalZ() * here.faultDistance()));
         }
+        // A rift's quake starts on its valley's axis, where the basalt strip is, and runs down it.
+        if (type == FaultType.DIVERGENT) {
+            double[] on = QuakePlanner.onRiftAxis(level.getSeed(), epi.getX(), epi.getZ());
+            if (on != null) {
+                double[] next = QuakePlanner.onRiftAxis(level.getSeed(), on[0] + strikeX * 32, on[1] + strikeZ * 32);
+                epi = new BlockPos((int) Math.round(on[0]), epi.getY(), (int) Math.round(on[1]));
+                if (next != null && Math.hypot(next[0] - on[0], next[1] - on[1]) > 4) {
+                    double l = Math.hypot(next[0] - on[0], next[1] - on[1]);
+                    strikeX = (next[0] - on[0]) / l;
+                    strikeZ = (next[1] - on[1]) / l;
+                }
+            }
+        }
         final BlockPos epicentreOnFault = epi;
 
         // Fixed polarity: which side dives comes from the boundary, not from the side sampled, so two
@@ -183,9 +224,20 @@ public final class Earthquake {
         com.jeladastudios.ftsgeology.util.Diagnostics.info("quake trace: {} points, {} blocks long, corridor +/-{} in {} ms",
                 trace.size(), QuakePlanner.ruptureLengthBlocks(magnitude),
                 QuakePlanner.deformationHalfWidth(type, magnitude), (t1 - t0) / 1_000_000);
+        if (type == FaultType.DIVERGENT && !trace.isEmpty()) {
+            double off = 0;
+            for (QuakePlanner.TracePoint t : trace) {
+                double[] on = QuakePlanner.onRiftAxis(level.getSeed(), t.x(), t.z());
+                off += on == null ? 64 : Math.hypot(on[0] - t.x(), on[1] - t.z());
+            }
+            com.jeladastudios.ftsgeology.util.Diagnostics.info("rift quake from {}, {} to {}, {}: {} blocks off the axis on average",
+                    trace.get(0).x(), trace.get(0).z(), trace.get(trace.size() - 1).x(), trace.get(trace.size() - 1).z(),
+                    String.format(java.util.Locale.ROOT, "%.1f", off / trace.size()));
+        }
         if (trace.isEmpty()) return;
 
-        double depthM = quakeDepthMetres(type, magnitude, level.random);
+        double depthM = Double.isNaN(nextDepthMetres) ? quakeDepthMetres(type, magnitude, level.random) : nextDepthMetres;
+        nextDepthMetres = Double.NaN;
         boolean mayBreak = GeyserConfig.QUAKES_BREAK_BUILDS.get();
         long seed = level.random.nextLong();
         ResourceKey<Level> dim = level.dimension();
@@ -207,9 +259,12 @@ public final class Earthquake {
         // The ground is held back by the warning window, which gives the planning below that long; the waves leave
         // when it moves, and the instruments know of the quake only as its P wave reaches them.
         long startAt = level.getGameTime() + GeyserConfig.QUAKE_WARNING_TICKS.get();
+        List<QuakePlanner.TracePoint> felt = FeltShaking.rupture(trace, magnitude);
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new com.jeladastudios.ftsgeology.api.QuakeEvent(
+                level, epicentreOnFault, magnitude, depthM, startAt, true, aftershock, faultName(type), sx, sz, points(felt)));
         announce(level, trace, epicentreOnFault, type, magnitude, depthM, aftershock, startAt);
         // Its waves go out from the rupture as it runs, and are felt wherever each player is.
-        FeltShaking.start(level, epicentreOnFault, FeltShaking.rupture(trace, magnitude), magnitude, depthM, startAt);
+        FeltShaking.start(level, epicentreOnFault, felt, magnitude, depthM, startAt);
         // And the fault goes on slipping for days.
         // A main shock has its sequence; a large aftershock a small one of its own, as aftershocks breed theirs (ETAS).
         if (!aftershock) Aftershocks.afterMain(level, trace, type, magnitude);
@@ -280,8 +335,10 @@ public final class Earthquake {
         com.jeladastudios.ftsgeology.instrument.SeismicNetwork.record(level, at, type, magnitude, depthM);
         List<QuakePlanner.TracePoint> trace = List.of(new QuakePlanner.TracePoint(at.getX(), at.getZ(), strikeX, strikeZ, 0.0));
         long startAt = level.getGameTime() + GeyserConfig.QUAKE_WARNING_TICKS.get();
-        announce(level, trace, at, type, magnitude, depthM, aftershock, startAt);
         List<QuakePlanner.TracePoint> shaken = FeltShaking.rupture(trace, magnitude);
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new com.jeladastudios.ftsgeology.api.QuakeEvent(
+                level, at, magnitude, depthM, startAt, false, aftershock, faultName(type), strikeX, strikeZ, points(shaken)));
+        announce(level, trace, at, type, magnitude, depthM, aftershock, startAt);
         FeltShaking.start(level, at, shaken, magnitude, depthM, startAt);
         ShakingDamage.start(level, at, shaken, magnitude, depthM, startAt);
         Landslides.start(level, at, shaken, magnitude, depthM, startAt);

@@ -272,7 +272,8 @@ public final class Storms {
     private static double height(ServerLevel level, int x, int z) {
         if (com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)
                 && com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.ready()) {
-            return com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.heightAt(x, z);
+            // A slope over 96 blocks, as a blunt field (see RawGround.coarseAt).
+            return com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.coarseAt(x, z);
         }
         if (!com.jeladastudios.ftsgeology.util.Loaded.chunk(level, x >> 4, z >> 4)) return Double.NaN;
         return level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z);
@@ -649,7 +650,9 @@ public final class Storms {
         for (ServerPlayer p : players) {
             float[] here = smoothAt(level, p.getX(), p.getZ());
             double[] w = wind(level, p.getX(), p.getZ());
-            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p, new LocalWeatherPacket(here[0], here[1], (float) (w[0] * 20), (float) (w[1] * 20), Moisture.fog(level, p.blockPosition())));
+            net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(p,
+                    new LocalWeatherPacket(here[0], here[1], (float) (w[0] * 20), (float) (w[1] * 20), Moisture.fog(level, p.blockPosition()),
+                            com.jeladastudios.ftsgeology.worldgen.SeasonLine.lineAt(p.getBlockX(), p.getBlockZ())));
         }
     }
 
@@ -708,6 +711,45 @@ public final class Storms {
         }
         st.setDirty();
         refreshNow();
+    }
+
+    /**
+     * The storms out now, for a map or a lesson: where each is, its radius (blocks), its strength now, its drift (blocks a
+     * tick) and whether it thunders. Server thread.
+     */
+    public static List<double[]> stormsNow(ServerLevel level) {
+        long now = level.getGameTime();
+        List<double[]> out = new java.util.ArrayList<>();
+        for (Storm s : storms(level)) out.add(new double[]{s.x, s.z, s.radius, s.peak * s.life(now), s.vx, s.vz, s.thunder ? 1 : 0});
+        return out;
+    }
+
+    /**
+     * A storm set going for a lesson: of {@code peak} strength, {@code radius} blocks across its half, drifting
+     * {@code vx, vz} blocks a tick for {@code life} ticks, at full strength from the start; the storms where it starts
+     * taken away first. False where the regional rain does not run.
+     */
+    public static boolean spawnMoving(ServerLevel level, double x, double z, double peak, double radius, double vx, double vz, long life) {
+        if (!on(level)) return false;
+        Store st = store(level);
+        st.all.removeIf(s -> Math.hypot(s.x - x, s.z - z) < s.radius + radius);
+        Storm s = new Storm();
+        s.kind = Kind.FRONT;
+        s.x = x;
+        s.z = z;
+        s.vx = vx;
+        s.vz = vz;
+        s.radius = radius;
+        s.peak = peak;
+        s.thunder = peak > 0.78;
+        long now = level.getGameTime();
+        s.born = now - life / 9;
+        s.dies = now + life;
+        s.seed = level.random.nextInt(1 << 20);
+        st.all.add(s);
+        st.setDirty();
+        refreshNow();
+        return true;
     }
 
     /**

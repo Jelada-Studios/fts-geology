@@ -457,9 +457,9 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 if (quake != 0L && quake > be.rebuiltFor) be.rebuildAfterQuake(server, pos, quake);
                 be.refillAfterQuake(server, pos);
                 if (!hasLava(server, pos)) return; // dead until it has lava again
-                // Eruptions switched off: it sleeps on with its lazy smoke, its clock stopped, no swarm and no quake
-                // to wake it. Its crater still breathes gas, which volcanicGas governs.
-                if (!GeyserConfig.VOLCANO_ERUPTIONS.get()) {
+                // Eruptions switched off, or held back for a lesson: it sleeps on with its lazy smoke, its clock
+                // stopped, no swarm and no quake to wake it. Its crater still breathes gas, which volcanicGas governs.
+                if (!GeyserConfig.VOLCANO_ERUPTIONS.get() || com.jeladastudios.ftsgeology.quake.NaturalHazards.held()) {
                     if (be.restless) {
                         be.restless = false;
                         com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.settle(summit);

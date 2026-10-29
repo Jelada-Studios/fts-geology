@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.volcano;
 
+import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
 
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
@@ -58,7 +59,7 @@ public final class VolcanoBuilder {
     /** Builds a volcano of the given size, its shape chosen by the setting. */
     public static boolean build(ServerLevel level, BlockPos summit, int magnitude, VolcanoSize size) {
         VolcanoType type = VolcanoType.forLocation(level, summit.getX(), summit.getZ(),
-                magnitude, level.random);
+                magnitude, SiteDice.of(level));
         return build(level, summit, magnitude, type, size);
     }
 
@@ -104,23 +105,39 @@ public final class VolcanoBuilder {
      */
     public static boolean build(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,
                                 VolcanoSize size) {
-        return build(level, base, magnitude, type, size, false);
+        return build(level, base, magnitude, type, size, false, null);
     }
 
     /** As {@link #build(ServerLevel, BlockPos, int, VolcanoSize)}, for a volcano world generation raises. */
     public static boolean buildNatural(ServerLevel level, BlockPos summit, int magnitude, VolcanoSize size) {
-        VolcanoType type = VolcanoType.forLocation(level, summit.getX(), summit.getZ(), magnitude, level.random);
-        return build(level, summit, magnitude, type, size, true);
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEEDED_SITES)) {
+            VolcanoType type = VolcanoType.forLocation(level, summit.getX(), summit.getZ(), magnitude, SiteDice.of(level));
+            return build(level, summit, magnitude, type, size, true, null);
+        }
+        // Its shape, its layout and every step of its building rolled from its own place (SiteDice).
+        long dice = com.jeladastudios.ftsgeology.util.SeedHash.hash(level.getSeed(), summit.getX(), summit.getZ(), VOLCANO_DICE);
+        net.minecraft.util.RandomSource before = SiteDice.hold(net.minecraft.util.RandomSource.create(dice));
+        try {
+            VolcanoType type = VolcanoType.forLocation(level, summit.getX(), summit.getZ(), magnitude, SiteDice.of(level));
+            return build(level, summit, magnitude, type, size, true, dice);
+        } finally {
+            SiteDice.release(before);
+        }
     }
 
+    /** Names a volcano's dice among everything else rolled from the world's seed. */
+    private static final long VOLCANO_DICE = 0x7011CA40L;
+
     private static boolean build(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,
-                                 VolcanoSize size, boolean natural) {
+                                 VolcanoSize size, boolean natural, Long dice) {
         if (size == VolcanoSize.LARGE) return false;
         Ctx c = layout(level, base, magnitude, type, size);
         if (c == null) return false;
         c.natural = natural;
 
         VolcanoJob job = new VolcanoJob(level, size + " " + type + " @ " + c.x + "," + c.z).area(c.x, c.z, c.clearReach + 1);
+        if (dice != null) job.dice(dice);
 
         // 1-4. Canopy, edifice, caldera and apron.
         queueEdifice(job, c, true);
@@ -224,6 +241,52 @@ public final class VolcanoBuilder {
     }
 
     /**
+     * A large volcano's cone at one column, as the terrain map draws it for the far view (FAR_VIEW): the top of its rock,
+     * whether the column is in its crater, the surface of the lake a dead crater holds there (MIN_VALUE where none) and
+     * whether its ground is bare: crater and rim, young lava, a dry highland shield's flank or thick fresh tephra, as
+     * {@link VolcanoGround} lays them; and whether the column is past the cone on its apron, which keeps the rivers'
+     * channels through it.
+     */
+    public record MapCone(int top, boolean crater, int lake, boolean bare, boolean apron) {}
+
+    /** How thick fresh tephra has to lie for the map to show bare ash. */
+    private static final double MAP_ASH = 0.5;
+
+    /** The plans the map has asked for, by site seed: a plan is worked out once, not once a sample. */
+    private static final java.util.concurrent.ConcurrentHashMap<Long, java.util.Optional<Ctx>> MAP_PLANS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * A chosen large volcano's cone at a column over ground {@code ground}, from the same plan and profile the chunks
+     * build it by ({@link VolcanoEdifice#coneTargetY}), and past the cone its apron ({@link ApronEdifice#mapRise});
+     * null outside both, at sea, or for a volcano at sea. The map had no volcano in it: the far view showed flat country
+     * where a cone stood, and where the chunks were made the mountain rose out of it as a wall.
+     */
+    public static MapCone mapCone(ServerLevel level, VolcanoField.Site site, int x, int z, int ground) {
+        if (site.setting() != VolcanoSetting.LAND) return null;
+        Ctx c = MAP_PLANS.computeIfAbsent(site.seed(), k -> java.util.Optional.ofNullable(fieldCtx(level, site))).orElse(null);
+        if (c == null || c.isle != null) return null;
+        double dx = x - c.x, dz = z - c.z;
+        double dist = Math.sqrt(dx * dx + dz * dz), ang = Math.atan2(dz, dx);
+        if (dist > Math.max(c.apronReach, c.coneBaseR) + 1) return null;
+        int top = c.coneHeight > 0 ? coneTargetY(c, x, z, ground, dist, ang) : Integer.MIN_VALUE;
+        if (top == Integer.MIN_VALUE) {
+            int rise = ApronEdifice.mapRise(c, x, z, ground, level.getSeaLevel());
+            if (rise <= 0) return null;
+            return new MapCone(ground + rise, false, Integer.MIN_VALUE, VolcanoGround.tephra(c, x, z) > MAP_ASH, true);
+        }
+        boolean crater = dist <= craterEdge(c, ang);
+        boolean live = c.activity != VolcanoActivity.EXTINCT;
+        boolean bare = VolcanoGround.bare(c, x, z, top) || VolcanoGround.bareFlank(c) || VolcanoGround.tephra(c, x, z) > MAP_ASH;
+        return new MapCone(top, crater, crater && !live ? craterLakeY(c) : Integer.MIN_VALUE, bare, false);
+    }
+
+    /** Forgets the map's plans: the server is stopping, and the next world may be another. */
+    public static void clearMapPlans() {
+        MAP_PLANS.clear();
+    }
+
+    /**
      * Whether a site stands in an arc's volcanic highland, where nothing grasses over a flank. Only the mod's own
      * world type has the roles; anywhere else every volcano greens as it always did.
      */
@@ -275,6 +338,45 @@ public final class VolcanoBuilder {
      *
      * @return how many columns of the volcano fell in this chunk
      */
+    /** How far one column may stand over every neighbour of it on a volcano's flank, blocks, before it is cut down. */
+    private static final int SPIKE = 3;
+    public static final java.util.concurrent.atomic.LongAdder SPIKES_CUT = new java.util.concurrent.atomic.LongAdder();
+
+    /**
+     * Cuts down the lone columns a chunk's share of a volcano left standing over every neighbour round it: pillars of
+     * basalt tens of blocks tall, hollow under them where a hole into a cave or a tree's crown at the chunk's edge was
+     * read as the ground. A real flank has no such pillar. Only the neighbours inside the chunk are compared: the next
+     * chunk's share may not be built yet.
+     */
+    private static void trimSpikes(WorldGenLevel level, ChunkPos cp) {
+        int[] top = new int[256];
+        for (int lx = 0; lx < 16; lx++) {
+            for (int lz = 0; lz < 16; lz++) top[lx * 16 + lz] = TerrainProbe.groundY(level, cp.getMinBlockX() + lx, cp.getMinBlockZ() + lz);
+        }
+        int[] dxs = {1, -1, 0, 0}, dzs = {0, 0, 1, -1};
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int lx = 0; lx < 16; lx++) {
+            for (int lz = 0; lz < 16; lz++) {
+                int t = top[lx * 16 + lz];
+                if (t == Integer.MIN_VALUE) continue;
+                int high = Integer.MIN_VALUE, known = 0;
+                for (int d = 0; d < 4; d++) {
+                    int nx = lx + dxs[d], nz = lz + dzs[d];
+                    if (nx < 0 || nx >= 16 || nz < 0 || nz >= 16) continue;
+                    int n = top[nx * 16 + nz];
+                    if (n == Integer.MIN_VALUE) continue;
+                    known++;
+                    high = Math.max(high, n);
+                }
+                if (known < 2 || t - high <= SPIKE) continue;
+                int x = cp.getMinBlockX() + lx, z = cp.getMinBlockZ() + lz;
+                for (int y = high + 2; y <= t + 1; y++) level.setBlock(m.set(x, y, z), Blocks.AIR.defaultBlockState(), 2);
+                top[lx * 16 + lz] = high + 1;
+                SPIKES_CUT.increment();
+            }
+        }
+    }
+
     public static int generateFieldChunk(WorldGenLevel level, net.minecraft.world.level.chunk.ChunkGenerator generator,
                                          ChunkPos cp, VolcanoField.Site site) {
         Ctx c = fieldCtx(level.getLevel(), site);
@@ -283,7 +385,8 @@ public final class VolcanoBuilder {
         long reach2 = (long) (c.clearReach + 1) * (c.clearReach + 1);
         int columns = 0;
         // The ground each column is built from, read before any column is written: a hole into a cave is roofed at
-        // its rim rather than filled from its floor.
+        // its rim rather than filled from its floor. The relief world has a map of its ground and reads the rim off
+        // it; the others read the chunk round the column.
         int[] floor = null;
         if (c.isle == null) {
             int[] natural = new int[256];
@@ -292,7 +395,9 @@ public final class VolcanoBuilder {
                     natural[lx * 16 + lz] = TerrainProbe.groundY(level, cp.getMinBlockX() + lx, cp.getMinBlockZ() + lz);
                 }
             }
-            floor = TerrainProbe.buildGround(level, cp.getMinBlockX(), cp.getMinBlockZ(), natural);
+            floor = generator instanceof com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator
+                    ? TerrainProbe.reliefGround(cp.getMinBlockX(), cp.getMinBlockZ(), natural)
+                    : TerrainProbe.buildGround(level, cp.getMinBlockX(), cp.getMinBlockZ(), natural);
         }
         for (int lx = 0; lx < 16; lx++) {
             for (int lz = 0; lz < 16; lz++) {
@@ -312,6 +417,7 @@ public final class VolcanoBuilder {
                 if (hasRamparts(c)) fissureRampartColumn(level, c, gx, gz, true);
             }
         }
+        if (columns > 0 && c.isle == null) trimSpikes(level, cp);
         // The mountain's own ground: fresh tephra downwind of a live one, and its biomes over its footprint.
         if (columns > 0) VolcanoGround.paint(level, generator, cp, c);
         // An ocean biome grows nothing on dry land, so the island plants its own, once all its columns here stand.

@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.volcano;
 
+import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -35,7 +36,7 @@ public final class CalderaEdifice {
     static void carveCalderaRow(ServerLevel level, Ctx c, int dx) {
         int reach = calderaRingReach(c);
         for (int dz = -reach; dz <= reach; dz++) {
-            calderaColumn(level, c, c.x + dx, c.z + dz, level.random, false);
+            calderaColumn(level, c, c.x + dx, c.z + dz, SiteDice.of(level), false);
         }
     }
 

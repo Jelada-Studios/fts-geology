@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.volcano;
 
+import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
 
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
@@ -155,7 +156,7 @@ public final class VolcanoEdifice {
         // The lobed foot reaches a fifth past coneBaseR.
         int reach = coneReach(c);
         for (int dz = -reach; dz <= reach; dz++) {
-            coneColumn(level, c, c.x + dx, c.z + dz, level.random, false);
+            coneColumn(level, c, c.x + dx, c.z + dz, SiteDice.of(level), false);
         }
     }
 
@@ -181,8 +182,11 @@ public final class VolcanoEdifice {
         int ground = TerrainProbe.groundY(level, gx, gz);
         if (ground == Integer.MIN_VALUE) return;
         int natural = ground;
-        // A hole into a cave is roofed over at its rim, not filled from its floor as a pillar.
-        if (floor != Integer.MIN_VALUE) ground = Math.max(ground, floor);
+        // A hole into a cave is roofed over at its rim, not filled from its floor as a pillar. The floor given is the
+        // ground, not a floor under it: taken as the higher of the two, a column the probe read at the top of an ice
+        // spike, a tree or a neighbouring chunk's finished flank was built from there, a roof of three courses twenty
+        // blocks over the flank round it (forty-six of them on one cone of the user's).
+        if (floor != Integer.MIN_VALUE) ground = floor;
         // The ground a column stands on is its own, not its neighbours' raised to meet it: reading the lowest ground
         // four and eight blocks away raised some columns of a trench and not the ones beside them, and stood the
         // difference up as the pillars the rift was full of. A hole into a cave is still roofed over by its rim.

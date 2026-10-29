@@ -132,6 +132,19 @@ public final class Atmosphere {
         return st == null ? List.of() : st.all;
     }
 
+    /**
+     * The highs and lows now, for a map: whether a low, where its middle is, its radius (blocks) and how far its pressure
+     * stands from the mean there now (hectopascals, below zero in a low). Server thread.
+     */
+    public static List<double[]> systemsNow(ServerLevel level) {
+        long now = level.getGameTime();
+        List<double[]> out = new java.util.ArrayList<>();
+        for (Cell c : cells(level)) {
+            out.add(new double[]{c.kind == Kind.LOW ? 1 : 0, c.xAt(now), c.zAt(now), c.radius, c.anomaly(now)});
+        }
+        return out;
+    }
+
     // === The prevailing wind ====================================================
 
     /** The scale the prevailing wind turns over, blocks, and the days it takes to. */

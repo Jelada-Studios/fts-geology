@@ -84,13 +84,53 @@ public final class VolcanoField {
      * down, at type ordinal times {@link #REASONS} plus the reason; how many were in each setting; and how alive those
      * on land and live islands were.
      */
-    public record Found(Site site, int count, int[] byType, int[] refused, int[] bySetting, int[] byActivity) {}
+    public record Found(Site site, int count, int[] byType, int[] refused, int[] bySetting, int[] byActivity,
+                        int ringsSearched) {}
+
+    /**
+     * A search's view of itself: whether it should give up, word of each ring of cells worked out, and a wait before each
+     * cell while the game has fallen behind.
+     */
+    public interface Watch {
+        boolean stopped();
+
+        void ring(int done, int of);
+
+        default void pace() {}
+    }
+
+    /**
+     * The search this thread is working out cells for, if any: its probes are then read one by one, not side by side,
+     * and before each the search may wait for the game.
+     */
+    private static final class Searching {
+        boolean on;
+        Watch watch;
+    }
+
+    private static final ThreadLocal<Searching> SEARCHING = ThreadLocal.withInitial(Searching::new);
+
+    static boolean searching() {
+        return SEARCHING.get().on;
+    }
+
+    /**
+     * Before a probe of a search's cell: a cell reads seventeen of them and takes seconds, so waiting only between cells
+     * let a search run on through the half minute the server stood waiting for a chunk (round 204).
+     */
+    private static void paceSearch() {
+        Searching s = SEARCHING.get();
+        if (s.on && s.watch != null) s.watch.pace();
+    }
 
     /** Why a candidate was turned down: water under it, broken ground, a structure due, anything else. */
     public static final int WATER = 0, RELIEF = 1, STRUCTURE = 2, OTHER = 3, REASONS = 4;
 
     /** A worked-out cell: its volcano, if any, and the candidates turned down on the way. */
     private record Cell(Site site, int[] refused) {}
+
+    /** A cell the asking thread may not work out, read meanwhile: no volcano. */
+    private static final Cell UNKNOWN = new Cell(null, new int[VolcanoType.values().length * REASONS]);
 
     /** One structure set's possible start chunk, whose answer is kept while a cell is worked out. */
     record StructureKey(int set, long chunk) {}
@@ -115,7 +155,7 @@ public final class VolcanoField {
      * The cell, its margin and the plume pull in this world: the base sizes times the horizontal scale, since a
      * large volcano is built that much bigger ({@link VolcanoPlan#largeScale}) and the margin has to keep clear of it.
      */
-    static int cell() { return (int) Math.round(CELL_BASE * com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().horizontal()); }
+    public static int cell() { return (int) Math.round(CELL_BASE * com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().horizontal()); }
     static int margin() { return (int) Math.round(MARGIN_BASE * com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().horizontal()); }
     static int plumePull() { return (int) Math.round(PLUME_PULL_BASE * com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().horizontal()); }
 
@@ -298,7 +338,21 @@ public final class VolcanoField {
      */
     public static Found nearest(ServerLevel level, int x, int z, int rings, VolcanoType only,
                                 VolcanoSetting onlySetting, VolcanoActivity onlyActivity) {
-        int cx0 = Math.floorDiv(x, cell()), cz0 = Math.floorDiv(z, cell());
+        return nearest(level, x, z, rings, only, onlySetting, onlyActivity, null);
+    }
+
+    /**
+     * {@link #nearest}, ring by ring out from the point's own cell, stopping once no cell further out can hold a site
+     * nearer than the one found. A ring of cells is worked out on the search's own threads, so a search never holds up
+     * the game's workers, and the watch hears of each ring and can call the search off: then the answer is null.
+     *
+     * <p>The answer is the one the whole square would give. The counts are of the rings searched: all of them when
+     * nothing was found near.</p>
+     */
+    public static Found nearest(ServerLevel level, int x, int z, int rings, VolcanoType only,
+                                VolcanoSetting onlySetting, VolcanoActivity onlyActivity, Watch watch) {
+        int size = cell();
+        int cx0 = Math.floorDiv(x, size), cz0 = Math.floorDiv(z, size);
         Site best = null;
         double bestD = Double.MAX_VALUE;
         int count = 0;
@@ -306,31 +360,44 @@ public final class VolcanoField {
         int[] bySetting = new int[VolcanoSetting.values().length];
         int[] byActivity = new int[VolcanoActivity.values().length];
         int[] refused = new int[VolcanoType.values().length * REASONS];
-        int side = 2 * rings + 1;
-        Cell[] cells = new Cell[side * side];
-        // A cell is slow to work out the first time and needs no other, so off the server thread a search spreads
-        // them over a few workers. The answer is put together in the same order either way.
-        int workers = level.getServer().isSameThread() ? 1
-                : Mth.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 8);
-        CompletableFuture<?>[] parts = new CompletableFuture<?>[workers];
-        for (int w = 0; w < workers; w++) {
-            int first = w;
-            Runnable part = () -> {
-                for (int i = first; i < cells.length; i += workers) {
-                    cells[i] = cell(level, cx0 - rings + i / side, cz0 - rings + i % side);
-                }
-            };
-            if (workers == 1) {
-                part.run();
-                parts[w] = CompletableFuture.completedFuture(null);
-            } else {
-                parts[w] = CompletableFuture.runAsync(part, net.minecraft.Util.backgroundExecutor());
+        // A cell is slow to work out the first time and needs no other, so off the server thread a search spreads them
+        // over its two threads. Over the game's own workers, all of them on a small server, the chunks the players
+        // waited for queued behind it, and the game seemed to stop for minutes. A cell's probes are read one by one on
+        // a search's thread (SiteCheck): side by side, on a four-core server, the search took two of the cores, and
+        // the server, held up for a chunk the workers were slow with, stood still for half a minute (round 204).
+        int workers = level.getServer().isSameThread() || Runtime.getRuntime().availableProcessors() <= 4 ? 1 : 2;
+        int searched = 0;
+        for (int r = 0; r <= rings; r++) {
+            int[] ring = ring(r);
+            int n = ring.length / 2;
+            Cell[] cells = new Cell[n];
+            CompletableFuture<?>[] parts = new CompletableFuture<?>[workers];
+            for (int w = 0; w < workers; w++) {
+                int first = w;
+                Runnable part = () -> {
+                    Searching flag = SEARCHING.get();
+                    boolean was = flag.on;
+                    Watch wasWatch = flag.watch;
+                    flag.on = true;
+                    flag.watch = watch;
+                    try {
+                        for (int i = first; i < n; i += workers) {
+                            if (watch != null) {
+                                watch.pace();
+                                if (watch.stopped()) return;
+                            }
+                            cells[i] = cell(level, cx0 + ring[2 * i], cz0 + ring[2 * i + 1]);
+                        }
+                    } finally {
+                        flag.on = was;
+                        flag.watch = wasWatch;
+                    }
+                };
+                parts[w] = w == workers - 1 ? run(part) : CompletableFuture.runAsync(part, SEARCH_CELLS);
             }
-        }
-        CompletableFuture.allOf(parts).join();
-        for (int ox = -rings; ox <= rings; ox++) {
-            for (int oz = -rings; oz <= rings; oz++) {
-                Cell cell = cells[(ox + rings) * side + (oz + rings)];
+            CompletableFuture.allOf(parts).join();
+            if (watch != null && watch.stopped()) return null;
+            for (Cell cell : cells) {
                 for (int i = 0; i < refused.length; i++) refused[i] += cell.refused()[i];
                 Site s = cell.site();
                 if (s == null || !s.chosen()) continue;
@@ -345,9 +412,43 @@ public final class VolcanoField {
                 double d = Math.hypot(x - s.x(), z - s.z());
                 if (d < bestD) { bestD = d; best = s; }
             }
+            searched = r;
+            if (watch != null) watch.ring(r, rings);
+            // Every cell further out lies past this ring's square, and its site at least a margin inside it.
+            double beyond = Math.min(Math.min(x - (cx0 - r) * (double) size, (cx0 + r + 1) * (double) size - x),
+                    Math.min(z - (cz0 - r) * (double) size, (cz0 + r + 1) * (double) size - z)) + margin();
+            if (best != null && bestD <= beyond) break;
         }
-        return new Found(best, count, byType, refused, bySetting, byActivity);
+        return new Found(best, count, byType, refused, bySetting, byActivity, searched);
     }
+
+    /** The cell offsets at a ring's square, x and z in turn; ring 0 is the cell itself. */
+    private static int[] ring(int r) {
+        if (r == 0) return new int[] {0, 0};
+        int[] out = new int[16 * r];
+        int k = 0;
+        for (int i = -r; i < r; i++) {
+            out[k++] = i;      out[k++] = -r;
+            out[k++] = r;      out[k++] = i;
+            out[k++] = -i;     out[k++] = r;
+            out[k++] = -r;     out[k++] = -i;
+        }
+        return out;
+    }
+
+    private static CompletableFuture<?> run(Runnable part) {
+        part.run();
+        return CompletableFuture.completedFuture(null);
+    }
+
+    /** The second thread a search works its cells out on; the first is the search's own. */
+    private static final java.util.concurrent.ExecutorService SEARCH_CELLS =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "FTs Geology volcano search");
+                t.setDaemon(true);
+                t.setPriority(Thread.MIN_PRIORITY);
+                return t;
+            });
 
     public static void clearCache() {
         CACHE.clear();
@@ -383,6 +484,30 @@ public final class VolcanoField {
         return cell(level, cx, cz).site();
     }
 
+    /** How far into the relief world's arc or graben a column has to lie for its volcanoes (the kernel, 0 to 1). */
+    private static final double BELT_ON = 0.45;
+
+    /**
+     * Which boundary's volcanoes may stand at a column, or null: a subduction zone's on its arc, which stands on the
+     * plate that rides over, back from the trench (the plate going under has none); a rift's in its graben; a
+     * transform's nowhere. In the relief world by that world's own arc and graben fields: it raises its arcs
+     * kilometres behind the trench and lays its rifts wider than the plate model's fault zone, and sited by the fault
+     * zone the volcanoes stood at the trench's foot, in front of the range, while the range itself had none. The
+     * fields alone say, not the sample's own boundary: two and a half kilometres behind the trench the nearest
+     * boundary is often another one. Elsewhere by the plate sample, as before.
+     */
+    static FaultType beltAt(PlateSample s, int x, int z) {
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
+            if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.graben(x, z) >= BELT_ON) return FaultType.DIVERGENT;
+            if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.arc(x, z) >= BELT_ON) return FaultType.CONVERGENT_SUBDUCTION;
+            return null;
+        }
+        if (s.stress() < MIN_STRESS) return null;
+        if (s.faultType() == FaultType.CONVERGENT_SUBDUCTION
+                && !s.onArc(com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().faultWidth())) return null;
+        return s.faultType();
+    }
+
     /**
      * The generator's surface and sea floor at a column in one pass, {@code {surface, floor}}: the same numbers
      * {@code getBaseHeight} gives for WORLD_SURFACE_WG and OCEAN_FLOOR_WG. Each of those walks the noise column from
@@ -391,7 +516,11 @@ public final class VolcanoField {
      * META-INF/accesstransformer.cfg; any other generator is asked twice, as before.
      */
     static int[] heights(ChunkGenerator gen, int x, int z, LevelHeightAccessor level, RandomState rs) {
-        if (gen instanceof NoiseBasedChunkGenerator noise) {
+        paceSearch();
+        // The relief generator's noise column has no sea in it (its fill lays the sea from the ground, with no aquifer):
+        // walked, the sea floor came out as dry land, and a land volcano was sited under a hundred blocks of water.
+        if (gen instanceof NoiseBasedChunkGenerator noise
+                && !(gen instanceof com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator)) {
             MutableObject<NoiseColumn> column = new MutableObject<>();
             int floor = noise.iterateNoiseColumn(level, rs, x, z, column, Heightmap.Types.OCEAN_FLOOR_WG.isOpaque())
                     .orElse(level.getMinBuildHeight());
@@ -418,6 +547,26 @@ public final class VolcanoField {
         return CACHE.containsKey(((long) cx << 32) ^ (cz & 0xFFFFFFFFL));
     }
 
+    /**
+     * Whether the cells every question within {@code reach} blocks of a column reads are worked out: a site's questions
+     * (springs, vents, a volcano's margins) read the cell they fall in and the ones round it. The missing ones are
+     * queued for the cells' own thread, and the caller comes back later.
+     */
+    public static boolean readyAround(ServerLevel level, int x, int z, int reach) {
+        if (!GeyserConfig.LARGE_VOLCANOES.get()) return true;
+        int size = cell();
+        boolean ready = true;
+        for (int cx = Math.floorDiv(x - reach, size) - 1; cx <= Math.floorDiv(x + reach, size) + 1; cx++) {
+            for (int cz = Math.floorDiv(z - reach, size) - 1; cz <= Math.floorDiv(z + reach, size) + 1; cz++) {
+                CompletableFuture<Cell> hit = CACHE.get(((long) cx << 32) ^ (cz & 0xFFFFFFFFL));
+                if (hit != null && hit.isDone()) continue;
+                ready = false;
+                if (hit == null) VolcanoCellPrewarm.queue(level, cx, cz);
+            }
+        }
+        return ready;
+    }
+
     /** Works a cell out now, on the thread asking, so that it is there when a chunk wants it. See VolcanoCellPrewarm. */
     static void warm(ServerLevel level, int cx, int cz) {
         cell(level, cx, cz);
@@ -426,6 +575,18 @@ public final class VolcanoField {
     private static Cell cell(ServerLevel level, int cx, int cz) {
         long key = ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
         CompletableFuture<Cell> hit = CACHE.get(key);
+        // The server's thread outside the mod's commands reads no river it would have to wait for (RiverNetwork) and, in
+        // the relief world, blunt ground (ServerThreadGround): a cell worked out there -- a geology map, a lightning
+        // strike, an addon asking -- set its volcano down somewhere else than a worker would, and was kept for every
+        // chunk after, so the volcano could change place between one session and the next. It is worked out on the
+        // cells' own thread instead, and reads as empty until then. Retrogen may wait for rivers but still reads the
+        // light ground, so it counts as blunt too; it holds a chunk back until its cells are in (readyAround).
+        boolean blunt = level.getServer().isSameThread() && (com.jeladastudios.ftsgeology.hydrology.RiverNetwork.serverThread()
+                || com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.bluntHere());
+        if (blunt && (hit == null || !hit.isDone())) {
+            if (hit == null) VolcanoCellPrewarm.queue(level, cx, cz);
+            return UNKNOWN;
+        }
         if (hit == null) {
             if (CACHE.size() > 50_000) CACHE.clear();
             CompletableFuture<Cell> mine = new CompletableFuture<>();
@@ -491,27 +652,26 @@ public final class VolcanoField {
                     if (HotspotMap.plumeStrength(level, sx, sz) < 0.4 || oceanDepth(level, sx, sz) < SiteCheck.ISLAND_DEPTH) continue;
                     s = SiteCheck.checkOcean(level, sx, sz, isle, VolcanoSetting.ISLAND, 0.0, seed, uncounted, structures);
                 }
-                if (s != null) return new Cell(s, refused);
+                if (s != null && !nearNamed(s)) return new Cell(s, refused);
             }
             VolcanoType type = landCalderas && fallen ? VolcanoType.CALDERA : VolcanoType.SHIELD;
             Site s = SiteCheck.checkNear(level, x, z, type, seed, refused, null, minX, minZ, maxX, maxZ, structures);
-            if (s != null) return new Cell(s, refused);
+            if (s != null && !nearNamed(s)) return new Cell(s, refused);
         }
 
         // Then the islands a plume left behind as the plate carried them off it.
         if (ocean) {
             Site s = SiteCheck.trailSite(level, seed, refused, minX, minZ, maxX, maxZ, structures);
-            if (s != null) return new Cell(s, refused);
+            if (s != null && !nearNamed(s)) return new Cell(s, refused);
         }
 
         for (int i = 0; i < TRIES; i++) {
             int x = minX + (int) (rand01(hash(seed, i, 1, 0x71A1L)) * span);
             int z = minZ + (int) (rand01(hash(seed, i, 2, 0x71A2L)) * span);
             PlateSample s = TectonicMap.sampleCached(level, x, z);
-            if (s.stress() < MIN_STRESS) continue;
-            // An arc stands on the plate that rides over, back from the trench; the plate going under has none.
-            if (s.faultType() == FaultType.CONVERGENT_SUBDUCTION && !s.onArc(com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().faultWidth())) continue;
-            VolcanoType type = switch (s.faultType()) {
+            FaultType belt = beltAt(s, x, z);
+            if (belt == null) continue;
+            VolcanoType type = switch (belt) {
                 // A quarter of the arc volcanoes have blown their tops off, as at Crater Lake or Aso.
                 case CONVERGENT_SUBDUCTION -> rand01(hash(seed, i, 4, 0xCA2DL)) < 0.25
                         ? VolcanoType.CALDERA : VolcanoType.STRATOVOLCANO;
@@ -545,14 +705,43 @@ public final class VolcanoField {
                     island = SiteCheck.checkOcean(level, x, z, type, VolcanoSetting.ERODED, age, seed, new int[refused.length],
                             structures);
                 }
-                if (island != null) return new Cell(island, refused);
+                if (island != null && !nearNamed(island)) return new Cell(island, refused);
             }
             if (type == VolcanoType.CALDERA && !landCalderas) type = VolcanoType.STRATOVOLCANO;
-            Site site = SiteCheck.checkNear(level, x, z, type, seed, refused, s.faultType(), minX, minZ, maxX, maxZ,
+            Site site = SiteCheck.checkNear(level, x, z, type, seed, refused, belt, minX, minZ, maxX, maxZ,
                     structures);
-            if (site != null) return new Cell(site, refused);
+            if (site != null && !nearNamed(site)) return new Cell(site, refused);
         }
         return new Cell(null, refused);
+    }
+
+    /** How far past a named mountain's crop and a volcano's own reach the two keep apart (NAMED_QUIET), in blocks. */
+    private static final int QUIET_MARGIN = 1000;
+
+    /**
+     * From NAMED_QUIET on, whether a volcano here would stand within reach of a named mountain. The Alps, the Himalaya
+     * and the Karakoram are collision ranges with no live arc in them; the nearest volcanoes are hundreds of kilometres
+     * off. Laid on the relief world's arcs as they fall, a stratovolcano taller than the Matterhorn rose four
+     * kilometres from it.
+     */
+    private static boolean nearNamed(Site site) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.NAMED_QUIET)) return false;
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.landmarksReady()) return false;
+        com.jeladastudios.ftsgeology.tectonics.GeologyParams p = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.params();
+        boolean relief = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
+        double mpb = relief ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.METRES_PER_BLOCK
+                : com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.METRES_PER_BLOCK / p.horizontal();
+        for (com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.Site m
+                : com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.all(
+                        com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.seed(), p)) {
+            double crop = Math.hypot(com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.landmarkHalfAlong(m.which()),
+                    com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.landmarkHalfAcross(m.which())) / mpb;
+            double keep = crop + Math.max(site.reach(), site.edificeReach()) + QUIET_MARGIN;
+            double dx = site.x() - m.x(), dz = site.z() - m.z();
+            if (dx * dx + dz * dz < keep * keep) return true;
+        }
+        return false;
     }
 
     /** Water over the generator's sea floor at a column, or -1 where the column is dry. */

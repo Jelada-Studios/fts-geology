@@ -167,9 +167,26 @@ public final class QuakePlanner {
                     sx * sign, sz * sign, Math.max(0.0, slip)));
 
             // Step forward, then re-read the fault so the next segment follows its curve.
+            double px = x, pz = z;
             x += sx * TRACE_STEP * sign;
             z += sz * TRACE_STEP * sign;
             PlateSample s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, (int) Math.round(x), (int) Math.round(z));
+            // A rift breaks along its valley's axis, the line its young basalt is laid on, not along the plates' line,
+            // which the valley's warp carries off it.
+            if (type == FaultType.DIVERGENT) {
+                double[] on = onRiftAxis(level.getSeed(), x, z);
+                if (on != null) {
+                    x = on[0];
+                    z = on[1];
+                    if (!forced && (s.faultType() != type || s.stress() <= 0.02)) break;
+                    double nsx = (x - px) * sign, nsz = (z - pz) * sign, nlen = Math.hypot(nsx, nsz);
+                    if (nlen > 1.0e-6 && nsx * sx + nsz * sz > 0) {
+                        sx = nsx / nlen;
+                        sz = nsz / nlen;
+                    }
+                    continue;
+                }
+            }
             // A natural rupture ends where the boundary changes kind. A forced one (the command)
             // keeps going so a style can be shown anywhere.
             if (!forced && (s.faultType() != type || s.stress() <= 0.02)) break;
@@ -182,6 +199,36 @@ public final class QuakePlanner {
             if (nlen > 1.0e-6) { sx = nsx / nlen; sz = nsz / nlen; }
         }
         return pts;
+    }
+
+    /** How far from a rift's axis a point is still moved onto it, blocks. */
+    private static final double AXIS_REACH = 64.0;
+
+    /**
+     * The point on a rift's axis nearest a place, {x, z}, moved down the axis's distance; null where no rift's axis is
+     * within {@link #AXIS_REACH}. The axis is read off the warped ground the valley and its basalt strip are drawn on.
+     */
+    public static double[] onRiftAxis(long seed, double x, double z) {
+        com.jeladastudios.ftsgeology.tectonics.GeologyParams gp = com.jeladastudios.ftsgeology.tectonics.GeologyParams.current();
+        double px = x, pz = z;
+        for (int i = 0; i < 5; i++) {
+            double d = axisOff(seed, gp, px, pz);
+            if (d >= AXIS_REACH) return null;
+            if (d < 1.0) break;
+            double gx = axisOff(seed, gp, px + 2, pz) - axisOff(seed, gp, px - 2, pz);
+            double gz = axisOff(seed, gp, px, pz + 2) - axisOff(seed, gp, px, pz - 2);
+            double n = Math.hypot(gx, gz);
+            if (n < 1e-6) break;
+            px -= d * gx / n;
+            pz -= d * gz / n;
+        }
+        return new double[] {px, pz};
+    }
+
+    private static double axisOff(long seed, com.jeladastudios.ftsgeology.tectonics.GeologyParams gp, double x, double z) {
+        double d = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.riftAxisDistance(seed, gp,
+                (int) Math.floor(x), (int) Math.floor(z), AXIS_REACH);
+        return d < 0 ? AXIS_REACH : d;
     }
 
     // === The lattice walk ===================================================
@@ -496,6 +543,8 @@ public final class QuakePlanner {
                     if (only != null && gone != null && missing.add(ck)) gone.accept(ck);
                     return;
                 }
+                // Under a box an addon asked the quakes to leave alone (QuakeShelters) the ground holds still.
+                if (QuakeShelters.coversColumn(level, cx, cz, 1)) return;
                 it.unimi.dsi.fastutil.longs.LongSet mine = placed.computeIfAbsent(ck,
                         k -> PlayerBuilt.inChunk(level, cx >> 4, cz >> 4));
                 List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces = structures
