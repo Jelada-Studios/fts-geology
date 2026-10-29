@@ -255,6 +255,37 @@ public final class OreUnification {
         });
     }
 
+    private static final ThreadLocal<int[]> HITS = ThreadLocal.withInitial(() -> new int[4096]),
+            IDS = ThreadLocal.withInitial(() -> new int[4096]);
+    private static final ThreadLocal<boolean[]> WANTED = ThreadLocal.withInitial(() -> new boolean[256]);
+
+    /** The places in a section whose state is one of {@code r}'s, into {@code hits}, their count into {@code n[0]}. */
+    private static void scan(LevelChunkSection section, it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap<BlockState, BlockState> r,
+                             int[] hits, int[] n) {
+        var data = section.getStates().data;
+        net.minecraft.world.level.chunk.Palette<BlockState> palette = data.palette();
+        int size = palette.getSize();
+        if (size > 256) {
+            // The global palette (more than 256 states in the section): each block read as before.
+            int[] i = {0};
+            section.getStates().getAll(s -> {
+                if (r.containsKey(s)) hits[n[0]++] = i[0];
+                i[0]++;
+            });
+            return;
+        }
+        boolean[] wanted = WANTED.get();
+        boolean any = false;
+        for (int id = 0; id < size; id++) {
+            wanted[id] = r.containsKey(palette.valueFor(id));
+            any |= wanted[id];
+        }
+        if (!any) return;
+        int[] ids = IDS.get();
+        data.storage().unpack(ids);
+        for (int i = 0; i < 4096; i++) if (wanted[ids[i]]) hits[n[0]++] = i;
+    }
+
     @SubscribeEvent
     public static void onChunkLoad(ChunkEvent.Load event) {
         if (!(event.getLevel() instanceof ServerLevel level) || !(event.getChunk() instanceof LevelChunk chunk)) return;
@@ -264,17 +295,21 @@ public final class OreUnification {
         if (blocks.isEmpty()) return;
         it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap<BlockState, BlockState> r = byState(blocks);
         boolean changed = false;
+        int[] hits = HITS.get();
         for (LevelChunkSection section : chunk.getSections()) {
             if (section.hasOnlyAir() || !section.getStates().maybeHas(r::containsKey)) continue;
-            for (int y = 0; y < 16; y++) {
-                for (int z = 0; z < 16; z++) {
-                    for (int x = 0; x < 16; x++) {
-                        BlockState to = r.get(section.getBlockState(x, y, z));
-                        if (to == null) continue;
-                        section.setBlockState(x, y, z, to, false);
-                        changed = true;
-                    }
-                }
+            // The palette's entries looked up once, then the section's packed ids read in one go, in their own order (y,
+            // then z, then x), the matching ones' places noted; only those set. Read block by block, every section with a
+            // single ore in its palette cost four thousand lookups on the server's thread as the chunk came in (round
+            // 174: 2.7% of its time).
+            int[] n = {0};
+            scan(section, r, hits, n);
+            for (int k = 0; k < n[0]; k++) {
+                int i = hits[k], x = i & 15, z = (i >> 4) & 15, y = i >> 8;
+                BlockState to = r.get(section.getBlockState(x, y, z));
+                if (to == null) continue;
+                section.setBlockState(x, y, z, to, false);
+                changed = true;
             }
         }
         if (changed) chunk.setUnsaved(true);

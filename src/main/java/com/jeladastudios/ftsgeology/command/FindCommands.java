@@ -11,6 +11,7 @@ import net.minecraft.Util;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import com.jeladastudios.ftsgeology.volcano.VolcanoField;
 import com.jeladastudios.ftsgeology.volcano.VolcanoType;
@@ -265,6 +266,11 @@ public final class FindCommands {
         // On the mod's own world types a rift is its valley: the graben the terrain sinks between the two scarps, which
         // the plate model's stress alone missed by hundreds of blocks.
         if (what.equals("rift") && com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) {
+            // The relief world lays its rifts out wider and elsewhere, and only between continents: a ridge in the sea
+            // is not one.
+            if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
+                return com.jeladastudios.ftsgeology.worldgen.relief.Relief.graben(x, z) >= 0.9;
+            }
             return com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.field(
                     com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.Field.GRABEN,
                     com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.seed(),
@@ -320,12 +326,20 @@ public final class FindCommands {
         final int rings = 8;
         source.sendSuccess(() -> Component.translatable("command.fts_geology.field.searching")
                 .withStyle(ChatFormatting.GRAY), false);
+        // One search at a time: a new one calls the last off, whose cells worked out so far stay known.
+        FieldSearch mine = new FieldSearch(source, level, rings);
+        FieldSearch before = FIELD_SEARCH.getAndSet(mine);
+        if (before != null) before.stop();
+        long started = System.nanoTime();
         // A cell is worked out from the generator's own terrain the first time it is asked about,
-        // which is slow; like find, it runs on a worker and only the answer comes back.
+        // which is slow; like find, it runs off the server thread and only the answer comes back.
         CompletableFuture
-                .supplyAsync(() -> VolcanoField.nearest(level, at.getX(), at.getZ(), rings, only, onlySetting, onlyActivity),
-                        Util.backgroundExecutor())
+                .supplyAsync(() -> VolcanoField.nearest(level, at.getX(), at.getZ(), rings, only, onlySetting, onlyActivity, mine),
+                        FIELD_THREAD)
+                .whenComplete((f, t) -> FIELD_SEARCH.compareAndSet(mine, null))
                 .thenAcceptAsync(found -> {
+                    if (found == null) return;   // called off, and told so
+                    long ms = (System.nanoTime() - started) / 1_000_000;
                     // What the search turned down, as water / relief / structure / other per type, so a
                     // type that never turns up can be told from one that is only rare.
                     int[] no = found.refused();
@@ -335,13 +349,13 @@ public final class FindCommands {
                         perType[type.ordinal()] = no[b + VolcanoField.WATER] + "/" + no[b + VolcanoField.RELIEF]
                                 + "/" + no[b + VolcanoField.STRUCTURE] + "/" + no[b + VolcanoField.OTHER];
                     }
-                    GeysersMod.LOGGER.info("Large volcano candidates refused, water/relief/structure/other: {}",
-                            java.util.Arrays.toString(perType));
+                    GeysersMod.LOGGER.info("Large volcano candidates refused, water/relief/structure/other: {}; {} of {} rings in {} ms",
+                            java.util.Arrays.toString(perType), found.ringsSearched(), rings, ms);
                     Component refusedLine = Component.translatable("command.fts_geology.field.refused", perType)
                             .withStyle(ChatFormatting.GRAY);
                     if (found.site() == null) {
                         source.sendFailure(Component.translatable("command.fts_geology.field.none",
-                                rings * 2560));
+                                rings * VolcanoField.cell()));
                         source.sendSuccess(() -> refusedLine, false);
                         return;
                     }
@@ -366,6 +380,96 @@ public final class FindCommands {
                     return null;
                 });
         return 1;
+    }
+
+    /** The volcano search running now, if any. */
+    private static final java.util.concurrent.atomic.AtomicReference<FieldSearch> FIELD_SEARCH =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    /** The thread a volcano search runs on; one search waits for the last to wind down. */
+    private static final java.util.concurrent.ExecutorService FIELD_THREAD =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "FTs Geology volcano search lead");
+                t.setDaemon(true);
+                t.setPriority(Thread.MIN_PRIORITY);
+                return t;
+            });
+
+    /** A volcano search: whether it has been called off, and word in chat now and then of how far out it has got. */
+    private static final class FieldSearch implements VolcanoField.Watch {
+        /** Between two words of progress at least this long, ms: a quick search says nothing. */
+        private static final long EVERY_MS = 5000;
+
+        private final CommandSourceStack source;
+        private final ServerLevel level;
+        private final int rings;
+        private volatile boolean stopped;
+        private long last = System.currentTimeMillis();
+
+        FieldSearch(CommandSourceStack source, ServerLevel level, int rings) {
+            this.source = source;
+            this.level = level;
+            this.rings = rings;
+        }
+
+        void stop() {
+            stopped = true;
+            level.getServer().execute(() -> source.sendFailure(
+                    Component.translatable("command.fts_geology.field.superseded")));
+        }
+
+        @Override
+        public boolean stopped() {
+            return stopped || !level.getServer().isRunning();
+        }
+
+        /**
+         * Before each cell and each of its probes: while the server has fallen behind, or has not ticked for a while --
+         * held up in a tick, waiting for a chunk the generator's workers have not finished -- the search waits, at most
+         * so long at a time, and the workers have the processor. Costs nothing while the server keeps time.
+         */
+        @Override
+        public void pace() {
+            MinecraftServer server = level.getServer();
+            for (long waited = 0; waited < PACE_MOST_MS && !stopped(); waited += PACE_MS) {
+                int tick = server.getTickCount();
+                long now = System.nanoTime();
+                if (tick != seenTick) {
+                    seenTick = tick;
+                    seenAt = now;
+                }
+                boolean stuck = now - seenAt > STUCK_NS;
+                if (!stuck && server.getAverageTickTimeNanos() / 1.0E6F <= BEHIND_MS) return;
+                try {
+                    Thread.sleep(PACE_MS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }
+
+        /** The last tick count seen, and when it was first seen (nanos). */
+        private volatile int seenTick = -1;
+        private volatile long seenAt;
+
+        /**
+         * Over this many ms a tick on average the server is behind; with no new tick for this long it is held up in one;
+         * how long a wait lasts before a look; the most a wait lasts.
+         */
+        private static final float BEHIND_MS = 45f;
+        private static final long STUCK_NS = 150_000_000L, PACE_MS = 100, PACE_MOST_MS = 30_000;
+
+        @Override
+        public void ring(int done, int of) {
+            long now = System.currentTimeMillis();
+            if (done >= of || now - last < EVERY_MS) return;
+            last = now;
+            // How far out the rings searched reach, in blocks.
+            int blocks = (int) Math.round((done + 0.5) * VolcanoField.cell());
+            level.getServer().execute(() -> source.sendSuccess(() -> Component.translatable(
+                    "command.fts_geology.field.progress", blocks, done + 1, of + 1).withStyle(ChatFormatting.GRAY), false));
+        }
     }
 
     /** What a site is, for chat: its kind, and on land or a live island how alive it is. */

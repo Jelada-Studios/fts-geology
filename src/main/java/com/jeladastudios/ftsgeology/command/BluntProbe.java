@@ -1,0 +1,38 @@
+package com.jeladastudios.ftsgeology.command;
+
+import com.jeladastudios.ftsgeology.GeysersMod;
+import net.minecraft.server.level.ServerLevel;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+
+/**
+ * /geology debug bluntthermal (round 180): the thermal biome lookups over a box asked as the server's own systems ask
+ * them -- a geothermal probe, a turbine, a fissure eruption -- a few ticks after the command, when the server thread
+ * reads the relief world's light tiles again; a command's own questions read the true ground.
+ */
+@EventBusSubscriber(modid = GeysersMod.MODID)
+public final class BluntProbe {
+
+    private BluntProbe() {}
+
+    private static ServerLevel level;
+    private static int x, z, half, wait;
+
+    static void queue(ServerLevel at, int px, int pz, int h) {
+        level = at;
+        x = px;
+        z = pz;
+        half = h;
+        wait = 3;
+    }
+
+    @SubscribeEvent
+    public static void onServerTick(ServerTickEvent.Post event) {
+        if (level == null) return;
+        if (--wait > 0 || !com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.bluntHere()) return;
+        ServerLevel at = level;
+        level = null;
+        com.jeladastudios.ftsgeology.tectonics.ThermalBiomes.probe(at, x, z, half);
+    }
+}

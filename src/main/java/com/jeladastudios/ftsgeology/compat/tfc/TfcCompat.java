@@ -59,19 +59,42 @@ public final class TfcCompat {
 
     /** Sea, by vanilla's tags or TFC's. */
     public static boolean ocean(Holder<Biome> b) {
-        return b.is(BiomeTags.IS_OCEAN) || b.is(BiomeTags.IS_DEEP_OCEAN) || b.is(TFC_OCEAN);
+        return (kind(b) & OCEAN) != 0;
     }
 
     /** A river, by vanilla's tag or TFC's. */
     public static boolean river(Holder<Biome> b) {
-        return b.is(BiomeTags.IS_RIVER) || b.is(TFC_RIVER);
+        return (kind(b) & RIVER) != 0;
     }
 
     /** A beach: vanilla's tag, or TFC's shore and tidal flats, which it does not tag. */
     public static boolean beach(Holder<Biome> b) {
-        if (b.is(BiomeTags.IS_BEACH)) return true;
-        return b.unwrapKey().map(k -> k.location().getNamespace().equals("tfc")
-                && (k.location().getPath().equals("shore") || k.location().getPath().equals("tidal_flats"))).orElse(false);
+        return (kind(b) & BEACH) != 0;
+    }
+
+    private static final byte OCEAN = 1, RIVER = 2, BEACH = 4;
+
+    /**
+     * Which of the three a biome is, worked out once for each (round 180): the biome source asks of every quart of every
+     * column, through the biome's tag set, and it was a fiftieth of a new chunk's time. Dropped with the tags.
+     */
+    private static final Map<Holder<Biome>, Byte> KINDS = new ConcurrentHashMap<>();
+
+    private static byte kind(Holder<Biome> b) {
+        Byte hit = KINDS.get(b);
+        if (hit != null) return hit;
+        byte k = 0;
+        if (b.is(BiomeTags.IS_OCEAN) || b.is(BiomeTags.IS_DEEP_OCEAN) || b.is(TFC_OCEAN)) k |= OCEAN;
+        if (b.is(BiomeTags.IS_RIVER) || b.is(TFC_RIVER)) k |= RIVER;
+        if (b.is(BiomeTags.IS_BEACH) || b.unwrapKey().map(key -> key.location().getNamespace().equals("tfc")
+                && (key.location().getPath().equals("shore") || key.location().getPath().equals("tidal_flats"))).orElse(false)) k |= BEACH;
+        KINDS.put(b, k);
+        return k;
+    }
+
+    /** The biomes' tags may change with a data pack reload. */
+    public static void tagsChanged() {
+        KINDS.clear();
     }
 
     // === Blocks =============================================================
@@ -215,6 +238,7 @@ public final class TfcCompat {
 
     public static void clear() {
         COLUMNS.clear();
+        KINDS.clear();
         active = null;
     }
 
