@@ -38,7 +38,8 @@ public record TerminalPacket(BlockPos pos, CompoundTag data, boolean open) imple
     public static void handle(TerminalPacket p, net.neoforged.neoforge.network.handling.IPayloadContext ctx) {
         ctx.enqueueWork(() ->
                 com.jeladastudios.ftsgeology.util.Sides.client(() -> {
-                            if (p.data.getBoolean("Gas")) com.jeladastudios.ftsgeology.client.GasPanelScreen.receive(p);
+                            if (p.data.getBoolean("Notebook")) com.jeladastudios.ftsgeology.client.FieldNotebookScreen.receive(p);
+                            else if (p.data.getBoolean("Gas")) com.jeladastudios.ftsgeology.client.GasPanelScreen.receive(p);
                             else if (p.data.getBoolean("Seismo")) com.jeladastudios.ftsgeology.client.SeismographScreen.receive(p);
                             else com.jeladastudios.ftsgeology.client.WeatherTerminalScreen.receive(p);
                         }));

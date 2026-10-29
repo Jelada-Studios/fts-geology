@@ -52,6 +52,24 @@ public class GeologistsHammerItem extends Item {
         if (ctx.getPlayer() == null) return InteractionResult.PASS;
 
         BlockState struck = level.getBlockState(pos);
+        // Crouched, the strike is a density reading of the ground round about instead.
+        if (ctx.getPlayer().isShiftKeyDown() && level instanceof net.minecraft.server.level.ServerLevel server
+                && ctx.getPlayer() instanceof net.minecraft.server.level.ServerPlayer player
+                && (RockTypes.isRock(struck) || com.jeladastudios.ftsgeology.instrument.SoilSampling.sampleable(struck))) {
+            boolean[] found = new boolean[1];
+            List<Component> lines = com.jeladastudios.ftsgeology.instrument.DensityReading.read(server, pos, found);
+            for (Component line : lines) player.sendSystemMessage(line);
+            if (found[0]) {
+                net.minecraft.network.chat.MutableComponent note = Component.empty();
+                for (int i = 1; i < lines.size(); i++) note.append(i > 1 ? "\n" : "").append(lines.get(i));
+                com.jeladastudios.ftsgeology.instrument.FieldNotebook.find(player, note, pos);
+                com.jeladastudios.ftsgeology.advancement.GeologyTrigger.award(player, "density");
+            }
+            player.getCooldowns().addCooldown(this, 40);
+            level.playSound(null, pos, SoundEvents.STONE_HIT, SoundSource.PLAYERS, 0.9f, 0.8f);
+            ctx.getItemInHand().hurtAndBreak(1, player, net.minecraft.world.entity.LivingEntity.getSlotForHand(ctx.getHand()));
+            return InteractionResult.CONSUME;
+        }
         if (!RockTypes.isRock(struck)) {
             ctx.getPlayer().sendSystemMessage(
                     Component.translatable("message.fts_geology.hammer.not_rock")
@@ -71,14 +89,16 @@ public class GeologistsHammerItem extends Item {
         // A mineral is read for the deposit it belongs to, and the ground round it for the ore of it.
         if (level instanceof net.minecraft.server.level.ServerLevel server
                 && ctx.getPlayer() instanceof net.minecraft.server.level.ServerPlayer player) {
+            com.jeladastudios.ftsgeology.instrument.FieldNotebook.struck(player, struck, pos);
             if (com.jeladastudios.ftsgeology.instrument.Prospecting.readable(struck)) {
                 boolean[] found = new boolean[1];
                 BlockPos[] target = new BlockPos[1];
-                for (Component line : com.jeladastudios.ftsgeology.instrument.Prospecting.read(server, pos, struck, found, target)) {
-                    player.sendSystemMessage(line);
-                }
+                List<Component> read = com.jeladastudios.ftsgeology.instrument.Prospecting.read(server, pos, struck, found, target);
+                for (Component line : read) player.sendSystemMessage(line);
                 if (found[0]) {
                     com.jeladastudios.ftsgeology.advancement.GeologyTrigger.award(player, "prospect");
+                    com.jeladastudios.ftsgeology.instrument.FieldNotebook.find(player,
+                            Component.empty().append(read.get(0)).append("\n").append(read.get(read.size() - 1)), target[0]);
                     trail(server, pos, target[0]);
                 }
                 // A piece of one of the large bodies: where the body and its ore lie, worked out off the server thread.

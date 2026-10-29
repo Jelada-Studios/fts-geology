@@ -211,6 +211,8 @@ public class GeysersMod {
             event.accept(ModItems.FAULT_COMPASS.get());
             event.accept(ModItems.CORE_DRILL.get());
             event.accept(ModItems.GEOTHERMAL_PROBE.get());
+            event.accept(ModItems.GOLD_PAN.get());
+            event.accept(ModItems.FIELD_NOTEBOOK.get());
             event.accept(ModItems.GEOLOGY_MAP.get());
             event.accept(ModItems.FIELD_GUIDE.get());
         }

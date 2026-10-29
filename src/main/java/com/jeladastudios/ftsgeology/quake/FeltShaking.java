@@ -502,6 +502,11 @@ public final class FeltShaking {
                 if (now < f.informedAt || intensity < 4.0) {
                     p.displayClientMessage(Component.translatable("message.fts_geology.p_wave_felt").withStyle(ChatFormatting.GOLD), true);
                 }
+                // Into a carried field notebook: how hard, and its size and place when an instrument near told them.
+                boolean read = f.informedAt != Long.MAX_VALUE;
+                int ex = q.epicentre.getX() - p.getBlockX(), ez = q.epicentre.getZ() - p.getBlockZ();
+                com.jeladastudios.ftsgeology.instrument.FieldNotebook.quake(p, mercalli(intensity), read ? q.magnitude : Double.NaN,
+                        (int) Math.round(Math.hypot(ex, ez)), com.jeladastudios.ftsgeology.instrument.Prospecting.bearingOf(ex, ez));
             }
             com.jeladastudios.ftsgeology.util.Diagnostics.info(
                     "felt{}: {} {} blocks from the rupture, intensity {}, P at +{} ticks, S at +{}, shaking {} ticks, informed {}",
