@@ -41,7 +41,10 @@ public final class LargeForm {
     // The fields, in the order they are kept.
     static final int CRUST = 0, COLLISION = 1, WORN = 2, ARC = 3, TRENCH = 4, GRABEN = 5, SHOULDER = 6, RIDGE = 7,
             TRANSFORM = 8, PLUME = 9, STRENGTH = 10, FURROW = 11, FIELDS = 12;
-    /** How wide each field is blurred, in blocks (one standard deviation). */
+    /**
+     * How wide each field is blurred, in blocks (one standard deviation). The crust's is not used: the crust is read off
+     * a coarser grid of its own ({@link #crust}), and the fine grid keeps nothing of it.
+     */
     private static final double[] BLUR = {1400, 700, 700, 600, 500, 300, 300, 1000, 300, 300, 900, 300};
     /**
      * The half-width of a young belt's longitudinal furrow along its suture, in blocks: the sheared, broken rock of the
@@ -65,15 +68,23 @@ public final class LargeForm {
     /** How far the boundaries are bent off their straight segments, and over what length. */
     private static final double WARP = 1600, WARP_SCALE = 9000, WARP_LONG = 7000, WARP_LONG_SCALE = 45000;
 
-    private static final int MARGIN = (int) Math.ceil(3.0 * max(BLUR) / GRID) + 1;
+    /**
+     * As far as the widest blur of a kept field reaches. Nothing in a block depends on how much wider it is: the blur
+     * reads no node past its reach. Sized for the crust's blur too, a third of every block's nodes was worked out for
+     * a field nothing read (round 206).
+     */
+    private static final int MARGIN = (int) Math.ceil(3.0 * widest() / GRID) + 1;
 
-    private static final int KEPT = 96;
-    private static final Map<Long, float[][]> BLOCKS = new LinkedHashMap<>(KEPT, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, float[][]> e) {
-            return size() > KEPT;
-        }
-    };
+    /**
+     * How many fields' grids the kept blocks may hold together, a block counting one more for itself: as much memory as
+     * ninety-six blocks of every field took. A block keeps about three fields, so some four hundred are kept; ninety-six
+     * were too few for a volcano search over a hundred and seventy kilometres, which worked out more than half its
+     * blocks twice (round 206).
+     */
+    private static final int KEPT_FIELDS = 96 * FIELDS;
+    private static final Map<Long, float[][]> BLOCKS = new LinkedHashMap<>(512, 0.75f, true);
+    /** What the kept blocks hold, in fields' grids. Guarded by {@link #BLOCKS}. */
+    private static int keptFields;
     private static final Map<Long, CompletableFuture<float[][]>> PENDING = new ConcurrentHashMap<>();
     private static volatile long forSeed = Long.MIN_VALUE;
     /** Raised whenever the kept blocks are dropped, so a thread drops the ones it holds too. */
@@ -116,7 +127,11 @@ public final class LargeForm {
                 double w = r.wx[a] * r.wz[b];
                 float[][] blk = recent(r, seed, p, Math.floorDiv(nx, CELLS), Math.floorDiv(nz, CELLS));
                 int k = Math.floorMod(nx, CELLS) * CELLS + Math.floorMod(nz, CELLS);
-                for (int f = 0; f < FIELDS; f++) out[f] += w * blk[f][k];
+                // A field a block does not keep is nothing over all of it.
+                for (int f = CRUST + 1; f < FIELDS; f++) {
+                    float[] v = blk[f];
+                    if (v != null) out[f] += w * v[k];
+                }
             }
         }
         out[CRUST] = crust(r, seed, p, x, z);
@@ -194,9 +209,8 @@ public final class LargeForm {
                             .first().plateKind().isOceanic() ? -1f : 1f;
                 }
             }
-            blur(raw, tmp, n, CRUST_BLUR / CGRID);
             float[] out = new float[CCELLS * CCELLS];
-            for (int i = 0; i < CCELLS; i++) System.arraycopy(raw, (i + CMARGIN) * n + CMARGIN, out, i * CCELLS, CCELLS);
+            blur(raw, tmp, n, CMARGIN, CRUST_BLUR / CGRID, out);
             synchronized (BLOCKS) {
                 COARSE.put(key, out);
             }
@@ -234,6 +248,7 @@ public final class LargeForm {
         synchronized (BLOCKS) {
             if (forSeed != seed) {
                 BLOCKS.clear();
+                keptFields = 0;
                 forSeed = seed;
                 COARSE.clear();
                 generation++;
@@ -254,7 +269,15 @@ public final class LargeForm {
         try {
             float[][] made = compute(seed, p, bx, bz);
             synchronized (BLOCKS) {
-                BLOCKS.put(key, made);
+                float[][] was = BLOCKS.put(key, made);
+                if (was != null) keptFields -= weight(was);
+                keptFields += weight(made);
+                // The least recently read go first.
+                var eldest = BLOCKS.entrySet().iterator();
+                while (keptFields > KEPT_FIELDS && BLOCKS.size() > 1) {
+                    keptFields -= weight(eldest.next().getValue());
+                    eldest.remove();
+                }
             }
             mine.complete(made);
             return made;
@@ -266,9 +289,17 @@ public final class LargeForm {
         }
     }
 
+    /** What a kept block holds, in fields' grids, counting one for itself. */
+    private static int weight(float[][] block) {
+        int n = 1;
+        for (float[] f : block) if (f != null) n++;
+        return n;
+    }
+
     public static void clear() {
         synchronized (BLOCKS) {
             BLOCKS.clear();
+            keptFields = 0;
             forSeed = Long.MIN_VALUE;
             COARSE.clear();
             READS.clear();
@@ -279,22 +310,29 @@ public final class LargeForm {
     /** One block of the grid: the raw kernels over it and its margin, each blurred, the margin then cut off. */
     private static float[][] compute(long seed, GeologyParams p, int bx, int bz) {
         int n = CELLS + 2 * MARGIN;
-        float[][] raw = new float[FIELDS][n * n];
+        float[][] raw = new float[FIELDS][];
+        for (int f = CRUST + 1; f < FIELDS; f++) raw[f] = new float[n * n];
+        boolean[] any = new boolean[FIELDS];
         int x0 = (bx * CELLS - MARGIN) * GRID, z0 = (bz * CELLS - MARGIN) * GRID;
         double[] one = new double[FIELDS];
         for (int i = 0; i < n; i++) {
             for (int j = 0; j < n; j++) {
                 kernels(seed, p, x0 + i * GRID, z0 + j * GRID, one);
-                for (int f = 0; f < FIELDS; f++) raw[f][i * n + j] = (float) one[f];
+                for (int f = CRUST + 1; f < FIELDS; f++) {
+                    float v = (float) one[f];
+                    raw[f][i * n + j] = v;
+                    if (v != 0) any[f] = true;
+                }
             }
         }
-        float[][] out = new float[FIELDS][CELLS * CELLS];
+        // Kept are the fields that are something over the block: a trench's, a ridge's, a rift's are nothing over most
+        // of the world, and a field with nothing over the block and its margin blurs to nothing.
+        float[][] out = new float[FIELDS][];
         float[] tmp = new float[n * n];
-        for (int f = 0; f < FIELDS; f++) {
-            blur(raw[f], tmp, n, BLUR[f] / GRID);
-            for (int i = 0; i < CELLS; i++) {
-                System.arraycopy(raw[f], (i + MARGIN) * n + MARGIN, out[f], i * CELLS, CELLS);
-            }
+        for (int f = CRUST + 1; f < FIELDS; f++) {
+            if (!any[f]) continue;
+            float[] o = new float[CELLS * CELLS];
+            if (blur(raw[f], tmp, n, MARGIN, BLUR[f] / GRID, o)) out[f] = o;
         }
         return out;
     }
@@ -489,32 +527,44 @@ public final class LargeForm {
         return ReliefGround.smooth((1.0 - a) / 0.55);
     }
 
-    /** A Gaussian blur of a square grid in place, sigma in nodes; edges clamped. */
-    private static void blur(float[] g, float[] tmp, int n, double sigma) {
+    /**
+     * A Gaussian blur of a square grid, sigma in nodes, worked out over its inner square only, into {@code out}: past a
+     * margin {@code m} at least as wide as the blur reaches, no sum runs off the grid. Whether anything in the inner
+     * square is not nothing.
+     */
+    private static boolean blur(float[] g, float[] tmp, int n, int m, double sigma, float[] out) {
         int r = (int) Math.ceil(3 * sigma);
+        if (r > m) throw new IllegalStateException("A blur of " + r + " nodes over a margin of " + m);
         double[] k = new double[2 * r + 1];
         double sum = 0;
         for (int i = -r; i <= r; i++) sum += k[i + r] = Math.exp(-0.5 * i * i / (sigma * sigma));
         for (int i = 0; i < k.length; i++) k[i] /= sum;
-        for (int i = 0; i < n; i++) {
-            for (int j = 0; j < n; j++) {
+        int cells = n - 2 * m;
+        // Down the inner rows first, as far either side of the inner columns as the blur along them reads.
+        for (int i = m; i < m + cells; i++) {
+            for (int j = m - r; j < m + cells + r; j++) {
                 double v = 0;
-                for (int t = -r; t <= r; t++) v += k[t + r] * g[Math.min(n - 1, Math.max(0, i + t)) * n + j];
+                for (int t = -r; t <= r; t++) v += k[t + r] * g[(i + t) * n + j];
                 tmp[i * n + j] = (float) v;
             }
         }
-        for (int i = 0; i < n; i++) {
-            for (int j = 0; j < n; j++) {
+        boolean any = false;
+        for (int i = m; i < m + cells; i++) {
+            for (int j = m; j < m + cells; j++) {
                 double v = 0;
-                for (int t = -r; t <= r; t++) v += k[t + r] * tmp[i * n + Math.min(n - 1, Math.max(0, j + t))];
-                g[i * n + j] = (float) v;
+                for (int t = -r; t <= r; t++) v += k[t + r] * tmp[i * n + j + t];
+                float f = (float) v;
+                out[(i - m) * cells + j - m] = f;
+                if (f != 0) any = true;
             }
         }
+        return any;
     }
 
-    private static double max(double[] a) {
-        double m = a[0];
-        for (double v : a) m = Math.max(m, v);
+    /** The widest blur of the fields the fine grid keeps. */
+    private static double widest() {
+        double m = 0;
+        for (int f = CRUST + 1; f < FIELDS; f++) m = Math.max(m, BLUR[f]);
         return m;
     }
 
