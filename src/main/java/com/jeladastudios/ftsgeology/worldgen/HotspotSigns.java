@@ -55,12 +55,22 @@ public final class HotspotSigns {
      */
     public static void generate(WorldGenLevel level, ChunkPos cp) {
         ServerLevel model = level.getLevel();
+        CALLS.increment();
         // Not on or around a large volcano: its flanks are its own ground, and a chimney near the
         // summit ends up hanging over the crater once it is carved. A caldera's floor is the exception. The
         // volcano's edge is asked about cell by cell in paint; only a chunk well inside it is skipped whole.
         int mx = cp.getMiddleBlockX(), mz = cp.getMiddleBlockZ();
-        if (com.jeladastudios.ftsgeology.volcano.VolcanoField.largeMargin(model, mx, mz) < -GeothermalBasin.VOLCANO_FADE - 16
-                && !com.jeladastudios.ftsgeology.volcano.VolcanoField.onCalderaFloor(model, mx, mz)) return;
+        boolean stations = crackStationsOn();
+        // Beside a relief rift's crack its fields stop at the mountain itself, not at the edge of its apron.
+        boolean nearCrack = stations
+                && com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackAt(mx, mz, 16 * REACH_CHUNKS + 24) != null;
+        double margin = nearCrack ? com.jeladastudios.ftsgeology.volcano.VolcanoField.bodyMargin(model, mx, mz)
+                : com.jeladastudios.ftsgeology.volcano.VolcanoField.largeMargin(model, mx, mz);
+        if (margin < -GeothermalBasin.VOLCANO_FADE - 16
+                && !com.jeladastudios.ftsgeology.volcano.VolcanoField.onCalderaFloor(model, mx, mz)) {
+            EARLY.increment();
+            return;
+        }
         long seed = level.getSeed();
         for (int ox = -REACH_CHUNKS; ox <= REACH_CHUNKS; ox++) {
             for (int oz = -REACH_CHUNKS; oz <= REACH_CHUNKS; oz++) {
@@ -68,23 +78,177 @@ public final class HotspotSigns {
                 long h = SeedHash.hash(seed, sx, sz, FIELD_SALT);
                 double roll = SeedHash.rand01(h);
                 // Rolled before the map is asked, since most chunks start nothing whatever the ground.
-                if (roll > FIELD_CHANCE * 4.0) continue;
+                if (roll > FIELD_CHANCE * 4.0 * (stations ? 1.0 : RIFT_BOOST)) continue;
 
                 int cx = (sx << 4) + 8, cz = (sz << 4) + 8;
                 // Any geothermal ground counts: a plume, a spreading ridge or a subduction arc.
-                double strength = Math.max(HotspotMap.sample(model, cx, cz).strength(),
-                        boundaryHeat(model, cx, cz));
+                double plume = HotspotMap.sample(model, cx, cz).strength();
+                double boundary = boundaryHeat(model, cx, cz);
+                // A relief rift's crack has its fields at stations along its lip (below), not by the dice.
+                if (stations && boundary > plume
+                        && com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(cx, cz) >= 0) continue;
+                double strength = Math.max(plume, boundary);
                 if (strength <= THRESHOLD) continue;
                 // Squared, so fields cluster towards the middle of a dome and thin out at the rim.
                 double intensity = strength * strength;
-                if (roll > FIELD_CHANCE * intensity * 4.0) continue;
+                if (roll > FIELD_CHANCE * intensity * 4.0 * (stations ? 1.0 : riftBoost(cx, cz))) continue;
 
                 RandomSource rng = RandomSource.create(SeedHash.mix(h));
                 int x = (sx << 4) + rng.nextInt(16);
                 int z = (sz << 4) + rng.nextInt(16);
+                // Not on a named mountain's own body or its snow (round 186, see NamedMountain). Read off the terrain
+                // from before anything was decorated, so every chunk the field reaches into decides alike.
+                NamedMountain mountain = NamedMountain.near(x, z);
+                if (mountain != null && mountain.heatOff(level, x, level.getHeight(
+                        net.minecraft.world.level.levelgen.Heightmap.Types.OCEAN_FLOOR_WG, x, z) - 1, z)) continue;
+                if (ox == 0 && oz == 0) DICE.increment();
                 field(level, cp, x, z, rng, h);
             }
         }
+        if (stations) crackStations(level, cp, seed);
+    }
+
+    /**
+     * Fumarole fields at stations along a relief rift's crack (round 173): one at the lip, on one side or the other, every
+     * {@link #STATION} blocks along the axis in a geothermal field, every other one between the fields, each a trace
+     * along the crack. By the dice on the band's heat they fell anywhere in it, thrice as often as elsewhere, and none
+     * followed the crack.
+     */
+    private static void crackStations(WorldGenLevel level, ChunkPos cp, long seed) {
+        int mx = cp.getMiddleBlockX(), mz = cp.getMiddleBlockZ();
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackAt(mx, mz, 16 * REACH_CHUNKS + 24) == null) return;
+        for (int ox = -REACH_CHUNKS; ox <= REACH_CHUNKS; ox++) {
+            for (int oz = -REACH_CHUNKS; oz <= REACH_CHUNKS; oz++) {
+                int sx = cp.x + ox, sz = cp.z + oz;
+                int[] at = station(seed, sx, sz);
+                for (int i = 0; i + 1 < at.length; i += 2) {
+                    long h = SeedHash.hash(seed, sx, sz, FIELD_SALT ^ 0x51A7105L);
+                    RandomSource rng = RandomSource.create(SeedHash.mix(h));
+                    if (ox == 0 && oz == 0) AT_STATIONS.increment();
+                    ON_CRACK.set(Boolean.TRUE);
+                    try {
+                        field(level, cp, at[i], at[i + 1], rng, h, crackBearing(at[i], at[i + 1]) + (rng.nextDouble() - 0.5) * Math.PI / 9);
+                    } finally {
+                        ON_CRACK.set(Boolean.FALSE);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Whether the field being painted is at a station on a rift's crack, whose ground runs up to a volcano's mountain. */
+    private static final ThreadLocal<Boolean> ON_CRACK = ThreadLocal.withInitial(() -> Boolean.FALSE);
+
+    /** Counted for the cost readout: fields laid by the dice and at stations, their cells painted, cells refused. */
+    static final java.util.concurrent.atomic.LongAdder CALLS = new java.util.concurrent.atomic.LongAdder(), EARLY = new java.util.concurrent.atomic.LongAdder();
+    static final java.util.concurrent.atomic.LongAdder DICE = new java.util.concurrent.atomic.LongAdder(),
+            AT_STATIONS = new java.util.concurrent.atomic.LongAdder(), PAINTED = new java.util.concurrent.atomic.LongAdder(),
+            REFUSED = new java.util.concurrent.atomic.LongAdder();
+
+    public static String summary() {
+        return String.format(java.util.Locale.ROOT, "fumarole fields (%d chunks, %d by a volcano): %d by the dice, %d at stations; %d cells painted, %d refused",
+                CALLS.sum(), EARLY.sum(), DICE.sum(), AT_STATIONS.sum(), PAINTED.sum(), REFUSED.sum());
+    }
+
+    /** Blocks between the stations along a crack in a geothermal field; twice that between the fields. */
+    private static final double STATION = 128.0;
+    private static final int[] NONE = new int[0];
+    private static final java.util.Map<Long, int[]> STATIONS = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(4096, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<Long, int[]> e) {
+                    return size() > 16384;
+                }
+            });
+
+    /**
+     * The station a chunk holds, its lip column; empty if none. Of the lip's columns near a station's place along the
+     * axis, on either side and in whichever chunk, only the nearest to it is the station: each chunk's own best made two
+     * where the place fell on a chunk's border, and one on each side of the crack made them twice as thick as meant.
+     */
+    private static int[] station(long seed, int sx, int sz) {
+        long key = ((long) sx << 32) ^ (sz & 0xFFFFFFFFL) ^ seed * 31;
+        int[] hit = STATIONS.get(key);
+        if (hit != null) return hit;
+        double[] own = candidate(seed, sx, sz);
+        int[] made = NONE;
+        if (own.length > 0) {
+            boolean beaten = false;
+            for (int ox = -2; ox <= 2 && !beaten; ox++) {
+                for (int oz = -2; oz <= 2; oz++) {
+                    if (ox == 0 && oz == 0) continue;
+                    double[] o = candidate(seed, sx + ox, sz + oz);
+                    if (o.length > 0 && Math.hypot(o[0] - own[0], o[1] - own[1]) < STATION_APART && better(o, own)) {
+                        beaten = true;
+                        break;
+                    }
+                }
+            }
+            if (!beaten) made = new int[] {(int) own[0], (int) own[1]};
+        }
+        STATIONS.put(key, made);
+        return made;
+    }
+
+    /** How far apart two lip columns must be to be two stations: the crack's width and its lip on both sides. */
+    private static final double STATION_APART = 32.0;
+
+    /** Whether lip column {@code a} is nearer its station's place than {@code b}, ties broken by position. */
+    private static boolean better(double[] a, double[] b) {
+        if (a[2] != b[2]) return a[2] < b[2];
+        return a[0] != b[0] ? a[0] < b[0] : a[1] < b[1];
+    }
+
+    private static final java.util.Map<Long, double[]> CANDIDATES = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(4096, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<Long, double[]> e) {
+                    return size() > 16384;
+                }
+            });
+
+    /** A chunk's lip column nearest a station's place along the axis, {x, z, how far off the place}; empty if none. */
+    private static double[] candidate(long seed, int sx, int sz) {
+        long key = ((long) sx << 32) ^ (sz & 0xFFFFFFFFL) ^ seed * 31;
+        double[] hit = CANDIDATES.get(key);
+        if (hit != null) return hit;
+        double[] made = findCandidate(seed, sx, sz);
+        CANDIDATES.put(key, made);
+        return made;
+    }
+
+    private static double[] findCandidate(long seed, int sx, int sz) {
+        int cx = (sx << 4) + 8, cz = (sz << 4) + 8;
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackAt(cx, cz, 24) == null) return new double[0];
+        // The lip's own columns: just off the crack's edge, where the station's place along the axis falls. Found by the
+        // chunk's middle, half the stations fell between two chunks' middles and were lost.
+        double[] best = null;
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int x = (sx << 4) + dx, z = (sz << 4) + dz;
+                double[] q = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackAt(x, z, 4);
+                // On the crack's lip, where the fissure is: not in a trough stretch, whose heat lies over the lakes.
+                if (q == null || q[3] < 0.5 || Math.abs(q[1] - 1.5) > 1.0) continue;
+                long j = (long) Math.floor(q[0] / STATION);
+                if (q[2] < 0.5 && (j & 1) != 0) continue;
+                double st = j * STATION + STATION * (0.3 + 0.4 * SeedHash.rand01(SeedHash.hash(seed, (int) j, (int) (j >> 32), 0x57A7L)));
+                double d = Math.abs(q[0] - st);
+                if (d >= 3.0) continue;
+                double[] c = {x, z, d};
+                if (best == null || better(c, best)) best = c;
+            }
+        }
+        return best == null ? new double[0] : best;
+    }
+
+    /** Which way the crack runs at a place: the way its axis's distance along grows. */
+    private static double crackBearing(int x, int z) {
+        double[] e = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackAt(x + 4, z, 80);
+        double[] w = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackAt(x - 4, z, 80);
+        double[] s = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackAt(x, z + 4, 80);
+        double[] n = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackAt(x, z - 4, 80);
+        if (e == null || w == null || s == null || n == null) return 0.0;
+        return Math.atan2(s[0] - n[0], e[0] - w[0]);
     }
 
     /**
@@ -93,6 +257,18 @@ public final class HotspotSigns {
      */
     private static double boundaryHeat(ServerLevel level, int x, int z) {
         return GeothermalSuitability.boundaryHeat(level, x, z);
+    }
+
+    /** How much oftener a fumarole field starts on the heat beside a continental rift's crack (RIFT_FIELDS). */
+    private static final double RIFT_BOOST = 3.0;
+
+    /** {@link #RIFT_BOOST} on the heat of a relief rift's crack in a world with RIFT_FIELDS, 1 elsewhere. */
+    private static double riftBoost(int x, int z) {
+        if (!com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_FIELDS)) {
+            return 1.0;
+        }
+        return com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(x, z) > 0 ? RIFT_BOOST : 1.0;
     }
 
     /**
@@ -123,9 +299,19 @@ public final class HotspotSigns {
         return rng.nextDouble() * Math.PI * 2;
     }
 
+    /** Whether a relief rift's cracks carry their fumarole fields at stations (RIFT_FIELDS, round 173). */
+    private static boolean crackStationsOn() {
+        return com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_FIELDS);
+    }
+
     /** One fumarole field, a fracture trace with its alteration haloes, painted where it crosses this chunk. */
     private static void field(WorldGenLevel level, ChunkPos cp, int x, int z, RandomSource rng, long fieldHash) {
-        double bearing = fieldBearing(level.getLevel(), x, z, rng);
+        field(level, cp, x, z, rng, fieldHash, fieldBearing(level.getLevel(), x, z, rng));
+    }
+
+    /** The same, its trace starting along {@code bearing}. */
+    private static void field(WorldGenLevel level, ChunkPos cp, int x, int z, RandomSource rng, long fieldHash, double bearing) {
         int length = 14 + rng.nextInt(20);
         int halfWidth = 2 + rng.nextInt(3);
         int minX = cp.getMinBlockX(), minZ = cp.getMinBlockZ();
@@ -163,9 +349,10 @@ public final class HotspotSigns {
     private static void paint(WorldGenLevel level, int x, int z, int band, RandomSource rng) {
         boolean bare = com.jeladastudios.ftsgeology.tectonics.ThermalBiomes.isCaldera(level.getLevel(), x, z);
         int g = TerrainProbe.groundY(level, x, z);
-        if (g == Integer.MIN_VALUE) return;
-        if (g <= level.getSeaLevel()) return;                    // not on the sea floor
-        if (TerrainProbe.hasFluidAbove(level, x, z)) return;      // not into a lake
+        if (g == Integer.MIN_VALUE || g <= level.getSeaLevel() || TerrainProbe.hasFluidAbove(level, x, z)) {
+            REFUSED.increment();
+            return;
+        }
 
         BlockPos at = new BlockPos(x, g, z);
         BlockState here = level.getBlockState(at);
@@ -173,7 +360,12 @@ public final class HotspotSigns {
         if (EruptionHandler.isPlayerPlaced(here)) return;
         if (volcanic(here)) return;                               // a volcano's own rock
         // A field runs out along a large volcano's circle, not along the chunk grid.
-        if (rng.nextDouble() >= GeothermalBasin.volcanoClearance(level.getLevel(), x, z)) return;
+        if (rng.nextDouble() >= (ON_CRACK.get() ? GeothermalBasin.bodyClearance(level.getLevel(), x, z)
+                : GeothermalBasin.volcanoClearance(level.getLevel(), x, z))) {
+            REFUSED.increment();
+            return;
+        }
+        PAINTED.increment();
 
         TerrainProbe.clearGroundCover(level, x, g, z, 1);
 

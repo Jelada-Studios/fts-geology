@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.worldgen;
 
+import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.blockentity.SpringSourceBlockEntity;
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
@@ -61,11 +62,53 @@ public final class HotSpringSites {
     /** Says at debug level why a site was turned down, so a country with no springs can be read from the log. */
     private static boolean refused(int x, int z, String why) {
         com.jeladastudios.ftsgeology.GeysersMod.LOGGER.debug("Hot spring site at {},{} refused: {}", x, z, why);
+        REFUSALS.computeIfAbsent(why.startsWith("relief") ? "relief" : why, k -> new java.util.concurrent.atomic.LongAdder()).increment();
         return false;
     }
 
-    /** @param stage how old the springs come out; the generator always asks for a finished one. */
+    /** Counted for the cost readout: why the sites asked were turned down, and how many got a spring. */
+    private static final java.util.Map<String, java.util.concurrent.atomic.LongAdder> REFUSALS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.concurrent.atomic.LongAdder PLACED = new java.util.concurrent.atomic.LongAdder();
+
+    public static String summary() {
+        StringBuilder sb = new StringBuilder("hot spring sites: ").append(PLACED.sum()).append(" placed, ")
+                .append(HotSpringShape.rills()).append(" overflowing into water");
+        REFUSALS.forEach((k, v) -> sb.append(", ").append(v.sum()).append(' ').append(k));
+        return sb.toString();
+    }
+
+    /**
+     * @param stage how old the springs come out; the generator always asks for a finished one. In worlds made since
+     *              SEEDED_SITES the system is built with dice of its own, from the world's seed and where it is.
+     */
     public static boolean placeHotSpringAt(ServerLevel level, int x, int z, int stage) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEEDED_SITES)) {
+            return placeSystem(level, x, z, stage);
+        }
+        net.minecraft.util.RandomSource before = SiteDice.hold(SiteDice.seeded(level.getSeed(), x, z, SPRING_DICE));
+        try {
+            return placeSystem(level, x, z, stage);
+        } finally {
+            SiteDice.release(before);
+        }
+    }
+
+    /** Names a hot spring site's dice among everything else rolled from the world's seed. */
+    private static final long SPRING_DICE = 0x5CA1D1CEL;
+
+    /**
+     * Whether a pool here stays on the ground its site was held for: the chunks round the site's own that retrogen
+     * waits to have loaded (RetrogenHandler.SURFACE_REACH). A chain of terraces stepping down a slope past them ended
+     * wherever the loaded ground did, which hung on where the players were.
+     */
+    private static boolean onHeldGround(int x, int z, int px, int pz) {
+        int cx = x >> 4, cz = z >> 4;
+        return (px - POOL_REACH) >> 4 >= cx - SURFACE_REACH && (px + POOL_REACH) >> 4 <= cx + SURFACE_REACH
+                && (pz - POOL_REACH) >> 4 >= cz - SURFACE_REACH && (pz + POOL_REACH) >> 4 <= cz + SURFACE_REACH;
+    }
+
+    private static boolean placeSystem(ServerLevel level, int x, int z, int stage) {
         // Refuse unsuitable ground outright: shorelines, open water, cliff edges.
         int centre = TerrainProbe.groundY(level, x, z);
         if (centre == Integer.MIN_VALUE) return refused(x, z, "no ground");
@@ -101,7 +144,7 @@ public final class HotSpringSites {
                 .basinStrength(level, x, z);
         boolean inBasin = basinHere > 0.2;
         boolean terraced = !inBasin && relief >= 6;
-        int terraces = terraced ? 2 + level.random.nextInt(3) : 1;
+        int terraces = terraced ? 2 + SiteDice.of(level).nextInt(3) : 1;
 
         // Downhill as an angle from the gradient, nudged at each step so a chain follows the hill.
         int gxPlus = TerrainProbe.groundY(level, x + scan, z);
@@ -110,7 +153,7 @@ public final class HotSpringSites {
         int gzMinus = TerrainProbe.groundY(level, x, z - scan);
         double bearing = Math.atan2(gzMinus - gzPlus, gxMinus - gxPlus);
         if (gxPlus == gxMinus && gzPlus == gzMinus) {
-            bearing = level.random.nextDouble() * Math.PI * 2;   // dead flat: any way will do
+            bearing = SiteDice.of(level).nextDouble() * Math.PI * 2;   // dead flat: any way will do
         }
 
         int placed = 0;
@@ -123,16 +166,24 @@ public final class HotSpringSites {
         int matureR = HotSpringShape.radiusFor(chainStage);
 
         String why = "no pool could be built";
+        boolean held = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEEDED_SITES);
+        List<SpringSourceBlockEntity> built = new java.util.ArrayList<>();
         for (int i = 0; i < terraces; i++) {
+            if (held && !onHeldGround(x, z, px, pz)) { why = "the edge of the ground held for it"; break; }
             // A pool that would reach into an unloaded chunk ends the chain rather than loading it.
             if (!areaLoaded(level, (px - POOL_REACH) >> 4, (pz - POOL_REACH) >> 4,
                     (px + POOL_REACH) >> 4, (pz + POOL_REACH) >> 4)) { why = "an unloaded chunk within pool reach"; break; }
             // Every pool is a mineral water line run to maturity: the same builder as after a quake.
-            if (openSpring(level, px, pz, chainStage, stage)) placed++;
+            SpringSourceBlockEntity be = openSpringAt(level, px, pz, chainStage, stage);
+            if (be != null) {
+                placed++;
+                built.add(be);
+            }
             // Step downhill clear of this pool's widest wobbled edge, with bearing and stride varied so
             // the chain wanders.
-            int stride = (int) Math.ceil(matureR * 1.34) * 2 + 2 + level.random.nextInt(4);
-            bearing += (level.random.nextDouble() - 0.5) * 0.9;
+            int stride = (int) Math.ceil(matureR * 1.34) * 2 + 2 + SiteDice.of(level).nextInt(4);
+            bearing += (SiteDice.of(level).nextDouble() - 0.5) * 0.9;
             px += (int) Math.round(Math.cos(bearing) * stride);
             pz += (int) Math.round(Math.sin(bearing) * stride);
             int nextGround = TerrainProbe.groundY(level, px, pz);
@@ -144,11 +195,60 @@ public final class HotSpringSites {
             if (waterY <= lo - 6) break;
         }
         if (placed == 0) return refused(x, z, why);
+        int rills = layRills(level, built);
+        PLACED.increment();
         // Logged so the stage distribution can be counted.
         com.jeladastudios.ftsgeology.util.Diagnostics.info(
-                "Hot spring at {},{}: {} pool(s), stage {}, relief {}, basin {}",
-                x, z, placed, chainStage, relief, String.format("%.2f", basinHere));
+                "Hot spring at {},{}: {} pool(s), stage {}, relief {}, basin {}, {} running on into water",
+                x, z, placed, chainStage, relief, String.format("%.2f", basinHere), rills);
         return true;
+    }
+
+    /**
+     * The overflow of each pool of a system that spills into standing water, run to it as a thin stream (SPRING_RILLS):
+     * every way is found first, with the whole chain built, and only then laid, so no stream is taken for the water the
+     * next one runs into and none runs where a lower terrace was still to be built.
+     *
+     * @return how many pools got one
+     */
+    private static int layRills(ServerLevel level, List<SpringSourceBlockEntity> built) {
+        if (com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.active() || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SPRING_RILLS)) return 0;
+        List<HotSpringShape.Rill> ways = new java.util.ArrayList<>();
+        for (int i = 0; i < built.size(); i++) {
+            SpringSourceBlockEntity be = built.get(i);
+            long[] below = i + 1 < built.size() ? built.get(i + 1).poolCells() : null;
+            HotSpringShape.Rill r = HotSpringShape.overflow(level, be.poolCells(), be.waterLine(), be.stage(), below);
+            if (r != null) ways.add(r);
+        }
+        int laid = 0;
+        for (HotSpringShape.Rill r : ways) {
+            if (HotSpringShape.layRill(level, r)) laid++;
+        }
+        return laid;
+    }
+
+    /**
+     * Whether a pool here would reach over a rift's crack (FISSURE_LEVELS): its water laid over the crack's mouth hung
+     * over twenty blocks of air, and its floor of calcite filled the crack under it. Read every second column, the
+     * crack being five blocks across at its narrowest.
+     */
+    private static boolean overCrack(int x, int z, int stage) {
+        if (!com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FISSURE_LEVELS)) return false;
+        int reach = crackClearance(stage);
+        for (int dx = -reach; dx <= reach; dx += 2) {
+            for (int dz = -reach; dz <= reach; dz += 2) {
+                if (dx * dx + dz * dz > reach * reach) continue;
+                if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.inCrack(x + dx, z + dz)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** How far a pool of this stage reaches from its centre, blocks: its widest wobbled edge and a block of rim. */
+    public static int crackClearance(int stage) {
+        return (int) Math.ceil(HotSpringShape.radiusFor(stage) * 1.34) + 2;
     }
 
     /** How far under the pool the source sits: well below the deepest a quake digs. */
@@ -167,20 +267,30 @@ public final class HotSpringSites {
 
     /** Seats a mineral water line and runs it up to a spring. The only way a hot spring is built. */
     static boolean openSpring(ServerLevel level, int x, int z, int maxStage, int stage) {
+        return openSpringAt(level, x, z, maxStage, stage) != null;
+    }
+
+    /** {@link #openSpring}, giving the spring built, or null where none was. */
+    private static SpringSourceBlockEntity openSpringAt(ServerLevel level, int x, int z, int maxStage, int stage) {
         int ground = TerrainProbe.groundY(level, x, z);
-        if (ground == Integer.MIN_VALUE) return refused(x, z, "no ground for the pool");
-        if (ground <= level.getSeaLevel() + 2) return refused(x, z, "pool at sea level");
+        if (ground == Integer.MIN_VALUE) return unbuilt(x, z, "no ground for the pool");
+        if (ground <= level.getSeaLevel() + 2) return unbuilt(x, z, "pool at sea level");
+        if (overCrack(x, z, Math.max(maxStage, stage))) return unbuilt(x, z, "a rift's crack under the pool");
 
         BlockPos source = place(level, new BlockPos(x, ground, z), ground, maxStage);
-        if (source == null) return refused(x, z, "nowhere to seat the source");
-        if (!(level.getBlockEntity(source) instanceof SpringSourceBlockEntity be)) return refused(x, z, "source did not seat");
+        if (source == null) return unbuilt(x, z, "nowhere to seat the source");
+        if (!(level.getBlockEntity(source) instanceof SpringSourceBlockEntity be)) return unbuilt(x, z, "source did not seat");
 
         BlockPos vent = new BlockPos(x, ground, z);
         be.setVent(vent);
-        boolean built = be.growTo(level, stage);
-        if (built) boreConduit(level, source, ground);
-        else refused(x, z, "the pool would not grow");
-        return built;
+        if (!be.growTo(level, stage)) return unbuilt(x, z, "the pool would not grow");
+        boreConduit(level, source, ground);
+        return be;
+    }
+
+    private static SpringSourceBlockEntity unbuilt(int x, int z, String why) {
+        refused(x, z, why);
+        return null;
     }
 
     /**
@@ -213,7 +323,7 @@ public final class HotSpringSites {
     /** Seats a mineral water line with no spring yet, as a quake does; it bores up and grows a spring over days. */
     public static BlockPos seedSourceAt(ServerLevel level, int x, int z, int groundY) {
         return place(level, new BlockPos(x, groundY, z), groundY,
-                5 + level.random.nextInt(3));
+                5 + SiteDice.of(level).nextInt(3));
     }
 
     /**
@@ -347,18 +457,18 @@ public final class HotSpringSites {
         // Outward from the water: sinter shelf, a narrow green fringe, yellow, orange, and brown at the dry
         // edge. Older springs have more bands; a young one has only its own deposit.
         int[] band = {
-                1 + level.random.nextInt(2),   // the sinter shelf
-                stage >= 2 ? 1 + level.random.nextInt(2) : 0,   // green, the shallow fringe
-                stage >= 3 ? 2 + level.random.nextInt(3) : 0,   // yellow
-                stage >= 4 ? 2 + level.random.nextInt(3) : 0,   // orange
-                stage >= 4 ? 2 + level.random.nextInt(4) : 0,   // brown, coolest and driest
+                1 + SiteDice.of(level).nextInt(2),   // the sinter shelf
+                stage >= 2 ? 1 + SiteDice.of(level).nextInt(2) : 0,   // green, the shallow fringe
+                stage >= 3 ? 2 + SiteDice.of(level).nextInt(3) : 0,   // yellow
+                stage >= 4 ? 2 + SiteDice.of(level).nextInt(3) : 0,   // orange
+                stage >= 4 ? 2 + SiteDice.of(level).nextInt(4) : 0,   // brown, coolest and driest
         };
         int bandReach = 0;
         for (int b : band) bandReach += b;
         // Past the last mat, a sterile halo of poisoned crust that thins into the ground.
-        int halo = stage >= 4 ? 5 + level.random.nextInt(6) : 0;
+        int halo = stage >= 4 ? 5 + SiteDice.of(level).nextInt(6) : 0;
         int reach = bandReach + halo;
-        double phase = level.random.nextDouble() * Math.PI * 2;
+        double phase = SiteDice.of(level).nextDouble() * Math.PI * 2;
 
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
         int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
@@ -389,8 +499,8 @@ public final class HotSpringSites {
                     double out = (scaled - bandReach) / halo;   // 0 at the brown edge, 1 outside
                     if (out < 0.0 || out > 1.0) continue;
                     // Thins outward, so the crust breaks up instead of drawing another ring.
-                    if (level.random.nextDouble() > 1.0 - out) continue;
-                    b = haloBlock(level.random, bare);
+                    if (SiteDice.of(level).nextDouble() > 1.0 - out) continue;
+                    b = haloBlock(SiteDice.of(level), bare);
                     inHalo = true;
                 }
 
@@ -405,8 +515,8 @@ public final class HotSpringSites {
                 if (bank) {
                     int rise = g - waterY;
                     if (rise > BANK_REACH
-                            || level.random.nextDouble() < (rise - flat) / (double) (BANK_REACH - flat + 1)) continue;
-                    b = altered(b, level.random, bare);
+                            || SiteDice.of(level).nextDouble() < (rise - flat) / (double) (BANK_REACH - flat + 1)) continue;
+                    b = altered(b, SiteDice.of(level), bare);
                 }
                 // Never paint the floor under standing water, such as a neighbouring pool's bed.
                 if (!level.getBlockState(new BlockPos(x, g + 1, z)).getFluidState().isEmpty()) continue;

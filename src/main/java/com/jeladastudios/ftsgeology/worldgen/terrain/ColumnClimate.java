@@ -37,6 +37,20 @@ public final class ColumnClimate {
             return AltitudeBelts.snowLine(AltitudeBelts.summer(yearAtSea()) + AltitudeBelts.waver(x, z), sea, metres());
         }
 
+        /** Half the year's swing of the temperature at the sea, degrees: how far the summer stands over the year's mean. */
+        public double swing() {
+            return AltitudeBelts.summer(yearAtSea()) - yearAtSea();
+        }
+
+        /**
+         * The height of the snow line over a column at a sea-level temperature of {@code seaC}, with the line's own
+         * wavering there: the summer's line at {@link AltitudeBelts#summer}, the winter's at the year's mean less the
+         * swing, the line of any day between (SeasonalSnow).
+         */
+        public int snowLineAt(double seaC, int x, int z, int sea) {
+            return AltitudeBelts.snowLine(seaC + AltitudeBelts.waver(x, z), sea, metres());
+        }
+
         /** Between this and another, {@code t} of the way. */
         public At lerp(double t, At o) {
             return new At(Mth.lerp(t, temperature, o.temperature), Mth.lerp(t, humidity, o.humidity));

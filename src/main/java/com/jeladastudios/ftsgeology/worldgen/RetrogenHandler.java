@@ -187,6 +187,8 @@ public final class RetrogenHandler {
      * stage 4 pool, its bands, halo and runoff reach about 56 blocks from a centre inside the chunk.
      */
     static final int SURFACE_REACH = 4;
+    /** How far round a chunk its springs and vents ask about the large volcanoes, in blocks. */
+    private static final int VOLCANO_REACH = SURFACE_REACH * 16 + 16;
 
     /** True when every chunk in the box is loaded. Corners first, since they are the likeliest missing. */
     static boolean areaLoaded(ServerLevel level, int minCx, int minCz, int maxCx, int maxCz) {
@@ -279,10 +281,16 @@ public final class RetrogenHandler {
                     // volcano next to one that is already there.
                     if (!q.deepOnly() && !PROCESSED.contains(key)) {
                         // Springs and geysers read and write past the chunk, which would load an unloaded
-                        // neighbour on this thread. Held until the ground around it is in.
+                        // neighbour on this thread. Held until the ground around it is in, and the large volcanoes'
+                        // cells round it: worked out here they would stand on the server thread's blunt ground; and
+                        // in the relief world the ground tiles its springs' water table reads (WaterTable.groundReady).
                         ChunkPos cp = q.pos();
                         if (!areaLoaded(level, cp.x - SURFACE_REACH, cp.z - SURFACE_REACH,
-                                cp.x + SURFACE_REACH, cp.z + SURFACE_REACH)) {
+                                cp.x + SURFACE_REACH, cp.z + SURFACE_REACH)
+                                || !com.jeladastudios.ftsgeology.volcano.VolcanoField.readyAround(level,
+                                        cp.getMiddleBlockX(), cp.getMiddleBlockZ(), VOLCANO_REACH)
+                                || !com.jeladastudios.ftsgeology.hydrology.WaterTable.groundReady(level,
+                                        cp.getMinBlockX() + 8, cp.getMinBlockZ() + 8)) {
                             DEEP_CURRENT.add(key);
                             WAITING.add(new QueuedChunk(q.dimension(), cp, false));
                             finished = false;
@@ -348,7 +356,9 @@ public final class RetrogenHandler {
             ChunkPos cp = q.pos();
             if (level == null || level.getChunkSource().getChunkNow(cp.x, cp.z) == null) {
                 it.remove();
-            } else if (areaLoaded(level, cp.x - SURFACE_REACH, cp.z - SURFACE_REACH, cp.x + SURFACE_REACH, cp.z + SURFACE_REACH)) {
+            } else if (areaLoaded(level, cp.x - SURFACE_REACH, cp.z - SURFACE_REACH, cp.x + SURFACE_REACH, cp.z + SURFACE_REACH)
+                    && com.jeladastudios.ftsgeology.volcano.VolcanoField.readyAround(level, cp.getMiddleBlockX(), cp.getMiddleBlockZ(), VOLCANO_REACH)
+                    && com.jeladastudios.ftsgeology.hydrology.WaterTable.groundReady(level, cp.getMinBlockX() + 8, cp.getMinBlockZ() + 8)) {
                 QUEUE.add(q);
                 it.remove();
             }
@@ -419,6 +429,11 @@ public final class RetrogenHandler {
         GENERATED.incrementAndGet();
         GENERATED_BLOCKS.addAndGet(blocks);
         GENERATED_ORE.addAndGet(ore);
+    }
+
+    /** Whether a chunk's deep geology went in as it generated. */
+    public static boolean deepCurrent(ResourceKey<Level> dimension, ChunkPos pos) {
+        return DEEP_CURRENT.contains(dimension.location() + "@" + pos.toLong());
     }
 
     /** Records that a chunk's ground was painted while it generated, so retrogen leaves the painting out. */

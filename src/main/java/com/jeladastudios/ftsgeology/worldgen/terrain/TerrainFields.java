@@ -216,6 +216,12 @@ public final class TerrainFields {
      * the exact ones are read -- but only where the cached cell already puts the axis near.
      */
     public static double riftAxisDistance(long seed, GeologyParams p, int x, int z, double reach) {
+        // The relief world's plates are bent inside the plate model itself (see TectonicMap), and its rift is laid on
+        // that reading: the warp below, laid on top of it, put the axis strip hundreds of blocks off the rift's own axis.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
+            PlateSample s = TectonicMap.sampleSeededEdges(seed, x, z, p).first();
+            return continentalRift(s, reach) ? s.faultDistance() : -1;
+        }
         if (!continentalRift(edgesAt(seed, p, x, z).first(), reach + CELL_SLACK)) return -1;
         double h = p.horizontal();
         double wx = x + WARP_AMPLITUDE * h * twoOctaves(seed, x, z, WARP_SCALE * h, 0x77A1L);
@@ -232,6 +238,10 @@ public final class TerrainFields {
 
     /** The plate at the warped coordinate against its two nearest boundaries. */
     private static TectonicMap.Edges edgesAt(long seed, GeologyParams p, int x, int z) {
+        // The relief world bends its plates inside the plate model, and lays its ground on that reading (LargeForm).
+        // Bent again here, every reader of the plates -- the fault compass, the map, the quakes, the volcanoes' fault
+        // type, the rock -- stood up to 625 blocks off the ground's own belts and rifts.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) return TerrainCache.edges(seed, p, x, z);
         double h = p.horizontal();
         double wx = x + WARP_AMPLITUDE * h * twoOctaves(seed, x, z, WARP_SCALE * h, 0x77A1L);
         double wz = z + WARP_AMPLITUDE * h * twoOctaves(seed, x, z, WARP_SCALE * h, 0x3B2CL);
@@ -761,8 +771,9 @@ public final class TerrainFields {
      * summit, read the way {@link #landmark} reads it, faded to its edges. The crop's recorded peak was a quarter over
      * it, and a mountain made smaller by that measure came out a fifth lower than it needed to.
      */
-    private static double landmarkCrest(int which) {
-        return LANDMARK_CRESTS.computeIfAbsent(which, w -> {
+    public static double landmarkCrest(int which) {
+        return LANDMARK_CRESTS.computeIfAbsent(which + 16 * DemLibrary.landmarkSet(), k -> {
+            int w = which;
             double halfAlong = DemLibrary.landmarkHalfAlong(w), halfAcross = DemLibrary.landmarkHalfAcross(w);
             double top = 0.0;
             int n = 400;

@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.worldgen;
 
+import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
@@ -206,6 +207,299 @@ public final class HotSpringShape {
         }
     }
 
+    /** How far an overflow is followed for water to run into: the streak's own reach. */
+    private static final int RILL_REACH = 40;
+    /** The highest a stream falls into the water it reaches, blocks. */
+    private static final int RILL_FALL = 6;
+    /** The highest a stream's bank is built up from the ground beside it, blocks. */
+    private static final int BANK_HIGH = 4;
+
+    /**
+     * The way a pool's overflow takes to standing water (SPRING_RILLS): the cells it runs over, each {x, ground, z} as
+     * they are before it is laid, in order from the lip, and the water it runs into, {x, surface, z}, beside the last.
+     * Every step is to a side, never a corner, so the stream laid along it is one body of water.
+     */
+    public record Rill(int waterY, List<int[]> cells, int[] into) {}
+
+    /**
+     * The overflow of a pool of the given cells and water line as far as standing water: another terrace, a lake, a
+     * river, the sea. A terrace with one below it in its chain ({@code below}, that pool's cells) spills from the point of
+     * its rim nearest that pool and runs to it by level or falling ground, nearer at every step; any other runs from the
+     * lowest point of its rim down the steepest way, as its streak does ({@link #runoff}). Null where it reaches none
+     * within the streak's reach, would have to climb, goes over a drop of more than two blocks, or the pool is rimmed all
+     * round; the water then soaks into the crust it has laid, as it did before.
+     */
+    public static Rill overflow(ServerLevel level, long[] packed, int waterY, int stage, long[] below) {
+        if (stage < 3 || packed.length == 0 || waterY == Integer.MIN_VALUE) return null;
+        Set<Long> own = new HashSet<>();
+        for (long c : packed) own.add(c);
+        boolean aimed = below != null && below.length > 0;
+        int tx = aimed ? unpackX(below[0]) : 0, tz = aimed ? unpackZ(below[0]) : 0;
+
+        // The lip: the lowest ground beside the rim, the first of equals in the order the streak takes; for a terrace,
+        // the point of the rim at the water's level nearest the pool below.
+        Direction[] sides = {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
+        int lipX = 0, lipZ = 0, lowest = Integer.MAX_VALUE;
+        long nearest = Long.MAX_VALUE;
+        boolean found = false;
+        Set<Long> tested = new HashSet<>();
+        for (long c : packed) {
+            for (Direction d : sides) {
+                int nx = unpackX(c) + d.getStepX(), nz = unpackZ(c) + d.getStepZ();
+                long k = key(nx, nz);
+                if (own.contains(k) || !tested.add(k)) continue;
+                int g = TerrainProbe.groundY(level, nx, nz);
+                if (g == Integer.MIN_VALUE) continue;
+                if (aimed) {
+                    long d2 = (long) (nx - tx) * (nx - tx) + (long) (nz - tz) * (nz - tz);
+                    if (g < waterY || g > waterY + 1 || d2 >= nearest) continue;
+                    nearest = d2;
+                } else if (g >= lowest) {
+                    continue;
+                }
+                lowest = g;
+                lipX = nx;
+                lipZ = nz;
+                found = true;
+            }
+        }
+        // Rimmed all round, or a rim standing in the air over ground fallen away: nothing to lay a stream on.
+        if (!found || lowest > waterY + 1 || lowest < waterY) return none(packed, found ? "its lip at " + lowest + " against water at " + waterY : "no lip");
+
+        int x = lipX, z = lipZ, last = lowest;
+        int hx = Integer.signum(x - unpackX(packed[0])), hz = Integer.signum(z - unpackZ(packed[0]));
+        if (hx == 0 && hz == 0) hx = 1;
+        List<int[]> cells = new ArrayList<>();
+        Set<Long> walked = new HashSet<>();
+        for (int step = 0; step < RILL_REACH; step++) {
+            if (!walked.add(key(x, z))) return none(packed, "it came back to " + x + "," + z);
+            cells.add(new int[]{x, last, z});
+            int[] next = aimed ? stepToward(level, x, z, last, own, tx, tz) : rillStep(level, x, z, last, hx, hz, own);
+            if (next == null) return none(packed, "the ground rises at " + x + "," + z);   // it soaks away here
+            if (next[0] != x && next[2] != z) {
+                // A step to a corner goes by the lower of the two sides beside it, or the water would touch at an edge only.
+                int[] a = side(level, next[0], z), b = side(level, x, next[2]);
+                int[] by = a == null || own.contains(key(a[0], a[2])) ? b
+                        : b == null || own.contains(key(b[0], b[2])) ? a
+                        : a[1] <= b[1] ? a : b;
+                if (by == null || own.contains(key(by[0], by[2])) || by[1] > last + 1) return none(packed, "no side to a corner at " + x + "," + z);
+                if (TerrainProbe.hasFluidAbove(level, by[0], by[2])) return into(waterY, cells, level, by);
+                if (!walked.add(key(by[0], by[2]))) return none(packed, "it came back to " + by[0] + "," + by[2]);
+                cells.add(by);
+            }
+            if (TerrainProbe.hasFluidAbove(level, next[0], next[2])) return into(waterY, cells, level, next);
+            // A terrace's rim stands over the slope below it, and the water falls from it, as at Pamukkale; higher than
+            // that it is a cliff, and the water is spray before it reaches the ground.
+            if (last - next[1] > RILL_FALL) return none(packed, "a drop at " + next[0] + "," + next[2]);
+            hx = Integer.signum(next[0] - x); hz = Integer.signum(next[2] - z);
+            x = next[0]; last = next[1]; z = next[2];
+        }
+        return none(packed, "no water within reach");
+    }
+
+    /** No stream: says why at the verbose log, so where they are missing can be read. */
+    private static Rill none(long[] packed, String why) {
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{}: overflow runs into no water ({})", unpackX(packed[0]), unpackZ(packed[0]), why);
+        return null;
+    }
+
+    /** A column beside, as {x, ground, z}, or null where it has no ground. */
+    private static int[] side(ServerLevel level, int x, int z) {
+        int g = TerrainProbe.groundY(level, x, z);
+        return g == Integer.MIN_VALUE ? null : new int[]{x, g, z};
+    }
+
+    /**
+     * The way ends in the water of the column given: its surface is the highest water over its floor. Only standing water
+     * ends it: not lava, and not water running off somewhere, which a pool leaking at its edge had spread round it.
+     */
+    private static Rill into(int waterY, List<int[]> cells, ServerLevel level, int[] col) {
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos(col[0], col[1] + 1, col[2]);
+        net.minecraft.world.level.material.FluidState f = level.getBlockState(m).getFluidState();
+        if (!f.is(net.minecraft.tags.FluidTags.WATER) || !f.isSource()) return null;
+        int top = col[1] + 1;
+        while (!level.getBlockState(m.set(col[0], top + 1, col[2])).getFluidState().isEmpty()) top++;
+        return new Rill(waterY, cells, new int[]{col[0], top, col[2]});
+    }
+
+    /**
+     * The next cell on the way to the pool below a terrace: one never higher than here and nearer that pool's middle,
+     * the most nearer first, a fall counting a little for it. Null where every way nearer climbs.
+     */
+    private static int[] stepToward(ServerLevel level, int x, int z, int here, Set<Long> own, int tx, int tz) {
+        int[] best = null;
+        double bestScore = -Double.MAX_VALUE;
+        double now = Math.sqrt((double) (x - tx) * (x - tx) + (double) (z - tz) * (z - tz));
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                if (own.contains(key(x + dx, z + dz))) continue;
+                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                if (g == Integer.MIN_VALUE || g > here) continue;
+                double then = Math.sqrt((double) (x + dx - tx) * (x + dx - tx) + (double) (z + dz - tz) * (z + dz - tz));
+                if (then >= now) continue;
+                double score = (now - then) + 0.25 * (here - g);
+                if (score > bestScore) { bestScore = score; best = new int[]{x + dx, g, z + dz}; }
+            }
+        }
+        return best;
+    }
+
+    /** {@link #flowStep}, never back into the pool the water came out of. */
+    private static int[] rillStep(ServerLevel level, int x, int z, int here, int hx, int hz, Set<Long> own) {
+        int[] best = null;
+        double bestScore = -Double.MAX_VALUE;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx == 0 && dz == 0) continue;
+                if (own.contains(key(x + dx, z + dz))) continue;
+                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                if (g == Integer.MIN_VALUE || g > here) continue;
+                double dist = (dx != 0 && dz != 0) ? Math.sqrt(2.0) : 1.0;
+                double score = (here - g) / dist * 4.0 + (dx * hx + dz * hz) * 0.5;
+                if (score > bestScore) { bestScore = score; best = new int[]{x + dx, g, z + dz}; }
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Lays the stream along its way: in every cell the river's still water a block deep, cut down to the level it has
+     * come to and never above it, on a bed of the spring's crust; banked at the sides with crust where the ground beside
+     * comes out a block or two low; falling down the face of each step it comes down, and over the water it runs into where
+     * that stands lower. Nothing is written unless all of it can be: no player's block, nothing over air.
+     *
+     * @return whether it was laid
+     */
+    public static boolean layRill(ServerLevel level, Rill r) {
+        List<int[]> cells = r.cells();
+        int n = cells.size();
+        int[] w = new int[n];
+        for (int i = 0; i < n; i++) w[i] = i == 0 ? r.waterY() : Math.min(cells.get(i)[1], w[i - 1]);
+        int[] t = r.into();
+        int lastW = w[n - 1];
+        if (t[1] > lastW || lastW - t[1] > RILL_FALL) return unlaid(r, "the water it reaches stands at " + t[1] + ", the stream at " + lastW);
+
+        Set<Long> path = new HashSet<>();
+        for (int[] c : cells) path.add(key(c[0], c[2]));
+        path.add(key(t[0], t[2]));
+
+        java.util.Map<BlockPos, BlockState> writes = new java.util.LinkedHashMap<>();
+        BlockState water = ModBlocks.RIVER_WATER.get().defaultBlockState();
+        BlockState falling = water.setValue(net.minecraft.world.level.block.LiquidBlock.LEVEL, 8);
+        Direction[] sides = {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
+        for (int i = 0; i < n; i++) {
+            int[] c = cells.get(i);
+            int x = c[0], z = c[2], g = c[1], y = w[i];
+            int[] to = i + 1 < n ? cells.get(i + 1) : t;
+            int way = com.jeladastudios.ftsgeology.fluid.RiverWaterFluid.wayOf(to[0] - x, to[2] - z);
+            // Cut down to the water's level: only what the land laid down, never a build.
+            for (int yy = y + 1; yy <= g; yy++) {
+                BlockState s = level.getBlockState(new BlockPos(x, yy, z));
+                if (s.isAir()) continue;
+                if (!cuttable(s)) return unlaid(r, "a block it cannot cut at " + x + "," + yy + "," + z);
+                writes.put(new BlockPos(x, yy, z), Blocks.AIR.defaultBlockState());
+            }
+            BlockState at = level.getBlockState(new BlockPos(x, y, z));
+            if (!at.isAir() && !cuttable(at) && at.getFluidState().isEmpty()) return unlaid(r, "a block in its way at " + x + "," + y + "," + z);
+            writes.put(new BlockPos(x, y, z), water.setValue(com.jeladastudios.ftsgeology.fluid.RiverWaterFluid.FLOW, way));
+            BlockPos bed = new BlockPos(x, y - 1, z);
+            BlockState under = level.getBlockState(bed);
+            if (under.isAir() || !under.getFluidState().isEmpty()) return unlaid(r, "nothing under it at " + x + "," + y + "," + z);
+            if (cuttable(under)) writes.put(bed, deposit(level));
+            // Down the face of the step it came down, falling the way it runs.
+            if (i > 0 && y < w[i - 1]) {
+                int[] from = cells.get(i - 1);
+                BlockState fall = falling.setValue(com.jeladastudios.ftsgeology.fluid.RiverWaterFluid.FLOW,
+                        com.jeladastudios.ftsgeology.fluid.RiverWaterFluid.wayOf(x - from[0], z - from[2]));
+                for (int yy = y + 1; yy <= w[i - 1]; yy++) {
+                    BlockPos p = new BlockPos(x, yy, z);
+                    BlockState s = level.getBlockState(p);
+                    if (!writes.containsKey(p) && !s.isAir() && !TerrainProbe.isVegetation(s)) return unlaid(r, "a block where it falls at " + x + "," + yy + "," + z);
+                    writes.put(p, fall);
+                }
+            }
+            // Banks: the side at the water's level must hold it, a block of crust on ground a block low.
+            for (Direction d : sides) {
+                int sx = x + d.getStepX(), sz = z + d.getStepZ();
+                if (path.contains(key(sx, sz))) continue;
+                BlockPos side = new BlockPos(sx, y, sz);
+                BlockState s = level.getBlockState(side);
+                if (!s.getFluidState().isEmpty()) continue;            // water beside: one body
+                if (!s.isAir() && !TerrainProbe.isVegetation(s)) continue;
+                // A bank down to the ground, as high as the terrace's own rim stands over the slope at most; where the
+                // side looks down on water, the pool sunk into the slope below, the stream spills over into it there too.
+                int foot = y - 1;
+                BlockState fs = level.getBlockState(new BlockPos(sx, foot, sz));
+                while (foot > y - RILL_FALL && open(fs) && fs.getFluidState().isEmpty()) {
+                    foot--;
+                    fs = level.getBlockState(new BlockPos(sx, foot, sz));
+                }
+                if (fs.getFluidState().is(net.minecraft.tags.FluidTags.WATER)) {
+                    BlockState spill = falling.setValue(com.jeladastudios.ftsgeology.fluid.RiverWaterFluid.FLOW,
+                            com.jeladastudios.ftsgeology.fluid.RiverWaterFluid.wayOf(sx - x, sz - z));
+                    for (int yy = foot + 1; yy <= y; yy++) writes.put(new BlockPos(sx, yy, sz), spill);
+                    continue;
+                }
+                if (open(fs) || y - foot > BANK_HIGH)
+                    return unlaid(r, "ground falling away beside it at " + sx + "," + y + "," + sz);
+                for (int yy = foot + 1; yy <= y; yy++) writes.put(new BlockPos(sx, yy, sz), deposit(level));
+            }
+            for (int yy = y + 1; yy <= y + 2; yy++) {
+                BlockPos p = new BlockPos(x, yy, z);
+                if (!writes.containsKey(p) && TerrainProbe.isVegetation(level.getBlockState(p))) writes.put(p, Blocks.AIR.defaultBlockState());
+            }
+        }
+        // Over the water it runs into, where that stands lower than the stream.
+        if (lastW > t[1]) {
+            int[] from = cells.get(n - 1);
+            BlockState fall = falling.setValue(com.jeladastudios.ftsgeology.fluid.RiverWaterFluid.FLOW,
+                    com.jeladastudios.ftsgeology.fluid.RiverWaterFluid.wayOf(t[0] - from[0], t[2] - from[2]));
+            for (int yy = t[1] + 1; yy <= lastW; yy++) {
+                BlockPos p = new BlockPos(t[0], yy, t[2]);
+                BlockState s = level.getBlockState(p);
+                if (!s.isAir() && !TerrainProbe.isVegetation(s)) return unlaid(r, "a block over the water it reaches at " + t[0] + "," + yy + "," + t[2]);
+                writes.put(p, fall);
+            }
+        }
+        for (java.util.Map.Entry<BlockPos, BlockState> e : writes.entrySet()) level.setBlock(e.getKey(), e.getValue(), FLAGS);
+        RILLS.increment();
+        return true;
+    }
+
+    /** Not laid: says why at the verbose log. */
+    private static boolean unlaid(Rill r, String why) {
+        int[] lip = r.cells().get(0);
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("Overflow from {},{} not laid ({})", lip[0], lip[2], why);
+        return false;
+    }
+
+    /** Laid so far, for the cost readout. */
+    private static final java.util.concurrent.atomic.LongAdder RILLS = new java.util.concurrent.atomic.LongAdder();
+
+    public static long rills() {
+        return RILLS.sum();
+    }
+
+    /** Nothing to hold water up: air, water or a plant. */
+    private static boolean open(BlockState s) {
+        return s.isAir() || !s.getFluidState().isEmpty() || TerrainProbe.isVegetation(s);
+    }
+
+    /** Ground a stream may be cut into: anything the land laid down, nothing anyone built, nothing that holds a block entity. */
+    private static boolean cuttable(BlockState s) {
+        if (s.isAir() || !s.getFluidState().isEmpty()) return false;
+        if (s.is(Blocks.BEDROCK) || s.hasBlockEntity()) return false;
+        return TerrainProbe.isVegetation(s) || !EruptionHandler.isPlayerPlaced(s);
+    }
+
+    /** The crust a stream lays on its bed and banks: mostly travertine, some sinter. */
+    private static BlockState deposit(ServerLevel level) {
+        return SiteDice.of(level).nextInt(3) == 0
+                ? ModBlocks.SINTER.get().defaultBlockState()
+                : ModBlocks.TRAVERTINE.get().defaultBlockState();
+    }
+
     /**
      * The next cell the overflow runs to: downhill if there is one, otherwise straight on across level
      * ground. Minecraft slopes are staircases of flats, so a walk that needs a strictly lower neighbour
@@ -237,7 +531,7 @@ public final class HotSpringShape {
             for (int dz = -width; dz <= width; dz++) {
                 if (dx * dx + dz * dz > width * width + width) continue;
                 // Ragged at the sides, solid down the middle.
-                if ((dx != 0 || dz != 0) && level.random.nextInt(3) == 0) continue;
+                if ((dx != 0 || dz != 0) && SiteDice.of(level).nextInt(3) == 0) continue;
 
                 int g = TerrainProbe.groundY(level, x + dx, z + dz);
                 if (g == Integer.MIN_VALUE || Math.abs(g - y) > 1) continue;
@@ -252,9 +546,9 @@ public final class HotSpringShape {
 
                 TerrainProbe.clearVegetation(level, x + dx, g, z + dz, 2);
                 // Pale carbonate, brighter than the halo it crosses, so it reads as a streak.
-                BlockState put = level.random.nextInt(5) == 0
+                BlockState put = SiteDice.of(level).nextInt(5) == 0
                         ? Blocks.CALCITE.defaultBlockState()
-                        : level.random.nextInt(2) == 0
+                        : SiteDice.of(level).nextInt(2) == 0
                             ? ModBlocks.TRAVERTINE.get().defaultBlockState()
                             : ModBlocks.SINTER.get().defaultBlockState();
                 level.setBlock(at, put, FLAGS);
@@ -320,8 +614,8 @@ public final class HotSpringShape {
 
     /** The pool as one connected region at the water line: a flood fill to a wobbled edge. */
     private static List<BlockPos> poolCells(ServerLevel level, int x, int z, int radius, int waterY) {
-        double phaseA = level.random.nextDouble() * Math.PI * 2;
-        double phaseB = level.random.nextDouble() * Math.PI * 2;
+        double phaseA = SiteDice.of(level).nextDouble() * Math.PI * 2;
+        double phaseB = SiteDice.of(level).nextDouble() * Math.PI * 2;
 
         List<BlockPos> out = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
@@ -431,8 +725,13 @@ public final class HotSpringShape {
                     BlockPos edge = new BlockPos(x, waterY + dy, z);
                     BlockState s = level.getBlockState(edge);
                     if (EruptionHandler.isPlayerPlaced(s)) continue;
+                    // The river's still water beside is the pool's own overflow running off (SPRING_RILLS): a rebuild
+                    // walling it over cut the stream off from the pool.
                     boolean holdsWater = !s.isAir() && s.getFluidState().isEmpty()
-                            && !TerrainProbe.isVegetation(s);
+                            && !TerrainProbe.isVegetation(s)
+                            || s.getFluidState().getType() instanceof com.jeladastudios.ftsgeology.fluid.RiverWaterFluid
+                            && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                                    com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SPRING_RILLS);
                     if (holdsWater) continue;
                     level.setBlock(edge, crust, FLAGS);
                 }
@@ -442,7 +741,7 @@ public final class HotSpringShape {
                 BlockState s = level.getBlockState(lip);
                 if (EruptionHandler.isPlayerPlaced(s)) continue;
                 if (!s.isAir() && !TerrainProbe.isVegetation(s)) continue;
-                if (level.random.nextInt(3) != 0) continue;
+                if (SiteDice.of(level).nextInt(3) != 0) continue;
                 level.setBlock(lip, crust, FLAGS);
             }
         }

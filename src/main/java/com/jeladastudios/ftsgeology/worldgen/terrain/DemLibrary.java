@@ -41,6 +41,12 @@ public final class DemLibrary {
      */
     public static final String[] LANDMARKS = {"everest", "k2", "matterhorn"};
     private static final String[] LANDMARK_FILES = {"land_everest", "land_k2", "land_matterhorn"};
+    /**
+     * The same three cut again from Copernicus GLO-30 at thirty metres (round 184), in the very frames of the ninety
+     * metre ones: worlds made since {@link WorldgenRevision#SHARP_LANDMARKS}. At ninety metres a summit's horn and its
+     * ridges were rounded off, and the Matterhorn's faces lay back at forty degrees.
+     */
+    private static final String[] LANDMARK_FILES_30 = {"land30_everest", "land30_k2", "land30_matterhorn"};
 
     /** A crop's length along the range, less its overlap, in metres. */
     private static final double PERIOD = 400 * 90.0;
@@ -53,43 +59,156 @@ public final class DemLibrary {
         static final Crop[] YOUNG_TALL = load(HIGH);
         static final Crop[] WORN_ALL = load(WORN);
         static final Crop[] LANDMARK = load(LANDMARK_FILES);
+        static final Crop[] LANDMARK_30 = load(LANDMARK_FILES_30);
+    }
+
+    /** The named mountains' crops for the world running: the thirty metre ones since SHARP_LANDMARKS, if they loaded. */
+    private static Crop[] landmarks() {
+        return WorldgenRevision.has(WorldgenRevision.SHARP_LANDMARKS) && Holder.LANDMARK_30.length == LANDMARKS.length
+                ? Holder.LANDMARK_30 : Holder.LANDMARK;
+    }
+
+    /** Which set of crops the world running reads, for the caches built over them: 1 the thirty metre ones, else 0. */
+    public static int landmarkSet() {
+        return landmarks() == Holder.LANDMARK_30 ? 1 : 0;
     }
 
     /** Whether the three named mountains are all there; without them nothing is placed at all. */
     public static boolean landmarksReady() {
-        return Holder.LANDMARK.length == LANDMARKS.length;
+        return landmarks().length == LANDMARKS.length;
     }
 
     /** How far a named mountain's crop reaches from its middle, in metres: half its short side and half its long one. */
     public static double landmarkHalfAcross(int which) {
-        Crop c = Holder.LANDMARK[which];
+        Crop c = landmarks()[which];
         return (c.h - 1) / 2.0 * c.mpp;
     }
 
     public static double landmarkHalfAlong(int which) {
-        Crop c = Holder.LANDMARK[which];
+        Crop c = landmarks()[which];
         return (c.w - 1) / 2.0 * c.mpp;
     }
 
     /** The tallest of the three over its own valley floor, in metres: what the lift is measured against. */
     public static double landmarkTallest() {
         double top = 0.0;
-        for (Crop c : Holder.LANDMARK) top = Math.max(top, c.peak);
+        for (Crop c : landmarks()) top = Math.max(top, c.peak);
         return top;
     }
 
     /** One named mountain's top over its own valley floor, in metres. */
     public static double landmarkPeak(int which) {
-        return Holder.LANDMARK[which].peak;
+        return landmarks()[which].peak;
     }
 
     /** One named mountain's height in metres over its own valley floor, at a point measured from its middle. */
     public static double landmark(int which, double along, double across) {
-        Crop c = Holder.LANDMARK[which];
+        Crop c = landmarks()[which];
+        double h = sample(c, along, across);
+        Summit s = summit(which);
+        return s == null ? h : Math.max(h, s.horn(along, across));
+    }
+
+    private static double sample(Crop c, double along, double across) {
         double u = (c.w - 1) / 2.0 + along / c.mpp;
         double v = (c.h - 1) / 2.0 - across / c.mpp;
         if (u < 0 || v < 0 || u > c.w - 1 || v > c.h - 1) return 0.0;
         return bicubic(c, u, v);
+    }
+
+    /**
+     * Where each named mountain's own summit lies in its thirty metre crop, in metres from the crop's middle (round 186);
+     * looked for round these points. The crops were cut in the ninety metre ones' frames, which were not drawn round the
+     * summits: Everest's lies five kilometres off its crop's middle and K2's nine, and in the Matterhorn's crop the Dom
+     * and the Weisshorn stand over the Matterhorn.
+     */
+    private static final double[][] SUMMIT_NEAR_30 = {{-1832, 5096}, {-5173, 7393}, {260, 944}};
+    /**
+     * How much of each summit thirty metres of radar cut off, in metres: the Matterhorn's horn is 4,478 m high and its
+     * crop reaches 4,325 there. Everest's and K2's lose less, and stand under the world's roof besides.
+     */
+    private static final double[] HORN_30 = {0.0, 0.0, 153.0};
+    /**
+     * How far under its summit the faces a horn is drawn up from are read, in metres, in how many directions, and the
+     * most they are looked for. Up to there the crop's faces stand at their own slopes; over it they are carried on up
+     * to the summit, steeper the nearer the faces come in, so the ridges go on as ridges and the horn comes to a point
+     * where thirty metres had rounded it into a dome.
+     */
+    private static final double HORN_RING = 150.0, HORN_MOST = 1000.0;
+    private static final int HORN_DIRS = 72;
+
+    /** A crop's own summit: where it lies, its top over the crop's floor with its horn, and the horn's reach. */
+    private record Summit(double along, double across, double top, double ring, double[] reach, double most) {
+
+        /** The horn's height at a point, or minus infinity off it. */
+        double horn(double a, double c) {
+            if (reach == null) return Double.NEGATIVE_INFINITY;
+            double dx = a - along, dz = c - across;
+            double d = Math.sqrt(dx * dx + dz * dz);
+            if (d >= most) return Double.NEGATIVE_INFINITY;
+            double t = Math.atan2(dz, dx) / (2 * Math.PI) * HORN_DIRS;
+            if (t < 0) t += HORN_DIRS;
+            int i = (int) t;
+            double f = t - i, r = reach[i % HORN_DIRS] * (1 - f) + reach[(i + 1) % HORN_DIRS] * f;
+            if (d >= r) return Double.NEGATIVE_INFINITY;
+            return top - (top - ring) * d / r;
+        }
+    }
+
+    private static final class Summits {
+        static final Summit[] SET_30 = summits(Holder.LANDMARK_30, SUMMIT_NEAR_30, HORN_30);
+    }
+
+    /** The world running's named mountain's own summit, or null where its crops record none (the ninety metre ones). */
+    private static Summit summit(int which) {
+        if (landmarkSet() != 1 || which >= Summits.SET_30.length) return null;
+        return Summits.SET_30[which];
+    }
+
+    /** A named mountain's own summit over its crop's floor in metres, horn and all; NaN where none is recorded. */
+    public static double landmarkSummitTop(int which) {
+        Summit s = summit(which);
+        return s == null ? Double.NaN : s.top();
+    }
+
+    /** Where a named mountain's own summit lies from its crop's middle, {along, across} in metres; null where none is. */
+    public static double[] landmarkSummitAt(int which) {
+        Summit s = summit(which);
+        return s == null ? null : new double[] {s.along(), s.across()};
+    }
+
+    private static Summit[] summits(Crop[] crops, double[][] near, double[] horn) {
+        if (crops.length != near.length) return new Summit[0];
+        Summit[] out = new Summit[crops.length];
+        for (int w = 0; w < crops.length; w++) {
+            Crop c = crops[w];
+            double best = -1, ba = near[w][0], bc = near[w][1];
+            for (double a = near[w][0] - 600; a <= near[w][0] + 600; a += 3) {
+                for (double cc = near[w][1] - 600; cc <= near[w][1] + 600; cc += 3) {
+                    double m = sample(c, a, cc);
+                    if (m > best) {
+                        best = m;
+                        ba = a;
+                        bc = cc;
+                    }
+                }
+            }
+            double[] reach = null;
+            double most = 0;
+            if (horn[w] > 0) {
+                reach = new double[HORN_DIRS];
+                for (int i = 0; i < HORN_DIRS; i++) {
+                    double t = 2 * Math.PI * i / HORN_DIRS, r = 0;
+                    while (r < HORN_MOST && sample(c, ba + Math.cos(t) * r, bc + Math.sin(t) * r) > best - HORN_RING) r += 5;
+                    reach[i] = Math.max(r, 5);
+                    most = Math.max(most, reach[i]);
+                }
+            }
+            out[w] = new Summit(ba, bc, best + horn[w], best - HORN_RING, reach, most);
+            GeysersMod.LOGGER.info("Named mountain {}'s summit in its crop: {} m over its floor at {}, {}{}", LANDMARKS[w],
+                    Math.round(best + horn[w]), Math.round(ba), Math.round(bc), horn[w] > 0 ? ", horn " + Math.round(horn[w]) + " m" : "");
+        }
+        return out;
     }
 
     /** Whether the crops loaded, for the terrain to fall back on its own relief if they did not. */

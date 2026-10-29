@@ -32,7 +32,12 @@ public final class KeepOverworld {
         BiomeSource parent = theirs.generator().getBiomeSource();
         if (parent instanceof GeologyBiomeSource g) parent = g.parent();
         BiomeSource biomes = mine.getBiomeSource() instanceof GeologyBiomeSource g ? g.withParent(parent) : parent;
-        LevelStem kept = new LevelStem(ours.type(), new GeologyChunkGenerator(biomes, mine.generatorSettings()));
+        // The same kind of generator as chosen: the relief world's own, rebuilt as the plain one, lost its fill and with it
+        // its terrain's every setting, and ran on with none of them.
+        GeologyChunkGenerator generator = mine instanceof com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator
+                ? new com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator(biomes, mine.generatorSettings())
+                : new GeologyChunkGenerator(biomes, mine.generatorSettings());
+        LevelStem kept = new LevelStem(ours.type(), generator);
         MappedRegistry<LevelStem> out = new MappedRegistry<>(Registries.LEVEL_STEM, Lifecycle.experimental());
         for (Map.Entry<ResourceKey<LevelStem>, LevelStem> e : packs.entrySet()) {
             boolean over = e.getKey().equals(LevelStem.OVERWORLD);

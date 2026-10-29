@@ -40,12 +40,15 @@ import net.minecraft.world.level.levelgen.SurfaceRules;
  * holds its plants steeper ({@link #steepRise}), bare and green ground meet in patches rather than on a line, the scree
  * thins out from the tree line to the snow line, and low scree in a wet climate is partly grown over.</p>
  */
-public record LithologyRule(boolean steepOnly, boolean bare) implements SurfaceRules.RuleSource {
+public record LithologyRule(boolean steepOnly, boolean bare, int rise) implements SurfaceRules.RuleSource {
 
     public static final KeyDispatchDataCodec<LithologyRule> CODEC = KeyDispatchDataCodec.of(
             RecordCodecBuilder.mapCodec(i -> i.group(
                     Codec.BOOL.optionalFieldOf("steep_only", false).forGetter(LithologyRule::steepOnly),
-                    Codec.BOOL.optionalFieldOf("bare", false).forGetter(LithologyRule::bare)
+                    Codec.BOOL.optionalFieldOf("bare", false).forGetter(LithologyRule::bare),
+                    // A rise of its own for a steep face, whatever the climate: a snowfield sheds its snow far less steep
+                    // than a slope sheds its soil.
+                    Codec.INT.optionalFieldOf("rise", 0).forGetter(LithologyRule::rise)
             ).apply(i, LithologyRule::new)));
 
     /** How much the ground must climb across two blocks for a column to count as a cliff (worlds made before GREENER_GROUND). */
@@ -74,6 +77,8 @@ public record LithologyRule(boolean steepOnly, boolean bare) implements SurfaceR
     private static final double WET_FROM = -0.1, WET_FULL = 0.4;
     /** Blocks under the tree line over which plants come back to steep ground. */
     private static final double TREE_LINE_FADE = 12.0;
+    /** Over the tree line (ALPINE_FACES): the rise across two blocks that goes bare, and the band it comes in over. */
+    private static final double ALPINE_RISE = 2.0, ALPINE_FADE = 12.0;
     private static final int SEA = 63;
 
     /**
@@ -112,8 +117,8 @@ public record LithologyRule(boolean steepOnly, boolean bare) implements SurfaceR
     @Override
     public SurfaceRules.SurfaceRule apply(SurfaceRules.Context context) {
         if (!GeyserConfig.LITHOLOGY.get()) return (x, y, z) -> null;
-        Pass pass = new Pass(context.chunk, TerrainContext.seed(), steepOnly, bare);
-        if (steepOnly && WorldgenRevision.has(WorldgenRevision.GREENER_GROUND)) {
+        Pass pass = new Pass(context.chunk, TerrainContext.seed(), steepOnly, bare, rise);
+        if (steepOnly && rise <= 0 && WorldgenRevision.has(WorldgenRevision.GREENER_GROUND)) {
             pass.climate = ColumnClimate.corners(context.chunk.getPos().getMinBlockX(), context.chunk.getPos().getMinBlockZ());
         }
         return pass;
@@ -124,6 +129,7 @@ public record LithologyRule(boolean steepOnly, boolean bare) implements SurfaceR
         private final ChunkAccess chunk;
         private final long seed;
         private final boolean steepOnly, bare;
+        private final int rise;
         private final Column[] columns = new Column[256];
         private final int[] grounds = new int[256];
         /** 0 not yet looked at, 1 gentle, 2 a cliff. */
@@ -135,7 +141,8 @@ public record LithologyRule(boolean steepOnly, boolean bare) implements SurfaceR
         /** The chunk's corners' climate, in worlds made since GREENER_GROUND; null before, and the old rules hold. */
         ColumnClimate.At[] climate;
 
-        Pass(ChunkAccess chunk, long seed, boolean steepOnly, boolean bare) {
+        Pass(ChunkAccess chunk, long seed, boolean steepOnly, boolean bare, int rise) {
+            this.rise = rise;
             this.chunk = chunk;
             this.seed = seed;
             this.steepOnly = steepOnly;
@@ -196,7 +203,9 @@ public record LithologyRule(boolean steepOnly, boolean bare) implements SurfaceR
                 int spanX = (east - west) * (lx == 0 || lx == 15 ? 2 : 1);
                 int spanZ = (south - north) * (lz == 0 || lz == 15 ? 2 : 1);
                 boolean cliff;
-                if (climate == null) {
+                if (rise > 0) {
+                    cliff = Math.abs(spanX) >= rise || Math.abs(spanZ) >= rise;
+                } else if (climate == null) {
                     cliff = Math.abs(spanX) >= STEEP_RISE || Math.abs(spanZ) >= STEEP_RISE;
                 } else {
                     // Where plants can hold the slope, no hard line at the threshold: the chance of bare rock climbs over
@@ -207,6 +216,14 @@ public record LithologyRule(boolean steepOnly, boolean bare) implements SurfaceR
                     ColumnClimate.At here = ColumnClimate.blend(climate, lx, lz);
                     int ground = height(lx, lz);
                     double need = steepRise(here, x, z, ground), band = SOFT_BAND * green(here, x, z, ground);
+                    // From ALPINE_FACES on, over the tree line a slope of forty-five degrees sheds its soil: grass, podzol
+                    // and coarse earth held on high faces up to fifty-six. Coming in over a band, in patches.
+                    if (WorldgenRevision.has(WorldgenRevision.ALPINE_FACES)) {
+                        double over = Mth.clamp((ground - here.treeLine(x, z, SEA)) / ALPINE_FADE, 0.0, 1.0);
+                        if (over >= 1.0 || over > 0.0 && 0.5 + 0.5 * ValueNoise.noise(x + 2713, z - 5119, BARE_GRAIN) < over) {
+                            need = Math.min(need, ALPINE_RISE);
+                        }
+                    }
                     if (band <= 0.0) {
                         cliff = rise >= need;
                     } else {
@@ -313,14 +330,49 @@ public record LithologyRule(boolean steepOnly, boolean bare) implements SurfaceR
      * the model has nothing particular to say, or where the world is not one of the mod's own (see the API).
      */
     public static BlockState rockState(net.minecraft.server.level.ServerLevel level, int x, int y, int z) {
+        return rockState(level, level, x, y, z);
+    }
+
+    /**
+     * The same from a worldgen feature: the ground read off the region the feature is given, whose chunks are in hand,
+     * never off the level, which would wait on the server thread for the chunk -- and the server thread, waiting for
+     * the feature, never gives it (Feel the Nature's river-bank feature, round 171). The column must lie in the region.
+     */
+    public static BlockState rockState(net.minecraft.world.level.WorldGenLevel region, int x, int y, int z) {
+        return rockState(region.getLevel(), region, x, y, z);
+    }
+
+    private static BlockState rockState(net.minecraft.server.level.ServerLevel level, net.minecraft.world.level.LevelReader heights,
+                                        int x, int y, int z) {
         if (!com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level) || !GeyserConfig.LITHOLOGY.get()) {
             return States.ALL[Rock.STONE.ordinal()];
         }
         long seed = TerrainContext.seed();
         Column c = Lithology.column(seed, TerrainContext.params(), x, z);
-        int ground = level.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z) - 1;
+        int ground = heights.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z) - 1;
         Rock r = Lithology.rockAt(seed, c, x, y, z, ground);
         return States.ALL[(r == Rock.KEEP ? Rock.STONE : r).ordinal()];
+    }
+
+    /**
+     * The bare rock a column's surface shows at {@code ground}, as the bare rule lays it, without a level or a chunk:
+     * for the far view's map, which drew every bare slope plain stone whatever the range was made of.
+     */
+    public static BlockState surfaceRock(int x, int z, int ground) {
+        long seed = TerrainContext.seed();
+        Column c = Lithology.column(seed, TerrainContext.params(), x, z);
+        Rock r = Lithology.rockAt(seed, c, x, ground, z, ground);
+        return States.ALL[(r == Rock.KEEP ? Rock.STONE : r).ordinal()];
+    }
+
+    /**
+     * The rock a block deep in a column is, as the plain rule ({@code fts_geology:lithology}, neither steep nor bare)
+     * would make it, or null where that rule leaves the stone as it is. For the relief world, which lays the deep rock
+     * with its fill instead of through the surface rules.
+     */
+    public static BlockState deep(long seed, Column c, int x, int y, int z, int ground, Lithology.Cursor cur) {
+        Rock r = Lithology.rockAt(seed, c, x, y, z, ground, cur);
+        return r == Rock.KEEP || r == Rock.STONE ? null : States.ALL[r.ordinal()];
     }
 
     /** The blocks the rocks are, looked up once the blocks exist. */

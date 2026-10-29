@@ -42,4 +42,8 @@ public final class ModDensityFunctions {
     /** The plate model's continents, erosion, ridge factor and relief. See {@link PlateDensity}. */
     public static final DeferredHolder<MapCodec<? extends DensityFunction>, MapCodec<? extends DensityFunction>> PLATE =
             DENSITY_FUNCTIONS.register("plate", () -> PlateDensity.CODEC.codec());
+
+    /** The relief world's ground as the router reads it. See {@link com.jeladastudios.ftsgeology.worldgen.relief.ReliefDensity}. */
+    public static final DeferredHolder<MapCodec<? extends DensityFunction>, MapCodec<? extends DensityFunction>> RELIEF =
+            DENSITY_FUNCTIONS.register("relief", () -> com.jeladastudios.ftsgeology.worldgen.relief.ReliefDensity.CODEC.codec());
 }

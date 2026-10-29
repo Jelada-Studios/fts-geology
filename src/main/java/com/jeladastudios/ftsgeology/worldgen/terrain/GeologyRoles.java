@@ -83,6 +83,10 @@ public final class GeologyRoles {
 
     /** The rule, with or without the plains' bodies (see {@link #alluvial}), for a tool to set the two side by side. */
     public static Role decide(long seed, GeologyParams p, int x, int z, boolean bodies) {
+        // The relief world reads its roles off its own large form, which the plates' old fields do not match.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
+            return com.jeladastudios.ftsgeology.worldgen.relief.ReliefRoles.decide(seed, p, x, z);
+        }
         PlateSample s = TerrainFields.sampleAt(seed, p, x, z);
         FaultType k = s.boundaryType();
         double a = TerrainFields.across(s, p);

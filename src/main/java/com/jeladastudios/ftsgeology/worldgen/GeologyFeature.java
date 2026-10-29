@@ -39,6 +39,16 @@ public class GeologyFeature extends Feature<NoneFeatureConfiguration> {
     public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> context) {
         WorldGenLevel level = context.level();
         ChunkPos cp = new ChunkPos(context.origin());
+        // The relief world does this in its fill's own task (ReliefChunkGenerator), off the feature step's one queue.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                && RetrogenHandler.deepCurrent(level.getLevel().dimension(), cp)) {
+            return false;
+        }
+        return generate(level, cp);
+    }
+
+    /** The chunk's underground geology, written into {@code level}: in the feature step, or by a generator itself. */
+    public static boolean generate(WorldGenLevel level, ChunkPos cp) {
         int placed = 0, ore = 0;
         try {
             if (!GeyserConfig.GEOLOGY_AT_GENERATION.get()) return false;

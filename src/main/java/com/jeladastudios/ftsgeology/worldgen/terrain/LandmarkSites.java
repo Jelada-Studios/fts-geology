@@ -70,7 +70,14 @@ public final class LandmarkSites {
             double bearing = SeedHash.rand01(SeedHash.mix(h ^ 0x77L)) * Math.PI * 2.0;
             double clear = Math.hypot(DemLibrary.landmarkHalfAlong(which), DemLibrary.landmarkHalfAcross(which))
                     / (TerrainFields.METRES_PER_BLOCK / p.horizontal()) + SPAWN_CLEAR;
-            Site found = ring(seed, p, which, turn, bearing, Math.max(NEAR_FROM, clear), NEAR_TO, NEAR_STEP, out, made, reach);
+            // The relief world first looks near spawn for a site with its range all round it, then for any.
+            boolean relief = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
+            Site found = relief
+                    ? ring(seed, p, which, turn, bearing, Math.max(NEAR_FROM, clear), NEAR_TO, NEAR_STEP, out, made, reach, true)
+                    : null;
+            if (found == null) {
+                found = ring(seed, p, which, turn, bearing, Math.max(NEAR_FROM, clear), NEAR_TO, NEAR_STEP, out, made, reach, false);
+            }
             if (found == null) {
                 // On out from where the near ring stopped. In the tall world the far ring began at twenty-five thousand,
                 // its layout's ten, and the ground between was never looked at: a world whose near belts the first two
@@ -79,7 +86,7 @@ public final class LandmarkSites {
                 // first of a few rings six kilometres apart.
                 boolean near = WorldgenRevision.has(WorldgenRevision.NEAR_LANDMARKS);
                 found = ring(seed, p, which, turn, bearing, near ? NEAR_TO : FROM * p.horizontal(), TO * p.horizontal(),
-                        (near ? NEAR_STEP : STEP) * p.horizontal(), out, made, reach);
+                        (near ? NEAR_STEP : STEP) * p.horizontal(), out, made, reach, false);
             }
             if (found == null) continue;
             out[made++] = found;
@@ -99,15 +106,23 @@ public final class LandmarkSites {
      * first belt is far away does not put all three in it.
      */
     private static Site ring(long seed, GeologyParams p, int which, double turn, double bearing, double from, double to,
-                             double step, Site[] out, int made, double reach) {
+                             double step, Site[] out, int made, double reach, boolean surrounded) {
         for (double r = from; r <= to; r += step) {
             int ring = Math.max(8, (int) (r / step) * 2);
             for (int i = 0; i < ring; i++) {
                 double a = turn + Math.PI * 2.0 * ((i * 0.6180339887) % 1.0);
                 int cx = (int) Math.round(Math.cos(a) * r), cz = (int) Math.round(Math.sin(a) * r);
-                if (!suits(seed, p, cx, cz)) continue;
+                // The relief world lays its own ranges, so it asks its own ground whether a mountain can stand there.
+                boolean relief = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
+                if (relief ? !com.jeladastudios.ftsgeology.worldgen.relief.ReliefLandmarks.suits(seed, p, which, cx, cz)
+                        : !suits(seed, p, cx, cz)) continue;
                 if (tooNear(out, made, cx, cz, reach * APART)) continue;
-                if (WorldgenRevision.has(WorldgenRevision.CLEAR_LANDMARKS) && riftUnder(seed, p, which, cx, cz, bearing)) continue;
+                if (surrounded && !com.jeladastudios.ftsgeology.worldgen.relief.ReliefLandmarks.surrounded(seed, p, which, cx, cz)) {
+                    continue;
+                }
+                if (relief ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefLandmarks.riftUnder(seed, p, which, cx, cz, bearing)
+                        : WorldgenRevision.has(WorldgenRevision.CLEAR_LANDMARKS) && riftUnder(seed, p, which, cx, cz, bearing)) continue;
+                if (!relief && WorldgenRevision.has(WorldgenRevision.LANDMARKS_ASHORE) && !cropAshore(seed, p, which, cx, cz, bearing)) continue;
                 return new Site(which, cx, cz, bearing);
             }
         }
@@ -138,6 +153,36 @@ public final class LandmarkSites {
             }
         }
         return false;
+    }
+
+    /**
+     * How the body of a crop is looked over for the sea: its middle this share of its length and width, at this many
+     * points either way. The crop's outer half is the mountain's foothills and valleys, and a range near a coast reached
+     * the sea with them: asked of the whole crop, no site near spawn was left.
+     */
+    private static final double ASHORE_BODY = 0.5;
+    private static final int ASHORE_LOOK = 3;
+
+    /**
+     * Whether the body of the crop stands on a continent (LANDMARKS_ASHORE, the tall world): only its middle was
+     * asked, and a crop two thousand blocks long ran out over an oceanic plate beside a subduction coast. The
+     * Matterhorn of 1524132292291228941 had its summit there, sixty percent of it basalt over y 300 and none of its own
+     * dark gneiss.
+     */
+    private static boolean cropAshore(long seed, GeologyParams p, int which, int x, int z, double bearing) {
+        double mpb = TerrainFields.METRES_PER_BLOCK / p.horizontal();
+        double along = DemLibrary.landmarkHalfAlong(which) / mpb * ASHORE_BODY;
+        double across = DemLibrary.landmarkHalfAcross(which) / mpb * ASHORE_BODY;
+        double c = Math.cos(bearing), sn = Math.sin(bearing);
+        for (int i = -ASHORE_LOOK; i <= ASHORE_LOOK; i++) {
+            for (int j = -ASHORE_LOOK; j <= ASHORE_LOOK; j++) {
+                double u = along * i / ASHORE_LOOK, v = across * j / ASHORE_LOOK;
+                int px = (int) Math.round(x + u * c - v * sn), pz = (int) Math.round(z + u * sn + v * c);
+                if (com.jeladastudios.ftsgeology.tectonics.TectonicMap.sampleSeededEdges(seed, px, pz, p).first()
+                        .plateKind().isOceanic()) return false;
+            }
+        }
+        return true;
     }
 
     private static boolean tooNear(Site[] out, int made, int x, int z, double apart) {

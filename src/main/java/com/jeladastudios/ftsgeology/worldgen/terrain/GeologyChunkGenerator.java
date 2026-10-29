@@ -7,12 +7,16 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.StructureTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.GenerationStep;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
@@ -29,11 +33,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
- * The noise generator, with one thing added: a village does not stand in a river.
+ * The noise generator, with one thing added: a village does not stand in a river, and from worlds made with
+ * {@link WorldgenRevision#RIVER_STRUCTURES} on, no other structure built on the surface does either.
  *
  * <p>A village is laid out before the river water goes in, from pieces that know nothing of the channel under them,
  * so houses and paths ended up in the middle of a river. Here, once a village has been laid out, every piece of it
@@ -41,7 +47,7 @@ import java.util.concurrent.atomic.LongAdder;
  * square in the middle -- is itself in the water, there is no village at all. Only the mod's own world types use
  * this generator, and only worlds made after it: a world keeps the generator it was made with.</p>
  */
-public final class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
+public class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
 
     public static final com.mojang.serialization.MapCodec<GeologyChunkGenerator> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
             BiomeSource.CODEC.fieldOf("biome_source").forGetter(g -> g.biomeSource),
@@ -93,6 +99,12 @@ public final class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
                              net.minecraft.world.level.levelgen.RandomState random,
                              net.minecraft.world.level.biome.BiomeManager biomes, StructureManager structures,
                              ChunkAccess chunk, net.minecraft.world.level.levelgen.GenerationStep.Carving step) {
+        guardRivers(chunk, step);
+        super.applyCarvers(region, seed, random, biomes, structures, chunk, step);
+    }
+
+    /** Marks a chunk's channel and lake columns as carved already, so no carver cuts under a river. */
+    protected static void guardRivers(ChunkAccess chunk, net.minecraft.world.level.levelgen.GenerationStep.Carving step) {
         if (chunk instanceof net.minecraft.world.level.chunk.ProtoChunk proto && RiverNetwork.ready()
                 && com.jeladastudios.ftsgeology.config.GeyserConfig.RIVERS.get()
                 && !com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.active()) {
@@ -113,7 +125,6 @@ public final class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
                 }
             }
         }
-        super.applyCarvers(region, seed, random, biomes, structures, chunk, step);
     }
 
     private static final LongAdder GUARDED = new LongAdder();
@@ -127,6 +138,9 @@ public final class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
         super.applyBiomeDecoration(level, chunk, structures);
         try {
             com.jeladastudios.ftsgeology.worldgen.RiverWater.reclaim(level, chunk.getPos());
+            // Again once every feature is in: another mod's surface decoration can come after the mod's own last step
+            // (Burnt's sulphur, laid in lines across the rivers on their water).
+            com.jeladastudios.ftsgeology.worldgen.RiverWater.clearReeds(level, chunk.getPos());
         } catch (RuntimeException e) {
             com.jeladastudios.ftsgeology.GeysersMod.LOGGER.warn("Taking the rivers back failed for chunk {}: {}", chunk.getPos(), e.toString());
         }
@@ -141,7 +155,20 @@ public final class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
         for (Map.Entry<Structure, StructureStart> e : new ArrayList<>(chunk.getAllStarts().entrySet())) {
             Structure structure = e.getKey();
             StructureStart start = e.getValue();
-            if (!start.isValid() || !settlement(all.wrapAsHolder(structure))) continue;
+            if (!start.isValid()) continue;
+            Holder<Structure> holder = all.wrapAsHolder(structure);
+            if (!settlement(holder)) {
+                // Nor a ruin, a temple or a hut in a river (RIVER_STRUCTURES).
+                if (keptFromWater(holder)) {
+                    OTHERS.increment();
+                    if (inWater(start)) {
+                        chunk.setStartForStructure(structure, StructureStart.INVALID_START);
+                        OTHERS_GONE.increment();
+                        tellOther(holder, start);
+                    }
+                }
+                continue;
+            }
             List<StructurePiece> pieces = start.getPieces();
             if (pieces.isEmpty()) continue;
             VILLAGES.increment();
@@ -201,10 +228,92 @@ public final class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
         return false;
     }
 
+    /** How far under a river's bed, or over its water, a piece may reach and still be in it, in blocks. */
+    private static final int REACH_DOWN = 2;
+
+    /** Structures that belong in the water, and are left there: the sea's ruins, wrecks and the like. */
+    private static final TagKey<Structure> KEEPS_TO_WATER = TagKey.create(Registries.STRUCTURE,
+            ResourceLocation.fromNamespaceAndPath("fts_geology", "keeps_to_water"));
+
+    /** Whether a structure is kept out of the rivers: any built on the surface, but those that belong in the water. */
+    private static boolean keptFromWater(Holder<Structure> holder) {
+        return WorldgenRevision.has(WorldgenRevision.RIVER_STRUCTURES)
+                && holder.value().step() == GenerationStep.Decoration.SURFACE_STRUCTURES && !holder.is(KEEPS_TO_WATER);
+    }
+
+    /**
+     * Whether a structure's first piece -- the portal, the temple, the hut itself -- stands in a channel's or a lake's
+     * water, or over a sinkhole. Its other pieces, a jetty, may reach in. Only a piece that reaches up into the water
+     * counts: another mod's cave cabins and towers are built at the surface's step but deep under the ground, and a
+     * river over one is nothing to it.
+     */
+    static boolean inWater(StructureStart start) {
+        List<StructurePiece> pieces = start.getPieces();
+        if (pieces.isEmpty()) return false;
+        BoundingBox box = pieces.get(0).getBoundingBox();
+        for (int x = box.minX(); ; x = Math.min(x + STEP, box.maxX())) {
+            for (int z = box.minZ(); ; z = Math.min(z + STEP, box.maxZ())) {
+                RiverNetwork.At a = RiverNetwork.at(x, z);
+                if (a.within(1.5) && box.maxY() >= a.bed() - REACH_DOWN && box.minY() <= a.water() + REACH_DOWN) return true;
+                if (box.maxY() >= RawGround.heightAt(x, z) - REACH_DOWN
+                        && com.jeladastudios.ftsgeology.worldgen.Dolines.covering(x, z) != null) return true;
+                if (z == box.maxZ()) break;
+            }
+            if (x == box.maxX()) break;
+        }
+        return false;
+    }
+
+    /**
+     * For tools (round 183): the structures that start in a square of chunks round a place, the chunks made up to
+     * their starts where they are not yet, by kind: how many, and how many of them stand in the water.
+     */
+    public static String scanStructures(ServerLevel level, int cx, int cz, int half) {
+        Registry<Structure> all = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+        Map<String, int[]> kinds = new TreeMap<>();
+        int total = 0, wet = 0;
+        for (int i = cx - half; i <= cx + half; i++) {
+            for (int k = cz - half; k <= cz + half; k++) {
+                ChunkAccess c = level.getChunk(i, k, ChunkStatus.STRUCTURE_STARTS, true);
+                if (c == null) continue;
+                for (Map.Entry<Structure, StructureStart> e : c.getAllStarts().entrySet()) {
+                    StructureStart s = e.getValue();
+                    if (!s.isValid()) continue;
+                    ResourceLocation id = all.getKey(e.getKey());
+                    int[] n = kinds.computeIfAbsent(id == null ? "?" : id.toString(), q -> new int[2]);
+                    n[0]++;
+                    total++;
+                    if (inWater(s)) {
+                        n[1]++;
+                        wet++;
+                    }
+                }
+            }
+        }
+        StringBuilder b = new StringBuilder(String.format(Locale.ROOT,
+                "structures starting within %d chunks of %d,%d: %d, %d with their first piece in the water;", half, cx, cz, total, wet));
+        for (Map.Entry<String, int[]> e : kinds.entrySet()) {
+            b.append(' ').append(e.getKey()).append(' ').append(e.getValue()[0]);
+            if (e.getValue()[1] > 0) b.append(" (").append(e.getValue()[1]).append(" wet)");
+        }
+        return b.append("; ").append(summary()).toString();
+    }
+
     /** How the villages have fared so far, for the river log line. */
     public static String summary() {
         return String.format(Locale.ROOT, "%d villages laid out, %d of their %d pieces in the water taken away, "
-                + "%d not built; %d columns kept from the carvers", VILLAGES.sum(), DROPPED.sum(), PIECES.sum(), GONE.sum(), GUARDED.sum());
+                + "%d not built; %d other surface structures, %d of them in the water not built; %d columns kept from the carvers",
+                VILLAGES.sum(), DROPPED.sum(), PIECES.sum(), GONE.sum(), OTHERS.sum(), OTHERS_GONE.sum(), GUARDED.sum());
+    }
+
+    private static final LongAdder OTHERS = new LongAdder(), OTHERS_GONE = new LongAdder();
+    private static final AtomicInteger TOLD_OTHERS = new AtomicInteger();
+
+    private static void tellOther(Holder<Structure> holder, StructureStart start) {
+        if (TOLD_OTHERS.incrementAndGet() > 100) return;
+        BoundingBox b = start.getBoundingBox();
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("{} at {} {}: in the water, not built",
+                holder.unwrapKey().map(k -> k.location().toString()).orElse("?"), (b.minX() + b.maxX()) / 2, (b.minZ() + b.maxZ()) / 2);
     }
 
     /** The first hundred villages the water changed, each with where it is, so one can be gone and looked at. */

@@ -110,8 +110,213 @@ public final class WorldgenRevision {
     /** A river's edge column made bank where its water stood upright over the column beside it, another mod's stream
      * cut down beside it or a drop too deep to build up (round 166). */
     public static final int RIVER_WALLS = 25;
+    /** The strongholds' ring search asks the biomes with no river in them: tracing the rivers for it made a new world
+     * take most of a minute (round 167). */
+    public static final int RIVERLESS_RINGS = 26;
+    /** A river held up at its end only by water held up itself, a lake or the sea below, not by the next river's ground:
+     * no water climbing up into a confluence (round 168). */
+    public static final int JOIN_BACKWATER = 27;
+    /** A volcanic arc clothed by height in any climate; the bare volcanic highland only where a volcano paints it (round 168). */
+    public static final int ARC_CLOTHED = 28;
+    /** Two parts of a lake a ridge keeps apart joined by a tunnel at the water's level under it (round 168). */
+    public static final int LAKE_TUNNELS = 29;
+    /** A river swung round at its end to come into the river it joins at an angle, not alongside it (round 168). */
+    public static final int ENTRY_ANGLES = 30;
+    /** A river's way through a cell drawn as one smooth curve from crossing to crossing, no corner at a cell's edge (round 169). */
+    public static final int SMOOTH_WAYS = 31;
+    /** A continental rift's axis in stretches: a lake-floored trough, or a narrow deep fissure walled with basalt (round 169). */
+    public static final int RIFT_FISSURES = 32;
+    /**
+     * Two parts of a lake a ridge keeps apart: the upper one at its own level under the ridge's lowest point, spilling
+     * over it in a cascade to the lower, or in karst through a swallow hole and a cave to a spring; no tunnel (round 169).
+     */
+    public static final int LAKE_CASCADES = 33;
+    /**
+     * A mouth's bed past the shore at the sea's own floor, and at the shore as deep as the sea is there: no groove a
+     * block under the shallows out from the mouth, ending in a step up where the fill stopped (round 169).
+     */
+    public static final int SEA_BEDS = 34;
+    /**
+     * A river's turn from one cell's heading to the next taken over both cells: the way crosses between two cells
+     * along the chord from the crossing before to the crossing after, not along the lattice's own step (round 170).
+     * With it the rift's basalt strip along its fissures, no lava in them, the springs along the axis and a sharper
+     * inner graben; the fold belt's beds with ragged edges at the surface and fewer red beds.
+     */
+    public static final int SMOOTH_BENDS = 35;
+    /**
+     * A continental rift's fissure in overlapping segments that run side by side through the overlap, the water
+     * standing to each crack's end, the basalt strip flanking every crack that is there; and the rift's heat on the
+     * crack's own line in geothermal fields a kilometre or so apart, the springs, the fumaroles and the sinter floor
+     * all drawn from it (round 171).
+     */
+    public static final int RIFT_ECHELON = 36;
+    /**
+     * A wide river drawn as one curve along its length, through one crossing in a few and only near the rest, each cell
+     * drawing its piece of it over the valley's floor (round 171). Drawn through every crossing, a river sixty wide
+     * turned a right angle of the lattice inside one cell of eighty blocks, on a radius of a width and a half, whatever
+     * heading it was given there.
+     */
+    public static final int WIDE_BENDS = 37;
+    /**
+     * A continental rift's heat along every fissure stretch (round 172): the basin's floor and biome in a band beside
+     * each crack, its geothermal fields oftener and longer, fumaroles on the crack's lip. With it a live volcano's fresh
+     * tephra thick only up its cone, thinning to a scatter at its foot under the forest, and laid in patches of one
+     * stuff rather than a speckle of three.
+     */
+    public static final int RIFT_FIELDS = 38;
+    public static final int ASH_FANS = 38;
+    /**
+     * Hot springs and the volcanoes the ground raises built with dice of their own, from the world's seed and their
+     * place (round 179, {@code util.SiteDice}): thrown off the level's random, a world made twice had them differ. And
+     * a spring decided only on what is sure to be there: the relief ground's own tile under its water table, a chain
+     * of terraces ending at the ground held for it.
+     */
+    public static final int SEEDED_SITES = 39;
+    /**
+     * The relief world's geothermal ground, rocks and porphyry copper laid by its own arcs and rifts (round 179): the
+     * arc's volcanoes stood two and a half thousand blocks back from the trench, but the springs, geysers, small cones,
+     * the arc's rocks and its copper still followed the tall world's narrow fault zone, on the cold fore-arc in front.
+     * A boundary pulling a continent off an ocean has no rift to stand on there, and no geysers along its coast.
+     */
+    public static final int RELIEF_ARCS = 39;
+    /**
+     * No ruin, temple or hut built on the surface stands in a river (round 183): vanilla lets a ruined portal start in
+     * the river biome, and the channels are cut there, so portals and another mod's small huts stood in the water.
+     * Only the villages were kept out of it before.
+     */
+    public static final int RIVER_STRUCTURES = 40;
+    /**
+     * The named mountains from thirty metre ground (Copernicus GLO-30, round 184) in the frames of the ninety metre
+     * crops, their steep faces in their own dark rock; and on every mountain the thick snow let go off faces of single
+     * steps as the layer of snow is (SteepSnow), so it lies in streaks down them.
+     */
+    public static final int SHARP_LANDMARKS = 41;
+    /**
+     * A wide river's curve spaced by the distance between its control points (round 189): spaced evenly, it overshot
+     * where the controls stood close on one side and far on the other and looped back on itself, a dead-end pocket of
+     * water by the river every fifteen kilometres of big river.
+     */
+    public static final int ROUND_BENDS = 41;
+    /**
+     * The thick snow, the named mountains' glaciers and the snow line's animals from the belts' own snow line, the
+     * climate's, wherever the mountains are belted (round 189): from one height for the whole world, a cold country's
+     * snowfields lay under a thin layer for hundreds of blocks under it and a hot one's had none under its snow.
+     */
+    public static final int CLIMATE_SNOW = 41;
+    /**
+     * The terrain map, the far view's, with the large volcanoes' cones, the named mountains' dark faces and the steep
+     * faces' bare rock under the snow line's snow (round 189). The blocks of the world are not touched; the map only
+     * draws them as the chunks will be.
+     */
+    public static final int FAR_VIEW = 41;
+    /**
+     * The relief world's climate biome under its ground asked at each step of depth's top (round 189), not at whichever
+     * quart of the step was asked first: the underground biomes, and with them some structures' starts, came out by the
+     * order the chunks were made in.
+     */
+    public static final int ORDER_FREE = 41;
+    /**
+     * The relief world's snow, glacier ice and named mountains' dark faces judged from the terrain's own heights
+     * across a chunk's edge (round 190), not from the neighbouring chunk as it stood: in a world made in single player
+     * the edge rows came out lines of bare rock through the snow, the chunks' edges picked out in stairs for hundreds
+     * of blocks along where the generated land had ended at one time.
+     */
+    public static final int EDGE_FREE = 41;
+    /**
+     * Over the tree line a slope of forty-five degrees sheds its soil (round 190): grass, podzol and coarse earth held
+     * on high faces up to fifty-six, brown patches high on the Matterhorn's flanks.
+     */
+    public static final int ALPINE_FACES = 41;
+    /**
+     * The named mountains only off the volcanic arcs, and no volcano within reach of one (round 190): the Alps, the
+     * Himalaya and the Karakoram are collision ranges with no arc in them, and the Matterhorn stood in an arc, a
+     * stratovolcano taller than itself four kilometres off. In new worlds the mountains stand in other ranges.
+     */
+    public static final int NAMED_QUIET = 41;
+    /**
+     * A rift's crack holds its water at one level across it, a water table under the ground at the crack's line, and
+     * the carvers keep out from under it; no hot spring's pool is laid over a crack (round 194). Each column stood its
+     * water a few blocks over its own floor: the crack's shallower sides held theirs up to fifteen blocks over the
+     * middle's with nothing between, and caves cut under the water left it hanging over air (the long world's seed:
+     * 3 to 16 block steps of still water along every wet crack, none anywhere else).
+     */
+    public static final int FISSURE_LEVELS = 42;
+    /**
+     * In the tall world a named mountain only where the whole of its crop stands on a continent (round 195): only the
+     * crop's middle was asked, and the Matterhorn of 1524132292291228941 stood with its summit on an oceanic plate,
+     * its faces basalt.
+     */
+    public static final int LANDMARKS_ASHORE = 42;
+    /**
+     * A part of a lake is raised over a ridge only where no lower part lies beside it (round 195): the river's bed ran
+     * on through the ridge into the raised part, its points the main part's, and a trench four blocks down ran through
+     * the raised water along the river, its sides walls of standing water (seed -55175622416382388, -1630,4199).
+     */
+    public static final int LAKE_WALLS = 42;
+    /**
+     * A hot spring that spills into standing water runs into it (round 195): the terraces of a chain stood a few blocks
+     * apart, each held at its own level, with only a dry streak of crust from one down to the next. The overflow now
+     * runs in a thin stream of still water over its streak and falls into the pool below.
+     */
+    public static final int SPRING_RILLS = 42;
+    /**
+     * The relief world's mountains clothed by their own climate all the way up (round 197): the tall world's rule that
+     * every column over y 330 and not under snow is bare rock stood in its surface rules, and in a warm country, where
+     * the tree line is over three hundred and fifty and the meadow goes on to four hundred and thirty, a whole range's
+     * forest edge and meadow came out as bare stone.
+     */
+    public static final int BELT_GROUND = 43;
+    /**
+     * The relief world's collision belts in folded rock across the whole belt it raises (round 197), not only in the
+     * tall world's fault zone a few kilometres wide down the middle, and their cores banded with less plain stone:
+     * gneiss, schist, pale granite sills, marble and quartzite. A range's high country was gneiss bodies in stone.
+     */
+    public static final int BELT_ROCKS = 43;
+    /**
+     * Glaciers on every high range of the relief world wet enough for them (round 197), not only on the three named
+     * mountains: ice under the snow of its cirques and valley heads, tongues down the valley floors under the snow
+     * line, their lower reaches under the rubble they carry, with moraines along their sides.
+     */
+    public static final int ALL_GLACIERS = 43;
+    /**
+     * The relief world's streams from half the catchment (round 197): its ranges had a quarter fewer rivers of twenty
+     * square kilometres and over than real ones (HydroRIVERS), and the streams of ten to twenty were not drawn at all,
+     * so the parallel streams down a range's flank stood apart like the teeth of a comb.
+     */
+    public static final int SMALL_STREAMS = 43;
+    /**
+     * A river column that lies in a neck of a lake gets the river's water when the lake's is refused (round 202): the
+     * neck's fill wants every side under the lake's water to be lake, and a channel beside it is not, so the column was
+     * left with neither -- a dry line of grass, a block wide and tens long, between a lake and the river running out of
+     * it, and single dry columns in a wide river along a chunk's edge.
+     */
+    public static final int GAP_RIVERS = 44;
+    /**
+     * The relief world's volcanic arcs and plumes lifted by an amount that goes over smoothly from the sea's to the
+     * land's across the coast's band (round 202): it switched half way across, and where a coast wandered through an
+     * arc the ground stood as a wall up to a kilometre high along that line, straight for kilometres.
+     */
+    public static final int COAST_ARCS = 45;
+    /**
+     * The relief world's height over a valley's floor counts a valley only as far as it cuts (round 204): taken whole up
+     * to the edge of its reach, and from the first block of depth, it jumped by tens of metres where a valley came into
+     * the count, and the ground's texture, faded on a valley's floor by that height, stood up in short straight cliffs of
+     * ten to twenty blocks on the high ground between valleys.
+     */
+    public static final int FLOOR_REACH = 46;
+    /**
+     * The faults across a relief rift's floor die out at the floor's edge (round 204): they were cut off there at
+     * whatever throw the last had, and the floor stood a straight step of up to thirty metres along the wall's foot.
+     */
+    public static final int FLOOR_EDGE = 46;
+    /**
+     * A relief basin's fill takes up its texture's hollows no faster than three times its own depth (round 204): kept in
+     * proportion alone, a hollow a hundred metres deep came back within the last few metres of fill at the basin's rim,
+     * and the ground stood up in a wall along the rim's lattice cells, straight and up to eighteen blocks high.
+     */
+    public static final int BASIN_RIMS = 46;
     /** What a world made now gets. */
-    public static final int CURRENT = 25;
+    public static final int CURRENT = 46;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;
@@ -123,6 +328,11 @@ public final class WorldgenRevision {
 
     public static int revision() {
         return revision;
+    }
+
+    /** For the unit tests: the revision a world in them is made with, so frozen numbers stay a revision's own. */
+    public static void setForTests(int r) {
+        revision = r;
     }
 
     private static final class Stamp extends SavedData {

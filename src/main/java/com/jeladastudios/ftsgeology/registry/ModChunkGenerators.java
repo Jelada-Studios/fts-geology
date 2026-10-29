@@ -19,4 +19,8 @@ public final class ModChunkGenerators {
     /** The noise generator that keeps villages out of the rivers. See {@link GeologyChunkGenerator}. */
     public static final DeferredHolder<MapCodec<? extends ChunkGenerator>, MapCodec<? extends ChunkGenerator>> NOISE =
             CHUNK_GENERATORS.register("noise", () -> GeologyChunkGenerator.CODEC);
+
+    /** The relief world's generator, filling chunks from a map. See {@link com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator}. */
+    public static final DeferredHolder<MapCodec<? extends ChunkGenerator>, MapCodec<? extends ChunkGenerator>> RELIEF =
+            CHUNK_GENERATORS.register("relief", () -> com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.CODEC);
 }

@@ -38,7 +38,7 @@ public final class TerrainContext {
         return tall;
     }
 
-    /** Metres a block across in the mod's own world running: ten in the tall world, 25 in the normal one; 0 in another's. */
+    /** Metres a block across in the mod's own world running: ten in the tall and relief worlds, 25 in the normal one; 0 in another's. */
     private static volatile double ownMetres;
 
     /** See {@link #ownMetres}: what a quake's distances are reckoned in (tectonics.DepthScale). */
@@ -55,6 +55,24 @@ public final class TerrainContext {
         WorldgenRevision.open(event.getServer());
         com.jeladastudios.ftsgeology.compat.TerraBlenderRegions.open(event.getServer(), seed);
         GeologyParams.take(tall ? TALL_HORIZONTAL : 1.0);
+        // The relief world lays its plates wider than the tall one, at the same ten metres a block.
+        if (isRelief(event.getServer())) {
+            GeologyParams.take(com.jeladastudios.ftsgeology.worldgen.relief.Relief.widen(GeologyParams.current()));
+            com.jeladastudios.ftsgeology.worldgen.relief.Relief.open(seed, GeologyParams.current());
+            // The relief world's climate, for the ground to ask before any chunk is made: the same noises the biomes read.
+            try {
+                var access = event.getServer().registryAccess();
+                var settings = access.registryOrThrow(net.minecraft.core.registries.Registries.NOISE_SETTINGS)
+                        .getHolderOrThrow(com.jeladastudios.ftsgeology.worldgen.relief.Relief.SETTINGS);
+                var state = net.minecraft.world.level.levelgen.RandomState.create(settings.value(),
+                        access.lookupOrThrow(net.minecraft.core.registries.Registries.NOISE), seed);
+                com.jeladastudios.ftsgeology.worldgen.relief.Relief.climate(state.sampler());
+            } catch (RuntimeException e) {
+                com.jeladastudios.ftsgeology.GeysersMod.LOGGER.warn("Relief world: no climate sampler for the ground ({})", e.toString());
+            }
+        } else {
+            com.jeladastudios.ftsgeology.worldgen.relief.Relief.close();
+        }
         ownMetres = ownOverworld(event.getServer()) ? TerrainFields.METRES_PER_BLOCK / GeologyParams.current().horizontal() : 0.0;
         com.jeladastudios.ftsgeology.compat.ThinAirHeights.open(tall, TALL_HORIZONTAL, seaLevel(event.getServer()));
         com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.keepOut();
@@ -75,7 +93,8 @@ public final class TerrainContext {
                 .get(net.minecraft.world.level.dimension.LevelStem.OVERWORLD);
         return stem != null
                 && stem.generator() instanceof net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator noise
-                && noise.generatorSettings().is(GeologyWorld.SETTINGS_TALL);
+                && (noise.generatorSettings().is(GeologyWorld.SETTINGS_TALL)
+                || noise.generatorSettings().is(com.jeladastudios.ftsgeology.worldgen.relief.Relief.SETTINGS));
     }
 
     /** Whether the overworld about to be made is one of the mod's own world types. */
@@ -84,6 +103,14 @@ public final class TerrainContext {
                 .registryOrThrow(net.minecraft.core.registries.Registries.LEVEL_STEM)
                 .get(net.minecraft.world.level.dimension.LevelStem.OVERWORLD);
         return stem != null && GeologyWorld.isOwn(stem.generator());
+    }
+
+    /** Whether the overworld about to be made is the relief world (round 167). */
+    private static boolean isRelief(net.minecraft.server.MinecraftServer server) {
+        net.minecraft.world.level.dimension.LevelStem stem = server.registryAccess()
+                .registryOrThrow(net.minecraft.core.registries.Registries.LEVEL_STEM)
+                .get(net.minecraft.world.level.dimension.LevelStem.OVERWORLD);
+        return stem != null && stem.generator() instanceof com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator;
     }
 
     /** The overworld's sea level, read off its generator's settings; the vanilla 63 where it has none. */
@@ -100,6 +127,7 @@ public final class TerrainContext {
         known = false;
         ownMetres = 0.0;
         com.jeladastudios.ftsgeology.compat.ThinAirHeights.close();
+        com.jeladastudios.ftsgeology.worldgen.relief.Relief.close();
         GeologyParams.forget();
         TerrainCache.clear();
         GeologyWorld.clear();

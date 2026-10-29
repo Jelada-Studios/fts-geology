@@ -68,10 +68,22 @@ public record RiftAxisRule() implements SurfaceRules.RuleSource {
 
         private byte decide(int x, int z) {
             var p = TerrainContext.params();
-            double d = TerrainFields.riftAxisDistance(seed, p, x, z, HALF_MAX + FRAY);
+            // In the relief world the strip follows the rift's fissure where there is one (RIFT_FISSURES).
+            double d = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                    com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_FISSURES)
+                    ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.stripDistance(x, z, HALF_MAX + FRAY)
+                    : TerrainFields.riftAxisDistance(seed, p, x, z, HALF_MAX + FRAY);
             if (d < 0) return 1;
             double half = HALF_MIN + (HALF_MAX - HALF_MIN) * (0.5 + 0.5 * ValueNoise.noise(x - 409, z + 2267, 36.0))
                     + FRAY * ValueNoise.noise(x + 57, z + 91, FRAY_SCALE);
+            // The strip narrows away with the crack where a fissure stretch gives way to a trough (RIFT_ECHELON): the
+            // young lava is the fissures'. Laid full down the axis, the road ran on past where the crack had ended.
+            if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                    com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_ECHELON)) {
+                double share = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.fissureShare(x, z);
+                if (share >= 0) half *= share;
+                if (half < 0.5) return 1;
+            }
             if (d > half) return 1;
             // A river keeps its own bed and banks: the flow does not run across a channel cut into it since.
             RiverNetwork.At a = RiverNetwork.at(x, z);

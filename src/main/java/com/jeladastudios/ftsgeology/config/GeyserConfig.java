@@ -149,10 +149,11 @@ public final class GeyserConfig {
     public static final ModConfigSpec.IntValue DEEP_SOIL_DEPTH;           // topsoil left untouched
     public static final ModConfigSpec.BooleanValue OCEANIC_RIDGE_ENABLED;
     public static final ModConfigSpec.BooleanValue GEOLOGY_AT_GENERATION; // deep geology written as chunks generate
+    public static final ModConfigSpec.EnumValue<com.jeladastudios.ftsgeology.worldgen.relief.ParallelFeatures.Mode> RELIEF_PARALLEL_FEATURES; // relief world: features off the one queue
     public static final ModConfigSpec.BooleanValue ORE_GENESIS_ENABLED;   // ore laid down by tectonic setting
+    public static final ModConfigSpec.BooleanValue ORE_OUTCROPS;          // large ore bodies that crop out, their float
     public static final ModConfigSpec.BooleanValue ROCK_ORES;             // vanilla ores in the mod's rocks, in the rock's own look
     public static final ModConfigSpec.BooleanValue COAL_IN_BASINS;        // coal veins keep to the basins, slate outside them
-    public static final ModConfigSpec.BooleanValue ORE_OUTCROPS;          // large ore bodies that crop out, their float
     public static final ModConfigSpec.BooleanValue PETROLEUM;             // oil and gas fields in the basins
     public static final ModConfigSpec.DoubleValue PETROLEUM_CHANCE;       // share of basin grid cells with a field
     public static final ModConfigSpec.BooleanValue FOSSIL_BEDS;            // Jurassic Reborn fossils laid by the geology
@@ -187,6 +188,7 @@ public final class GeyserConfig {
     public static final ModConfigSpec.DoubleValue INDUCED_QUAKE_RATE;
     public static final ModConfigSpec.DoubleValue SMALL_QUAKE_RATE;      // small quakes a day per stretch
     public static final ModConfigSpec.DoubleValue QUAKE_FELT_FLOOR;      // the faintest shaking felt
+    public static final ModConfigSpec.BooleanValue QUAKE_FAINT_AT_REST;  // faint quakes felt only standing still
     public static final ModConfigSpec.BooleanValue QUAKE_INFO_NEEDS_INSTRUMENT; // size and place only off an instrument
     public static final ModConfigSpec.IntValue QUAKE_MAX_FISSURE_DEPTH;  // divergent rift depth cap
     public static final ModConfigSpec.IntValue QUAKE_MAX_RUPTURE;        // cap on rupture length, blocks
@@ -238,6 +240,8 @@ public final class GeyserConfig {
     public static final ModConfigSpec.BooleanValue STREAMS_DRY_UP;          // a well's cone dries the small streams over it
     public static final ModConfigSpec.BooleanValue RIVER_FLOODS;            // rivers over their banks in heavy rain on soaked ground
     public static final ModConfigSpec.BooleanValue SEASONAL_RIVERS;         // the rivers' high water of their season (Serene Seasons)
+    public static final ModConfigSpec.BooleanValue SEASONAL_HIGH_WATER;     // the high water laid as blocks over the banks (off: the river stands where it was made)
+    public static final ModConfigSpec.BooleanValue SEASONAL_SNOW;           // the mountains' snow line down in winter, up in summer (Serene Seasons)
     public static final ModConfigSpec.BooleanValue HOLLOW_PONDS;            // rain running off into closed hollows stands there as ponds
     public static final ModConfigSpec.BooleanValue LAKE_LEVELS;             // lakes down a block in a long drought
     public static final ModConfigSpec.BooleanValue KARST;                  // rivers sink, caves, sinkholes
@@ -758,7 +762,7 @@ public final class GeyserConfig {
                 .comment("How many real metres one block of HORIZONTAL distance represents, in worlds the mod did not",
                         "make: earthquake distances (how far the shaking is felt and does damage, how long a rupture runs,",
                         "when the waves arrive) are reckoned with it. The mod's own world types use their own scale:",
-                        "10 metres a block in the tall world, 25 in the normal one.")
+                        "10 metres a block in the tall and relief worlds, 25 in the normal one.")
                 .defineInRange("metresPerBlockHorizontal", 25.0, 1.0, 5000.0);
         b.pop();
 
@@ -779,6 +783,14 @@ public final class GeyserConfig {
                         "background queue as before. Hot springs, geysers and small volcanoes always do.",
                         "Turn off only if another world generation mod misbehaves with it.")
                 .define("geologyAtGeneration", true);
+        RELIEF_PARALLEL_FEATURES = b
+                .comment("Relief world only. Decorate chunks (ores, trees, every feature) side by side instead of",
+                        "one at a time for the whole world, as C2ME does: chunks far enough apart not to touch are",
+                        "decorated at once. Vanilla's one queue is what limits how fast the world generates, but",
+                        "only a machine with cores to spare gains from leaving it. AUTO turns it on with twelve",
+                        "or more processor threads (about eight cores); ON and OFF force it. A mod whose own",
+                        "features are not written to run side by side could break with it on: set OFF then.")
+                .defineEnum("reliefParallelFeatures", com.jeladastudios.ftsgeology.worldgen.relief.ParallelFeatures.Mode.AUTO);
         DEEP_STRUCTURE_ENABLED = b
                 .comment("Generate the deep geology that defines each kind of plate boundary:",
                         "a descending slab and magma chambers under a subduction arc, thinned and",
@@ -1049,7 +1061,7 @@ public final class GeyserConfig {
         QUAKE_RECURRENCE_DAYS = b
                 .comment("How often the faults break: each 256 blocks of a fully stressed boundary has a quake of",
                         "magnitude 5 or more once in sixteen times this many in-game days in a world of 25 metres a block,",
-                        "and less often per stretch in the mod's tall world (10 metres a block), where a stretch",
+                        "and less often per stretch in the mod's tall and relief worlds (10 metres a block), where a stretch",
                         "is less fault; a sleepier boundary less often, by its stress. Every stretch keeps its own clock",
                         "(quiet after it breaks, more and more likely to go the longer it holds), and sizes follow",
                         "Gutenberg-Richter up to the boundary's largest. Their shaking is felt as far as a real quake's: a",
@@ -1074,7 +1086,7 @@ public final class GeyserConfig {
         SMALL_QUAKE_RATE = b
                 .comment("How many small quakes there are: at 1, each 256 blocks of a fully stressed boundary has one",
                         "every forty game days in a world of 25 metres a block, and every eighty in the mod's 10-metre tall",
-                        "world (a sleepier one fewer, by its stress); sizes follow Gutenberg-Richter, most of",
+                        "and relief worlds (a sleepier one fewer, by its stress); sizes follow Gutenberg-Richter, most of",
                         "them small. With the large quakes, a player living on a boundary feels about two quakes an hour",
                         "of play, a third of them faintly; a thousand blocks off about one and a half.")
                 .defineInRange("smallQuakeRate", 1.0, 0.0, 50.0);
@@ -1083,6 +1095,11 @@ public final class GeyserConfig {
                         "between this and 3 a quake is only a faint tremor in the view and a far rumble, with nothing",
                         "written. 3 turns the faint ones off; 2 is felt twice as often as 2.5.")
                 .defineInRange("quakeFeltFloor", 2.5, 1.0, 3.0);
+        QUAKE_FAINT_AT_REST = b
+                .comment("A faint quake (under Mercalli III) is felt only by a player at rest: one who has not moved for",
+                        "two seconds, or is asleep. Walking, riding or flying, it passes unnoticed, as it does in life,",
+                        "where only a few people sitting or lying still feel one. The seismographs record it either way.")
+                .define("faintQuakesOnlyAtRest", true);
         QUAKE_INFO_NEEDS_INSTRUMENT = b
                 .comment("A quake's size, place and depth are told only to a player near a seismograph that recorded",
                         "it (or a station terminal on the network): without one a player only feels it -- the P wave",
@@ -1385,8 +1402,9 @@ public final class GeyserConfig {
                         "without Puddles & Floods, whose own puddles are told where the ground holds water instead. Needs soilWater.")
                 .define("puddles", true);
         RIVER_SPILLS = b
-                .comment("A river runs out through its bank where a block beside or under its water is taken away: ordinary running",
-                        "water into the gap, kept coming from the river until the hole is full (with Flowing Fluids too).")
+                .comment("A river runs out through its bank where a block beside its water is taken away: its own water runs into the",
+                        "gap as water does in vanilla, falling and thinning as it goes, fed from the river for as long as the gap is",
+                        "open (Flowing Fluids leaves it alone). A hole under the bed closes with the river's still water.")
                 .define("riverSpills", true);
         STREAMS_DRY_UP = b
                 .comment("A small stream over ground the wells round it have drawn down two blocks and more runs dry there, and",
@@ -1404,6 +1422,20 @@ public final class GeyserConfig {
                         "block over its banks, two at the height of it (a 3-block river runs 6-7 across on a plain), and goes back",
                         "down after. Without Serene Seasons nothing changes.")
                 .define("seasonalRivers", true);
+        SEASONAL_HIGH_WATER = b
+                .comment("With seasonalRivers: whether the season's high water is laid as river water over the banks. It is laid only",
+                        "round the players and chunk by chunk, so where risen water meets water that has not risen it stands a",
+                        "block or two over it, a wall of water across the river. Off by default; the dry season's low water stays.")
+                .define("seasonalHighWater", false);
+        SEASONAL_SNOW = b
+                .comment("Where Serene Seasons keeps the seasons, the mountains' snow line comes down through the autumn and winter",
+                        "and goes back up through the spring and summer: in the mod's own worlds the mountain belts are warm below",
+                        "the day's line and cold above it, so rain falls as snow above the line and snow settles there a layer at a",
+                        "time only while it rains, and below the line it melts away a block here and there as the line climbs,",
+                        "seldom in spring and oftener in summer. Nothing is laid or taken at once. The snow the world was made with,",
+                        "above the summer's line, stays.",
+                        "Without Serene Seasons nothing changes.")
+                .define("seasonalSnow", true);
         HOLLOW_PONDS = b
                 .comment("Rain the soaked ground cannot take in runs off; what runs into a closed hollow stands there as a pond,",
                         "as deep as the hollow holds up to the lowest point of its rim and no deeper than the water that gathered,",

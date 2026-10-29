@@ -91,7 +91,23 @@ public class GeologyBiomeSource extends BiomeSource {
             net.minecraft.core.BlockPos origin, int radius, int horizontalStep, int verticalStep,
             java.util.function.Predicate<Holder<Biome>> wanted, Climate.Sampler sampler,
             net.minecraft.world.level.LevelReader level) {
-        boolean surface = parent.possibleBiomes().stream().noneMatch(wanted);
+        // A biome looked for on the server's thread (a compass, /locate) reads the relief world's true ground, not its
+        // light tiles (see ServerThreadGround).
+        com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.enterExact();
+        try {
+            return closest3d(origin, radius, horizontalStep, verticalStep, wanted, sampler, level);
+        } finally {
+            com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.exitExact();
+        }
+    }
+
+    private com.mojang.datafixers.util.Pair<net.minecraft.core.BlockPos, Holder<Biome>> closest3d(
+            net.minecraft.core.BlockPos origin, int radius, int horizontalStep, int verticalStep,
+            java.util.function.Predicate<Holder<Biome>> wanted, Climate.Sampler sampler,
+            net.minecraft.world.level.LevelReader level) {
+        // Searched on the ground unless what is wanted lives underground: a desert looked for at fifteen heights a
+        // column took three minutes over the tall world and found none (round 167).
+        boolean surface = parent.possibleBiomes().stream().filter(wanted).noneMatch(this::underground);
         // A mountain's belts go by height: up in the sky every column is the snowfield, and a forest belt was never
         // found. Each column is asked at its own ground instead, where the offset puts it.
         if (surface && RawGround.ready()) {
@@ -144,6 +160,49 @@ public class GeologyBiomeSource extends BiomeSource {
         return null;
     }
 
+    /** Set on a thread while it searches the biomes with no river in them ({@link #findBiomeHorizontal}). */
+    private static final ThreadLocal<boolean[]> RIVERLESS = ThreadLocal.withInitial(() -> new boolean[1]);
+
+    /**
+     * The search the strongholds' rings make when a world is created, among others, with no river in the biomes it
+     * reads: neither the river biome nor the river's cut into the ground the climate's depth is taken from. Each ring
+     * position looks through a square over a hundred blocks across, and tracing the rivers there for it was four fifths
+     * of a new tall world's first minute. Rivers or not, the answer is the same land the stronghold wants, and with no
+     * river at all it cannot depend on how much of the network some other thread has worked out by then. Only in
+     * worlds made since, whose rings are worked out the same way every time they load.
+     */
+    @Override
+    public com.mojang.datafixers.util.Pair<net.minecraft.core.BlockPos, Holder<Biome>> findBiomeHorizontal(
+            int x, int y, int z, int radius, int interval, java.util.function.Predicate<Holder<Biome>> wanted,
+            net.minecraft.util.RandomSource random, boolean closest, Climate.Sampler sampler) {
+        // The strongholds' rings and a world's spawn read the true ground wherever they are worked out (see
+        // ServerThreadGround).
+        com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.enterExact();
+        try {
+            return horizontal(x, y, z, radius, interval, wanted, random, closest, sampler);
+        } finally {
+            com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.exitExact();
+        }
+    }
+
+    private com.mojang.datafixers.util.Pair<net.minecraft.core.BlockPos, Holder<Biome>> horizontal(
+            int x, int y, int z, int radius, int interval, java.util.function.Predicate<Holder<Biome>> wanted,
+            net.minecraft.util.RandomSource random, boolean closest, Climate.Sampler sampler) {
+        if (!WorldgenRevision.has(WorldgenRevision.RIVERLESS_RINGS)) {
+            return super.findBiomeHorizontal(x, y, z, radius, interval, wanted, random, closest, sampler);
+        }
+        boolean[] riverless = RIVERLESS.get();
+        boolean was = riverless[0], bare = RiverDensity.isBare();
+        riverless[0] = true;
+        RiverDensity.bare(true);
+        try {
+            return super.findBiomeHorizontal(x, y, z, radius, interval, wanted, random, closest, sampler);
+        } finally {
+            riverless[0] = was;
+            RiverDensity.bare(bare);
+        }
+    }
+
     /** How much of a channel has to reach a column before the river biome follows it there. */
     private static final double ON_CHANNEL = 0.5;
     /** How much of a named mountain's height a column has to carry before it is called by that mountain's name. */
@@ -153,11 +212,126 @@ public class GeologyBiomeSource extends BiomeSource {
     /** How far out, in quarts, a stranded river biome looks for the land it should have been. */
     private static final int[][] ASHORE = {{12, 0}, {-12, 0}, {0, 12}, {0, -12}, {24, 0}, {0, 24}};
 
+    /** Steps of depth a column's climate is asked at in the relief world: a twentieth of a unit, five blocks or so. */
+    private static final int DEPTH_STEPS = 20;
+    /** Slots of the table each thread keeps them in. */
+    private static final int CLIMATE_SLOTS = 1 << 13;
+
+    private static final class ClimateTable {
+        final long[] keys = new long[CLIMATE_SLOTS];
+        @SuppressWarnings("unchecked")
+        final Holder<Biome>[] values = new Holder[CLIMATE_SLOTS];
+
+        ClimateTable() {
+            java.util.Arrays.fill(keys, Long.MIN_VALUE);
+        }
+    }
+
+    /** Each thread's table, this biome source's own: a world opened after another must not read the last one's. */
+    private final ThreadLocal<ClimateTable> climate = ThreadLocal.withInitial(ClimateTable::new);
+
+    /**
+     * The climate's biome in the relief world, asked once for each column and step of depth. Every parameter but the
+     * depth is the column's own all the way up it, and the depth goes with the ground, which the relief world knows: a
+     * column of the tall world is two hundred and forty quarts, and the climate's sampling and its search through its
+     * biomes for each of them were most of the time the biomes took. Over the ground every quart is one step.
+     */
+    private Holder<Biome> reliefClimate(int qx, int qy, int qz, Climate.Sampler sampler) {
+        // The ground with the rivers cut into it, as the chunk is filled (ReliefChunkGenerator.top): read off the uncut
+        // ground, a channel's water lay ten and twenty blocks "underground" for the climate, and the climate put its
+        // cave biomes on the river's surface, where no river biome is laid over a cave. A mod's cave-only decoration
+        // (Burnt's sulphur, laid on any ground, which the river's water counts as) then stood in lines across the rivers.
+        // With no river read on this thread (findBiomeHorizontal) the cut is the bare ground, as the rings want.
+        int bx = QuartPos.toBlock(qx), bz = QuartPos.toBlock(qz);
+        // On the server's thread away from any built tile the ground at the point, no river, and nothing kept: the
+        // table is the chunks' (see ServerThreadGround).
+        boolean orderFree = WorldgenRevision.has(WorldgenRevision.ORDER_FREE);
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.atPointFor(bx, bz)) {
+            if (orderFree) forgetHint();
+            return parent.getNoiseBiome(qx, qy, qz, sampler);
+        }
+        double ground = RiverDensity.cut(bx, bz, com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundAt(bx, bz));
+        int step = depthStep(ground, qy);
+        long key = ((long) qx & 0xFFFFFFL) | (((long) qz & 0xFFFFFFL) << 24) | ((long) step << 48);
+        ClimateTable t = climate.get();
+        int slot = (int) ((key * 0x9E3779B97F4A7C15L) >>> (64 - 13));
+        if (t.keys[slot] == key) return t.values[slot];
+        // A step's answer is its top quart's (ORDER_FREE), whichever quart of it is asked first. Kept from the first
+        // quart asked, a step that ran over the edge of a cave biome answered as that quart lay: an ancient city's
+        // start went one way or the other by the order the chunks were made in, and the player's order is not a test's.
+        int ask = qy;
+        if (orderFree) {
+            if (step > 0) {
+                for (int i = 0; i < 512 && depthStep(ground, ask + 1) == step; i++) ask++;
+            }
+            forgetHint();
+        }
+        Holder<Biome> b = parent.getNoiseBiome(qx, ask, qz, sampler);
+        t.keys[slot] = key;
+        t.values[slot] = b;
+        return b;
+    }
+
+    /** The parent's biome at a quart, in the relief world with the search started from nothing (ORDER_FREE, see forgetHint). */
+    private Holder<Biome> parentAt(int qx, int qy, int qz, Climate.Sampler sampler) {
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && WorldgenRevision.has(WorldgenRevision.ORDER_FREE)) {
+            forgetHint();
+        }
+        return parent.getNoiseBiome(qx, qy, qz, sampler);
+    }
+
+    /** The parent's biome tree's hint for this thread's next search (see ClimateRTreeAccessor), once looked up. */
+    private volatile ThreadLocal<?> parentHint;
+    private volatile boolean hintLooked;
+
+    /**
+     * Forgets the parent's hint on this thread (ORDER_FREE), so a search starts from nothing and a tie goes the same way
+     * whatever the thread asked before. Kept, a quart exactly between the deep dark (depth 1.1) and a mountain's biome
+     * (1.0) came out one or the other by the order the chunks were made in, and an ancient city with it.
+     */
+    private void forgetHint() {
+        if (!hintLooked) {
+            ThreadLocal<?> hint = null;
+            if (parent instanceof net.minecraft.world.level.biome.MultiNoiseBiomeSource m) {
+                try {
+                    Object list = ((com.jeladastudios.ftsgeology.mixin.MultiNoiseBiomeSourceAccessor) m).fts_geology$parameters();
+                    // The list's tree by its type: the tree's class is not public, so no accessor can name it.
+                    Object tree = null;
+                    for (java.lang.reflect.Field f : Climate.ParameterList.class.getDeclaredFields()) {
+                        if (!f.getType().getName().endsWith("Climate$RTree")) continue;
+                        f.setAccessible(true);
+                        tree = f.get(list);
+                    }
+                    if (tree != null) hint = ((com.jeladastudios.ftsgeology.mixin.ClimateRTreeAccessor) tree).fts_geology$lastResult();
+                } catch (RuntimeException | LinkageError | IllegalAccessException e) {
+                    com.jeladastudios.ftsgeology.GeysersMod.LOGGER.warn("The climate's biome search hint is out of reach ({}): "
+                            + "underground biomes may follow the order chunks are made in", e.toString());
+                }
+            }
+            parentHint = hint;
+            hintLooked = true;
+        }
+        ThreadLocal<?> hint = parentHint;
+        if (hint != null) hint.remove();
+    }
+
+    /** The step of depth a quart lies at under the relief world's ground: 0 over it, then one a twentieth of a unit. */
+    private static int depthStep(double ground, int qy) {
+        double d = com.jeladastudios.ftsgeology.worldgen.relief.ReliefDensity.depth(ground, QuartPos.toBlock(qy));
+        return d <= 0 ? 0 : 1 + (int) (d * DEPTH_STEPS);
+    }
+
     @Override
     public Holder<Biome> getNoiseBiome(int qx, int qy, int qz, Climate.Sampler sampler) {
-        Holder<Biome> base = parent.getNoiseBiome(qx, qy, qz, sampler);
+        Holder<Biome> base = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                ? reliefClimate(qx, qy, qz, sampler) : parent.getNoiseBiome(qx, qy, qz, sampler);
         int bx = QuartPos.toBlock(qx), bz = QuartPos.toBlock(qz);
         boolean sea = TfcCompat.ocean(base);
+        // Asked on the server's thread away from any built tile (the relief world's ground at the point, see
+        // ServerThreadGround): the climate's biome and the plates', without the coasts' and the rivers' refinements, whose
+        // tables are the chunks' and which would build the valleys and the river network here.
+        boolean blunt = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                && com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.atPointFor(bx, bz);
         // The rivers are the mod's own now. Vanilla puts its river biome on the zero line of a noise field, and a
         // noise field's zero line is a closed curve -- which is how a river came to run in a ring round an island
         // and how two of them came to run side by side. So the biome follows the channel that was actually traced
@@ -187,7 +361,7 @@ public class GeologyBiomeSource extends BiomeSource {
         // Beside a mountain belt the ground comes up out of the sea while the climate is still at sea: a coastal plain
         // came out as ocean, sand and gravel under grass-green hills. Where the ground stands dry it is the land round
         // it. Only in worlds made since, or the new chunks would meet the old at a seam.
-        if (sea && !underground(base) && WorldgenRevision.has(WorldgenRevision.LAND_COASTS)) {
+        if (!blunt && sea && !underground(base) && WorldgenRevision.has(WorldgenRevision.LAND_COASTS)) {
             Holder<Biome> land = dryCoast(qx, qz, sampler);
             if (land != null) {
                 base = land;
@@ -198,19 +372,19 @@ public class GeologyBiomeSource extends BiomeSource {
         // of grass over a rift's shale and sandstone came out bristling with basalt spires, a third of a coast. Columns
         // are a thick lava flow cooling, so the cliff keeps to the coasts whose rock is basalt; elsewhere the coast is
         // the shore round it. Only in worlds made since, for the seams.
-        if (!sea && !underground(base) && basaltCliffs(base) && WorldgenRevision.has(WorldgenRevision.BASALT_COASTS)) {
+        if (!blunt && !sea && !underground(base) && basaltCliffs(base) && WorldgenRevision.has(WorldgenRevision.BASALT_COASTS)) {
             Holder<Biome> shore = otherShore(qx, qy, qz, sampler);
             if (shore != null) base = shore;
         }
         // The climate lays its beach where its own coast falls, and the ground does not keep to it: sand up a hillside
         // over the sea, or a field's width inland. A beach is the strip at the water; ground well over the sea is the
         // land beside it. Only in worlds made since, for the seams.
-        if (!sea && TfcCompat.beach(base) && !underground(base) && WorldgenRevision.has(WorldgenRevision.HIGH_BEACHES)) {
+        if (!blunt && !sea && TfcCompat.beach(base) && !underground(base) && WorldgenRevision.has(WorldgenRevision.HIGH_BEACHES)) {
             Holder<Biome> land = highBeach(qx, qz, sampler);
             if (land != null) base = land;
         }
-        if (!sea && !underground(base)) {
-            boolean onChannel = river != null
+        if (!blunt && !sea && !underground(base)) {
+            boolean onChannel = river != null && !RIVERLESS.get()[0]
                     && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.onRiver(bx, bz, ON_CHANNEL);
             if (onChannel && !TfcCompat.beach(base)) return river;
             if (TfcCompat.river(base)) {
@@ -231,6 +405,18 @@ public class GeologyBiomeSource extends BiomeSource {
         }
         Role role = GeologyRoles.roleAt(bx, bz);
         Holder<Biome> ours = roles[role.ordinal()];
+        // The relief world clothes all its dry land by height, not only the ground a range's role covers: the edge of
+        // a role is a line across the country, and a forest belt stopping on it ran straight up a hillside into
+        // savanna. Each climate keeps its own biome at its foot; a belt takes over only where the ground has climbed
+        // into one colder than the foot's, so the belts follow the ground's own contours.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && beltsOn() && !sea && !underground(base)
+                && !TfcCompat.beach(base) && (role == Role.NONE || role == Role.OROGENIC_HIGHLAND)) {
+            double c = summerAtSea(qx, qz, sampler);
+            double metres = TerrainFields.METRES_PER_BLOCK / TerrainContext.params().horizontal();
+            double here = AltitudeBelts.at(c, QuartPos.toBlock(qy) + 2, (int) SEA_LEVEL, metres);
+            double foot = AltitudeBelts.at(c, (int) SEA_LEVEL + FOOT_RISE, (int) SEA_LEVEL, metres);
+            return level(here) > level(foot) ? belts[AltitudeBelts.belt(here).ordinal()] : base;
+        }
         // Vanilla's own mountains, where the plates have none to say: belted as the ranges are.
         if (ours == null) {
             return beltsOn() && mountain(base) && !sea ? belts[beltAt(qx, qy, qz, sampler).ordinal()] : base;
@@ -246,10 +432,12 @@ public class GeologyBiomeSource extends BiomeSource {
         if (sea || TfcCompat.beach(base)) return base;
         if (role == Role.OROGENIC_HIGHLAND && beltsOn()) return belts[beltAt(qx, qy, qz, sampler).ordinal()];
         // A volcanic arc is clothed by height as a fold belt is: Kilimanjaro's rain forest, heath, alpine desert and ice,
-        // Etna's, Fuji's, Rainier's. Bare ash and rock is left where the climate is too dry for anything to take: there
-        // the arc stays the volcanic highland. A volcano's own cone is painted by the volcano, whatever the biome.
+        // Etna's, Fuji's, Rainier's. Bare ash and rock used to be left where the climate is too dry for anything to
+        // take, the arc staying the volcanic highland there: a whole dry range came out as one mottle of tuff and black
+        // sand for kilometres, with no volcano on it (ARC_CLOTHED). The highland is only what a volcano paints over its
+        // own ground now, in any climate: its crater, its young lava, the ash downwind of it.
         if (role == Role.VOLCANIC_HIGHLAND && beltsOn() && WorldgenRevision.has(WorldgenRevision.VOLCANIC_BELTS)
-                && !dry(qx, qz, sampler)) {
+                && (WorldgenRevision.has(WorldgenRevision.ARC_CLOTHED) || !dry(qx, qz, sampler))) {
             return belts[beltAt(qx, qy, qz, sampler).ordinal()];
         }
         return ours;
@@ -299,6 +487,28 @@ public class GeologyBiomeSource extends BiomeSource {
     /** The summer temperature at the sea under each column, with its wavering, once worked out. */
     private final com.jeladastudios.ftsgeology.util.ColumnCache<Double> seaLevel = new com.jeladastudios.ftsgeology.util.ColumnCache<>(14);
 
+    /** How far over the sea a climate's foot is taken, in blocks: the country its own biome is laid on. */
+    private static final int FOOT_RISE = 30;
+    /** The summer warmth, degrees Celsius, over which ground is the climate's own country and not yet a belt of a range. */
+    private static final double FOOT_WARMTH = 16.0;
+
+    /** A belt's place going up, the climate's own country under the lowest: for comparing ground with its foot. */
+    private static int level(double summer) {
+        return summer >= FOOT_WARMTH ? -1 : AltitudeBelts.belt(summer).ordinal();
+    }
+
+    /** The summer temperature at the sea under a column, with its wavering, once worked out. */
+    private double summerAtSea(int qx, int qz, Climate.Sampler sampler) {
+        long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(qx, qz);
+        Double c = seaLevel.get(key);
+        if (c == null) {
+            double t = Climate.unquantizeCoord(sampler.sample(qx, 0, qz).temperature());
+            c = AltitudeBelts.summer(AltitudeBelts.seaLevel(t)) + AltitudeBelts.waver(QuartPos.toBlock(qx), QuartPos.toBlock(qz));
+            seaLevel.put(key, c);
+        }
+        return c;
+    }
+
     /** The belt a quart of a mountain is in, from the climate round it and its height. See {@link AltitudeBelts}. */
     private AltitudeBelts.Belt beltAt(int qx, int qy, int qz, Climate.Sampler sampler) {
         long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(qx, qz);
@@ -319,7 +529,7 @@ public class GeologyBiomeSource extends BiomeSource {
      */
     private Holder<Biome> ashore(int qx, int qy, int qz, Climate.Sampler sampler, Holder<Biome> base) {
         for (int[] o : ASHORE) {
-            Holder<Biome> near = parent.getNoiseBiome(qx + o[0], qy, qz + o[1], sampler);
+            Holder<Biome> near = parentAt(qx + o[0], qy, qz + o[1], sampler);
             if (!TfcCompat.river(near) && !TfcCompat.ocean(near) && !TfcCompat.beach(near)
                     && !underground(near)) {
                 return near;
@@ -344,7 +554,7 @@ public class GeologyBiomeSource extends BiomeSource {
         for (int r : RIVER_LAND) {
             Holder<Biome> shore = null;
             for (int[] w : WAYS) {
-                Holder<Biome> near = parent.getNoiseBiome(qx + w[0] * r, qy, qz + w[1] * r, sampler);
+                Holder<Biome> near = parentAt(qx + w[0] * r, qy, qz + w[1] * r, sampler);
                 if (TfcCompat.river(near) || TfcCompat.ocean(near) || underground(near)) continue;
                 if (!TfcCompat.beach(near)) {
                     found = near;
@@ -434,7 +644,7 @@ public class GeologyBiomeSource extends BiomeSource {
         int qy = QuartPos.fromBlock((int) Math.max(h, SEA_LEVEL) + 2);
         // Just inland first; a climate whose beaches reach further in -- up a mountain's flank by the sea -- further on.
         for (Climate.Sampler inlandAt : inlands) {
-            Holder<Biome> land = parent.getNoiseBiome(qx, qy, qz, inlandAt);
+            Holder<Biome> land = parentAt(qx, qy, qz, inlandAt);
             if (plainLand(land)) return land;
         }
         Climate.Sampler inland = inlands[0];
@@ -442,7 +652,7 @@ public class GeologyBiomeSource extends BiomeSource {
         // inland climate, as a climate's river with no channel is given the land round it.
         for (int r : RIVER_LAND) {
             for (int[] w : WAYS) {
-                Holder<Biome> near = parent.getNoiseBiome(qx + w[0] * r, qy, qz + w[1] * r, inland);
+                Holder<Biome> near = parentAt(qx + w[0] * r, qy, qz + w[1] * r, inland);
                 if (plainLand(near)) return near;
             }
         }
@@ -492,7 +702,7 @@ public class GeologyBiomeSource extends BiomeSource {
         Holder<Biome> shore = null;
         for (int r : INLAND) {
             for (int[] w : WAYS) {
-                Holder<Biome> near = parent.getNoiseBiome(qx + w[0] * r, qy, qz + w[1] * r, sampler);
+                Holder<Biome> near = parentAt(qx + w[0] * r, qy, qz + w[1] * r, sampler);
                 if (TfcCompat.ocean(near) || TfcCompat.river(near) || TfcCompat.beach(near) || underground(near)) continue;
                 if (!shoreline(near)) return near;
                 if (shore == null) shore = near;
@@ -520,7 +730,7 @@ public class GeologyBiomeSource extends BiomeSource {
             search:
             for (int r : SHORE_RINGS) {
                 for (int[] w : WAYS) {
-                    Holder<Biome> near = parent.getNoiseBiome(qx + w[0] * r, qy, qz + w[1] * r, sampler);
+                    Holder<Biome> near = parentAt(qx + w[0] * r, qy, qz + w[1] * r, sampler);
                     if (basaltCliffs(near) || underground(near) || TfcCompat.ocean(near) || TfcCompat.river(near)) continue;
                     if (TfcCompat.beach(near) || shoreline(near)) {
                         shore = near;

@@ -1,12 +1,12 @@
 package com.jeladastudios.ftsgeology.compat.dh;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
-import com.jeladastudios.ftsgeology.hydrology.RiverNetwork;
-import com.jeladastudios.ftsgeology.util.SeedHash;
-import com.jeladastudios.ftsgeology.worldgen.SnowCover;
+import com.jeladastudios.ftsgeology.worldgen.map.MapTile;
+import com.jeladastudios.ftsgeology.worldgen.map.TerrainMap;
 import com.jeladastudios.ftsgeology.worldgen.terrain.RawGround;
 import com.seibel.distanthorizons.api.DhApi;
 import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiDistantGeneratorMode;
+import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiWorldGenerationStep;
 import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiWorldGeneratorReturnType;
 import com.seibel.distanthorizons.api.interfaces.block.IDhApiBiomeWrapper;
 import com.seibel.distanthorizons.api.interfaces.block.IDhApiBlockStateWrapper;
@@ -14,14 +14,7 @@ import com.seibel.distanthorizons.api.interfaces.override.worldGenerator.IDhApiW
 import com.seibel.distanthorizons.api.interfaces.world.IDhApiLevelWrapper;
 import com.seibel.distanthorizons.api.objects.data.DhApiTerrainDataPoint;
 import com.seibel.distanthorizons.api.objects.data.IDhApiFullDataSource;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.tags.BiomeTags;
-import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeSource;
-import net.minecraft.world.level.biome.Climate;
-import net.neoforged.neoforge.common.Tags;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,50 +31,52 @@ import java.util.function.Consumer;
  * <p>Distant Horizons fills the land past the render distance by generating real chunks there -- every noise sample,
  * every feature -- and keeping them; across the tall world's thousands of blocks that is most of what a pre-generation
  * costs, in time and in memory. Here it asks instead for the level of detail it wants, a column standing for anything
- * from one block to four thousand, and each column is answered from the ground the generator would build with no river
- * cut into it ({@link RawGround}): a few reads of the terrain function, no chunk. The sea stands over the ground under
- * its level, the rivers and lakes in the nearer detail levels, snow over the snow line, bare rock on steep ground,
- * sand on beaches and in deserts, and a canopy over the forests. When a chunk is really generated Distant Horizons
- * reads it and the approximation there gives way to the real ground.</p>
+ * from one block to four thousand, and each column is answered from the level's {@link TerrainMap}: the ground every
+ * four blocks, worked out once and kept beside the world, the sea and the rivers and lakes over it, snow, bare rock on
+ * steep ground, sand on beaches and in deserts, and a canopy over the forests. When a chunk is really generated Distant
+ * Horizons reads it and the approximation there gives way to the real ground.</p>
+ *
+ * <p>Before the map each column of each request asked the terrain function, the river network and the biome source
+ * again, and Distant Horizons' pre-generation asks for every column at a block a column.</p>
  */
 final class GeologyLodGenerator implements IDhApiWorldGenerator {
 
     /** Detail levels asked for: 0 is a block a column, 12 four thousand and ninety six. */
     private static final byte FINEST = 0, COARSEST = 12;
-    /**
-     * The coarsest detail at which rivers and lakes are drawn, sixteen blocks a column: past it a column is wider than
-     * all but the biggest river, and the network would be traced over the whole far distance to say so.
-     */
-    private static final int RIVER_DETAIL = 4;
-    /**
-     * The coarsest detail at which lakes are drawn, from the parts of the network already worked out only: a lake is
-     * wide, and cut off where the rivers stop it left a straight edge across the water.
-     */
-    private static final int LAKE_DETAIL = 8;
-    /** How deep the soil under the surface block is, and how steep ground must be to show bare rock. */
-    private static final int SOIL = 3;
-    private static final double BARE_SLOPE = 1.4;
+    /** Up to this detail a column's ground is read between the map's samples; past it a sample stands for it. */
+    private static final int SMOOTH_DETAIL = 2;
     /** The canopy over a forest: how high over the ground it starts and how thick it is. */
     private static final int CANOPY_FROM = 4, CANOPY_THICK = 4;
     /** Full sky light. */
     private static final int SKY = 15;
+    /**
+     * How far along Distant Horizons is told each column is: finished and lit, as far as this generator ever takes it,
+     * its light given span by span. Marked as no further than the surface, below the features its own generator mode
+     * asks for, whole stretches of the far land (a lake's shore, a forest) were drawn black, unlit (round 196).
+     */
+    private static final EDhApiWorldGenerationStep STEP = EDhApiWorldGenerationStep.LIGHT;
 
     private static final LongAdder SOURCES = new LongAdder(), COLUMNS = new LongAdder(), NANOS = new LongAdder();
+    /** For the readout: the sources asked for, by place and detail, how many of them were asked for again, and at what detail. */
+    private static final java.util.Set<Long> ASKED = ConcurrentHashMap.newKeySet();
+    private static final LongAdder AGAIN = new LongAdder();
+    private static final LongAdder[] BY_DETAIL = new LongAdder[COARSEST + 1];
+
+    static {
+        for (int d = 0; d <= COARSEST; d++) BY_DETAIL[d] = new LongAdder();
+    }
 
     private final IDhApiLevelWrapper wrapper;
-    private final BiomeSource biomes;
-    private final Climate.Sampler sampler;
-    private final int minY, maxY, sea;
+    private final ServerLevel level;
+    private final int minY, maxY;
     private final Map<String, IDhApiBlockStateWrapper> blocks = new ConcurrentHashMap<>();
     private final Map<String, IDhApiBiomeWrapper> biomeWrappers = new ConcurrentHashMap<>();
 
     GeologyLodGenerator(IDhApiLevelWrapper wrapper, ServerLevel level) {
         this.wrapper = wrapper;
-        this.biomes = level.getChunkSource().getGenerator().getBiomeSource();
-        this.sampler = level.getChunkSource().randomState().sampler();
+        this.level = level;
         this.minY = level.getMinBuildHeight();
         this.maxY = level.getMaxBuildHeight();
-        this.sea = level.getSeaLevel();
     }
 
     @Override
@@ -116,6 +111,9 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
                                                ExecutorService pool, Consumer<IDhApiFullDataSource> done) {
         return CompletableFuture.runAsync(() -> {
             if (!RawGround.ready()) throw new IllegalStateException("the terrain is not wired yet");
+            if (ASKED.size() > 200_000) ASKED.clear();
+            if (!ASKED.add(((long) (chunkMinX & 0xFFFFFF) << 32) | ((long) (chunkMinZ & 0xFFFFFF) << 8) | (detail & 0xFF))) AGAIN.increment();
+            BY_DETAIL[Math.max(0, Math.min(COARSEST, detail))].increment();
             fill(chunkMinX * 16, chunkMinZ * 16, detail, source);
             // Never kept past this call: Distant Horizons reuses the object.
             done.accept(source);
@@ -125,108 +123,49 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
     /** Fills every column of a data source whose north-west corner is at {@code x0, z0}. */
     private void fill(int x0, int z0, byte detail, IDhApiFullDataSource source) {
         long t0 = System.nanoTime();
+        TerrainMap map = TerrainMap.of(level);
         int width = source.getWidthInDataColumns();
         int step = 1 << detail;
-        // The ground at every column's middle, and one column round the edge for the slope.
-        double[][] ground = new double[width + 2][width + 2];
-        for (int i = -1; i <= width; i++) {
-            for (int j = -1; j <= width; j++) {
-                ground[i + 1][j + 1] = RawGround.heightAt(x0 + i * step + step / 2, z0 + j * step + step / 2);
-            }
-        }
         List<DhApiTerrainDataPoint> column = new ArrayList<>(8);
+        MapTile tile = null;
         for (int i = 0; i < width; i++) {
             for (int j = 0; j < width; j++) {
                 int x = x0 + i * step + step / 2, z = z0 + j * step + step / 2;
-                double g = ground[i + 1][j + 1];
-                double slope = (Math.abs(ground[i + 2][j + 1] - ground[i][j + 1])
-                        + Math.abs(ground[i + 1][j + 2] - ground[i + 1][j])) / (4.0 * step);
+                if (tile == null || tile.tx != MapTile.tileOf(x) || tile.tz != MapTile.tileOf(z)) tile = map.tileAt(x, z);
+                int k = tile.sampleAt(x, z);
+                double g = detail <= SMOOTH_DETAIL ? tile.groundAt(x, z) : tile.ground(k);
                 column.clear();
-                column(x, z, g, slope, detail, column);
-                source.setApiDataPointColumn(i, j, column);
+                column(tile, k, g, column);
+                source.setApiDataPointColumn(i, j, STEP, column);
             }
         }
         COLUMNS.add((long) width * width);
         NANOS.add(System.nanoTime() - t0);
         SOURCES.increment();
-        if (SOURCES.sum() % 200 == 0) com.jeladastudios.ftsgeology.util.Diagnostics.info("{}", summary());
-    }
-
-    /**
-     * How steep the ground must be to show bare rock: in worlds made since GREENER_GROUND, steeper where the climate is
-     * wet and the ground under the tree line, as the ground's own cliff rule has it ({@link
-     * com.jeladastudios.ftsgeology.worldgen.lithology.LithologyRule#steepRise}).
-     */
-    private double bareSlope(int x, int z, int top) {
-        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
-                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GREENER_GROUND)) return BARE_SLOPE;
-        var climate = com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.at(sampler, x, z);
-        return BARE_SLOPE * com.jeladastudios.ftsgeology.worldgen.lithology.LithologyRule.steepRise(climate, x, z, top) / 3.0;
+        if (SOURCES.sum() % 200 == 0) com.jeladastudios.ftsgeology.util.Diagnostics.info("{}; {}", summary(), TerrainMap.summary());
     }
 
     /** One column's blocks, bottom to top, as spans of Y relative to the bottom of the world. */
-    private void column(int x, int z, double g, double slope, byte detail, List<DhApiTerrainDataPoint> out) {
+    private void column(MapTile tile, int k, double g, List<DhApiTerrainDataPoint> out) {
         int top = clamp((int) Math.floor(g));
-        int water = Integer.MIN_VALUE;           // the top of any water, exclusive
-        String waterBlock = "minecraft:water";
-        if (top < sea - 1) {
-            water = sea;
-        }
-        if (detail <= LAKE_DETAIL && RiverNetwork.ready()) {
-            boolean near = detail <= RIVER_DETAIL;
-            RiverNetwork.At a = near ? RiverNetwork.at(x, z) : RiverNetwork.builtOnly(() -> RiverNetwork.at(x, z));
-            if (a.distance() != Double.MAX_VALUE && !a.sunk() && (a.lake() || near && a.inChannel())) {
-                int w = (int) Math.floor(a.water()) + 1;
-                int bed = clamp((int) Math.floor(Math.min(a.bed(), a.water() - 1.0)));
-                if (w > bed + 1 && w > sea) {
-                    top = Math.min(top, bed);
-                    water = w;
-                }
-            }
-        }
-        Holder<Biome> biome = biomes.getNoiseBiome(x >> 2, Math.max(top, sea) >> 2, z >> 2, sampler);
-        IDhApiBiomeWrapper biomeWrapper = biome(biome);
-        boolean wet = water > top + 1;
-
-        String surface, soil = "minecraft:dirt";
-        int snowLine = SnowCover.line();
-        // A belted world's snow is where its snowfields are, as the ground's own is; an older one's over its snow line.
-        boolean belted = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
-                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CLIMATE_BELTS);
-        String belt = biome.unwrapKey().filter(k -> k.location().getNamespace().equals("fts_geology"))
-                .map(k -> k.location().getPath()).orElse("");
-        if (wet) {
-            surface = water - top > 6 ? "minecraft:gravel" : "minecraft:sand";
-            soil = surface;
-        } else if (!belted && top >= snowLine || biome.value().coldEnoughToSnow(new BlockPos(x, top + 1, z))) {
-            surface = slope > BARE_SLOPE * 1.5 ? "minecraft:stone" : "minecraft:snow_block";
-        } else if (slope > BARE_SLOPE && slope > bareSlope(x, z, top) || belt.equals("alpine_scree")) {
-            surface = "minecraft:stone";
-            soil = "minecraft:stone";
-        } else if (biome.is(BiomeTags.IS_BEACH) || biome.is(Tags.Biomes.IS_DESERT) || biome.is(Tags.Biomes.IS_SANDY)) {
-            surface = biome.is(BiomeTags.IS_BADLANDS) ? "minecraft:red_sand" : "minecraft:sand";
-            soil = biome.is(BiomeTags.IS_BADLANDS) ? "minecraft:terracotta" : "minecraft:sandstone";
-        } else if (biome.is(BiomeTags.IS_BADLANDS)) {
-            surface = "minecraft:terracotta";
-            soil = "minecraft:terracotta";
-        } else {
-            surface = "minecraft:grass_block";
-        }
-
+        float water = tile.water(k);
+        boolean wet = !Float.isNaN(water) && water > top + 1;
+        IDhApiBiomeWrapper biome = biome(tile.biome(k));
+        String surface = tile.surface(k), soil = tile.soil(k);
         int y = minY;
-        y = span(out, y, top - SOIL + 1, "minecraft:stone", biomeWrapper, 0);
-        y = span(out, y, top, soil, biomeWrapper, 0);
-        y = span(out, y, top + 1, surface, biomeWrapper, 0);
+        y = span(out, y, top - TerrainMap.SOIL + 1, "minecraft:stone", biome, 0);
+        y = span(out, y, top, soil, biome, 0);
+        y = span(out, y, top + 1, surface, biome, 0);
         if (wet) {
-            y = span(out, y, clamp(water), waterBlock, biomeWrapper, SKY);
-        } else if (surface.equals("minecraft:grass_block")) {
-            String leaves = belt.isEmpty() ? canopy(biome, x, z) : beltCanopy(belt, x, z);
+            y = span(out, y, clamp((int) water), tile.liquid(k), biome, SKY);
+        } else {
+            String leaves = tile.cover(k);
             if (leaves != null) {
-                y = span(out, y, clamp(top + 1 + CANOPY_FROM), "minecraft:air", biomeWrapper, SKY);
-                y = span(out, y, clamp(top + 1 + CANOPY_FROM + CANOPY_THICK), leaves, biomeWrapper, SKY);
+                y = span(out, y, clamp(top + 1 + CANOPY_FROM), "minecraft:air", biome, SKY);
+                y = span(out, y, clamp(top + 1 + CANOPY_FROM + CANOPY_THICK), leaves, biome, SKY);
             }
         }
-        span(out, y, maxY, "minecraft:air", biomeWrapper, SKY);
+        span(out, y, maxY, "minecraft:air", biome, SKY);
     }
 
     /**
@@ -239,52 +178,6 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
         if (to <= from) return from;
         out.add(DhApiTerrainDataPoint.create((byte) 0, 0, sky, from - minY, to - minY, block(block), biome));
         return to;
-    }
-
-    /** The leaves over a column of a mountain's forest belts (see AltitudeBelts), or null; none in any other of ours. */
-    private static String beltCanopy(String belt, int x, int z) {
-        double cover;
-        String leaves;
-        switch (belt) {
-            case "montane_forest" -> {
-                cover = 0.7;
-                leaves = SeedHash.rand01(SeedHash.hash(0L, x >> 2, z >> 2, 0xB17L)) < 0.3 ? "minecraft:spruce_leaves" : "minecraft:oak_leaves";
-            }
-            case "subalpine_forest" -> {
-                cover = 0.6;
-                leaves = "minecraft:spruce_leaves";
-            }
-            case "treeline" -> {
-                cover = 0.15;
-                leaves = "minecraft:spruce_leaves";
-            }
-            default -> {
-                return null;
-            }
-        }
-        return SeedHash.rand01(SeedHash.hash(0L, x >> 2, z >> 2, 0xD1ADL)) < cover ? leaves : null;
-    }
-
-    /** The leaves over a column of forest, or null where the trees stand too thin to close over it. */
-    private static String canopy(Holder<Biome> biome, int x, int z) {
-        double cover;
-        String leaves;
-        if (biome.is(BiomeTags.IS_JUNGLE)) {
-            cover = 0.9;
-            leaves = "minecraft:jungle_leaves";
-        } else if (biome.is(BiomeTags.IS_TAIGA)) {
-            cover = 0.65;
-            leaves = "minecraft:spruce_leaves";
-        } else if (biome.is(BiomeTags.IS_FOREST)) {
-            cover = 0.75;
-            leaves = "minecraft:oak_leaves";
-        } else if (biome.is(BiomeTags.IS_SAVANNA)) {
-            cover = 0.15;
-            leaves = "minecraft:acacia_leaves";
-        } else {
-            return null;
-        }
-        return SeedHash.rand01(SeedHash.hash(0L, x >> 2, z >> 2, 0xD1ADL)) < cover ? leaves : null;
     }
 
     private int clamp(int y) {
@@ -302,8 +195,7 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
         });
     }
 
-    private IDhApiBiomeWrapper biome(Holder<Biome> biome) {
-        String id = biome.unwrapKey().map(k -> k.location().toString()).orElse("minecraft:plains");
+    private IDhApiBiomeWrapper biome(String id) {
         return biomeWrappers.computeIfAbsent(id, k -> {
             try {
                 return DhApi.Delayed.wrapperFactory.getBiomeWrapper(k, wrapper);
@@ -319,7 +211,13 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
     }
 
     static String summary() {
-        return String.format(java.util.Locale.ROOT, "Distant Horizons terrain: %d data sources, %d columns, %.1f ms a source",
-                SOURCES.sum(), COLUMNS.sum(), SOURCES.sum() == 0 ? 0.0 : NANOS.sum() / 1.0e6 / SOURCES.sum());
+        StringBuilder details = new StringBuilder();
+        for (int d = 0; d <= COARSEST; d++) {
+            long n = BY_DETAIL[d].sum();
+            if (n > 0) details.append(details.length() == 0 ? "" : " ").append(d).append(':').append(n);
+        }
+        return String.format(java.util.Locale.ROOT,
+                "Distant Horizons terrain: %d data sources (%d asked for again; by detail %s), %d columns, %.1f ms a source",
+                SOURCES.sum(), AGAIN.sum(), details, COLUMNS.sum(), SOURCES.sum() == 0 ? 0.0 : NANOS.sum() / 1.0e6 / SOURCES.sum());
     }
 }

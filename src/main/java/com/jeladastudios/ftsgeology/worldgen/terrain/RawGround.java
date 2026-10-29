@@ -74,7 +74,36 @@ public final class RawGround {
         public boolean soluble(int x, int z, double ground) {
             return com.jeladastudios.ftsgeology.hydrology.Karst.soluble(x, z, ground);
         }
+
+        @Override
+        public double heldUnder(int x, int z, double floor, double spill, int nodes) {
+            // Only the relief world knows how dry it is: its arid hollows keep their lakes under the brim.
+            return relief ? com.jeladastudios.ftsgeology.worldgen.relief.Relief.playa(x, z, floor, spill) : Double.NaN;
+        }
     };
+
+    /**
+     * The relief world (round 167) has no offset to read: its ground is a map, and the network is traced on that. Set
+     * as its router is wired; the questions below read the map instead of the noise.
+     */
+    private static volatile boolean relief;
+
+    /** The relief world's router is wired: its ground is the map, and the rivers are traced on it. */
+    public static void offerRelief() {
+        if (relief || offset != null) return;
+        synchronized (RawGround.class) {
+            if (relief || offset != null) return;
+            relief = true;
+        }
+        if (GeyserConfig.RIVERS.get()) {
+            RiverNetwork.open(GROUND, TerrainContext.seed(), TerrainContext.params().horizontal());
+        }
+    }
+
+    /** Whether the ground is the relief world's map. */
+    public static boolean relief() {
+        return relief;
+    }
 
     /** Handed the raw offset as the router is wired; only the first of a server counts. */
     static void offer(DensityFunction wired) {
@@ -106,7 +135,7 @@ public final class RawGround {
     }
 
     public static boolean ready() {
-        return offset != null;
+        return offset != null || relief;
     }
 
     /** The climate the bound generator samples its biomes by, or null before one is bound (not one of the mod's worlds). */
@@ -117,8 +146,20 @@ public final class RawGround {
 
     /** The ground here, in blocks: where the offset puts the surface in both world types. */
     public static double heightAt(int x, int z) {
+        if (relief) return com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.exactAt(x, z);
         DensityFunction f = offset;
         return f == null ? Double.NaN : 128.0 + 128.0 * f.compute(new DensityFunction.SinglePointContext(x, 0, z));
+    }
+
+    /**
+     * The ground as a blunt regional field, in blocks: in the relief world the broad shape and texture with no valley
+     * cut and no tile built ({@link com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround#coarseAt}), in the others
+     * {@link #heightAt}, which is analytic there. For the runtime's questions kilometres out (the climate, the air's
+     * water, a storm's slope), never for a column someone stands on.
+     */
+    public static double coarseAt(int x, int z) {
+        if (relief) return com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.coarseAt(x, z);
+        return heightAt(x, z);
     }
 
     /**
@@ -127,6 +168,8 @@ public final class RawGround {
      * wet.
      */
     public static boolean wet(int x, int z) {
+        // The map's sea stands over every column whose top block is under its surface.
+        if (relief) return com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.exactAt(x, z) < SEA_TOP;
         DensityFunction f = terrain;
         NoiseBasedChunkGenerator g = columns;
         if (f == null || g == null) return true;
@@ -139,6 +182,7 @@ public final class RawGround {
     }
 
     private static boolean wetColumn(DensityFunction f, NoiseBasedChunkGenerator g, int x, int z) {
+        boolean was = RiverDensity.isBare();
         RiverDensity.bare(true);
         try {
             // Ground anywhere from the sea's top up past sea level stands out of the water: a few reads of the function
@@ -156,7 +200,9 @@ public final class RawGround {
             }
             return false;
         } finally {
-            RiverDensity.bare(false);
+            // Back to what it was: a biome search made with no rivers asks this too, and set back to false, every
+            // density read after it traced the rivers it was meant to leave out.
+            RiverDensity.bare(was);
         }
     }
 
@@ -168,6 +214,7 @@ public final class RawGround {
      * generator bound. For the floor of a shallow sea off a river's mouth, which the raw ground reads a few blocks low.
      */
     public static double floor(int x, int z) {
+        if (relief) return Math.floor(com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.exactAt(x, z));
         NoiseBasedChunkGenerator g = columns;
         if (g == null) return Double.NaN;
         long key = ColumnCache.key(x, z);
@@ -180,6 +227,7 @@ public final class RawGround {
     }
 
     private static int floorColumn(NoiseBasedChunkGenerator g, int x, int z) {
+        boolean was = RiverDensity.isBare();
         RiverDensity.bare(true);
         try {
             LevelHeightAccessor h = columnHeight;
@@ -191,12 +239,15 @@ public final class RawGround {
             }
             return Integer.MIN_VALUE;
         } finally {
-            RiverDensity.bare(false);
+            // Back to what it was: a biome search made with no rivers asks this too, and set back to false, every
+            // density read after it traced the rivers it was meant to leave out.
+            RiverDensity.bare(was);
         }
     }
 
     public static void clear() {
         offset = null;
+        relief = false;
         terrain = null;
         WET.clear();
         FLOOR.clear();

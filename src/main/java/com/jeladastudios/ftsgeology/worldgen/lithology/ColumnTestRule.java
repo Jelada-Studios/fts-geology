@@ -27,6 +27,8 @@ import net.minecraft.world.level.levelgen.SurfaceRules;
  *   <li>{@code volcanic_bare}: volcanic ground stays bare ash and rock -- where the climate is dry, over the tree line,
  *   or on a large volcano's own body. Elsewhere ash weathers fast to andosol, among the richest soils there are: Java,
  *   Japan, the Azores, the Cascades are green to the foot of their cones.</li>
+ *   <li>{@code fixed_snow_line}: the world is made before {@link WorldgenRevision#BELT_GROUND}, when the relief world
+ *   still kept the tall world's line of bare rock at y 330 whatever the climate.</li>
  *   <li>{@code dry}: the climate is dry, near a desert's.</li>
  *   <li>{@code near_river}: a river's channel or the strip beside it its floods lay sand and gravel on.</li>
  *   <li>{@code basin_floor}: the floor of a geothermal basin, which its springs crust over with sinter.</li>
@@ -36,7 +38,7 @@ public record ColumnTestRule(Test test, SurfaceRules.RuleSource thenRun) impleme
 
     public enum Test implements StringRepresentable {
         GREENER("greener"), OLDER("older"), VOLCANIC_BARE("volcanic_bare"), DRY("dry"), NEAR_RIVER("near_river"),
-        BASIN_FLOOR("basin_floor");
+        BASIN_FLOOR("basin_floor"), FIXED_SNOW_LINE("fixed_snow_line");
 
         public static final Codec<Test> CODEC = StringRepresentable.fromEnum(Test::values);
 
@@ -77,6 +79,7 @@ public record ColumnTestRule(Test test, SurfaceRules.RuleSource thenRun) impleme
         return switch (test) {
             case GREENER -> WorldgenRevision.has(WorldgenRevision.GREENER_GROUND) ? inner : (x, y, z) -> null;
             case OLDER -> WorldgenRevision.has(WorldgenRevision.GREENER_GROUND) ? (x, y, z) -> null : inner;
+            case FIXED_SNOW_LINE -> WorldgenRevision.has(WorldgenRevision.BELT_GROUND) ? (x, y, z) -> null : inner;
             default -> new Pass(test, inner, context.chunk);
         };
     }
