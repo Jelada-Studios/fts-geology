@@ -172,6 +172,10 @@ final class RiverPieces {
     private final boolean wide;
     /** A wide river's curve spaced by the distance between its controls (ROUND_BENDS): see {@link #centripetal}. */
     private final boolean round;
+    /** A river out of a lake level for as long as it runs beside the lake (LAKE_OUTLETS): see the lay that takes a lake. */
+    private final boolean outlets;
+    /** Only short narrows between a lake's parts (SHORT_STRAITS): see {@link #STRAIT_LONG}. */
+    private final boolean shortStraits;
     /** Cells drawn as one curve, and cells where the curve strayed and the old way was drawn instead. */
     final LongAdder curved = new LongAdder(), cornered = new LongAdder();
     final int areaMin;
@@ -195,7 +199,7 @@ final class RiverPieces {
             dams = new LongAdder(), gorges = new LongAdder(), eyes = new LongAdder(), pools = new LongAdder(), inlets = new LongAdder(), inletOpen = new LongAdder(), inletBig = new LongAdder(), inletShut = new LongAdder(), bankClamps = new LongAdder(), lakeMasks = new LongAdder(), sinks = new LongAdder(),
             mouths = new LongAdder(), dryJoins = new LongAdder(), gridReads = new LongAdder(), backwater = new LongAdder(),
             sunk = new LongAdder(), plainLakes = new LongAdder(), berms = new LongAdder(), ramped = new LongAdder(),
-            lakeStraits = new LongAdder(), lakeDams = new LongAdder(), lakeTunnels = new LongAdder(), steered = new LongAdder(),
+            lakeStraits = new LongAdder(), lakeApart = new LongAdder(), lakeDams = new LongAdder(), lakeTunnels = new LongAdder(), steered = new LongAdder(),
             cascaded = new LongAdder();
 
     RiverPieces(DrainageLattice lat, DrainageLattice.Ground ground, double horizontal, int areaMin) {
@@ -218,6 +222,10 @@ final class RiverPieces {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.WIDE_BENDS);
         this.round = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.ROUND_BENDS);
+        this.outlets = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_OUTLETS);
+        this.shortStraits = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHORT_STRAITS);
         this.areaMin = areaMin;
         // Eight grid steps to a cell. Every grid point is a read of the ground, and a finer grid made the rivers cost
         // several times what the lattice did; the ground itself is no finer than this in either world.
@@ -621,6 +629,11 @@ final class RiverPieces {
     private static final double STRAIT_DEPTH = 1.5;
     /** The most grid points a search for the way between two parts of a lake looks at. */
     private static final int STRAIT_POPS = 6000;
+    /**
+     * The longest cut through dry ground a narrows between a lake's parts may be, in blocks (SHORT_STRAITS); a longer
+     * one, laid four ways along the grid, read as a canal.
+     */
+    private static final double STRAIT_LONG = 24.0;
 
     /**
      * Joins the parts of one lake that a ridge finer than the lattice parts (relief world). The lattice floods its nodes
@@ -724,6 +737,20 @@ final class RiverPieces {
                 }
             }
             if (reached == Long.MIN_VALUE || over > most) continue;
+            if (pass == 0 && shortStraits) {
+                // How long a cut through dry ground the narrows would be; a long one leaves the part apart.
+                int cut = 0, guard = 0;
+                for (long k = reached; from.containsKey(k) && guard++ < STRAIT_POPS; k = from.get(k)) {
+                    if (part.get(k) >= 0) continue;
+                    double low = cascading ? lowest((int) k, (int) (k >>> 32), mins) : Double.MAX_VALUE;
+                    if (low >= water) cut++;
+                }
+                if (cut * (double) grid > STRAIT_LONG) {
+                    lakeApart.increment();
+                    joined = true;
+                    continue;
+                }
+            }
             if (pass == 0) {
                 int guard = 0;
                 for (long k = reached; from.containsKey(k) && guard++ < STRAIT_POPS; k = from.get(k)) {
@@ -1661,9 +1688,14 @@ final class RiverPieces {
             }
         }
         double least = r == Long.MIN_VALUE ? Double.NEGATIVE_INFINITY : lr - 1.0;
+        // The lake this river runs out of, here or a river or two up (LAKE_OUTLETS), and whether the river on from
+        // here carries the lake's level on.
+        int[] on = {0};
+        LakeMask outOf = outlets && main != Long.MIN_VALUE ? outletLake(main, on) : null;
+        boolean carry = outOf != null && on[0] < OUTLET_CARRY && r != Long.MIN_VALUE && isRiver(r);
         List<RiverNetwork.Point> pts = tag(lay(path, tS, tE, wIn, lenIn, halfFor(lat.area(u)), CHANNEL, least,
                 heldOnly && r != Long.MIN_VALUE && isRiver(r) ? heldBelow(r) : least,
-                main != Long.MIN_VALUE && underLake(main) ? LAKE_HOLD : 0), u);
+                main != Long.MIN_VALUE && underLake(main) ? LAKE_HOLD : 0, outOf, carry), u);
         if (main == Long.MIN_VALUE) eye(pts);
         // A river whose own length reaches the shore before it runs into the sea's node comes up to the sea floor in it
         // (MOUTH_RAMPS); one whose shore lies further on is brought up in the sea's node (see sea).
@@ -2044,6 +2076,57 @@ final class RiverPieces {
      */
     private List<RiverNetwork.Point> lay(List<double[]> path, double tS, double tE, double wIn, double lenIn,
                                          double half, byte kind, double least, double held, int hold) {
+        return lay(path, tS, tE, wIn, lenIn, half, kind, least, held, hold, null, false);
+    }
+
+    /**
+     * The ground a bank is read off: beside its lake (LAKE_OUTLETS), where the bank's sample falls in the lake's own
+     * water the lake holds the river at its level there; read as the hollow's floor, it clamped a river along the shore
+     * under the lake it was meant to keep level with.
+     */
+    private double bank(LakeMask lake, boolean beside, double x, double z) {
+        double g = read(x, z);
+        return lake != null && beside && lake.depthAt(x, z) > 0 ? Math.max(g, lake.water + 1.0) : g;
+    }
+
+    /** How many rivers on from a lake's own outflow still keep its level where they run beside it (LAKE_OUTLETS). */
+    static final int OUTLET_CARRY = 2;
+
+    /**
+     * The lake a river runs out of, itself or up to {@code depth} rivers up its main stem, with how many rivers on
+     * from the lake's own outflow it is; null where its main inflow is no lake's that near.
+     */
+    private LakeMask outletLake(long main, int[] on) {
+        long v = main;
+        for (int k = 0; k <= OUTLET_CARRY; k++) {
+            if (v == Long.MIN_VALUE) return null;
+            if (underLake(v)) {
+                on[0] = k;
+                return maskOf(v);
+            }
+            if (!isRiver(v)) return null;
+            long[] ds = riverDonors(v, null);
+            if (ds.length == 0) return null;
+            v = ds[0];
+        }
+        return null;
+    }
+
+    /** How near a lake's water, past its own half width, a river out of the lake still keeps the lake's level (LAKE_OUTLETS). */
+    static final double OUTLET_NEAR = 16.0;
+    /** The biggest fall from the held level outside the lake's water left where it is (LAKE_OUTLETS). */
+    static final double OUTLET_FALL = 4.0;
+
+    /**
+     * As above, for the river out of {@code lake} when given (LAKE_OUTLETS): it keeps the lake's level, {@code wIn},
+     * for as long as it runs within its half width and {@link #OUTLET_NEAR} blocks of the lake's water, and comes down
+     * from there to the end it runs to. Held for its first {@code hold} points only, a river that ran on along the shore
+     * stood under the lake the whole way: the lake a table over the valley, and between the gorge it cut through the
+     * lake's rim and the lake, fins of rock.
+     */
+    private List<RiverNetwork.Point> lay(List<double[]> path, double tS, double tE, double wIn, double lenIn,
+                                         double half, byte kind, double least, double held, int hold, LakeMask lake,
+                                         boolean carry) {
         // Never under the water this length runs into, and never over where it started: the floor is only a floor.
         double floorW = Math.min(least, wIn);
         int m = path.size();
@@ -2057,6 +2140,11 @@ final class RiverPieces {
         double[] qr = new double[n + 1];
         int seg = 0;
         double w = wIn;
+        // Beside its lake until the first point further from the lake's water than the river's half width and
+        // OUTLET_NEAR; from there on, never beside it again, however the river turns.
+        boolean beside = lake != null;
+        int from = hold;
+        double reach = half + OUTLET_NEAR;
         for (int q = 0; q <= n; q++) {
             double want = len * q / n;
             while (seg < m - 2 && cum[seg + 1] < want) seg++;
@@ -2067,7 +2155,23 @@ final class RiverPieces {
             double x = a[0] + (b[0] - a[0]) * f, z = a[1] + (b[1] - a[1]) * f;
             // Out of a lake the river keeps the lake's level for its first few points, so the drop comes where the
             // river leaves the water behind, not at the lake's edge.
-            double target = q < hold ? wIn : tS + (tE - tS) * q / n;
+            double target;
+            // Left behind too where the ground under the river falls away from the lake's level: a lake on a shelf
+            // spills over its edge there, and held level the river stood as a wall of water over the valley below.
+            if (beside && lake.distanceToWater(x, z, reach + lake.grid) > reach) {
+                beside = false;
+                from = Math.max(hold, q);
+            }
+            // Beside the lake to the end: the next river on keeps the level where it is still beside the lake
+            // (carry), or this one comes down in its last length.
+            if (beside) from = carry ? q + 1 : Math.min(q + 1, n);
+            if (from <= hold) {
+                // Away from the lake within its first points: as before.
+                target = q < hold ? wIn : tS + (tE - tS) * q / n;
+            } else {
+                // Level beside the lake, then down evenly from the lake's level to the end.
+                target = q < from ? wIn : wIn + (tE - wIn) * (q - from + 1) / (double) (n - from + 1);
+            }
             // The banks: the lowest ground either side, just past where the cut wall stops. How wide the channel is
             // drawn depends on how fast the water falls, which is what is being worked out, so both the narrowest
             // and the widest it can be drawn are read.
@@ -2075,8 +2179,8 @@ final class RiverPieces {
             double dx = tl < 1e-9 ? 0 : -tz / tl, dz = tl < 1e-9 ? 0 : tx / tl;
             double narrowest = Math.max(HALF_MIN, half * steepNarrow()), widest = half * poolWide();
             double in = narrowest + BANK_RISE * h + 1.0, out = widest + BANK_RISE * h + 1.0;
-            double rim = Math.min(Math.min(read(x + dx * out, z + dz * out), read(x - dx * out, z - dz * out)),
-                    Math.min(read(x + dx * in, z + dz * in), read(x - dx * in, z - dz * in)));
+            double rim = Math.min(Math.min(bank(lake, beside, x + dx * out, z + dz * out), bank(lake, beside, x - dx * out, z - dz * out)),
+                    Math.min(bank(lake, beside, x + dx * in, z + dz * in), bank(lake, beside, x - dx * in, z - dz * in)));
             // Held up to the floor only as far as a bank can be built up to hold it; past that the water steps down.
             double lw = Math.min(w, Math.max(Math.min(floorW, rim - 1.0 + BANK_HOLD), Math.min(target, rim - 1.0)));
             if (rim - 1.0 < Math.min(w, target)) bankClamps.increment();
@@ -2086,6 +2190,20 @@ final class RiverPieces {
             qw[q] = w;
             qg[q] = read(x, z);
             qr[q] = rim;
+        }
+        // A fall out of the held level outside the lake's water (LAKE_OUTLETS): taken back into the lake. The water
+        // between two points is read along the line between them, and held at the lake's level up to a point whose banks
+        // then fell away, the river came down that length as a slope of water hung over the valley below (a lake on a
+        // shelf); the lake's own fall at its edge comes down instead.
+        if (lake != null) {
+            for (int q = n - 1; q >= 0; q--) {
+                if (qw[q] < wIn - 1e-6 || qw[q] - qw[q + 1] <= OUTLET_FALL) continue;
+                if (lake.depthAt(qx[q + 1], qz[q + 1]) > 0) continue;
+                for (int k = q; k >= 0; k--) {
+                    qw[k] = qw[q + 1];
+                    if (lake.depthAt(qx[k], qz[k]) > 0) break;
+                }
+            }
         }
         // Backwater. A river whose water comes to its end lower than the water it runs into -- a lake filled to its
         // spill level, a river standing higher at the join -- does not step up into it: the lake reaches back up the

@@ -356,6 +356,28 @@ public final class TectonicCommands {
                                                                 .executes(ctx -> TerrainCommands.terrainRiversMouthProfile(ctx,
                                                                         IntegerArgumentType.getInteger(ctx, "half"),
                                                                         IntegerArgumentType.getInteger(ctx, "max"))))))
+                                        // Where the rivers start and what each runs into at its end, as drawn.
+                                        .then(Commands.literal("ends")
+                                                .then(Commands.argument("half", IntegerArgumentType.integer(64, 16000))
+                                                        .executes(ctx -> {
+                                                            net.minecraft.core.BlockPos at = net.minecraft.core.BlockPos.containing(ctx.getSource().getPosition());
+                                                            String line = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.endSurvey(
+                                                                    at.getX(), at.getZ(), IntegerArgumentType.getInteger(ctx, "half"), 8);
+                                                            ctx.getSource().sendSuccess(() -> Component.literal(line), false);
+                                                            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(line);
+                                                            return 1;
+                                                        })))
+                                        // Rivers out of lakes that keep beside their lake but under it, as drawn.
+                                        .then(Commands.literal("outlets")
+                                                .then(Commands.argument("half", IntegerArgumentType.integer(64, 16000))
+                                                        .executes(ctx -> {
+                                                            net.minecraft.core.BlockPos at = net.minecraft.core.BlockPos.containing(ctx.getSource().getPosition());
+                                                            String line = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.outletSurvey(
+                                                                    at.getX(), at.getZ(), IntegerArgumentType.getInteger(ctx, "half"), 16.0, 2, 12);
+                                                            ctx.getSource().sendSuccess(() -> Component.literal(line), false);
+                                                            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(line);
+                                                            return 1;
+                                                        })))
                                         // Crossings, dead ends, water going uphill or standing over its bank.
                                         .then(Commands.literal("audit")
                                                 .then(Commands.argument("half", IntegerArgumentType.integer(64, 8000))

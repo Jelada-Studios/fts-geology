@@ -330,8 +330,23 @@ public final class WorldgenRevision {
      * the river leaving it, or all round a lake the river ran past.
      */
     public static final int LAKE_EDGES = 47;
+    /**
+     * A river out of a lake keeps the lake's level for as long as it runs beside the lake's water, and comes down only
+     * once it has left the lake behind (round 208); a step in a river may hang a fall as high as a lake's. Before, the
+     * river kept the lake's level for its first two points only: one that ran on along the shore stood five to twenty
+     * blocks under the lake beside it, leaving the lake a table over the valley, and the gorge it cut through the lake's
+     * own rim left thin fins of rock between its channel and the lake.
+     */
+    public static final int LAKE_OUTLETS = 48;
+    /**
+     * Only short narrows between a lake's parts (round 208). A lake the lattice floods over a plain stands in the
+     * plain's dips, and the narrows joining them, laid four ways along the grid, ran on for hundreds of blocks: straight
+     * canals of still water turning at right angles, taken for streams. Parts further apart stay apart, ponds at the
+     * lake's level.
+     */
+    public static final int SHORT_STRAITS = 48;
     /** What a world made now gets. */
-    public static final int CURRENT = 47;
+    public static final int CURRENT = 48;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

@@ -480,7 +480,10 @@ public final class RiverWater {
                         from = d;
                     }
                 }
-                int most = CURTAIN_MAX;
+                // A river's own step as high as a lake's fall (LAKE_OUTLETS): a river out of a lake, held level beside
+                // it, may come down at once where it leaves the lake, and a fall cut off at sixteen hung in the air.
+                int most = WorldgenRevision.has(WorldgenRevision.LAKE_OUTLETS) ? SPILL_MAX : CURTAIN_MAX;
+                boolean spill = false;
                 // Out of a lake standing over it, the lake's fall (LAKE_EDGES): no lake's edge counts as higher water
                 // where a river runs well below it, so only the river running out of the lake takes it.
                 if (WorldgenRevision.has(WorldgenRevision.LAKE_EDGES)) {
@@ -490,6 +493,7 @@ public final class RiverWater {
                             top = n;
                             from = d;
                             most = SPILL_MAX;
+                            spill = true;
                         }
                     }
                 }
@@ -507,7 +511,7 @@ public final class RiverWater {
                     laid++;
                 }
                 if (laid > 0) CURTAINS.increment();
-                if (laid > 0 && most == SPILL_MAX) SPILLS.increment();
+                if (laid > 0 && spill) SPILLS.increment();
                 placed += laid;
             }
         }
