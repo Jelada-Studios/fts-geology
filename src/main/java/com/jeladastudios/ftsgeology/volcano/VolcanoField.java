@@ -87,11 +87,40 @@ public final class VolcanoField {
     public record Found(Site site, int count, int[] byType, int[] refused, int[] bySetting, int[] byActivity,
                         int ringsSearched) {}
 
-    /** A search's view of itself: whether it should give up, and word of each ring of cells worked out. */
+    /**
+     * A search's view of itself: whether it should give up, word of each ring of cells worked out, and a wait before each
+     * cell while the game has fallen behind.
+     */
     public interface Watch {
         boolean stopped();
 
         void ring(int done, int of);
+
+        default void pace() {}
+    }
+
+    /**
+     * The search this thread is working out cells for, if any: its probes are then read one by one, not side by side,
+     * and before each the search may wait for the game.
+     */
+    private static final class Searching {
+        boolean on;
+        Watch watch;
+    }
+
+    private static final ThreadLocal<Searching> SEARCHING = ThreadLocal.withInitial(Searching::new);
+
+    static boolean searching() {
+        return SEARCHING.get().on;
+    }
+
+    /**
+     * Before a probe of a search's cell: a cell reads seventeen of them and takes seconds, so waiting only between cells
+     * let a search run on through the half minute the server stood waiting for a chunk (round 204).
+     */
+    private static void paceSearch() {
+        Searching s = SEARCHING.get();
+        if (s.on && s.watch != null) s.watch.pace();
     }
 
     /** Why a candidate was turned down: water under it, broken ground, a structure due, anything else. */
@@ -333,7 +362,9 @@ public final class VolcanoField {
         int[] refused = new int[VolcanoType.values().length * REASONS];
         // A cell is slow to work out the first time and needs no other, so off the server thread a search spreads them
         // over its two threads. Over the game's own workers, all of them on a small server, the chunks the players
-        // waited for queued behind it, and the game seemed to stop for minutes.
+        // waited for queued behind it, and the game seemed to stop for minutes. A cell's probes are read one by one on
+        // a search's thread (SiteCheck): side by side, on a four-core server, the search took two of the cores, and
+        // the server, held up for a chunk the workers were slow with, stood still for half a minute (round 204).
         int workers = level.getServer().isSameThread() || Runtime.getRuntime().availableProcessors() <= 4 ? 1 : 2;
         int searched = 0;
         for (int r = 0; r <= rings; r++) {
@@ -344,9 +375,22 @@ public final class VolcanoField {
             for (int w = 0; w < workers; w++) {
                 int first = w;
                 Runnable part = () -> {
-                    for (int i = first; i < n; i += workers) {
-                        if (watch != null && watch.stopped()) return;
-                        cells[i] = cell(level, cx0 + ring[2 * i], cz0 + ring[2 * i + 1]);
+                    Searching flag = SEARCHING.get();
+                    boolean was = flag.on;
+                    Watch wasWatch = flag.watch;
+                    flag.on = true;
+                    flag.watch = watch;
+                    try {
+                        for (int i = first; i < n; i += workers) {
+                            if (watch != null) {
+                                watch.pace();
+                                if (watch.stopped()) return;
+                            }
+                            cells[i] = cell(level, cx0 + ring[2 * i], cz0 + ring[2 * i + 1]);
+                        }
+                    } finally {
+                        flag.on = was;
+                        flag.watch = wasWatch;
                     }
                 };
                 parts[w] = w == workers - 1 ? run(part) : CompletableFuture.runAsync(part, SEARCH_CELLS);
@@ -472,6 +516,7 @@ public final class VolcanoField {
      * META-INF/accesstransformer.cfg; any other generator is asked twice, as before.
      */
     static int[] heights(ChunkGenerator gen, int x, int z, LevelHeightAccessor level, RandomState rs) {
+        paceSearch();
         // The relief generator's noise column has no sea in it (its fill lays the sea from the ground, with no aquifer):
         // walked, the sea floor came out as dry land, and a land volcano was sited under a hundred blocks of water.
         if (gen instanceof NoiseBasedChunkGenerator noise

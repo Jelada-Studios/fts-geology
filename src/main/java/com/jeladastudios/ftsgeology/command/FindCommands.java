@@ -11,6 +11,7 @@ import net.minecraft.Util;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import com.jeladastudios.ftsgeology.volcano.VolcanoField;
 import com.jeladastudios.ftsgeology.volcano.VolcanoType;
@@ -421,6 +422,43 @@ public final class FindCommands {
         public boolean stopped() {
             return stopped || !level.getServer().isRunning();
         }
+
+        /**
+         * Before each cell and each of its probes: while the server has fallen behind, or has not ticked for a while --
+         * held up in a tick, waiting for a chunk the generator's workers have not finished -- the search waits, at most
+         * so long at a time, and the workers have the processor. Costs nothing while the server keeps time.
+         */
+        @Override
+        public void pace() {
+            MinecraftServer server = level.getServer();
+            for (long waited = 0; waited < PACE_MOST_MS && !stopped(); waited += PACE_MS) {
+                int tick = server.getTickCount();
+                long now = System.nanoTime();
+                if (tick != seenTick) {
+                    seenTick = tick;
+                    seenAt = now;
+                }
+                boolean stuck = now - seenAt > STUCK_NS;
+                if (!stuck && server.getAverageTickTime() <= BEHIND_MS) return;
+                try {
+                    Thread.sleep(PACE_MS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }
+
+        /** The last tick count seen, and when it was first seen (nanos). */
+        private volatile int seenTick = -1;
+        private volatile long seenAt;
+
+        /**
+         * Over this many ms a tick on average the server is behind; with no new tick for this long it is held up in one;
+         * how long a wait lasts before a look; the most a wait lasts.
+         */
+        private static final float BEHIND_MS = 45f;
+        private static final long STUCK_NS = 150_000_000L, PACE_MS = 100, PACE_MOST_MS = 30_000;
 
         @Override
         public void ring(int done, int of) {

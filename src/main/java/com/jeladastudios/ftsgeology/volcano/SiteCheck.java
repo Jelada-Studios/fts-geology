@@ -279,9 +279,11 @@ final class SiteCheck {
      * the rivers round it in, and the first probe on a square of the river network builds that square, a second or
      * more; read in turn, a check over ground nobody had been to paid for its squares one after another, and the chunks
      * of a player just arrived waited the sum (a cell four seconds). Worked out together they wait about the longest
-     * one, and the check then reads the very same heights, in its own order.
+     * one, and the check then reads the very same heights, in its own order. A search's cells are not waited on by
+     * anyone's chunks, so there the probes are read in turn and the search keeps to its one thread.
      */
     private static void warm(ServerLevel level, ChunkGenerator gen, RandomState rs, int x, int z, int foot) {
+        if (VolcanoField.searching()) return;
         java.util.concurrent.CompletableFuture<?>[] parts = new java.util.concurrent.CompletableFuture<?>[17];
         int n = 0;
         for (int ring = 0; ring <= 2; ring++) {
