@@ -3,7 +3,9 @@ package com.jeladastudios.ftsgeology.worldgen;
 import com.jeladastudios.ftsgeology.worldgen.relief.Relief;
 import com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator;
 import com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
@@ -37,5 +39,22 @@ public final class EdgeHeights {
     /** The ground's top block at a column off the terrain itself (relief world only). */
     public static int top(int x, int z) {
         return ReliefChunkGenerator.top(x, z);
+    }
+
+    /** Whether the surface rules' steep tests read a neighbour past the chunk's edge off the terrain (from EDGE_STEEP on). */
+    public static boolean steepFree() {
+        return Relief.active() && WorldgenRevision.has(WorldgenRevision.EDGE_STEEP);
+    }
+
+    /**
+     * The top block under {@code WORLD_SURFACE_WG} at a column while the surface rules run on {@code chunk}, as the
+     * chunk's {@code getHeight} gives it (a block under the level's): from the chunk's height map inside it (an edge
+     * column standing in for one past the edge), and outside, where {@link #steepFree()}, as the relief fill sets it.
+     */
+    public static int surfaceWg(ChunkAccess chunk, int x, int z) {
+        ChunkPos p = chunk.getPos();
+        if (((x >> 4) != p.x || (z >> 4) != p.z) && steepFree()) return ReliefChunkGenerator.surfaceWg(x, z);
+        return chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, Math.max(0, Math.min(15, x - p.getMinBlockX())),
+                Math.max(0, Math.min(15, z - p.getMinBlockZ())));
     }
 }

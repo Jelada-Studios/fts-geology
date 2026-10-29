@@ -6,6 +6,7 @@ import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.Column;
 import com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.Rock;
 import com.jeladastudios.ftsgeology.util.ValueNoise;
+import com.jeladastudios.ftsgeology.worldgen.EdgeHeights;
 import com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate;
 import com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext;
 import com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision;
@@ -129,6 +130,8 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
         private final ChunkAccess chunk;
         private final long seed;
         private final boolean steepOnly, bare;
+        /** Whether a neighbour past the chunk's edge is read off the terrain (EDGE_STEEP). */
+        private final boolean free = EdgeHeights.steepFree();
         private final int rise;
         private final Column[] columns = new Column[256];
         private final int[] grounds = new int[256];
@@ -194,14 +197,16 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
          * rise comes out over one block instead of two. Left as it was, that made the two columns of every chunk
          * border judge themselves half as steep as their neighbours: down a long cliff face the soil survived in
          * stripes sixteen blocks apart, which is most of why the face read as columns. Doubling the one-sided rise
-         * puts them on the same ruler without reaching outside the chunk.</p>
+         * puts them on the same ruler without reaching outside the chunk -- on average: a single block's step on the
+         * edge counted two, and the edge rows came out bare a third more often than the rest. From EDGE_STEEP on the
+         * relief world reads the neighbour off the terrain, and nothing is doubled.</p>
          */
         private boolean steepAt(int i, int lx, int lz) {
             if (steep[i] == 0) {
                 int west = height(lx - 1, lz), east = height(lx + 1, lz);
                 int north = height(lx, lz - 1), south = height(lx, lz + 1);
-                int spanX = (east - west) * (lx == 0 || lx == 15 ? 2 : 1);
-                int spanZ = (south - north) * (lz == 0 || lz == 15 ? 2 : 1);
+                int spanX = (east - west) * (!free && (lx == 0 || lx == 15) ? 2 : 1);
+                int spanZ = (south - north) * (!free && (lz == 0 || lz == 15) ? 2 : 1);
                 boolean cliff;
                 if (rise > 0) {
                     cliff = Math.abs(spanX) >= rise || Math.abs(spanZ) >= rise;
@@ -249,11 +254,11 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
         /**
          * Whether a steep column is level with a neighbour along the axis it climbs on. Only neighbours inside the chunk
          * count: one past its edge cannot be read and stands in as the column itself, which would have made a ledge of
-         * every column on the chunk's border.
+         * every column on the chunk's border. Where the edge is read off the terrain (EDGE_STEEP), it counts too.
          */
         private boolean ledge(int lx, int lz, int ground, boolean alongX) {
-            if (alongX) return lx > 0 && height(lx - 1, lz) == ground || lx < 15 && height(lx + 1, lz) == ground;
-            return lz > 0 && height(lx, lz - 1) == ground || lz < 15 && height(lx, lz + 1) == ground;
+            if (alongX) return (free || lx > 0) && height(lx - 1, lz) == ground || (free || lx < 15) && height(lx + 1, lz) == ground;
+            return (free || lz > 0) && height(lx, lz - 1) == ground || (free || lz < 15) && height(lx, lz + 1) == ground;
         }
 
         /** Grass, coarse earth and mossy stones over old scree, by a field. */
@@ -321,6 +326,7 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
         }
 
         private int height(int lx, int lz) {
+            if (free) return EdgeHeights.surfaceWg(chunk, chunk.getPos().getMinBlockX() + lx, chunk.getPos().getMinBlockZ() + lz);
             return chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, Math.max(0, Math.min(15, lx)), Math.max(0, Math.min(15, lz)));
         }
     }

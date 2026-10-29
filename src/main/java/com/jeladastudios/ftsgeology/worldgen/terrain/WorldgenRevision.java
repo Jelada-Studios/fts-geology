@@ -315,8 +315,23 @@ public final class WorldgenRevision {
      * and the ground stood up in a wall along the rim's lattice cells, straight and up to eighteen blocks high.
      */
     public static final int BASIN_RIMS = 46;
+    /**
+     * The relief world's steep tests -- the lithology rule's and vanilla's own -- read a neighbour past the chunk's edge
+     * off the terrain (round 207): the edge column, unable to see it, judged its slope from one side alone, the
+     * lithology rule doubling the rise and vanilla's taking it as it was, and from afar a slope's bare rock stood in a
+     * grid of lines sixteen blocks apart (two thirds of the edge rows bare where the rest of the chunk was half).
+     */
+    public static final int EDGE_STEEP = 47;
+    /**
+     * A lake's edge over a river running well below it is a fall or a shore (round 207): where the river runs out of
+     * the lake, falling water from the lake down into it; elsewhere the lake's edge column is ground up to the water.
+     * Before, no falling water was hung from a lake over a lower river at all, and where the river's valley was cut up
+     * to the lake on its shelf, the lake stood at the lip as an upright sheet of water five to twenty-three blocks over
+     * the river leaving it, or all round a lake the river ran past.
+     */
+    public static final int LAKE_EDGES = 47;
     /** What a world made now gets. */
-    public static final int CURRENT = 46;
+    public static final int CURRENT = 47;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;
