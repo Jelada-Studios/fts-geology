@@ -68,15 +68,15 @@ public final class ModParticles {
             PARTICLES.register("vent_smoke", () -> new SimpleParticleType(false));
 
     /** The huge, slow cloud spreading off the top of an explosive column; also the column itself from far off. */
-    public static final RegistryObject<SimpleParticleType> VOLCANIC_PLUME =
+    public static final DeferredHolder<ParticleType<?>, SimpleParticleType> VOLCANIC_PLUME =
             PARTICLES.register("volcanic_plume", () -> new SimpleParticleType(false));
 
     /** A gobbet of lava thrown up out of the crater, cooling as it flies. */
-    public static final RegistryObject<SimpleParticleType> LAVA_SPATTER =
+    public static final DeferredHolder<ParticleType<?>, SimpleParticleType> LAVA_SPATTER =
             PARTICLES.register("lava_spatter", () -> new SimpleParticleType(false));
 
     /** One point of a lightning stroke in an eruption column. */
-    public static final RegistryObject<SimpleParticleType> COLUMN_BOLT =
+    public static final DeferredHolder<ParticleType<?>, SimpleParticleType> COLUMN_BOLT =
             PARTICLES.register("column_bolt", () -> new SimpleParticleType(false));
 
     // What a river carries on its surface (see client.particle.RiverParticles): flat on the water and moved with it,

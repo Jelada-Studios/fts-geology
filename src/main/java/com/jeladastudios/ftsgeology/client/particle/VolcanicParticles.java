@@ -33,22 +33,17 @@ public final class VolcanicParticles {
      * all. Terrain out there still is fog; what stands up out of it shows.
      */
     private static final ParticleRenderType OVER_FOG = new ParticleRenderType() {
-        private float start, end;
-
         @Override
-        public void begin(com.mojang.blaze3d.vertex.BufferBuilder builder, net.minecraft.client.renderer.texture.TextureManager textures) {
-            ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT.begin(builder, textures);
-            start = com.mojang.blaze3d.systems.RenderSystem.getShaderFogStart();
-            end = com.mojang.blaze3d.systems.RenderSystem.getShaderFogEnd();
+        public com.mojang.blaze3d.vertex.BufferBuilder begin(com.mojang.blaze3d.vertex.Tesselator tesselator, net.minecraft.client.renderer.texture.TextureManager textures) {
+            com.mojang.blaze3d.vertex.BufferBuilder builder = ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT.begin(tesselator, textures);
+            if (!pushed) {
+                pushed = true;
+                fogStart = com.mojang.blaze3d.systems.RenderSystem.getShaderFogStart();
+                fogEnd = com.mojang.blaze3d.systems.RenderSystem.getShaderFogEnd();
+            }
             com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(FAR_FOG);
             com.mojang.blaze3d.systems.RenderSystem.setShaderFogEnd(FAR_FOG * 2.0f);
-        }
-
-        @Override
-        public void end(com.mojang.blaze3d.vertex.Tesselator tesselator) {
-            ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT.end(tesselator);
-            com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(start);
-            com.mojang.blaze3d.systems.RenderSystem.setShaderFogEnd(end);
+            return builder;
         }
 
         @Override
@@ -56,6 +51,17 @@ public final class VolcanicParticles {
             return "FTS_GEOLOGY_OVER_FOG";
         }
     };
+
+    private static boolean pushed;
+    private static float fogStart, fogEnd;
+
+    /** Puts the game's fog back after the particles are drawn: 1.21's render types have no end to do it in. */
+    public static void restoreFog() {
+        if (!pushed) return;
+        pushed = false;
+        com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(fogStart);
+        com.mojang.blaze3d.systems.RenderSystem.setShaderFogEnd(fogEnd);
+    }
 
     /** Where the haze starts on what is drawn over the fog, blocks. */
     private static final float FAR_FOG = 1500.0f;

@@ -197,6 +197,14 @@ public final class ClientEruptions {
         }
     }
 
+    /** The fog the far particles pushed back is put back once the particles are drawn (no end hook in 1.21). */
+    @SubscribeEvent
+    public static void onRenderStage(net.neoforged.neoforge.client.event.RenderLevelStageEvent event) {
+        if (event.getStage() == net.neoforged.neoforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+            com.jeladastudios.ftsgeology.client.particle.VolcanicParticles.restoreFog();
+        }
+    }
+
     /** Ash in the air closes the view in and greys it: what standing under an eruption's fallout looks like. */
     @SubscribeEvent
     public static void onRenderFog(ViewportEvent.RenderFog event) {
@@ -312,7 +320,7 @@ public final class ClientEruptions {
         if (dist > 128 && (level.getGameTime() % 60L != 0L || rng.nextInt(3) == 0)) return;
         // A volume over one only widens the reach, sixteen blocks for each.
         float reach = p.explosive() ? 512.0f : 192.0f;
-        level.playLocalSound(sx, sy, sz, net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE, net.minecraft.sounds.SoundSource.BLOCKS,
+        level.playLocalSound(sx, sy, sz, net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE.value(), net.minecraft.sounds.SoundSource.BLOCKS,
                 reach / 16.0f, 0.45f + rng.nextFloat() * 0.1f, true);
     }
 
