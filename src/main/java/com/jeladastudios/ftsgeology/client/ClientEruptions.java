@@ -47,10 +47,10 @@ public final class ClientEruptions {
     /** Two missed heartbeats and the eruption is taken to be over. */
     private static final int GRACE_TICKS = 90;
 
-    private record Active(EruptionPacket state, long expires) {
+    private record Active(EruptionPacket state, long expires, long heard) {
         /** Ticks the eruption has gone on, from the last heartbeat and the time since. */
         int age(long now) {
-            return state.age() + (int) Math.max(0, now - (expires - GRACE_TICKS));
+            return state.age() + (int) Math.max(0, now - heard);
         }
     }
 
@@ -78,7 +78,8 @@ public final class ClientEruptions {
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null) return;
         if (p.phase() == 0) ACTIVE.remove(p.summit());
-        else ACTIVE.put(p.summit(), new Active(p, level.getGameTime() + GRACE_TICKS));
+        // The core stops beating when its chunk falls out of the range blocks tick in: the eruption it told of goes on.
+        else ACTIVE.put(p.summit(), new Active(p, level.getGameTime() + Math.max(GRACE_TICKS, p.left()), level.getGameTime()));
     }
 
     public static void flow(com.jeladastudios.ftsgeology.network.FlowPacket p) {
@@ -122,7 +123,11 @@ public final class ClientEruptions {
             case MINIMAL -> 0.15;
         };
         Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
-        for (Active a : ACTIVE.values()) emit(level, a.state(), a.age(now), eye, setting, level.random);
+        // Past the far plane nothing is drawn, whatever the fog does.
+        double drawn = Math.min(DRAW_RANGE, mc.gameRenderer.getDepthFar());
+        // Several eruptions at once share the big puffs: each is many screens of overdraw.
+        double share = 1.0 / Math.max(1, ACTIVE.size());
+        for (Active a : ACTIVE.values()) emit(level, a.state(), a.age(now), eye, setting, share, drawn, level.random);
         for (FlowView v : FLOWS.values()) emitFlow(level, v, eye, setting, level.random);
         double target = ashInAir(eye);
         fog += (target - fog) * (target > fog ? 0.03 : 0.015);
@@ -198,11 +203,19 @@ public final class ClientEruptions {
     }
 
     /** The fog the far particles pushed back is put back once the particles are drawn (no end hook in 1.21). */
-    @SubscribeEvent
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.HIGHEST)
     public static void onRenderStage(net.neoforged.neoforge.client.event.RenderLevelStageEvent event) {
         if (event.getStage() == net.neoforged.neoforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
             com.jeladastudios.ftsgeology.client.particle.VolcanicParticles.restoreFog();
         }
+    }
+
+    /** Whether nothing is closing the view in, so that what stands over the fog may show: no ash here, nothing in the eyes. */
+    public static boolean clearAir() {
+        Minecraft mc = Minecraft.getInstance();
+        if (fog >= 0.02 || mc.gameRenderer.getMainCamera().getFluidInCamera() != FogType.NONE) return false;
+        return !(mc.player != null && (mc.player.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS)
+                || mc.player.hasEffect(net.minecraft.world.effect.MobEffects.DARKNESS)));
     }
 
     /** Ash in the air closes the view in and greys it: what standing under an eruption's fallout looks like. */
@@ -226,10 +239,10 @@ public final class ClientEruptions {
         event.setBlue(Mth.lerp(k, event.getBlue(), 0.37f));
     }
 
-    private static void emit(ClientLevel level, EruptionPacket p, int age, Vec3 eye, double setting, RandomSource rng) {
+    private static void emit(ClientLevel level, EruptionPacket p, int age, Vec3 eye, double setting, double share, double drawn, RandomSource rng) {
         double sx = p.summit().getX() + 0.5, sy = p.summit().getY() + 1.0, sz = p.summit().getZ() + 0.5;
         double dist = Math.hypot(eye.x - sx, eye.z - sz);
-        if (dist > DRAW_RANGE) return;
+        if (dist > drawn) return;
         double lod = setting * (dist < 96 ? 1.0 : dist < 256 ? 0.55 : 0.3);
         double wx = p.windX(), wz = p.windZ();
 
@@ -265,7 +278,7 @@ public final class ClientEruptions {
         double climbed = Math.min(1.0, 0.2 + 0.8 * age / COLUMN_CLIMB);
         int height = (int) (full * climbed);
         if (clouds && height >= 40 && climbed > 0.6) {
-            cloud(level, height, climbed, sx, sy, sz, wx, wz, setting, rng);
+            cloud(level, height, climbed, sx, sy, sz, wx, wz, setting * share, rng);
             if (age > COLUMN_CLIMB / 2 && rng.nextInt(BOLT_EVERY) == 0) bolt(level, height, sx, sy, sz, wx, wz, dist, rng);
         }
         if (height >= 12) {
@@ -281,7 +294,7 @@ public final class ClientEruptions {
                         sx + wx * lean, sy + t * height, sz + wz * lean, spread, height / (double) segments * 0.4,
                         rng, wx * drift, 0.02, wz * drift);
                 if (clouds) {
-                    spawn(level, ModParticles.VOLCANIC_PLUME.get(), 0.35 * setting, sx + wx * lean, sy + t * height, sz + wz * lean,
+                    spawn(level, ModParticles.VOLCANIC_PLUME.get(), 0.35 * setting * share, sx + wx * lean, sy + t * height, sz + wz * lean,
                             spread * 0.6, height / (double) segments * 0.4, rng, wx * drift, 0.01, wz * drift);
                 }
             }
@@ -363,7 +376,8 @@ public final class ClientEruptions {
                 z = sz + wz * t * t * height * 0.45 + rng.nextGaussian() * spread;
         double a = rng.nextDouble() * Math.PI * 2;
         double step = Math.max(1.5, dist * 0.012), size = step * 0.6;
-        int points = 14 + rng.nextInt(16);
+        // As long as a good part of the column, however far off it is watched from.
+        int points = (int) Mth.clamp(height * (0.15 + rng.nextDouble() * 0.2) / step, 5, 30);
         for (int i = 0; i < points; i++) {
             level.addParticle(ModParticles.COLUMN_BOLT.get(), true, x, y, z, size, 0, 0);
             if (rng.nextInt(4) == 0) a += (rng.nextBoolean() ? 1 : -1) * 0.9;

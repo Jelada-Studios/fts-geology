@@ -36,6 +36,7 @@ public final class VolcanicParticles {
         @Override
         public com.mojang.blaze3d.vertex.BufferBuilder begin(com.mojang.blaze3d.vertex.Tesselator tesselator, net.minecraft.client.renderer.texture.TextureManager textures) {
             com.mojang.blaze3d.vertex.BufferBuilder builder = ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT.begin(tesselator, textures);
+            if (!com.jeladastudios.ftsgeology.client.ClientEruptions.clearAir()) return builder;
             if (!pushed) {
                 pushed = true;
                 fogStart = com.mojang.blaze3d.systems.RenderSystem.getShaderFogStart();
@@ -216,11 +217,14 @@ public final class VolcanicParticles {
             this.xd = vx; this.yd = vy; this.zd = vz;
             this.friction = 1.0f;
             this.gravity = 0.0f;
+            this.hasPhysics = false;
             this.lifetime = 300 + this.random.nextInt(200);
             double far = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceTo(
                     new net.minecraft.world.phys.Vec3(x, y, z));
             this.baseSize = (float) net.minecraft.util.Mth.clamp(far * 0.05, 8.0, 42.0) * (0.8f + this.random.nextFloat() * 0.4f);
             this.quadSize = this.baseSize;
+            // The box is what the camera's view is tested against: as big as the quad at its biggest, or it pops off at the edge.
+            this.setSize(this.baseSize * 3.6f, this.baseSize * 3.6f);
             float grey = 0.40f + this.random.nextFloat() * 0.14f;
             this.rCol = grey; this.gCol = grey * 0.97f; this.bCol = grey * 0.93f;
             this.most = 0.55f + this.random.nextFloat() * 0.2f;

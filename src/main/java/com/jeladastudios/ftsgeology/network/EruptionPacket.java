@@ -24,10 +24,11 @@ import net.neoforged.api.distmarker.Dist;
  * @param ashfall   whether ash is falling downwind, so the air can agree with the ground
  * @param fumaroles packed positions of the chimney bases on the flanks
  * @param age       ticks the eruption has been going, so the column can climb
+ * @param left      ticks the eruption has still to run, for a viewer who walks out of the range the core ticks in
  * @param explosive a stratovolcano or a caldera: a tall column with a cloud spreading from its top, and lightning
  */
 public record EruptionPacket(BlockPos summit, byte phase, float magnitude, float windX, float windZ,
-                             boolean ashfall, long[] fumaroles, int age, boolean explosive) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
+                             boolean ashfall, long[] fumaroles, int age, int left, boolean explosive) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
 
     public static final Type<EruptionPacket> TYPE = new Type<>(
             net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(com.jeladastudios.ftsgeology.GeysersMod.MODID, "eruption"));
@@ -64,12 +65,13 @@ public record EruptionPacket(BlockPos summit, byte phase, float magnitude, float
         long[] f = p.fumaroles.length > MAX_FUMAROLES ? java.util.Arrays.copyOf(p.fumaroles, MAX_FUMAROLES) : p.fumaroles;
         buf.writeLongArray(f);
         buf.writeVarInt(p.age);
+        buf.writeVarInt(p.left);
         buf.writeBoolean(p.explosive);
     }
 
     public static EruptionPacket decode(FriendlyByteBuf buf) {
         return new EruptionPacket(buf.readBlockPos(), buf.readByte(), buf.readFloat(), buf.readFloat(),
-                buf.readFloat(), buf.readBoolean(), buf.readLongArray(), buf.readVarInt(), buf.readBoolean());
+                buf.readFloat(), buf.readBoolean(), buf.readLongArray(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean());
     }
 
     public static void handle(EruptionPacket p, net.neoforged.neoforge.network.handling.IPayloadContext ctx) {
