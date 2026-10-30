@@ -21,6 +21,12 @@ public final class VolcanicParticles {
 
     private VolcanicParticles() {}
 
+    /**
+     * Light for what hangs in the open air, whatever the chunk under it holds: full sky, which the game still darkens at
+     * night. A particle over a chunk the client has not loaded, as far off over Distant Horizons' land, would be black.
+     */
+    private static final int OPEN_SKY = LightTexture.pack(0, 15);
+
     /** Black billowing smoke from the throat and the lower column, glowing for its first moments. */
     public static class Smoke extends TextureSheetParticle {
         private final float baseSize;
@@ -52,7 +58,7 @@ public final class VolcanicParticles {
         /** Lit by the lava underneath for its first moments, whatever the light where it is. */
         @Override
         protected int getLightColor(float partialTick) {
-            return this.age < this.lifetime * 0.15f ? LightTexture.FULL_BRIGHT : super.getLightColor(partialTick);
+            return this.age < this.lifetime * 0.15f ? LightTexture.FULL_BRIGHT : OPEN_SKY;
         }
 
         @Override
@@ -85,6 +91,11 @@ public final class VolcanicParticles {
             float t = this.age / (float) this.lifetime;
             this.quadSize = this.baseSize * (1.0f + t * 0.6f);
             this.alpha = (t < 0.15f ? t / 0.15f : 1.0f - (t - 0.15f) / 0.85f) * 0.75f;
+        }
+
+        @Override
+        protected int getLightColor(float partialTick) {
+            return OPEN_SKY;
         }
 
         @Override
@@ -154,7 +165,135 @@ public final class VolcanicParticles {
         }
     }
 
+    /**
+     * The cloud off the top of an explosive column: huge, thin, long-lived and carried on the wind. It is sized by how far
+     * off it is made, so that a few of them read as a cloud from any distance.
+     */
+    public static class Plume extends TextureSheetParticle {
+        private final float baseSize, most;
+
+        Plume(ClientLevel level, double x, double y, double z, double vx, double vy, double vz, SpriteSet sprites) {
+            super(level, x, y, z, 0, 0, 0);
+            this.xd = vx; this.yd = vy; this.zd = vz;
+            this.friction = 1.0f;
+            this.gravity = 0.0f;
+            this.lifetime = 300 + this.random.nextInt(200);
+            double far = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceTo(
+                    new net.minecraft.world.phys.Vec3(x, y, z));
+            this.baseSize = (float) net.minecraft.util.Mth.clamp(far * 0.035, 7.0, 30.0) * (0.8f + this.random.nextFloat() * 0.4f);
+            this.quadSize = this.baseSize;
+            float grey = 0.46f + this.random.nextFloat() * 0.12f;
+            this.rCol = grey; this.gCol = grey * 0.97f; this.bCol = grey * 0.93f;
+            this.most = 0.4f + this.random.nextFloat() * 0.15f;
+            this.alpha = 0.0f;
+            this.pickSprite(sprites);
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            float t = this.age / (float) this.lifetime;
+            this.quadSize = this.baseSize * (1.0f + t * 0.8f);
+            this.alpha = (t < 0.1f ? t / 0.1f : 1.0f - (t - 0.1f) / 0.9f) * this.most;
+        }
+
+        @Override
+        protected int getLightColor(float partialTick) {
+            return OPEN_SKY;
+        }
+
+        @Override
+        public ParticleRenderType getRenderType() {
+            return ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
+        }
+    }
+
+    /** Lava thrown out of the crater: white-hot going up, dull red coming down, gone before it lands. */
+    public static class Spatter extends TextureSheetParticle {
+        private final float baseSize;
+
+        Spatter(ClientLevel level, double x, double y, double z, double vx, double vy, double vz, SpriteSet sprites) {
+            super(level, x, y, z, 0, 0, 0);
+            this.xd = vx; this.yd = vy; this.zd = vz;
+            this.friction = 0.99f;
+            this.gravity = 0.8f;
+            this.hasPhysics = false;
+            this.lifetime = 45 + this.random.nextInt(25);
+            this.baseSize = 0.45f + this.random.nextFloat() * 0.6f;
+            this.quadSize = this.baseSize;
+            this.pickSprite(sprites);
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            float t = this.age / (float) this.lifetime;
+            this.rCol = 1.0f - 0.45f * t;
+            this.gCol = Math.max(0.08f, 0.75f - 1.1f * t);
+            this.bCol = Math.max(0.03f, 0.3f - 0.9f * t);
+            this.quadSize = this.baseSize * (1.0f - 0.4f * t);
+        }
+
+        @Override
+        protected int getLightColor(float partialTick) {
+            return LightTexture.FULL_BRIGHT;
+        }
+
+        @Override
+        public ParticleRenderType getRenderType() {
+            return ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
+        }
+    }
+
+    /** One point of a stroke of lightning, there for a moment. The first velocity carries its size. */
+    public static class Bolt extends TextureSheetParticle {
+        Bolt(ClientLevel level, double x, double y, double z, double size, SpriteSet sprites) {
+            super(level, x, y, z, 0, 0, 0);
+            this.xd = 0; this.yd = 0; this.zd = 0;
+            this.gravity = 0.0f;
+            this.hasPhysics = false;
+            this.lifetime = 3 + this.random.nextInt(3);
+            this.quadSize = (float) size;
+            this.rCol = 0.86f; this.gCol = 0.9f; this.bCol = 1.0f;
+            this.pickSprite(sprites);
+        }
+
+        @Override
+        protected int getLightColor(float partialTick) {
+            return LightTexture.FULL_BRIGHT;
+        }
+
+        @Override
+        public ParticleRenderType getRenderType() {
+            return ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
+        }
+    }
+
     // === Providers ==========================================================
+
+    public record PlumeProvider(SpriteSet sprites) implements ParticleProvider<SimpleParticleType> {
+        @Override
+        public Particle createParticle(SimpleParticleType t, ClientLevel l, double x, double y, double z,
+                                       double vx, double vy, double vz) {
+            return new Plume(l, x, y, z, vx, vy, vz, sprites);
+        }
+    }
+
+    public record SpatterProvider(SpriteSet sprites) implements ParticleProvider<SimpleParticleType> {
+        @Override
+        public Particle createParticle(SimpleParticleType t, ClientLevel l, double x, double y, double z,
+                                       double vx, double vy, double vz) {
+            return new Spatter(l, x, y, z, vx, vy, vz, sprites);
+        }
+    }
+
+    public record BoltProvider(SpriteSet sprites) implements ParticleProvider<SimpleParticleType> {
+        @Override
+        public Particle createParticle(SimpleParticleType t, ClientLevel l, double x, double y, double z,
+                                       double vx, double vy, double vz) {
+            return new Bolt(l, x, y, z, vx, sprites);
+        }
+    }
 
     public record SmokeProvider(SpriteSet sprites) implements ParticleProvider<SimpleParticleType> {
         @Override

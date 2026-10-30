@@ -39,6 +39,7 @@ public final class ClientConfigScreen extends Screen {
         y = toggle(ClientConfig.RIVER_DEBRIS, "riverDebris", x, y, w, h) + gap + 8;
         y = toggle(ClientConfig.STORM_CLOUDS, "stormClouds", x, y, w, h) + gap;
         y = toggle(ClientConfig.SHADER_OVERCAST, "shaderOvercast", x, y, w, h) + gap + 8;
+        y = toggle(ClientConfig.ERUPTION_CLOUDS, "eruptionClouds", x, y, w, h) + gap + 8;
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
                 .bounds(width / 2 - 100, Math.max(y, height - 28), 200, 20).build());
     }

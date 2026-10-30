@@ -18,6 +18,7 @@ public final class ClientConfig {
     public static final ForgeConfigSpec.BooleanValue RIVER_FOAM;
     public static final ForgeConfigSpec.BooleanValue RIVER_FOAM_SHEET;
     public static final ForgeConfigSpec.BooleanValue RIVER_DEBRIS;
+    public static final ForgeConfigSpec.BooleanValue ERUPTION_CLOUDS;
     public static final ForgeConfigSpec.IntValue SOUND_STREAMS;
 
     static {
@@ -49,6 +50,12 @@ public final class ClientConfig {
         RIVER_DEBRIS = b
                 .comment("Leaves and bits of twig drifting down the rivers, more under trees and in wind and rain.")
                 .define("riverDebris", true);
+        b.pop();
+        b.push("volcanoes");
+        ERUPTION_CLOUDS = b
+                .comment("The cloud spreading off the top of an explosive eruption's column, seen from a long way off, and the",
+                        "lightning in it. Big and few: turn it off if an eruption on the horizon costs you frames.")
+                .define("eruptionClouds", true);
         b.pop();
         b.push("sound");
         SOUND_STREAMS = b
