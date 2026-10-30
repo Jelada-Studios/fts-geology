@@ -345,6 +345,12 @@ public final class WorldgenRevision {
      * lake's level.
      */
     public static final int SHORT_STRAITS = 48;
+    /**
+     * Rivers run on through a lake that is not drawn (round 209). The lattice floods every hollow, and only a lake a
+     * river big enough leaves is drawn; since the smaller streams came in, a stream ran into such a dimple and stopped
+     * dead on dry ground, and the river below it rose from nothing at its full width.
+     */
+    public static final int CROSSED_DIMPLES = 48;
     /** What a world made now gets. */
     public static final int CURRENT = 48;
 

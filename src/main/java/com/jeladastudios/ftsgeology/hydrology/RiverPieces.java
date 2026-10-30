@@ -176,6 +176,8 @@ final class RiverPieces {
     private final boolean outlets;
     /** Only short narrows between a lake's parts (SHORT_STRAITS): see {@link #STRAIT_LONG}. */
     private final boolean shortStraits;
+    /** Rivers run on through a lake that is not drawn (CROSSED_DIMPLES): see {@link #underLake}. */
+    private final boolean crossDimples;
     /** Cells drawn as one curve, and cells where the curve strayed and the old way was drawn instead. */
     final LongAdder curved = new LongAdder(), cornered = new LongAdder();
     final int areaMin;
@@ -226,6 +228,8 @@ final class RiverPieces {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_OUTLETS);
         this.shortStraits = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHORT_STRAITS);
+        this.crossDimples = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CROSSED_DIMPLES);
         this.areaMin = areaMin;
         // Eight grid steps to a cell. Every grid point is a read of the ground, and a finer grid made the rivers cost
         // several times what the lattice did; the ground itself is no finer than this in either world.
@@ -327,7 +331,9 @@ final class RiverPieces {
     boolean underLake(long v) {
         if (!lat.flooded(v)) return false;
         DrainageLattice.Lake lake = lat.lakeOf(v);
-        return lake != null && deep(lake);
+        // A lake not drawn is no lake to the rivers either (CROSSED_DIMPLES): a stream ran into a dimple drawn as dry
+        // ground and stopped dead, and the river out of it rose full width from nothing.
+        return lake != null && deep(lake) && (!crossDimples || drawn(lake));
     }
 
     /**

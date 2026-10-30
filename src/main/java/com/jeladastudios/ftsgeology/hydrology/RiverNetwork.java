@@ -1245,6 +1245,7 @@ public final class RiverNetwork {
         for (int k = 0; k < kinds.length; k++) where.add(new ArrayList<>());
         int heads = 0;
         double headHalf = 0, headMin = Double.MAX_VALUE, headMax = 0;
+        List<String> wideHeads = new ArrayList<>();
         for (int j = j0; j <= j1; j++) {
             for (int i = i0; i <= i1; i++) {
                 long k = DrainageLattice.key(i, j);
@@ -1260,6 +1261,8 @@ public final class RiverNetwork {
                 if (last == null) continue;
                 if (pc.riverDonors(k, null).length == 0) {
                     heads++;
+                    if (first.halfWidth >= 2.0 && wideHeads.size() < worst) wideHeads.add(String.format(java.util.Locale.ROOT,
+                            "%.0f,%.0f w%.1f half %.1f", first.x, first.z, first.water, first.halfWidth));
                     headHalf += first.halfWidth;
                     headMin = Math.min(headMin, first.halfWidth);
                     headMax = Math.max(headMax, first.halfWidth);
@@ -1284,6 +1287,7 @@ public final class RiverNetwork {
                 heads == 0 ? 0 : headHalf / heads, heads == 0 ? 0 : headMin, headMax));
         for (int c = 0; c < kinds.length; c++) sb.append("; ").append(kinds[c]).append(' ').append(count[c]);
         for (int c = 3; c < kinds.length; c++) if (!where.get(c).isEmpty()) sb.append(" | ").append(kinds[c]).append(": ").append(String.join("; ", where.get(c)));
+        if (!wideHeads.isEmpty()) sb.append(" | heads 2+ half wide: ").append(String.join("; ", wideHeads));
         return sb.toString();
     }
 
