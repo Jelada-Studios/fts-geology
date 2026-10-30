@@ -4,6 +4,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 
 import net.neoforged.fml.common.EventBusSubscriber;
 import com.jeladastudios.ftsgeology.GeysersMod;
+import com.jeladastudios.ftsgeology.config.ClientConfig;
 import com.jeladastudios.ftsgeology.network.EruptionPacket;
 import com.jeladastudios.ftsgeology.registry.ModParticles;
 import net.minecraft.client.Minecraft;
@@ -31,6 +32,10 @@ import java.util.Map;
  * ridge it is a silhouette, which is all that distance can show anyway. The player's own particle
  * setting scales everything on top of that, so "minimal" means minimal here too.
  *
+ * <p>An explosive eruption also climbs for its first twenty seconds, then spreads a cloud off the top that the wind
+ * carries away, seen from over a kilometre off, with lightning in it (the {@code eruptionClouds} client setting). The
+ * lava thrown up and the booms are drawn here too: the game holds a far sound back by how far it has to come.</p>
+ *
  * <p>Particles are added with force, which skips vanilla's 32-block cut-off: a column meant to be
  * seen from three hundred blocks is useless if it is only drawn from thirty.</p>
  */
@@ -42,7 +47,15 @@ public final class ClientEruptions {
     /** Two missed heartbeats and the eruption is taken to be over. */
     private static final int GRACE_TICKS = 90;
 
-    private record Active(EruptionPacket state, long expires) {}
+    private record Active(EruptionPacket state, long expires) {
+        /** Ticks the eruption has gone on, from the last heartbeat and the time since. */
+        int age(long now) {
+            return state.age() + (int) Math.max(0, now - (expires - GRACE_TICKS));
+        }
+    }
+
+    /** How far off an eruption is drawn: the server stops telling at 1024 blocks. */
+    private static final double DRAW_RANGE = 1100.0;
 
     private static final Map<BlockPos, Active> ACTIVE = new HashMap<>();
 
@@ -109,7 +122,7 @@ public final class ClientEruptions {
             case MINIMAL -> 0.15;
         };
         Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
-        for (Active a : ACTIVE.values()) emit(level, a.state(), eye, setting, level.random);
+        for (Active a : ACTIVE.values()) emit(level, a.state(), a.age(now), eye, setting, level.random);
         for (FlowView v : FLOWS.values()) emitFlow(level, v, eye, setting, level.random);
         double target = ashInAir(eye);
         fog += (target - fog) * (target > fog ? 0.03 : 0.015);
@@ -128,11 +141,12 @@ public final class ClientEruptions {
             if (p.phase() != 2 || !p.ashfall()) continue;
             double sx = p.summit().getX() + 0.5, sz = p.summit().getZ() + 0.5;
             double dist = Math.hypot(eye.x - sx, eye.z - sz);
-            double reach = Math.min(40 + p.magnitude() * 8, 160);
-            if (dist > reach) continue;
+            double reach = EruptionPacket.ashReach(p.magnitude()), haze = EruptionPacket.ashHaze(p.magnitude());
+            if (dist > haze) continue;
             double align = dist < 1 ? 1.0 : ((eye.x - sx) / dist) * p.windX() + ((eye.z - sz) / dist) * p.windZ();
             double lobe = 0.15 + 0.85 * Math.pow((align + 1.0) * 0.5, 2.2);
-            most = Math.max(most, Math.min(1.0, 1.1 * lobe * (0.35 + 0.65 * (1.0 - dist / reach))));
+            double thick = dist < reach ? 0.35 + 0.65 * (1.0 - dist / reach) : 0.35 * tail(dist, reach, haze);
+            most = Math.max(most, Math.min(1.0, 1.1 * lobe * thick));
         }
         for (FlowView v : FLOWS.values()) {
             int i = 0;
@@ -144,6 +158,12 @@ public final class ClientEruptions {
             }
         }
         return most;
+    }
+
+    /** From 1 at {@code reach} down to 0 at {@code haze}, falling away fast at first. */
+    private static double tail(double dist, double reach, double haze) {
+        double left = 1.0 - (dist - reach) / (haze - reach);
+        return left * left;
     }
 
     /**
@@ -198,10 +218,10 @@ public final class ClientEruptions {
         event.setBlue(Mth.lerp(k, event.getBlue(), 0.37f));
     }
 
-    private static void emit(ClientLevel level, EruptionPacket p, Vec3 eye, double setting, RandomSource rng) {
+    private static void emit(ClientLevel level, EruptionPacket p, int age, Vec3 eye, double setting, RandomSource rng) {
         double sx = p.summit().getX() + 0.5, sy = p.summit().getY() + 1.0, sz = p.summit().getZ() + 0.5;
         double dist = Math.hypot(eye.x - sx, eye.z - sz);
-        if (dist > 640) return;
+        if (dist > DRAW_RANGE) return;
         double lod = setting * (dist < 96 ? 1.0 : dist < 256 ? 0.55 : 0.3);
         double wx = p.windX(), wz = p.windZ();
 
@@ -226,7 +246,18 @@ public final class ClientEruptions {
         // The throat, black and dense, so the column grows out of something already thick.
         spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 6 * lod, sx, sy + 2.5, sz, 1.6, 1.2, rng, wx * 0.03, 0.22, wz * 0.03);
 
-        int height = (int) Math.min(30 + p.magnitude() * 20, level.getMaxBuildHeight() - sy - 2);
+        boom(level, p, sx, sy, sz, dist, rng);
+        if (dist < 256) fountain(level, p, sx, sy, sz, lod, rng);
+
+        // It takes the column some twenty seconds to climb; a volcano that only pours lava has a low one.
+        double full = Math.min(30 + p.magnitude() * 20, level.getMaxBuildHeight() - sy - 2) * (p.explosive() ? 1.0 : 0.35);
+        double climbed = Math.min(1.0, 0.2 + 0.8 * age / COLUMN_CLIMB);
+        int height = (int) (full * climbed);
+        boolean clouds = p.explosive() && ClientConfig.ERUPTION_CLOUDS.get();
+        if (clouds && height >= 40 && climbed > 0.6) {
+            cloud(level, height, climbed, sx, sy, sz, wx, wz, setting, rng);
+            if (age > COLUMN_CLIMB / 2 && rng.nextInt(BOLT_EVERY) == 0) bolt(level, height, sx, sy, sz, wx, wz, dist, rng);
+        }
         if (height >= 12) {
             int segments = 6;
             for (int i = 0; i < segments; i++) {
@@ -239,6 +270,11 @@ public final class ClientEruptions {
                         (upper ? 1.2 : 1.6) * lod,
                         sx + wx * lean, sy + t * height, sz + wz * lean, spread, height / (double) segments * 0.4,
                         rng, wx * drift, 0.02, wz * drift);
+                // From far off small puffs are nothing: a few big ones hold the shape.
+                if (clouds && dist > 256 && upper) {
+                    spawn(level, ModParticles.VOLCANIC_PLUME.get(), 0.1 * setting, sx + wx * lean, sy + t * height, sz + wz * lean,
+                            spread, height / (double) segments * 0.4, rng, wx * drift, 0.01, wz * drift);
+                }
             }
         }
 
@@ -253,13 +289,81 @@ public final class ClientEruptions {
 
         if (p.ashfall()) {
             // Ash in the air around the viewer, heaviest in the downwind lobe the deposit follows.
-            double reach = Math.min(40 + p.magnitude() * 8, 160);
-            if (dist <= reach + 32) {
+            double reach = EruptionPacket.ashReach(p.magnitude()), haze = EruptionPacket.ashHaze(p.magnitude());
+            if (dist <= haze) {
                 double align = dist < 1 ? 1.0 : ((eye.x - sx) / dist) * wx + ((eye.z - sz) / dist) * wz;
-                spawn(level, ModParticles.ASH_FLAKE.get(), 4.0 * setting * (0.25 + 0.75 * (align + 1.0) * 0.5),
+                double far = dist < reach ? 1.0 : tail(dist, reach, haze);
+                spawn(level, ModParticles.ASH_FLAKE.get(), 3.0 * setting * far * (0.25 + 0.75 * (align + 1.0) * 0.5),
                         eye.x, eye.y + 9, eye.z, 12.0, 5.0, rng, wx * 0.05, -0.03, wz * 0.05);
             }
         }
+    }
+
+    /** The ticks a column takes to reach its height. */
+    private static final int COLUMN_CLIMB = 400;
+    /** About how many ticks between strokes of lightning in a column. */
+    private static final int BOLT_EVERY = 50;
+
+    /** The crater going off, heard long after it is seen by anyone far away: the game holds a sound back by distance. */
+    private static void boom(ClientLevel level, EruptionPacket p, double sx, double sy, double sz, double dist, RandomSource rng) {
+        if (level.getGameTime() % 30L != 0L) return;
+        // The second boom of each two is lost in the distance.
+        if (dist > 128 && (level.getGameTime() % 60L != 0L || rng.nextInt(3) == 0)) return;
+        // A volume over one only widens the reach, sixteen blocks for each.
+        float reach = p.explosive() ? 512.0f : 192.0f;
+        level.playLocalSound(sx, sy, sz, net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE, net.minecraft.sounds.SoundSource.BLOCKS,
+                reach / 16.0f, 0.45f + rng.nextFloat() * 0.1f, true);
+    }
+
+    /** Lava thrown up out of the crater, the higher the bigger the mountain. */
+    private static void fountain(ClientLevel level, EruptionPacket p, double sx, double sy, double sz, double lod, RandomSource rng) {
+        double up = (p.explosive() ? 0.9 : 0.6) + Math.min(0.5, p.magnitude() * 0.02);
+        double wide = p.explosive() ? 0.09 : 0.05;
+        int n = (int) (8 * lod) + (rng.nextDouble() < 8 * lod - (int) (8 * lod) ? 1 : 0);
+        for (int i = 0; i < n; i++) {
+            level.addParticle(ModParticles.LAVA_SPATTER.get(), true, sx + rng.nextGaussian() * 0.8, sy + rng.nextDouble(),
+                    sz + rng.nextGaussian() * 0.8, rng.nextGaussian() * wide, up * (0.45 + rng.nextDouble() * 0.55),
+                    rng.nextGaussian() * wide);
+        }
+    }
+
+    /** The cloud off the top of the column, spreading all round it and carried off downwind. */
+    private static void cloud(ClientLevel level, int height, double climbed, double sx, double sy, double sz, double wx, double wz,
+                              double setting, RandomSource rng) {
+        double tx = sx + wx * height * 0.45, ty = sy + height, tz = sz + wz * height * 0.45;
+        double out = 0.05 + height * 0.0003;
+        double expected = setting * climbed;
+        int n = (int) expected + (rng.nextDouble() < expected - (int) expected ? 1 : 0);
+        for (int i = 0; i < n; i++) {
+            double a = rng.nextDouble() * Math.PI * 2, o = out * (0.4 + rng.nextDouble() * 0.6);
+            level.addParticle(ModParticles.VOLCANIC_PLUME.get(), true, tx + rng.nextGaussian() * height * 0.06,
+                    ty + rng.nextGaussian() * height * 0.03, tz + rng.nextGaussian() * height * 0.06,
+                    Math.cos(a) * o + wx * 0.25, -0.004, Math.sin(a) * o + wz * 0.25);
+        }
+    }
+
+    /**
+     * A stroke of lightning in the column, as ash grains charge by rubbing together: a jagged line of bright points through
+     * the upper part of it, sized so that they join up from where they are watched.
+     */
+    private static void bolt(ClientLevel level, int height, double sx, double sy, double sz, double wx, double wz, double dist,
+                             RandomSource rng) {
+        double t = 0.35 + rng.nextDouble() * 0.5;
+        double spread = 1.0 + t * height * 0.10;
+        double x = sx + wx * t * t * height * 0.45 + rng.nextGaussian() * spread, y = sy + t * height,
+                z = sz + wz * t * t * height * 0.45 + rng.nextGaussian() * spread;
+        double a = rng.nextDouble() * Math.PI * 2;
+        double step = Math.max(1.5, dist * 0.012), size = step * 0.6;
+        int points = 14 + rng.nextInt(16);
+        for (int i = 0; i < points; i++) {
+            level.addParticle(ModParticles.COLUMN_BOLT.get(), true, x, y, z, size, 0, 0);
+            if (rng.nextInt(4) == 0) a += (rng.nextBoolean() ? 1 : -1) * 0.9;
+            x += Math.cos(a) * step;
+            z += Math.sin(a) * step;
+            y -= step * (0.2 + rng.nextDouble() * 0.8);
+        }
+        level.playLocalSound(x, y, z, net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER, net.minecraft.sounds.SoundSource.WEATHER,
+                20.0f, 1.2f + rng.nextFloat() * 0.3f, true);
     }
 
     /** {@code expected} particles on average - fractions carry over as a chance of one more. */

@@ -535,10 +535,10 @@ public final class GeyserConfig {
                 .define("volcanicGas", true);
         ASH_WEATHERING = b
                 .comment("How fast fallen ash wears away where the sky is open over it: the rain washes it off and the",
-                        "wind takes it, a layer about every game day, twice as fast in the rain, and the ground and its",
-                        "grass come back out from under it. A deep bed goes a layer at a time, so it lasts. 1 is the",
-                        "default, 2 twice as fast, 0 keeps it for good.")
-                .defineInRange("ashWeathering", 1.0, 0.0, 10.0);
+                        "wind takes it, a layer about every five game days, twice as fast in the rain, and the ground and its",
+                        "grass come back out from under it. A deep bed goes a layer at a time, so it lasts for months.",
+                        "0.2 is the default, 1 a layer a game day, 0 keeps it for good.")
+                .defineInRange("ashWeathering", 0.2, 0.0, 10.0);
         ASH_LOAD_COLLAPSES_ROOFS = b
                 .comment("Ash piling up on a roof can bring it down, as it did round Pinatubo in 1991: glass and",
                         "wool give way under a couple of layers, wood under a few more, stone under most of a",

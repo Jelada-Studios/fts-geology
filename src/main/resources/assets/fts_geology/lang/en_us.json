@@ -1076,6 +1076,8 @@
   "screen.fts_geology.client_config.riverFoam.tooltip": "Foam where a river comes down a step, and a little on fast water and in rain. Turn it off if the rivers cost you frames.",
   "screen.fts_geology.client_config.riverFoamSheet": "Foam as a sheet on the water",
   "screen.fts_geology.client_config.riverFoamSheet.tooltip": "Draw the foam as a sheet lying on the water. Off, it is drawn as particles.",
+  "screen.fts_geology.client_config.eruptionClouds": "Eruption clouds and lightning",
+  "screen.fts_geology.client_config.eruptionClouds.tooltip": "The cloud spreading off the top of an explosive eruption's column, seen from a long way off, and the lightning in it. Turn it off if an eruption on the horizon costs you frames.",
   "screen.fts_geology.client_config.riverDebris": "Leaves and twigs on the rivers",
   "screen.fts_geology.client_config.riverDebris.tooltip": "Leaves and bits of twig drifting down the rivers, more under trees and in wind and rain. Turn them off if the rivers cost you frames.",
   "screen.fts_geology.client_config.stormClouds": "Storm clouds",

@@ -397,7 +397,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         double[] wind = VolcanoEruption.windNow(level, summit);
         com.jeladastudios.ftsgeology.network.ModNetwork.sendEruption(level,
                 new com.jeladastudios.ftsgeology.network.EruptionPacket(summit, code, magnitude,
-                        (float) wind[0], (float) wind[1], GeyserConfig.VOLCANIC_ASHFALL.get(), fumaroles));
+                        (float) wind[0], (float) wind[1], GeyserConfig.VOLCANIC_ASHFALL.get(), fumaroles,
+                        eruptionTicks, explosive(level, summit)));
     }
 
     /** How far a live volcano's deep rumble is heard, blocks. */

@@ -106,6 +106,12 @@ public final class ClientSetup {
                 com.jeladastudios.ftsgeology.client.particle.VolcanicParticles.FlakeProvider::new);
         event.registerSpriteSet(ModParticles.VENT_SMOKE.get(),
                 com.jeladastudios.ftsgeology.client.particle.VolcanicParticles.VentProvider::new);
+        event.registerSpriteSet(ModParticles.VOLCANIC_PLUME.get(),
+                com.jeladastudios.ftsgeology.client.particle.VolcanicParticles.PlumeProvider::new);
+        event.registerSpriteSet(ModParticles.LAVA_SPATTER.get(),
+                com.jeladastudios.ftsgeology.client.particle.VolcanicParticles.SpatterProvider::new);
+        event.registerSpriteSet(ModParticles.COLUMN_BOLT.get(),
+                com.jeladastudios.ftsgeology.client.particle.VolcanicParticles.BoltProvider::new);
         event.registerSpriteSet(ModParticles.RIVER_FOAM.get(),
                 com.jeladastudios.ftsgeology.client.particle.RiverParticles.FoamProvider::new);
         event.registerSpecial(ModParticles.RIVER_LEAF.get(), new com.jeladastudios.ftsgeology.client.particle.RiverParticles.LeafProvider());

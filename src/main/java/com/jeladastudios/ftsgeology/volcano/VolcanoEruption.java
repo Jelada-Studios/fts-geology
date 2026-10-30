@@ -33,12 +33,7 @@ public final class VolcanoEruption {
 
     /** Per-tick eruption spectacle: fire fountain particles, the odd bomb, ambient roar. */
     public static void tickEruption(ServerLevel level, BlockPos summit, int magnitude, int craterR, int eruptionTicks) {
-        double x = summit.getX() + 0.5, z = summit.getZ() + 0.5;
-        // Fire fountain: lava + flame + smoke shooting up.
-        level.sendParticles(ParticleTypes.LAVA, x, summit.getY() + 1.0, z, 6, 0.5, 0.3, 0.5, 0.0);
-        level.sendParticles(ParticleTypes.FLAME, x, summit.getY() + 1.5, z, 8, 0.5, 0.7, 0.5, 0.05);
-
-        // The smoke column is drawn by the client from the state the core sends; see ClientEruptions.
+        // The fountain, the smoke column and the booms are the client's, from the state the core sends; see ClientEruptions.
 
         int bombs = GeyserConfig.VOLCANO_BOMBS_PER_ERUPTION.get();
         int eruptTicks = Math.max(1, GeyserConfig.VOLCANO_ERUPT_TICKS.get());
@@ -46,9 +41,6 @@ public final class VolcanoEruption {
         int interval = Math.max(2, eruptTicks / Math.max(1, bombs));
         if (eruptionTicks % interval == 0) {
             throwBomb(level, summit, magnitude, craterR);
-        }
-        if (eruptionTicks % 30 == 0) {
-            level.playSound(null, summit, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS, 1.2f, 0.5f);
         }
 
         ashfall(level, summit, magnitude);
@@ -64,6 +56,8 @@ public final class VolcanoEruption {
 
     // === Ash ================================================================
 
+    private static final int ASH_SAMPLES = 16, ASH_FAR_SAMPLES = 2;
+
     /**
      * Ash settling out of the column onto the ground downwind, as layers of
      * {@link com.jeladastudios.ftsgeology.block.VolcanicAshBlock}. A lobe on the wind's side rather
@@ -73,13 +67,14 @@ public final class VolcanoEruption {
         if (!GeyserConfig.VOLCANIC_ASHFALL.get()) return;
 
         double[] wind = windNow(level, summit);
-        int reach = Math.min(40 + magnitude * 8, 160);
+        double reach = com.jeladastudios.ftsgeology.network.EruptionPacket.ashReach(magnitude);
 
-        // Enough columns a call that a minute-long eruption visibly greys the ground downwind.
-        for (int n = 0; n < 20; n++) {
+        // Enough columns a call that a minute-long eruption visibly greys the ground downwind, and the last few for a
+        // bare dusting past that, half as far out again.
+        for (int n = 0; n < ASH_SAMPLES + ASH_FAR_SAMPLES; n++) {
             // Distance is square-root biased so the samples spread evenly over the disc rather than
             // piling up at the middle; the thinning below is what puts the weight near the vent.
-            double d = reach * Math.sqrt(level.random.nextDouble());
+            double d = reach * Math.sqrt(n < ASH_SAMPLES ? level.random.nextDouble() : 1.0 + 1.25 * level.random.nextDouble());
 
             // Any bearing, weighted by how well it lines up with the wind, so the lobe has no hard edge.
             double a = level.random.nextDouble() * Math.PI * 2;
@@ -91,7 +86,8 @@ public final class VolcanoEruption {
             int z = summit.getZ() + (int) Math.round(dirZ * d);
 
             // Thins out with distance as well: solid near the vent, patchy at the edge.
-            if (level.random.nextDouble() > (1.0 - (d / reach) * 0.85) * lobe) continue;
+            double thin = d <= reach ? 1.0 - (d / reach) * 0.85 : 0.15 * (1.0 - (d - reach) / (reach * 0.5));
+            if (level.random.nextDouble() > thin * lobe) continue;
             if (!com.jeladastudios.ftsgeology.util.Loaded.around(level, new BlockPos(x, level.getSeaLevel(), z))) continue;
             if (com.jeladastudios.ftsgeology.quake.QuakeQuiet.isQuiet(level, x, z)) continue;
 

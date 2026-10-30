@@ -31,7 +31,7 @@ public final class ModNetwork {
 
     private ModNetwork() {}
 
-    private static final String VERSION = "11";
+    private static final String VERSION = "12";
 
     /** Registers every packet, on the mod bus. */
     public static void register(RegisterPayloadHandlersEvent event) {
@@ -50,8 +50,10 @@ public final class ModNetwork {
         r.playToServer(GasControlPacket.TYPE, GasControlPacket.STREAM_CODEC, GasControlPacket::handle);
     }
 
-    /** How far away an eruption is still worth drawing: a column hundreds of blocks tall. */
-    private static final double ERUPTION_RANGE = 512.0;
+    /** How far away an eruption is still worth drawing: a column hundreds of blocks tall, with a cloud off its top. */
+    private static final double ERUPTION_RANGE = 1024.0;
+    /** How far away a pyroclastic flow is still worth drawing. */
+    private static final double FLOW_RANGE = 512.0;
 
     /** Tells everyone near enough to see it what a volcano is doing. */
     public static void sendEruption(ServerLevel level, EruptionPacket packet) {
@@ -65,7 +67,7 @@ public final class ModNetwork {
 
     /** Tells everyone near enough to see it where a pyroclastic flow's front is. */
     public static void sendFlow(ServerLevel level, FlowPacket packet) {
-        double r2 = ERUPTION_RANGE * ERUPTION_RANGE;
+        double r2 = FLOW_RANGE * FLOW_RANGE;
         for (ServerPlayer p : level.players()) {
             double dx = p.getX() - packet.x(), dz = p.getZ() - packet.z();
             if (dx * dx + dz * dz > r2) continue;
