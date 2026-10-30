@@ -244,17 +244,19 @@ public final class ClientEruptions {
             return;
         }
 
+        boolean clouds = p.explosive() && ClientConfig.ERUPTION_CLOUDS.get();
+        // From far off small puffs are specks: big ones hold the shape instead.
+        boolean big = clouds && dist > 256;
         // The throat, black and dense, so the column grows out of something already thick.
-        spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 6 * lod, sx, sy + 2.5, sz, 1.6, 1.2, rng, wx * 0.03, 0.22, wz * 0.03);
+        if (!big) spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 6 * lod, sx, sy + 2.5, sz, 1.6, 1.2, rng, wx * 0.03, 0.22, wz * 0.03);
 
         boom(level, p, sx, sy, sz, dist, rng);
-        if (dist < 256) fountain(level, p, sx, sy, sz, lod, rng);
+        if (dist < 400) fountain(level, p, sx, sy, sz, lod, rng);
 
         // It takes the column some twenty seconds to climb; a volcano that only pours lava has a low one.
         double full = Math.min(30 + p.magnitude() * 20, level.getMaxBuildHeight() - sy - 2) * (p.explosive() ? 1.0 : 0.35);
         double climbed = Math.min(1.0, 0.2 + 0.8 * age / COLUMN_CLIMB);
         int height = (int) (full * climbed);
-        boolean clouds = p.explosive() && ClientConfig.ERUPTION_CLOUDS.get();
         if (clouds && height >= 40 && climbed > 0.6) {
             cloud(level, height, climbed, sx, sy, sz, wx, wz, setting, rng);
             if (age > COLUMN_CLIMB / 2 && rng.nextInt(BOLT_EVERY) == 0) bolt(level, height, sx, sy, sz, wx, wz, dist, rng);
@@ -267,14 +269,13 @@ public final class ClientEruptions {
                 double spread = 1.0 + t * height * 0.10;
                 boolean upper = t > 0.45;
                 double drift = 0.04 + 0.12 * t;
-                spawn(level, upper ? ModParticles.ASH_CLOUD.get() : ModParticles.VOLCANIC_SMOKE.get(),
+                if (!big) spawn(level, upper ? ModParticles.ASH_CLOUD.get() : ModParticles.VOLCANIC_SMOKE.get(),
                         (upper ? 1.2 : 1.6) * lod,
                         sx + wx * lean, sy + t * height, sz + wz * lean, spread, height / (double) segments * 0.4,
                         rng, wx * drift, 0.02, wz * drift);
-                // From far off small puffs are nothing: a few big ones hold the shape.
-                if (clouds && dist > 256 && upper) {
-                    spawn(level, ModParticles.VOLCANIC_PLUME.get(), 0.1 * setting, sx + wx * lean, sy + t * height, sz + wz * lean,
-                            spread, height / (double) segments * 0.4, rng, wx * drift, 0.01, wz * drift);
+                if (clouds && dist > 128) {
+                    spawn(level, ModParticles.VOLCANIC_PLUME.get(), 0.35 * setting, sx + wx * lean, sy + t * height, sz + wz * lean,
+                            spread * 0.6, height / (double) segments * 0.4, rng, wx * drift, 0.01, wz * drift);
                 }
             }
         }
@@ -332,13 +333,13 @@ public final class ClientEruptions {
     private static void cloud(ClientLevel level, int height, double climbed, double sx, double sy, double sz, double wx, double wz,
                               double setting, RandomSource rng) {
         double tx = sx + wx * height * 0.45, ty = sy + height, tz = sz + wz * height * 0.45;
-        double out = 0.05 + height * 0.0003;
-        double expected = setting * climbed;
+        double out = 0.15 + height * 0.0012;
+        double expected = 2.5 * setting * climbed;
         int n = (int) expected + (rng.nextDouble() < expected - (int) expected ? 1 : 0);
         for (int i = 0; i < n; i++) {
-            double a = rng.nextDouble() * Math.PI * 2, o = out * (0.4 + rng.nextDouble() * 0.6);
+            double a = rng.nextDouble() * Math.PI * 2, o = out * Math.sqrt(rng.nextDouble());
             level.addParticle(ModParticles.VOLCANIC_PLUME.get(), true, tx + rng.nextGaussian() * height * 0.06,
-                    ty + rng.nextGaussian() * height * 0.03, tz + rng.nextGaussian() * height * 0.06,
+                    ty + rng.nextGaussian() * height * 0.02, tz + rng.nextGaussian() * height * 0.06,
                     Math.cos(a) * o + wx * 0.25, -0.004, Math.sin(a) * o + wz * 0.25);
         }
     }

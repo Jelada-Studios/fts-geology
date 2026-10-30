@@ -27,6 +27,39 @@ public final class VolcanicParticles {
      */
     private static final int OPEN_SKY = LightTexture.pack(0, 15);
 
+    /**
+     * Drawn as the game's translucent particles are, but with the fog pushed back while they are: fog ends at the render
+     * distance, and past it a particle is the colour of the sky behind it, so a column a kilometre off would not be seen at
+     * all. Terrain out there still is fog; what stands up out of it shows.
+     */
+    private static final ParticleRenderType OVER_FOG = new ParticleRenderType() {
+        private float start, end;
+
+        @Override
+        public void begin(com.mojang.blaze3d.vertex.BufferBuilder builder, net.minecraft.client.renderer.texture.TextureManager textures) {
+            ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT.begin(builder, textures);
+            start = com.mojang.blaze3d.systems.RenderSystem.getShaderFogStart();
+            end = com.mojang.blaze3d.systems.RenderSystem.getShaderFogEnd();
+            com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(FAR_FOG);
+            com.mojang.blaze3d.systems.RenderSystem.setShaderFogEnd(FAR_FOG * 2.0f);
+        }
+
+        @Override
+        public void end(com.mojang.blaze3d.vertex.Tesselator tesselator) {
+            ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT.end(tesselator);
+            com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(start);
+            com.mojang.blaze3d.systems.RenderSystem.setShaderFogEnd(end);
+        }
+
+        @Override
+        public String toString() {
+            return "FTS_GEOLOGY_OVER_FOG";
+        }
+    };
+
+    /** Where the haze starts on what is drawn over the fog, blocks. */
+    private static final float FAR_FOG = 1500.0f;
+
     /** Black billowing smoke from the throat and the lower column, glowing for its first moments. */
     public static class Smoke extends TextureSheetParticle {
         private final float baseSize;
@@ -63,7 +96,7 @@ public final class VolcanicParticles {
 
         @Override
         public ParticleRenderType getRenderType() {
-            return ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
+            return OVER_FOG;
         }
     }
 
@@ -100,7 +133,7 @@ public final class VolcanicParticles {
 
         @Override
         public ParticleRenderType getRenderType() {
-            return ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
+            return OVER_FOG;
         }
     }
 
@@ -180,11 +213,11 @@ public final class VolcanicParticles {
             this.lifetime = 300 + this.random.nextInt(200);
             double far = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceTo(
                     new net.minecraft.world.phys.Vec3(x, y, z));
-            this.baseSize = (float) net.minecraft.util.Mth.clamp(far * 0.035, 7.0, 30.0) * (0.8f + this.random.nextFloat() * 0.4f);
+            this.baseSize = (float) net.minecraft.util.Mth.clamp(far * 0.05, 8.0, 42.0) * (0.8f + this.random.nextFloat() * 0.4f);
             this.quadSize = this.baseSize;
-            float grey = 0.46f + this.random.nextFloat() * 0.12f;
+            float grey = 0.40f + this.random.nextFloat() * 0.14f;
             this.rCol = grey; this.gCol = grey * 0.97f; this.bCol = grey * 0.93f;
-            this.most = 0.4f + this.random.nextFloat() * 0.15f;
+            this.most = 0.55f + this.random.nextFloat() * 0.2f;
             this.alpha = 0.0f;
             this.pickSprite(sprites);
         }
@@ -194,7 +227,7 @@ public final class VolcanicParticles {
             super.tick();
             float t = this.age / (float) this.lifetime;
             this.quadSize = this.baseSize * (1.0f + t * 0.8f);
-            this.alpha = (t < 0.1f ? t / 0.1f : 1.0f - (t - 0.1f) / 0.9f) * this.most;
+            this.alpha = (t < 0.1f ? t / 0.1f : t < 0.6f ? 1.0f : 1.0f - (t - 0.6f) / 0.4f) * this.most;
         }
 
         @Override
@@ -204,7 +237,7 @@ public final class VolcanicParticles {
 
         @Override
         public ParticleRenderType getRenderType() {
-            return ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
+            return OVER_FOG;
         }
     }
 
@@ -265,7 +298,7 @@ public final class VolcanicParticles {
 
         @Override
         public ParticleRenderType getRenderType() {
-            return ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
+            return OVER_FOG;
         }
     }
 
