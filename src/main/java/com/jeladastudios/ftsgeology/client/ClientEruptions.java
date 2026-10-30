@@ -280,7 +280,7 @@ public final class ClientEruptions {
                         (upper ? 1.2 : 1.6) * lod,
                         sx + wx * lean, sy + t * height, sz + wz * lean, spread, height / (double) segments * 0.4,
                         rng, wx * drift, 0.02, wz * drift);
-                if (clouds && dist > 128) {
+                if (clouds) {
                     spawn(level, ModParticles.VOLCANIC_PLUME.get(), 0.35 * setting, sx + wx * lean, sy + t * height, sz + wz * lean,
                             spread * 0.6, height / (double) segments * 0.4, rng, wx * drift, 0.01, wz * drift);
                 }
