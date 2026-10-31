@@ -351,8 +351,14 @@ public final class WorldgenRevision {
      * dead on dry ground, and the river below it rose from nothing at its full width.
      */
     public static final int CROSSED_DIMPLES = 48;
+    /**
+     * A rift valley's floor has its sediment (round 214). The fill lay only along the axis on the tall world's ruler, so
+     * under most of the relief world's valley floor the basement came up to the soil and the coal measures, in the cover
+     * alone, had nowhere to go: a basin by the deposits' own rule, among the poorest ground in coal.
+     */
+    public static final int RIFT_BASINS = 49;
     /** What a world made now gets. */
-    public static final int CURRENT = 48;
+    public static final int CURRENT = 49;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

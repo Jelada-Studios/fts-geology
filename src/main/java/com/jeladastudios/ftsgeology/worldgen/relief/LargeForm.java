@@ -356,10 +356,7 @@ public final class LargeForm {
      * finding a rift, which would otherwise build the blurred grid over everything it searches.
      */
     public static double grabenAt(long seed, GeologyParams p, int x, int z) {
-        TectonicMap.Edges e = TectonicMap.sampleSeededEdges(seed, x, z, p);
-        double best = grabenOf(e.first());
-        for (PlateSample s : e.rest()) best = Math.max(best, grabenOf(s));
-        return best;
+        return plates(seed, p, x, z).graben;
     }
 
     private static double grabenOf(PlateSample s) {
@@ -388,7 +385,7 @@ public final class LargeForm {
      * there (round 180); the rift's own table, one way and half the size, missed on most of a chunk's columns by the
      * time its surface was laid.
      */
-    private record Plates(long seed, GeologyParams params, PlateSample rift, double arc, double belt, double worn) {}
+    private record Plates(long seed, GeologyParams params, PlateSample rift, double arc, double belt, double worn, double graben) {}
 
     private static final com.jeladastudios.ftsgeology.util.SetCache<Plates> READS = new com.jeladastudios.ftsgeology.util.SetCache<>(16);
 
@@ -398,15 +395,16 @@ public final class LargeForm {
         if (hit != null && hit.seed == seed && hit.params == p) return hit;
         TectonicMap.Edges e = TectonicMap.sampleSeededEdges(seed, x, z, p);
         PlateSample best = continentalRift(e.first()) ? e.first() : null;
-        double arc = arcOf(e.first());
+        double arc = arcOf(e.first()), graben = grabenOf(e.first());
         double[] belts = new double[2];
         beltsOf(seed, e.first(), belts);
         for (PlateSample s : e.rest()) {
             if (continentalRift(s) && (best == null || s.faultDistance() < best.faultDistance())) best = s;
             arc = Math.max(arc, arcOf(s));
+            graben = Math.max(graben, grabenOf(s));
             beltsOf(seed, s, belts);
         }
-        Plates made = new Plates(seed, p, best, arc, belts[0], belts[1]);
+        Plates made = new Plates(seed, p, best, arc, belts[0], belts[1], graben);
         READS.put(key, made);
         return made;
     }

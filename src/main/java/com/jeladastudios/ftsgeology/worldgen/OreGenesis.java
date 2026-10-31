@@ -313,7 +313,11 @@ public final class OreGenesis {
         // The heart of an active belt is not a basin. Most chunks are plainly one or the other; only those near
         // the edge ask each column, which gives the edge a ragged line instead of a chunk border.
         double centre = TectonicMap.sampleCached(d.world, d.x0 + 8, d.z0 + 8).stress();
-        if (centre > 0.86) return;
+        // A rift is no active belt, and its stress is only nearness to the plates' line: its floor asks for itself.
+        boolean floors = d.own && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_BASINS)
+                && com.jeladastudios.ftsgeology.worldgen.relief.Relief.ownBelts()
+                && com.jeladastudios.ftsgeology.worldgen.relief.Relief.graben(d.x0 + 8, d.z0 + 8) > 0.0;
+        if (centre > 0.86 && !floors) return;
         boolean perColumn = centre > 0.54;
         boolean fossils = d.own && FossilBeds.geological();
 
@@ -322,12 +326,14 @@ public final class OreGenesis {
                 int x = d.x0 + lx, z = d.z0 + lz;
                 int ground = d.ground(x, z);
                 if (ground == Integer.MIN_VALUE) continue;
-                if (perColumn && TectonicMap.sampleCached(d.world, x, z).stress()
+                Lithology.Column col = floors ? d.column(x, z) : null;
+                boolean floor = floors && Lithology.riftFloor(col);
+                if (!floor && perColumn && TectonicMap.sampleCached(d.world, x, z).stress()
                         > 0.62 + 0.16 * noise(x + 1301, z - 1301, 48.0)) continue;
-                if (!coalBasin(d, x, z)) continue;
+                if (!floor && !coalBasin(d, x, z)) continue;
                 // On the own world type a seam belongs in the sedimentary cover: where the basement comes up under
                 // its level the seam pinches out, as at the edge of a real coalfield.
-                Lithology.Column col = d.column(x, z);
+                if (!floors) col = d.column(x, z);
                 int cover = col == null ? Integer.MAX_VALUE : Lithology.coverDepth(col);
 
                 // The upper seam: a buried delta swamp around Y=32, under a shale roof.
@@ -351,6 +357,7 @@ public final class OreGenesis {
                         if (noise(x + 31 * y0, z - 17 * y0, 56.0) < -0.2) continue;
                         int y = y0 + (int) Math.round(2.0 * Math.sin(x * 0.011 + y0) + 2.0 * Math.cos(z * 0.013 - y0));
                         if (y >= ground - 3 || ground - y >= cover || y <= d.level.getMinBuildHeight() + 10) continue;
+                        if (floor && d.inside(x, z) && d.level.getBlockState(new BlockPos(x, y, z)).is(Blocks.BASALT)) continue;
                         d.set(x, y, z, Blocks.COAL_ORE, 3);
                         if (noise(x - 53 * y0, z + 29 * y0, 40.0) > 0.2) d.set(x, y - 1, z, Blocks.COAL_ORE, 3);
                     }
@@ -885,7 +892,7 @@ public final class OreGenesis {
             if (col != null) {
                 // In the rift's fill, the new crust the ore fluid rose through, not the basement under it.
                 if (col.setting() != Lithology.Setting.RIFT) return;
-                int fill = Lithology.coverDepth(col);
+                int fill = Lithology.riftFill(col);
                 if (fill < 12) return;
                 ay = d.base(ax, az) - 6 - (int) (die(h, 6) * (fill - 10));
             }

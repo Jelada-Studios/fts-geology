@@ -41,6 +41,7 @@ public final class Lithology {
      * @param across       fault widths from the boundary
      * @param folded       blocks from the boundary, wandering, for bands that run along it
      * @param cover        how deep a platform's or foreland's sediment goes
+     * @param riftBasin    how deep the sediment on a rift valley's floor goes, out of the lavas on its axis
      * @param plutonTop    how far down a granite body starts, or a large number where there is none
      * @param bedShift     how far flat beds are lifted or lowered here
      * @param basement     the old rock under the sediment
@@ -52,7 +53,7 @@ public final class Lithology {
      */
     public record Column(Setting setting, double weight, Setting fallback, double across, double folded, int cover,
                          int plutonTop, int bedShift, Rock basement, Rock pluton, boolean dike, double highFrom,
-                         double highOver, GeologyParams.Layers layers, double foldOffset, double grade, int ragged) {
+                         double highOver, GeologyParams.Layers layers, double foldOffset, double grade, int ragged, int riftBasin) {
 
         /**
          * How far up a mountain a column stands, 0 at the foot and 1 at the top.
@@ -196,6 +197,13 @@ public final class Lithology {
         // Metamorphic grade: highest in the core, falling outwards; the line between two grades wanders.
         double grade = setting == Setting.FOLD_BELT
                 ? Mth.clamp(weight + 0.12 * noise(seed, x, z, 60.0 * p.horizontal(), 0x6A3BL), 0.0, 1.0) : 0.0;
+        // The fill was laid out on the tall world's ruler, a hundred blocks across at most, under a valley floor a
+        // thousand wide: the floor was bare basement, with no coal in a basin the deposits count as one (RIFT_BASINS).
+        int riftBasin = 0;
+        if (setting == Setting.RIFT && ownBelts && WorldgenRevision.has(WorldgenRevision.RIFT_BASINS)) {
+            double sunk = com.jeladastudios.ftsgeology.worldgen.relief.Relief.graben(x, z);
+            riftBasin = (int) Math.round(RIFT_BASIN_DEPTH * smooth((sunk - RIFT_BASIN_EDGE) / RIFT_BASIN_OVER));
+        }
         return new Column(setting, weight, fallback, a,
                 folded,
                 18 + (int) Math.round(26.0 * (0.5 + 0.5 * noise(seed, x, z, 700.0 * p.horizontal(), 0x5E71L))),
@@ -204,7 +212,7 @@ public final class Lithology {
                 noise(seed, x, z, 160.0 * p.horizontal(), 0x6D0BL) > 0.0 ? Rock.GRANITE : Rock.GNEISS,
                 noise(seed, x, z, 200.0 * p.horizontal(), 0x1E5AL) > 0.0 ? Rock.GRANITE : Rock.DIORITE,
                 noise(seed, x, z, 60.0 * p.horizontal(), 0x44D1L) > 0.2,
-                highFrom, highOver, layers, foldOffset, grade, ragged);
+                highFrom, highOver, layers, foldOffset, grade, ragged, riftBasin);
     }
 
     /** A thickness in blocks, scaled by the config and never under one. */
@@ -331,6 +339,8 @@ public final class Lithology {
     private static Rock rift(long seed, long salt, Column c, int x, int y, int z, int depth, Cursor cur) {
         int fill = riftFill(c);
         if (depth < fill) return bed(c, salt ^ 0x80L, y + c.bedShift() + c.ragged(), RIFT_FILL, RIFT_BANDS);
+        if (depth < c.riftBasin()) return bed(c, salt ^ 0x84L, y + c.bedShift() + c.ragged(), RIFT_BASIN_BEDS, RIFT_BANDS);
+        fill = Math.max(fill, c.riftBasin());
         double dikes = c.layers().dikes();
         int spacing = dikes == 1.0 ? 41 : dikes <= 0.0 ? 0 : Math.max(4, (int) Math.round(41 / dikes));
         if (c.dike() && spacing > 0 && Math.floorMod((int) Math.floor(c.folded()), spacing) < 2) return Rock.GABBRO;
@@ -341,7 +351,7 @@ public final class Lithology {
      * How deep a rift's fill goes: forty blocks on the axis, thinning to nothing at the shoulders -- measured on the
      * rift's own narrower ruler, so the fill lies in the valley and not out on its flanks.
      */
-    private static int riftFill(Column c) {
+    public static int riftFill(Column c) {
         double a = c.across() / com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.RIFT_NARROW;
         return (int) Math.round(40.0 * (1.0 - smooth((a - 0.1) / 0.45)));
     }
@@ -362,10 +372,21 @@ public final class Lithology {
         return switch (c.setting()) {
             case PLATFORM -> c.cover();
             case FORELAND -> c.cover() + 12;
-            case RIFT -> riftFill(c);
+            case RIFT -> Math.max(riftFill(c), c.riftBasin());
             default -> 0;
         };
     }
+
+    /** Whether a column stands on a rift valley's sediment, out of the lavas down its axis: where the swamps were (RIFT_BASINS). */
+    public static boolean riftFloor(Column c) {
+        return c != null && c.setting() == Setting.RIFT && c.riftBasin() > 0 && riftFill(c) < RIFT_AXIS_LAVAS;
+    }
+
+    /** How deep the fill of the axis's lavas has to be for a column to count as on the axis. */
+    private static final int RIFT_AXIS_LAVAS = 12;
+
+    /** How deep a rift valley's sediment goes, and how far up the graben's field it starts and comes to its full depth. */
+    private static final double RIFT_BASIN_DEPTH = 40.0, RIFT_BASIN_EDGE = 0.15, RIFT_BASIN_OVER = 0.25;
 
     /** How deep under its cover the basement is laid whole, and the share of it laid below that, in bodies. */
     private static final int BASEMENT_TOP = 12;
@@ -528,6 +549,9 @@ public final class Lithology {
     private static final Rock[] RIFT_FILL = {
             Rock.SHALE, Rock.SHALE, Rock.SHALE, Rock.STONE, Rock.STONE,
             Rock.BASALT, Rock.BASALT, Rock.BASALT, Rock.BASALT};
+    private static final Rock[] RIFT_BASIN_BEDS = {
+            Rock.SHALE, Rock.SHALE, Rock.SHALE, Rock.SHALE,
+            Rock.KEEP, Rock.KEEP, Rock.KEEP, Rock.KEEP};
     private static final Rock[] RIFT_BANDS = {
             Rock.SANDSTONE, Rock.SANDSTONE, Rock.SMOOTH_BASALT, Rock.CALCITE};
     private static final Rock[] SHEAR_BANDS = {

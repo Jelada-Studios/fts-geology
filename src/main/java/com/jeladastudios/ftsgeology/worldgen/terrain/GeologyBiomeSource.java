@@ -754,7 +754,7 @@ public class GeologyBiomeSource extends BiomeSource {
         return switch (c.setting()) {
             case HOTSPOT -> c.weight() >= 0.5;
             case OCEAN_FLOOR -> true;
-            case RIFT -> c.weight() >= 0.5 && com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.coverDepth(c) >= RIFT_BASALT_FILL;
+            case RIFT -> c.weight() >= 0.5 && com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.riftFill(c) >= RIFT_BASALT_FILL;
             default -> false;
         };
     }
