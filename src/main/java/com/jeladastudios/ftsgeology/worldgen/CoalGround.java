@@ -40,11 +40,17 @@ public final class CoalGround {
         if (!GeyserConfig.COAL_IN_BASINS.get() || !com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(generator)) {
             return null;
         }
-        if (!OreGenesis.basin(level, origin.getX(), origin.getZ())) return Room.SLATE_ONLY;
+        boolean basin = OreGenesis.basin(level, origin.getX(), origin.getZ());
+        boolean floors = !basin && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_BASINS)
+                && com.jeladastudios.ftsgeology.worldgen.relief.Relief.ownBelts()
+                && com.jeladastudios.ftsgeology.worldgen.relief.Relief.graben(origin.getX(), origin.getZ()) > 0.0;
+        if (!basin && !floors) return Room.SLATE_ONLY;
         // A range's metamorphic core is no basin, whatever sagged beside it: what coal it had went to graphite.
         com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.Column col = com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.column(
                 com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.seed(),
                 com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.params(), origin.getX(), origin.getZ());
+        if (com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.riftFloor(col)) return Room.BASIN;
+        if (!basin) return Room.SLATE_ONLY;
         if (col.setting() == com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.Setting.FOLD_BELT && col.grade() > 0.33) {
             return Room.SLATE_ONLY;
         }
