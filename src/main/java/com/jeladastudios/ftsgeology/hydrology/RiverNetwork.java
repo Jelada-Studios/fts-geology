@@ -478,6 +478,30 @@ public final class RiverNetwork {
         }, net.minecraft.Util.backgroundExecutor());
     }
 
+    /**
+     * How far a column is from the water of a lake, or of a river wider than {@code narrow}, in blocks; a weighted reading
+     * at a column near both would have the wide river's width come out as the stream's. Off the server thread: it waits
+     * for the squares it needs.
+     */
+    public static double offWater(int x, int z, double narrow) {
+        if (lattice == null) return Double.MAX_VALUE;
+        At here = at(x, z);
+        if (here.lake() && here.distance() == 0.0) return 0.0;
+        double reach = reach(), best = Double.MAX_VALUE;
+        for (int bx = Math.floorDiv(x - (int) reach, BLOCK); bx <= Math.floorDiv(x + (int) reach, BLOCK); bx++) {
+            for (int bz = Math.floorDiv(z - (int) reach, BLOCK); bz <= Math.floorDiv(z + (int) reach, BLOCK); bz++) {
+                for (Point p : block(bx, bz).points()) {
+                    if (p.sunk() || !p.lake() && p.halfWidth <= narrow) continue;
+                    double ax = p.ex - p.x, az = p.ez - p.z, len2 = ax * ax + az * az;
+                    double t = len2 < 1e-9 ? 0.0 : Math.max(0.0, Math.min(1.0, ((x - p.x) * ax + (z - p.z) * az) / len2));
+                    double dx = p.x + ax * t - x, dz = p.z + az * t - z;
+                    best = Math.min(best, Math.max(0.0, Math.sqrt(dx * dx + dz * dz) - p.halfWidth));
+                }
+            }
+        }
+        return best;
+    }
+
     private static At look(int x, int z) {
         if (lattice == null) return NOTHING;
         // A lake is its hollow: a column under a drawn lake's water is the lake's, whatever channel is near.

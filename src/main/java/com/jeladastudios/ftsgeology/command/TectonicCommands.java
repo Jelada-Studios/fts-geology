@@ -109,7 +109,7 @@ public final class TectonicCommands {
                         .then(Commands.literal("quake")
                                 .executes(ctx -> quake(ctx, null, 0))
                                 .then(Commands.literal("cancel").executes(ctx -> {
-                                    int n = com.jeladastudios.ftsgeology.quake.Earthquake.cancelAll();
+                                    int n = com.jeladastudios.ftsgeology.quake.Earthquake.callOff(ctx.getSource().getServer());
                                     int v = com.jeladastudios.ftsgeology.volcano.VolcanoJob.clear();
                                     ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.cancelled_s_running_earthquake_s_and_s_v", n, v)
                                             .withStyle(ChatFormatting.YELLOW), true);
