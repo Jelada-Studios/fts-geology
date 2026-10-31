@@ -351,7 +351,8 @@ public final class ShakingDamage {
         // Soft ground shakes harder than rock, and the ground the rupture ran toward harder than where it began.
         double intensity = FeltShaking.intensity(job.magnitude, d, job.depthMetres)
                 + SiteResponse.ground(level, cp.getMiddleBlockX(), cp.getMiddleBlockZ())
-                + SiteResponse.directivity(job.epicentre, at, job.trace);
+                + SiteResponse.directivity(job.epicentre, at, job.trace)
+                + nearFault(job.magnitude, d);
         // When the S wave reaches the chunk, from the quake's start, as a player there feels it (FeltShaking); a chunk
         // looked at late, in a long queue, has its share come off in what is left of its shaking, not after it.
         long sAt = job.startAt + FeltShaking.ruptureDelay(job.epicentre, at)
@@ -449,13 +450,23 @@ public final class ShakingDamage {
                         boolean plain = plainHere && y >= surface[lx * 16 + lz] - PLAIN_DEPTH && plainWall(read, x, y, z, s);
                         if (plain || worked(s)) madeColumns.add(BlockPos.asLong(x, 0, z));
                         Structural.Fabric fabric = Structural.fabric(s);
+                        // The world's own houses are not framed as a player's might be: see Structural#standsTo.
+                        if (fabric == Structural.Fabric.D && inBox && inside(built, x, y, z) && !placed.contains(BlockPos.asLong(x, y, z))) {
+                            fabric = Structural.Fabric.B;
+                        }
                         double chance = most[fabric.ordinal()];
                         if (chance <= 0) continue;
                         // The roll first: it is cheap, and only the few blocks that come up are looked at closely.
                         if (level.random.nextDouble() >= chance) continue;
                         m.set(x, y, z);
                         if (!s.getFluidState().isEmpty() || s.hasBlockEntity() || QuakePlanner.machinery(s)) continue;
-                        if (!s.isCollisionShapeFullBlock(level, m)) continue;
+                        // Stairs and slabs are the roofs; walls and fences go with what they stand on. Not torches or carpets.
+                        if (!s.isCollisionShapeFullBlock(level, m) && !s.is(BlockTags.STAIRS) && !s.is(BlockTags.SLABS)
+                                && !s.is(BlockTags.WALLS) && !s.is(BlockTags.FENCES)) continue;
+                        // A rift's steps are slabs the world laid, ground and no roof.
+                        if (s.getBlock() instanceof net.minecraft.world.level.block.SlabBlock && !placed.contains(m.asLong())
+                                && !(inBox && inside(built, x, y, z))
+                                && com.jeladastudios.ftsgeology.worldgen.RiftSteps.isStep(s, chunk.getBlockState(new BlockPos(x, y - 1, z)))) continue;
                         boolean byHand = placed.contains(m.asLong()) || worked(s) || plain;
                         boolean made = !byHand && inBox && inside(built, x, y, z) && !ground(s);
                         if (!(byHand || made) || openSide(level, chunk, m) == null) continue;
@@ -610,8 +621,18 @@ public final class ShakingDamage {
         };
     }
 
+    /** What a great earthquake adds close to its fault, in intensity: the law's median holds a village on the fault at about IX. */
+    private static final double NEAR_FAULT = 0.74, NEAR_FULL_KM = 2.0, NEAR_GONE_KM = 6.0;
+
+    /** The pulse of a large rupture's near field, which the law's median smooths over: its buildings go down as they did not. */
+    static double nearFault(double magnitude, double blocks) {
+        double size = Math.max(0.0, Math.min(1.0, magnitude - 6.5));
+        double km = blocks * com.jeladastudios.ftsgeology.tectonics.DepthScale.metresPerBlockHorizontal() / 1000.0;
+        return NEAR_FAULT * size * Math.max(0.0, Math.min(1.0, (NEAR_GONE_KM - km) / (NEAR_GONE_KM - NEAR_FULL_KM)));
+    }
+
     /** Made of something the ground is not: a build, whatever it stands in. */
-    private static boolean worked(BlockState s) {
+    static boolean worked(BlockState s) {
         return (kind(s) & WORKED) != 0;
     }
 

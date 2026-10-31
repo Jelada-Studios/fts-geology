@@ -146,8 +146,10 @@ public final class Structural {
      * Rubble goes before dressed stone although it is the harder block: it is loose stones in mortar. Wood goes last of
      * the walls, as timber frames do; a tall stone house on a weak storey goes first of all, by its load.
      */
-    static double standsTo(BlockState s) {
+    static double standsTo(BlockState s, boolean byWorld) {
         Fabric f = fabric(s);
+        // A village's house is boards on a few posts, no frame an engineer drew: EMS-98 puts such houses with plain masonry.
+        if (byWorld && f == Fabric.D) f = Fabric.B;
         return switch (f) {
             case LOOSE -> 4.4;
             case FRAIL -> 6.0;
@@ -170,6 +172,15 @@ public final class Structural {
      * after, as EMS-98 has "few", "many" and "most".
      */
     private static final double SPREAD = 2.0;
+
+    /** The same roll for a few blocks round, for one quake. */
+    private static double house(int x, int z, long when) {
+        long h = (x >> 3) * 0x9E3779B97F4A7C15L ^ (z >> 3) * 0xC2B2AE3D27D4EB4FL ^ (when / 2400L) * 0x165667B19E3779F9L;
+        h ^= h >>> 29;
+        h *= 0xBF58476D1CE4E5B9L;
+        h ^= h >>> 32;
+        return (h >>> 11) / (double) (1L << 53);
+    }
 
     /**
      * Reads the buildings in one chunk shaken at {@code intensity}; what fails is brought down at a moment of the
@@ -254,14 +265,15 @@ public final class Structural {
             BlockState s = chunk.getBlockState(m.set(x, y, z));
             if (s.isAir() || !Collapse.built(level, s, m, placed, pieces)) continue;
             if (lowest == Integer.MIN_VALUE) lowest = y;
-            stands[n++] = standsTo(s);
+            stands[n++] = standsTo(s, !placed.contains(m.asLong()) && ShakingDamage.inside(pieces, x, y, z));
         }
         if (n > 0) {
             java.util.Arrays.sort(stands, 0, n);
             if (looseOnly && stands[n / 2] >= ONSET) return;
             double at = stands[n / 2] - TALL * Math.max(0, top - ground - 6);
             double chance = Math.max(0.0, Math.min(1.0, 0.5 + (intensity - at) / SPREAD));
-            if (chance > 0 && level.random.nextDouble() < chance) {
+            // A house comes down or stands, near enough as one: rolled column by column one was left in stripes.
+            if (chance > 0 && 0.75 * house(x, z, from) + 0.25 * level.random.nextDouble() < chance) {
                 bringDown(level, x, lowest, top, z, from, spread, 0, 0, failing, m, placed, pieces);
                 SHAKEN.increment();
                 return;

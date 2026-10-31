@@ -58,7 +58,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
     private static final int REBUILD_LIMIT = 8;
 
     /** The most one earthquake may move a spring's datum, so no run of quakes can sink it. */
-    private static final int MAX_DATUM_SHIFT = 3;
+    private static final int MAX_DATUM_SHIFT = 10;
     // --- state -------------------------------------------------------------
 
     /** The vent: where water issues. The warm bed sits one under it. */

@@ -81,6 +81,10 @@ public final class FissureEruptions {
 
     /** Ticks the dike takes to run its length, the lull after it, the curtain of fire, the vents' time, the cooling. */
     private static final int DIKE = 2400, PAUSE = 6000, CURTAIN = 3600, FOCUS = 9000, COOL = 6000;
+    /** How far round a vent the flow's surface is left as it set. */
+    private static final int CONE_CLEAR = 24;
+    /** How deep the dike's largest quake breaks, metres. */
+    private static final double BIG_QUAKE_DEPTH = 3000.0;
     /** How often a natural one is rolled for, in ticks. */
     private static final int ROLL = 1200;
     /** How fast the fissure unzips along its segment, blocks a second each way. */
@@ -109,6 +113,20 @@ public final class FissureEruptions {
         /** The graben's half width; the magnitude the instruments read its unrest at. */
         int hw, magnitude;
         boolean hotspot, opened, bigQuake;
+        /** The columns round the vents, whose cones stand steeper than a flow: see {@link LavaDress}. */
+        LongOpenHashSet ventColumns() {
+            LongOpenHashSet out = new LongOpenHashSet();
+            for (long v : vents) {
+                int x = BlockPos.getX(v), z = BlockPos.getZ(v);
+                for (int dx = -CONE_CLEAR; dx <= CONE_CLEAR; dx++) {
+                    for (int dz = -CONE_CLEAR; dz <= CONE_CLEAR; dz++) out.add(((long) (x + dx) << 32) | ((z + dz) & 0xFFFFFFFFL));
+                }
+            }
+            return out;
+        }
+
+        /** Set off where a player stood and said: what they built there is not spared. */
+        boolean byHand;
         Stage stage = Stage.UNREST;
         long stageAt, unrest;
         int lavaMost, lava;
@@ -132,6 +150,9 @@ public final class FissureEruptions {
         /** How far the water has been opened again, once the lava has all set. */
         transient int restoreAt;
         transient boolean restored;
+        /** The set flow's surface: gone over once, last of all; see {@link LavaDress}. */
+        boolean dressed;
+        transient LavaDress dress;
         /** The chunks round the eruptive segment whose water is noted before the lava comes, and how far that has got. */
         transient long[] shoreBand;
         transient int shoreAt;
@@ -210,6 +231,8 @@ public final class FissureEruptions {
             t.putBoolean("hotspot", hotspot);
             t.putBoolean("opened", opened);
             t.putBoolean("big", bigQuake);
+            t.putBoolean("hand", byHand);
+            t.putBoolean("dressed", dressed);
             t.putString("stage", stage.name());
             t.putLong("stageAt", stageAt);
             t.putLong("unrest", unrest);
@@ -245,6 +268,8 @@ public final class FissureEruptions {
             f.hotspot = t.getBoolean("hotspot");
             f.opened = t.getBoolean("opened");
             f.bigQuake = t.getBoolean("big");
+            f.byHand = t.getBoolean("hand");
+            f.dressed = t.getBoolean("dressed");
             try {
                 f.stage = Stage.valueOf(t.getString("stage"));
             } catch (IllegalArgumentException e) {
@@ -487,6 +512,7 @@ public final class FissureEruptions {
         TickBudget.open(event.getServer().getTickCount());
         long deadline = t0 + TickBudget.slice(0.15);
         PLAYER_BUILT.clear();
+        STRUCTURES.clear();
         for (Fissure f : st.all) {
             long a = System.nanoTime();
             show(level, f, now);
@@ -548,7 +574,8 @@ public final class FissureEruptions {
                     f.bigQuake = true;
                     double a = (level.random.nextBoolean() ? 1 : -1) * tip;
                     BlockPos at = new BlockPos(f.x(a, 0), level.getSeaLevel(), f.z(a, 0));
-                    Earthquake.tremor(level, at, FaultType.DIVERGENT, 3.6 + 0.6 * level.random.nextDouble(), f.sx, f.sz, false);
+                    // Shallow, as a dike's largest is, and about the size Iceland's and Hawaii's have been.
+                    Earthquake.tremor(level, at, FaultType.DIVERGENT, 4.6 + 0.8 * level.random.nextDouble(), f.sx, f.sz, false, BIG_QUAKE_DEPTH);
                 }
             }
             case PAUSE -> {
@@ -584,7 +611,7 @@ public final class FissureEruptions {
         }
         if (p < 1.0) return;
         if (f.stage == Stage.COOL) {
-            if (f.cool2 >= f.cells.size() && f.cool1 >= f.cells.size() && f.swept && f.restored) {
+            if (f.cool2 >= f.cells.size() && f.cool1 >= f.cells.size() && f.swept && f.restored && f.dressed) {
                 f.done = true;
                 VolcanoUnrest.settle(centre);
                 riversAfter(level, f);
@@ -682,6 +709,19 @@ public final class FissureEruptions {
                 sweep(level, f, deadline);
             }
             if (f.swept && !f.restored) restore(level, f, deadline);
+            if (f.swept && f.restored && !f.dressed) {
+                if (f.dress == null) {
+                    // The columns it lay in, from the cells kept with the world: the set the flow ran on is not.
+                    LongOpenHashSet flow = new LongOpenHashSet();
+                    for (long k : f.cells) flow.add(((long) BlockPos.getX(k) << 32) | (BlockPos.getZ(k) & 0xFFFFFFFFL));
+                    f.dress = new LavaDress(flow, f.ventColumns());
+                }
+                if (f.dress.step(level, deadline)) {
+                    f.dressed = true;
+                    Diagnostics.info("fissure flow dressed: {} columns lowered, {} raised, {} scorched", f.dress.lowered, f.dress.raised, f.dress.scorched);
+                    f.dress = null;
+                }
+            }
         }
     }
 
@@ -723,6 +763,7 @@ public final class FissureEruptions {
             // run as finite volumes drained a lake into the cracks and the lava then covered its bed. The lava keeps
             // off it, and once the flow has set it is opened again to the height it stood at (see restore).
             noteWater(level, f, x, z);
+            tear(level, f, x, z, Integer.MAX_VALUE);
             if (c > w - 0.5) {
                 // The bounding faults open as cracks, in steps, two of every three.
                 if (Math.floorMod((int) Math.floor((a + (f.id & 15)) / 9.0), 3) != 2) {
@@ -790,6 +831,48 @@ public final class FissureEruptions {
         }
         return true;
     }
+
+    private static final Long2ObjectOpenHashMap<List<net.minecraft.world.level.levelgen.structure.BoundingBox>> STRUCTURES = new Long2ObjectOpenHashMap<>();
+
+    /**
+     * What is built on a column the ground opens under or the lava comes to is gone, with no rubble left to stand in the
+     * crack or hold the lava off: a house on the line is torn apart and buried, as at Grindavik and Leilani. A player's
+     * goes only under a fissure one set off where they stood. True if anything went.
+     */
+    private static boolean tear(ServerLevel level, Fissure f, int x, int z, int under) {
+        if (!ready(level, x, z)) return false;
+        net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+        if (chunk == null) return false;
+        long ck = chunkKey(x >> 4, z >> 4);
+        LongSet placed = PLAYER_BUILT.computeIfAbsent(ck, k -> PlayerBuilt.inChunk(level, x >> 4, z >> 4));
+        List<net.minecraft.world.level.levelgen.structure.BoundingBox> boxes = STRUCTURES.computeIfAbsent(ck,
+                k -> com.jeladastudios.ftsgeology.quake.ShakingDamage.structureBoxes(level, chunk, level.getMinBuildHeight()));
+        if (boxes.isEmpty() && placed.isEmpty()) return false;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        int[] g = QuakePlanner.naturalGround(chunk, x, z, placed, boxes, m);
+        if (g == null || g[1] == Integer.MIN_VALUE || g[2] != 0 && !f.byHand || g[0] > under) return false;
+        for (int y = g[1]; y > g[0]; y--) {
+            if (!level.getBlockState(m.set(x, y, z)).isAir()) level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        }
+        return true;
+    }
+
+    /** A tree the lava comes to burns away where it stands, or the flow stops at it and leaves a pit round it. */
+    private static void burn(ServerLevel level, BlockPos p) {
+        LongSet built = PLAYER_BUILT.computeIfAbsent(chunkKey(p.getX() >> 4, p.getZ() >> 4), k -> PlayerBuilt.inChunk(level, p.getX() >> 4, p.getZ() >> 4));
+        BlockPos.MutableBlockPos m = p.mutable();
+        for (int i = 0; i < TREE_TALL; i++, m.move(0, 1, 0)) {
+            BlockState s = level.getBlockState(m);
+            if (!TerrainProbe.isTreePart(s) || built.contains(m.asLong())) return;
+            if (com.jeladastudios.ftsgeology.compat.DynamicTreesFelling.isBranch(s)) {
+                com.jeladastudios.ftsgeology.compat.DynamicTreesFelling.fell(level, m.immutable(), Direction.UP);
+                return;
+            }
+            level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+        }
+    }
+
+    private static final int TREE_TALL = 32;
 
     /** A block of water itself (a lake's, a river's), not a plant or a block standing in water. */
     private static boolean openWater(BlockState s) {
@@ -1111,6 +1194,11 @@ public final class FissureEruptions {
                 noteWater(level, f, nx, nz);
                 continue;
             }
+            // A house in the lava's way is no higher ground than what it stands on.
+            if (g + 1 > surface && ready(level, nx, nz) && tear(level, f, nx, nz, surface - 1)) {
+                g = ground(level, nx, nz);
+                if (g == Integer.MIN_VALUE) continue;
+            }
             if (g + 1 > surface) continue;
             f.front.add(new Front(priority(f, nx, nz, g + 1, surface), col, surface));
         }
@@ -1150,6 +1238,7 @@ public final class FissureEruptions {
         BlockPos p = new BlockPos(x, g + 1, z);
         // The bed of water that ran off under the flow is the water's still: the lava does not take it.
         if (wasWater(f, x, p.getY(), z)) return false;
+        burn(level, p);
         if (!takes(level.getBlockState(p)) || !natural(level, null, p.below())) return false;
         if (wetBeside(level, f, p)) {
             // The water's edge: chilled where it stands, and no further.
@@ -1332,7 +1421,7 @@ public final class FissureEruptions {
             BlockState s = level.getBlockState(p);
             if (!s.getFluidState().is(FluidTags.LAVA)) continue;
             boolean top = !level.getBlockState(p.above()).getFluidState().is(FluidTags.LAVA);
-            com.jeladastudios.ftsgeology.util.Freeze.set(level, p, top ? ModBlocks.COOLING_LAVA_CRUST.get().defaultBlockState() : Blocks.BASALT.defaultBlockState(), Block.UPDATE_ALL);
+            com.jeladastudios.ftsgeology.util.Freeze.set(level, p, top ? ModBlocks.COOLING_LAVA_CRUST.get().defaultBlockState().setValue(com.jeladastudios.ftsgeology.block.CoolingCrustBlock.AGES, true) : Blocks.BASALT.defaultBlockState(), Block.UPDATE_ALL);
             // Spatter heaped a block high along its sides.
             if (top) {
                 for (int side = -1; side <= 1; side += 2) {
@@ -1575,7 +1664,7 @@ public final class FissureEruptions {
                 FluidState fluid = level.getBlockState(p).getFluidState();
                 if (!fluid.is(FluidTags.LAVA)) continue;
                 boolean top = !level.getBlockState(p.above()).getFluidState().is(FluidTags.LAVA);
-                if (set(level, p, fluid, top ? ModBlocks.COOLING_LAVA_CRUST.get().defaultBlockState() : Blocks.BASALT.defaultBlockState())) cooled++;
+                if (set(level, p, fluid, top ? ModBlocks.COOLING_LAVA_CRUST.get().defaultBlockState().setValue(com.jeladastudios.ftsgeology.block.CoolingCrustBlock.AGES, true) : Blocks.BASALT.defaultBlockState())) cooled++;
             } else if (second && f.cool2 < f.cells.size()) {
                 BlockPos p = BlockPos.of(f.cells.getLong(f.cool2++));
                 if (!ready(level, p.getX(), p.getZ())) {
@@ -1611,7 +1700,7 @@ public final class FissureEruptions {
     private static BlockState sweptRock(ServerLevel level, BlockPos p) {
         boolean top = !level.getBlockState(p.above()).getFluidState().is(FluidTags.LAVA);
         int r = level.random.nextInt(20);
-        return !top ? Blocks.BASALT.defaultBlockState() : r < 3 ? ModBlocks.COOLING_LAVA_CRUST.get().defaultBlockState()
+        return !top ? Blocks.BASALT.defaultBlockState() : r < 3 ? ModBlocks.COOLING_LAVA_CRUST.get().defaultBlockState().setValue(com.jeladastudios.ftsgeology.block.CoolingCrustBlock.AGES, true)
                 : (r < 13 ? Blocks.BASALT : r < 18 ? Blocks.SMOOTH_BASALT : Blocks.BLACKSTONE).defaultBlockState();
     }
 
@@ -1788,6 +1877,7 @@ public final class FissureEruptions {
             if (s == null) return "no rift axis or hot spot on land within 480 blocks";
         }
         begin(level, s, unrestTicks);
+        if (!st.all.isEmpty()) st.all.get(st.all.size() - 1).byHand = here;
         return String.format(Locale.ROOT, "fissure eruption on its way at %d, %d (%s), along %.2f, %.2f", s.x(), s.z(),
                 s.hotspot() ? "hot spot" : "rift", s.sx(), s.sz());
     }
@@ -1875,6 +1965,7 @@ public final class FissureEruptions {
         begun = sunkColumns = cracked = laid = cooled = swarm = swept = sheets = sheetLayers = films = quenched = hissed = reopened = blasts = ringBlocks = 0;
         largest = worstMs = 0;
         PLAYER_BUILT.clear();
+        STRUCTURES.clear();
     }
 
     // === Small helpers ====================================================
