@@ -69,6 +69,9 @@ public final class HotSpringShape {
         return RADIUS[Math.max(1, Math.min(MAX_STAGE, stage)) - 1];
     }
 
+    /** How far from its vent a pool looks past ground it cannot stand on. */
+    private static final double VENT_CLEAR = 3.0;
+
     /** Logs why a spring could not be built here, at debug level. */
     private static void refuse(int x, int z, int stage, String why, int datumY, int waterY,
                                int cells) {
@@ -636,12 +639,13 @@ public final class HotSpringShape {
 
             int g = TerrainProbe.groundY(level, cx, cz);
             if (g == Integer.MIN_VALUE) continue;
-            if (g > waterY + 2) continue;               // the land rises here: the pool ends
-            if (waterY - g > 6) continue;               // a hollow too deep to floor
+            // A crack the quake opened through the vent itself stands in the way of nothing round it.
+            boolean unfit = g > waterY + 2 || waterY - g > 6;   // the land rises, or a hollow too deep to floor: the pool ends
+            if (unfit && dist > VENT_CLEAR) continue;
             if (dist > 1 && foreignWater(level, cx, cz, waterY)) continue;
             if (EruptionHandler.isPlayerPlaced(level.getBlockState(new BlockPos(cx, g, cz)))) continue;
 
-            out.add(new BlockPos(cx, waterY, cz));
+            if (!unfit) out.add(new BlockPos(cx, waterY, cz));
             for (Direction d : Direction.Plane.HORIZONTAL) {
                 int nx = cx + d.getStepX(), nz = cz + d.getStepZ();
                 if (seen.add(key(nx, nz))) queue.add(new int[]{nx, nz});

@@ -29,6 +29,8 @@ public final class SiteResponse {
 
     /** How deep under a column its soft ground is looked for. */
     private static final int REACH = 12;
+    /** How far down through a building its ground is looked for. */
+    private static final int BUILT_DOWN = 32;
 
     /** The ground at a column against rock: up to about one unit of intensity on deep soaked soil, a little less on bare rock. */
     public static double ground(ServerLevel level, int x, int z) {
@@ -37,6 +39,12 @@ public final class SiteResponse {
         int g = TerrainProbe.groundY(level, x, z);
         if (g == Integer.MIN_VALUE) return 0;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        // The ground, under whatever is built on it: read at a roof, a village stood on rock.
+        for (int i = 0; i < BUILT_DOWN && g > level.getMinBuildHeight(); i++, g--) {
+            BlockState s = level.getBlockState(m.set(x, g, z));
+            if (loose(s) || ShakingDamage.ground(s) && !com.jeladastudios.ftsgeology.worldgen.TerrainProbe.isVegetation(s)
+                    && !s.is(net.minecraft.tags.BlockTags.LEAVES)) break;
+        }
         int soft = 0;
         for (int y = g; y > g - REACH; y--) {
             BlockState s = level.getBlockState(m.set(x, y, z));

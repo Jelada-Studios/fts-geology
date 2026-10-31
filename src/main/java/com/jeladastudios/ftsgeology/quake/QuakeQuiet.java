@@ -94,6 +94,9 @@ public final class QuakeQuiet {
     /** Opens a zone as a quake begins. Held until the ground and its debris are both still. */
     public static synchronized void open(ServerLevel level, BlockPos epicentre, double ruptureLength, double magnitude) {
         int radius = (int) Math.round(ruptureLength / 2.0) + MARGIN;
+        // Never under the world's clock: a spring keeps the number it last answered with its world, and numbered from one
+        // after a restart the quakes that followed were all taken for ones it had answered.
+        nextSequence = Math.max(nextSequence, level.getGameTime());
         ZONES.add(new Zone(nextSequence++, level.dimension(),
                 epicentre.getX(), epicentre.getZ(), radius, magnitude, ruptureLength));
     }
