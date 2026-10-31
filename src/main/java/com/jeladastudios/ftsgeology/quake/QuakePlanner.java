@@ -331,6 +331,9 @@ public final class QuakePlanner {
         private record Column(int groundY, boolean submerged, boolean generated, boolean built, boolean playerBuilt,
                               BlockState[] stack, BlockState[] above) {}
 
+        /** The rivers and lakes this rupture dies away at; none when null. */
+        public RiverShield shield;
+
         // fastutil (already shipped with Minecraft) so the millions of lookups a large rupture
         // makes do not each allocate a boxed Long.
         private final Long2ObjectMap<Column> columns = new Long2ObjectOpenHashMap<>();
@@ -422,7 +425,7 @@ public final class QuakePlanner {
          * flows and its summit lake through a rupture.
          */
         public double quakeFactorAt(int x, int z) {
-            double f = 1.0;
+            double f = shield == null ? 1.0 : shield.factor(x, z);
             for (com.jeladastudios.ftsgeology.volcano.VolcanoField.Site s : volcanoes) {
                 double body = s.edificeReach();
                 double d = Math.hypot(x - s.x(), z - s.z());
@@ -532,15 +535,31 @@ public final class QuakePlanner {
             TracePoint tp = trace.get(i);
             TracePoint after = i + 1 < trace.size() ? trace.get(i + 1) : null;
             forEachCorridorColumn(tp, after, band, false, clip, (cx, cz, across, lsx, lsz, slip) -> {
-                if (snap.has(cx, cz)) return;
+                // A column is first reached off the end of a stretch still far away, as shoulder: read that shallow, the
+                // valley floor it turns out to be could be cut no deeper than the shoulder's few blocks.
+                int need = captureDepth(type, magnitude, across);
+                Snapshot.Column had = snap.columns.get(Snapshot.key(cx, cz));
+                if (had != null && had.stack().length >= need) return;
                 long t0 = System.nanoTime();
                 long ck = ChunkPos.asLong(cx >> 4, cz >> 4);
-                if (only != null && !only.contains(ck)) return;
+                if (only != null && (!only.contains(ck) || missing.contains(ck))) return;
                 // Only chunks already in memory, and read straight from them: a height or a block read through the
                 // level waited for a neighbour chunk to load whenever a replayed chunk's margin reached into one.
                 net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(cx >> 4, cz >> 4);
                 if (chunk == null) {
-                    if (only != null && gone != null && missing.add(ck)) gone.accept(ck);
+                    if (only != null && gone != null && missing.add(ck)) {
+                        // It waits for its ground to come back, and moves then: what was read of it here must not move too.
+                        gone.accept(ck);
+                        int bx = (cx >> 4) << 4, bz = (cz >> 4) << 4;
+                        for (int ox = 0; ox < 16; ox++) {
+                            for (int oz = 0; oz < 16; oz++) snap.columns.remove(Snapshot.key(bx + ox, bz + oz));
+                        }
+                    }
+                    return;
+                }
+                if (had != null) {
+                    snap.columns.put(Snapshot.key(cx, cz), new Snapshot.Column(had.groundY(), had.submerged(), had.generated(),
+                            had.built(), had.playerBuilt(), stackOf(level, chunk, m, cx, had.groundY(), cz, need), had.above()));
                     return;
                 }
                 // Under a box an addon asked the quakes to leave alone (QuakeShelters) the ground holds still.
@@ -560,14 +579,7 @@ public final class QuakePlanner {
                 // Recorded before anything is dug: a rift that opens under the sea builds new crust on
                 // its floor, and afterwards there is no way to tell it was ever under water.
                 boolean wet = !chunk.getBlockState(m.set(cx, g + 1, cz)).getFluidState().isEmpty();
-                int need = captureDepth(type, magnitude, across);
-                BlockState[] stack = new BlockState[need];
-                for (int d = 0; d < need; d++) {
-                    int y = g - d;
-                    stack[d] = y < level.getMinBuildHeight()
-                            ? Blocks.BEDROCK.defaultBlockState()
-                            : chunk.getBlockState(m.set(cx, y, cz));
-                }
+                BlockState[] stack = stackOf(level, chunk, m, cx, g, cz, need);
                 // A rift's step is ground the world made, and moves with the rest whatever the builds setting says.
                 boolean generated = ground[3] != 0 || !pieces.isEmpty() && ShakingDamage.inside(pieces, cx, g + 1, cz);
                 boolean built = ground[1] != Integer.MIN_VALUE;
@@ -579,6 +591,18 @@ public final class QuakePlanner {
                 snap.columns.put(Snapshot.key(cx, cz), new Snapshot.Column(g, wet, generated,
                         built, ground[2] != 0, stack, above));
             });
+        }
+
+        private static BlockState[] stackOf(ServerLevel level, net.minecraft.world.level.chunk.LevelChunk chunk,
+                                            BlockPos.MutableBlockPos m, int x, int g, int z, int need) {
+            BlockState[] stack = new BlockState[need];
+            for (int d = 0; d < need; d++) {
+                int y = g - d;
+                stack[d] = y < level.getMinBuildHeight()
+                        ? Blocks.BEDROCK.defaultBlockState()
+                        : chunk.getBlockState(m.set(x, y, z));
+            }
+            return stack;
         }
 
         /** The captured ground's bounds, where the planner looks for large volcanoes so it can spare their bodies. */
@@ -612,7 +636,7 @@ public final class QuakePlanner {
      * uplift stacked copies of it, beds and torches in towers. A machine, a cable or a hook no one was seen placing
      * went the same way while only worked materials were known for builds.
      */
-    static int[] naturalGround(net.minecraft.world.level.chunk.LevelChunk chunk, int x, int z,
+    public static int[] naturalGround(net.minecraft.world.level.chunk.LevelChunk chunk, int x, int z,
                                it.unimi.dsi.fastutil.longs.LongSet placed,
                                List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces,
                                BlockPos.MutableBlockPos m) {
@@ -682,7 +706,7 @@ public final class QuakePlanner {
         int core = ruptureHalfWidth(magnitude);
         int shallow = 4;
         return switch (type) {
-            case DIVERGENT -> Math.abs(across) <= grabenHalfFloor(magnitude, 1.0) + 1
+            case DIVERGENT -> Math.abs(across) <= grabenHalfFloor(magnitude, 1.0) + 7
                     ? Math.min(MAX_CAPTURE_DEPTH, GeyserConfig.QUAKE_MAX_FISSURE_DEPTH.get() + 3)
                     : shallow;
             // Only the down-going side is excavated, and only inside the trench basin.
@@ -782,7 +806,13 @@ public final class QuakePlanner {
 
         if (GeyserConfig.QUAKE_LAYERED.get()) {
             for (int layer = 1; layer <= maxSteps && ordered.size() < cap; layer++) {
+                int had = ordered.size();
                 interleave(columns, layer, ordered, cap);
+                // A rupture cut short stops a whole layer shallower. A part of a layer is a straight step across the valley.
+                if (ordered.size() >= cap && layer > 1) {
+                    ordered.subList(had, ordered.size()).clear();
+                    break;
+                }
             }
         } else {
             for (ColumnPlan c : columns) {
@@ -1027,7 +1057,7 @@ public final class QuakePlanner {
             return strikeSlipPlan(snap, x, z, across, sx, sz, slip, magnitude, rng, mayBreakBuilds);
         }
         int delta = switch (type) {
-            case DIVERGENT -> riftDelta(across, x * sx + z * sz, slip, magnitude, rng);
+            case DIVERGENT -> riftDelta(across, x * sx + z * sz, slip, magnitude, x, z);
             case CONVERGENT_SUBDUCTION -> subductionDelta(across, slip, magnitude);
             case CONVERGENT_COLLISION -> collisionDelta(across, slip, magnitude);
             default -> 0;
@@ -1162,31 +1192,39 @@ public final class QuakePlanner {
      * beyond, as before. The first graben eased into the land round it and had a single crack on its axis: from above,
      * a rift quake was a shallow dip with a line along it.
      */
-    private static int riftDelta(double across, double along, double slip, double magnitude, RandomGenerator rng) {
+    private static int riftDelta(double across, double along, double slip, double magnitude, int x, int z) {
         if (slip <= 0.02) return 0;
         int halfFloor = grabenHalfFloor(magnitude, slip);
         int shoulder = riftShoulderReach(halfFloor);
-        double d = Math.abs(across);
+        // Every line here wanders with the ground under it. Rounded as they were, a slope that changes slowly came out as
+        // rows of ruled one-block steps, along the valley and across it.
+        double d = Math.abs(across) + Math.min(5.0, halfFloor * 0.12) * wander(x, z, 48, 1);
         if (d > halfFloor + 1 + shoulder) return 0;
 
-        int drop = Mth.clamp((int) Math.round(slip * magnitudeAmplitude(magnitude, 9.0) * 1.4), 1, 8);
+        double drop = Mth.clamp(slip * magnitudeAmplitude(magnitude, 9.0) * 1.4, 1.0, 8.0);
 
         if (d > halfFloor + 1) {
             // The shoulder: a half sine, zero at the valley rim and at its outer edge.
             double u = (d - halfFloor - 1) / (double) shoulder;
-            return (int) Math.round(drop * RIFT_SHOULDER_FRACTION * Math.sin(Math.PI * u));
+            return (int) Math.round(drop * RIFT_SHOULDER_FRACTION * Math.sin(Math.PI * u) + 0.5 * wander(x, z, 20, 2));
         }
 
         // The floor, tilted: the full drop at the master fault, three fifths of it at the other.
         double side = Mth.clamp(across / halfFloor, -1.0, 1.0);
-        int cut = (int) Math.round(drop * (0.8 + 0.2 * side));
-        // The scarp itself, a block wide: half way down.
-        if (d > halfFloor) return -Math.max(1, cut / 2);
+        double floor = drop * (0.8 + 0.2 * side) + 0.9 * wander(x, z, 22, 3);
+        // The scarp: a few blocks of broken wall, not a line ruled a block wide.
+        double wall = 2.0 + 1.0 * (wander(x, z, 30, 4) + 1.0);
+        if (d > halfFloor - wall) {
+            double f = (d - halfFloor + wall) / (wall + 1.0);
+            int here = (int) Math.round(floor * (1.0 - f) + 0.8 * wander(x, z, 7, 5));
+            return here <= 0 ? 0 : -here;
+        }
+        int cut = (int) Math.round(floor);
 
         double open = riftOpening(magnitude, slip);
-        if (d <= 0.6 + open / 2.0) {
+        if (Math.abs(across) <= 0.6 + open / 2.0) {
             // The axis: as wide as the sides have moved apart, and deep.
-            int depth = (int) Math.round(GeyserConfig.QUAKE_MAX_FISSURE_DEPTH.get() * slip * (0.55 + 0.45 * rng.nextDouble()));
+            int depth = (int) Math.round(GeyserConfig.QUAKE_MAX_FISSURE_DEPTH.get() * slip * (0.775 + 0.225 * wander(x, z, 11, 6)));
             return -Math.max(cut, depth);
         }
         // Open cracks along the floor, a block wide, every few blocks across it, each in stretches that overlap the next
@@ -1199,6 +1237,21 @@ public final class QuakePlanner {
             if ((h >>> 11) / (double) (1L << 53) < 0.6) cut += 2 + (int) ((h >>> 3) % 5);
         }
         return cut <= 0 ? 0 : -cut;
+    }
+
+    /** Smooth noise of the place, -1 to 1: the same whichever chunk asks, so ground moved late meets ground moved early. */
+    private static double wander(int x, int z, int size, long salt) {
+        int gx = Math.floorDiv(x, size), gz = Math.floorDiv(z, size);
+        double fx = (x - gx * size) / (double) size, fz = (z - gz * size) / (double) size;
+        fx = fx * fx * (3.0 - 2.0 * fx);
+        fz = fz * fz * (3.0 - 2.0 * fz);
+        double a = corner(gx, gz, salt), b = corner(gx + 1, gz, salt), c = corner(gx, gz + 1, salt), e = corner(gx + 1, gz + 1, salt);
+        return Mth.lerp(fz, Mth.lerp(fx, a, b), Mth.lerp(fx, c, e));
+    }
+
+    private static double corner(int gx, int gz, long salt) {
+        long h = mix(gx * 0x9E3779B97F4A7C15L ^ gz * 0xC2B2AE3D27D4EB4FL ^ salt * 0x165667B19E3779F9L);
+        return (h >>> 11) / (double) (1L << 52) - 1.0;
     }
 
     /** How far the two sides of a rift move apart in a quake, in blocks: the width its axis opens to. */

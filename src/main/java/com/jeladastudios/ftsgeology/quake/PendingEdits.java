@@ -3,11 +3,19 @@ package com.jeladastudios.ftsgeology.quake;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.tectonics.FaultType;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -23,7 +31,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * Keeps a rupture alive across chunks nobody has loaded yet. The rupture itself (type, size, path) is
  * stored rather than its edits, since planning has to read terrain; it is replanned when a chunk it
  * crosses loads. A chunk that goes away while its ground is moving keeps the rest of its edits instead.
- * The load event only flags the chunk; planning and writes run from the tick loop.
+ * The load event only flags the chunk; planning and writes run from the tick loop. All of it is kept with the world:
+ * a rupture lost at a restart left its valley cut off for good at the edge of what had been loaded.
  */
 public final class PendingEdits {
 
@@ -32,7 +41,7 @@ public final class PendingEdits {
     /** One earthquake still waiting to express itself on chunks that were not loaded at the time. */
     private record PendingRupture(FaultType type, double magnitude, double depthMetres,
                                   long seed, boolean mayBreakBuilds,
-                                  BlockPos epicentre, List<QuakePlanner.TracePoint> trace) {}
+                                  BlockPos epicentre, List<QuakePlanner.TracePoint> trace, RiverShield shield) {}
 
     /** dimension + chunk -> ruptures that still have to be applied there. */
     private static final Map<String, List<PendingRupture>> WAITING = new ConcurrentHashMap<>();
@@ -45,7 +54,17 @@ public final class PendingEdits {
     private static final Map<String, List<QuakePlanner.Edit>> EDITS = new ConcurrentHashMap<>();
 
     /** Chunks that have loaded and are waiting for the tick loop to replay their deformation. */
-    private record ReadyChunk(ResourceKey<Level> dimension, ChunkPos pos) {}
+    private record ReadyChunk(ResourceKey<Level> dimension, ChunkPos pos, int tries) {
+        ReadyChunk(ResourceKey<Level> dimension, ChunkPos pos) {
+            this(dimension, pos, 0);
+        }
+    }
+
+    /**
+     * How many ticks a chunk that has loaded is waited for. The load event comes before the chunk can be read: asked on
+     * that same tick it was not there yet, and it was taken for gone and stood unmoved in a square until loaded again.
+     */
+    private static final int READY_TRIES = 200;
 
     private static final ConcurrentLinkedQueue<ReadyChunk> READY = new ConcurrentLinkedQueue<>();
 
@@ -59,7 +78,7 @@ public final class PendingEdits {
      */
     public static Map<Long, List<QuakePlanner.TracePoint>> register(ServerLevel level, BlockPos epicentre, FaultType type,
                                 double magnitude, double depthMetres, long seed,
-                                boolean mayBreakBuilds, List<QuakePlanner.TracePoint> trace) {
+                                boolean mayBreakBuilds, List<QuakePlanner.TracePoint> trace, RiverShield shield) {
         Map<Long, List<QuakePlanner.TracePoint>> byChunk = segmentsByChunk(type, magnitude, trace);
         // The corridor's chunks in memory now: the snapshot reads these, and parks any that leave before it gets there.
         Map<Long, List<QuakePlanner.TracePoint>> loaded = new HashMap<>();
@@ -79,39 +98,35 @@ public final class PendingEdits {
             if (WAITING.size() >= limit) break;
             WAITING.computeIfAbsent(key(level.dimension(), cx, cz), k -> new ArrayList<>())
                     .add(new PendingRupture(type, magnitude, depthMetres, seed, mayBreakBuilds,
-                            epicentre, e.getValue()));
+                            epicentre, e.getValue(), shield));
             registered++;
         }
+        if (registered > 0) changed(level);
         com.jeladastudios.ftsgeology.util.Diagnostics.info(
                 "quake register: {} chunks parked ({} corridor chunks total)", registered, byChunk.size());
         return loaded;
     }
 
     /**
-     * The trace points that reach each chunk of the corridor, by chunk. The planner's full corridor,
-     * not the slipped core, or the rupture would stop at the loaded edge.
+     * Every chunk of the corridor, each with the whole trace: the planner's full corridor, not the slipped core, or the
+     * rupture would stop at the loaded edge. Chunks found by lines square across the trace missed the outside of every
+     * bend, which stood still in square blocks; and planned from the stretches near them alone, ground off the end of a
+     * stretch took its distance to the fault from that end, in rings.
      */
     public static Map<Long, List<QuakePlanner.TracePoint>> segmentsByChunk(FaultType type, double magnitude,
                                                                           List<QuakePlanner.TracePoint> trace) {
         int band = QuakePlanner.deformationHalfWidth(type, magnitude) + 2;
+        List<QuakePlanner.TracePoint> whole = List.copyOf(trace);
         Map<Long, List<QuakePlanner.TracePoint>> byChunk = new HashMap<>();
-        for (int i = 0; i < trace.size(); i++) {
-            QuakePlanner.TracePoint tp = trace.get(i);
-            double nx = -tp.strikeZ(), nz = tp.strikeX();
-            Set<Long> touched = new HashSet<>();
-            for (int w = -band; w <= band; w += 4) {
-                int cx = (int) Math.round(tp.x() + nx * w) >> 4;
-                int cz = (int) Math.round(tp.z() + nz * w) >> 4;
-                touched.add(ChunkPos.asLong(cx, cz));
+        for (QuakePlanner.TracePoint tp : whole) {
+            int reach = band + 16;
+            for (int cx = (tp.x() - reach) >> 4; cx <= (tp.x() + reach) >> 4; cx++) {
+                for (int cz = (tp.z() - reach) >> 4; cz <= (tp.z() + reach) >> 4; cz++) {
+                    double dx = Math.max(0, Math.max((cx << 4) - tp.x(), tp.x() - (cx << 4) - 15));
+                    double dz = Math.max(0, Math.max((cz << 4) - tp.z(), tp.z() - (cz << 4) - 15));
+                    if (dx * dx + dz * dz <= (double) reach * reach) byChunk.put(ChunkPos.asLong(cx, cz), whole);
+                }
             }
-            for (long c : touched) {
-                List<QuakePlanner.TracePoint> seg = byChunk.computeIfAbsent(c, k -> new ArrayList<>());
-                seg.add(tp);
-                if (i + 1 < trace.size()) seg.add(trace.get(i + 1));
-            }
-        }
-        for (Map.Entry<Long, List<QuakePlanner.TracePoint>> e : byChunk.entrySet()) {
-            e.setValue(List.copyOf(e.getValue()));
         }
         return byChunk;
     }
@@ -122,7 +137,7 @@ public final class PendingEdits {
      */
     public static void park(ServerLevel level, int cx, int cz, BlockPos epicentre, FaultType type,
                             double magnitude, double depthMetres, long seed, boolean mayBreakBuilds,
-                            List<QuakePlanner.TracePoint> segment) {
+                            List<QuakePlanner.TracePoint> segment, RiverShield shield) {
         int limit = GeyserConfig.QUAKE_PENDING_LIMIT.get();
         if (limit <= 0 || segment == null || segment.isEmpty()) return;
         List<PendingRupture> here = WAITING.computeIfAbsent(key(level.dimension(), cx, cz), k -> new ArrayList<>());
@@ -130,13 +145,39 @@ public final class PendingEdits {
             if (r.seed() == seed) return;
         }
         if (WAITING.size() > limit) return;
-        here.add(new PendingRupture(type, magnitude, depthMetres, seed, mayBreakBuilds, epicentre, segment));
+        here.add(new PendingRupture(type, magnitude, depthMetres, seed, mayBreakBuilds, epicentre, segment, shield));
+        changed(level);
+    }
+
+    /** A server going down with a quake not moving yet: the chunks that were to move at once wait for it, as the rest do. */
+    public static void parkAll(ServerLevel level, BlockPos epicentre, FaultType type, double magnitude, double depthMetres,
+                               long seed, boolean mayBreakBuilds, List<QuakePlanner.TracePoint> trace, RiverShield shield,
+                               Set<Long> chunks) {
+        List<QuakePlanner.TracePoint> whole = List.copyOf(trace);
+        for (long ck : chunks) {
+            park(level, ChunkPos.getX(ck), ChunkPos.getZ(ck), epicentre, type, magnitude, depthMetres, seed, mayBreakBuilds, whole, shield);
+        }
+    }
+
+    /** Whether any chunk's ground is waiting to be written this moment. */
+    public static boolean writing() {
+        return !READY.isEmpty();
+    }
+
+    /** A quake called off before its ground moved anywhere: its far chunks are not to move on their own. */
+    public static void forget(MinecraftServer server, long seed) {
+        WAITING.values().removeIf(l -> {
+            l.removeIf(r -> r.seed() == seed);
+            return l.isEmpty();
+        });
+        for (ServerLevel level : server.getAllLevels()) changed(level);
     }
 
     /** Keeps one edit of a running rupture for its chunk, which went away before it was written. */
     public static void parkEdit(ServerLevel level, QuakePlanner.Edit e) {
         EDITS.computeIfAbsent(key(level.dimension(), e.pos().getX() >> 4, e.pos().getZ() >> 4),
                 k -> java.util.Collections.synchronizedList(new ArrayList<>())).add(e);
+        changed(level);
     }
 
     /** A rupture has written all it could: its waiting chunks that are loaded again have the rest written now. */
@@ -163,17 +204,36 @@ public final class PendingEdits {
      * waits for the next one.
      */
     public static void drain(MinecraftServer server, long budgetNanos) {
+        if (server.getTickCount() % LOOK_EVERY == 0 && READY.isEmpty() && !(WAITING.isEmpty() && EDITS.isEmpty())) flagLoaded(server);
         long deadline = System.nanoTime() + budgetNanos;
+        List<ReadyChunk> later = null;
         while (System.nanoTime() < deadline) {
             ReadyChunk rc = READY.poll();
-            if (rc == null) return;
+            if (rc == null) break;
             ServerLevel level = server.getLevel(rc.dimension());
             if (level == null) continue;
             ChunkPos cp = rc.pos();
-            // Never force a load: if it went away again, its deformation waits for the next visit.
-            if (level.getChunkSource().getChunkNow(cp.x, cp.z) == null) continue;
+            // Never force a load: if it went away again, its deformation waits for the next visit. And not till its
+            // rupture knows its rivers, which it asks a worker.
+            if (level.getChunkSource().getChunkNow(cp.x, cp.z) == null || !shieldsReady(level, cp)) {
+                if (rc.tries() < READY_TRIES) {
+                    if (later == null) later = new ArrayList<>();
+                    later.add(new ReadyChunk(rc.dimension(), cp, rc.tries() + 1));
+                }
+                continue;
+            }
             applyFor(level, cp);
         }
+        if (later != null) READY.addAll(later);
+    }
+
+    private static boolean shieldsReady(ServerLevel level, ChunkPos cp) {
+        List<PendingRupture> here = WAITING.get(key(level.dimension(), cp.x, cp.z));
+        if (here == null) return true;
+        for (PendingRupture r : here) {
+            if (r.shield() != null && !r.shield().ready()) return false;
+        }
+        return true;
     }
 
     /**
@@ -201,6 +261,7 @@ public final class PendingEdits {
             try {
                 QuakePlanner.Snapshot snap = QuakePlanner.snapshot(level, r.trace(), r.type(),
                         r.magnitude(), cp);
+                snap.shield = r.shield();
                 QuakePlanner.Plan plan = QuakePlanner.plan(snap, r.trace(), r.epicentre(), r.type(),
                         r.magnitude(), r.depthMetres(), new Random(r.seed()), r.mayBreakBuilds(), cp);
                 // What stood on this chunk's moved ground comes down too.
@@ -217,7 +278,177 @@ public final class PendingEdits {
                         "quake replay failed for chunk {}: {}", cp, ex.toString());
             }
         }
+        if (left != null || !ruptures.isEmpty()) changed(level);
         if (!applied.isEmpty()) Weathering.enqueue(level, applied);
+    }
+
+    // === Kept with the world ================================================
+
+    private static final String DATA = "fts_geology_quake_parked";
+
+    private static void changed(ServerLevel level) {
+        store(level).setDirty();
+    }
+
+    private static Store store(ServerLevel level) {
+        return level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(() -> new Store(level.dimension()), (t, r) -> Store.load(level, t), null), DATA);
+    }
+
+    /** Brings back what each level kept, and flags what is already in memory: its load event came before this. */
+    public static void restore(MinecraftServer server) {
+        for (ServerLevel level : server.getAllLevels()) store(level);
+        flagLoaded(server);
+    }
+
+    /** How often what is waiting is checked against what is loaded, in ticks. */
+    private static final int LOOK_EVERY = 100;
+
+    /**
+     * A chunk at the edge of what a player has in view loads a good while before it can be read, and its one event may
+     * be long past by then: what is waiting and has come within reach is looked for now and then.
+     */
+    private static void flagLoaded(MinecraftServer server) {
+        for (ServerLevel level : server.getAllLevels()) {
+            String prefix = level.dimension().location() + "@";
+            Set<String> keys = new HashSet<>(WAITING.keySet());
+            keys.addAll(EDITS.keySet());
+            for (String k : keys) {
+                if (!k.startsWith(prefix)) continue;
+                int colon = k.lastIndexOf(':');
+                int cx = Integer.parseInt(k.substring(prefix.length(), colon)), cz = Integer.parseInt(k.substring(colon + 1));
+                if (level.getChunkSource().getChunkNow(cx, cz) != null) READY.add(new ReadyChunk(level.dimension(), new ChunkPos(cx, cz)));
+            }
+        }
+    }
+
+    /** What one level has waiting. The maps are the working copy; this writes them out and reads them back. */
+    private static final class Store extends SavedData {
+        private final ResourceKey<Level> dimension;
+
+        Store(ResourceKey<Level> dimension) {
+            this.dimension = dimension;
+        }
+
+        static Store load(ServerLevel level, CompoundTag tag) {
+            Store s = new Store(level.dimension());
+            var blocks = level.holderLookup(Registries.BLOCK);
+            for (Tag t : tag.getList("ruptures", Tag.TAG_COMPOUND)) {
+                CompoundTag r = (CompoundTag) t;
+                int[] xs = r.getIntArray("x"), zs = r.getIntArray("z");
+                long[] sx = r.getLongArray("sx"), sz = r.getLongArray("sz"), slip = r.getLongArray("slip");
+                List<QuakePlanner.TracePoint> trace = new ArrayList<>(xs.length);
+                for (int i = 0; i < xs.length; i++) {
+                    trace.add(new QuakePlanner.TracePoint(xs[i], zs[i], Double.longBitsToDouble(sx[i]),
+                            Double.longBitsToDouble(sz[i]), Double.longBitsToDouble(slip[i])));
+                }
+                FaultType type;
+                try {
+                    type = FaultType.valueOf(r.getString("type"));
+                } catch (IllegalArgumentException e) {
+                    continue;
+                }
+                PendingRupture p = new PendingRupture(type, r.getDouble("m"), r.getDouble("depth"), r.getLong("seed"),
+                        r.getBoolean("breaks"), BlockPos.of(r.getLong("at")), List.copyOf(trace),
+                        RiverShield.survey(level, trace, type, r.getDouble("m")));
+                for (long ck : r.getLongArray("chunks")) {
+                    WAITING.computeIfAbsent(key(level.dimension(), ChunkPos.getX(ck), ChunkPos.getZ(ck)), k -> new ArrayList<>()).add(p);
+                }
+            }
+            for (Tag t : tag.getList("edits", Tag.TAG_COMPOUND)) {
+                CompoundTag c = (CompoundTag) t;
+                ListTag palette = c.getList("palette", Tag.TAG_COMPOUND);
+                BlockState[] states = new BlockState[palette.size()];
+                for (int i = 0; i < states.length; i++) states[i] = NbtUtils.readBlockState(blocks, palette.getCompound(i));
+                long[] at = c.getLongArray("at");
+                int[] which = c.getIntArray("which");
+                byte[] carried = c.getByteArray("carried");
+                List<QuakePlanner.Edit> list = java.util.Collections.synchronizedList(new ArrayList<>(at.length));
+                for (int i = 0; i < at.length; i++) list.add(new QuakePlanner.Edit(BlockPos.of(at[i]), states[which[i]], carried[i] != 0));
+                EDITS.put(key(level.dimension(), c.getInt("cx"), c.getInt("cz")), list);
+            }
+            return s;
+        }
+
+        @Override
+        public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
+            String prefix = dimension.location() + "@";
+            Map<Long, PendingRupture> ruptures = new HashMap<>();
+            Map<Long, List<Long>> chunks = new HashMap<>();
+            for (Map.Entry<String, List<PendingRupture>> e : WAITING.entrySet()) {
+                if (!e.getKey().startsWith(prefix)) continue;
+                long ck = chunkOf(e.getKey(), prefix);
+                for (PendingRupture r : e.getValue()) {
+                    ruptures.put(r.seed(), r);
+                    chunks.computeIfAbsent(r.seed(), k -> new ArrayList<>()).add(ck);
+                }
+            }
+            ListTag saved = new ListTag();
+            for (PendingRupture r : ruptures.values()) {
+                CompoundTag c = new CompoundTag();
+                c.putString("type", r.type().name());
+                c.putDouble("m", r.magnitude());
+                c.putDouble("depth", r.depthMetres());
+                c.putLong("seed", r.seed());
+                c.putBoolean("breaks", r.mayBreakBuilds());
+                c.putLong("at", r.epicentre().asLong());
+                int n = r.trace().size();
+                int[] xs = new int[n], zs = new int[n];
+                long[] sx = new long[n], sz = new long[n], slip = new long[n];
+                for (int i = 0; i < n; i++) {
+                    QuakePlanner.TracePoint p = r.trace().get(i);
+                    xs[i] = p.x();
+                    zs[i] = p.z();
+                    sx[i] = Double.doubleToLongBits(p.strikeX());
+                    sz[i] = Double.doubleToLongBits(p.strikeZ());
+                    slip[i] = Double.doubleToLongBits(p.slip());
+                }
+                c.putIntArray("x", xs);
+                c.putIntArray("z", zs);
+                c.putLongArray("sx", sx);
+                c.putLongArray("sz", sz);
+                c.putLongArray("slip", slip);
+                c.putLongArray("chunks", chunks.get(r.seed()).stream().mapToLong(Long::longValue).toArray());
+                saved.add(c);
+            }
+            tag.put("ruptures", saved);
+            ListTag edits = new ListTag();
+            for (Map.Entry<String, List<QuakePlanner.Edit>> e : EDITS.entrySet()) {
+                if (!e.getKey().startsWith(prefix)) continue;
+                long ck = chunkOf(e.getKey(), prefix);
+                CompoundTag c = new CompoundTag();
+                c.putInt("cx", ChunkPos.getX(ck));
+                c.putInt("cz", ChunkPos.getZ(ck));
+                Map<BlockState, Integer> index = new HashMap<>();
+                ListTag palette = new ListTag();
+                synchronized (e.getValue()) {
+                    int n = e.getValue().size();
+                    long[] at = new long[n];
+                    int[] which = new int[n];
+                    byte[] carried = new byte[n];
+                    for (int i = 0; i < n; i++) {
+                        QuakePlanner.Edit q = e.getValue().get(i);
+                        at[i] = q.pos().asLong();
+                        which[i] = index.computeIfAbsent(q.state(), st -> {
+                            palette.add(NbtUtils.writeBlockState(st));
+                            return palette.size() - 1;
+                        });
+                        carried[i] = (byte) (q.carried() ? 1 : 0);
+                    }
+                    c.putLongArray("at", at);
+                    c.putIntArray("which", which);
+                    c.putByteArray("carried", carried);
+                }
+                c.put("palette", palette);
+                edits.add(c);
+            }
+            tag.put("edits", edits);
+            return tag;
+        }
+
+        private static long chunkOf(String key, String prefix) {
+            int colon = key.lastIndexOf(':');
+            return ChunkPos.asLong(Integer.parseInt(key.substring(prefix.length(), colon)), Integer.parseInt(key.substring(colon + 1)));
+        }
     }
 
     /** Drops everything; called when a server stops, and by the cancel command. */

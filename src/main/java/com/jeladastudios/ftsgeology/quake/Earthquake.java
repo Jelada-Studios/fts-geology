@@ -96,14 +96,17 @@ public final class Earthquake {
 
     private record Preparing(ResourceKey<Level> dimension, QuakePlanner.SnapshotJob job, List<QuakePlanner.TracePoint> trace,
                              BlockPos epicentre, FaultType type, double magnitude, double depthMetres, long seed,
-                             boolean mayBreak, long startAt) {}
+                             boolean mayBreak, long startAt, RiverShield shield, java.util.Set<Long> loaded) {}
+
+    /** Quakes a worker is planning: neither reading nor moving, and a server going down must not lose them. */
+    private static final java.util.Set<Preparing> PLANNING = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** How long the ground of a new quake is read for in a tick. A quake is rare, and its warning gives the time. */
     private static final long PREPARE_NANOS = 15_000_000L;
 
     /** Whether a rupture is still moving the ground somewhere, or about to; the settling waits for it. */
     public static boolean moving() {
-        return !ACTIVE.isEmpty() || !PREPARING.isEmpty();
+        return !ACTIVE.isEmpty() || !PREPARING.isEmpty() || !PLANNING.isEmpty() || PendingEdits.writing();
     }
 
     // === Public API =========================================================
@@ -242,15 +245,16 @@ public final class Earthquake {
         long seed = level.random.nextLong();
         ResourceKey<Level> dim = level.dimension();
 
+        RiverShield shield = RiverShield.survey(level, trace, type, magnitude);
         // The corridor's unloaded chunks are parked now; the loaded ones are read over the next ticks.
         java.util.Map<Long, List<QuakePlanner.TracePoint>> loaded =
-                PendingEdits.register(level, epicentreOnFault, type, magnitude, depthM, seed, mayBreak, trace);
+                PendingEdits.register(level, epicentreOnFault, type, magnitude, depthM, seed, mayBreak, trace, shield);
         long t2 = System.nanoTime();
         com.jeladastudios.ftsgeology.util.Diagnostics.info("quake register done in {} ms", (t2 - t1) / 1_000_000);
         QuakePlanner.SnapshotJob job = new QuakePlanner.SnapshotJob(level, trace, type, magnitude, null,
                 new it.unimi.dsi.fastutil.longs.LongOpenHashSet(loaded.keySet()),
                 ck -> PendingEdits.park(level, net.minecraft.world.level.ChunkPos.getX(ck), net.minecraft.world.level.ChunkPos.getZ(ck), epicentreOnFault, type, magnitude,
-                        depthM, seed, mayBreak, loaded.get(ck)));
+                        depthM, seed, mayBreak, loaded.get(ck), shield));
 
         // Filed for the instruments; a station in an unloaded chunk reads back what it missed.
         com.jeladastudios.ftsgeology.instrument.SeismicNetwork
@@ -270,7 +274,7 @@ public final class Earthquake {
         if (!aftershock) Aftershocks.afterMain(level, trace, type, magnitude);
         else if (magnitude >= Aftershocks.BREEDS) Aftershocks.afterMain(level, trace, type, magnitude, true);
 
-        PREPARING.add(new Preparing(dim, job, trace, epicentreOnFault, type, magnitude, depthM, seed, mayBreak, startAt));
+        PREPARING.add(new Preparing(dim, job, trace, epicentreOnFault, type, magnitude, depthM, seed, mayBreak, startAt, shield, java.util.Set.copyOf(loaded.keySet())));
     }
 
     /** Reads the ground of the quakes being prepared, a slice a tick, and has each planned once it is all in. */
@@ -280,7 +284,7 @@ public final class Earthquake {
         PREPARING.removeIf(p -> {
             ServerLevel level = server.getLevel(p.dimension());
             if (level == null) return true;
-            if (!p.job().step(budget)) return false;
+            if (!p.job().step(budget) || !p.shield().ready()) return false;
             com.jeladastudios.ftsgeology.util.Diagnostics.info("quake snapshot: {}", p.job().timing());
             plan(level, p);
             return true;
@@ -296,10 +300,13 @@ public final class Earthquake {
         long seed = p.seed(), startAt = p.startAt();
         boolean mayBreak = p.mayBreak();
         ResourceKey<Level> dim = p.dimension();
+        PLANNING.add(p);
         // Worker thread: the expensive half. Touches nothing but the immutable snapshot.
         CompletableFuture
                 .supplyAsync(() -> {
                     long p0 = System.nanoTime();
+                    p.shield().await();
+                    snap.shield = p.shield();
                     QuakePlanner.Plan plan = QuakePlanner.plan(snap, trace, epicentreOnFault, type,
                             magnitude, depthM, new Random(seed), mayBreak);
                     com.jeladastudios.ftsgeology.util.Diagnostics.info("quake plan: {} edits in {} ms",
@@ -307,6 +314,8 @@ public final class Earthquake {
                     return plan;
                 }, Util.backgroundExecutor())
                 .thenAcceptAsync(plan -> {
+                    // Called off, or the server gone down, while it was being worked out.
+                    if (!level.getServer().isSameThread() || !PLANNING.remove(p)) return;
                     ACTIVE.add(new Running(dim, plan, startAt, type, depthM, seed, mayBreak, trace));
                     // Everything geothermal in the corridor stands down until the ground has
                     // stopped moving AND the debris has landed. See QuakeQuiet.
@@ -314,6 +323,7 @@ public final class Earthquake {
                     com.jeladastudios.ftsgeology.util.Diagnostics.info("quake apply starting: {} edits queued", plan.edits().size());
                 }, level.getServer())
                 .exceptionally(t -> {
+                    PLANNING.remove(p);
                     GeysersMod.LOGGER.warn("Earthquake planning failed: {}", t.toString());
                     return null;
                 });
@@ -346,12 +356,95 @@ public final class Earthquake {
                 String.format(Locale.ROOT, "%.1f", magnitude), at.getX(), at.getZ(), aftershock ? ", an aftershock" : "");
     }
 
+    /**
+     * Calls off the shaking of what is going on. The ground goes on to where it was going, out of sight of any budget that
+     * matters: a rupture stopped half way left its valley cut off with straight walls, and nothing came after to settle it
+     * or bring its river and springs back. A quake still being read has not moved anything, and is forgotten.
+     */
+    public static int callOff(net.minecraft.server.MinecraftServer server) {
+        int n = ACTIVE.size() + PREPARING.size() + PLANNING.size();
+        NEWS.clear();
+        for (Preparing p : PREPARING) PendingEdits.forget(server, p.seed());
+        for (Preparing p : PLANNING) PendingEdits.forget(server, p.seed());
+        PREPARING.clear();
+        PLANNING.clear();
+        for (Running run : ACTIVE) {
+            ServerLevel level = server.getLevel(run.dimension);
+            if (level == null) continue;
+            int written = run.plan.edits().size() - run.pending.size();
+            parkRest(level, run);
+            settle(level, run, run.plan.edits().subList(0, Math.max(0, written)));
+        }
+        ACTIVE.clear();
+        ShakingDamage.clear();
+        Liquefaction.clear();
+        Landslides.clear();
+        return n;
+    }
+
+    private static void parkRest(ServerLevel level, Running run) {
+        for (QuakePlanner.Edit e : run.pending) {
+            run.parked.add(net.minecraft.world.level.ChunkPos.asLong(e.pos().getX() >> 4, e.pos().getZ() >> 4));
+            PendingEdits.parkEdit(level, e);
+        }
+        run.pending.clear();
+    }
+
+    /** What comes after a rupture has written all it is going to. */
+    private static void settle(ServerLevel level, Running run, List<QuakePlanner.Edit> written) {
+        // A chunk that went and came back while the rest was moving has its edits written now.
+        PendingEdits.release(level, run.parked);
+        // The shaking stops, but the ground it left is raw. Let it relax.
+        Weathering.enqueue(level, written);
+        // And the caves under it: an arch that stood for ten thousand years can fail in a minute.
+        CaveCollapse.enqueue(level, run.plan);
+        // What stood on ground that moved comes down with it.
+        Collapse.wreckColumns(level, run.plan.wrecked(), 200);
+        // The corridor stays shut until that settling is done.
+        QuakeQuiet.settling(level, run.plan.epicentre());
+        // New springs are seeded now, but do not start climbing until the zone releases.
+        com.jeladastudios.ftsgeology.hydrology.SpringSeeding.afterQuake(
+                level, run.plan.epicentre(), run.plan.ruptureLength(), run.plan.magnitude());
+    }
+
+    /** The server is going down: what has not moved yet is kept with the world, to move when its chunks come back. */
+    @SubscribeEvent
+    public static void onServerStopping(net.neoforged.neoforge.event.server.ServerStoppingEvent event) {
+        List<Preparing> unmoved = new ArrayList<>(PREPARING);
+        unmoved.addAll(PLANNING);
+        for (Preparing p : unmoved) {
+            ServerLevel level = event.getServer().getLevel(p.dimension());
+            if (level != null) PendingEdits.parkAll(level, p.epicentre(), p.type(), p.magnitude(), p.depthMetres(), p.seed(), p.mayBreak(), p.trace(), p.shield(), p.loaded());
+        }
+        PREPARING.clear();
+        PLANNING.clear();
+        for (Running run : ACTIVE) {
+            ServerLevel level = event.getServer().getLevel(run.dimension);
+            if (level == null) continue;
+            // The rivers of what has moved are kept in a record of their own: they are put back after the restart.
+            it.unimi.dsi.fastutil.longs.LongOpenHashSet moved = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+            int written = run.plan.edits().size() - run.pending.size();
+            for (QuakePlanner.Edit e : run.plan.edits().subList(0, Math.max(0, written))) {
+                moved.add(((long) (e.pos().getX() & ~15) << 32) | ((e.pos().getZ() & ~15) & 0xFFFFFFFFL));
+            }
+            com.jeladastudios.ftsgeology.hydrology.RiverRepair.afterQuake(level, moved.toLongArray());
+            parkRest(level, run);
+        }
+        ACTIVE.clear();
+    }
+
+    @SubscribeEvent
+    public static void onServerStarted(net.neoforged.neoforge.event.server.ServerStartedEvent event) {
+        PendingEdits.restore(event.getServer());
+    }
+
     /** Stops every running quake and forgets everything parked. */
     public static int cancelAll() {
         int n = ACTIVE.size() + PREPARING.size();
         NEWS.clear();
         ACTIVE.clear();
         PREPARING.clear();
+        PLANNING.clear();
         PendingEdits.clear();
         Weathering.clear();
         QuakeQuiet.clear();     // nothing left to settle, so nothing left to wait for
@@ -468,22 +561,10 @@ public final class Earthquake {
             if (done) {
                 com.jeladastudios.ftsgeology.util.Diagnostics.info("quake finished: {} blocks over {} ticks, {} chunks left waiting",
                         run.applied, run.ticks, run.parked.size());
-                // A chunk that went and came back while the rest was moving has its edits written now.
-                PendingEdits.release(level, run.parked);
                 com.jeladastudios.ftsgeology.util.Diagnostics.info("{}; {}; {}; {}; {}; {}", ShakingDamage.summary(),
                         FeltShaking.summary(), Liquefaction.summary(), Landslides.summary(), Collapse.summary(),
                         Structural.summary());
-                // The shaking stops, but the ground it left is raw. Let it relax.
-                Weathering.enqueue(level, run.plan.edits());
-                // And the caves under it: an arch that stood for ten thousand years can fail in a minute.
-                CaveCollapse.enqueue(level, run.plan);
-                // What stood on ground that moved comes down with it.
-                Collapse.wreckColumns(level, run.plan.wrecked(), 200);
-                // The corridor stays shut until that settling is done.
-                QuakeQuiet.settling(level, run.plan.epicentre());
-                // New springs are seeded now, but do not start climbing until the zone releases.
-                com.jeladastudios.ftsgeology.hydrology.SpringSeeding.afterQuake(
-                        level, run.plan.epicentre(), run.plan.ruptureLength(), run.plan.magnitude());
+                settle(level, run, run.plan.edits());
             }
             return done;
         });

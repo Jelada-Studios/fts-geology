@@ -213,7 +213,9 @@ public final class Aftershocks {
         for (ServerPlayer p : level.players()) {
             if (p.distanceToSqr(s.x(), p.getY(), s.z()) <= rupture * rupture) near = true;
         }
-        if (s.magnitude() >= RUPTURE_MIN && near) {
+        // On a rift the main shock's valley stands open already: another broken down inside it, from a middle of its own,
+        // laid walls across the first. Those of the other faults keep to ground they have moved.
+        if (s.magnitude() >= RUPTURE_MIN && near && s.type() != FaultType.DIVERGENT) {
             Earthquake.trigger(level, at, s.type(), s.magnitude(), s.strikeX(), s.strikeZ(), false, true);
         } else {
             Earthquake.tremor(level, at, s.type(), s.magnitude(), s.strikeX(), s.strikeZ(), true);
