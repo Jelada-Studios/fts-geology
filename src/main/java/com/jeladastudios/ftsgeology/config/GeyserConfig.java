@@ -524,8 +524,9 @@ public final class GeyserConfig {
                         "0 turns them off.")
                 .defineInRange("pyroclasticFlows", 1, 0, 8);
         PYROCLASTIC_FLOW_REACH = b
-                .comment("How far pyroclastic flows run: 1 takes a large volcano's some two hundred blocks out from",
-                        "its crater down a valley; less on open slopes, where they spread and stop sooner.")
+                .comment("How much pyroclastic flows carry, and so how far they run: at 1 a large volcano's reach past",
+                        "the foot of its flank and a small one's die on it. They spend it on the ash they leave, so",
+                        "they run further down a narrow valley than over open ground.")
                 .defineInRange("pyroclasticFlowReach", 1.0, 0.25, 3.0);
         VOLCANIC_GAS = b
                 .comment("Carbon dioxide seeping out of a volcano collects, unseen, in its crater and round its vents,",

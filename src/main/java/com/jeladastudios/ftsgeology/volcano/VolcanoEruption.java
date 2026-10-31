@@ -132,8 +132,8 @@ public final class VolcanoEruption {
             int layers = here.getValue(
                     com.jeladastudios.ftsgeology.block.VolcanicAshBlock.LAYERS);
             if (layers >= 8) return false;                 // as deep as it goes
-            level.setBlock(at, TfcCompat.translate(level, at, here.setValue(
-                    com.jeladastudios.ftsgeology.block.VolcanicAshBlock.LAYERS, layers + 1)), 2);
+            layDown(level, at, TfcCompat.translate(level, at, here.setValue(
+                    com.jeladastudios.ftsgeology.block.VolcanicAshBlock.LAYERS, layers + 1)));
             if (field && layers + 1 >= FIELD_LOST_LAYERS) {
                 net.minecraft.world.level.block.FarmBlock.turnToDirt(null, below, level, at.below());
             }
@@ -143,9 +143,21 @@ public final class VolcanoEruption {
         // Ash falls through a tuft of grass, or a crop, and buries it; it does not stack on top of it.
         if (!here.isAir() && !com.jeladastudios.ftsgeology.worldgen.TerrainProbe.isVegetation(here)) return false;
         if (!ash.canSurvive(level, at)) return false;
-        level.setBlock(at, TfcCompat.translate(level, at, ash), 2);
+        // Over a plant the block must hear of it, or the top half of a tall one stays in the air.
+        if (here.isAir()) layDown(level, at, TfcCompat.translate(level, at, ash));
+        else level.setBlock(at, TfcCompat.translate(level, at, ash), 2);
         AshLoad.layered(level, at, 1);
         return true;
+    }
+
+    /**
+     * Sets a layer of ash and tells the clients. The usual way also has every mob on the server look over its path for
+     * each block that changes shape: nine tenths of what a pyroclastic flow cost the server, for a layer of ash no mob's
+     * path minds.
+     */
+    private static void layDown(ServerLevel level, BlockPos at, BlockState state) {
+        level.setBlock(at, state, net.minecraft.world.level.block.Block.UPDATE_KNOWN_SHAPE);
+        level.getChunkSource().blockChanged(at);
     }
 
     /**
@@ -459,8 +471,11 @@ public final class VolcanoEruption {
             if (flowSides(level, p) < 2) continue;
             if (below.is(Blocks.BEDROCK) || below.hasBlockEntity()
                     || com.jeladastudios.ftsgeology.eruption.EruptionHandler.isPlayerPlaced(below)) continue;
+            // A live volcano's own courses keep their glow: a crust is left as it is.
+            if (below.is(com.jeladastudios.ftsgeology.registry.ModBlocks.COOLING_LAVA_CRUST.get())) continue;
             BlockState skin = ownRock(below)
                     ? com.jeladastudios.ftsgeology.registry.ModBlocks.COOLING_LAVA_CRUST.get().defaultBlockState()
+                            .setValue(com.jeladastudios.ftsgeology.block.CoolingCrustBlock.AGES, true)
                     : (level.random.nextInt(100) < 65 ? Blocks.TUFF : Blocks.BASALT).defaultBlockState();
             level.setBlock(p.below(), TfcCompat.translate(level, p.below(), skin), 2);
             BiomeScars.mark(level, p.getX(), p.getY() - 1, p.getZ());

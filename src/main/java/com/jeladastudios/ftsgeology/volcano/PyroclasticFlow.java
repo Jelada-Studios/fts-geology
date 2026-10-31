@@ -77,8 +77,21 @@ public final class PyroclasticFlow {
 
     /** The energy line's fall per block of run. */
     private static final double HEIM = 0.22;
-    /** How far a flow may run at most, from the rim: a floor and so much per magnitude, times the config. */
-    private static final double RUN = 64.0, RUN_PER_MAGNITUDE = 10.0;
+    /**
+     * What a flow sets out with: its volume, in layers of ash, per magnitude and per block of the mountain it falls from,
+     * times the config. It spends this on the ash it leaves and on the way itself, and stops when it is gone: with no
+     * length set for any mountain. The height counts less than in proportion, or a large mountain's flow ran ten times
+     * as far as a middling one's a quarter of its height.
+     */
+    private static final double VOLUME = 12.7, HEIGHT_POWER = 0.75;
+    /** What a block of run costs a flow, on top of its ash, and how much more where the ground has gone level. */
+    private static final double RUN_SPEND = 1.0, LEVEL_SPEND = 3.0;
+    /** How much a flow must carry for each block of its width beyond the narrowest. */
+    private static final double WIDTH_VOLUME = 1000.0;
+    /** Most ticks a flow runs. */
+    private static final int MOST_TICKS = 2400;
+    /** Most columns of a hollow a flow tries to fill, and most hollows it fills. A bigger one takes it and it stops. */
+    private static final int POND_COLUMNS = 1024, POND_MOST = 6;
     /** How high over the rim the collapsing column falls from: a floor and so much per magnitude. */
     private static final double FALL = 6.0, FALL_PER_MAGNITUDE = 0.5;
     /** Most flows moving at once, over the whole server. */
@@ -94,9 +107,11 @@ public final class PyroclasticFlow {
         final int id;
         final BlockPos summit;
         final int craterR;
-        final double top, maxRun;
+        final double top;
+        /** What it has left to spend, in layers of ash. */
+        double volume;
         double x, z, hx, hz, run, carry;
-        int frontY, width = 2, ticks, steps;
+        int frontY, width = 2, ticks, steps, ponds;
         /** Where the front was over its last steps, to tell a flow that has stopped getting anywhere. */
         final double[] backX = new double[POND_STEPS], backZ = new double[POND_STEPS];
         boolean done;
@@ -104,18 +119,21 @@ public final class PyroclasticFlow {
         String why = "time";
         final LongOpenHashSet swept = new LongOpenHashSet();
         final Long2IntOpenHashMap ground = new Long2IntOpenHashMap();
+        /** Where it has filled a hollow, the level it filled it to: the front runs over this, the ash lies on the ground. */
+        final Long2IntOpenHashMap filled = new Long2IntOpenHashMap();
         final Long2ObjectOpenHashMap<Built> built = new Long2ObjectOpenHashMap<>();
         final Set<UUID> caught = new HashSet<>();
         int columns, plants, leaves, glass, fires, burnt;
 
-        Flow(ResourceKey<Level> dimension, int id, BlockPos summit, int craterR, double top, double maxRun) {
+        Flow(ResourceKey<Level> dimension, int id, BlockPos summit, int craterR, double top, double volume) {
             this.dimension = dimension;
             this.id = id;
             this.summit = summit;
             this.craterR = craterR;
             this.top = top;
-            this.maxRun = maxRun;
+            this.volume = volume;
             ground.defaultReturnValue(Integer.MIN_VALUE);
+            filled.defaultReturnValue(Integer.MIN_VALUE);
         }
 
         double energy() {
@@ -158,18 +176,30 @@ public final class PyroclasticFlow {
     public static void start(ServerLevel level, BlockPos summit, int magnitude, int craterR) {
         if (GeyserConfig.PYROCLASTIC_FLOWS.get() <= 0 || FLOWS.size() >= MOST) return;
         if (QuakeQuiet.isQuiet(level, summit)) return;
-        int r = craterR + 3;
         int bearings = 24;
         double[] a = new double[bearings];
-        int[] g = new int[bearings];
+        int[] g = new int[bearings], rims = new int[bearings];
         int known = 0;
         for (int i = 0; i < bearings; i++) {
             a[i] = i * 2 * Math.PI / bearings;
-            int x = summit.getX() + (int) Math.round(Math.cos(a[i]) * r);
-            int z = summit.getZ() + (int) Math.round(Math.sin(a[i]) * r);
-            g[i] = ticking(level, x, z) ? TerrainProbe.groundY(level, x, z) : Integer.MAX_VALUE;
-            if (g[i] != Integer.MAX_VALUE && g[i] != Integer.MIN_VALUE) known++;
-            else g[i] = Integer.MAX_VALUE;
+            // The crest along this bearing: a crater's edge wanders, and at a set radius a bearing could read the crater's
+            // inside. A flow set off from there had the whole height of the rim still to climb, and stopped at once.
+            g[i] = Integer.MAX_VALUE;
+            boolean whole = true;
+            for (int r = Math.max(2, craterR * 2 / 3); r <= craterR * 3 / 2 + 4 && whole; r++) {
+                int x = summit.getX() + (int) Math.round(Math.cos(a[i]) * r);
+                int z = summit.getZ() + (int) Math.round(Math.sin(a[i]) * r);
+                // Part of a bearing past the loaded ground would read the crater's wall as its lowest notch.
+                whole = ticking(level, x, z);
+                int y = whole ? TerrainProbe.groundY(level, x, z) : Integer.MIN_VALUE;
+                if (y == Integer.MIN_VALUE) continue;
+                if (g[i] == Integer.MAX_VALUE || y >= g[i]) {
+                    g[i] = y;
+                    rims[i] = r;
+                }
+            }
+            if (!whole) g[i] = Integer.MAX_VALUE;
+            if (g[i] != Integer.MAX_VALUE) known++;
         }
         if (known < bearings / 2) return;
         // One of the four lowest points of the rim.
@@ -181,10 +211,11 @@ public final class PyroclasticFlow {
         double hx = Math.cos(a[pick]), hz = Math.sin(a[pick]);
         double fall = FALL + FALL_PER_MAGNITUDE * magnitude;
         double top = Math.max(summit.getY(), g[pick]) + fall;
-        double maxRun = (RUN + RUN_PER_MAGNITUDE * magnitude) * GeyserConfig.PYROCLASTIC_FLOW_REACH.get();
-        Flow f = new Flow(level.dimension(), nextId++, summit.immutable(), craterR, top, maxRun);
-        f.x = summit.getX() + 0.5 + hx * r;
-        f.z = summit.getZ() + 0.5 + hz * r;
+        double mountain = mountainHeight(level, summit, craterR, top);
+        double volume = VOLUME * magnitude * Math.pow(mountain, HEIGHT_POWER) * GeyserConfig.PYROCLASTIC_FLOW_REACH.get();
+        Flow f = new Flow(level.dimension(), nextId++, summit.immutable(), craterR, top, volume);
+        f.x = summit.getX() + 0.5 + hx * rims[pick];
+        f.z = summit.getZ() + 0.5 + hz * rims[pick];
         f.hx = hx;
         f.hz = hz;
         f.frontY = g[pick];
@@ -198,12 +229,41 @@ public final class PyroclasticFlow {
                 (int) Math.round(hz * 100));
         Component warn = Component.translatable("message.fts_geology.pyroclastic_flow",
                 Component.translatable("prospect.fts_geology.dir." + way)).withStyle(net.minecraft.ChatFormatting.RED);
-        double told = maxRun + 96;
+        double told = 3.0 * mountain + 96;
         for (ServerPlayer p : level.players()) {
             if (Math.hypot(p.getX() - summit.getX(), p.getZ() - summit.getZ()) <= told) p.displayClientMessage(warn, true);
         }
-        com.jeladastudios.ftsgeology.util.Diagnostics.info("Pyroclastic flow {} from {} down the {} flank, energy line from {}, run to {}",
-                f.id, summit, way, (int) Math.round(top), (int) Math.round(maxRun));
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("Pyroclastic flow {} from {} down the {} flank, energy line from {}, mountain {}, volume {}",
+                f.id, summit, way, (int) Math.round(top), (int) Math.round(mountain), (int) Math.round(volume));
+    }
+
+    /**
+     * How high the mountain stands over its foot, read from the loaded ground: along eight bearings down the flank, as
+     * far as the ground goes on falling. The size of a volcano says little by itself: a world's scale makes the same
+     * magnitude twice as tall.
+     */
+    private static double mountainHeight(ServerLevel level, BlockPos summit, int craterR, double top) {
+        double sum = 0, most = 0;
+        int read = 0;
+        for (int i = 0; i < 8; i++) {
+            double a = i * Math.PI / 4;
+            int low = (int) Math.round(top);
+            // A flank has its gullies and spurs, and past the foot the country goes on: as far as a slope of one in
+            // five would take it, and no further than a rise that is more than a spur.
+            for (int r = craterR + 16; r < craterR + 112 + 5.0 * (top - low) && r < 2400; r += 48) {
+                int x = summit.getX() + (int) Math.round(Math.cos(a) * r), z = summit.getZ() + (int) Math.round(Math.sin(a) * r);
+                if (!ticking(level, x, z)) break;
+                int g = TerrainProbe.groundY(level, x, z);
+                if (g == Integer.MIN_VALUE || g >= low + 12) break;
+                low = Math.min(low, g);
+            }
+            if (top - low <= 0.0) continue;
+            sum += top - low;
+            most = Math.max(most, top - low);
+            read++;
+        }
+        // A bearing cut off by the edge of the loaded ground reads short: the same mountain whoever is watching.
+        return Math.max(16.0, read == 0 ? 0.0 : Math.max(sum / read, 0.7 * most));
     }
 
     @SubscribeEvent
@@ -217,8 +277,8 @@ public final class PyroclasticFlow {
                 it.remove();
                 ModNetwork.sendFlow(level, new FlowPacket(f.id, f.x, f.frontY + 1, f.z, f.width, true));
                 com.jeladastudios.ftsgeology.util.Diagnostics.info(
-                        "Pyroclastic flow {} stopped ({}) after {} blocks at {} {} in {} s: {} columns under ash, {} plants and {} leaves burnt, {} glass shattered, {} fires, {} caught",
-                        f.id, f.why, (int) Math.round(f.run), (int) Math.round(f.x), (int) Math.round(f.z), f.ticks / 20,
+                        "Pyroclastic flow {} stopped ({}) after {} blocks at {} {} in {} s, {} hollows filled, {} volume left: {} columns under ash, {} plants and {} leaves burnt, {} glass shattered, {} fires, {} caught",
+                        f.id, f.why, (int) Math.round(f.run), (int) Math.round(f.x), (int) Math.round(f.z), f.ticks / 20, f.ponds, (int) Math.round(f.volume),
                         f.columns, f.plants, f.leaves, f.glass, f.fires, f.burnt);
             }
         }
@@ -233,7 +293,7 @@ public final class PyroclasticFlow {
             f.carry -= 1.0;
             step(level, f);
         }
-        if (f.ticks > 1200) f.done = true;       // a minute is more than any flow runs
+        if (f.ticks > MOST_TICKS) f.done = true;
         if (f.done) {
             terminus(level, f);
             return;
@@ -284,41 +344,129 @@ public final class PyroclasticFlow {
             f.done = true;
             return;
         }
-        int ny = groundAt(level, f, cx, cz);
+        int ny = surface(level, f, cx, cz);
         if (ny == Integer.MIN_VALUE) {
-            f.done = true;
-            return;
+            // Water deeper than the probe looks is where a flow ends. A tree grown over a chunk's edge is no reason to.
+            if (!level.getFluidState(new BlockPos(cx, level.getHeight(Heightmap.Types.WORLD_SURFACE, cx, cz) - 1, cz)).isEmpty()) {
+                f.why = "deep water";
+                f.done = true;
+                return;
+            }
+            ny = here;
         }
         f.run += 1.0;
         // Over water the flow rides on its own steam and loses its heat fast.
-        if (TerrainProbe.hasFluidAbove(level, cx, cz)) f.run += 2.0;
-        if (ny >= f.energy() - 1.0 || f.run >= f.maxRun) {
-            f.why = f.run >= f.maxRun ? "reach" : "fall spent";
+        boolean wet = TerrainProbe.hasFluidAbove(level, cx, cz);
+        if (wet) f.run += 2.0;
+        f.volume -= (RUN_SPEND + (g < 0.15 ? LEVEL_SPEND : 0.0)) * (wet ? 3.0 : 1.0);
+        if (ny >= f.energy() - 1.0 || f.volume <= 0.0) {
+            f.why = f.volume <= 0.0 ? "spent" : "fall spent";
             f.done = true;
             return;
         }
         f.x = nx;
         f.z = nz;
         f.frontY = ny;
-        // Going round and round in a hollow, it has filled it: it stops there.
+        // Going round and round in a hollow, it fills it and spills over the rim; a hollow too big for it is where it ends.
         int slot = f.steps++ % POND_STEPS;
         if (f.steps > POND_STEPS && Math.hypot(nx - f.backX[slot], nz - f.backZ[slot]) < POND_REACH) {
-            f.why = "ponded";
-            f.done = true;
+            if (!spill(level, f)) {
+                f.why = "ponded";
+                f.done = true;
+            }
             return;
         }
         f.backX[slot] = nx;
         f.backZ[slot] = nz;
         double head = f.energy() - ny;
         // Wider the more it carries, and wider still where the ground opens out.
-        f.width = (int) Math.max(2, Math.min(7, 2 + head / 8.0 + (g < 0.15 ? 1 : 0)));
+        f.width = (int) Math.max(2, Math.min(Math.min(7, 2 + f.volume / WIDTH_VOLUME), 2 + head / 8.0 + (g < 0.15 ? 1 : 0)));
         sweep(level, f, f.width, false);
+    }
+
+    /**
+     * Fills the hollow the front has stopped in up to its lowest way out, if the flow has the volume: flooding outward
+     * from the bottom, lowest ground first, until the ground falls again past the rim. The filling is only in what the
+     * front reads; a hollow is not filled with blocks, and what lies in it is the lobe of ash a flow leaves where it stops.
+     */
+    private static boolean spill(ServerLevel level, Flow f) {
+        if (f.ponds >= POND_MOST) return false;
+        int bx = (int) Math.floor(f.x), bz = (int) Math.floor(f.z);
+        int bottom = surface(level, f, bx, bz);
+        for (int i = 0; i < 32 && bottom != Integer.MIN_VALUE; i++) {
+            int ox = bx, oz = bz;
+            for (int d = 0; d < 4; d++) {
+                int x = bx + (d == 0 ? 1 : d == 1 ? -1 : 0), z = bz + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                int y = ticking(level, x, z) ? surface(level, f, x, z) : Integer.MIN_VALUE;
+                if (y != Integer.MIN_VALUE && y < bottom) {
+                    bottom = y;
+                    ox = x;
+                    oz = z;
+                }
+            }
+            if (ox == bx && oz == bz) break;
+            bx = ox;
+            bz = oz;
+        }
+        if (bottom == Integer.MIN_VALUE) return false;
+        java.util.PriorityQueue<long[]> open = new java.util.PriorityQueue<>(java.util.Comparator.<long[]>comparingLong(c -> c[0]));
+        LongOpenHashSet seen = new LongOpenHashSet();
+        it.unimi.dsi.fastutil.longs.LongArrayList inside = new it.unimi.dsi.fastutil.longs.LongArrayList();
+        open.add(new long[] {bottom, bx, bz});
+        seen.add(((long) bx << 32) ^ (bz & 0xFFFFFFFFL));
+        int rim = bottom;
+        while (!open.isEmpty() && inside.size() < POND_COLUMNS) {
+            long[] c = open.poll();
+            int x = (int) c[1], z = (int) c[2], y = (int) c[0];
+            if (y < rim) {
+                // Over the rim. It must have the height to get there, and the volume to fill what lies behind it.
+                double fill = 0;
+                for (int i = 0; i < inside.size(); i++) {
+                    long k = inside.getLong(i);
+                    fill += rim - surface(level, f, (int) (k >> 32), (int) k);
+                }
+                if (rim >= f.energy() - 1.0 || fill > f.volume) return false;
+                f.volume -= fill;
+                f.x = bx + 0.5;
+                f.z = bz + 0.5;
+                f.frontY = bottom;
+                terminus(level, f);
+                for (int i = 0; i < inside.size(); i++) f.filled.put(inside.getLong(i), rim);
+                double ox = x - bx, oz = z - bz, o = Math.max(1.0, Math.hypot(ox, oz));
+                f.hx = ox / o;
+                f.hz = oz / o;
+                f.x = x + 0.5;
+                f.z = z + 0.5;
+                f.frontY = y;
+                f.steps = 0;
+                f.ponds++;
+                return true;
+            }
+            rim = Math.max(rim, y);
+            inside.add(((long) x << 32) ^ (z & 0xFFFFFFFFL));
+            for (int d = 0; d < 4; d++) {
+                int nx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), nz = z + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                if (!seen.add(((long) nx << 32) ^ (nz & 0xFFFFFFFFL))) continue;
+                if (!ticking(level, nx, nz)) return false;
+                int ny = surface(level, f, nx, nz);
+                if (ny == Integer.MIN_VALUE) return false;
+                open.add(new long[] {ny, nx, nz});
+            }
+        }
+        return false;
+    }
+
+    /** What the front runs over: the ground, or what it has filled a hollow to. */
+    private static int surface(ServerLevel level, Flow f, int x, int z) {
+        int g = groundAt(level, f, x, z);
+        int full = f.filled.get(((long) x << 32) ^ (z & 0xFFFFFFFFL));
+        return g == Integer.MIN_VALUE ? g : Math.max(g, full);
     }
 
     /** The fall of the ground between two columns four blocks apart, per block; level where either is unknown. */
     private static double slope(ServerLevel level, Flow f, int x1, int z1, int x0, int z0, int here) {
-        int a = ticking(level, x1, z1) ? groundAt(level, f, x1, z1) : Integer.MIN_VALUE;
-        int b = ticking(level, x0, z0) ? groundAt(level, f, x0, z0) : Integer.MIN_VALUE;
+        int a = ticking(level, x1, z1) ? surface(level, f, x1, z1) : Integer.MIN_VALUE;
+        int b = ticking(level, x0, z0) ? surface(level, f, x0, z0) : Integer.MIN_VALUE;
         if (a == Integer.MIN_VALUE) a = here;
         if (b == Integer.MIN_VALUE) b = here;
         return (a - b) / 4.0;
@@ -373,6 +521,7 @@ public final class PyroclasticFlow {
                 // A bed of ash, thicker on the valley floor than up its sides.
                 if (g <= f.frontY + 2) {
                     int layers = 1 + Math.max(0, Math.min(2, f.frontY + 2 - g));
+                    f.volume -= layers;
                     if (VolcanoEruption.layAsh(level, x, g, z, layers) > 0) f.columns++;
                 }
             }
@@ -450,7 +599,7 @@ public final class PyroclasticFlow {
 
     /** Where it stops, what it carried settles out: a lobe of ash round the last of the front. */
     private static void terminus(ServerLevel level, Flow f) {
-        sweep(level, f, f.width + 2, true);
+        sweep(level, f, f.width + 2 + (int) Math.min(6.0, Math.sqrt(Math.max(0.0, f.volume)) / 20.0), true);
     }
 
     public static boolean active() {
