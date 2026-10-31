@@ -108,7 +108,7 @@ public final class VolcanoSummit {
                 // the summit's flat, and where the flank outside it had already fallen away below the step, the ring
                 // was set in the air.
                 if (level.getBlockState(p).isAir() && level.getBlockState(p.below()).isAir()) continue;
-                setRock(level, p, (SiteDice.of(level).nextInt(6) == 0
+                setRock(level, p, DormantCrater.applies(c) ? Blocks.BLACKSTONE.defaultBlockState() : (SiteDice.of(level).nextInt(6) == 0
                         ? Blocks.MAGMA_BLOCK : Blocks.BLACKSTONE).defaultBlockState());
             } else {
                 clearNatural(level, p);
@@ -131,7 +131,7 @@ public final class VolcanoSummit {
                     clearNatural(level, p.above());
                     c.molten.add(p);
                 } else {
-                    setRock(level, p, (SiteDice.of(level).nextInt(3) == 0
+                    setRock(level, p, DormantCrater.applies(c) ? Blocks.BLACKSTONE.defaultBlockState() : (SiteDice.of(level).nextInt(3) == 0
                             ? Blocks.MAGMA_BLOCK : Blocks.BLACKSTONE).defaultBlockState());
                 }
             }
@@ -217,6 +217,9 @@ public final class VolcanoSummit {
         for (int dz = -r; dz <= r; dz++) {
             if (dx * dx + dz * dz > radius * radius) continue;
             for (int y = c.summitY + 1; y <= c.summitY + 8; y++) {
+                // The snow on the rim of a cold crater stays, or the rim is left in checks of rock and snow block.
+                if (y == c.summitY + 1 && DormantCrater.applies(c) && level.getBlockState(new BlockPos(c.x + dx, y, c.z + dz)).is(Blocks.SNOW)
+                        && !level.getBlockState(new BlockPos(c.x + dx, y - 1, c.z + dz)).isAir()) continue;
                 clearNatural(level, new BlockPos(c.x + dx, y, c.z + dz));
             }
         }

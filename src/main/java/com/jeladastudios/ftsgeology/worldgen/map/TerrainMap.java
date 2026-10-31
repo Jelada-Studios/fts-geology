@@ -265,7 +265,7 @@ public final class TerrainMap {
         if (wet) {
             surface = water - top > 6 ? "minecraft:gravel" : "minecraft:sand";
             soil = surface;
-        } else if (cone != null && cone.crater() && cone.lake() == Integer.MIN_VALUE) {
+        } else if (cone != null && cone.crater() && cone.lake() == Integer.MIN_VALUE && !cone.cold()) {
             // A live crater is hot rock, snow line or not.
             surface = "minecraft:basalt";
             soil = "minecraft:tuff";

@@ -269,7 +269,7 @@ public final class TerrainProbe {
             for (int lz = 0; lz < 16; lz++) {
                 int i = lx * 16 + lz, ground = natural[i];
                 out[i] = ground;
-                if (ground == Integer.MIN_VALUE) continue;
+                if (ground == Integer.MIN_VALUE && !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CONE_OVER_RIVERS)) continue;
                 int map = com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.top(minX + lx, minZ + lz);
                 if (map != Integer.MIN_VALUE) out[i] = map;
             }

@@ -87,7 +87,17 @@ public final class ApronEdifice {
         // flows' front and stopped, the rock laid over its bed.
         if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && worldgen) {
             var at = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(gx, gz);
-            if (at.distance() != Double.MAX_VALUE && !at.sunk() && at.distance() <= at.halfWidth() + 3.0) return;
+            if (at.distance() != Double.MAX_VALUE && !at.sunk()) {
+                double off = at.distance() - at.halfWidth() - 3.0;
+                if (off <= 0.0) return;
+                // A block up for a block out: a bank, not the wall of a slot.
+                if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.APRON_BANKS) && top > (int) off) {
+                    lift = Math.min(lift, (int) off);
+                    thickness = Math.min(thickness, (int) off - lift);
+                    top = thickness + lift;
+                    if (top == 0 && !flow) return;
+                }
+            }
         }
         int ground = TerrainProbe.groundY(level, gx, gz);
         if (ground == Integer.MIN_VALUE) return;
@@ -105,6 +115,9 @@ public final class ApronEdifice {
             // A thin skin down the shore instead of the edifice ending on a step into the water, never
             // built up to the surface, with black sand in the shallows near the mountain.
             int skin = Math.min(thickness, Math.max(0, water - 2));
+            if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHORE_FOOTHILLS)) {
+                skin = (int) Math.round(skin * (1.0 - Mth.clamp((level.getSeaLevel() - ground - SKIN_FULL) / (double) SKIN_FADE, 0.0, 1.0)));
+            }
             BlockState bed0 = level.getBlockState(new BlockPos(gx, ground, gz));
             for (int h = 0; h <= skin; h++) {
                 BlockState rock = apronBody(rng, c, gx, ground + h, gz, t, h == 0 ? bed0 : null, nativeBand);
@@ -115,9 +128,15 @@ public final class ApronEdifice {
 
         // Low ground by the sea stays low, so the skirt does not end on a step where the shore meets the water.
         int aboveSea = ground - level.getSeaLevel();
-        if (aboveSea < 3 && lift == 0) {
+        boolean shore = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHORE_FOOTHILLS);
+        // A foothill may stand no higher than half the ground's height over the sea, so it comes down to the shore.
+        if (shore) {
+            lift = Math.min(lift, Math.max(0, aboveSea) / 2);
+            top = thickness + lift;
+        }
+        if (aboveSea < 3 && (lift == 0 || shore)) {
             thickness = (int) Math.round(thickness * Mth.clamp(aboveSea / 3.0, 0.0, 1.0));
-            top = thickness;
+            top = thickness + lift;
             if (top == 0 && !flow && rng.nextDouble() > Mth.clamp(t * 1.7, 0.0, 1.0)) return;
         }
         if (!worldgen) TerrainProbe.clearVegetation(level, gx, ground, gz, 2);
@@ -164,10 +183,14 @@ public final class ApronEdifice {
         if (dist > edge || localInner >= edge) return 0;
         // Water in the map's own terms (TerrainMap.column): there the apron is a skin on the bed.
         if (ground < sea - 1) return 0;
+        double bank = Double.MAX_VALUE;
         if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
                 && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
             var at = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(gx, gz);
-            if (at.distance() != Double.MAX_VALUE && !at.sunk() && at.distance() <= at.halfWidth() + 3.0) return 0;
+            if (at.distance() != Double.MAX_VALUE && !at.sunk()) {
+                bank = at.distance() - at.halfWidth() - 3.0;
+                if (bank <= 0.0) return 0;
+            }
         }
         double t = 1.0 - (dist - localInner) / Math.max(1.0, edge - localInner);
         double band = 1.0;
@@ -182,9 +205,19 @@ public final class ApronEdifice {
         int thickness = Math.max(0, (int) Math.round(seamHeight(c) * Math.pow(t, fade) * band));
         int lift = (int) Math.round(foothillHeight(c, gx, gz, t));
         int aboveSea = ground - sea;
-        if (aboveSea < 3 && lift == 0) thickness = (int) Math.round(thickness * Mth.clamp(aboveSea / 3.0, 0.0, 1.0));
+        boolean shore = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHORE_FOOTHILLS);
+        if (shore) lift = Math.min(lift, Math.max(0, aboveSea) / 2);
+        if (aboveSea < 3 && (lift == 0 || shore)) thickness = (int) Math.round(thickness * Mth.clamp(aboveSea / 3.0, 0.0, 1.0));
+        // As the ground has it (apronColumn): the far view keeps to the bank too.
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.APRON_BANKS) && thickness + lift > (int) bank) {
+            lift = Math.min(lift, (int) bank);
+            thickness = Math.min(thickness, (int) bank - lift);
+        }
         return thickness + lift;
     }
+
+    /** How deep under the sea the skirt's skin lies whole, in blocks, and over how much further it thins to nothing. */
+    private static final int SKIN_FULL = 6, SKIN_FADE = 10;
 
     /** Apron distance. A big fissure spreads along its crack, so its field is an ellipse three times as long as wide. */
     static double apronDistance(Ctx c, int dx, int dz) {
