@@ -284,7 +284,7 @@ public final class ModBlocks {
 
     /** Cooling lava crust: basalt-dark crust with glowing orange-red fissures, like a skinned-over lava flow still hot underneath. */
     public static final RegistryObject<Block> COOLING_LAVA_CRUST = BLOCKS.register("cooling_lava_crust",
-            () -> new Block(BlockBehaviour.Properties.copy(Blocks.BASALT)
+            () -> new com.jeladastudios.ftsgeology.block.CoolingCrustBlock(BlockBehaviour.Properties.copy(Blocks.BASALT)
                     .mapColor(MapColor.COLOR_BLACK)
                     .lightLevel(s -> 7)
                     .strength(2.0F, 6.0F)
