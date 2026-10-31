@@ -180,7 +180,11 @@ public final class VolcanoEdifice {
         double ang = Math.atan2(dz, dx);
 
         int ground = TerrainProbe.groundY(level, gx, gz);
-        if (ground == Integer.MIN_VALUE) return;
+        // The probe sees no ground over a deep run of a buried river's water: the map still knows it, and the column is
+        // roofed with the rest. Left, it stood open down to the water through the flank.
+        boolean coneOverRivers = worldgen && WorldgenRevision.has(WorldgenRevision.CONE_OVER_RIVERS)
+                && com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
+        if (ground == Integer.MIN_VALUE && !(coneOverRivers && floor != Integer.MIN_VALUE)) return;
         int natural = ground;
         // A hole into a cave is roofed over at its rim, not filled from its floor as a pillar. The floor given is the
         // ground, not a floor under it: taken as the higher of the two, a column the probe read at the top of an ice
@@ -198,6 +202,15 @@ public final class VolcanoEdifice {
 
         int target = coneTargetY(c, gx, gz, ground, dist, ang);
         if (target == Integer.MIN_VALUE) return;
+        // A channel cut in the ground under the cone is under the cone: laid from its cut bed the flank kept its dent, a
+        // dry river's course going nowhere.
+        if (coneOverRivers) {
+            int whole = (int) Math.floor(com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundAt(gx, gz));
+            if (whole > ground) {
+                target = coneTargetY(c, gx, gz, whole, dist, ang);
+                if (target == Integer.MIN_VALUE) return;
+            }
+        }
         // Where the mountain cuts the country down to its profile, a hole's rim is cut down with the ground round it and
         // the hole roofed just under the profile. Roofed at the rim, the column stood as a pillar where its neighbours
         // were cut: one block across, up to seventy blocks over a dead cone's flank.

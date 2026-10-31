@@ -247,7 +247,11 @@ public final class VolcanoBuilder {
      * {@link VolcanoGround} lays them; and whether the column is past the cone on its apron, which keeps the rivers'
      * channels through it.
      */
-    public record MapCone(int top, boolean crater, int lake, boolean bare, boolean apron) {}
+    public record MapCone(int top, boolean crater, int lake, boolean bare, boolean apron, boolean cold) {
+        MapCone(int top, boolean crater, int lake, boolean bare, boolean apron) {
+            this(top, crater, lake, bare, apron, false);
+        }
+    }
 
     /** How thick fresh tephra has to lie for the map to show bare ash. */
     private static final double MAP_ASH = 0.5;
@@ -278,7 +282,7 @@ public final class VolcanoBuilder {
         boolean crater = dist <= craterEdge(c, ang);
         boolean live = c.activity != VolcanoActivity.EXTINCT;
         boolean bare = VolcanoGround.bare(c, x, z, top) || VolcanoGround.bareFlank(c) || VolcanoGround.tephra(c, x, z) > MAP_ASH;
-        return new MapCone(top, crater, crater && !live ? craterLakeY(c) : Integer.MIN_VALUE, bare, false);
+        return new MapCone(top, crater, crater && !live ? craterLakeY(c) : Integer.MIN_VALUE, bare, false, DormantCrater.applies(c));
     }
 
     /** Forgets the map's plans: the server is stopping, and the next world may be another. */
@@ -478,6 +482,14 @@ public final class VolcanoBuilder {
         addCraterClearing(job, c);
         // A dormant volcano's lake has crusted over its vent.
         job.add(lvl -> sealCrater(lvl, c));
+        if (DormantCrater.applies(c)) {
+            int across = (int) Math.ceil(c.craterR * 1.3);
+            for (int dx = -across; dx <= across; dx++) {
+                final int row = dx;
+                job.add(lvl -> DormantCrater.dressRow(lvl, c, row));
+            }
+            job.add(lvl -> DormantCrater.dressVents(lvl, c));
+        }
         addLavaDisc(job, c);
         job.add(lvl -> plantCore(lvl, c));
         job.add(lvl -> carveConduit(lvl, c));

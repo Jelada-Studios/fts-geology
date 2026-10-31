@@ -357,8 +357,25 @@ public final class WorldgenRevision {
      * alone, had nowhere to go: a basin by the deposits' own rule, among the poorest ground in coal.
      */
     public static final int RIFT_BASINS = 49;
+    /**
+     * A volcano's skirt came down on the country whole, but for a strip along each river: the river ran in a slot with
+     * walls twenty blocks high (ApronEdifice). Its height is now held to a bank's beside the water.
+     */
+    public static final int APRON_BANKS = 50;
+    /**
+     * A cone laid over a river kept the channel's dent on its flank, a dry course going nowhere, and holes down to the
+     * buried water where the ground probe saw none. It is laid from the ground as it was before the channel was cut.
+     */
+    public static final int CONE_OVER_RIVERS = 50;
+    /**
+     * A foothill stopped dead at the sea, a wall up to twenty blocks high, and the skirt's skin under the water ended on
+     * one long arc of a step across the sea floor. Foothills die away towards the shore, and the skin with the depth.
+     */
+    public static final int SHORE_FOOTHILLS = 50;
+    /** A dormant stratovolcano's crater is cold, not a live one without its lake: {@code volcano.DormantCrater}. */
+    public static final int DORMANT_CRATERS = 50;
     /** What a world made now gets. */
-    public static final int CURRENT = 49;
+    public static final int CURRENT = 50;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;
