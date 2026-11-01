@@ -58,7 +58,7 @@ public class FieldNotebookScreen extends Screen {
                     Block b = BuiltInRegistries.BLOCK.get(new ResourceLocation(id));
                     CompoundTag at = kinds.getCompound(id);
                     Component line = Component.translatable("notebook.fts_geology.kind", b.getName(),
-                            Component.translatable(RockTypes.classify(b.defaultBlockState()).nameKey()), where(at));
+                            Component.translatable(RockTypes.display(b.defaultBlockState()).nameKey()), where(at));
                     out.addAll(font.split(line, w));
                 }
             }

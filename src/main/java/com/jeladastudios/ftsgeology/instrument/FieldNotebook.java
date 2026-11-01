@@ -62,7 +62,7 @@ public final class FieldNotebook {
 
     /** A rock or mineral struck with the hammer: written down the first time its kind is. */
     public static void struck(ServerPlayer player, BlockState s, BlockPos at) {
-        if (!carried(player) || !RockTypes.isRock(s)) return;
+        if (!carried(player) || !RockTypes.readable(s)) return;
         String id = BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString();
         String list = RockTypes.classify(s) == RockTypes.Rock.ORE ? "Minerals" : "Rocks";
         CompoundTag kinds = book(player).getCompound(list);

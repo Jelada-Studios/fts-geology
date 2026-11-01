@@ -360,6 +360,11 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
         return States.ALL[(r == Rock.KEEP ? Rock.STONE : r).ordinal()];
     }
 
+    /** The block a rock is; the stone that was there where the rule leaves it. */
+    public static BlockState blockOf(Rock r) {
+        return States.ALL[(r == Rock.KEEP ? Rock.STONE : r).ordinal()];
+    }
+
     /**
      * The bare rock a column's surface shows at {@code ground}, as the bare rule lays it, without a level or a chunk:
      * for the far view's map, which drew every bare slope plain stone whatever the range was made of.

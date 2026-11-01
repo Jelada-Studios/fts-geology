@@ -9,6 +9,9 @@ import net.minecraft.world.level.block.state.BlockState;
  * What kind of rock a block is, and how it got there: basalt means lava reached the surface,
  * sandstone a beach or desert, deepslate deep burial. Names come from the block's own translation;
  * what is stored here is the class and a one-line origin.
+ *
+ * <p>Two questions, two answers. {@link #classify} is how a block behaves: what the quakes weaken, what the prospector
+ * counts as ore. {@link #display} is what the instruments tell the player, and the map's colours follow it.</p>
  */
 public final class RockTypes {
 
@@ -33,7 +36,13 @@ public final class RockTypes {
         /** A mineral concentration worth mining. */
         ORE("ore"),
         /** Ice, water, air, or something the mod has no opinion about. */
-        OTHER("other");
+        OTHER("other"),
+        /** Display only: the mantle itself, carried up within reach. */
+        MANTLE("mantle"),
+        /** Display only: plain stone, the old floor nobody has named. */
+        BASEMENT("basement"),
+        /** Display only: red with iron, which beds, soils and scoria all are. */
+        STAINED("stained");
 
         private final String key;
 
@@ -58,6 +67,8 @@ public final class RockTypes {
      * <p>Order matters: the specific cases come before the tag sweeps, because
      * {@code BlockTags.BASE_STONE_OVERWORLD} would otherwise swallow granite, diorite and
      * deepslate into one undifferentiated "stone" and throw away the whole point.</p>
+     *
+     * <p>This is the physical class. Words for the player come from {@link #display}.</p>
      */
     public static Rock classify(BlockState s) {
         if (s.isAir()) return Rock.OTHER;
@@ -164,6 +175,34 @@ public final class RockTypes {
         return Rock.OTHER;
     }
 
+    /**
+     * The class the hammer, the core, the notebook and the map give a block. It parts from {@link #classify} only where
+     * that one lumps by behaviour: andesite is a lava, serpentinite is altered mantle, and plain stone is not known to
+     * be granite. Coal stays ore here too, for the prospector; only its origin line differs.
+     */
+    public static Rock display(BlockState s) {
+        if (s.is(Blocks.ANDESITE) || s.is(Blocks.POLISHED_ANDESITE)
+                || s.is(ModBlocks.VOLCANIC_BLACK_SAND.get())) return Rock.VOLCANIC;
+        if (isSerpentinite(s)) return Rock.METAMORPHIC;
+        if (isPeridotite(s)) return Rock.MANTLE;
+        // Red beds, laterite and fresh scoria are all these blocks, so the class names the colour and not a history.
+        if (s.is(Blocks.RED_TERRACOTTA) || s.is(Blocks.BROWN_TERRACOTTA) || s.is(Blocks.TERRACOTTA)) return Rock.STAINED;
+        if (s.is(ModBlocks.OIL_SANDSTONE.get())) return Rock.SEDIMENTARY;
+        Rock r = classify(s);
+        if (r == Rock.PLUTONIC && !s.is(Blocks.GRANITE) && !s.is(Blocks.DIORITE) && !s.is(Blocks.POLISHED_GRANITE)
+                && !s.is(Blocks.POLISHED_DIORITE) && !isGabbro(s)) return Rock.BASEMENT;
+        return r;
+    }
+
+    /** Translation key for a block's one-line origin: its class's, unless the block has a story of its own. */
+    public static String originKey(BlockState s) {
+        if (s.is(BlockTags.COAL_ORES)) return "rock.fts_geology.origin.coal";
+        if (isSerpentinite(s)) return "rock.fts_geology.origin.serpentinite";
+        if (s.is(ModBlocks.OIL_SANDSTONE.get())) return "rock.fts_geology.origin.oil_sandstone";
+        if (s.is(ModBlocks.VOLCANIC_BLACK_SAND.get())) return "rock.fts_geology.origin.black_sand";
+        return display(s).originKey();
+    }
+
     // A rock counts in every worked form - a polished slab of gabbro is still gabbro to the hammer.
 
     private static boolean isRhyolite(BlockState s) {
@@ -172,7 +211,7 @@ public final class RockTypes {
                 || s.is(ModBlocks.RHYOLITE_WALL.get());
     }
 
-    private static boolean isGabbro(BlockState s) {
+    public static boolean isGabbro(BlockState s) {
         return s.is(ModBlocks.GABBRO.get()) || s.is(ModBlocks.POLISHED_GABBRO.get())
                 || s.is(ModBlocks.GABBRO_SLAB.get()) || s.is(ModBlocks.GABBRO_STAIRS.get())
                 || s.is(ModBlocks.GABBRO_WALL.get());
@@ -184,7 +223,7 @@ public final class RockTypes {
                 || s.is(ModBlocks.PERIDOTITE_WALL.get());
     }
 
-    private static boolean isSerpentinite(BlockState s) {
+    public static boolean isSerpentinite(BlockState s) {
         return s.is(ModBlocks.SERPENTINITE.get()) || s.is(ModBlocks.POLISHED_SERPENTINITE.get())
                 || s.is(ModBlocks.SERPENTINITE_SLAB.get()) || s.is(ModBlocks.SERPENTINITE_STAIRS.get())
                 || s.is(ModBlocks.SERPENTINITE_WALL.get());
@@ -208,7 +247,7 @@ public final class RockTypes {
                 || s.is(ModBlocks.GNEISS_WALL.get());
     }
 
-    private static boolean isMarble(BlockState s) {
+    public static boolean isMarble(BlockState s) {
         return s.is(ModBlocks.MARBLE.get()) || s.is(ModBlocks.POLISHED_MARBLE.get())
                 || s.is(ModBlocks.MARBLE_SLAB.get()) || s.is(ModBlocks.MARBLE_STAIRS.get())
                 || s.is(ModBlocks.MARBLE_WALL.get());
@@ -220,13 +259,13 @@ public final class RockTypes {
                 || s.is(ModBlocks.QUARTZITE_WALL.get());
     }
 
-    private static boolean isShale(BlockState s) {
+    public static boolean isShale(BlockState s) {
         return s.is(ModBlocks.SHALE.get()) || s.is(ModBlocks.POLISHED_SHALE.get())
                 || s.is(ModBlocks.SHALE_SLAB.get()) || s.is(ModBlocks.SHALE_STAIRS.get())
                 || s.is(ModBlocks.SHALE_WALL.get());
     }
 
-    private static boolean isChert(BlockState s) {
+    public static boolean isChert(BlockState s) {
         return s.is(ModBlocks.CHERT.get()) || s.is(ModBlocks.POLISHED_CHERT.get())
                 || s.is(ModBlocks.CHERT_SLAB.get()) || s.is(ModBlocks.CHERT_STAIRS.get())
                 || s.is(ModBlocks.CHERT_WALL.get());
@@ -239,6 +278,11 @@ public final class RockTypes {
     }
 
     /** True where the hammer has something to say - i.e. it is looking at rock, not at a fence. */
+    public static boolean readable(BlockState s) {
+        return display(s) != Rock.OTHER;
+    }
+
+    /** True where the ground counts as rock to the quakes and the stations: {@link #classify}'s answer, not the hammer's. */
     public static boolean isRock(BlockState s) {
         Rock r = classify(s);
         return r != Rock.OTHER;
@@ -263,7 +307,7 @@ public final class RockTypes {
             case BIOGENIC -> 0.6;
             case METAMORPHIC -> 0.35;
             case VOLCANIC -> 0.3;
-            case PLUTONIC -> 0.2;
+            case PLUTONIC, MANTLE, BASEMENT -> 0.2;
             default -> 0.5;
         };
     }

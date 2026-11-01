@@ -115,7 +115,7 @@ public class CoreSampleItem extends Item {
                         DepthScale.format(blocks * scale)).withStyle(ChatFormatting.DARK_GRAY));
             } else {
                 Block b = BuiltInRegistries.BLOCK.get(new ResourceLocation(id));
-                RockTypes.Rock rock = RockTypes.classify(b.defaultBlockState());
+                RockTypes.Rock rock = RockTypes.display(b.defaultBlockState());
                 out.accept(Component.translatable("item.fts_geology.core_sample.bed", from,
                         DepthScale.format(blocks * scale), b.getName(),
                         Component.translatable(rock.nameKey())).withStyle(rock == RockTypes.Rock.ORE
