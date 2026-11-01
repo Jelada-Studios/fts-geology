@@ -105,8 +105,8 @@ public final class GeyserConfig {
     public static final ModConfigSpec.BooleanValue SOIL_UNDER_GRASS;      // that soil under its turf, by the climate
 
     // --- Cooldown / recharge cycle -----------------------------------------
-    public static final ModConfigSpec.IntValue COOLDOWN_TICKS_MIN;  // e.g. 5 min = 6000
-    public static final ModConfigSpec.IntValue COOLDOWN_TICKS_MAX;  // e.g. 10 min = 12000
+    public static final ModConfigSpec.IntValue COOLDOWN_TICKS_MIN;  // seconds, whatever the name: 6000 is about 100 min
+    public static final ModConfigSpec.IntValue COOLDOWN_TICKS_MAX;  // 12000 is about 200 min
     public static final ModConfigSpec.DoubleValue RECHARGE_INTAKE_FRACTION; // % of surface water sucked back (0.20)
     public static final ModConfigSpec.IntValue CONE_BUILD_ERUPTIONS; // eruptions before cone forms
     public static final ModConfigSpec.IntValue ERUPTION_TICKS_PER_MAGNITUDE; // spout duration per size unit
@@ -718,9 +718,9 @@ public final class GeyserConfig {
                 .comment("Radius of the actively volcanic dome above a plume, in blocks.")
                 .defineInRange("hotspotRadius", 700.0, 32.0, 20000.0);
         HOTSPOT_TRAIL_LENGTH = b
-                .comment("Length of the extinct volcano chain the plate drags off the plume, in blocks.",
-                        "This is the Hawaii-Emperor pattern: live volcano over the plume, dead cones",
-                        "running ahead of it, the way the plate is set to move. Set 0 to disable trails.")
+                .comment("Length of the land trail, the extinct chain running off the plume, in blocks.",
+                        "It runs ahead of the plume, the way the plate is set to move, and only makes cones and hot",
+                        "springs a little likelier there. Set 0 to remove it. The trail at sea is oceanTrailLength.")
                 .defineInRange("hotspotTrailLength", 2500.0, 0.0, 60000.0);
         BIOME_ANCHORING = b
                 .comment("Let the model settle on geothermal ground the world generator has already",
@@ -1156,7 +1156,7 @@ public final class GeyserConfig {
                         "Length is derived from magnitude with the real surface-rupture scaling",
                         "log10(L km) = 0.69 M - 3.22, converted through the horizontal scale, so a M6 tears about",
                         "830 blocks at ten metres a block and 330 at twenty-five. This clamps it from about M6.1 and",
-                        "M6.7 up: an M7 would be 4000 and 1600. The shaking still comes from the full length.")
+                        "M6.7 up: an M7 would be 4000 and 1600. The shaking still comes from the full length, up to 8000 blocks past either end.")
                 .defineInRange("quakeMaxRupture", 1000, 32, 20000);
         QUAKE_MAX_FISSURE_DEPTH = b
                 .comment("Deepest a rift fissure may open, in blocks. Kept moderate so a quake is",
