@@ -7,7 +7,7 @@ package com.jeladastudios.ftsgeology.tectonics;
  *
  * @param plateId        stable id of the plate this column sits on
  * @param plateKind      whether that plate is oceanic or continental
- * @param plateVelX      plate drift on X, in arbitrary "cm per year" units, range about -1..1
+ * @param plateVelX      plate motion on X, in the model's own units, range about -1..1; see {@link #CM_PER_YEAR}
  * @param plateVelZ      plate drift on Z, same units
  * @param neighbourId    plate on the other side of the nearest boundary
  * @param neighbourKind  crust type of that neighbour
@@ -40,6 +40,13 @@ public record PlateSample(
         // anywhere along the line itself. There the distance to the line is the distance to the junction, the same in
         // every direction, and a feature laid by that distance alone ran round the junction in a half ring.
         double beyond) {
+
+    /**
+     * What one of the model's speed units reads on an instrument, in centimetres a year. The model's plates run at 0.3
+     * to 1, which is what the terrain's strength and the boundaries' kinds are worked out from and must stay; real ones
+     * run at a few centimetres. For the readings only.
+     */
+    public static final double CM_PER_YEAR = 6.0;
 
     /** True when this column is close enough to a boundary for tectonic features to belong here. */
     public boolean onFault() {
@@ -79,7 +86,7 @@ public record PlateSample(
         return Math.sqrt(plateVelX * plateVelX + plateVelZ * plateVelZ);
     }
 
-    /** Compass-style bearing of the plate drift, degrees clockwise from north (-Z). */
+    /** Compass-style bearing of the plate's motion, degrees clockwise from north (-Z). */
     public double plateBearing() {
         double deg = Math.toDegrees(Math.atan2(plateVelX, -plateVelZ));
         return deg < 0 ? deg + 360.0 : deg;

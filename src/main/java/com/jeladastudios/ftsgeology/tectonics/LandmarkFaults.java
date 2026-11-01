@@ -31,16 +31,17 @@ public final class LandmarkFaults {
      * where the summit stands in it, in metres from its middle -- both measured on the crops against the summits round
      * each mountain (Makalu and Nuptse; Broad Peak and Gasherbrum I; Monte Rosa, the Dom, the Weisshorn and the Dent
      * Blanche), which they place to within a pixel. The fault lies {@code km} from the summit towards the compass
-     * bearing {@code towards}, and runs square to it.
+     * bearing {@code towards}, and runs square to it. {@code closing} and {@code shearing} are how fast it moves, in
+     * centimetres a year as an instrument shows them, {@code beltClosing} how fast its mountain's belt closes as a whole.
      */
     private record Fault(String name, double turn, double summitRight, double summitUp, double towards, double km,
-                         FaultType type, double activity) {}
+                         FaultType type, double activity, double closing, double shearing, double beltClosing) {}
 
     /** In the order {@link DemLibrary#LANDMARKS} counts them. */
     private static final Fault[] FAULTS = {
-            new Fault("Main Himalayan Thrust", 20.0, -1845.0, 5085.0, 200.0, 38.0, FaultType.CONVERGENT_COLLISION, 1.0),
-            new Fault("Main Karakoram Thrust", 35.0, -5175.0, 7425.0, 215.0, 70.0, FaultType.CONVERGENT_COLLISION, 0.7),
-            new Fault("Rhone-Simplon fault", -25.0, 315.0, 945.0, 350.0, 32.0, FaultType.TRANSFORM, 0.6)};
+            new Fault("Main Himalayan Thrust", 20.0, -1845.0, 5085.0, 200.0, 38.0, FaultType.CONVERGENT_COLLISION, 1.0, 2.0, 0.3, 2.0),
+            new Fault("Main Karakoram Thrust", 35.0, -5175.0, 7425.0, 215.0, 70.0, FaultType.CONVERGENT_COLLISION, 0.7, 1.0, 0.3, 1.0),
+            new Fault("Rhone-Simplon fault", -25.0, 315.0, 945.0, 350.0, 32.0, FaultType.TRANSFORM, 0.6, 0.05, 0.2, 0.3)};
 
     /** A mountain's fault laid out in the world: a point of it, its direction, and the way across to the mountain. */
     private record Line(int which, double px, double pz, double ux, double uz, double nx, double nz, double reach,
@@ -120,8 +121,7 @@ public final class LandmarkFaults {
         double sign = side >= 0 ? -1.0 : 1.0;
         double nx = sign * l.nx(), nz = sign * l.nz();
         double stress = inZone ? f.activity() * (0.35 + 0.5 * (1.0 - d / ZONE)) : 0.0;
-        boolean thrust = f.type() == FaultType.CONVERGENT_COLLISION;
-        double convergence = thrust ? 1.0 : 0.1, shear = thrust ? 0.2 : 1.0;
+        double convergence = f.closing() / PlateSample.CM_PER_YEAR, shear = f.shearing() / PlateSample.CM_PER_YEAR;
         // On a thrust the mountain's side rides over: the plate the higher id is on, as downGoing() reads it.
         long a = s.plateId(), b = s.neighbourId() != s.plateId() ? s.neighbourId() : s.plateId() ^ 0x5DEECE66DL;
         long hi = Long.compareUnsigned(a, b) >= 0 ? a : b, lo = hi == a ? b : a;
@@ -131,7 +131,7 @@ public final class LandmarkFaults {
                 stress, along, s.beyond());
     }
 
-    /** How strained a named mountain's belt reads away from its fault: the Alps close a few millimetres a year. */
+    /** How active a named mountain's belt reads away from its fault. */
     private static final double BELT_STRESS = 0.25;
 
     /**
@@ -148,8 +148,10 @@ public final class LandmarkFaults {
         long a = s.plateId(), b = s.neighbourId() != s.plateId() ? s.neighbourId() : s.plateId() ^ 0x5DEECE66DL;
         long hi = Long.compareUnsigned(a, b) >= 0 ? a : b, lo = hi == a ? b : a;
         boolean over = across >= 0;
+        // The Himalaya close a couple of centimetres a year, the Alps a few millimetres.
+        double closing = FAULTS[site.which()].beltClosing() / PlateSample.CM_PER_YEAR;
         return new PlateSample(over ? hi : lo, PlateKind.CONTINENTAL, s.plateVelX(), s.plateVelZ(), over ? lo : hi,
-                PlateKind.CONTINENTAL, FaultType.CONVERGENT_COLLISION, Math.abs(across), 1.0, 0.2, nx, nz,
+                PlateKind.CONTINENTAL, FaultType.CONVERGENT_COLLISION, Math.abs(across), closing, 0.2 * closing, nx, nz,
                 BELT_STRESS, along, s.beyond());
     }
 

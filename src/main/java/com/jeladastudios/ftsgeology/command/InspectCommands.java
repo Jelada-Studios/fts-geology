@@ -38,14 +38,17 @@ public final class InspectCommands {
         }
         ServerLevel level = source.getLevel();
         BlockPos at = BlockPos.containing(source.getPosition());
-        PlateSample s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, at.getX(), at.getZ());
+        var reading = com.jeladastudios.ftsgeology.tectonics.GroundReading.at(level, at.getX(), at.getZ());
+        PlateSample s = reading.boundary();
 
         source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics_s_s", at.getX(), at.getZ())
                 .withStyle(ChatFormatting.GOLD), false);
-        source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.plate", TectonicMap.plateCode(s.plateId()), s.plateKind(), dec(s.plateBearing(), 0), dec(s.plateSpeed(), 2)), false);
-        source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.boundary", s.faultType(), dec(s.faultDistance(), 0))
-                .withStyle(colorOf(s.faultType())), false);
-        source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.neighbour", TectonicMap.plateCode(s.neighbourId()), s.neighbourKind(), String.format(Locale.ROOT, "%+.2f", s.convergence()), dec(s.shear(), 2)), false);
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.plate", TectonicMap.plateCode(s.plateId()), s.plateKind(), dec(s.plateBearing(), 0), dec(s.plateSpeed() * PlateSample.CM_PER_YEAR, 2)), false);
+        // In a rift, an arc or a belt the boundary's kind, however far past its fault zone the column lies.
+        FaultType shown = reading.nothingNear() ? s.faultType() : s.boundaryType();
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.boundary", shown, dec(s.faultDistance(), 0))
+                .withStyle(colorOf(shown)), false);
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.neighbour", TectonicMap.plateCode(s.neighbourId()), s.neighbourKind(), String.format(Locale.ROOT, "%+.2f", s.convergence() * PlateSample.CM_PER_YEAR), dec(s.shear() * PlateSample.CM_PER_YEAR, 2)), false);
         if (s.faultType() == com.jeladastudios.ftsgeology.tectonics.FaultType.CONVERGENT_SUBDUCTION
                 || s.faultType() == com.jeladastudios.ftsgeology.tectonics.FaultType.CONVERGENT_COLLISION) {
             source.sendSuccess(() -> Component.translatable(s.downGoing()
@@ -53,7 +56,12 @@ public final class InspectCommands {
                     String.format(Locale.ROOT, "%.2f", s.faultNormalX()), String.format(Locale.ROOT, "%.2f", s.faultNormalZ())), false);
         }
         source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.stress", dec(s.stress(), 2), bar(s.stress())), false);
-        source.sendSuccess(() -> Component.translatable(describeKey(s)).withStyle(ChatFormatting.GRAY), false);
+        if (s.onFault() || reading.nothingNear()) {
+            source.sendSuccess(() -> Component.translatable(describeKey(s)).withStyle(ChatFormatting.GRAY), false);
+        }
+        if (reading.setting().key() != null) {
+            source.sendSuccess(() -> Component.literal("  ").append(Component.translatable(reading.setting().key())).withStyle(ChatFormatting.GRAY), false);
+        }
 
         // Hotspot state: the intraplate story a boundary map alone cannot tell.
         HotspotMap.Hotspot hot = HotspotMap.sample(level, at.getX(), at.getZ());

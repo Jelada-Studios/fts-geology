@@ -1,6 +1,7 @@
 package com.jeladastudios.ftsgeology.item;
 
 import com.jeladastudios.ftsgeology.tectonics.FaultType;
+import com.jeladastudios.ftsgeology.tectonics.GroundReading;
 import com.jeladastudios.ftsgeology.tectonics.PlateSample;
 import com.jeladastudios.ftsgeology.tectonics.TectonicMap;
 import net.minecraft.ChatFormatting;
@@ -15,23 +16,29 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
  * A field compass for structure: which way the nearest plate boundary runs, and what it is doing.
  *
  * <h2>What it is modelled on</h2>
- * A geologist's Brunton compass measures the <b>strike</b> of a plane - the compass bearing of the
+ * A geologist's field compass measures the <b>strike</b> of a plane - the compass bearing of the
  * horizontal line lying in it. Strike is the first number written in any field notebook, because
  * everything else about a fault is described relative to it: a rupture runs along the strike, a
  * rift opens across it, a mountain belt grows parallel to it. This instrument reports the strike of
  * the nearest boundary, plus what the two plates on either side of it are actually doing to each
- * other - which a Brunton cannot tell you and a GPS network can.
+ * other - which a field compass cannot tell you and a GPS network can.
  *
  * <p>Unlike the seismograph, giving a direction here is not cheating. A seismograph genuinely
  * cannot know which way an earthquake was; a geologist standing on a fault scarp can see which way
  * it runs. The instrument reads the ground it is standing on, so deep inside a plate it honestly
- * reports that there is nothing to measure.</p>
+ * reports that there is nothing to measure; in a rift, an arc or a mountain belt, far as that may be
+ * from the line, it says so.</p>
+ *
+ * <p>The boundary activity it gives is the plate sample's stress: position and motion, the same between
+ * quakes as after one. A fault's cycle is read only in a trench.</p>
  */
 public class FaultCompassItem extends Item {
 
@@ -48,25 +55,32 @@ public class FaultCompassItem extends Item {
 
         int x = player.blockPosition().getX();
         int z = player.blockPosition().getZ();
-        PlateSample s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(server, x, z);
+        GroundReading r = GroundReading.at(server, x, z);
+        for (Component line : lines(server, r, x, player.getBlockY(), z)) player.sendSystemMessage(line);
 
-        player.sendSystemMessage(Component.translatable("message.fts_geology.compass.plate",
-                TectonicMap.plateCode(s.plateId()),
-                Component.translatable(kindKey(s.plateKind())),
-                String.format(Locale.ROOT, "%.1f", s.plateSpeed()),
-                bearing(s.plateBearing())).withStyle(ChatFormatting.GOLD));
-
-        if (s.onFault() && player instanceof net.minecraft.server.level.ServerPlayer sp) {
+        if (r.here().onFault() && player instanceof net.minecraft.server.level.ServerPlayer sp) {
             com.jeladastudios.ftsgeology.advancement.GeologyTrigger.award(sp, "fault_near");
         }
-        if (!s.onFault()) {
+        ping(server, player, r.nothingNear() ? 0.6f : 1.0f + (float) r.boundary().stress());
+        return InteractionResultHolder.consume(stack);
+    }
+
+    /** What the compass says at a column, line by line. */
+    public static List<Component> lines(ServerLevel server, GroundReading r, int x, int y, int z) {
+        List<Component> out = new ArrayList<>();
+        PlateSample here = r.here(), s = r.boundary();
+        out.add(Component.translatable("message.fts_geology.compass.plate",
+                TectonicMap.plateCode(s.plateId()),
+                Component.translatable(kindKey(s.plateKind())),
+                String.format(Locale.ROOT, "%.1f", s.plateSpeed() * PlateSample.CM_PER_YEAR),
+                bearing(s.plateBearing())).withStyle(ChatFormatting.GOLD));
+
+        if (r.nothingNear()) {
             // Plate interior. Saying "no fault found" would be wrong - there is one, it is just
             // further away than this instrument can resolve, which is exactly the situation most
             // of the world's surface is in.
-            player.sendSystemMessage(Component.translatable("message.fts_geology.compass.interior")
-                    .withStyle(ChatFormatting.GRAY));
-            ping(server, player, 0.6f);
-            return InteractionResultHolder.consume(stack);
+            out.add(Component.translatable("message.fts_geology.compass.interior").withStyle(ChatFormatting.GRAY));
+            return out;
         }
 
         // Strike: the bearing of the boundary LINE. The normal points across it at the neighbour,
@@ -74,29 +88,37 @@ public class FaultCompassItem extends Item {
         double strike = compass(s.faultStrikeX(), s.faultStrikeZ());
         // A line has two ends and no preferred one, so strike is conventionally quoted in the
         // half-circle 000-180. Reporting 250 degrees where a geologist would write 070 would be a
-        // small lie about what the instrument does.
+        // small lie about what the instrument does; the word names the same end as the number.
         double quoted = strike % 180.0;
 
-        player.sendSystemMessage(Component.translatable("message.fts_geology.compass.fault",
-                Component.translatable(typeKey(s.faultType())),
+        out.add(Component.translatable(r.setting() == GroundReading.Setting.RIFT
+                        ? "message.fts_geology.compass.rift" : "message.fts_geology.compass.fault",
+                Component.translatable(typeKey(s.boundaryType())),
                 String.format(Locale.ROOT, "%03.0f", quoted),
-                bearing(strike),
+                bearing(quoted),
                 String.valueOf(Math.round(s.faultDistance())),
                 bearing(compass(s.faultNormalX(), s.faultNormalZ()))).withStyle(ChatFormatting.YELLOW));
 
-        player.sendSystemMessage(Component.translatable("message.fts_geology.compass.motion",
-                String.format(Locale.ROOT, "%.2f", Math.abs(s.convergence())),
+        out.add(Component.translatable("message.fts_geology.compass.motion",
+                String.format(Locale.ROOT, "%.2f", Math.abs(s.convergence()) * PlateSample.CM_PER_YEAR),
                 Component.translatable(s.convergence() >= 0
                         ? "message.fts_geology.compass.closing"
                         : "message.fts_geology.compass.opening"),
-                String.format(Locale.ROOT, "%.2f", s.shear())).withStyle(ChatFormatting.WHITE));
+                String.format(Locale.ROOT, "%.2f", s.shear() * PlateSample.CM_PER_YEAR)).withStyle(ChatFormatting.WHITE));
 
-        player.sendSystemMessage(Component.translatable("message.fts_geology.compass.stress",
-                String.valueOf(Math.round(s.stress() * 100)),
-                Component.translatable(stressKey(s.stress()))).withStyle(ChatFormatting.WHITE));
+        if (r.setting().key() != null) {
+            out.add(Component.translatable(r.setting().key()).withStyle(ChatFormatting.YELLOW));
+        }
+
+        // Past the fault zone the boundary has no activity to read here.
+        if (s.onFault()) {
+            out.add(Component.translatable("message.fts_geology.compass.activity",
+                    String.valueOf(Math.round(s.stress() * 100)),
+                    Component.translatable(activityKey(s.stress()))).withStyle(ChatFormatting.WHITE));
+        }
 
         // The fault's past, read off the layers it broke: only in a trench dug across it, where they show.
-        if (s.faultDistance() <= TRENCH_REACH) {
+        if (here.faultDistance() <= TRENCH_REACH) {
             // The ground's top round the trench, its rim: an open trench's own floor is the top of its column.
             int surface = Integer.MIN_VALUE;
             for (int dx = -3; dx <= 3; dx += 3) {
@@ -104,21 +126,19 @@ public class FaultCompassItem extends Item {
                     surface = Math.max(surface, server.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x + dx, z + dz));
                 }
             }
-            if (player.getBlockY() <= surface - TRENCH_DEPTH) {
+            if (y <= surface - TRENCH_DEPTH) {
                 double[] c = com.jeladastudios.ftsgeology.quake.FaultClocks.cycle(server, x, z);
                 if (c != null) {
-                    player.sendSystemMessage(Component.translatable("message.fts_geology.compass.cycle",
+                    out.add(Component.translatable("message.fts_geology.compass.cycle",
                             String.format(Locale.ROOT, "%.1f", c[0]), String.format(Locale.ROOT, "%.1f", c[1]),
                             String.valueOf(Math.round(100 * c[0] / c[1]))).withStyle(c[0] >= c[1] ? ChatFormatting.RED : ChatFormatting.AQUA));
                 }
             } else {
-                player.sendSystemMessage(Component.translatable("message.fts_geology.compass.trench", TRENCH_DEPTH, TRENCH_REACH)
+                out.add(Component.translatable("message.fts_geology.compass.trench", TRENCH_DEPTH, TRENCH_REACH)
                         .withStyle(ChatFormatting.GRAY));
             }
         }
-
-        ping(server, player, 1.0f + (float) s.stress());
-        return InteractionResultHolder.consume(stack);
+        return out;
     }
 
     /** How close to the line, and how deep under the ground's top, a trench reads the fault's past quakes. */
@@ -152,17 +172,11 @@ public class FaultCompassItem extends Item {
         return "fault.fts_geology." + type.name().toLowerCase(Locale.ROOT);
     }
 
-    /**
-     * Whether the boundary is loaded or quiet.
-     *
-     * <p>A locked fault is not one that is safe; it is one that is storing the strain instead of
-     * releasing it, and that is precisely the dangerous state. Worth having the instrument say so
-     * in words rather than only as a number.</p>
-     */
-    private static String stressKey(double stress) {
-        if (stress >= 0.75) return "message.fts_geology.compass.locked";
-        if (stress >= 0.4) return "message.fts_geology.compass.strained";
-        if (stress >= 0.15) return "message.fts_geology.compass.creeping";
-        return "message.fts_geology.compass.quiet";
+    /** How strongly the boundary works here, in words. It says nothing of when the fault last broke. */
+    private static String activityKey(double stress) {
+        if (stress >= 0.75) return "message.fts_geology.compass.activity_strong";
+        if (stress >= 0.4) return "message.fts_geology.compass.activity_moderate";
+        if (stress >= 0.15) return "message.fts_geology.compass.activity_weak";
+        return "message.fts_geology.compass.activity_quiet";
     }
 }
