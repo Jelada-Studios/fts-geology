@@ -424,9 +424,11 @@ public final class VolcanoEruption {
      * lava over air is left alone. Only the chunk sections whose palette holds lava or fire are looked through; what is
      * found is then cooled from the bottom of the box up and in the order of the box, because each cell's fate turns on
      * what the cells before it became: lava in a hollow sets on the lava that set under it, and a skin already left
-     * counts toward the sheet beside it. Ground not in memory waits for the next sweep, the server does not wait for it.
+     * counts toward the sheet beside it. Ground not in memory waits for a later sweep, the server does not wait for it.
+     *
+     * @return the chunks that ground is in, so a caller can sweep again once they are in memory
      */
-    public static void coolScatteredLava(ServerLevel level, BlockPos summit, int craterR, int reach,
+    public static long[] coolScatteredLava(ServerLevel level, BlockPos summit, int craterR, int reach,
                                          long[] keepVents, long[] molten) {
         int keep2 = (craterR + 1) * (craterR + 1);
         // The volcano's own outlets stay molten between eruptions, and so do the cells built as lava: summit pool,
@@ -439,10 +441,14 @@ public final class VolcanoEruption {
         int x0 = summit.getX() - reach, x1 = summit.getX() + reach, z0 = summit.getZ() - reach, z1 = summit.getZ() + reach;
         int y0 = summit.getY() - reach, y1 = summit.getY() + 6;
         it.unimi.dsi.fastutil.longs.LongArrayList found = new it.unimi.dsi.fastutil.longs.LongArrayList();
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet missed = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) {
             for (int cz = z0 >> 4; cz <= z1 >> 4; cz++) {
                 net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
-                if (chunk == null) continue;
+                if (chunk == null) {
+                    missed.add(net.minecraft.world.level.ChunkPos.asLong(cx, cz));
+                    continue;
+                }
                 int xa = Math.max(x0 - (cx << 4), 0), xb = Math.min(x1 - (cx << 4), 15);
                 int za = Math.max(z0 - (cz << 4), 0), zb = Math.min(z1 - (cz << 4), 15);
                 for (int sy = y0 >> 4; sy <= y1 >> 4; sy++) {
@@ -470,8 +476,18 @@ public final class VolcanoEruption {
         long[] order = found.toLongArray();
         java.util.Arrays.sort(order);
         for (long o : order) {
-            coolCell(level, summit, new BlockPos(x0 + (int) (o & 0xFFFFF), y0 + (int) (o >> 20 & 0xFFFFF), z0 + (int) (o >> 40)));
+            BlockPos p = new BlockPos(x0 + (int) (o & 0xFFFFF), y0 + (int) (o >> 20 & 0xFFFFF), z0 + (int) (o >> 40));
+            // Its neighbours are read and told, and one still on its way in would hold the server up.
+            if (com.jeladastudios.ftsgeology.util.Loaded.around(level, p)) {
+                coolCell(level, summit, p);
+                continue;
+            }
+            for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                BlockPos q = p.relative(d);
+                if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, q)) missed.add(net.minecraft.world.level.ChunkPos.asLong(q));
+            }
         }
+        return missed.toLongArray();
     }
 
     /** What a sweep has anything to do with. */
@@ -481,8 +497,6 @@ public final class VolcanoEruption {
 
     /** One cell of lava or fire a sweep came to. */
     private static void coolCell(ServerLevel level, BlockPos summit, BlockPos p) {
-        // Its neighbours are read and told, and one still on its way in would hold the server up.
-        if (!com.jeladastudios.ftsgeology.util.Loaded.around(level, p)) return;
         BlockState here = level.getBlockState(p);
         // Any lava resting on solid ground, so a mid-air stream never becomes a spike. Fire it
         // started is put out, unless eruptionsStartFires lets the burn outlive the flow.
