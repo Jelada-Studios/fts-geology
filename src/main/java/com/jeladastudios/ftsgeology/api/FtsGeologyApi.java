@@ -664,10 +664,10 @@ public final class FtsGeologyApi {
         double seaC = c.yearAtSea(), groundC = c.yearAt(y, sea), swing = c.swing();
         double[] mm = new double[12], deg = new double[12];
         for (int m = 0; m < 12; m++) {
-            // The seasons' year starts with early spring, the first of March; mid-summer stands at 0.4167 of it.
+            // The seasons' year starts with early spring, the first of March; July, mid-summer, is where the warmth peaks.
             double phase = Math.floorMod(m - 2, 12) / 12.0 + 0.5 / 12.0;
             mm[m] = rain.mm() / 12.0 * com.jeladastudios.ftsgeology.weather.RainClimate.seasonShare(rain.regime(), phase);
-            deg[m] = groundC + swing * Math.cos((phase - 0.4167) * Math.PI * 2);
+            deg[m] = groundC + swing * Math.cos((phase - com.jeladastudios.ftsgeology.worldgen.SeasonLine.WARMEST) * Math.PI * 2);
         }
         return new Climate(rain.mm(), rain.regime().name().toLowerCase(Locale.ROOT), rain.lift(), rain.shadow(), seaC,
                 groundC, groundC + swing, c.snowLine(x, z, sea), c.treeLine(x, z, sea), mm, deg);
@@ -798,10 +798,12 @@ public final class FtsGeologyApi {
     /**
      * Breaks the fault at a place, as nature would: the real local fault, its strike and its kind; a magnitude of 0 or
      * less rolls one as the fault's own quakes are rolled. The quake comes after the mod's warning window and posts its
-     * {@link QuakeEvent} at once. Nothing where the place lies inside a plate. Server thread. Since API 6.
+     * {@link QuakeEvent} at once. Nothing where the place lies inside a plate, or outside the overworld, the only
+     * dimension with plates ({@code no_plates}). Server thread. Since API 6.
      */
     public static QuakeStart startQuake(ServerLevel level, BlockPos at, double magnitude) {
         if (!com.jeladastudios.ftsgeology.config.GeyserConfig.QUAKES_ENABLED.get()) return new QuakeStart(false, "quakes_off", 0.0);
+        if (!com.jeladastudios.ftsgeology.quake.Earthquake.hasPlates(level)) return new QuakeStart(false, "no_plates", 0.0);
         String fault = com.jeladastudios.ftsgeology.quake.Earthquake.faultName(
                 com.jeladastudios.ftsgeology.quake.Earthquake.faultHere(level, at));
         double m = com.jeladastudios.ftsgeology.quake.Earthquake.triggerHereMagnitude(level, at, magnitude);
@@ -812,11 +814,12 @@ public final class FtsGeologyApi {
     /**
      * Breaks a fault of a given kind at a place, whatever the ground there: {@code subduction}, {@code collision},
      * {@code rift} or {@code transform}, along the local strike where there is a boundary and east-west where there is
-     * none, so every kind can be shown side by side. The rupture runs its full length through any ground. Server
-     * thread. Since API 6.
+     * none, so every kind can be shown side by side. The rupture runs its full length through any ground; nothing
+     * outside the overworld ({@code no_plates}). Server thread. Since API 6.
      */
     public static QuakeStart startQuake(ServerLevel level, BlockPos at, String fault, double magnitude) {
         if (!com.jeladastudios.ftsgeology.config.GeyserConfig.QUAKES_ENABLED.get()) return new QuakeStart(false, "quakes_off", 0.0);
+        if (!com.jeladastudios.ftsgeology.quake.Earthquake.hasPlates(level)) return new QuakeStart(false, "no_plates", 0.0);
         var type = switch (fault) {
             case "subduction" -> com.jeladastudios.ftsgeology.tectonics.FaultType.CONVERGENT_SUBDUCTION;
             case "collision" -> com.jeladastudios.ftsgeology.tectonics.FaultType.CONVERGENT_COLLISION;

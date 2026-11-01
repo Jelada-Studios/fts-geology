@@ -132,12 +132,22 @@ public final class Earthquake {
 
     /** As {@link #triggerHere}, and what it rolled: the magnitude of the quake set off, NaN where none was. */
     public static double triggerHereMagnitude(ServerLevel level, BlockPos at, double magnitudeOverride) {
+        if (!hasPlates(level)) return Double.NaN;
         PlateSample s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, at.getX(), at.getZ());
         if (s.faultType() == FaultType.INTERIOR) return Double.NaN;
         double magnitude = magnitudeOverride > 0 ? magnitudeOverride
                 : rollMagnitude(s.faultType(), s.stress(), level.random);
         trigger(level, at, s.faultType(), magnitude, s.faultStrikeX(), s.faultStrikeZ());
         return magnitude;
+    }
+
+    /**
+     * Whether a dimension has plates to break: the overworld alone. A plate map read in the Nether or the End answers
+     * with faults nobody can see there, and a quake's rupture writes its ground as a surface: an M7.5 in the End raised
+     * ninety thousand blocks of end stone and broke the towers.
+     */
+    public static boolean hasPlates(ServerLevel level) {
+        return Level.OVERWORLD.equals(level.dimension());
     }
 
     /** The fault a quake set off here would break: for a command to name it. */
@@ -183,7 +193,7 @@ public final class Earthquake {
     /** @param aftershock true for one of another quake's aftershocks, which has none of its own */
     public static void trigger(ServerLevel level, BlockPos epicentre, FaultType type,
                                double magnitude, double strikeX, double strikeZ, boolean forced, boolean aftershock) {
-        if (!GeyserConfig.QUAKES_ENABLED.get() || type == FaultType.INTERIOR) return;
+        if (!GeyserConfig.QUAKES_ENABLED.get() || type == FaultType.INTERIOR || !hasPlates(level)) return;
 
         // Put the hypocentre on the fault first, so quakes fired from different spots follow one line.
         BlockPos epi = epicentre;
@@ -341,7 +351,7 @@ public final class Earthquake {
     /** As above, broken this deep. */
     public static void tremor(ServerLevel level, BlockPos at, FaultType type, double magnitude,
                               double strikeX, double strikeZ, boolean aftershock, double depthM) {
-        if (!GeyserConfig.QUAKES_ENABLED.get() || type == FaultType.INTERIOR) return;
+        if (!GeyserConfig.QUAKES_ENABLED.get() || type == FaultType.INTERIOR || !hasPlates(level)) return;
         com.jeladastudios.ftsgeology.instrument.SeismicNetwork.record(level, at, type, magnitude, depthM);
         List<QuakePlanner.TracePoint> trace = List.of(new QuakePlanner.TracePoint(at.getX(), at.getZ(), strikeX, strikeZ, 0.0));
         long startAt = level.getGameTime() + GeyserConfig.QUAKE_WARNING_TICKS.get();

@@ -421,65 +421,111 @@ public final class VolcanoEruption {
     /**
      * After an eruption, hardens spilled lava outside the crater while the crater lake stays molten. A flow becomes
      * a skin on the ground it ran over: the volcano never grows, lava above the original summit is drained, and
-     * lava over air is left alone. Bounded scan.
+     * lava over air is left alone. Only the chunk sections whose palette holds lava or fire are looked through; what is
+     * found is then cooled from the bottom of the box up and in the order of the box, because each cell's fate turns on
+     * what the cells before it became: lava in a hollow sets on the lava that set under it, and a skin already left
+     * counts toward the sheet beside it. Ground not in memory waits for the next sweep, the server does not wait for it.
      */
     public static void coolScatteredLava(ServerLevel level, BlockPos summit, int craterR, int reach,
                                          long[] keepVents, long[] molten) {
         int keep2 = (craterR + 1) * (craterR + 1);
-        BlockPos lo = summit.offset(-reach, -reach, -reach);
-        BlockPos hi = summit.offset(reach, 6, reach);
-        for (BlockPos p : BlockPos.betweenClosed(lo, hi)) {
-            int dx = p.getX() - summit.getX();
-            int dz = p.getZ() - summit.getZ();
-            if (dx * dx + dz * dz <= keep2) continue; // leave the crater lake molten
-            // The volcano's own outlets stay molten between eruptions.
-            if (isKept(keepVents, p)) continue;
-            // Cells built as lava: summit pool, caldera lake, fissure ponds, shapes a radius cannot express.
-            if (isKept(molten, p)) continue;
-            FluidState fs = level.getBlockState(p).getFluidState();
-            // Any lava resting on solid ground, so a mid-air stream never becomes a spike. Fire it
-            // started is put out, unless eruptionsStartFires lets the burn outlive the flow.
-            if (level.getBlockState(p).is(Blocks.FIRE)) {
-                if (!GeyserConfig.ERUPTIONS_START_FIRES.get()) {
-                    level.setBlock(p, TfcCompat.translate(level, p, Blocks.AIR.defaultBlockState()), 2);
+        // The volcano's own outlets stay molten between eruptions, and so do the cells built as lava: summit pool,
+        // caldera lake, fissure ponds, shapes a radius cannot express.
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet kept = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(
+                (keepVents == null ? 0 : keepVents.length) + (molten == null ? 0 : molten.length));
+        if (keepVents != null) for (long v : keepVents) kept.add(v);
+        if (molten != null) for (long v : molten) kept.add(v);
+
+        int x0 = summit.getX() - reach, x1 = summit.getX() + reach, z0 = summit.getZ() - reach, z1 = summit.getZ() + reach;
+        int y0 = summit.getY() - reach, y1 = summit.getY() + 6;
+        it.unimi.dsi.fastutil.longs.LongArrayList found = new it.unimi.dsi.fastutil.longs.LongArrayList();
+        for (int cx = x0 >> 4; cx <= x1 >> 4; cx++) {
+            for (int cz = z0 >> 4; cz <= z1 >> 4; cz++) {
+                net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) continue;
+                int xa = Math.max(x0 - (cx << 4), 0), xb = Math.min(x1 - (cx << 4), 15);
+                int za = Math.max(z0 - (cz << 4), 0), zb = Math.min(z1 - (cz << 4), 15);
+                for (int sy = y0 >> 4; sy <= y1 >> 4; sy++) {
+                    int index = chunk.getSectionIndexFromSectionY(sy);
+                    if (index < 0 || index >= chunk.getSections().length) continue;
+                    net.minecraft.world.level.chunk.LevelChunkSection section = chunk.getSection(index);
+                    if (section.hasOnlyAir() || !section.getStates().maybeHas(VolcanoEruption::cools)) continue;
+                    int ya = Math.max(y0 - (sy << 4), 0), yb = Math.min(y1 - (sy << 4), 15);
+                    for (int lz = za; lz <= zb; lz++) {
+                        for (int lx = xa; lx <= xb; lx++) {
+                            int x = (cx << 4) + lx, z = (cz << 4) + lz;
+                            int dx = x - summit.getX(), dz = z - summit.getZ();
+                            if (dx * dx + dz * dz <= keep2) continue; // leave the crater lake molten
+                            for (int ly = ya; ly <= yb; ly++) {
+                                if (!cools(section.getBlockState(lx, ly, lz))) continue;
+                                int y = (sy << 4) + ly;
+                                if (kept.contains(BlockPos.asLong(x, y, z))) continue;
+                                found.add((long) (z - z0) << 40 | (long) (y - y0) << 20 | (x - x0));
+                            }
+                        }
+                    }
                 }
-                continue;
             }
-            if (!fs.is(net.minecraft.tags.FluidTags.LAVA)) continue;
-            // Quench steam wherever the flow has reached water. Sampled rather than fired on every
-            // cell of every sweep, so a long shoreline hisses instead of turning white.
-            if (level.random.nextInt(3) == 0) steamIfWet(level, p);
-            BlockState below = level.getBlockState(p.below());
-            if (below.isAir() || !below.getFluidState().isEmpty()) continue;   // must rest on solid ground
-            if (p.getY() > summit.getY()) {
-                level.setBlock(p, TfcCompat.translate(level, p, Blocks.AIR.defaultBlockState()), 2); // drain it: never stack upward
-                continue;
-            }
-            // Lava that pooled in a hollow freezes where it lies.
-            if (walledSides(level, p) >= 3) {
-                com.jeladastudios.ftsgeology.util.Freeze.set(level, p, TfcCompat.translate(level, p, (level.random.nextInt(3) == 0
-                        ? Blocks.TUFF : Blocks.BASALT).defaultBlockState()), 2);
-                continue;
-            }
-            // A stream over the surface leaves a skin, never a course laid on top: cooling in place combed a flank
-            // with ridges one block high along every finger the flow split into. Only a sheet of lava leaves one:
-            // a thread one block wide, which is what a flow splits into on the way down, scorches the ground and
-            // is gone, or every eruption combed the flank again in tuff. The ground under a sheet turns to rock,
-            // mostly tuff so the trace reads as baked ground rather than a black stripe; the volcano's own rock
-            // takes a fresh crust.
-            level.setBlock(p, TfcCompat.translate(level, p, Blocks.AIR.defaultBlockState()), 2);
-            if (flowSides(level, p) < 2) continue;
-            if (below.is(Blocks.BEDROCK) || below.hasBlockEntity()
-                    || com.jeladastudios.ftsgeology.eruption.EruptionHandler.isPlayerPlaced(below)) continue;
-            // A live volcano's own courses keep their glow: a crust is left as it is.
-            if (below.is(com.jeladastudios.ftsgeology.registry.ModBlocks.COOLING_LAVA_CRUST.get())) continue;
-            BlockState skin = ownRock(below)
-                    ? com.jeladastudios.ftsgeology.registry.ModBlocks.COOLING_LAVA_CRUST.get().defaultBlockState()
-                            .setValue(com.jeladastudios.ftsgeology.block.CoolingCrustBlock.AGES, true)
-                    : (level.random.nextInt(100) < 65 ? Blocks.TUFF : Blocks.BASALT).defaultBlockState();
-            level.setBlock(p.below(), TfcCompat.translate(level, p.below(), skin), 2);
-            BiomeScars.mark(level, p.getX(), p.getY() - 1, p.getZ());
         }
+        long[] order = found.toLongArray();
+        java.util.Arrays.sort(order);
+        for (long o : order) {
+            coolCell(level, summit, new BlockPos(x0 + (int) (o & 0xFFFFF), y0 + (int) (o >> 20 & 0xFFFFF), z0 + (int) (o >> 40)));
+        }
+    }
+
+    /** What a sweep has anything to do with. */
+    private static boolean cools(BlockState s) {
+        return s.is(Blocks.FIRE) || (!s.getFluidState().isEmpty() && s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA));
+    }
+
+    /** One cell of lava or fire a sweep came to. */
+    private static void coolCell(ServerLevel level, BlockPos summit, BlockPos p) {
+        // Its neighbours are read and told, and one still on its way in would hold the server up.
+        if (!com.jeladastudios.ftsgeology.util.Loaded.around(level, p)) return;
+        BlockState here = level.getBlockState(p);
+        // Any lava resting on solid ground, so a mid-air stream never becomes a spike. Fire it
+        // started is put out, unless eruptionsStartFires lets the burn outlive the flow.
+        if (here.is(Blocks.FIRE)) {
+            if (!GeyserConfig.ERUPTIONS_START_FIRES.get()) {
+                level.setBlock(p, TfcCompat.translate(level, p, Blocks.AIR.defaultBlockState()), 2);
+            }
+            return;
+        }
+        if (!here.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) return;
+        // Quench steam wherever the flow has reached water. Sampled rather than fired on every
+        // cell of every sweep, so a long shoreline hisses instead of turning white.
+        if (level.random.nextInt(3) == 0) steamIfWet(level, p);
+        BlockState below = level.getBlockState(p.below());
+        if (below.isAir() || !below.getFluidState().isEmpty()) return;   // must rest on solid ground
+        if (p.getY() > summit.getY()) {
+            level.setBlock(p, TfcCompat.translate(level, p, Blocks.AIR.defaultBlockState()), 2); // drain it: never stack upward
+            return;
+        }
+        // Lava that pooled in a hollow freezes where it lies.
+        if (walledSides(level, p) >= 3) {
+            com.jeladastudios.ftsgeology.util.Freeze.set(level, p, TfcCompat.translate(level, p, (level.random.nextInt(3) == 0
+                    ? Blocks.TUFF : Blocks.BASALT).defaultBlockState()), 2);
+            return;
+        }
+        // A stream over the surface leaves a skin, never a course laid on top: cooling in place combed a flank
+        // with ridges one block high along every finger the flow split into. Only a sheet of lava leaves one:
+        // a thread one block wide, which is what a flow splits into on the way down, scorches the ground and
+        // is gone, or every eruption combed the flank again in tuff. The ground under a sheet turns to rock,
+        // mostly tuff so the trace reads as baked ground rather than a black stripe; the volcano's own rock
+        // takes a fresh crust.
+        level.setBlock(p, TfcCompat.translate(level, p, Blocks.AIR.defaultBlockState()), 2);
+        if (flowSides(level, p) < 2) return;
+        if (below.is(Blocks.BEDROCK) || below.hasBlockEntity()
+                || com.jeladastudios.ftsgeology.eruption.EruptionHandler.isPlayerPlaced(below)) return;
+        // A live volcano's own courses keep their glow: a crust is left as it is.
+        if (below.is(com.jeladastudios.ftsgeology.registry.ModBlocks.COOLING_LAVA_CRUST.get())) return;
+        BlockState skin = ownRock(below)
+                ? com.jeladastudios.ftsgeology.registry.ModBlocks.COOLING_LAVA_CRUST.get().defaultBlockState()
+                        .setValue(com.jeladastudios.ftsgeology.block.CoolingCrustBlock.AGES, true)
+                : (level.random.nextInt(100) < 65 ? Blocks.TUFF : Blocks.BASALT).defaultBlockState();
+        level.setBlock(p.below(), TfcCompat.translate(level, p.below(), skin), 2);
+        BiomeScars.mark(level, p.getX(), p.getY() - 1, p.getZ());
     }
 
     /** How many of the four horizontal neighbours are solid: three or more and the cell is a hollow. */
@@ -511,16 +557,6 @@ public final class VolcanoEruption {
         return s.is(Blocks.BASALT) || s.is(Blocks.SMOOTH_BASALT) || s.is(Blocks.BLACKSTONE) || s.is(Blocks.TUFF)
                 || s.is(Blocks.MAGMA_BLOCK)
                 || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.COOLING_LAVA_CRUST.get());
-    }
-
-    /** Is this one of the volcano's own recorded outlets? */
-    private static boolean isKept(long[] keepVents, BlockPos p) {
-        if (keepVents == null) return false;
-        long key = p.asLong();
-        for (long v : keepVents) {
-            if (v == key) return true;
-        }
-        return false;
     }
 
     /**

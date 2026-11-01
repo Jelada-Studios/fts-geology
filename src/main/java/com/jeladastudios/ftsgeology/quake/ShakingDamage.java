@@ -268,7 +268,8 @@ public final class ShakingDamage {
             if (level.random.nextDouble() >= chance) continue;
             int lx = level.random.nextInt(16), lz = level.random.nextInt(16);
             int x = cp.getMinBlockX() + lx, z = cp.getMinBlockZ() + lz;
-            int g = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, lx, lz) - 1;
+            // A chunk's own height is its top block already; the level's, below, is the first free one over it.
+            int g = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, lx, lz);
             if (!bareRock(chunk.getBlockState(m.set(x, g, z))) || placed.contains(m.asLong())) continue;
             // The open side the face looks out over: the lowest neighbour, well below.
             Direction out = null;
@@ -298,7 +299,7 @@ public final class ShakingDamage {
 
     /** Rock as the ground has it, not a block anyone worked. */
     private static boolean bareRock(BlockState s) {
-        return (com.jeladastudios.ftsgeology.instrument.RockTypes.isRock(s) || s.is(BlockTags.BASE_STONE_OVERWORLD))
+        return (com.jeladastudios.ftsgeology.instrument.RockTypes.isSolidRock(s) || s.is(BlockTags.BASE_STONE_OVERWORLD))
                 && !s.hasBlockEntity() && !EruptionHandler.isPlayerPlaced(s);
     }
 

@@ -511,6 +511,16 @@ public final class EruptionHandler {
     }
 
     /**
+     * Oil sandstone is a raw deposit, and the running world takes it as one. Generation goes on seeing what it always
+     * saw, a block its caves and lava tubes stop at, or chunks made now would not meet chunks made before.
+     */
+    private static boolean naturalOilSand(BlockState s) {
+        if (!s.is(ModBlocks.OIL_SANDSTONE.get())) return false;
+        net.minecraft.server.MinecraftServer server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+        return server != null && server.isSameThread();
+    }
+
+    /**
      * Whether a block is something people make and build with -- stairs, slabs, walls, doors, glass, planks, wool,
      * bricks and dressed stone, metal blocks -- told by what it is, not by where it stands. The test for what a quake
      * may shake down or bring down with a building: a block nobody here recognises, a modded rock the world laid down,
@@ -631,6 +641,7 @@ public final class EruptionHandler {
         // The mod's own raw deposits and rocks are landscape. Machinery (cores, chambers, igniters) and
         // worked forms (polished, slabs, stairs) are not. A new raw block must be added here, or quakes
         // and eruptions will treat it as a build.
+        if (naturalOilSand(s)) return true;
         if (s.is(ModBlocks.HOT_SPRING.get())
                 || s.is(ModBlocks.SINTER.get())
                 || s.is(ModBlocks.SINTER_CRUST.get())

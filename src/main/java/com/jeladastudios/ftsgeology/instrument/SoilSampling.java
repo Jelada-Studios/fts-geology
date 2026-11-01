@@ -79,7 +79,8 @@ public final class SoilSampling {
             return Metal.PB_ZN;
         if (path.contains("cinnabar")) return Metal.HG;
         if (path.contains("silver")) return Metal.AG;
-        if (path.contains("tin") && !path.contains("tint")) return Metal.SN;
+        // As a word of the name: platinum and tiny are no tin.
+        if (("_" + path.replace('/', '_') + "_").contains("_tin_")) return Metal.SN;
         if (path.contains("nickel")) return Metal.NI;
         if (path.contains("uranium")) return Metal.U;
         if (path.contains("diamond")) return Metal.KIMBERLITE;

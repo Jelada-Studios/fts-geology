@@ -184,6 +184,7 @@
   "command.fts_geology.suitability.reason.hotspot_trail": "  Hotspot trail: a plume's old track, the way the plate is set to move. A cone or a hot spring is a little likelier here.",
   "command.fts_geology.quake_started": "M%s %s earthquake setting off at %s, %s.",
   "command.fts_geology.quakes_off": "Earthquakes are switched off in the config (quakesEnabled).",
+  "command.fts_geology.no_plates_in_this_dimension": "This dimension has no plates to break: earthquakes happen only in the Overworld.",
   "command.fts_geology.no_fault_here_plate_interiors_do_not_rup": "No plate boundary here, and this game's fault quakes run on plate boundaries. On Earth plate interiors break now and then; the mod leaves that out. Use /geology find <type> tp, or force one with /geology quake <type>.",
   "command.fts_geology.unknown_fault_type_s": "Unknown fault type: %s",
   "command.fts_geology.forcing_a_s_rupture_here_the_real_bounda": "Forcing a %s rupture here - the real boundary at this spot is %s. Use /geology quake with no type to rupture the actual fault.",

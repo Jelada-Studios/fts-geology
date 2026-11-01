@@ -244,6 +244,17 @@ public final class RockTypes {
         return r != Rock.OTHER;
     }
 
+    /** Ground that is not rock, though the hammer reads it: soil, loose sediment, a layer of ash. */
+    public static boolean isLoose(BlockState s) {
+        Rock r = classify(s);
+        return r == Rock.SOIL || r == Rock.SEDIMENT || s.is(ModBlocks.VOLCANIC_ASH.get());
+    }
+
+    /** Rock proper, as a cliff or a seismograph's footing has it: what the hammer reads, less {@link #isLoose} ground. */
+    public static boolean isSolidRock(BlockState s) {
+        return isRock(s) && !isLoose(s);
+    }
+
     /** How readily this rock gives way, from 0.2 (granite, gabbro) to 1 (loose sediment and soil). */
     public static double erodibility(BlockState s) {
         return switch (classify(s)) {

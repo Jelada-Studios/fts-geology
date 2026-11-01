@@ -261,7 +261,9 @@ public final class RetrogenHandler {
                     if (!DEEP_CURRENT.contains(key)) {
                         DeepStructure.Report deep = q.deep() != null ? q.deep() : new DeepStructure.Report();
                         long started = System.nanoTime();
-                        int next = DeepStructure.generate(level, q.pos(), deep, q.column(), deadline);
+                        // In the mod's own world type the rock went down with the ground, as in GeologyFeature.
+                        int next = com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)
+                                ? DeepStructure.DONE : DeepStructure.generate(level, q.pos(), deep, q.column(), deadline);
                         if (next < DeepStructure.DONE) {
                             longestStepNanos = Math.max(longestStepNanos, System.nanoTime() - started);
                             // Out of time part way through: held with its place kept, resumed next tick.
