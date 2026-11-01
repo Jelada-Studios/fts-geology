@@ -55,7 +55,7 @@ public class GeologistsHammerItem extends Item {
         // Crouched, the strike is a density reading of the ground round about instead.
         if (ctx.getPlayer().isShiftKeyDown() && level instanceof net.minecraft.server.level.ServerLevel server
                 && ctx.getPlayer() instanceof net.minecraft.server.level.ServerPlayer player
-                && (RockTypes.isRock(struck) || com.jeladastudios.ftsgeology.instrument.SoilSampling.sampleable(struck))) {
+                && (RockTypes.readable(struck) || com.jeladastudios.ftsgeology.instrument.SoilSampling.sampleable(struck))) {
             boolean[] found = new boolean[1];
             List<Component> lines = com.jeladastudios.ftsgeology.instrument.DensityReading.read(server, pos, found);
             for (Component line : lines) player.sendSystemMessage(line);
@@ -70,18 +70,18 @@ public class GeologistsHammerItem extends Item {
             ctx.getItemInHand().hurtAndBreak(1, player, net.minecraft.world.entity.LivingEntity.getSlotForHand(ctx.getHand()));
             return InteractionResult.CONSUME;
         }
-        if (!RockTypes.isRock(struck)) {
+        if (!RockTypes.readable(struck)) {
             ctx.getPlayer().sendSystemMessage(
                     Component.translatable("message.fts_geology.hammer.not_rock")
                             .withStyle(ChatFormatting.GRAY));
             return InteractionResult.CONSUME;
         }
 
-        RockTypes.Rock rock = RockTypes.classify(struck);
+        RockTypes.Rock rock = RockTypes.display(struck);
         ctx.getPlayer().sendSystemMessage(Component.translatable("message.fts_geology.hammer.header",
                 struck.getBlock().getName(),
                 Component.translatable(rock.nameKey())).withStyle(ChatFormatting.GOLD));
-        ctx.getPlayer().sendSystemMessage(Component.translatable(rock.originKey())
+        ctx.getPlayer().sendSystemMessage(Component.translatable(RockTypes.originKey(struck))
                 .withStyle(ChatFormatting.GRAY));
 
         for (Component line : section(level, pos)) ctx.getPlayer().sendSystemMessage(line);
@@ -179,7 +179,7 @@ public class GeologistsHammerItem extends Item {
 
     /** One bed of the log. */
     private static int emit(List<Component> out, BlockState s, int blocks) {
-        RockTypes.Rock r = RockTypes.classify(s);
+        RockTypes.Rock r = RockTypes.display(s);
         double metres = blocks * DepthScale.readingMetresPerBlock();
         out.add(Component.translatable("message.fts_geology.hammer.bed",
                         String.format(Locale.ROOT, "%-4s", DepthScale.format(metres)),

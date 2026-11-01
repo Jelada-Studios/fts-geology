@@ -203,47 +203,34 @@ public class GeologyMapItem extends Item {
             var params = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.params();
             var col = com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.column(seed, params, x, z);
             var r = com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.rockAt(seed, col, x, top - 3, z, top);
-            MapColor c = colourOf(r);
-            if (c != null) return c;
-            return switch (col.setting()) {
-                case PLATFORM, FORELAND -> MapColor.COLOR_YELLOW;
-                case FOLD_BELT -> MapColor.COLOR_PURPLE;
-                case ARC, HOTSPOT -> MapColor.COLOR_RED;
-                case PRISM -> MapColor.COLOR_BROWN;
-                case RIFT -> MapColor.COLOR_ORANGE;
-                case SHEAR_ZONE -> MapColor.COLOR_GRAY;
-                case OCEAN_FLOOR -> MapColor.COLOR_BLUE;
-            };
+            return colourOf(com.jeladastudios.ftsgeology.worldgen.lithology.LithologyRule.blockOf(r));
         }
         int g = TerrainProbe.groundY(level, x, z);
         if (g == Integer.MIN_VALUE) g = top;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int y = g; y > g - 10 && y > level.getMinBuildHeight(); y--) {
-            RockTypes.Rock r = RockTypes.classify(level.getBlockState(m.set(x, y, z)));
-            if (r != RockTypes.Rock.SOIL && r != RockTypes.Rock.OTHER) return colourOf(r);
+            BlockState s = level.getBlockState(m.set(x, y, z));
+            RockTypes.Rock r = RockTypes.display(s);
+            if (r != RockTypes.Rock.SOIL && r != RockTypes.Rock.OTHER) return colourOf(s);
         }
         return MapColor.DIRT;
     }
 
-    private static MapColor colourOf(com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.Rock r) {
-        return switch (r) {
-            case SANDSTONE, RED_BEDS -> MapColor.COLOR_YELLOW;
-            case SHALE, CHERT -> MapColor.COLOR_LIGHT_GRAY;
-            case CALCITE, MARBLE -> MapColor.COLOR_LIGHT_BLUE;
-            case GRANITE, DIORITE -> MapColor.COLOR_PINK;
-            case ANDESITE, TUFF, RHYOLITE, BASALT, SMOOTH_BASALT, BLACKSTONE -> MapColor.COLOR_RED;
-            case GABBRO, PERIDOTITE, SERPENTINITE -> MapColor.COLOR_GREEN;
-            case GNEISS, SCHIST, SLATE, QUARTZITE -> MapColor.COLOR_PURPLE;
-            case STONE, KEEP -> null;
-        };
-    }
-
-    private static MapColor colourOf(RockTypes.Rock rock) {
-        return switch (rock) {
+    /**
+     * A block's colour on the map: the class the hammer gives it, so the two cannot disagree. Within a class the rocks
+     * the map's key names keep their own colour.
+     */
+    private static MapColor colourOf(BlockState s) {
+        return switch (RockTypes.display(s)) {
             case VOLCANIC -> MapColor.COLOR_RED;
-            case PLUTONIC -> MapColor.COLOR_PINK;
-            case METAMORPHIC -> MapColor.COLOR_PURPLE;
-            case SEDIMENTARY -> MapColor.COLOR_YELLOW;
+            case PLUTONIC -> RockTypes.isGabbro(s) ? MapColor.COLOR_GREEN : MapColor.COLOR_PINK;
+            case MANTLE -> MapColor.COLOR_GREEN;
+            case METAMORPHIC -> RockTypes.isMarble(s) ? MapColor.COLOR_LIGHT_BLUE
+                    : RockTypes.isSerpentinite(s) ? MapColor.COLOR_GREEN : MapColor.COLOR_PURPLE;
+            case SEDIMENTARY -> RockTypes.isShale(s) || RockTypes.isChert(s) ? MapColor.COLOR_LIGHT_GRAY
+                    : s.is(net.minecraft.world.level.block.Blocks.CALCITE) ? MapColor.COLOR_LIGHT_BLUE : MapColor.COLOR_YELLOW;
+            case BASEMENT -> MapColor.COLOR_GRAY;
+            case STAINED -> MapColor.TERRACOTTA_ORANGE;
             case BIOGENIC -> MapColor.COLOR_LIGHT_BLUE;
             case SEDIMENT -> MapColor.SAND;
             case ORE -> MapColor.GOLD;
