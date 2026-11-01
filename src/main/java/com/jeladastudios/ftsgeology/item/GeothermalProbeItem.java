@@ -25,8 +25,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.util.List;
 
 /**
- * A temperature probe pushed into the ground, and a reading of the heat flow under it: how hot the ground gets with
- * depth here, how well the setting suits a volcano, a geyser field or hot springs, whether a well bored straight down
+ * A temperature probe pushed into the ground, and an estimate of the gradient under it: how hot the ground gets with
+ * depth here, worked out from the setting and any unrest and not measured, how well the setting suits a volcano, a geyser field or hot springs, whether a well bored straight down
  * would reach one of the mod's hot water reservoirs and how much a turbine on it would make, and which way the
  * nearest hot ground shows at the surface. The {@code /geology suitability} reading, in survival.
  */
@@ -58,11 +58,13 @@ public class GeothermalProbeItem extends Item {
         List<Component> out = new java.util.ArrayList<>();
         GeothermalSuitability.Suitability fit = GeothermalSuitability.at(level, x, z);
         double hot = Math.max(fit.volcano(), Math.max(fit.geyser(), fit.hotSpring()));
-        // Heat flow: a normal continent warms by about 25 degrees a kilometre down; over a plume or a magma body many
-        // times that.
+        // A normal continent warms by about 25 degrees a kilometre down; over a plume or a magma body many times that.
+        // Suitability runs past 1 in the best places, where it stops being a temperature: the gradient levels off.
+        double felt = hot <= 1.0 ? hot : 2.0 - 1.0 / hot;
         double unrest = com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.near(level, new BlockPos(x, ground, z));
-        int gradient = (int) Math.round(25 + 125 * hot + 100 * unrest);
-        out.add(Component.translatable("probe.fts_geology.header", gradient, 15 + gradient)
+        int gradient = (int) Math.round(25 + 125 * felt + 100 * unrest);
+        int kmBlocks = (int) Math.round(1000.0 / com.jeladastudios.ftsgeology.tectonics.DepthScale.readingMetresPerBlock());
+        out.add(Component.translatable("probe.fts_geology.header", gradient, 15 + gradient, kmBlocks)
                 .withStyle(ChatFormatting.GOLD));
         // Magma rising under a volcano nearby: the ground swells over it.
         com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.Restless restless =

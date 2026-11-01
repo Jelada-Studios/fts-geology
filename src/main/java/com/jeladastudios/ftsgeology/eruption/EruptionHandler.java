@@ -133,10 +133,16 @@ public final class EruptionHandler {
 
     /** Non-destructive blast at the mouth (knockback + sound only) for natural geysers. */
     public static void primaryBlast(ServerLevel level, BlockPos mouth, int magnitude) {
-        com.jeladastudios.ftsgeology.advancement.GeologyTrigger.awardNear(level, mouth.getX(), mouth.getZ(), 48, "geyser");
         double power = GeyserConfig.EXPLOSION_POWER.get() * (0.6 + magnitude / 12.0);
         level.explode(null, mouth.getX() + 0.5, mouth.getY() + 0.5, mouth.getZ() + 0.5,
                 (float) power, Level.ExplosionInteraction.NONE);
+    }
+
+    /** Whoever stands near a spout open to the sky has seen a geyser erupt; a vent still boring or in a cave shows nothing. */
+    public static void awardSpoutSeen(ServerLevel level, BlockPos mouth) {
+        // The top of the column is the mouth, or its water.
+        if (level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, mouth.getX(), mouth.getZ()) > mouth.getY() + 1) return;
+        com.jeladastudios.ftsgeology.advancement.GeologyTrigger.awardNear(level, mouth.getX(), mouth.getZ(), 48, "geyser");
     }
 
     /**
@@ -386,7 +392,7 @@ public final class EruptionHandler {
         }
     }
 
-    // === Calcite chimney / cave sealing =====================================
+    // === Sinter chimney / cave sealing ======================================
 
     /** Takes any tree off the top of a vent, which the chimney rim would otherwise leave balanced over the mouth. */
     public static void clearVentCanopy(ServerLevel level, BlockPos mouth) {
@@ -405,7 +411,7 @@ public final class EruptionHandler {
     }
 
     /**
-     * Walls the sides of the vent mouth, and a few blocks below it, with calcite where they are open,
+     * Walls the sides of the vent mouth, and a few blocks below it, with sinter where they are open,
      * water or soft rock: a breakout into a cave is boxed in and forced upward, and a climbing vent grows
      * a continuous sinter tube. The top stays open.
      */
@@ -422,7 +428,7 @@ public final class EruptionHandler {
                         || s.getFluidState().is(FluidTags.WATER)
                         || isSoftRock(s);
                 if (fillable) {
-                    level.setBlock(p, TfcCompat.translate(level, p, Blocks.CALCITE.defaultBlockState()), 3);
+                    level.setBlock(p, TfcCompat.translate(level, p, ModBlocks.SINTER.get().defaultBlockState()), 3);
                 }
             }
         }
@@ -434,9 +440,9 @@ public final class EruptionHandler {
     // === Mineral cone (F) ===================================================
 
     /**
-     * After enough eruptions, ring the vent mouth with Tuff/Calcite, building a raised cone that
-     * diverts most water to run off (feeding erosion mods) while a little drips back in. Radius
-     * scales with magnitude.
+     * After enough eruptions, lay a course of sinter on the ground round the vent mouth, building a raised cone that
+     * diverts most water to run off (feeding erosion mods) while a little drips back in. Its inner half rises to the
+     * mouth and its outer half a block short of it, whatever already stands there staying. Radius scales with magnitude.
      */
     public static void depositMineralCone(ServerLevel level, BlockPos mouth, int magnitude) {
         int radius = Mth.clamp(magnitude / 5, 1, 4);
@@ -444,28 +450,41 @@ public final class EruptionHandler {
             for (int dz = -radius; dz <= radius; dz++) {
                 if (dx == 0 && dz == 0) continue;
                 if (dx * dx + dz * dz > radius * radius + radius) continue;
-                BlockPos rim = mouth.offset(dx, 0, dz);
-                BlockState s = level.getBlockState(rim);
-                if (isPlayerPlaced(s)) continue;
-                if (s.isAir() || isSoftRock(s) || s.getFluidState().is(FluidTags.WATER)) {
-                    boolean calcite = level.random.nextBoolean();
-                    level.setBlock(rim, TfcCompat.translate(level, rim, (calcite ? Blocks.CALCITE : Blocks.TUFF).defaultBlockState()), 3);
+                int top = mouth.getY() - (int) (2.0 * (Math.sqrt(dx * dx + dz * dz) - 1.0) / radius);
+                BlockPos rim = coneCell(level, mouth.getX() + dx, top, mouth.getZ() + dz);
+                if (rim != null) {
+                    level.setBlock(rim, TfcCompat.translate(level, rim, ModBlocks.SINTER.get().defaultBlockState()), 3);
                 }
             }
         }
     }
 
+    /** How far under a cone's top its next course may lie: further down the slope falls away, and it would be a pillar. */
+    private static final int CONE_REACH = 4;
+
+    /** The cell of a column where a cone's next course goes, on the first natural ground under {@code top}; null if none. */
+    private static BlockPos coneCell(ServerLevel level, int x, int top, int z) {
+        for (int y = top; y > top - CONE_REACH; y--) {
+            BlockPos p = new BlockPos(x, y, z);
+            BlockState s = level.getBlockState(p);
+            if (s.canBeReplaced() && !s.getFluidState().is(FluidTags.LAVA)) continue;
+            if (y == top || !isNaturalTerrain(s) || s.is(BlockTags.LOGS) || s.is(BlockTags.LEAVES)) return null;
+            return s.isFaceSturdy(level, p, Direction.UP) ? p.above() : null;
+        }
+        return null;
+    }
+
     // === Travertine / sinter runoff (F) =====================================
 
     /**
-     * Precipitates travertine (Calcite/Tuff) at the edges of the runoff pools around the mouth,
+     * Precipitates sinter at the edges of the runoff pools around the mouth,
      * building sinter terraces over long eruptions.
      *
      * <p><b>Water Erosion compatibility:</b> deposits happen only under settled <em>source</em>
-     * water at the rim, never the fast flowing channel that Water Erosion carves — and Calcite/Tuff
-     * aren't in that mod's erodable set, so the two never fight.</p>
+     * water at the rim, never the fast flowing channel that Water Erosion carves -- and sinter
+     * isn't in that mod's erodable set, so the two never fight.</p>
      */
-    public static void depositTravertineRunoff(ServerLevel level, BlockPos mouth, int magnitude) {
+    public static void depositSinterRunoff(ServerLevel level, BlockPos mouth, int magnitude) {
         if (!GeyserConfig.TRAVERTINE_ENABLED.get()) return;
         int radius = Mth.clamp(magnitude / 2, 3, 12);
         double chance = GeyserConfig.TRAVERTINE_DEPOSIT_CHANCE.get();
@@ -480,11 +499,11 @@ public final class EruptionHandler {
             if (!(fs.is(FluidTags.WATER) && fs.isSource())) continue;
             BlockPos ground = p.below();
             BlockState g = level.getBlockState(ground);
-            if (g.is(Blocks.CALCITE) || g.is(Blocks.TUFF)) return;
+            // Calcite and tuff are what older eruptions laid: they stay.
+            if (g.is(ModBlocks.SINTER.get()) || g.is(Blocks.CALCITE) || g.is(Blocks.TUFF)) return;
             if (g.isAir() || !isNaturalTerrain(g)) return;
             if (level.random.nextDouble() < chance) {
-                boolean calcite = level.random.nextBoolean();
-                level.setBlock(ground, TfcCompat.translate(level, ground, (calcite ? Blocks.CALCITE : Blocks.TUFF).defaultBlockState()), 3);
+                level.setBlock(ground, TfcCompat.translate(level, ground, ModBlocks.SINTER.get().defaultBlockState()), 3);
             }
             return;
         }

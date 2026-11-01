@@ -623,7 +623,7 @@ public final class GeyserConfig {
                         "the cooldown timer brings it back for the next burst.")
                 .defineInRange("waterSpoutMaxTicks", 2400, 100, 72000);
         TRAVERTINE_ENABLED = b
-                .comment("Precipitate Calcite/Tuff sinter terraces where erupted water pools on runoff.",
+                .comment("Precipitate sinter terraces where erupted water pools on runoff.",
                         "Deposits only under settled (source) water at pool edges -- never the fast",
                         "flowing channel -- so it complements Water Erosion instead of fighting it.")
                 .define("travertineEnabled", true);

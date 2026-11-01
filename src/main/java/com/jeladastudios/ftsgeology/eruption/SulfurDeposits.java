@@ -16,7 +16,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * a bright yellow crust around the opening - the deposits miners still carry out of Kawah Ijen by
  * hand. That makes sulfur the acidic, volcanic counterpart to the calcite and travertine this mod
  * already deposits around alkaline geyser runoff (see
- * {@link EruptionHandler#depositTravertineRunoff}). Which mineral you find tells you what kind of
+ * {@link EruptionHandler#depositSinterRunoff}). Which mineral you find tells you what kind of
  * hydrothermal system you are standing on, which is the sort of contrast worth being able to see
  * in-game.
  *
