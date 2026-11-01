@@ -189,6 +189,8 @@ public final class RockTypes {
         if (s.is(Blocks.RED_TERRACOTTA) || s.is(Blocks.BROWN_TERRACOTTA) || s.is(Blocks.TERRACOTTA)) return Rock.STAINED;
         if (s.is(ModBlocks.OIL_SANDSTONE.get())) return Rock.SEDIMENTARY;
         Rock r = classify(s);
+        // Another mod's ore: classify has no opinion of it, and the quakes need none, but the hammer can tell an ore.
+        if (r == Rock.OTHER && s.is(net.minecraftforge.common.Tags.Blocks.ORES)) return Rock.ORE;
         if (r == Rock.PLUTONIC && !s.is(Blocks.GRANITE) && !s.is(Blocks.DIORITE) && !s.is(Blocks.POLISHED_GRANITE)
                 && !s.is(Blocks.POLISHED_DIORITE) && !isGabbro(s)) return Rock.BASEMENT;
         return r;

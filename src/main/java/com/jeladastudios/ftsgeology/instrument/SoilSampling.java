@@ -34,6 +34,8 @@ public final class SoilSampling {
     private static final double MAX_RISE = 99, HALF = 100;
     /** What a scattered ore grain, not part of a deposit, adds: the trace every soil has. */
     private static final double SCATTERED = 0.015;
+    /** What a block of a pipe's serpentinite adds to the indicator minerals: a pipe's diamonds lie out of reach, its top does not. */
+    private static final double PIPE_ROCK = 0.01;
     /** Over these many times background a reading is an anomaly, weak and strong. */
     private static final double WEAK = 3, STRONG = 8;
 
@@ -89,24 +91,30 @@ public final class SoilSampling {
 
     /**
      * Whether an ore block is part of a deposit rather than a grain scattered through ordinary rock. The mod's own
-     * minerals only grow in deposits; a vanilla or other mod's ore counts as one where it touches such a mineral, and a
-     * diamond where it lies in peridotite or serpentinite, the rock of a kimberlite pipe. Copper in basalt is left out:
-     * the whole sea floor is basalt, and vanilla's scattered copper would read as native copper everywhere.
+     * minerals only grow in deposits; a vanilla or other mod's ore, or a rock ore, which is vanilla's in the mod's rock,
+     * counts as one where it touches such a mineral, and a diamond where it lies in peridotite or serpentinite on ground
+     * that holds kimberlite pipes: the same rocks under an ocean are no pipe. Copper in basalt is left out: the whole sea
+     * floor is basalt, and vanilla's scattered copper would read as native copper everywhere.
      */
-    private static boolean inDeposit(ServerLevel level, BlockPos at, BlockState s, Metal metal) {
-        if (BuiltInRegistries.BLOCK.getKey(s.getBlock()).getNamespace().equals("fts_geology")) return true;
+    private static boolean inDeposit(ServerLevel level, BlockPos at, BlockState s, Metal metal, boolean pipes) {
+        if (ownMineral(s)) return true;
         BlockPos.MutableBlockPos n = new BlockPos.MutableBlockPos();
         for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
             n.setWithOffset(at, d);
             if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, n)) continue;
             BlockState t = level.getBlockState(n);
             RockTypes.Rock r = RockTypes.classify(t);
-            if (r == RockTypes.Rock.ORE && BuiltInRegistries.BLOCK.getKey(t.getBlock()).getNamespace().equals("fts_geology"))
-                return true;
-            if (metal == Metal.KIMBERLITE && (t.is(com.jeladastudios.ftsgeology.registry.ModBlocks.PERIDOTITE.get())
+            if (r == RockTypes.Rock.ORE && ownMineral(t)) return true;
+            if (pipes && metal == Metal.KIMBERLITE && (t.is(com.jeladastudios.ftsgeology.registry.ModBlocks.PERIDOTITE.get())
                     || t.is(com.jeladastudios.ftsgeology.registry.ModBlocks.SERPENTINITE.get()))) return true;
         }
         return false;
+    }
+
+    /** Whether a block is one only deposits lay: the mod's, but not a rock ore. */
+    private static boolean ownMineral(BlockState s) {
+        return BuiltInRegistries.BLOCK.getKey(s.getBlock()).getNamespace().equals("fts_geology")
+                && com.jeladastudios.ftsgeology.registry.RockOreBlocks.rockOf(s.getBlock()) == null;
     }
 
     /** Assays the soil at a point. Only loaded ground is gone through. */
@@ -117,6 +125,7 @@ public final class SoilSampling {
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         int floor = Math.max(level.getMinBuildHeight(), at.getY() - DOWN);
         int top = Math.min(level.getMaxBuildHeight() - 1, at.getY() + UP);
+        boolean pipes = OreSystems.pipeGround(level, at.getX(), at.getZ());
         for (int dx = -ACROSS; dx <= ACROSS; dx++) {
             for (int dz = -ACROSS; dz <= ACROSS; dz++) {
                 m.set(at.getX() + dx, at.getY(), at.getZ() + dz);
@@ -126,8 +135,13 @@ public final class SoilSampling {
                     BlockState s = level.getBlockState(m.setY(y));
                     if (s.isAir()) continue;
                     Metal metal = metal(s, w);
-                    if (metal == null) continue;
-                    if (!inDeposit(level, m, s, metal)) w[0] *= SCATTERED;
+                    if (metal == null) {
+                        if (!pipes || !s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.SERPENTINITE.get())) continue;
+                        metal = Metal.KIMBERLITE;
+                        w[0] = PIPE_ROCK;
+                    } else if (!inDeposit(level, m, s, metal, pipes)) {
+                        w[0] *= SCATTERED;
+                    }
                     double depth = Math.max(0, at.getY() - y);
                     // Metal climbs through the weathered rock more readily than it spreads sideways through soil.
                     double f = w[0] / (1 + (h2 + 0.36 * depth * depth) / (HALO * HALO));
