@@ -42,9 +42,9 @@ import java.util.Map;
  *
  * <p>The stretches looked after are those within {@code quakeFeltRange} of a player and within
  * {@code seismographRange} of a seismograph. A quake a player feels is a quake as ever: warned of, felt, broken
- * along its fault (from 5.5 up) with the parts nobody has loaded waiting for them; one nobody feels is only filed for
- * the seismographs, which read it off when they next look. A rupture resets the clocks of the stretches it ran
- * along.</p>
+ * along its fault (from 5.5 up, unless it is deep in the slab) with the parts nobody has loaded waiting for them; one
+ * nobody feels is only filed for the seismographs, which read it off when they next look. A rupture resets the clocks
+ * of the stretches it ran along; one deep in the slab runs along nothing, and resets only its own.</p>
  */
 public final class FaultClocks {
 
@@ -277,16 +277,25 @@ public final class FaultClocks {
                 clocks.last.put(k, now - age);
                 clocks.setDirty();
             }
-            double age = Math.max(0, now - clocks.last.get(k));
-            // Rayleigh renewal with this mean: the chance it goes in the next ticks, given it has held this long.
-            double a = Math.PI / 4.0 / (mean * mean);
-            double p = 1.0 - Math.exp(-a * ((age + ticks) * (age + ticks) - age * age));
             rolled++;
-            if (level.random.nextDouble() < p) due.add(s);
+            if (level.random.nextDouble() < breakChance(now - clocks.last.get(k), mean, ticks)) due.add(s);
         }
         for (Segment s : due) breakAt(level, clocks, s, players);
         if (GeyserConfig.SMALL_QUAKES.get()) smallQuakes(level, near, cells, ticks, players);
     }
+
+    /**
+     * Rayleigh renewal with this mean: the chance a stretch goes in the next ticks, given it has held this long. Only
+     * held that long by the odds up to {@link #OVERDUE} means, which seven in a thousand of watched stretches get past:
+     * one nobody came near for years is no more ready to go than that, or coming back sets the whole boundary off.
+     */
+    static double breakChance(double held, double mean, int ticks) {
+        double age = Mth.clamp(held, 0, OVERDUE * mean);
+        double a = Math.PI / 4.0 / (mean * mean);
+        return 1.0 - Math.exp(-a * ((age + ticks) * (age + ticks) - age * age));
+    }
+
+    private static final double OVERDUE = 2.5;
 
     /**
      * The small quakes between the large ones, 2.5 to 5: each stretch has them at its own rate by its stress, sizes by
@@ -341,39 +350,12 @@ public final class FaultClocks {
     /** One stretch lets go. */
     private static void breakAt(ServerLevel level, Clocks clocks, Segment s, List<ServerPlayer> players) {
         double m = magnitude(s.type(), level.random);
+        double depthM = Earthquake.quakeDepthMetres(s.type(), m, level.random);
+        boolean inSlab = depthM > Earthquake.DEEPEST_RUPTURE;
         long now = level.getGameTime();
         broke++;
-        // The rupture runs along the fault both ways: the stretches it crossed have let go too.
-        int half = QuakePlanner.ruptureLengthBlocks(m) / 2;
-        Long2ObjectOpenHashMap<Segment> cells = CELLS.get(level.dimension());
-        int r = half / SEG + 1, ccx = Math.floorDiv(s.x(), SEG), ccz = Math.floorDiv(s.z(), SEG);
-        for (int cx = ccx - r; cx <= ccx + r; cx++) {
-            for (int cz = ccz - r; cz <= ccz + r; cz++) {
-                long k = cell(cx, cz);
-                Segment o = cells.get(k);
-                if (o == null || o == NONE || o.type() != s.type()) continue;
-                double d2 = Mth.square((double) o.x() - s.x()) + Mth.square((double) o.z() - s.z());
-                if (d2 > Mth.square((double) half + SEG / 2)) continue;
-                clocks.last.put(k, now);
-            }
-        }
-        // What the rupture let go of is passed on to the stretches just beyond its ends: they are loaded the more, and
-        // brought nearer their own breaking, as each great quake on the North Anatolian Fault from 1939 to 1999 brought on
-        // the next one west of it. Each by up to a third of its cycle, the more the nearer.
-        int beyond = r + 2;
-        for (int cx = ccx - beyond; cx <= ccx + beyond; cx++) {
-            for (int cz = ccz - beyond; cz <= ccz + beyond; cz++) {
-                long k = cell(cx, cz);
-                Segment o = cells.get(k);
-                if (o == null || o == NONE || o.type() != s.type() || !clocks.last.containsKey(k)) continue;
-                double d = Math.sqrt(Mth.square((double) o.x() - s.x()) + Mth.square((double) o.z() - s.z()));
-                if (d <= half + SEG / 2.0 || d > half + SEG * 2.5) continue;
-                double push = (1.0 - (d - half - SEG / 2.0) / (SEG * 2.0)) * meanTicks(o) / 3.0;
-                clocks.last.put(k, clocks.last.get(k) - (long) Math.max(0, push));
-                loaded++;
-            }
-        }
-        clocks.last.put(cell(ccx, ccz), now);
+        if (!inSlab) ranAlong(level, clocks, s, m, now);
+        clocks.last.put(cell(Math.floorDiv(s.x(), SEG), Math.floorDiv(s.z(), SEG)), now);
         clocks.setDirty();
 
         // Felt by anyone? Then it is a quake as any; otherwise only the seismographs hear of it.
@@ -406,24 +388,56 @@ public final class FaultClocks {
             felt++;
             if (m >= Aftershocks.RUPTURE_MIN) {
                 // A great earthquake may be announced minutes before by a smaller one on the same spot.
-                if (!Aftershocks.foreshock(level, epi, s.type(), m, s.strikeX(), s.strikeZ())) {
-                    Earthquake.trigger(level, epi, s.type(), m, s.strikeX(), s.strikeZ());
+                if (inSlab || !Aftershocks.foreshock(level, epi, s.type(), m, s.strikeX(), s.strikeZ())) {
+                    Earthquake.natural(level, epi, s.type(), m, s.strikeX(), s.strikeZ(), depthM, false);
                 }
             } else {
-                Earthquake.tremor(level, epi, s.type(), m, s.strikeX(), s.strikeZ(), false);
+                Earthquake.tremor(level, epi, s.type(), m, s.strikeX(), s.strikeZ(), false, depthM);
             }
         } else if (faintly) {
             // Far off: only a faint tremor where anyone is, and the instruments' record; its ground waits unbroken.
             felt++;
-            Earthquake.tremor(level, epi, s.type(), m, s.strikeX(), s.strikeZ(), false);
+            Earthquake.tremor(level, epi, s.type(), m, s.strikeX(), s.strikeZ(), false, depthM);
         } else {
             filed++;
-            com.jeladastudios.ftsgeology.instrument.SeismicNetwork.record(level, epi, s.type(), m,
-                    Earthquake.quakeDepthMetres(s.type(), m, level.random));
+            com.jeladastudios.ftsgeology.instrument.SeismicNetwork.record(level, epi, s.type(), m, depthM);
         }
-        com.jeladastudios.ftsgeology.util.Diagnostics.info("fault clock: M{} {} at {} {}, {} blocks from the nearest player: {}",
-                String.format(Locale.ROOT, "%.1f", m), s.type(), s.x(), s.z(),
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("fault clock: M{} {} at {} {}, {} deep, {} blocks from the nearest player: {}",
+                String.format(Locale.ROOT, "%.1f", m), s.type(), s.x(), s.z(), com.jeladastudios.ftsgeology.tectonics.DepthScale.format(depthM),
                 nearest == Double.MAX_VALUE ? "-" : String.valueOf((int) nearest), anyone ? "felt" : faintly ? "felt faintly" : "filed for the seismographs");
+    }
+
+    /** A rupture runs along the fault both ways: the stretches it crossed have let go too. */
+    private static void ranAlong(ServerLevel level, Clocks clocks, Segment s, double m, long now) {
+        int half = QuakePlanner.ruptureLengthBlocks(m) / 2;
+        Long2ObjectOpenHashMap<Segment> cells = CELLS.get(level.dimension());
+        int r = half / SEG + 1, ccx = Math.floorDiv(s.x(), SEG), ccz = Math.floorDiv(s.z(), SEG);
+        for (int cx = ccx - r; cx <= ccx + r; cx++) {
+            for (int cz = ccz - r; cz <= ccz + r; cz++) {
+                long k = cell(cx, cz);
+                Segment o = cells.get(k);
+                if (o == null || o == NONE || o.type() != s.type()) continue;
+                double d2 = Mth.square((double) o.x() - s.x()) + Mth.square((double) o.z() - s.z());
+                if (d2 > Mth.square((double) half + SEG / 2)) continue;
+                clocks.last.put(k, now);
+            }
+        }
+        // What the rupture let go of is passed on to the stretches just beyond its ends: they are loaded the more, and
+        // brought nearer their own breaking, as each great quake on the North Anatolian Fault from 1939 to 1999 brought on
+        // the next one west of it. Each by up to a third of its cycle, the more the nearer.
+        int beyond = r + 2;
+        for (int cx = ccx - beyond; cx <= ccx + beyond; cx++) {
+            for (int cz = ccz - beyond; cz <= ccz + beyond; cz++) {
+                long k = cell(cx, cz);
+                Segment o = cells.get(k);
+                if (o == null || o == NONE || o.type() != s.type() || !clocks.last.containsKey(k)) continue;
+                double d = Math.sqrt(Mth.square((double) o.x() - s.x()) + Mth.square((double) o.z() - s.z()));
+                if (d <= half + SEG / 2.0 || d > half + SEG * 2.5) continue;
+                double push = (1.0 - (d - half - SEG / 2.0) / (SEG * 2.0)) * meanTicks(o) / 3.0;
+                clocks.last.put(k, clocks.last.get(k) - (long) Math.max(0, push));
+                loaded++;
+            }
+        }
     }
 
     /** The largest a boundary of this kind breaks in. */

@@ -190,6 +190,24 @@ public final class Earthquake {
         trigger(level, epicentre, type, magnitude, strikeX, strikeZ, forced, false);
     }
 
+    /** The deepest a quake of nature's breaks the surface from, metres: those in a sinking slab are felt and leave no scarp. */
+    static final double DEEPEST_RUPTURE = 50_000.0;
+
+    /**
+     * A quake nature sets off, broken this deep: from the crust it breaks the ground, from the slab under it it only
+     * shakes. Not in {@link #trigger}: a command's or a lesson's quake breaks the ground at whatever depth it has.
+     */
+    static void natural(ServerLevel level, BlockPos at, FaultType type, double magnitude, double strikeX, double strikeZ,
+                        double depthM, boolean aftershock) {
+        if (depthM > DEEPEST_RUPTURE) {
+            tremor(level, at, type, magnitude, strikeX, strikeZ, aftershock, depthM);
+            return;
+        }
+        depthOnce(depthM);
+        trigger(level, at, type, magnitude, strikeX, strikeZ, false, aftershock);
+        depthOnce(Double.NaN);
+    }
+
     /** @param aftershock true for one of another quake's aftershocks, which has none of its own */
     public static void trigger(ServerLevel level, BlockPos epicentre, FaultType type,
                                double magnitude, double strikeX, double strikeZ, boolean forced, boolean aftershock) {
@@ -249,7 +267,8 @@ public final class Earthquake {
         }
         if (trace.isEmpty()) return;
 
-        double depthM = Double.isNaN(nextDepthMetres) ? quakeDepthMetres(type, magnitude, level.random) : nextDepthMetres;
+        // What breaks the ground breaks in the crust, unless a lesson asked for a depth.
+        double depthM = Double.isNaN(nextDepthMetres) ? crustalDepthMetres(type, level.random) : nextDepthMetres;
         nextDepthMetres = Double.NaN;
         boolean mayBreak = GeyserConfig.QUAKES_BREAK_BUILDS.get();
         long seed = level.random.nextLong();
@@ -276,7 +295,7 @@ public final class Earthquake {
         List<QuakePlanner.TracePoint> felt = FeltShaking.rupture(trace, magnitude);
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new com.jeladastudios.ftsgeology.api.QuakeEvent(
                 level, epicentreOnFault, magnitude, depthM, startAt, true, aftershock, faultName(type), sx, sz, points(felt)));
-        announce(level, trace, epicentreOnFault, type, magnitude, depthM, aftershock, startAt);
+        announce(level, trace, epicentreOnFault, type.name().toLowerCase(Locale.ROOT), magnitude, depthM, aftershock, startAt);
         // Its waves go out from the rupture as it runs, and are felt wherever each player is.
         FeltShaking.start(level, epicentreOnFault, felt, magnitude, depthM, startAt);
         // And the fault goes on slipping for days.
@@ -319,8 +338,8 @@ public final class Earthquake {
                     snap.shield = p.shield();
                     QuakePlanner.Plan plan = QuakePlanner.plan(snap, trace, epicentreOnFault, type,
                             magnitude, depthM, new Random(seed), mayBreak);
-                    com.jeladastudios.ftsgeology.util.Diagnostics.info("quake plan: {} edits in {} ms",
-                            plan.edits().size(), (System.nanoTime() - p0) / 1_000_000);
+                    com.jeladastudios.ftsgeology.util.Diagnostics.info("quake plan: {} edits in {} ms, M{} {} deep",
+                            plan.edits().size(), (System.nanoTime() - p0) / 1_000_000, String.format(Locale.ROOT, "%.1f", magnitude), DepthScale.format(depthM));
                     return plan;
                 }, Util.backgroundExecutor())
                 .thenAcceptAsync(plan -> {
@@ -340,8 +359,8 @@ public final class Earthquake {
     }
 
     /**
-     * A quake too small to break the ground, or one out where nobody is: filed for the instruments, and felt by
-     * whoever is near enough, but with no rupture. An aftershock's smaller jolts are these.
+     * A quake too small to break the ground, too deep to, or one out where nobody is: filed for the instruments, and
+     * felt by whoever is near enough, but with no rupture. An aftershock's smaller jolts are these.
      */
     public static void tremor(ServerLevel level, BlockPos at, FaultType type, double magnitude,
                               double strikeX, double strikeZ, boolean aftershock) {
@@ -352,18 +371,35 @@ public final class Earthquake {
     public static void tremor(ServerLevel level, BlockPos at, FaultType type, double magnitude,
                               double strikeX, double strikeZ, boolean aftershock, double depthM) {
         if (!GeyserConfig.QUAKES_ENABLED.get() || type == FaultType.INTERIOR || !hasPlates(level)) return;
+        long startAt = level.getGameTime() + GeyserConfig.QUAKE_WARNING_TICKS.get();
+        List<QuakePlanner.TracePoint> shaken = shake(level, at, type, kindKey(type, depthM), magnitude, strikeX, strikeZ, aftershock, depthM, startAt);
+        ShakingDamage.start(level, at, shaken, magnitude, depthM, startAt);
+        Landslides.start(level, at, shaken, magnitude, depthM, startAt);
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("tremor: M{} at {} {}{}, {} deep",
+                String.format(Locale.ROOT, "%.1f", magnitude), at.getX(), at.getZ(), aftershock ? ", an aftershock" : "", DepthScale.format(depthM));
+    }
+
+    /**
+     * A quake a producing oil field brings on itself, its reservoir this deep: filed as what its faults are, told as
+     * what it is, felt, and the ground left as it is.
+     */
+    public static void induced(ServerLevel level, BlockPos at, double magnitude, double strikeX, double strikeZ, double depthM) {
+        if (!GeyserConfig.QUAKES_ENABLED.get() || !hasPlates(level)) return;
+        long startAt = level.getGameTime() + GeyserConfig.QUAKE_WARNING_TICKS.get();
+        shake(level, at, FaultType.DIVERGENT, "induced", magnitude, strikeX, strikeZ, false, depthM, startAt);
+    }
+
+    /** What every quake with no rupture does: filed for the instruments, told, felt. The points it is felt from. */
+    private static List<QuakePlanner.TracePoint> shake(ServerLevel level, BlockPos at, FaultType type, String kind, double magnitude,
+                                                       double strikeX, double strikeZ, boolean aftershock, double depthM, long startAt) {
         com.jeladastudios.ftsgeology.instrument.SeismicNetwork.record(level, at, type, magnitude, depthM);
         List<QuakePlanner.TracePoint> trace = List.of(new QuakePlanner.TracePoint(at.getX(), at.getZ(), strikeX, strikeZ, 0.0));
-        long startAt = level.getGameTime() + GeyserConfig.QUAKE_WARNING_TICKS.get();
         List<QuakePlanner.TracePoint> shaken = FeltShaking.rupture(trace, magnitude);
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new com.jeladastudios.ftsgeology.api.QuakeEvent(
                 level, at, magnitude, depthM, startAt, false, aftershock, faultName(type), strikeX, strikeZ, points(shaken)));
-        announce(level, trace, at, type, magnitude, depthM, aftershock, startAt);
+        announce(level, trace, at, kind, magnitude, depthM, aftershock, startAt);
         FeltShaking.start(level, at, shaken, magnitude, depthM, startAt);
-        ShakingDamage.start(level, at, shaken, magnitude, depthM, startAt);
-        Landslides.start(level, at, shaken, magnitude, depthM, startAt);
-        com.jeladastudios.ftsgeology.util.Diagnostics.info("tremor: M{} at {} {}{}",
-                String.format(Locale.ROOT, "%.1f", magnitude), at.getX(), at.getZ(), aftershock ? ", an aftershock" : "");
+        return shaken;
     }
 
     /**
@@ -616,22 +652,38 @@ public final class Earthquake {
 
 
     /**
-     * How deep a quake breaks, in metres. Crustal faults break between a few kilometres and the bottom of the brittle
-     * crust, twenty or so. A subduction zone's great quakes are on its megathrust, ten to forty-five kilometres down;
-     * of its smaller ones some are in the slab under it, from sixty kilometres to a few hundred, and so is the odd one
-     * under a collision belt, as under the Hindu Kush.
+     * How deep a quake breaks, in metres: in the crust ({@link #crustalDepthMetres}), or for some of the smaller ones
+     * of a subduction zone in the slab under it, from sixty kilometres to a few hundred, and so the odd one under a
+     * collision belt, as under the Hindu Kush.
      */
     public static double quakeDepthMetres(FaultType type, double magnitude, RandomSource rng) {
+        if (magnitude < 7.5) {
+            if (type == FaultType.CONVERGENT_COLLISION && rng.nextDouble() < 0.1) return (70 + 130 * rng.nextDouble()) * 1000.0;
+            if (type == FaultType.CONVERGENT_SUBDUCTION && rng.nextDouble() < 0.3) return (60 + 400 * Math.pow(rng.nextDouble(), 1.6)) * 1000.0;
+        }
+        return crustalDepthMetres(type, rng);
+    }
+
+    /**
+     * How deep a quake in the crust breaks, in metres. Crustal faults break between a few kilometres and the bottom of
+     * the brittle crust, twenty or so. A subduction zone's great quakes are on its megathrust, ten to forty-five
+     * kilometres down. An aftershock breaks here too: only a shallow main shock has a sequence.
+     */
+    static double crustalDepthMetres(FaultType type, RandomSource rng) {
         double km = switch (type) {
             case TRANSFORM -> 5 + 13 * rng.nextDouble();
             case DIVERGENT -> 3 + 9 * rng.nextDouble();
-            case CONVERGENT_COLLISION -> magnitude < 7.5 && rng.nextDouble() < 0.1
-                    ? 70 + 130 * rng.nextDouble() : 8 + 17 * rng.nextDouble();
-            case CONVERGENT_SUBDUCTION -> magnitude < 7.5 && rng.nextDouble() < 0.3
-                    ? 60 + 400 * Math.pow(rng.nextDouble(), 1.6) : 10 + 35 * rng.nextDouble();
+            case CONVERGENT_COLLISION -> 8 + 17 * rng.nextDouble();
+            case CONVERGENT_SUBDUCTION -> 10 + 35 * rng.nextDouble();
             case INTERIOR -> 5 + 15 * rng.nextDouble();
         };
         return km * 1000.0;
+    }
+
+    /** What the news calls a quake with no rupture at this depth: under a thrust's belt, the slab is what broke, not the thrust. */
+    private static String kindKey(FaultType type, double depthM) {
+        boolean thrust = type == FaultType.CONVERGENT_SUBDUCTION || type == FaultType.CONVERGENT_COLLISION;
+        return thrust && depthM > DEEPEST_RUPTURE ? "deep_slab" : type.name().toLowerCase(Locale.ROOT);
     }
 
     /**
@@ -640,12 +692,12 @@ public final class Earthquake {
      * at the speed of the waves, so a player far out has seconds to spare. It was told the moment the rupture was set
      * off, ten seconds before the ground broke; no instrument knows of a quake before its waves come.
      */
-    private static void announce(ServerLevel level, List<QuakePlanner.TracePoint> trace, BlockPos at, FaultType type,
+    private static void announce(ServerLevel level, List<QuakePlanner.TracePoint> trace, BlockPos at, String kindKey,
                                  double magnitude, double depthMetres, boolean aftershock, long leaves) {
         // The magnitude is formatted here, not in the lang file: Minecraft's translation formatter
         // only understands %s, %d and positional %N$s, and throws on a %.1f.
         String m = String.format(Locale.ROOT, "%.1f", magnitude);
-        Component kind = Component.translatable("quake.fts_geology.kind." + type.name().toLowerCase(Locale.ROOT));
+        Component kind = Component.translatable("quake.fts_geology.kind." + kindKey);
         Component msg = Component.translatable(aftershock ? "message.fts_geology.aftershock" : "message.fts_geology.earthquake",
                 m, kind, DepthScale.format(depthMetres)).withStyle(ChatFormatting.RED);
         double radius = 260 + magnitude * 60;
