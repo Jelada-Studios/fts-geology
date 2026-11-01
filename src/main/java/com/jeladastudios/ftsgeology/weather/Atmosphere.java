@@ -295,6 +295,11 @@ public final class Atmosphere {
         double c = t <= 1 ? -5 + 25 * t : 20 + 10 * (t - 1);
         double metres = Math.max(0, Meteorology.climateAltitude(level, pos));
         c -= 6.5 * metres / 1000.0;
+        return withWeather(level, pos, ahead, rain, c);
+    }
+
+    /** A place's climate {@code c}, degrees C, with the day's round, the highs and lows and the rain on it. */
+    static double withWeather(ServerLevel level, BlockPos pos, long ahead, double rain, double c) {
         long day = (level.getDayTime() + ahead) % 24000;
         // The day's round: warmest early in the afternoon (8000 is two o'clock), coldest in the small hours.
         c += 4.5 * Math.cos((day - 8000) / 24000.0 * Math.PI * 2);

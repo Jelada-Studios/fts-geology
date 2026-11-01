@@ -69,6 +69,21 @@ public final class ColumnClimate {
     }
 
     /**
+     * The mean temperature of a day at a block, degrees Celsius, on the terms the snow line and the belts are drawn on:
+     * the year's mean at the sea with {@code warmth} of the year's swing on it (see SeasonLine), the lines' own wavering,
+     * and the cooling with height over the sea; below the sea it is the sea's. Only the temperature noise is read: the
+     * whole climate asks for the continentalness and erosion, which in the relief world are its own ground.
+     */
+    public static double today(ServerLevel level, net.minecraft.core.BlockPos pos, double warmth) {
+        int qx = QuartPos.fromBlock(pos.getX()), qz = QuartPos.fromBlock(pos.getZ()), sea = level.getSeaLevel();
+        double t = level.getChunkSource().randomState().sampler().temperature().compute(
+                new net.minecraft.world.level.levelgen.DensityFunction.SinglePointContext(QuartPos.toBlock(qx), 0, QuartPos.toBlock(qz)));
+        At c = new At(Climate.unquantizeCoord(Climate.quantizeCoord((float) t)), 0);
+        double seaC = c.yearAtSea() + c.swing() * warmth + AltitudeBelts.waver(pos.getX(), pos.getZ());
+        return AltitudeBelts.at(seaC, Math.max(pos.getY(), sea), sea, metres());
+    }
+
+    /**
      * The four corners of a chunk from the generator the mod's world is built with, for a surface rule, which has no
      * level to ask; null where none is bound.
      */

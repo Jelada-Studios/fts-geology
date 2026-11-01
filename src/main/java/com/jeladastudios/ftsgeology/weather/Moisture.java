@@ -369,11 +369,12 @@ public final class Moisture {
 
     /** A line on the air at a place, for the commands. */
     public static String describe(ServerLevel level, BlockPos pos) {
-        double q = vapour(level, pos);
-        if (Double.isNaN(q)) return "the air's water is not worked out here";
-        double t = Atmosphere.temperature(level, pos);
-        return String.format(Locale.ROOT, "air: %.1f g/kg of vapour, %.0f%% humidity at %.1f C, dew point %.1f C, fog %.2f; the column holds %.2f of its water",
-                q, 100 * humidity(level, pos), t, dewPoint(q), fog(level, pos), column(level, pos.getX(), pos.getZ()));
+        double rh = humidity(level, pos);
+        if (Double.isNaN(rh)) return "the air's water is not worked out here";
+        // The share as the hygrometer shows it, at the warmth the thermometer shows; the air itself goes on its own.
+        double t = Meteorology.temperature(level, pos), q = rh * saturation(t);
+        return String.format(Locale.ROOT, "air: %.1f g/kg of vapour, %.0f%% humidity at %.1f C, dew point %.1f C, fog %.2f; the column holds %.2f of its water; the air worked at %.1f C, %.1f g/kg",
+                q, 100 * rh, t, dewPoint(q), fog(level, pos), column(level, pos.getX(), pos.getZ()), Atmosphere.temperature(level, pos), vapour(level, pos));
     }
 
     public static String summary() {
