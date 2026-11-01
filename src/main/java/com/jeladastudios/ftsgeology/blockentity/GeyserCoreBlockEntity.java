@@ -487,10 +487,12 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                 }
                 if (capped) {
                     latentSteam = 0.0;          // drawn off through the turbine, never built into an eruption
+                    warningSeconds = 0;         // the warning only counts while it is free to go off
                 } else if (drawnSilent) {
                     // The wells have its water: it only steams, as Beowawe's and Steamboat Springs' geysers did once
                     // the geothermal wells round them were drilled.
                     latentSteam = 0.0;
+                    warningSeconds = 0;
                 } else if (pressure >= erupt && warningSeconds >= WARNING_SECONDS) {
                     beginEruption(level, pos, mouth);
                 }
