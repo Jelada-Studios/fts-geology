@@ -14,9 +14,10 @@ import net.minecraft.server.level.ServerLevel;
  * says plate interior. Read off the fields the ground itself was laid by, which take no ground to work out. Click by
  * click: nothing that runs every tick should ask this.
  *
- * @param here     the plate reading at the column, the mountains' faults among it: the line the fault's clocks go by
- * @param boundary the plate and boundary to name: a rift's own where the column lies in one, otherwise {@code here}.
- *                 Where boundaries meet, the column's reading can be an ocean's plate on a rift's floor
+ * @param here     the plate reading at the column, the mountains' faults among it: the plate to name, as the GPS does,
+ *                 and the line the fault's clocks go by
+ * @param boundary the boundary to name: a rift's own where the column lies in one, otherwise {@code here}. Where
+ *                 boundaries meet, the column's reading can be an ocean's plate on a rift's floor
  * @param setting  what the column stands in. An arc or a belt is not always the nearest boundary's: well behind a trench
  *                 the nearest line is often another one
  */
@@ -67,6 +68,17 @@ public record GroundReading(PlateSample here, PlateSample boundary, Setting sett
     /** On a named mountain's ground, a young range whatever the plates under its crop would have made of it. */
     private static boolean named(int x, int z) {
         return DemLibrary.landmarksReady() && LandmarkSites.near(TerrainContext.seed(), TerrainContext.params(), x, z) != null;
+    }
+
+    /**
+     * Is the boundary named the line the column's own reading goes by? Two plates share one line, whichever side reads
+     * it; a mountain's fault borrows the plates' ids but is no rift, so the kind has to agree too.
+     */
+    public boolean clocksOnBoundary() {
+        if (here == boundary) return true;
+        long a = here.plateId(), b = here.neighbourId();
+        return here.boundaryType() == boundary.boundaryType()
+                && (a == boundary.plateId() && b == boundary.neighbourId() || a == boundary.neighbourId() && b == boundary.plateId());
     }
 
     /** Neither in a fault zone nor in anything a boundary raised: a plate interior, as far as an instrument can tell. */
