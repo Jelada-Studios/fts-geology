@@ -61,12 +61,11 @@ public final class InspectCommands {
             source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.hotspot_trail", dec(hot.trailAge() * 100, 0)).withStyle(ChatFormatting.LIGHT_PURPLE), false);
         }
 
-        // Depth reported in real units via the scale, not in blocks.
-        int surfaceY = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE,
-                at.getX(), at.getZ());
-        source.sendSuccess(() -> Component.translatable("command.fts_geology.scaled_crust_here_s_thick_typical_quake_", DepthScale.format(DepthScale.crustBaseMetres(level, surfaceY)), s.faultType() == FaultType.INTERIOR ? "n/a"
-                        : DepthScale.format(s.faultType().typicalQuakeDepth() * 1000.0))
-                .withStyle(ChatFormatting.DARK_AQUA), false);
+        if (s.faultType() != FaultType.INTERIOR) {
+            source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.typical_focus",
+                            DepthScale.format(s.faultType().typicalQuakeDepth() * 1000.0))
+                    .withStyle(ChatFormatting.DARK_AQUA), false);
+        }
 
         GeothermalSuitability.Suitability fit = GeothermalSuitability.at(level, at.getX(), at.getZ());
         source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.suitability", dec(fit.volcano(), 2), dec(fit.geyser(), 2), dec(fit.hotSpring(), 2)), false);

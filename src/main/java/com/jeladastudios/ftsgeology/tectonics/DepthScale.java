@@ -1,7 +1,6 @@
 package com.jeladastudios.ftsgeology.tectonics;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
-import net.minecraft.world.level.LevelReader;
 
 import java.util.Locale;
 
@@ -19,15 +18,29 @@ import java.util.Locale;
  * hypocentre at 300 km, a convection cell, the slab pulling a plate along. None of that needs
  * blocks to exist, and reporting it in real units is far more useful for teaching than counting
  * blocks would be.</p>
+ *
+ * <p>That is the story for a world someone else made. The mod's own worlds are drawn to a scale of their own, and
+ * what an instrument reads there is that: see {@link #readingMetresPerBlock()}.</p>
  */
 public final class DepthScale {
 
     private DepthScale() {}
 
 
-    /** How many metres one block of depth represents. */
+    /** How many metres one block of depth represents, for where a volcano's magma lies: not a reading, in any world. */
     public static double metresPerBlock() {
         return GeyserConfig.METRES_PER_BLOCK.get();
+    }
+
+    /**
+     * What a block of depth reads on an instrument: the world's own scale in the mod's own worlds, where a bed five
+     * blocks thick is fifty metres and not four hundred and fifty, and the setting in another's.
+     *
+     * <p>Server only, as the world's scale is known there; a core keeps the scale it was drilled at for its tooltip.</p>
+     */
+    public static double readingMetresPerBlock() {
+        double own = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.ownMetresPerBlock();
+        return own > 0 ? own : GeyserConfig.METRES_PER_BLOCK.get();
     }
 
     /**
@@ -49,11 +62,6 @@ public final class DepthScale {
         return own > 0 ? own : GeyserConfig.METRES_PER_BLOCK_HORIZONTAL.get();
     }
 
-
-    /** Depth in metres of the very bottom of the buildable world, i.e. the base of our scaled crust. */
-    public static double crustBaseMetres(LevelReader level, int surfaceY) {
-        return (surfaceY - level.getMinBuildHeight()) * metresPerBlock();
-    }
 
     /**
      * Formats a depth for display, switching to kilometres once it gets large - so a shallow

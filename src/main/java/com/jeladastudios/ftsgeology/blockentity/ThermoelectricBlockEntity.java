@@ -75,7 +75,7 @@ public class ThermoelectricBlockEntity extends BlockEntity {
 
     private void measure(ServerLevel level, BlockPos pos) {
         Direction h = hotFace();
-        double air = com.jeladastudios.ftsgeology.weather.Meteorology.temperature(level, pos);
+        double air = com.jeladastudios.ftsgeology.weather.Atmosphere.temperature(level, pos);
         double hotSide = heatOf(level, pos.relative(h), h.getOpposite());
         hot = Double.isNaN(hotSide) ? air : hotSide;
         double[] c = coldOf(level, pos.relative(h.getOpposite()), air);

@@ -444,11 +444,11 @@
 	hotspotFeatureBoost = 4.5
 
 [depth]
-	#How many real metres one block of depth stands for when deep things are reckoned: crust
-	#thickness, quake and magma depth. A 384-block world stands in for tens of kilometres of
-	#crust; at the default it spans roughly 35 km. It never moves terrain, though it does set
-	#how deep a volcano's swarm lies. The terrain of the mod's own worlds is drawn at its own
-	#scale whatever this says: see metresPerBlockHorizontal.
+	#How many real metres one block of depth stands for, in worlds the mod did not make: what the
+	#hammer, the core and the ore survey read. A 384-block world stands in for tens of kilometres
+	#of crust; at the default it spans roughly 35 km. In the mod's own worlds those instruments
+	#read the world's own scale: 10 metres a block in the tall and relief worlds, 25 in the normal
+	#one. It never moves terrain, but in every world it sets how deep a volcano's swarm lies.
 	#Range: 1.0 ~ 5000.0
 	metresPerBlock = 90.0
 	#How many real metres one block of HORIZONTAL distance represents.
