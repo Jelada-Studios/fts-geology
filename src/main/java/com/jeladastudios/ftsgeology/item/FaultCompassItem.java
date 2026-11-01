@@ -70,10 +70,10 @@ public class FaultCompassItem extends Item {
         List<Component> out = new ArrayList<>();
         PlateSample here = r.here(), s = r.boundary();
         out.add(Component.translatable("message.fts_geology.compass.plate",
-                TectonicMap.plateCode(s.plateId()),
-                Component.translatable(kindKey(s.plateKind())),
-                String.format(Locale.ROOT, "%.1f", s.plateSpeed() * PlateSample.CM_PER_YEAR),
-                bearing(s.plateBearing())).withStyle(ChatFormatting.GOLD));
+                TectonicMap.plateCode(here.plateId()),
+                Component.translatable(kindKey(here.plateKind())),
+                String.format(Locale.ROOT, "%.1f", here.plateSpeed() * PlateSample.CM_PER_YEAR),
+                bearing(here.plateBearing())).withStyle(ChatFormatting.GOLD));
 
         if (r.nothingNear()) {
             // Plate interior. Saying "no fault found" would be wrong - there is one, it is just
@@ -115,6 +115,14 @@ public class FaultCompassItem extends Item {
             out.add(Component.translatable("message.fts_geology.compass.activity",
                     String.valueOf(Math.round(s.stress() * 100)),
                     Component.translatable(activityKey(s.stress()))).withStyle(ChatFormatting.WHITE));
+        }
+
+        // A rift named where boundaries meet need not be the line the clocks go by: near either, say which one they do.
+        if (!r.clocksOnBoundary() && Math.min(here.faultDistance(), s.faultDistance()) <= TRENCH_REACH) {
+            out.add(Component.translatable("message.fts_geology.compass.past_elsewhere",
+                    Component.translatable(typeKey(here.boundaryType())),
+                    String.valueOf(Math.round(here.faultDistance())),
+                    bearing(compass(here.faultNormalX(), here.faultNormalZ()))).withStyle(ChatFormatting.GRAY));
         }
 
         // The fault's past, read off the layers it broke: only in a trench dug across it, where they show.

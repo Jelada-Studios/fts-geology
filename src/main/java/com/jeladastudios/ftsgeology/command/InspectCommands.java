@@ -43,12 +43,18 @@ public final class InspectCommands {
 
         source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics_s_s", at.getX(), at.getZ())
                 .withStyle(ChatFormatting.GOLD), false);
-        source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.plate", TectonicMap.plateCode(s.plateId()), s.plateKind(), dec(s.plateBearing(), 0), dec(s.plateSpeed() * PlateSample.CM_PER_YEAR, 2)), false);
+        PlateSample here = reading.here();
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.plate", TectonicMap.plateCode(here.plateId()), here.plateKind(), dec(here.plateBearing(), 0), dec(here.plateSpeed() * PlateSample.CM_PER_YEAR, 2)), false);
         // In a rift, an arc or a belt the boundary's kind, however far past its fault zone the column lies.
         FaultType shown = reading.nothingNear() ? s.faultType() : s.boundaryType();
         source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.boundary", shown, dec(s.faultDistance(), 0))
                 .withStyle(colorOf(shown)), false);
-        source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.neighbour", TectonicMap.plateCode(s.neighbourId()), s.neighbourKind(), String.format(Locale.ROOT, "%+.2f", s.convergence() * PlateSample.CM_PER_YEAR), dec(s.shear() * PlateSample.CM_PER_YEAR, 2)), false);
+        // A rift lent across a junction parts two other plates: "against" would read as against the plate named above.
+        if (s.plateId() == here.plateId()) {
+            source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.neighbour", TectonicMap.plateCode(s.neighbourId()), s.neighbourKind(), String.format(Locale.ROOT, "%+.2f", s.convergence() * PlateSample.CM_PER_YEAR), dec(s.shear() * PlateSample.CM_PER_YEAR, 2)), false);
+        } else {
+            source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.between", TectonicMap.plateCode(s.plateId()), s.plateKind(), TectonicMap.plateCode(s.neighbourId()), s.neighbourKind(), String.format(Locale.ROOT, "%+.2f", s.convergence() * PlateSample.CM_PER_YEAR), dec(s.shear() * PlateSample.CM_PER_YEAR, 2)), false);
+        }
         if (s.faultType() == com.jeladastudios.ftsgeology.tectonics.FaultType.CONVERGENT_SUBDUCTION
                 || s.faultType() == com.jeladastudios.ftsgeology.tectonics.FaultType.CONVERGENT_COLLISION) {
             source.sendSuccess(() -> Component.translatable(s.downGoing()
