@@ -30,7 +30,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * A hand core drill: bores straight down from the block it is set on and brings up the core, a cylinder of every bed
  * it went through, as a {@link CoreSampleItem} to keep. The column the op command prints, in survival: the beds with
  * their real thickness, any deposit it went through named for the process that laid it, and where the water table
- * stands. A cave on the way is logged as a void and the drill goes on under it.
+ * stands. A cave on the way is logged as a void, lava as lava, and the drill goes on under them.
  */
 public class CoreDrillItem extends Item {
 
@@ -132,7 +132,9 @@ public class CoreDrillItem extends Item {
             if (s.is(Blocks.BEDROCK)) break;
             drilled++;
             int at = top.getY() - y;
-            String name = s.isAir() || !s.getFluidState().isEmpty() ? "void"
+            // A volcano's core block stands in its vent's lava: nothing a drill would tell apart.
+            String name = s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA) || s.is(ModBlocks.VOLCANO_CORE.get()) ? "lava"
+                    : s.isAir() || !s.getFluidState().isEmpty() ? "void"
                     : BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString();
             if (name.equals(run)) {
                 count++;

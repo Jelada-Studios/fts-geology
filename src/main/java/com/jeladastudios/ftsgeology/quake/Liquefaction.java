@@ -214,8 +214,8 @@ public final class Liquefaction {
         // together, and one standing half on sounder ground is torn across.
         boolean goes = level.random.nextDouble() < Math.min(0.9, 0.35 * (strength + 1.0));
         if (goes) {
-            // How far it goes down: a block at the onset, up to four in the strongest shaking, and more on one side of
-            // the ground than the other, so what stands on it leans as it sinks.
+            // How far it goes down: a block at the onset, two in the strongest shaking it can read (SINK is only the cap),
+            // and more on one side of the ground than the other, so what stands on it leans as it sinks.
             double tiltX = level.random.nextDouble() * 2 - 1, tiltZ = level.random.nextDouble() * 2 - 1;
             long settleAt = when.getAsLong();
             for (var e : bases.long2IntEntrySet()) {

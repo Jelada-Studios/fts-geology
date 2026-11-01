@@ -111,7 +111,7 @@ public final class LandmarkFaults {
         // said the mountain stood on a strike-slip fault.
         if (!inZone) {
             LandmarkSites.Site site = LandmarkSites.near(TerrainContext.seed(), TerrainContext.params(), x, z);
-            if (site != null) return belt(s, site, x, z);
+            if (site != null) return belt(level, s, site, x, z);
         }
         if (!named) return s;
         // Whichever boundary is nearer is the one a column reads.
@@ -122,13 +122,21 @@ public final class LandmarkFaults {
         double nx = sign * l.nx(), nz = sign * l.nz();
         double stress = inZone ? f.activity() * (0.35 + 0.5 * (1.0 - d / ZONE)) : 0.0;
         double convergence = f.closing() / PlateSample.CM_PER_YEAR, shear = f.shearing() / PlateSample.CM_PER_YEAR;
-        // On a thrust the mountain's side rides over: the plate the higher id is on, as downGoing() reads it.
+        return onSide(level, s, side >= 0, inZone ? f.type() : FaultType.INTERIOR, d, convergence, shear, nx, nz, stress, along);
+    }
+
+    /**
+     * A column on one side of a mountain's line. On a thrust the mountain's side rides over: the plate the higher id is
+     * on, as downGoing() reads it. The plate named moves as that plate does, whichever side the plates' own sample stood.
+     */
+    private static PlateSample onSide(ServerLevel level, PlateSample s, boolean over, FaultType type, double distance,
+                                      double convergence, double shear, double nx, double nz, double stress, double along) {
         long a = s.plateId(), b = s.neighbourId() != s.plateId() ? s.neighbourId() : s.plateId() ^ 0x5DEECE66DL;
         long hi = Long.compareUnsigned(a, b) >= 0 ? a : b, lo = hi == a ? b : a;
-        boolean over = side >= 0;
-        return new PlateSample(over ? hi : lo, PlateKind.CONTINENTAL, s.plateVelX(), s.plateVelZ(), over ? lo : hi,
-                PlateKind.CONTINENTAL, inZone ? f.type() : FaultType.INTERIOR, d, convergence, shear, nx, nz,
-                stress, along, s.beyond());
+        long plate = over ? hi : lo;
+        double[] v = TectonicMap.plateVelocity(level.getSeed(), plate);
+        return new PlateSample(plate, PlateKind.CONTINENTAL, v[0], v[1], over ? lo : hi, PlateKind.CONTINENTAL, type,
+                distance, convergence, shear, nx, nz, stress, along, s.beyond());
     }
 
     /** How active a named mountain's belt reads away from its fault. */
@@ -138,21 +146,17 @@ public final class LandmarkFaults {
      * A column on a named mountain's ground, away from the mountain's own fault: in a collision belt whose line runs
      * along the range, through the middle of the crop. The suture of the Alps runs at the Matterhorn's very foot.
      */
-    private static PlateSample belt(PlateSample s, LandmarkSites.Site site, int x, int z) {
+    private static PlateSample belt(ServerLevel level, PlateSample s, LandmarkSites.Site site, int x, int z) {
         double c = Math.cos(site.bearing()), sn = Math.sin(site.bearing());
         double dx = x - site.x(), dz = z - site.z();
         double along = dx * c + dz * sn, across = -dx * sn + dz * c;
         // Towards the range's line from the column.
         double sign = across >= 0 ? -1.0 : 1.0;
         double nx = sign * -sn, nz = sign * c;
-        long a = s.plateId(), b = s.neighbourId() != s.plateId() ? s.neighbourId() : s.plateId() ^ 0x5DEECE66DL;
-        long hi = Long.compareUnsigned(a, b) >= 0 ? a : b, lo = hi == a ? b : a;
-        boolean over = across >= 0;
         // The Himalaya close a couple of centimetres a year, the Alps a few millimetres.
         double closing = FAULTS[site.which()].beltClosing() / PlateSample.CM_PER_YEAR;
-        return new PlateSample(over ? hi : lo, PlateKind.CONTINENTAL, s.plateVelX(), s.plateVelZ(), over ? lo : hi,
-                PlateKind.CONTINENTAL, FaultType.CONVERGENT_COLLISION, Math.abs(across), closing, 0.2 * closing, nx, nz,
-                BELT_STRESS, along, s.beyond());
+        return onSide(level, s, across >= 0, FaultType.CONVERGENT_COLLISION, Math.abs(across), closing, 0.2 * closing, nx, nz,
+                BELT_STRESS, along);
     }
 
     /** The three faults laid out for this world, worked out once from its seed. Null where no mountain is raised. */

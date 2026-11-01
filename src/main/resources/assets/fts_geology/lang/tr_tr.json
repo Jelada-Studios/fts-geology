@@ -504,6 +504,7 @@
   "item.fts_geology.core_sample.header": "Karot %s, %s: %s delindi (%s blok)",
   "item.fts_geology.core_sample.bed": "  %s'den  %s  %s (%s)",
   "item.fts_geology.core_sample.void": "  %s'den  %s  boşluk: mağara",
+  "item.fts_geology.core_sample.lava": "  %s'den  %s  lav (erimiş kaya)",
   "item.fts_geology.core_sample.deposits": "Yataklar:",
   "item.fts_geology.core_sample.deposit": "  %s derinde  %s: %s",
   "item.fts_geology.core_sample.body": "  Bir %s içinden %s ile %s arası: %s blok, %s%%'i cevher",

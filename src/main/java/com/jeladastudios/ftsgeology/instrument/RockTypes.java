@@ -41,7 +41,7 @@ public final class RockTypes {
         MANTLE("mantle"),
         /** Display only: plain stone, the old floor nobody has named. */
         BASEMENT("basement"),
-        /** Display only: red with iron, which beds, soils and scoria all are. */
+        /** Display only: coloured by iron, which beds, soils and scoria all are. */
         STAINED("stained");
 
         private final String key;
@@ -185,8 +185,12 @@ public final class RockTypes {
                 || s.is(ModBlocks.VOLCANIC_BLACK_SAND.get())) return Rock.VOLCANIC;
         if (isSerpentinite(s)) return Rock.METAMORPHIC;
         if (isPeridotite(s)) return Rock.MANTLE;
-        // Red beds, laterite and fresh scoria are all these blocks, so the class names the colour and not a history.
-        if (s.is(Blocks.RED_TERRACOTTA) || s.is(Blocks.BROWN_TERRACOTTA) || s.is(Blocks.TERRACOTTA)) return Rock.STAINED;
+        // Red beds, laterite, fresh scoria and a badland's warm bands are all these blocks, so the class names the colour
+        // and not a history.
+        if (s.is(Blocks.RED_TERRACOTTA) || s.is(Blocks.BROWN_TERRACOTTA) || s.is(Blocks.TERRACOTTA)
+                || s.is(Blocks.ORANGE_TERRACOTTA) || s.is(Blocks.YELLOW_TERRACOTTA)) return Rock.STAINED;
+        // A badland's pale bands, and the pale rims of hot springs and reefs. The other dyes are nobody's strata.
+        if (s.is(Blocks.WHITE_TERRACOTTA) || s.is(Blocks.LIGHT_GRAY_TERRACOTTA)) return Rock.SEDIMENTARY;
         if (s.is(ModBlocks.OIL_SANDSTONE.get())) return Rock.SEDIMENTARY;
         Rock r = classify(s);
         // Another mod's ore: classify has no opinion of it, and the quakes need none, but the hammer can tell an ore.

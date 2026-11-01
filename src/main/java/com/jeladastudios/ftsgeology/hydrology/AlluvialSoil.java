@@ -17,9 +17,9 @@ import net.minecraft.world.level.block.StemBlock;
 /**
  * Crops grow faster on a floodplain.
  *
- * <p>A river in flood spreads the silt it carries over the plain beside it, and every flood lays down a fresh skin of
- * fine, rich ground: the Nile's valley, the plain between the Tigris and the Euphrates, the Ganges delta were farmed
- * first because of it. On the mod's alluvial plain a crop or a melon or pumpkin stem on tilled soil is
+ * <p>On Earth a river in flood spreads its silt over the plain beside it: the Nile's valley, the plain between the Tigris
+ * and the Euphrates, the Ganges delta were farmed first because of it. Here the bonus is the biome's and no flood's. On
+ * the mod's alluvial plain a crop or a melon or pumpkin stem on tilled soil is
  * {@code alluvialCropGrowth} times as likely to grow on each of its random ticks, so it ripens, and a stem fruits, that
  * many times as fast. Bone meal is not the soil's doing and is left as it is.</p>
  */

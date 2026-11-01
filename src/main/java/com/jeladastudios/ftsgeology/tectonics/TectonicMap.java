@@ -422,7 +422,7 @@ public final class TectonicMap {
      * always moves the same way. Magnitudes land in roughly 0.3..1.0, loosely echoing the few
      * centimetres a year that real plates manage.
      */
-    private static double[] plateVelocity(long seed, long plateId) {
+    static double[] plateVelocity(long seed, long plateId) {
         long h = mix(plateId ^ seed);
         double angle = rand01(h) * Math.PI * 2.0;
         double speed = 0.3 + rand01(mix(h)) * 0.7;

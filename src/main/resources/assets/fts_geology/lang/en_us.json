@@ -514,6 +514,7 @@
   "item.fts_geology.core_sample.header": "Core at %s, %s: %s drilled (%s blocks)",
   "item.fts_geology.core_sample.bed": "  from %s  %s  %s (%s)",
   "item.fts_geology.core_sample.void": "  from %s  %s  void: a cave",
+  "item.fts_geology.core_sample.lava": "  from %s  %s  lava (molten rock)",
   "item.fts_geology.core_sample.deposits": "Deposits:",
   "item.fts_geology.core_sample.deposit": "  at %s  %s: %s",
   "item.fts_geology.core_sample.body": "  Through a %s from %s to %s: %s blocks, ore in %s%% of it",

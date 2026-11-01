@@ -384,7 +384,7 @@ public final class ModItems {
     public static final DeferredHolder<Item, Item> CORE_SAMPLE = ITEMS.register("core_sample",
             () -> new com.jeladastudios.ftsgeology.item.CoreSampleItem(new Item.Properties().stacksTo(1)));
 
-    /** Heat flow, geothermal suitability, and whether a well here would reach a reservoir. */
+    /** Estimated gradient, geothermal suitability, and whether a well here would reach a reservoir. */
     public static final DeferredHolder<Item, Item> GEOTHERMAL_PROBE = ITEMS.register("geothermal_probe",
             () -> new com.jeladastudios.ftsgeology.item.GeothermalProbeItem(new Item.Properties().stacksTo(1)));
 

@@ -98,7 +98,7 @@ public class GeysersMod {
         // Above the snow line only the animals of the high snow are born (game bus event).
         NeoForge.EVENT_BUS.addListener(com.jeladastudios.ftsgeology.worldgen.SnowLineSpawns::check);
 
-        // Crops ripen faster on the floodplain's silt (game bus event).
+        // Crops ripen faster on the alluvial plain biome (game bus event).
         NeoForge.EVENT_BUS.addListener(com.jeladastudios.ftsgeology.hydrology.AlluvialSoil::grow);
 
         // RetrogenHandler registers itself through @EventBusSubscriber.
