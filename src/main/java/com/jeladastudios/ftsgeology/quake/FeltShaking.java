@@ -187,15 +187,16 @@ public final class FeltShaking {
     }
 
     /**
-     * The loaded chunks within {@code reach} blocks of a rupture, nearest the rupture first in no particular order.
+     * The loaded chunks within {@code reach} blocks of a rupture, nearest the rupture first: what runs out of its quota
+     * on the way through them has spent it where the shaking was hardest.
      * Every chunk of the rupture's box is looked at while the box is small; a great earthquake's is hundreds of
      * kilometres across, and then only the chunks round the players (as far as they see), the forceloaded ones and the
      * spawn's are.
      */
     public static java.util.Deque<net.minecraft.world.level.ChunkPos> loadedWithin(ServerLevel level,
                                                                                     List<QuakePlanner.TracePoint> trace, double reach) {
-        java.util.Deque<net.minecraft.world.level.ChunkPos> out = new java.util.ArrayDeque<>();
-        if (trace.isEmpty()) return out;
+        List<NearChunk> near = new java.util.ArrayList<>();
+        if (trace.isEmpty()) return new java.util.ArrayDeque<>();
         int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
         for (QuakePlanner.TracePoint t : trace) {
             minX = Math.min(minX, t.x());
@@ -211,10 +212,10 @@ public final class FeltShaking {
                 for (int cz = cz0; cz <= cz1; cz++) {
                     if (level.getChunkSource().getChunkNow(cx, cz) == null) continue;
                     nearest(trace, cx * 16 + 8, cz * 16 + 8, d);
-                    if (d[0] <= reach + 12) out.add(new net.minecraft.world.level.ChunkPos(cx, cz));
+                    if (d[0] <= reach + 12) near.add(new NearChunk(new net.minecraft.world.level.ChunkPos(cx, cz), d[0]));
                 }
             }
-            return out;
+            return nearestFirst(near);
         }
         it.unimi.dsi.fastutil.longs.LongOpenHashSet seen = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         it.unimi.dsi.fastutil.longs.LongArrayList candidates = new it.unimi.dsi.fastutil.longs.LongArrayList();
@@ -233,8 +234,17 @@ public final class FeltShaking {
             int cx = net.minecraft.world.level.ChunkPos.getX(k), cz = net.minecraft.world.level.ChunkPos.getZ(k);
             if (cx < cx0 || cx > cx1 || cz < cz0 || cz > cz1 || level.getChunkSource().getChunkNow(cx, cz) == null) continue;
             nearest(trace, cx * 16 + 8, cz * 16 + 8, d);
-            if (d[0] <= reach + 12) out.add(new net.minecraft.world.level.ChunkPos(cx, cz));
+            if (d[0] <= reach + 12) near.add(new NearChunk(new net.minecraft.world.level.ChunkPos(cx, cz), d[0]));
         }
+        return nearestFirst(near);
+    }
+
+    private record NearChunk(net.minecraft.world.level.ChunkPos pos, double far) {}
+
+    private static java.util.Deque<net.minecraft.world.level.ChunkPos> nearestFirst(List<NearChunk> near) {
+        near.sort(java.util.Comparator.comparingDouble(NearChunk::far));
+        java.util.Deque<net.minecraft.world.level.ChunkPos> out = new java.util.ArrayDeque<>();
+        for (NearChunk n : near) out.add(n.pos());
         return out;
     }
 

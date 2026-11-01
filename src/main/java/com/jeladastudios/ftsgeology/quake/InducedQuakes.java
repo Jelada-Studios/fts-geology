@@ -1,7 +1,7 @@
 package com.jeladastudios.ftsgeology.quake;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
-import com.jeladastudios.ftsgeology.tectonics.FaultType;
+import com.jeladastudios.ftsgeology.tectonics.DepthScale;
 import com.jeladastudios.ftsgeology.worldgen.PetroleumFields;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -12,8 +12,8 @@ import net.minecraft.server.level.ServerLevel;
  * thirty years, has shaken since the 1990s, the largest a magnitude 3.6 in 2012. Here, the more of a field's oil is
  * gone, the likelier each barrel taken sets one off -- none in a new field, a felt one every hour or two of steady
  * production in one half spent -- magnitudes 2 to 3.6 by Gutenberg-Richter, under the field near the well. They go the
- * way of the faults' small quakes (see {@link Earthquake#tremor}): felt, recorded, the ground left as it is. The
- * ground's settling over a spent field is centimetres a decade, under a block, and is not shown.
+ * way of the faults' small quakes, told as what they are (see {@link Earthquake#induced}): felt, recorded, the ground
+ * left as it is. The ground's settling over a spent field is centimetres a decade, under a block, and is not shown.
  */
 public final class InducedQuakes {
 
@@ -38,8 +38,9 @@ public final class InducedQuakes {
         induced++;
         com.jeladastudios.ftsgeology.util.Diagnostics.info("induced quake M{} under the oil field at {} {} ({}% of its oil taken)",
                 String.format(java.util.Locale.ROOT, "%.1f", m), at.getX(), at.getZ(), Math.round(spent * 100));
-        // The faults through a sinking reservoir are normal faults.
-        Earthquake.tremor(level, at, FaultType.DIVERGENT, m, Math.cos(s), Math.sin(s), false);
+        // In the reservoir, however deep a fault of the plates would break.
+        double depthM = Math.max(1, well.getY() - field.top(well.getX() + 0.5, well.getZ() + 0.5)) * DepthScale.readingMetresPerBlock();
+        Earthquake.induced(level, at, m, Math.cos(s), Math.sin(s), depthM);
     }
 
     public static String summary() {

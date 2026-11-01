@@ -20,7 +20,7 @@ import java.util.List;
 
 /**
  * What a large earthquake leaves behind: the fault goes on slipping in smaller jolts for days, many at first and fewer
- * and fewer after, the largest of them about a magnitude and a fifth below the main shock (Båth's law). The number
+ * and fewer after, the largest of them about a magnitude and a fifth below the main shock (Bath's law). The number
  * falls off with time as Omori found in 1894, {@code n(t) ~ 1 / (t + c)^p}; the sizes follow the same
  * Gutenberg-Richter law as every other quake. They strike along the fault that broke, a little to either side of it.
  *
@@ -36,7 +36,7 @@ public final class Aftershocks {
     public static final double MAIN_MIN = 5.5;
     /** From this size up an aftershock breaks the ground like any quake; below it, it is only felt. */
     static final double RUPTURE_MIN = 5.5;
-    /** Båth's law: the largest aftershock is about this much smaller than the main shock. */
+    /** Bath's law: the largest aftershock is about this much smaller than the main shock. */
     private static final double BATH = 1.2;
     /** Omori's p, and c in ticks: the rate falls a little faster than one over the time, from half a minute in. */
     private static final double P = 1.1, C = 600.0;
@@ -107,7 +107,7 @@ public final class Aftershocks {
 
     /**
      * A main shock has broken the ground: its aftershocks are drawn up now. Their times follow Omori, their sizes
-     * Gutenberg-Richter up to half a magnitude under the main shock, with one near Båth's size among the first third.
+     * Gutenberg-Richter up to half a magnitude under the main shock, with one near Bath's size among the first third.
      */
     public static void afterMain(ServerLevel level, List<QuakePlanner.TracePoint> trace, FaultType type, double magnitude) {
         afterMain(level, trace, type, magnitude, false);
@@ -174,7 +174,8 @@ public final class Aftershocks {
         }
         long delay = 1200 + level.random.nextInt(4800);
         of(level).add(new Shock(level.getGameTime() + delay, at.getX(), at.getZ(), magnitude, type, strikeX, strikeZ, true));
-        Earthquake.tremor(level, at, type, magnitude - 2.0 - level.random.nextDouble() * 0.5, strikeX, strikeZ, false);
+        Earthquake.tremor(level, at, type, magnitude - 2.0 - level.random.nextDouble() * 0.5, strikeX, strikeZ, false,
+                Earthquake.crustalDepthMetres(type, level.random));
         com.jeladastudios.ftsgeology.util.Diagnostics.info("foreshock at {} {}: an M{} due in {} ticks", at.getX(), at.getZ(),
                 String.format(java.util.Locale.ROOT, "%.1f", magnitude), delay);
         return true;
@@ -202,12 +203,14 @@ public final class Aftershocks {
         }
         BlockPos at = new BlockPos(s.x(), y, s.z());
         if (s.main()) {
-            // The great earthquake the foreshock came before, with its own sequence to follow.
-            Earthquake.trigger(level, at, s.type(), s.magnitude(), s.strikeX(), s.strikeZ(), false);
+            // The great earthquake the foreshock came before, with its own sequence to follow. In the crust: one in the
+            // slab has no foreshock.
+            Earthquake.natural(level, at, s.type(), s.magnitude(), s.strikeX(), s.strikeZ(),
+                    Earthquake.crustalDepthMetres(s.type(), level.random), false);
             return;
         }
         // A large aftershock breaks the ground where somebody is to see it; elsewhere, and when small, it is felt and
-        // read by the instruments only.
+        // read by the instruments only. All of them in the crust, as their main shock was: one in the slab has none.
         boolean near = false;
         double rupture = QuakePlanner.ruptureLengthBlocks(s.magnitude()) * 2.0 + 256;
         for (ServerPlayer p : level.players()) {
@@ -215,10 +218,11 @@ public final class Aftershocks {
         }
         // On a rift the main shock's valley stands open already: another broken down inside it, from a middle of its own,
         // laid walls across the first. Those of the other faults keep to ground they have moved.
+        double depthM = Earthquake.crustalDepthMetres(s.type(), level.random);
         if (s.magnitude() >= RUPTURE_MIN && near && s.type() != FaultType.DIVERGENT) {
-            Earthquake.trigger(level, at, s.type(), s.magnitude(), s.strikeX(), s.strikeZ(), false, true);
+            Earthquake.natural(level, at, s.type(), s.magnitude(), s.strikeX(), s.strikeZ(), depthM, true);
         } else {
-            Earthquake.tremor(level, at, s.type(), s.magnitude(), s.strikeX(), s.strikeZ(), true);
+            Earthquake.tremor(level, at, s.type(), s.magnitude(), s.strikeX(), s.strikeZ(), true, depthM);
         }
     }
 
