@@ -49,6 +49,7 @@ public class ThermoelectricBlockEntity extends BlockEntity {
     private final Object volts = com.jeladastudios.ftsgeology.compat.ElectrodynamicsPower.generator(
             energy::getEnergyStored, () -> CAPACITY, energy::set, this::setChanged);
 
+    /** What the readout shows, the air as a thermometer reads it. */
     private double hot = Double.NaN, cold = Double.NaN;
     private int output;
 
@@ -75,11 +76,12 @@ public class ThermoelectricBlockEntity extends BlockEntity {
         Direction h = hotFace();
         double air = com.jeladastudios.ftsgeology.weather.Atmosphere.temperature(level, pos);
         double hotSide = heatOf(level, pos.relative(h), h.getOpposite());
-        hot = Double.isNaN(hotSide) ? air : hotSide;
         double[] c = coldOf(level, pos.relative(h.getOpposite()), air);
-        cold = c[0];
-        double dt = Math.max(0, hot - cold) * c[1];
+        double dt = Math.max(0, (Double.isNaN(hotSide) ? air : hotSide) - c[0]) * c[1];
         output = (int) Math.min(MOST, COUPLE * dt * dt);
+        double read = com.jeladastudios.ftsgeology.weather.Meteorology.readTemperature(level, pos, air);
+        hot = Double.isNaN(hotSide) ? read : hotSide;
+        cold = coldOf(level, pos.relative(h.getOpposite()), read)[0];
         setChanged();
     }
 

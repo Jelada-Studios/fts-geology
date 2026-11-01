@@ -57,7 +57,7 @@ public final class Meteorology {
     }
 
     /** What a thermometer makes of the air's warmth {@code air} at a place: the same fall a kilometre, over the height it reads. */
-    private static double readTemperature(ServerLevel level, BlockPos pos, double air) {
+    public static double readTemperature(ServerLevel level, BlockPos pos, double air) {
         return air + 6.5 * (Math.max(0, climateAltitude(level, pos)) - Math.max(0, altitude(level, pos))) / 1000.0;
     }
 
