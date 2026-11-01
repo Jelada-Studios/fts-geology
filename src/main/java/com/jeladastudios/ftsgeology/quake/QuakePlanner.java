@@ -1469,13 +1469,21 @@ public final class QuakePlanner {
                 || s.is(ModBlocks.SPRING_SOURCE.get());
     }
 
+    /**
+     * Is this ground to the quake, or a build it may break? A world-made structure moves like any other ground; see
+     * Snapshot.generatedAt. Oil sandstone is named because a plan runs on a worker thread, where
+     * {@link EruptionHandler#isPlayerPlaced} still gives generation's answer for it.
+     */
+    private static boolean moves(BlockState s, boolean mayBreakBuilds, boolean generated) {
+        return mayBreakBuilds || generated || s.is(ModBlocks.OIL_SANDSTONE.get()) || !EruptionHandler.isPlayerPlaced(s);
+    }
+
     /** May the quake remove this block? Never bedrock; never a build unless explicitly allowed. */
     private static boolean carvable(BlockState s, boolean mayBreakBuilds, boolean generated) {
         if (s == null || s.is(Blocks.BEDROCK)) return false;
         if (machinery(s)) return false;
         if (GeyserConfig.QUAKE_PRESERVES_ORES.get() && s.is(net.neoforged.neoforge.common.Tags.Blocks.ORES)) return false;
-        // A world-made structure moves like any other ground; see Snapshot.generatedAt.
-        return mayBreakBuilds || generated || !EruptionHandler.isPlayerPlaced(s);
+        return moves(s, mayBreakBuilds, generated);
     }
 
     /** May the quake pick this block up and move or stack it? Same rules, plus it must be solid. */
@@ -1485,7 +1493,6 @@ public final class QuakePlanner {
         if (TerrainProbe.isVegetation(s)) return false;   // nothing to carry; it is just ground cover
         if (machinery(s)) return false;
         if (GeyserConfig.QUAKE_PRESERVES_ORES.get() && s.is(net.neoforged.neoforge.common.Tags.Blocks.ORES)) return false;
-        // A world-made structure moves like any other ground; see Snapshot.generatedAt.
-        return mayBreakBuilds || generated || !EruptionHandler.isPlayerPlaced(s);
+        return moves(s, mayBreakBuilds, generated);
     }
 }

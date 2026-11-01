@@ -513,8 +513,9 @@ public final class EruptionHandler {
     }
 
     /**
-     * Oil sandstone is a raw deposit, and the running world takes it as one. Generation goes on seeing what it always
-     * saw, a block its caves and lava tubes stop at, or chunks made now would not meet chunks made before.
+     * Oil sandstone is a raw deposit, and the server thread takes it as one. Generation goes on seeing what it always
+     * saw, a block its caves and lava tubes stop at, or chunks made now would not meet chunks made before. A quake's
+     * plan is the one part of the running world off that thread, and asks for the block by name.
      */
     private static boolean naturalOilSand(BlockState s) {
         if (!s.is(ModBlocks.OIL_SANDSTONE.get())) return false;

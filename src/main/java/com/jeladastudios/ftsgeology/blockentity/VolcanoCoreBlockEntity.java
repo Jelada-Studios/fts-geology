@@ -38,6 +38,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
     private int eruptionTicks = 0;
     /** The eruption tick of its last sweep over the lava. */
     private int lastCool = 0;
+    /** Chunks a closing sweep could not get into; see sweepMissedGround. */
+    private long[] coolMissed = new long[0];
     private int magnitude = 12;
     /** Lava cells poured so far this eruption, so a flow is a tongue and not a flood. */
     private int spilled = 0;
@@ -272,8 +274,10 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         lastRefillTry = level.getGameTime();
 
         // Cool what the quake flung about first; coolScatteredLava only runs while erupting.
-        VolcanoEruption.coolScatteredLava(level, pos.above(), craterR, 20 + magnitude,
+        long[] missed = VolcanoEruption.coolScatteredLava(level, pos.above(), craterR, 20 + magnitude,
                 surfaceVents, moltenCells);
+        coolMissed = java.util.stream.LongStream.concat(java.util.Arrays.stream(coolMissed), java.util.Arrays.stream(missed))
+                .distinct().toArray();
 
         int restored = refill(level, moltenCells);
 
@@ -290,6 +294,19 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
             com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano at {} could not refill its lake after a quake ({} molten cells recorded)",
                     pos, moltenCells.length);
             stampRecharge(quake);
+        }
+    }
+
+    /**
+     * Sweeps again when ground a sweep could not get into has come into memory, until none is left out: the flow on the
+     * far side of the mountain from the only player nearby is still to cool, though the eruption is over.
+     */
+    private void sweepMissedGround(ServerLevel level, BlockPos summit) {
+        for (long c : coolMissed) {
+            if (level.getChunkSource().getChunkNow(net.minecraft.world.level.ChunkPos.getX(c), net.minecraft.world.level.ChunkPos.getZ(c)) == null) continue;
+            coolMissed = VolcanoEruption.coolScatteredLava(level, summit, sealed ? 0 : craterR, lavaReach(), surfaceVents, moltenCells);
+            setChanged();
+            return;
         }
     }
 
@@ -459,6 +476,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 // Zero means no quake was released here; without the check a new volcano rebuilt itself at once.
                 if (quake != 0L && quake > be.rebuiltFor) be.rebuildAfterQuake(server, pos, quake);
                 be.refillAfterQuake(server, pos);
+                be.sweepMissedGround(server, summit);
                 if (!hasLava(server, pos)) return; // dead until it has lava again
                 // Eruptions switched off, or held back for a lesson: it sleeps on with its lazy smoke, its clock
                 // stopped, no swarm and no quake to wake it. Its crater still breathes gas, which volcanicGas governs.
@@ -555,14 +573,14 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 if ((be.timer -= 20) <= 0) {
                     if (be.sealed) {
                         // A sleeping volcano's crater does not stay a lake: all of it cools but the vent, which is plugged.
-                        VolcanoEruption.coolScatteredLava(server, summit, 0, be.lavaReach(),
+                        be.coolMissed = VolcanoEruption.coolScatteredLava(server, summit, 0, be.lavaReach(),
                                 be.surfaceVents, be.moltenCells);
                         be.reseal(server, pos);
                     } else {
                         VolcanoEruption.formCrater(server, summit, be.craterR, be.moltenCells);
                         // Everything spilled OUTSIDE the crater cools to basalt/tuff; the crater lake
                         // stays molten, and the outlet trickles cool too.
-                        VolcanoEruption.coolScatteredLava(server, summit, be.craterR, be.lavaReach(),
+                        be.coolMissed = VolcanoEruption.coolScatteredLava(server, summit, be.craterR, be.lavaReach(),
                                 be.surfaceVents, be.moltenCells);
                     }
                     for (long v : be.surfaceVents) {
@@ -650,6 +668,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         tag.putInt("Timer", timer);
         tag.putInt("EruptionTicks", eruptionTicks);
         tag.putInt("LastCool", lastCool);
+        if (coolMissed.length > 0) tag.putLongArray("CoolMissed", coolMissed);
         tag.putInt("Magnitude", magnitude);
         tag.putInt("CraterR", craterR);
         if (surfaceVents.length > 0) tag.putLongArray("SurfaceVents", surfaceVents);
@@ -676,6 +695,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         timer = tag.getInt("Timer");
         eruptionTicks = tag.getInt("EruptionTicks");
         lastCool = tag.getInt("LastCool");
+        coolMissed = tag.contains("CoolMissed") ? tag.getLongArray("CoolMissed") : new long[0];
         magnitude = tag.contains("Magnitude") ? tag.getInt("Magnitude") : 12;
         craterR = tag.contains("CraterR") ? tag.getInt("CraterR") : 3;
         surfaceVents = tag.contains("SurfaceVents") ? tag.getLongArray("SurfaceVents") : new long[0];
