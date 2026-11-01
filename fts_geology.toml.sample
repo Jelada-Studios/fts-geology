@@ -411,9 +411,9 @@
 	#Radius of the actively volcanic dome above a plume, in blocks.
 	#Range: 32.0 ~ 20000.0
 	hotspotRadius = 700.0
-	#Length of the extinct volcano chain the plate drags off the plume, in blocks.
-	#This is the Hawaii-Emperor pattern: live volcano over the plume, dead cones
-	#running ahead of it, the way the plate is set to move. Set 0 to disable trails.
+	#Length of the land trail, the extinct chain running off the plume, in blocks.
+	#It runs ahead of the plume, the way the plate is set to move, and only makes cones and hot
+	#springs a little likelier there. Set 0 to remove it. The trail at sea is oceanTrailLength.
 	#Range: 0.0 ~ 60000.0
 	hotspotTrailLength = 2500.0
 	#Let the model settle on geothermal ground the world generator has already
@@ -801,7 +801,7 @@
 	#Length is derived from magnitude with the real surface-rupture scaling
 	#log10(L km) = 0.69 M - 3.22, converted through the horizontal scale, so a M6 tears about
 	#830 blocks at ten metres a block and 330 at twenty-five. This clamps it from about M6.1 and
-	#M6.7 up: an M7 would be 4000 and 1600. The shaking still comes from the full length.
+	#M6.7 up: an M7 would be 4000 and 1600. The shaking still comes from the full length, up to 8000 blocks past either end.
 	#Range: 32 ~ 20000
 	quakeMaxRupture = 1000
 	#Deepest a rift fissure may open, in blocks. Kept moderate so a quake is
