@@ -267,6 +267,15 @@ public final class SeasonLine {
     }
 
     /**
+     * How far through its swing the year stands today, as the line reckons it: 1 where the line does not move (no
+     * seasons, the setting off, not the mod's world), for the line stands at the summer's there and has no other day.
+     */
+    public static double warmthToday() {
+        double p = phase;
+        return Double.isNaN(p) ? 1.0 : warmth(p);
+    }
+
+    /**
      * The day's snow line over a column, blocks, as the server reckons it: the summer's line at the height of summer,
      * the winter's at its depth, between by the year's cosine. {@code Integer.MIN_VALUE} where the line does not move
      * (no seasons, the setting off, not the mod's world, the terrain not bound). Any thread; cached by quart column.

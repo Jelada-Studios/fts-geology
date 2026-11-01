@@ -79,7 +79,7 @@ public class ThermoelectricBlockEntity extends BlockEntity {
         double[] c = coldOf(level, pos.relative(h.getOpposite()), air);
         double dt = Math.max(0, (Double.isNaN(hotSide) ? air : hotSide) - c[0]) * c[1];
         output = (int) Math.min(MOST, COUPLE * dt * dt);
-        double read = com.jeladastudios.ftsgeology.weather.Meteorology.readTemperature(level, pos, air);
+        double read = com.jeladastudios.ftsgeology.weather.Meteorology.temperature(level, pos);
         hot = Double.isNaN(hotSide) ? read : hotSide;
         cold = coldOf(level, pos.relative(h.getOpposite()), read)[0];
         setChanged();

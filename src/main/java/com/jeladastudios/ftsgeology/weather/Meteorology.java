@@ -57,7 +57,7 @@ public final class Meteorology {
     }
 
     /** What a thermometer makes of the air's warmth {@code air} at a place: the same fall a kilometre, over the height it reads. */
-    public static double readTemperature(ServerLevel level, BlockPos pos, double air) {
+    private static double readTemperature(ServerLevel level, BlockPos pos, double air) {
         return air + 6.5 * (Math.max(0, climateAltitude(level, pos)) - Math.max(0, altitude(level, pos))) / 1000.0;
     }
 
@@ -82,7 +82,22 @@ public final class Meteorology {
 
     /** The temperature as a thermometer reads it. A machine that works by the air goes on {@link Atmosphere#temperature}. */
     public static double temperature(ServerLevel level, BlockPos pos) {
-        return readTemperature(level, pos, Atmosphere.temperature(level, pos));
+        return temperatureAt(level, pos, 0, Storms.intensityAt(level, pos.getX(), pos.getZ()));
+    }
+
+    /**
+     * The same {@code ahead} ticks from now, with {@code rain} falling then. In the mod's own worlds it is the climate
+     * the world's snow line and belts are drawn from, on the same day of the year, so a day's mean reads half a degree
+     * at the snow line whatever the biome; in another's it is the biome's. What the air does goes on neither: see
+     * {@link Atmosphere#temperatureAt}.
+     */
+    private static double temperatureAt(ServerLevel level, BlockPos pos, long ahead, double rain) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) {
+            return readTemperature(level, pos, Atmosphere.temperatureAt(level, pos, ahead, rain));
+        }
+        double today = com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.today(level, pos,
+                com.jeladastudios.ftsgeology.worldgen.SeasonLine.warmthToday());
+        return Atmosphere.withWeather(level, pos, ahead, rain, today);
     }
 
     public static double humidity(ServerLevel level, BlockPos pos) {
@@ -149,7 +164,7 @@ public final class Meteorology {
                 windMax = Math.max(windMax, Math.hypot(w[0], w[1]) * 20);
                 double pr = Atmosphere.pressure(level, x, z, when);
                 pressure += pr / samples;
-                double t = readTemperature(level, pos, Atmosphere.temperatureAt(level, pos, ahead, rain));
+                double t = temperatureAt(level, pos, ahead, rain);
                 coldest = Math.min(coldest, t);
                 warmest = Math.max(warmest, t);
             }
