@@ -596,7 +596,7 @@
   "prospect.fts_geology.system.kimberlite": "a kimberlite pipe, up from deep in the mantle",
   "prospect.fts_geology.system.coal": "a coal seam in a quiet basin",
   "prospect.fts_geology.system.ironstone": "an ironstone seam in a quiet basin",
-  "prospect.fts_geology.system.magnetite": "magnetite, as gabbro and serpentinite carry it",
+  "prospect.fts_geology.system.magnetite": "magnetite, as gabbro, serpentinite and peridotite carry it",
   "prospect.fts_geology.system.skarn": "a skarn, where hot fluids cooked limestone",
   "prospect.fts_geology.system.native_copper": "native copper at the top of an old basalt flow",
   "prospect.fts_geology.system.anthracite": "coal cooked to anthracite in slate",

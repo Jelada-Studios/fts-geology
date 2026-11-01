@@ -71,7 +71,7 @@ public final class Prospecting {
                 if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, m)) continue;
                 for (int y = Math.min(level.getMaxBuildHeight() - 1, at.getY() + UP); y >= floor; y--) {
                     BlockState s = level.getBlockState(m.setY(y));
-                    if (s.isAir() || s.getBlock() == self || RockTypes.classify(s) != RockTypes.Rock.ORE) continue;
+                    if (s.isAir() || s.getBlock() == self || !readable(s)) continue;
                     long d = (long) dx * dx + (long) dz * dz + (long) (y - at.getY()) * (y - at.getY());
                     long[] k = kinds.computeIfAbsent(s.getBlock(), x -> new long[]{0, Long.MAX_VALUE, 0, 0, 0});
                     k[0]++;
