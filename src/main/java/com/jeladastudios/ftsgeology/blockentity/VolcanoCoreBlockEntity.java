@@ -36,6 +36,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
     private Phase phase = Phase.DORMANT;
     private int timer = 200;          // ticks remaining in the current phase
     private int eruptionTicks = 0;
+    /** The eruption tick of its last sweep over the lava. */
+    private int lastCool = 0;
     private int magnitude = 12;
     /** Lava cells poured so far this eruption, so a flow is a tongue and not a flood. */
     private int spilled = 0;
@@ -509,6 +511,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 if ((be.timer -= 20) <= 0) {
                     be.phase = Phase.ERUPTING;
                     be.eruptionTicks = 0;
+                    be.lastCool = 0;
                     be.spilled = 0;
                     be.flows = 0;
                     be.timer = GeyserConfig.VOLCANO_ERUPT_TICKS.get();
@@ -536,8 +539,11 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 }
                 // Flows petrify as they advance rather than waiting for the eruption to end, so
                 // what you watch is a lava tongue turning to rock behind its own front.
+                // Time gone by, not a multiple of it: this runs on the world's whole seconds, and the eruption's count
+                // stops whenever nobody is near enough to tick it, so it comes back out of step with them.
                 int cool = GeyserConfig.VOLCANO_LAVA_COOL_SECONDS.get();
-                if (be.eruptionTicks % (20 * cool) == 0) {
+                if (be.eruptionTicks - be.lastCool >= 20 * cool) {
+                    be.lastCool = be.eruptionTicks;
                     VolcanoEruption.coolScatteredLava(server, summit, be.craterR,
                             be.lavaReach(), be.surfaceVents, be.moltenCells);
                 }
@@ -643,6 +649,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         tag.putInt("Phase", phase.ordinal());
         tag.putInt("Timer", timer);
         tag.putInt("EruptionTicks", eruptionTicks);
+        tag.putInt("LastCool", lastCool);
         tag.putInt("Magnitude", magnitude);
         tag.putInt("CraterR", craterR);
         if (surfaceVents.length > 0) tag.putLongArray("SurfaceVents", surfaceVents);
@@ -668,6 +675,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         phase = Phase.values()[Math.floorMod(tag.getInt("Phase"), Phase.values().length)];
         timer = tag.getInt("Timer");
         eruptionTicks = tag.getInt("EruptionTicks");
+        lastCool = tag.getInt("LastCool");
         magnitude = tag.contains("Magnitude") ? tag.getInt("Magnitude") : 12;
         craterR = tag.contains("CraterR") ? tag.getInt("CraterR") : 3;
         surfaceVents = tag.contains("SurfaceVents") ? tag.getLongArray("SurfaceVents") : new long[0];

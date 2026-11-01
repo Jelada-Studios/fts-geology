@@ -66,7 +66,7 @@ public final class SeasonLine {
     /** Vanilla's threshold between rain and snow, and how fast the reckoned temperature falls per block over the line. */
     private static final float THRESHOLD = 0.15f, LAPSE = 0.0025f;
     /** Where in the year the warmth peaks, 0 to 1 from the start of early spring: the middle of summer. */
-    private static final double WARMEST = 0.375;
+    public static final double WARMEST = 0.375;
     /** How finely the year is cut for the lines' cache: a step of it is a few minutes of play. */
     private static final int BUCKETS = 400;
     private static final int SEA = 63;

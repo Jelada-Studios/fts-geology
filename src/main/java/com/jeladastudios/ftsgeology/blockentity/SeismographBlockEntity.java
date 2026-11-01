@@ -520,13 +520,13 @@ public class SeismographBlockEntity extends BlockEntity {
     private static boolean rock(BlockState s) {
         return s.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD) || s.is(net.neoforged.neoforge.common.Tags.Blocks.STONES)
                 || s.is(net.minecraft.tags.BlockTags.STONE_ORE_REPLACEABLES) || s.is(net.minecraft.world.level.block.Blocks.BEDROCK)
-                || com.jeladastudios.ftsgeology.instrument.RockTypes.isRock(s);
+                || com.jeladastudios.ftsgeology.instrument.RockTypes.isSolidRock(s);
     }
 
     private static boolean loose(BlockState s) {
         return s.is(net.minecraft.tags.BlockTags.DIRT) || s.is(net.minecraft.tags.BlockTags.SAND)
                 || s.is(net.neoforged.neoforge.common.Tags.Blocks.GRAVELS) || s.is(net.minecraft.world.level.block.Blocks.CLAY)
-                || s.is(net.minecraft.world.level.block.Blocks.MUD);
+                || s.is(net.minecraft.world.level.block.Blocks.MUD) || com.jeladastudios.ftsgeology.instrument.RockTypes.isLoose(s);
     }
 
     /** The smallest magnitude this drum picks out of its noise a hundred kilometres off, as it stands now. */

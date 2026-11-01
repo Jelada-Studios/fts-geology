@@ -181,12 +181,13 @@ public final class FaultClocks {
         if (!GeyserConfig.QUAKES_ENABLED.get()) return;
         int interval = GeyserConfig.QUAKE_AMBIENT_INTERVAL.get();
         if (interval <= 0) return;
-        for (ServerLevel level : server.getAllLevels()) lookUp(level);
+        ServerLevel level = server.overworld();
+        lookUp(level);
         if (++timer < interval) return;
         timer = 0;
         // Held back for a lesson: no stretch is rolled, and what might have broken meanwhile is not made up after.
         if (NaturalHazards.held()) return;
-        for (ServerLevel level : server.getAllLevels()) roll(level, interval);
+        roll(level, interval);
     }
 
     /** Finds the boundary in a few of the cells waiting to be looked at. */

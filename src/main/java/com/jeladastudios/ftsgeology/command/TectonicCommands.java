@@ -687,6 +687,10 @@ public final class TectonicCommands {
     private static int tremor(com.mojang.brigadier.context.CommandContext<CommandSourceStack> ctx, double depthKm) {
         ServerLevel level = ctx.getSource().getLevel();
         BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+        if (!Earthquake.hasPlates(level)) {
+            ctx.getSource().sendFailure(Component.translatable("command.fts_geology.no_plates_in_this_dimension"));
+            return 0;
+        }
         PlateSample s = TectonicMap.sample(level, at.getX(), at.getZ());
         FaultType type = s.faultType() == FaultType.INTERIOR ? FaultType.TRANSFORM : s.faultType();
         double m = DoubleArgumentType.getDouble(ctx, "magnitude");
@@ -812,6 +816,10 @@ public final class TectonicCommands {
         // shaking reaches, who may be none.
         if (!com.jeladastudios.ftsgeology.config.GeyserConfig.QUAKES_ENABLED.get()) {
             source.sendFailure(Component.translatable("command.fts_geology.quakes_off"));
+            return 0;
+        }
+        if (!Earthquake.hasPlates(level)) {
+            source.sendFailure(Component.translatable("command.fts_geology.no_plates_in_this_dimension"));
             return 0;
         }
         if (forcedType == null) {

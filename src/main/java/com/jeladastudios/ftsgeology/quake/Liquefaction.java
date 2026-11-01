@@ -126,11 +126,16 @@ public final class Liquefaction {
             ServerLevel level = server.getLevel(due.dimension());
             if (level == null) {
                 DUE.poll();
+                if (due.kind() == Kind.DRAIN) RUNNING.remove(due.pos());
                 continue;
             }
             if (due.at() > level.getGameTime()) break;
             DUE.poll();
-            if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, due.pos())) continue;
+            if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, due.pos())) {
+                // The boil is over all the same: its vent is kept with the world and dries when its ground is back.
+                if (due.kind() == Kind.DRAIN) RUNNING.remove(due.pos());
+                continue;
+            }
             switch (due.kind()) {
                 case BOIL -> boil(level, due.pos());
                 case SETTLE -> settle(level, due.pos(), due.extra());
