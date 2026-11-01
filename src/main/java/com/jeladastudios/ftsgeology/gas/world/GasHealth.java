@@ -78,16 +78,17 @@ public final class GasHealth {
             co2 = 0;
             coPpm = h2sPpm = so2Ppm = 0;
         } else if (head.getItem() instanceof GasMaskItem && GasMaskItem.hasFilter(head)) {
-            if (coPpm > 25 || h2sPpm > 10 || so2Ppm > 2) {
-                int wear = 1 + (int) ((coPpm / 2000) + (h2sPpm / 200) + (so2Ppm / 200));
+            // Carbon holds the sulphur gases; carbon monoxide goes straight through it.
+            if (h2sPpm > 10 || so2Ppm > 2) {
+                int wear = 1 + (int) ((h2sPpm / 200) + (so2Ppm / 200));
                 GasMaskItem.useFilter(e, head, Math.min(wear, 10));
                 if (!GasMaskItem.hasFilter(head) && e instanceof Player p) {
                     p.displayClientMessage(Component.translatable("item.fts_geology.gas_mask.spent").withStyle(ChatFormatting.RED), true);
                 }
             }
-            coPpm = h2sPpm = so2Ppm = 0;
+            h2sPpm = so2Ppm = 0;
         } else if (head.is(GasTags.FILTERING_MASKS)) {
-            coPpm = h2sPpm = so2Ppm = 0;
+            h2sPpm = so2Ppm = 0;
         } else if (e instanceof Player p && GasConfig.SMELL_MESSAGES.get()) {
             smellHints(p, h2sPpm, so2Ppm);
         }

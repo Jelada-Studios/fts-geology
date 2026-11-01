@@ -327,7 +327,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     }
 
     /** The "pressure building" cue: bubbles and a hiss that rise as pressure nears the threshold. */
-    private void emitPressureCue(ServerLevel level) {
+    private void emitPressureCue(ServerLevel level, BlockPos hiss) {
         if (chamberCells == null) return;
         double boiling = GeyserConfig.BOILING_POINT_C.get();
         if (temperatureC < boiling * 0.6) return; // nothing to show until it's genuinely warming
@@ -352,7 +352,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         // Rising steam-whistle once we're past the halfway mark, roughly twice a second.
         if (ratio >= 0.5 && level.getGameTime() % 30L < 20L) {
             float p01 = (float) Mth.clamp(ratio, 0.0, 1.0);
-            level.playSound(null, worldPosition, SoundEvents.LAVA_EXTINGUISH, SoundSource.BLOCKS,
+            level.playSound(null, hiss, SoundEvents.LAVA_EXTINGUISH, SoundSource.BLOCKS,
                     0.3f + 0.7f * p01, 0.5f + 0.9f * p01);
         }
     }
@@ -417,8 +417,11 @@ public class GeyserCoreBlockEntity extends BlockEntity {
 
         double boiling = GeyserConfig.BOILING_POINT_C.get();
 
-        // Above boiling: flash water into latent steam pressure points.
-        if (temperatureC >= boiling && waterVolume > 0) {
+        // Above boiling: flash water into latent steam pressure points. Not in a vent at rest: hours of it would set the
+        // next eruption off the second the cooldown ends.
+        if (phase == Phase.COOLING) {
+            latentSteam = 0.0;
+        } else if (temperatureC >= boiling && waterVolume > 0) {
             double flashed = Math.min(waterVolume, temperatureC / boiling); // hotter => flashes faster
             latentSteam += flashed * GeyserConfig.STEAM_EXPANSION_RATIO.get();
         }
@@ -452,7 +455,8 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         // Visible/audible "it's building" cue: the chamber water bubbles harder and hisses
         // louder as it heats and pressurises, so you can tell it's about to blow.
         if (phase == Phase.HEATING || phase == Phase.PRESSURIZING) {
-            emitPressureCue(level);
+            // Heard at the mouth, from up here; one that will not go off keeps quiet at the core.
+            emitPressureCue(level, capped || drawnSilent ? pos : mouth);
         }
 
         switch (phase) {
@@ -472,10 +476,12 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                 EruptionHandler.emitSteamWisps(level, mouth, 0.3f);
                 if (temperatureC >= boiling) {
                     phase = Phase.PRESSURIZING;
+                    warningSeconds = 0;
                 }
             }
             case PRESSURIZING -> {
                 EruptionHandler.emitSteamWisps(level, mouth, 1.0f);
+                warningSeconds++;
                 if (pressure >= crackP) {
                     EruptionHandler.erodeCrust(level, mouth);
                 }
@@ -485,7 +491,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                     // The wells have its water: it only steams, as Beowawe's and Steamboat Springs' geysers did once
                     // the geothermal wells round them were drilled.
                     latentSteam = 0.0;
-                } else if (pressure >= erupt) {
+                } else if (pressure >= erupt && warningSeconds >= WARNING_SECONDS) {
                     beginEruption(level, pos, mouth);
                 }
                 // If we lost heat before erupting, fall back.
@@ -510,7 +516,8 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                 boolean atExit = level.getBlockState(mouth.above()).isAir();
                 if (hasWater && atExit) {
                     EruptionHandler.ventEruption(level, mouth, spilledWater);
-                    EruptionHandler.depositTravertineRunoff(level, mouth, magnitude);
+                    EruptionHandler.depositSinterRunoff(level, mouth, magnitude);
+                    if (!emergent) EruptionHandler.awardSpoutSeen(level, mouth);
                     // A sealed rig (emergent) drains ONLY while it's actually spouting — so its
                     // water isn't wasted during the boring phase — and dies when the basin empties.
                     if (emergent && level.getGameTime() % GeyserConfig.CHAMBER_DRAIN_INTERVAL_TICKS.get() < 20L) {
@@ -587,7 +594,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
      */
     private BlockPos resolveMouth(ServerLevel level, BlockPos pos, boolean active) {
         // Ceiling: fixed once, from the real ground (TerrainProbe) plus a short chimney. A live
-        // WORLD_SURFACE read would chase its own calcite tower upward and count tree canopy as ground.
+        // WORLD_SURFACE read would chase its own sinter tower upward and count tree canopy as ground.
         if (ventMouthY == UNKNOWN_MOUTH_Y) {
             ventMouthY = probedCeiling(level, pos);
             setChanged();
@@ -630,6 +637,13 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     private BlockPos cachedMouth(ServerLevel level, BlockPos pos) {
         return currentMouth != null ? currentMouth : resolveMouth(level, pos, false);
     }
+
+    /**
+     * Seconds of warning before an eruption at the least: a chamber that has filled while it rested is over the
+     * threshold from its first second at the boil.
+     */
+    private static final int WARNING_SECONDS = 20;
+    private int warningSeconds;
 
     /** Seconds a geyser stays recharging at most, and how long this one has. */
     private static final int RECHARGE_MOST_SECONDS = 300;
