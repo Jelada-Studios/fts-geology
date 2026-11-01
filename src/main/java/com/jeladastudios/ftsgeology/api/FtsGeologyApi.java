@@ -742,7 +742,8 @@ public final class FtsGeologyApi {
      * @param strikeX    which way the boundary's line runs, a unit vector
      * @param normalX    the way across it, towards the other plate
      * @param plate      this plate's crust, {@code oceanic} or {@code continental}; {@code neighbour} the other's
-     * @param plateVelX  this plate's drift, in the model's own units (about -1 to 1; a few centimetres a year)
+     * @param plateVelX  this plate's motion, in the model's own units (about -1 to 1). Times
+     *                   {@code PlateSample.CM_PER_YEAR} it is what the instruments show, in centimetres a year
      * @param convergence how fast the two close, the same units; below 0 they part
      * @param shear      how fast they grind past each other
      * @param downGoing  on a convergent boundary, whether this is the plate that goes under

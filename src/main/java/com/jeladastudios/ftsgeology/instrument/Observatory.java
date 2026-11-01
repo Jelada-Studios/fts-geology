@@ -17,8 +17,8 @@ import java.util.Locale;
  *   <li><b>Tiltmeter</b>: magma rising under a volcano lifts its flanks, so the ground tilts up toward the mountain, a
  *   few microradians far out and hundreds near the vent as an eruption nears. Between eruptions it reads the earth tide's
  *   tenth of a microradian.</li>
- *   <li><b>GPS station</b>: how fast the plate it stands on drifts, a few centimetres a year, which way, and how far a
- *   restless volcano has lifted the ground under it.</li>
+ *   <li><b>GPS station</b>: the motion the model gives the plate it stands on, a few centimetres a year, which way, and
+ *   how far a restless volcano has lifted the ground under it. The plates themselves stand still in play.</li>
  *   <li><b>Gas meter</b>: carbon dioxide and sulphur dioxide in the air round it: the air's own 420 parts in a million
  *   of CO2 and no SO2 at all, rising as the gas comes up with the magma, and deadly in a hollow the gas lies in.</li>
  * </ul>
@@ -67,11 +67,11 @@ public final class Observatory {
         return new double[]{Math.abs(micro + tide), ((bearing % 360) + 360) % 360};
     }
 
-    /** The ground's drift in millimetres a year and its bearing, and how far a restless volcano has lifted it, in cm. */
+    /** The plate's motion in millimetres a year and its bearing, and how far a restless volcano has lifted the ground, in cm. */
     public static double[] gps(ServerLevel level, BlockPos pos) {
-        // The same plate the fault compass reads, in its units: centimetres a year, here in millimetres.
+        // The same plate and the same reading as the fault compass: centimetres a year, here in millimetres.
         com.jeladastudios.ftsgeology.tectonics.PlateSample s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, pos.getX(), pos.getZ());
-        double mm = s.plateSpeed() * 10.0;
+        double mm = s.plateSpeed() * com.jeladastudios.ftsgeology.tectonics.PlateSample.CM_PER_YEAR * 10.0;
         double bearing = s.plateBearing();
         VolcanoUnrest.Restless r = VolcanoUnrest.nearest(level, pos.getX(), pos.getZ());
         double up = r == null ? 0 : VolcanoUnrest.swellCm(r, pos.getX(), pos.getZ());

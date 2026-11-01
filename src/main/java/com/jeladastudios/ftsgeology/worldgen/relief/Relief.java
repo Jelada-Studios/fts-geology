@@ -184,6 +184,11 @@ public final class Relief {
         return LargeForm.grabenAt(seed, params(), x, z);
     }
 
+    /** The nearest continental rift's reading at a column, or null where none is near. */
+    public static com.jeladastudios.ftsgeology.tectonics.PlateSample rift(int x, int z) {
+        return LargeForm.riftAt(seed, params(), x, z);
+    }
+
     /** How much a column lies in a subduction zone's volcanic arc, 0 to 1, as this world lays its arcs out. */
     public static double arc(int x, int z) {
         return LargeForm.arcAt(seed, params(), x, z);
