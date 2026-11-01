@@ -826,7 +826,7 @@ public final class GeyserConfig {
         ORE_GENESIS_ENABLED = b
                 .comment("Lay ore down where the geology that makes it is: porphyry copper with a",
                         "malachite and azurite cap under subduction arcs, orogenic gold and skarn gems in",
-                        "collision belts, massive sulfides at rifts, galena along transform faults,",
+                        "collision belts, massive sulfides at rifts, sulfide lenses on transform faults,",
                         "hydrothermal veins through faults and geothermal fields, and coal and ironstone",
                         "seams in the quiet basins between. Applies to chunks that have not had their",
                         "deep geology yet; it never touches player blocks.")

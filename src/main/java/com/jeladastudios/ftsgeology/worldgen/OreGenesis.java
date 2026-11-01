@@ -43,7 +43,7 @@ import java.util.Map;
  *       pods of emerald or lapis in marble where limestone was cooked.</li>
  *   <li><b>Massive sulfides</b> at a rift - a flat lens of pyrite with a chalcopyrite core, over the stringer
  *       veinlets that fed it.</li>
- *   <li><b>Fault gouge</b> along a transform - galena, pyrite and quartz in lenses on the fault plane.</li>
+ *   <li><b>Sulfide lenses</b> along a transform - galena, pyrite and quartz on the fault plane.</li>
  *   <li><b>Hydrothermal veins</b> wherever a fault or a geothermal field moves hot water: thin sheets of quartz
  *       with ore in shoots, zoned by depth, cinnabar only in the shallow, cooler part.</li>
  *   <li><b>Coal and ironstone</b> in the quiet basins between the belts, as seams in shale.</li>

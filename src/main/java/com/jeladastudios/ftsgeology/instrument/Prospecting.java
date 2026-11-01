@@ -1,9 +1,6 @@
 package com.jeladastudios.ftsgeology.instrument;
 
-import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.tectonics.DepthScale;
-import com.jeladastudios.ftsgeology.tectonics.FaultType;
-import com.jeladastudios.ftsgeology.tectonics.TectonicMap;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -18,8 +15,8 @@ import java.util.List;
 /**
  * Prospecting: what a mineral struck with the hammer says about the deposit it belongs to, and where the ore of it
  * lies. A prospector reads the rusty pyrite halo, the green and blue of oxidised copper, a quartz vein, for the system
- * that made them, and follows them in to the ore. Here the setting names the system -- a pyrite halo over a subduction
- * arc is a porphyry copper, the same pyrite at a rift a massive sulfide -- and the ground round the strike is gone
+ * that made them, and follows them in to the ore. Here the setting names the system (see {@link OreSystems}) -- a pyrite
+ * halo over a subduction arc is a porphyry copper, the same pyrite at a rift a massive sulfide -- and the ground round the strike is gone
  * through for the richest ore of it within reach: which, how much of it, which way and how deep.
  */
 public final class Prospecting {
@@ -31,49 +28,7 @@ public final class Prospecting {
 
     /** Whether a struck block says anything to a prospector: an ore or an indicator mineral. */
     public static boolean readable(BlockState s) {
-        return RockTypes.classify(s) == RockTypes.Rock.ORE;
-    }
-
-    /** The system this mineral belongs to in this setting, as a translation key. */
-    static String system(BlockState s, FaultType setting) {
-        // The large bodies: what part of one this is.
-        if (com.jeladastudios.ftsgeology.worldgen.OreBodyBlocks.is(s)) {
-            if (s.is(ModBlocks.COPPER_FLOAT.get()) || s.is(ModBlocks.GOLD_FLOAT.get())) return "prospect.fts_geology.system.float";
-            if (s.is(ModBlocks.GOLD_GRAVEL.get())) return "prospect.fts_geology.system.placer";
-            if (s.is(ModBlocks.GOSSAN_BROWN.get()) || s.is(ModBlocks.GOSSAN_ORANGE.get()) || s.is(ModBlocks.GOSSAN_YELLOW.get()))
-                return "prospect.fts_geology.system.gossan";
-            if (s.is(ModBlocks.MALACHITE_ROCK.get()) || s.is(ModBlocks.AZURITE_ROCK.get())) return "prospect.fts_geology.system.oxide_cap";
-            if (s.is(ModBlocks.PYRITE_ROCK.get())) return "prospect.fts_geology.system.porphyry_halo";
-            if (s.is(ModBlocks.COPPER_PORPHYRY.get())) return "prospect.fts_geology.system.porphyry_core";
-            return "prospect.fts_geology.system.orogenic_gold";
-        }
-        if (s.is(ModBlocks.MALACHITE.get()) || s.is(ModBlocks.AZURITE.get())) return "prospect.fts_geology.system.oxide_cap";
-        if (s.is(ModBlocks.CINNABAR.get())) return "prospect.fts_geology.system.epithermal";
-        if (s.is(ModBlocks.GALENA.get())) {
-            return setting == FaultType.TRANSFORM ? "prospect.fts_geology.system.gouge" : "prospect.fts_geology.system.vein";
-        }
-        if (s.is(ModBlocks.QUARTZ_VEIN.get())) {
-            return setting == FaultType.CONVERGENT_COLLISION ? "prospect.fts_geology.system.orogenic_gold"
-                    : setting == FaultType.CONVERGENT_SUBDUCTION ? "prospect.fts_geology.system.porphyry_stockwork"
-                    : "prospect.fts_geology.system.vein";
-        }
-        if (s.is(ModBlocks.PYRITE.get()) || s.is(ModBlocks.CHALCOPYRITE.get())) {
-            return switch (setting) {
-                case CONVERGENT_SUBDUCTION -> s.is(ModBlocks.PYRITE.get()) ? "prospect.fts_geology.system.porphyry_halo"
-                        : "prospect.fts_geology.system.porphyry_core";
-                case DIVERGENT -> "prospect.fts_geology.system.massive_sulfide";
-                case TRANSFORM -> "prospect.fts_geology.system.gouge";
-                default -> "prospect.fts_geology.system.vein";
-            };
-        }
-        String path = BuiltInRegistries.BLOCK.getKey(s.getBlock()).getPath();
-        if (path.contains("diamond")) return "prospect.fts_geology.system.kimberlite";
-        if (path.contains("coal")) return "prospect.fts_geology.system.coal";
-        if (path.contains("iron")) return setting == FaultType.INTERIOR ? "prospect.fts_geology.system.ironstone"
-                : "prospect.fts_geology.system.magnetite";
-        if (path.contains("gold")) return "prospect.fts_geology.system.orogenic_gold";
-        if (path.contains("emerald") || path.contains("lapis")) return "prospect.fts_geology.system.skarn";
-        return "prospect.fts_geology.system.unknown";
+        return RockTypes.display(s) == RockTypes.Rock.ORE;
     }
 
     /** How much an ore is worth going after; the richest within reach is the one pointed to. */
@@ -102,9 +57,8 @@ public final class Prospecting {
     /** As above; the nearest block of the ore pointed to is handed back in {@code target[0]}. */
     public static List<Component> read(ServerLevel level, BlockPos at, BlockState struck, boolean[] found, BlockPos[] target) {
         List<Component> out = new ArrayList<>();
-        FaultType setting = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, at.getX(), at.getZ()).faultType();
         out.add(Component.translatable("prospect.fts_geology.header",
-                Component.translatable(system(struck, setting))).withStyle(ChatFormatting.GOLD));
+                Component.translatable(OreSystems.of(level, at, struck))).withStyle(ChatFormatting.GOLD));
 
         // Every ore within reach, by kind: how much of it, and the nearest.
         Block self = struck.getBlock();
