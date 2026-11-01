@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * Hawaii.
  *
  * <p>A plume is fixed while the plate slides over it, so volcanism is live only above the plume and
- * older volcanoes trail back along the way the plate came from. {@link #sample} reports both the
+ * older volcanoes lie ahead of it, the way the plate is set to move. {@link #sample} reports both the
  * live strength and the position along that trail.</p>
  *
  * <p>Like {@link TectonicMap}, pure seed-derived maths.</p>
@@ -76,7 +76,7 @@ public final class HotspotMap {
                 double strength = dist >= radius ? 0.0
                         : Mth.clamp(1.0 - (dist / radius), 0.0, 1.0);
 
-                // Extinct trail: back along minus the plate velocity. A plume's drift is cached.
+                // Extinct trail: ahead of the plume along the plate's velocity. A plume's drift is cached.
                 boolean onTrail = false;
                 double trailAge = 1.0;
                 if (trailLength > 0.0 && dist <= trailLength) {

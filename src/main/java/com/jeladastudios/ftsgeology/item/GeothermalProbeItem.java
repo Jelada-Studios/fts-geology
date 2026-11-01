@@ -173,7 +173,7 @@ public class GeothermalProbeItem extends Item {
                     Component.translatable("prospect.fts_geology.dir." + com.jeladastudios.ftsgeology.instrument.Prospecting
                             .bearingOf(bx, bz))).withStyle(ChatFormatting.LIGHT_PURPLE));
         }
-        out.add(Component.translatable(fit.reasonKey()).withStyle(ChatFormatting.GRAY));
+        out.add(Component.translatable(GeothermalSuitability.reason(level, x, z, fit)).withStyle(ChatFormatting.GRAY));
         return out;
     }
 

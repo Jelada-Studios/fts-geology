@@ -559,7 +559,8 @@ public final class InspectCommands {
                             : "command.fts_geology.suitability.basin_quiet"))
                     .withStyle(ChatFormatting.LIGHT_PURPLE), false);
         }
-        source.sendSuccess(() -> Component.translatable(fit.reasonKey())
+        String reason = GeothermalSuitability.reason(level, at.getX(), at.getZ(), fit);
+        source.sendSuccess(() -> Component.translatable(reason)
                 .withStyle(ChatFormatting.GRAY), false);
         return 1;
     }

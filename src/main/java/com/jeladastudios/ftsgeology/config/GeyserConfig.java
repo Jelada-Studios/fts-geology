@@ -889,9 +889,10 @@ public final class GeyserConfig {
                 .define("oceanVolcanoes", true);
 
         OCEAN_TRAIL_LENGTH = b
-                .comment("How far a plume's track runs through the sea, in blocks. The plate carries its islands off the",
-                        "plume, so along the track they are older, lower and more worn, then reefs round lagoons in warm",
-                        "water and drowned flat tops in cold. 0 leaves only the live island over the plume.")
+                .comment("How far a plume's track runs through the sea, in blocks. It runs ahead of the plume, the way the",
+                        "plate is set to move, and is laid once with the terrain: along it the islands stand older, lower",
+                        "and more worn, then reefs round lagoons in warm water and drowned flat tops in cold. 0 leaves",
+                        "only the live island over the plume.")
                 .defineInRange("oceanTrailLength", 6000.0D, 0.0D, 60000.0D);
         b.pop();
 

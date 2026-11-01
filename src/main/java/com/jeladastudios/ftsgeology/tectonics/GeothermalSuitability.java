@@ -121,6 +121,18 @@ public final class GeothermalSuitability {
         };
     }
 
+    /**
+     * The reason to show for a column's fit. The fit goes by the plate sample, which in a rift's graben can be another
+     * boundary's or an arc's; the instruments name the rift there, as the compass does. A plume's reason stands. Click
+     * by click, as {@link GroundReading} is.
+     */
+    public static String reason(ServerLevel level, int x, int z, Suitability fit) {
+        HotspotMap.Hotspot hot = HotspotMap.sample(level, x, z);
+        if (hot.strength() > 0.0 || hot.onTrail()) return fit.reasonKey();
+        return GroundReading.at(level, x, z).setting() == GroundReading.Setting.RIFT
+                ? "command.fts_geology.suitability.reason.rift" : fit.reasonKey();
+    }
+
     public static Suitability at(ServerLevel level, int x, int z) {
         PlateSample plate = TectonicMap.sampleCached(level, x, z);
         HotspotMap.Hotspot hot = HotspotMap.sample(level, x, z);

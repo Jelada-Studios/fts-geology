@@ -14,11 +14,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The hammer's density reading, struck with the player crouched: not one mineral's system but how much heavy ore lies
- * in the ground round about, kind by kind -- precious metal, base metal, iron, coal -- each as a grade from a trace to
- * very rich, with where most of it lies and how deep. Coarser than prospecting a mineral and wider: a survey for where to
- * dig, as a prospector walks a hillside with a dipping needle before he looks for the vein. The large bodies are read
- * farther, by the mass of them.
+ * The hammer's density reading, struck with the player crouched: not one mineral's system but how thick the ore lies in
+ * the ground round about, a count of ore blocks against solid ones and no weighing, kind by kind -- precious metal, base
+ * metal, iron, coal -- each as a grade from a trace to very rich, with where most of it lies and how deep. Coarser than
+ * prospecting a mineral and wider: a survey for where to dig before anyone looks for the vein. The large bodies are read
+ * farther.
  */
 public final class DensityReading {
 

@@ -113,6 +113,9 @@ public class CoreSampleItem extends Item {
             if (id.equals("void")) {
                 out.accept(Component.translatable("item.fts_geology.core_sample.void", from,
                         DepthScale.format(blocks * scale)).withStyle(ChatFormatting.DARK_GRAY));
+            } else if (id.equals("lava")) {
+                out.accept(Component.translatable("item.fts_geology.core_sample.lava", from,
+                        DepthScale.format(blocks * scale)).withStyle(ChatFormatting.RED));
             } else {
                 Block b = BuiltInRegistries.BLOCK.get(new ResourceLocation(id));
                 RockTypes.Rock rock = RockTypes.display(b.defaultBlockState());
