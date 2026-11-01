@@ -49,7 +49,7 @@ public class ThermoelectricBlockEntity extends BlockEntity {
     private final Object volts = com.jeladastudios.ftsgeology.compat.ElectrodynamicsPower.generator(
             energy::getEnergyStored, () -> CAPACITY, energy::set, this::setChanged);
 
-    /** What the readout shows, the air as a thermometer reads it. */
+    /** What the readout shows: the heat on the plate, NaN with none there, and the fins with the air as a thermometer reads it. */
     private double hot = Double.NaN, cold = Double.NaN;
     private int output;
 
@@ -79,9 +79,8 @@ public class ThermoelectricBlockEntity extends BlockEntity {
         double[] c = coldOf(level, pos.relative(h.getOpposite()), air);
         double dt = Math.max(0, (Double.isNaN(hotSide) ? air : hotSide) - c[0]) * c[1];
         output = (int) Math.min(MOST, COUPLE * dt * dt);
-        double read = com.jeladastudios.ftsgeology.weather.Meteorology.temperature(level, pos);
-        hot = Double.isNaN(hotSide) ? read : hotSide;
-        cold = coldOf(level, pos.relative(h.getOpposite()), read)[0];
+        hot = hotSide;
+        cold = coldOf(level, pos.relative(h.getOpposite()), com.jeladastudios.ftsgeology.weather.Meteorology.temperature(level, pos))[0];
         setChanged();
     }
 
@@ -128,8 +127,10 @@ public class ThermoelectricBlockEntity extends BlockEntity {
     public List<Component> report() {
         List<Component> out = new ArrayList<>();
         out.add(Component.translatable("block.fts_geology.thermoelectric_generator").withStyle(ChatFormatting.GOLD));
-        if (Double.isNaN(hot)) {
+        if (Double.isNaN(cold)) {
             out.add(Component.translatable("message.fts_geology.thermoelectric.warming"));
+        } else if (Double.isNaN(hot)) {
+            out.add(Component.translatable("message.fts_geology.thermoelectric.no_heat", String.format(Locale.ROOT, "%.0f", cold), output));
         } else {
             out.add(Component.translatable("message.fts_geology.thermoelectric.reading", String.format(Locale.ROOT, "%.0f", hot),
                     String.format(Locale.ROOT, "%.0f", cold), output));
