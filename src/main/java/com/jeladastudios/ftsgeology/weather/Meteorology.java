@@ -138,7 +138,7 @@ public final class Meteorology {
         for (int p = 0; p < count; p++) {
             int from = p * hours;
             double dry = 1, noHeavy = 1, noThunder = 1, air = 0, windMax = 0, pressure = 0;
-            double coldest = Double.MAX_VALUE, warmest = -Double.MAX_VALUE;
+            double coldest = Double.MAX_VALUE, warmest = -Double.MAX_VALUE, warmestAir = -Double.MAX_VALUE;
             int samples = 3;
             for (int k = 0; k < samples; k++) {
                 long ahead = (long) ((from + (k + 0.5) * hours / samples) * 1000L);
@@ -167,10 +167,12 @@ public final class Meteorology {
                 double t = temperatureAt(level, pos, ahead, rain);
                 coldest = Math.min(coldest, t);
                 warmest = Math.max(warmest, t);
+                warmestAir = Math.max(warmestAir, Atmosphere.temperatureAt(level, pos, ahead, rain));
             }
             double rainChance = 1 - dry;
             double heavyChance = Math.max(1 - noHeavy, rainChance * Math.min(1, air * 1.2) * 0.35);
-            double thunderChance = Math.max(1 - noThunder, rainChance * (pressure < 1000 ? 0.3 : 0.12) * (warmest > 15 ? 1 : 0.4));
+            // Storms form by the air's warmth, not by what the thermometer shows.
+            double thunderChance = Math.max(1 - noThunder, rainChance * (pressure < 1000 ? 0.3 : 0.12) * (warmestAir > 15 ? 1 : 0.4));
             // Further ahead, and the less the station sees, the more it is only the season's odds.
             double doubt = Mth.clamp(from / 72.0 * (1.6 - sight), 0, 0.85);
             double odds = 1 - Math.pow(1 - Math.min(0.9, climate), 1.8);

@@ -1009,6 +1009,7 @@
   "block.fts_geology.thermoelectric_generator.tooltip.electrodynamics": "Electrodynamics: its wires take the power straight, 120 V.",
   "message.fts_geology.thermoelectric.warming": "Reading its plates...",
   "message.fts_geology.thermoelectric.reading": "Hot plate %s °C, fins %s °C: %s FE/t",
+  "message.fts_geology.thermoelectric.no_heat": "No heat on the hot plate, fins %s °C: %s FE/t",
   "message.fts_geology.thermoelectric.stored": "Stored %s / %s FE",
   "message.fts_geology.wellhead.gas": "Gas that came up with the oil: %s atm (a gas pipe on a side takes it; with none it is let off)",
   "gui.fts_geology.gas_panel.open": "Open",

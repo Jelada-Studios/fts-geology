@@ -999,6 +999,7 @@
   "block.fts_geology.thermoelectric_generator.tooltip.electrodynamics": "Electrodynamics: kabloları gücü doğrudan alır, 120 V.",
   "message.fts_geology.thermoelectric.warming": "Plakalar okunuyor...",
   "message.fts_geology.thermoelectric.reading": "Sıcak plaka %s °C, kanatçıklar %s °C: %s FE/t",
+  "message.fts_geology.thermoelectric.no_heat": "Sıcak plakada ısı yok, kanatçıklar %s °C: %s FE/t",
   "message.fts_geology.thermoelectric.stored": "Depoda %s / %s FE",
   "message.fts_geology.wellhead.gas": "Petrolle gelen gaz: %s atm (yandaki gaz borusu alır; boru yoksa havaya verilir)",
   "gui.fts_geology.gas_panel.open": "Aç",
