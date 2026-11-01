@@ -550,8 +550,8 @@ public final class GeyserConfig {
                         "The eruption column is the thing you see from a distance, and what comes",
                         "down out of it is the thing you walk through afterwards: the ground greys",
                         "over in a lobe on the downwind side rather than a ring, so you can read",
-                        "which way the wind was blowing. Each volcano keeps its own prevailing wind",
-                        "for the life of the world.",
+                        "which way the wind was blowing: the weather's wind over the summit at the time.",
+                        "In still air the lobe rounds out.",
                         "The ash settles as a layer on top of whatever is there, like snow, so it",
                         "destroys nothing: the grass is underneath it, the volcano's own rock stays",
                         "rock, repeat eruptions deepen the layer up to a full block, and it can be",
@@ -601,10 +601,10 @@ public final class GeyserConfig {
 
         b.push("cycle");
         COOLDOWN_TICKS_MIN = b
-                .comment("Minimum recharge time after an eruption (20 ticks = 1s; 6000 = 5 min).")
+                .comment("Minimum recharge time after an eruption. Counted in seconds, whatever the name says: 6000 is about 100 minutes.")
                 .defineInRange("cooldownTicksMin", 6000, 20, 720000);
         COOLDOWN_TICKS_MAX = b
-                .comment("Maximum recharge time after an eruption (12000 = 10 min).")
+                .comment("Maximum recharge time after an eruption, in seconds: 12000 is about 200 minutes.")
                 .defineInRange("cooldownTicksMax", 12000, 20, 720000);
         RECHARGE_INTAKE_FRACTION = b
                 .comment("Fraction of erupted surface water that drains back into the vent (cone gates ~20%).")
@@ -720,7 +720,7 @@ public final class GeyserConfig {
         HOTSPOT_TRAIL_LENGTH = b
                 .comment("Length of the extinct volcano chain the plate drags off the plume, in blocks.",
                         "This is the Hawaii-Emperor pattern: live volcano over the plume, dead cones",
-                        "trailing back the way the plate came. Set 0 to disable trails.")
+                        "running ahead of it, the way the plate is set to move. Set 0 to disable trails.")
                 .defineInRange("hotspotTrailLength", 2500.0, 0.0, 60000.0);
         BIOME_ANCHORING = b
                 .comment("Let the model settle on geothermal ground the world generator has already",
@@ -753,11 +753,11 @@ public final class GeyserConfig {
 
         b.push("depth");
         METRES_PER_BLOCK = b
-                .comment("How many real metres one block of depth represents.",
-                        "The world is only 384 blocks tall but stands in for tens of kilometres of",
-                        "crust, so geological output (quake depth, crust thickness) is reported using",
-                        "this scale. At the default, the buildable world maps to roughly 35 km - real",
-                        "continental crust. This changes REPORTED numbers only; it never moves blocks.")
+                .comment("How many real metres one block of depth stands for when deep things are reckoned: crust",
+                        "thickness, quake and magma depth. A 384-block world stands in for tens of kilometres of",
+                        "crust; at the default it spans roughly 35 km. It never moves terrain, though it does set",
+                        "how deep a volcano's swarm lies. The terrain of the mod's own worlds is drawn at its own",
+                        "scale whatever this says: see metresPerBlockHorizontal.")
                 .defineInRange("metresPerBlock", 90.0, 1.0, 5000.0);
         METRES_PER_BLOCK_HORIZONTAL = b
                 .comment("How many real metres one block of HORIZONTAL distance represents, in worlds the mod did not",
@@ -793,10 +793,10 @@ public final class GeyserConfig {
                         "features are not written to run side by side could break with it on: set OFF then.")
                 .defineEnum("reliefParallelFeatures", com.jeladastudios.ftsgeology.worldgen.relief.ParallelFeatures.Mode.AUTO);
         DEEP_STRUCTURE_ENABLED = b
-                .comment("Generate the deep geology that defines each kind of plate boundary:",
-                        "a descending slab and magma chambers under a subduction arc, thinned and",
-                        "fractured crust under a rift, a thick magma-free root under a collision belt,",
-                        "and a shattered vertical zone along a strike-slip fault.",
+                .comment("Generate deep geology in worlds the mod did not make: a descending slab and magma",
+                        "chambers under a subduction arc, thinned and fractured crust under a rift, a thick",
+                        "magma-free root under a collision belt, and a shattered vertical zone along a strike-slip",
+                        "fault. The mod's own world types lay their rock with the ground and do not build these.",
                         "All of it sits below retrogenMaxY and never replaces player blocks, so it is",
                         "invisible from the surface and safe on existing worlds.")
                 .define("deepStructureEnabled", true);
@@ -872,10 +872,11 @@ public final class GeyserConfig {
                         "The suitability gate then removes them entirely outside volcanic settings.")
                 .defineInRange("volcanoSpawnChance", 0.0060D, 0.0D, 1.0D);
         LARGE_VOLCANOES = b
-                .comment("Raise large volcanoes while new terrain generates: stratovolcanoes about 150 blocks",
-                        "tall on subduction arcs, fissures some 400 blocks long on rifts, and shields and",
-                        "calderas 400 blocks across over mantle plumes. Only chunks generated from now on get",
-                        "them; nothing this size is ever built into terrain that already exists.")
+                .comment("Raise large volcanoes while new terrain generates: on subduction arcs stratovolcanoes about",
+                        "120 blocks tall in the normal world and 300 in the 960-block ones, on rifts fissures about",
+                        "400 and 1000 blocks long, over mantle plumes shields about 500 and 1300 blocks across. Large",
+                        "calderas stand only in the sea. Only chunks generated from now on get them; nothing this",
+                        "size is ever built into terrain that already exists.")
                 .define("largeVolcanoes", true);
         LARGE_VOLCANO_CHANCE = b
                 .comment("Share of the suitable sites that get a large volcano. Set it before exploring, not",
@@ -1003,15 +1004,16 @@ public final class GeyserConfig {
                         "felt some sixty kilometres out: past this range in the mod's 10-metre worlds, 2,400 blocks at 25.")
                 .defineInRange("quakeFeltRange", 4000, 64, 50000);
         QUAKE_DAMAGE_RANGE = b
-                .comment("The farthest from the rupture, in blocks, the shaking loosens blocks off buildings: a great",
-                        "earthquake still does damage a hundred kilometres out. Only loaded chunks are gone through.")
+                .comment("The farthest from the rupture, in blocks, the shaking loosens blocks off buildings: 6000 is 60 km",
+                        "in the mod's ten-metre worlds, 150 km at twenty-five. Only loaded chunks are gone through.")
                 .defineInRange("quakeDamageRange", 6000, 64, 20000);
         QUAKE_LIQUEFACTION = b
                 .comment("Strong shaking (about Mercalli VII and up) liquefies loose wet ground: sand, silt, gravel and",
                         "soil by a river, lake or sea, on a floodplain, or over a high water table. Here and there a sand",
-                        "boil opens; what players and villages built on it settles into it, up to four blocks and more",
-                        "on one side than the other, so a house leans; whoever stands on it is held fast for a few",
-                        "seconds. Most sand boils heal within the hour, as the water goes back into the ground.")
+                        "boil opens; what players and villages built on it settles into it, up to two blocks in one quake",
+                        "and more on one side than the other, so a house leans; whoever stands on it is held fast for a",
+                        "few seconds. Most sand boils are worked back into the ground within the hour: rain and roots do",
+                        "it, on the game's quick clock.")
                 .define("quakeLiquefaction", true);
         QUAKE_LANDSLIDES = b
                 .comment("Strong shaking (about Mercalli VI and up) brings down the loose cover of steep natural slopes:",
@@ -1150,11 +1152,11 @@ public final class GeyserConfig {
                         "the scarp does not simply stop at the edge of your render distance.")
                 .defineInRange("quakePendingLimit", 400000, 0, 5000000);
         QUAKE_MAX_RUPTURE = b
-                .comment("Longest a rupture may run along a fault, in blocks.",
+                .comment("Longest stretch of ground a rupture may break along a fault, in blocks.",
                         "Length is derived from magnitude with the real surface-rupture scaling",
-                        "log10(L km) = 0.69 M - 3.22, converted through the depth scale, so a M7",
-                        "tears several hundred blocks. Genuine M9 events rupture around a thousand",
-                        "kilometres, which no Minecraft world is built for, so this clamps the top end.")
+                        "log10(L km) = 0.69 M - 3.22, converted through the horizontal scale, so a M6 tears about",
+                        "830 blocks at ten metres a block and 330 at twenty-five. This clamps it from about M6.1 and",
+                        "M6.7 up: an M7 would be 4000 and 1600. The shaking still comes from the full length.")
                 .defineInRange("quakeMaxRupture", 1000, 32, 20000);
         QUAKE_MAX_FISSURE_DEPTH = b
                 .comment("Deepest a rift fissure may open, in blocks. Kept moderate so a quake is",
@@ -1265,8 +1267,8 @@ public final class GeyserConfig {
                         "a station records something is whether the trace clears the drum's noise",
                         "floor, and by that rule a large quake is detectable from absurdly far away",
                         "- which is true of real stations and not much use in a game. 4000 blocks is",
-                        "100 km at the default horizontal scale, comfortably wider than anywhere a",
-                        "player is likely to have built a second station.")
+                        "40 km in the mod's ten-metre worlds and 100 km at twenty-five, comfortably wider",
+                        "than anywhere a player is likely to have built a second station.")
                 .defineInRange("seismographRange", 4000, 64, 100000);
         SEISMOGRAPH_SIREN = b
                 .comment("The magnitude, as a station reads it, from which it sounds its siren. Smaller quakes it",
@@ -1497,7 +1499,7 @@ public final class GeyserConfig {
                 .defineInRange("waterTableDepthArid", 24, 0, 128);
         WATER_TABLE_DEPTH_HUMID = b
                 .comment("Depth to water in hot, wet biomes - jungle, swamp, mangrove.",
-                        "More rain goes in than drains away again, so the water is at your ankles.")
+                        "More rain goes in than drains away again, so the water lies close under the surface.")
                 .defineInRange("waterTableDepthHumid", 3, 0, 64);
         SPRING_RENEWAL_ENABLED = b
                 .comment("Let a buried hot spring work its way back to the surface.",
@@ -1571,9 +1573,11 @@ public final class GeyserConfig {
         DEM_HEIGHT_SCALE = b
                 .comment("How tall the real mountains are laid out, against the ground they were measured on.",
                         "The mod carries crops of the Alps, the Caucasus, the Himalaya, the Karakoram and the",
-                        "Appalachians, and lays a mountain belt out from them at true scale: twenty-five metres to",
-                        "the block in the normal world, ten in the tall one. 1 is that true scale; higher makes the",
-                        "ranges taller and steeper than the real ones, lower flattens them.")
+                        "Appalachians. The normal and tall worlds lay a mountain belt out from them at true scale:",
+                        "twenty-five metres to the block in the normal world, ten in the tall one. 1 is that true",
+                        "scale; higher makes those ranges taller and steeper than the real ones, lower flattens them.",
+                        "The relief world draws its ranges from a model with patches of real ground on it, and this",
+                        "does not act on them.")
                 .defineInRange("demHeightScale", 1.0D, 0.1D, 4.0D);
         LITHOLOGY = b
                 .comment("Lay the rock the plates imply under the ground: a platform's beds over its basement, a fold",
@@ -1627,7 +1631,7 @@ public final class GeyserConfig {
                 .defineInRange("ledgeGreening", 1.0D, 0.0D, 1.0D);
         ALLUVIAL_CROP_GROWTH = b
                 .comment("How many times as fast crops on tilled soil ripen, and melon and pumpkin stems fruit, on the",
-                        "alluvial plain, where the rivers spread their silt in flood. 1 grows them as anywhere else.",
+                        "alluvial plain biome, flood or no flood. 1 grows them as anywhere else.",
                         "Bone meal is not changed.")
                 .defineInRange("alluvialCropGrowth", 1.5D, 1.0D, 4.0D);
         b.pop();

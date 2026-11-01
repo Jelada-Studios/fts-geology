@@ -1,6 +1,6 @@
 # FT's Geology
 
-A Minecraft mod that builds the world from plate tectonics. Plates drift, and their edges become mountain belts, volcanic arcs, rifts and ocean ridges. The same model then runs the living parts of the world: earthquakes come from its faults, volcanoes sit where magma would rise, hot springs and geysers follow the heat, rivers drain the land it made, and the weather moves over it.
+A Minecraft mod that builds the world from a model of plate tectonics. Each plate has its own direction and speed, and how neighbours move decides whether their edge is a mountain belt, volcanic arc, rift or ocean ridge. The plates are a snapshot: nothing moves in play. The same model then runs the living parts of the world: earthquakes come from its faults, volcanoes sit where magma would rise, hot springs and geysers follow the heat, rivers drain the land it made, and the weather moves over it.
 
 ![A wooded mountain range above a winding river](https://raw.githubusercontent.com/wiki/Jelada-Studios/fts-geology/images/01-mountain-range.jpg)
 
@@ -10,13 +10,13 @@ The [wiki](https://github.com/Jelada-Studios/fts-geology/wiki) explains everythi
 
 ## What it adds
 
-- **Terrain.** A new default world type, 960 blocks tall and wider to match: 10 m to a block both ways. Mountain belts are cut from real elevation data of the Alps, the Caucasus, the Himalaya, the Karakoram and the Appalachians, and the tall world has one Everest, one K2 and one Matterhorn. A normal-height version is under World Type.
+- **Terrain.** A new default world type, 960 blocks tall and wider to match: 10 m to a block both ways. Its hills and ranges use real elevation data from the Alps, the Caucasus, the Himalaya, the Karakoram and the Appalachians over a modelled form, so no range is copied whole. Everest, K2 and the Matterhorn are real terrain, placed once each, with Everest and K2 capped under the top of the world. A normal-height version is under World Type.
 - **Plate boundaries.** Rifts, subduction zones, collision belts and transform faults, each with its own landforms, rock layers and ore deposits.
 - **Ores.** Ore bodies you can find from the surface: porphyry copper under a rusty gossan cap and gold-bearing quartz reefs, with float and placer gold in the streams below them. Ores take the look of the rock they sit in (gold in schist, lapis in marble, diamond in peridotite), coal lies in the basins where it forms, and the mountain belts are folded.
 - **Earthquakes.** Each stretch of a fault builds up strain and breaks in its own time. P and S waves, aftershocks, liquefaction on wet sand, landslides and rockfall. How badly a build is hit depends on what it is made of and what it stands on.
 - **Volcanoes.** Stratovolcanoes, shields, calderas and fissure eruptions, in three sizes and three states. They warn before they erupt with quake swarms and swelling ground. Eruptions bring lava, bombs, pyroclastic flows, gas and ashfall.
 - **Hot springs and geysers.** Geothermal basins with springs in four stages, mud pots, fumaroles and geysers on a cycle.
-- **Rivers.** A river network traced from the land. Streams widen as they join, and every river reaches a lake or the sea. River water is its own block: it steps down the valley in small falls and still works as water for boats, farms and Create.
+- **Rivers.** A river network traced from the land. Streams widen as they join, and every river reaches the sea or a lake; in dry country some end in a closed basin. River water is its own block: it steps down the valley in small falls and still works as water for boats, farms and Create.
 - **Water and soil.** Soil wets in the rain and dries in the sun, and the grass colour shows it. Pumping a well lowers the water table around it. Heavy rain on soaked ground floods the rivers, and a thin dam breaks.
 - **Weather.** Rain comes with storms that drift on the wind instead of falling everywhere at once: showers, fronts and long wet spells, with rain shadows behind the ranges. With Serene Seasons, rainfall and rivers follow the seasons.
 - **Gases.** Firedamp by coal seams, carbon dioxide in craters and caves, natural gas and hydrogen sulfide over oil fields. Nine gases in all, with pipes, tanks, an electrolyser, a gas engine and a gas heater.
