@@ -38,7 +38,7 @@ public final class DensityReading {
                 || path.contains("platinum")) return Group.PRECIOUS;
         if (path.contains("copper") || path.contains("chalcopyrite") || path.contains("galena") || path.contains("cinnabar")
                 || path.contains("malachite") || path.contains("azurite") || path.contains("lead") || path.contains("zinc")
-                || path.contains("tin") || path.contains("nickel") || path.contains("porphyry")) return Group.BASE;
+                || ("_" + path + "_").contains("_tin_") || path.contains("nickel") || path.contains("porphyry")) return Group.BASE;
         if (path.contains("iron") || path.contains("magnetite") || path.contains("gossan")) return Group.IRON;
         if (path.contains("coal")) return Group.COAL;
         return Group.OTHER;
@@ -64,7 +64,7 @@ public final class DensityReading {
                     if (s.isAir() || !s.getFluidState().isEmpty()) continue;
                     solid++;
                     // A quartz vein is light: the gangue round the ore, not ore by weight.
-                    if (RockTypes.classify(s) != RockTypes.Rock.ORE || s.is(ModBlocks.QUARTZ_VEIN.get())) continue;
+                    if (RockTypes.display(s) != RockTypes.Rock.ORE || s.is(ModBlocks.QUARTZ_VEIN.get())) continue;
                     int g = group(s).ordinal();
                     count[g]++;
                     sx[g] += dx;

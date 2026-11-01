@@ -3,9 +3,11 @@ package com.jeladastudios.ftsgeology.instrument;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.registry.RockOreBlocks;
 import com.jeladastudios.ftsgeology.tectonics.FaultType;
+import com.jeladastudios.ftsgeology.tectonics.PlateSample;
 import com.jeladastudios.ftsgeology.tectonics.TectonicMap;
 import com.jeladastudios.ftsgeology.worldgen.CoalGround;
 import com.jeladastudios.ftsgeology.worldgen.OreBodyBlocks;
+import com.jeladastudios.ftsgeology.worldgen.OreGenesis;
 import com.jeladastudios.ftsgeology.worldgen.lithology.Lithology;
 import com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld;
 import com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext;
@@ -14,6 +16,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -44,7 +47,7 @@ public final class OreSystems {
     /** What a rock, by its block's id, says of a mineral in it when nothing else marks a deposit. */
     private static final Map<Mineral, Map<String, String>> IN_ROCK = Map.of(
             Mineral.COAL, Map.of("slate", "anthracite"),
-            Mineral.IRON, Map.of("gabbro", "magnetite", "serpentinite", "magnetite",
+            Mineral.IRON, Map.of("gabbro", "magnetite", "serpentinite", "magnetite", "peridotite", "magnetite",
                     "quartzite", "banded_iron", "chert", "banded_iron"),
             Mineral.COPPER, Map.of("schist", "metamorphic", "gneiss", "metamorphic", "rhyolite", "rhyolite"),
             Mineral.GOLD, Map.of("schist", "metamorphic", "gneiss", "metamorphic", "slate", "metamorphic",
@@ -63,8 +66,9 @@ public final class OreSystems {
         if (mineral == null) return LINE + "foreign";
         String rock = hostRock(level, at, s);
         return LINE + line(mineral, rock, companion(level, at, mineral, setting),
-                (mineral == Mineral.COAL || mineral == Mineral.IRON) && basin(level, at),
-                mineral == Mineral.DIAMOND && ("peridotite".equals(rock) || "serpentinite".equals(rock)) && pipeGround(level, at.getX(), at.getZ()),
+                (mineral == Mineral.COAL || mineral == Mineral.IRON) && basin(level, at, rock),
+                mineral == Mineral.DIAMOND && ("peridotite".equals(rock) || touches(level, at, ModBlocks.PERIDOTITE.get(), ModBlocks.SERPENTINITE.get()))
+                        && pipeGround(level, at.getX(), at.getZ()),
                 mineral == Mineral.COPPER && onFlowTop(level, at));
     }
 
@@ -87,10 +91,18 @@ public final class OreSystems {
     /**
      * The setting as the deposits were laid by it: the plates' own reading, the named mountains' faults not among it, and
      * the relief world's arcs, which stand well behind the trench and hold their porphyries in what the plates call interior.
+     * Plates move only in the overworld.
      */
     private static FaultType layingSetting(ServerLevel level, int x, int z) {
-        if (setting(level, x, z) == Lithology.Setting.ARC) return FaultType.CONVERGENT_SUBDUCTION;
-        return TectonicMap.sampleCached(level, x, z).faultType();
+        if (!Level.OVERWORLD.equals(level.dimension())) return FaultType.INTERIOR;
+        PlateSample plate = TectonicMap.sampleCached(level, x, z);
+        return laying(plate.faultType(), plate.faultDistance(), setting(level, x, z));
+    }
+
+    /** The plates' reading against the rock model's: an arc stands over it, except on a transform's lenses, which go by the fault alone. */
+    static FaultType laying(FaultType plate, double faultDistance, Lithology.Setting rock) {
+        if (plate == FaultType.TRANSFORM && faultDistance <= OreGenesis.LENS_REACH) return plate;
+        return rock == Lithology.Setting.ARC ? FaultType.CONVERGENT_SUBDUCTION : plate;
     }
 
     /** The line of a block only deposits lay, by the setting; null for anything else. */
@@ -180,10 +192,15 @@ public final class OreSystems {
         return null;
     }
 
-    /** Whether the ground here is a basin's, where a seam lies, as far as the coal rule tells. */
-    private static boolean basin(ServerLevel level, BlockPos at) {
+    /**
+     * Whether the ground here is a basin's, where a seam lies, as far as the coal rule tells. Where the rule does not hold,
+     * vanilla's coal is scattered through a basin as anywhere, and only the shale of a seam's roof marks one.
+     */
+    private static boolean basin(ServerLevel level, BlockPos at, String rock) {
         CoalGround.Room room = CoalGround.roomFor(level, level.getChunkSource().getGenerator(), at);
-        return room != null ? room == CoalGround.Room.BASIN : CoalGround.basin(level, at.getX(), at.getZ());
+        if (room != null) return room == CoalGround.Room.BASIN;
+        return Level.OVERWORLD.equals(level.dimension()) && ("shale".equals(rock) || touches(level, at, ModBlocks.SHALE.get()))
+                && CoalGround.basin(level, at.getX(), at.getZ());
     }
 
     /** Whether this ground holds kimberlite pipes: old platform, far from any boundary, on the own world types. */
@@ -196,11 +213,16 @@ public final class OreSystems {
     private static boolean onFlowTop(ServerLevel level, BlockPos at) {
         Lithology.Setting setting = setting(level, at.getX(), at.getZ());
         if (setting != Lithology.Setting.RIFT && setting != Lithology.Setting.HOTSPOT) return false;
+        return touches(level, at, Blocks.BASALT, Blocks.SMOOTH_BASALT);
+    }
+
+    /** Whether any face of a block touches one of these. */
+    private static boolean touches(ServerLevel level, BlockPos at, Block... rocks) {
         for (Direction d : Direction.values()) {
             BlockPos n = at.relative(d);
             if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, n)) continue;
             BlockState t = level.getBlockState(n);
-            if (t.is(Blocks.BASALT) || t.is(Blocks.SMOOTH_BASALT)) return true;
+            for (Block rock : rocks) if (t.is(rock)) return true;
         }
         return false;
     }

@@ -926,6 +926,9 @@ public final class OreGenesis {
         });
     }
 
+    /** How far from a transform's line its lenses lie. */
+    public static final int LENS_REACH = 6;
+
     /** Ore in lenses on a transform's fault plane, where the fluids moving along it dropped their load. */
     private static void faultGouge(Deposit d) {
         PlateSample centre = TectonicMap.sampleCached(d.world, d.x0 + 8, d.z0 + 8);
@@ -935,7 +938,7 @@ public final class OreGenesis {
             for (int lz = 0; lz < 16; lz++) {
                 int x = d.x0 + lx, z = d.z0 + lz;
                 PlateSample col = TectonicMap.sampleCached(d.world, x, z);
-                if (col.faultType() != FaultType.TRANSFORM || col.faultDistance() > 6) continue;
+                if (col.faultType() != FaultType.TRANSFORM || col.faultDistance() > LENS_REACH) continue;
                 if (DeepStructure.faultDistanceAt(d.world, x, z, corners) > 1.5) continue;
                 int g = d.ground(x, z);
                 if (g == Integer.MIN_VALUE) continue;

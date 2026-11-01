@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.jeladastudios.ftsgeology.instrument.OreSystems.Mineral;
+import com.jeladastudios.ftsgeology.tectonics.FaultType;
+import com.jeladastudios.ftsgeology.worldgen.lithology.Lithology;
 import org.junit.jupiter.api.Test;
 
 import java.io.InputStreamReader;
@@ -38,6 +40,8 @@ class OreSystemsTest {
     void depositsNeedWhatTheGroundShows() {
         assertEquals("kimberlite", OreSystems.line(Mineral.DIAMOND, "peridotite", null, false, true, false));
         assertEquals("scattered", OreSystems.line(Mineral.DIAMOND, "peridotite", null, false, false, false));
+        assertEquals("kimberlite", OreSystems.line(Mineral.DIAMOND, "gneiss", null, false, true, false));
+        assertEquals("magnetite", OreSystems.line(Mineral.IRON, "peridotite", null, false, false, false));
         assertEquals("coal", OreSystems.line(Mineral.COAL, null, null, true, false, false));
         assertEquals("anthracite", OreSystems.line(Mineral.COAL, "slate", null, false, false, false));
         assertEquals("ironstone", OreSystems.line(Mineral.IRON, "shale", null, true, false, false));
@@ -46,6 +50,15 @@ class OreSystemsTest {
         assertEquals("metamorphic", OreSystems.line(Mineral.GOLD, "schist", null, false, false, false));
         assertEquals("orogenic_gold", OreSystems.line(Mineral.GOLD, "schist", "orogenic_gold", false, false, false));
         assertEquals("skarn", OreSystems.line(Mineral.EMERALD, "marble", null, false, false, false));
+    }
+
+    @Test
+    void arcStandsOverThePlatesButNotATransformsLenses() {
+        assertEquals(FaultType.TRANSFORM, OreSystems.laying(FaultType.TRANSFORM, 6, Lithology.Setting.ARC));
+        assertEquals(FaultType.CONVERGENT_SUBDUCTION, OreSystems.laying(FaultType.TRANSFORM, 7, Lithology.Setting.ARC));
+        assertEquals(FaultType.CONVERGENT_SUBDUCTION, OreSystems.laying(FaultType.INTERIOR, 900, Lithology.Setting.ARC));
+        assertEquals(FaultType.TRANSFORM, OreSystems.laying(FaultType.TRANSFORM, 30, Lithology.Setting.SHEAR_ZONE));
+        assertEquals(FaultType.DIVERGENT, OreSystems.laying(FaultType.DIVERGENT, 3, null));
     }
 
     @Test
