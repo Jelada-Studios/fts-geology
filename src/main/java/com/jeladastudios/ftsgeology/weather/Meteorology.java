@@ -38,11 +38,27 @@ public final class Meteorology {
     }
 
     /**
-     * A place's height over the sea, metres: some sixteen a block in the vanilla-high world, whose peaks near y 250 are
-     * some three thousand metres, and twelve in the tall one, where Everest's 8848 stand at y 800.
+     * A place's height over the sea as an instrument reads it, metres: the world's own scale in the mod's own worlds,
+     * where Everest stands 820 blocks over the sea and reads 8200, and sixteen a block in another's, whose peaks near
+     * y 250 are some three thousand metres.
      */
     public static double altitude(ServerLevel level, BlockPos pos) {
+        double own = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.ownMetresPerBlock();
+        return (pos.getY() - level.getSeaLevel()) * (own > 0 ? own : 16.0);
+    }
+
+    /**
+     * The height the air's warmth is worked out from (see {@link Atmosphere#temperatureAt}), which what the air does
+     * goes on, dew and fog among it: twelve a block in the tall world, sixteen in the others. Not what an instrument
+     * reads.
+     */
+    public static double climateAltitude(ServerLevel level, BlockPos pos) {
         return (pos.getY() - level.getSeaLevel()) * (com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.tall() ? 12.0 : 16.0);
+    }
+
+    /** What a thermometer makes of the air's warmth {@code air} at a place: the same fall a kilometre, over the height it reads. */
+    private static double readTemperature(ServerLevel level, BlockPos pos, double air) {
+        return air + 6.5 * (Math.max(0, climateAltitude(level, pos)) - Math.max(0, altitude(level, pos))) / 1000.0;
     }
 
     /**
@@ -64,8 +80,9 @@ public final class Meteorology {
         return metresPerSecond * 1.94384;
     }
 
+    /** The temperature as a thermometer reads it. A machine that works by the air goes on {@link Atmosphere#temperature}. */
     public static double temperature(ServerLevel level, BlockPos pos) {
-        return Atmosphere.temperature(level, pos);
+        return readTemperature(level, pos, Atmosphere.temperature(level, pos));
     }
 
     public static double humidity(ServerLevel level, BlockPos pos) {
@@ -132,7 +149,7 @@ public final class Meteorology {
                 windMax = Math.max(windMax, Math.hypot(w[0], w[1]) * 20);
                 double pr = Atmosphere.pressure(level, x, z, when);
                 pressure += pr / samples;
-                double t = Atmosphere.temperatureAt(level, pos, ahead, rain);
+                double t = readTemperature(level, pos, Atmosphere.temperatureAt(level, pos, ahead, rain));
                 coldest = Math.min(coldest, t);
                 warmest = Math.max(warmest, t);
             }

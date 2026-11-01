@@ -157,7 +157,7 @@ public final class Prospecting {
                 : Component.translatable("prospect.fts_geology.across", across,
                         Component.translatable("prospect.fts_geology.dir." + bearing(dx, dz)));
         Component depth = dy < 0
-                ? Component.translatable("prospect.fts_geology.below", DepthScale.format(-dy * DepthScale.metresPerBlock()), -dy)
+                ? Component.translatable("prospect.fts_geology.below", DepthScale.format(-dy * DepthScale.readingMetresPerBlock()), -dy)
                 : dy > 0 ? Component.translatable("prospect.fts_geology.above", dy)
                 : Component.translatable("prospect.fts_geology.level");
         out.add(Component.translatable("prospect.fts_geology.ore", best.getName(), bestCount, depth, where)

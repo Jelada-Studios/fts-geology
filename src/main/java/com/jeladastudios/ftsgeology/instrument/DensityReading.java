@@ -120,7 +120,7 @@ public final class DensityReading {
     }
 
     private static Component depth(int dy) {
-        return dy < 0 ? Component.translatable("prospect.fts_geology.below", DepthScale.format(-dy * DepthScale.metresPerBlock()), -dy)
+        return dy < 0 ? Component.translatable("prospect.fts_geology.below", DepthScale.format(-dy * DepthScale.readingMetresPerBlock()), -dy)
                 : dy > 0 ? Component.translatable("prospect.fts_geology.above", dy)
                 : Component.translatable("prospect.fts_geology.level");
     }

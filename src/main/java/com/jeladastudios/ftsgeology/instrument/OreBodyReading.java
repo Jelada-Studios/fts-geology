@@ -64,7 +64,7 @@ public final class OreBodyReading {
                     : Component.translatable("prospect.fts_geology.across", across,
                             Component.translatable("prospect.fts_geology.dir." + Prospecting.bearing(dx, dz)));
             Component depth = dy < 0
-                    ? Component.translatable("prospect.fts_geology.below", DepthScale.format(-dy * DepthScale.metresPerBlock()), -dy)
+                    ? Component.translatable("prospect.fts_geology.below", DepthScale.format(-dy * DepthScale.readingMetresPerBlock()), -dy)
                     : Component.translatable("prospect.fts_geology.level");
             return Component.translatable("prospect.fts_geology.body.porphyry", (int) Math.round(best.radius() * 2), where, depth)
                     .withStyle(ChatFormatting.YELLOW);

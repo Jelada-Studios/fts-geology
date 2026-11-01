@@ -180,7 +180,7 @@ public class GeologistsHammerItem extends Item {
     /** One bed of the log. */
     private static int emit(List<Component> out, BlockState s, int blocks) {
         RockTypes.Rock r = RockTypes.classify(s);
-        double metres = blocks * DepthScale.metresPerBlock();
+        double metres = blocks * DepthScale.readingMetresPerBlock();
         out.add(Component.translatable("message.fts_geology.hammer.bed",
                         String.format(Locale.ROOT, "%-4s", DepthScale.format(metres)),
                         s.getBlock().getName(),

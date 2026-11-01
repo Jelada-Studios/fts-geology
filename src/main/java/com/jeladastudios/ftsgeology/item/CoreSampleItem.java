@@ -60,6 +60,19 @@ public class CoreSampleItem extends Item {
         }
     }
 
+    /**
+     * A core from before cores kept their scale takes the world's when next carried, as the tooltip, on a client, can
+     * only read what the core says.
+     */
+    @Override
+    public void inventoryTick(ItemStack stack, Level level, net.minecraft.world.entity.Entity entity, int slot, boolean selected) {
+        if (level.isClientSide) return;
+        CompoundTag core = com.jeladastudios.ftsgeology.util.ItemData.element(stack, "Core");
+        if (core == null || core.contains("Scale")) return;
+        core.putDouble("Scale", DepthScale.readingMetresPerBlock());
+        com.jeladastudios.ftsgeology.util.ItemData.update(stack, t -> t.put("Core", core));
+    }
+
     static boolean hasDeposit(ItemStack stack) {
         CompoundTag core = com.jeladastudios.ftsgeology.util.ItemData.element(stack, "Core");
         if (core == null) return false;
@@ -82,8 +95,10 @@ public class CoreSampleItem extends Item {
         CompoundTag core = com.jeladastudios.ftsgeology.util.ItemData.element(stack, "Core");
         if (core == null) return;
         int top = core.getInt("Y");
+        // The scale it was drilled at: a client does not know the world's.
+        double scale = core.contains("Scale") ? core.getDouble("Scale") : DepthScale.readingMetresPerBlock();
         out.accept(Component.translatable("item.fts_geology.core_sample.header", core.getInt("X"), core.getInt("Z"),
-                DepthScale.format(core.getInt("Drilled") * DepthScale.metresPerBlock()), core.getInt("Drilled"))
+                DepthScale.format(core.getInt("Drilled") * scale), core.getInt("Drilled"))
                 .withStyle(ChatFormatting.GOLD));
         int depth = 0, shown = 0;
         ListTag beds = core.getList("Beds", Tag.TAG_COMPOUND);
@@ -96,15 +111,15 @@ public class CoreSampleItem extends Item {
             CompoundTag bed = (CompoundTag) t;
             int blocks = bed.getInt("Blocks");
             String id = bed.getString("Block");
-            String from = String.format(Locale.ROOT, "%-7s", DepthScale.format(depth * DepthScale.metresPerBlock()));
+            String from = String.format(Locale.ROOT, "%-7s", DepthScale.format(depth * scale));
             if (id.equals("void")) {
                 out.accept(Component.translatable("item.fts_geology.core_sample.void", from,
-                        DepthScale.format(blocks * DepthScale.metresPerBlock())).withStyle(ChatFormatting.DARK_GRAY));
+                        DepthScale.format(blocks * scale)).withStyle(ChatFormatting.DARK_GRAY));
             } else {
                 Block b = BuiltInRegistries.BLOCK.get(ResourceLocation.parse(id));
                 RockTypes.Rock rock = RockTypes.classify(b.defaultBlockState());
                 out.accept(Component.translatable("item.fts_geology.core_sample.bed", from,
-                        DepthScale.format(blocks * DepthScale.metresPerBlock()), b.getName(),
+                        DepthScale.format(blocks * scale), b.getName(),
                         Component.translatable(rock.nameKey())).withStyle(rock == RockTypes.Rock.ORE
                         ? ChatFormatting.YELLOW : ChatFormatting.WHITE));
             }
@@ -116,7 +131,7 @@ public class CoreSampleItem extends Item {
             for (Tag t : deposits) {
                 CompoundTag d = (CompoundTag) t;
                 Block b = BuiltInRegistries.BLOCK.get(ResourceLocation.parse(d.getString("Block")));
-                String at = DepthScale.format(d.getInt("Depth") * DepthScale.metresPerBlock());
+                String at = DepthScale.format(d.getInt("Depth") * scale);
                 out.accept((d.contains("Genesis")
                         ? Component.translatable("item.fts_geology.core_sample.deposit", at, b.getName(),
                                 Component.translatable(d.getString("Genesis")))
@@ -131,7 +146,7 @@ public class CoreSampleItem extends Item {
             int grade = (int) Math.round(100.0 * b.getInt("Ore") / Math.max(1, blocks));
             out.accept(Component.translatable("item.fts_geology.core_sample.body",
                     Component.translatable("prospect.fts_geology.body.kind." + b.getString("Kind")),
-                    DepthScale.format(from * DepthScale.metresPerBlock()), DepthScale.format((to + 1) * DepthScale.metresPerBlock()),
+                    DepthScale.format(from * scale), DepthScale.format((to + 1) * scale),
                     blocks, grade).withStyle(ChatFormatting.YELLOW));
         }
         int[] soil = core.getIntArray("Soil");
@@ -143,6 +158,6 @@ public class CoreSampleItem extends Item {
         out.accept((water <= 0
                 ? Component.translatable("item.fts_geology.core_sample.water_at_surface")
                 : Component.translatable("item.fts_geology.core_sample.water",
-                        DepthScale.format(water * DepthScale.metresPerBlock()), water)).withStyle(ChatFormatting.AQUA));
+                        DepthScale.format(water * scale), water)).withStyle(ChatFormatting.AQUA));
     }
 }

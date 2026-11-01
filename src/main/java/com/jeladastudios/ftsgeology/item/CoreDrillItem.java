@@ -181,6 +181,7 @@ public class CoreDrillItem extends Item {
         tag.putInt("Z", top.getZ());
         tag.putInt("Y", top.getY());
         tag.putInt("Drilled", drilled);
+        tag.putDouble("Scale", com.jeladastudios.ftsgeology.tectonics.DepthScale.readingMetresPerBlock());
         tag.put("Beds", beds);
         tag.put("Deposits", deposits);
         ListTag bodies = new ListTag();
