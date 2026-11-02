@@ -60,6 +60,8 @@ public final class RiverSpill {
             opened++;
             return;
         }
+        // A stream's fall into a crack (CRACK_FALLS): air between its water is the crack, and takes no still water.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackGap(from.getX(), from.getZ(), RiverNetwork.at(from.getX(), from.getZ()))) return;
         if (inChannel(level, from)) {
             // Not a gap in the bank but a hole in the river itself, where a block put into it was taken out: the river's
             // own still water closes it.

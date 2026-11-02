@@ -283,6 +283,7 @@ public final class RiverRepair {
                 reclaim[i] = Integer.MIN_VALUE;
                 RiverNetwork.At a = RiverNetwork.at(cx * 16 + lx, cz * 16 + lz);
                 if (a.distance() == Double.MAX_VALUE || a.sunk()) continue;
+                if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackGap(cx * 16 + lx, cz * 16 + lz, a)) continue;
                 int w = (int) Math.floor(a.water());
                 // As the generator fills them: the channel's floor under its water, and above the sea.
                 // A channel at the sea's level cut through land is not filled here, only taken back from another mod's

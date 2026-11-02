@@ -156,6 +156,7 @@ public final class RiverWater {
                 int x = cp.getMinBlockX() + dx, z = cp.getMinBlockZ() + dz;
                 RiverNetwork.At a = RiverNetwork.at(x, z);
                 if (a.distance() == Double.MAX_VALUE || a.sunk()) continue;
+                if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackGap(x, z, a)) continue;
                 int w = (int) Math.floor(a.water());
                 boolean side = a.floor() > w - 0.5;
                 if (side && !edge(a, w, sea)) continue;
@@ -211,6 +212,8 @@ public final class RiverWater {
                 if (a.distance() == Double.MAX_VALUE) continue;
                 // A river gone underground leaves its valley dry: its water is in the cave under it (KarstCaves).
                 if (a.sunk()) continue;
+                // A stream's channel over a crack, and the lip past it: only what falls from the stream (CRACK_FALLS).
+                if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackGap(x, z, a)) continue;
                 int w = (int) Math.floor(a.water());
                 // At the mouth the ocean is the river's surface. The fill used to stop the moment the traced water
                 // reached sea level, which left the last stretch of channel -- tens of blocks of it on a flat
@@ -352,6 +355,7 @@ public final class RiverWater {
         placed += easeLakeFloor(level, cp, at, water);
         placed += banks(level, cp, sea, at);
         placed += curtains(level, cp, sea, at);
+        placed += crackFalls(level, cp, sea, at);
         placed += walls(level, cp, sea, at);
         placed += lakeRims(level, cp, sea, at);
         placed += glaciers(level, cp, at);
@@ -426,6 +430,7 @@ public final class RiverWater {
     private static int waterTop(int x, int z, int sea) {
         RiverNetwork.At a = RiverNetwork.at(x, z);
         if (a.distance() == Double.MAX_VALUE || a.sunk()) return Integer.MIN_VALUE;
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackGap(x, z, a)) return Integer.MIN_VALUE;
         int w = (int) Math.floor(a.water());
         if (a.floor() > w - 0.5) return Integer.MIN_VALUE;
         // At the mouth the water stands at the sea's own level, as the fill lays it. Called dry, the last step down to
@@ -517,6 +522,44 @@ public final class RiverWater {
         }
         return placed;
     }
+
+    /**
+     * A stream going down a crack (CRACK_FALLS): each column of the crack in its channel with the stream's water beside it
+     * takes a sheet of falling water, from the stream's top to whatever lies under it. Off the network and the ground, as
+     * the curtains are, so the columns either side of a chunk's edge agree.
+     */
+    private static int crackFalls(WorldGenLevel level, ChunkPos cp, int sea, BlockPos.MutableBlockPos at) {
+        if (!WorldgenRevision.has(WorldgenRevision.CRACK_FALLS)) return 0;
+        BlockState falling = ModBlocks.RIVER_WATER.get().defaultBlockState().setValue(LiquidBlock.LEVEL, 8);
+        int placed = 0;
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int x = cp.getMinBlockX() + dx, z = cp.getMinBlockZ() + dz;
+                if (!com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackHole(x, z, RiverNetwork.at(x, z))) continue;
+                int top = Integer.MIN_VALUE;
+                int[] from = null;
+                for (int[] d : SIDES) {
+                    int n = waterTop(x + d[0], z + d[1], sea);
+                    if (n > top) {
+                        top = n;
+                        from = d;
+                    }
+                }
+                if (from == null) continue;
+                BlockState fall = falling.setValue(RiverWaterFluid.FLOW, RiverWaterFluid.wayOf(-from[0], -from[1]));
+                int laid = 0;
+                for (int y = top; y > top - SPILL_MAX && level.getBlockState(at.set(x, y, z)).isAir(); y--) {
+                    level.setBlock(at, fall, FLAGS);
+                    laid++;
+                }
+                if (laid > 0) CRACK_FALLS.increment();
+                placed += laid;
+            }
+        }
+        return placed;
+    }
+
+    private static final LongAdder CRACK_FALLS = new LongAdder();
 
     /** How nearly straight out of a lake a river below it has to run for the lake to fall into it (LAKE_EDGES). */
     private static final double SPILL_ALONG = 0.8;
@@ -712,6 +755,8 @@ public final class RiverWater {
                 }
                 if (!wall) continue;
                 int x = x0 + i, z = z0 + j;
+                // A stream's fall into a crack stands over the crack by rights (CRACK_FALLS).
+                if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackHole(x, z, RiverNetwork.at(x, z))) continue;
                 if (!edgeOnly(kind, i, j, x0, z0, sea) || !higherBeside(kind, top, i, j, t)) {
                     WALLS_LEFT.increment();
                     continue;
@@ -848,6 +893,8 @@ public final class RiverWater {
                 // Over a cave the ground is the hill's, and the cave's mouth is cut into it after: a bank built up there
                 // was a lip of soil capped with the surface's own block across the mouth.
                 if (RiverNetwork.at(x, z).sunk()) continue;
+                // A stream's channel over a crack stays open down its sloping edge (CRACK_FALLS).
+                if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackHole(x, z, RiverNetwork.at(x, z))) continue;
                 int want = Integer.MIN_VALUE;
                 for (int[] d : SIDES) want = Math.max(want, waterTop(x + d[0], z + d[1], sea));
                 if (want == Integer.MIN_VALUE) continue;

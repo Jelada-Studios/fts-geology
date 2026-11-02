@@ -70,6 +70,7 @@ public final class FtsGeologyApi {
         if (!RiverNetwork.ready()) return Optional.empty();
         RiverNetwork.At a = RiverNetwork.at(x, z);
         if (a.distance() == Double.MAX_VALUE || !a.within(within)) return Optional.empty();
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackGap(x, z, a)) return Optional.empty();
         return Optional.of(new River(a.distance(), a.halfWidth(), a.water(), a.fx(), a.fz(), a.lake()));
     }
 

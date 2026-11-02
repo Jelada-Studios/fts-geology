@@ -374,8 +374,20 @@ public final class WorldgenRevision {
     public static final int SHORE_FOOTHILLS = 50;
     /** A dormant stratovolcano's crater is cold, not a live one without its lake: {@code volcano.DormantCrater}. */
     public static final int DORMANT_CRATERS = 50;
+    /**
+     * A river that came to a dry part of a lake stopped there at its full width, its end as blunt as if cut off: the lake
+     * drawn a block under a flat plain stood hundreds of blocks away in parts. It runs on across the lake's dry cells to
+     * water that can take it ({@code RiverPieces.lake}).
+     */
+    public static final int DRY_LAKE_WAYS = 51;
+    /**
+     * A rift's crack stopped either side of a stream and left a span of ground a dozen blocks long across it, the stream
+     * running over the top: it read as a bridge. A thin stream now falls into the crack and starts again on its far side
+     * ({@code ReliefGround.crackHole}); a river keeps the crack off, as a river crossing does.
+     */
+    public static final int CRACK_FALLS = 51;
     /** What a world made now gets. */
-    public static final int CURRENT = 50;
+    public static final int CURRENT = 51;
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;
