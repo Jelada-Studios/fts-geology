@@ -163,6 +163,7 @@ public class GeysersMod {
         com.jeladastudios.ftsgeology.worldgen.OreGenesis.clear();
         com.jeladastudios.ftsgeology.worldgen.OreOutcrops.clear();
         com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.clear();
+        com.jeladastudios.ftsgeology.worldgen.ThermalDeposit.clear();
         com.jeladastudios.ftsgeology.worldgen.RetrogenHandler.clear();
         TfcCompat.clear();
         // And quakes still mid-application, so a half-applied rupture cannot write into the next world.

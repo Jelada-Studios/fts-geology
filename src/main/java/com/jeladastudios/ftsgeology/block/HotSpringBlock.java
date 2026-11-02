@@ -38,7 +38,8 @@ public class HotSpringBlock extends BaseEntityBlock {
     @Override
     public <T extends BlockEntity> BlockEntityTicker<T> getTicker(Level level, BlockState state,
                                                                   BlockEntityType<T> type) {
-        if (level.isClientSide) return null;
+        // The client draws the steam (HotSpringBlockEntity.clientTick); the server keeps the warmth, the thaw and the gas.
+        if (level.isClientSide) return createTickerHelper(type, ModBlockEntities.HOT_SPRING.get(), HotSpringBlockEntity::clientTick);
         return createTickerHelper(type, ModBlockEntities.HOT_SPRING.get(),
                 HotSpringBlockEntity::serverTick);
     }

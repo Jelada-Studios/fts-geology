@@ -386,15 +386,35 @@ public final class WorldgenRevision {
      * ({@code ReliefGround.crackHole}); a river keeps the crack off, as a river crossing does.
      */
     public static final int CRACK_FALLS = 51;
+    /**
+     * A hot spring's pool sat a block under the ground round it, one block deep all over, soil showing at its water line
+     * and its colours in rings the wrong way out. It is full to the brim now, a big one on a low mound of its own crust,
+     * a shallow shelf round a funnel deepening to its middle, lined against caves, the colours out along its overflow
+     * ({@code SpringForm}); and a system comes out at stage two, three or four rather than always four.
+     */
+    public static final int SPRING_FORM = 53;
+    /** A geothermal basin's white flat is one deposit in patches: travertine over limestone or marble, silica sinter elsewhere. */
+    public static final int BASIN_DEPOSIT = 53;
+    /** A natural geyser shows before it first erupts: a flat of sinter round its mouth, by its size. */
+    public static final int GEYSER_PLATFORM = 53;
     /** What a world made now gets. */
-    public static final int CURRENT = 51;
+    public static final int CURRENT = 53;
+    /**
+     * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
+     * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
+     */
+    static final int[] ABSENT = {52};
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;
+    /** The numbers under its revision the running world was made without (see {@link #ABSENT}); empty for older worlds. */
+    private static volatile int[] without = ABSENT.clone();
 
     /** Whether the world running is made with this change. */
     public static boolean has(int change) {
-        return revision >= change;
+        if (revision < change) return false;
+        for (int n : without) if (n == change) return false;
+        return true;
     }
 
     public static int revision() {
@@ -404,17 +424,27 @@ public final class WorldgenRevision {
     /** For the unit tests: the revision a world in them is made with, so frozen numbers stay a revision's own. */
     public static void setForTests(int r) {
         revision = r;
+        without = ABSENT.clone();
     }
 
-    private static final class Stamp extends SavedData {
+    /** For the unit tests: a world's stamp as read from its file. */
+    static void setForTests(int r, int[] missing) {
+        revision = r;
+        without = missing.clone();
+    }
+
+    static final class Stamp extends SavedData {
         int revision;
         /** Whose rivers the world has ({@link RiverSystem}): absent in worlds made before it, which are the mod's. */
         RiverSystem.Kind rivers = RiverSystem.Kind.OURS;
+        /** Numbers under its revision the world was made without; not written when there are none. */
+        int[] without = new int[0];
 
         static Stamp load(CompoundTag tag) {
             Stamp s = new Stamp();
             s.revision = tag.getInt("revision");
             s.rivers = riversOf(tag);
+            s.without = tag.getIntArray("without");
             return s;
         }
 
@@ -422,6 +452,7 @@ public final class WorldgenRevision {
         public CompoundTag save(CompoundTag tag) {
             tag.putInt("revision", revision);
             tag.putString("rivers", rivers.name());
+            if (without.length > 0) tag.putIntArray("without", without);
             return tag;
         }
     }
@@ -438,12 +469,14 @@ public final class WorldgenRevision {
     static void open(MinecraftServer server) {
         if (!server.getWorldData().overworldData().isInitialized()) {
             revision = CURRENT;
+            without = ABSENT.clone();
             RiverSystem.set(RiverSystem.forNewWorld());
             GeysersMod.LOGGER.info("A new world, made with worldgen revision {} and {} rivers", revision,
                     RiverSystem.current() == RiverSystem.Kind.STREAMS ? "Streams Reflowing's" : "the mod's own");
             return;
         }
         int r = 0;
+        int[] missing = new int[0];
         RiverSystem.Kind rivers = RiverSystem.Kind.OURS;
         unread = false;
         File file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(DATA + ".dat").toFile();
@@ -454,6 +487,7 @@ public final class WorldgenRevision {
                 try {
                     CompoundTag data = NbtIo.readCompressed(file).getCompound("data");
                     r = data.getInt("revision");
+                    missing = data.getIntArray("without");
                     rivers = riversOf(data);
                     failed = null;
                     break;
@@ -483,6 +517,7 @@ public final class WorldgenRevision {
             }
         }
         revision = r;
+        without = missing;
         RiverSystem.set(rivers);
     }
 
@@ -496,6 +531,7 @@ public final class WorldgenRevision {
             Stamp s = new Stamp();
             s.revision = revision;
             s.rivers = RiverSystem.current();
+            s.without = without.clone();
             if (!unread) s.setDirty();
             return s;
         }, DATA);

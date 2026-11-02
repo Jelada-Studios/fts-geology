@@ -53,7 +53,35 @@ public final class HotSpringShape {
 
     /** Reads the original ground level here, for a spring that does not have one yet. */
     public static int datumFor(ServerLevel level, int x, int z) {
+        if (springForm()) return SpringForm.datumAt(level, x, z, 1);
         int line = waterLine(level, x, z, radiusFor(1));
+        return line == Integer.MIN_VALUE ? Integer.MIN_VALUE : line + 1;
+    }
+
+    /** Whether the world's springs are built as {@link SpringForm} builds them (SPRING_FORM). */
+    public static boolean springForm() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SPRING_FORM);
+    }
+
+    /**
+     * The water rule, the one place it is kept: where a spring of this stage stands its water over its datum, the ground
+     * round it. Under SPRING_FORM level with it for a small pool and a block over it on its mound for a big one; before,
+     * a block under it, in a hollow. Asked by the build, by the spring's checks of its pool, and by the re-siting after a
+     * quake, so none of them can disagree with the others and walk the pool up or down.
+     */
+    public static int waterY(int datumY, int stage) {
+        if (datumY == Integer.MIN_VALUE) return Integer.MIN_VALUE;
+        return springForm() ? datumY + SpringForm.lift(stage) : datumY - 1;
+    }
+
+    /**
+     * The datum the ground round a spring of this stage gives now, read outside everything the spring itself has built:
+     * what a re-siting after a quake compares with the datum kept. {@link Integer#MIN_VALUE} where it cannot be read.
+     */
+    public static int datumAt(ServerLevel level, int x, int z, int stage) {
+        if (springForm()) return SpringForm.datumAt(level, x, z, stage);
+        int line = waterLine(level, x, z, radiusFor(stage));
         return line == Integer.MIN_VALUE ? Integer.MIN_VALUE : line + 1;
     }
 
@@ -92,6 +120,7 @@ public final class HotSpringShape {
      */
     public static List<BlockPos> build(ServerLevel level, int x, int z, int stage, int datumY,
                                        boolean clearTrees) {
+        if (springForm()) return SpringForm.build(level, x, z, stage, datumY, clearTrees);
         stage = Math.max(1, Math.min(MAX_STAGE, stage));
         int radius = radiusFor(stage);
 
@@ -233,7 +262,17 @@ public final class HotSpringShape {
      * round; the water then soaks into the crust it has laid, as it did before.
      */
     public static Rill overflow(ServerLevel level, long[] packed, int waterY, int stage, long[] below) {
+        return overflow(level, packed, waterY, stage, below, Double.NaN, 0, 0);
+    }
+
+    /**
+     * {@link #overflow}, the lip taken among the lowest points of the rim as near as it can be to a bearing (radians, from
+     * cx, cz): a pool's rim of crust stands level all round (SPRING_FORM), and the stream leaves it where its colours run.
+     * A bearing of NaN takes the first of equals.
+     */
+    public static Rill overflow(ServerLevel level, long[] packed, int waterY, int stage, long[] below, double bearing, int cx, int cz) {
         if (stage < 3 || packed.length == 0 || waterY == Integer.MIN_VALUE) return null;
+        double bestOff = Double.MAX_VALUE;
         Set<Long> own = new HashSet<>();
         for (long c : packed) own.add(c);
         boolean aimed = below != null && below.length > 0;
@@ -257,8 +296,12 @@ public final class HotSpringShape {
                     long d2 = (long) (nx - tx) * (nx - tx) + (long) (nz - tz) * (nz - tz);
                     if (g < waterY || g > waterY + 1 || d2 >= nearest) continue;
                     nearest = d2;
-                } else if (g >= lowest) {
-                    continue;
+                } else if (Double.isNaN(bearing)) {
+                    if (g >= lowest) continue;
+                } else {
+                    double off = Math.abs(net.minecraft.util.Mth.wrapDegrees(Math.toDegrees(Math.atan2(nz - cz, nx - cx) - bearing)));
+                    if (g > lowest || g == lowest && off >= bestOff) continue;
+                    bestOff = off;
                 }
                 lowest = g;
                 lipX = nx;
@@ -409,7 +452,7 @@ public final class HotSpringShape {
             BlockPos bed = new BlockPos(x, y - 1, z);
             BlockState under = level.getBlockState(bed);
             if (under.isAir() || !under.getFluidState().isEmpty()) return unlaid(r, "nothing under it at " + x + "," + y + "," + z);
-            if (cuttable(under)) writes.put(bed, deposit(level));
+            if (cuttable(under)) writes.put(bed, deposit(level, x, z));
             // Down the face of the step it came down, falling the way it runs.
             if (i > 0 && y < w[i - 1]) {
                 int[] from = cells.get(i - 1);
@@ -446,7 +489,7 @@ public final class HotSpringShape {
                 }
                 if (open(fs) || y - foot > BANK_HIGH)
                     return unlaid(r, "ground falling away beside it at " + sx + "," + y + "," + sz);
-                for (int yy = foot + 1; yy <= y; yy++) writes.put(new BlockPos(sx, yy, sz), deposit(level));
+                for (int yy = foot + 1; yy <= y; yy++) writes.put(new BlockPos(sx, yy, sz), deposit(level, sx, sz));
             }
             for (int yy = y + 1; yy <= y + 2; yy++) {
                 BlockPos p = new BlockPos(x, yy, z);
@@ -496,8 +539,12 @@ public final class HotSpringShape {
         return TerrainProbe.isVegetation(s) || !EruptionHandler.isPlayerPlaced(s);
     }
 
-    /** The crust a stream lays on its bed and banks: mostly travertine, some sinter. */
-    private static BlockState deposit(ServerLevel level) {
+    /**
+     * The crust a stream lays on its bed and banks: mostly travertine, some sinter; since SPRING_FORM the one deposit of
+     * the ground it runs over ({@link ThermalDeposit}), as its pool's.
+     */
+    private static BlockState deposit(ServerLevel level, int x, int z) {
+        if (springForm()) return (ThermalDeposit.travertine(level, x, z) ? ModBlocks.TRAVERTINE.get() : ModBlocks.SINTER.get()).defaultBlockState();
         return SiteDice.of(level).nextInt(3) == 0
                 ? ModBlocks.SINTER.get().defaultBlockState()
                 : ModBlocks.TRAVERTINE.get().defaultBlockState();
@@ -510,7 +557,7 @@ public final class HotSpringShape {
      *
      * @return {x, groundY, z}, or null if there is nowhere level or lower to go
      */
-    private static int[] flowStep(ServerLevel level, int x, int z, int here, int hx, int hz) {
+    static int[] flowStep(ServerLevel level, int x, int z, int here, int hx, int hz) {
         int[] best = null;
         double bestScore = -Double.MAX_VALUE;
         for (int dx = -1; dx <= 1; dx++) {
@@ -671,7 +718,7 @@ public final class HotSpringShape {
      * Adds the cells the pool encloses to the pool, so no island of dirt or pillar of crust is left
      * standing in the water. Found by flooding inward from the bounding box.
      */
-    private static List<BlockPos> fillHoles(List<BlockPos> pool, int waterY) {
+    static List<BlockPos> fillHoles(List<BlockPos> pool, int waterY) {
         if (pool.isEmpty()) return pool;
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
         int minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;

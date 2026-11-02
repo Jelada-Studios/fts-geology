@@ -103,6 +103,14 @@ public class SpringSourceBlockEntity extends BlockEntity {
      */
     private int datumY = Integer.MIN_VALUE;
 
+    /**
+     * The ground the ring outside the pool gave when its stage was built (SPRING_FORM), and that stage: what a quake's
+     * re-siting sets the ring as it is then against. The datum is read on the first stage's narrower ring, so on a slope
+     * it and a later stage's ring stand blocks apart, and set against it a pool that had not moved was sunk.
+     */
+    private int ringY = Integer.MIN_VALUE;
+    private int ringStage;
+
     /** Wall rock the conduit came up through; decides what the water precipitates. */
     private int carbonate;
     private int volcanic;
@@ -150,7 +158,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
 
     /** The water line of that pool, or {@link Integer#MIN_VALUE} before one is built. */
     public int waterLine() {
-        return datumY == Integer.MIN_VALUE ? Integer.MIN_VALUE : datumY - 1;
+        return HotSpringShape.waterY(datumY, Math.max(1, stage));
     }
 
     /** How old a spring this is, 0 before it reaches daylight. */
@@ -323,7 +331,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
 
     /** Is there any water at all in this spring's basin? The coarse fallback test. */
     private boolean anyWaterInBasin(ServerLevel level) {
-        int waterY = datumY != Integer.MIN_VALUE ? datumY - 1 : outletY;
+        int waterY = datumY != Integer.MIN_VALUE ? waterLine() : outletY;
         int radius = HotSpringShape.radiusFor(Math.max(1, stage));
         for (int dx = -radius; dx <= radius; dx++) {
             for (int dz = -radius; dz <= radius; dz++) {
@@ -365,9 +373,15 @@ public class SpringSourceBlockEntity extends BlockEntity {
 
         // Read the ground before touching anything: nothing is drained or stamped until a pool can go
         // back in.
-        int oldWater = datumY - 1;
-        int ring = HotSpringShape.waterLineAt(level, siteX(), siteZ(), stage);
+        // The datum the ground round it gives now, read outside all the spring has built (its mound, its bank), by the
+        // same water rule the pool is built to (HotSpringShape.waterY).
+        int ring = HotSpringShape.datumAt(level, siteX(), siteZ(), stage);
         if (ring == Integer.MIN_VALUE) return false;       // cannot read the ground; try again later
+        // What the ring is set against: the datum itself before SPRING_FORM; since, the same ring as read when this stage
+        // was built, as the datum was read once on a narrower ring and on a slope the two stand blocks apart.
+        boolean form = HotSpringShape.springForm();
+        int ref = form && ringY != Integer.MIN_VALUE && ringStage == stage ? ringY : datumY;
+        int target = datumY + (ring - ref);
 
         // The ground moved, so a spring that had given up is worth another try.
         dormant = false;
@@ -379,10 +393,11 @@ public class SpringSourceBlockEntity extends BlockEntity {
 
         // Has the ground moved? Measured on the ring outside the pool, never on the basin, which is the
         // spring's own excavation.
-        if (Math.abs(ring - oldWater) <= 1) {
+        if (Math.abs(ring - ref) <= 1) {
             // It has not: rebuild exactly where the spring was.
-            if (!applyStage(level, stage)) return recoverPool(level, quake, ring);
+            if (!applyStage(level, stage)) return recoverPool(level, quake, target, ring);
             resitedFor = quake;
+            if (form) { ringY = ring; ringStage = stage; }
             com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} rebuilt after a quake, same level",
                     siteX(), siteZ());
             setChanged();
@@ -390,15 +405,16 @@ public class SpringSourceBlockEntity extends BlockEntity {
         }
 
         // It has: follow it, capped per quake so no run of quakes can sink the spring.
-        int wanted = ring + 1;
+        int wanted = target;
         int capped = Mth.clamp(wanted, datumY - MAX_DATUM_SHIFT, datumY + MAX_DATUM_SHIFT);
         int moved = capped - datumY;
         datumY = capped;
         if (!applyStage(level, stage)) {
             datumY = capped - moved;                        // put the datum back; nothing was built
-            return recoverPool(level, quake, ring);
+            return recoverPool(level, quake, target, ring);
         }
         resitedFor = quake;
+        if (form) { ringY = ring; ringStage = stage; }
         com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} re-sited after a quake: ground moved {} blocks",
                 siteX(), siteZ(), moved);
         setChanged();
@@ -412,20 +428,23 @@ public class SpringSourceBlockEntity extends BlockEntity {
      *
      * @return true, since the check was spent either way
      */
-    private boolean recoverPool(ServerLevel level, long quake, int ring) {
+    private boolean recoverPool(ServerLevel level, long quake, int target, int ring) {
+        boolean form = HotSpringShape.springForm();
         resitedFor = quake;
         // On a volcano's own rock the basin is not cut back in: on a young cone that took half the cone away.
         boolean onRock = com.jeladastudios.ftsgeology.volcano.VolcanoSummit.standsOnVolcanicRock(level, siteX(), siteZ());
-        if (!onRock && HotSpringShape.restoreBasin(level, poolCells, datumY - 1) && applyStage(level, stage)) {
+        if (!onRock && HotSpringShape.restoreBasin(level, poolCells, waterLine()) && applyStage(level, stage)) {
             com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} restored its basin after a quake", siteX(), siteZ());
+            if (form) { ringY = ring; ringStage = stage; }
             setChanged();
             return true;
         }
         int old = datumY;
-        datumY = ring + 1;
+        datumY = target;
         if (datumY != old && applyStage(level, stage)) {
             com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} followed the ground after a quake: {} blocks",
                     siteX(), siteZ(), datumY - old);
+            if (form) { ringY = ring; ringStage = stage; }
             setChanged();
             return true;
         }
@@ -444,7 +463,8 @@ public class SpringSourceBlockEntity extends BlockEntity {
      */
     private void drainPool(ServerLevel level) {
         if (poolCells.length == 0 || datumY == Integer.MIN_VALUE) return;
-        int waterY = datumY - 1;
+        // From the bottom up, so a funnel (SPRING_FORM) empties all the way: each cell over one taken up hangs over air.
+        int waterY = waterLine();
         int lo = waterY - MAX_DATUM_SHIFT;
         int hi = waterY + MAX_DATUM_SHIFT;
         int cleared = 0;
@@ -470,6 +490,9 @@ public class SpringSourceBlockEntity extends BlockEntity {
         if (below.isAir()) return true;                     // hanging: the quake left it there
         if (below.is(Blocks.CALCITE) || below.is(ModBlocks.SINTER.get())
                 || below.is(ModBlocks.HOT_SPRING.get())) return true;
+        // A spring over limestone lines its pool with travertine (SPRING_FORM).
+        if (below.is(ModBlocks.TRAVERTINE.get()) && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SPRING_FORM)) return true;
         return HotSpringShape.isMatBlock(below);
     }
 
@@ -507,7 +530,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
         if (datumY == Integer.MIN_VALUE || poolCells.length == 0) {
             return HotSpringShape.Health.BLOCKED;
         }
-        return HotSpringShape.health(level, poolCells, datumY - 1);
+        return HotSpringShape.health(level, poolCells, waterLine());
     }
 
     /**
@@ -675,6 +698,11 @@ public class SpringSourceBlockEntity extends BlockEntity {
         outletY = pool.get(0).getY();
         // Remembered so health() measures the pool that exists.
         poolCells = HotSpringShape.pack(pool);
+        // A new stage's ring, read as it was built: outside the pool and all it lays round itself (SPRING_FORM).
+        if (ringStage != toStage && HotSpringShape.springForm()) {
+            ringY = HotSpringShape.datumAt(level, outletX, outletZ, toStage);
+            ringStage = toStage;
+        }
         setChanged();
         return true;
     }
@@ -695,6 +723,10 @@ public class SpringSourceBlockEntity extends BlockEntity {
         tag.putBoolean("Dormant", dormant);
         tag.putBoolean("DrawnDry", dry);
         tag.putInt("DatumY", datumY);
+        if (ringY != Integer.MIN_VALUE) {
+            tag.putInt("RingY", ringY);
+            tag.putInt("RingStage", ringStage);
+        }
         tag.putInt("Carbonate", carbonate);
         tag.putInt("Volcanic", volcanic);
         tag.putLongArray("PoolCells", poolCells);
@@ -720,6 +752,8 @@ public class SpringSourceBlockEntity extends BlockEntity {
         dormant = tag.getBoolean("Dormant");
         dry = tag.getBoolean("DrawnDry");
         datumY = tag.contains("DatumY") ? tag.getInt("DatumY") : Integer.MIN_VALUE;
+        ringY = tag.contains("RingY") ? tag.getInt("RingY") : Integer.MIN_VALUE;
+        ringStage = tag.getInt("RingStage");
         carbonate = tag.getInt("Carbonate");
         volcanic = tag.getInt("Volcanic");
         poolCells = tag.getLongArray("PoolCells");

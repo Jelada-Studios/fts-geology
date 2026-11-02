@@ -361,6 +361,11 @@ public final class SurfaceFeatures {
         // 4. No pre-carved shaft: during eruptions VentPathfinder bores up a few blocks a second,
         //    erupting into any cave on the way, up to a fixed ceiling of the original ground plus a
         //    short chimney.
+        // Its flat of sinter first (GEYSER_PLATFORM), which takes any tree off its mouth, so the mouth is set over the ground.
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_PLATFORM)) {
+            GeyserPlatform.lay(level, core.getX(), core.getZ(), magnitude);
+        }
         int surfaceY = level.getHeight(Heightmap.Types.WORLD_SURFACE, core.getX(), core.getZ());
         if (coreBe != null) {
             coreBe.setVentMouthY(surfaceY + SURFACE_CHIMNEY_HEIGHT);

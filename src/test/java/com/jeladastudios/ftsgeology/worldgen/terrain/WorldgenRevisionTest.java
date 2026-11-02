@@ -1,0 +1,59 @@
+package com.jeladastudios.ftsgeology.worldgen.terrain;
+
+import net.minecraft.nbt.CompoundTag;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** A world's revision and the numbers held under it for changes still to come (round 218: 52 for the strata). */
+class WorldgenRevisionTest {
+
+    @AfterEach
+    void back() {
+        WorldgenRevision.setForTests(WorldgenRevision.CURRENT);
+    }
+
+    @Test
+    void aNewWorldHasItsOwnChangesButNotTheHeldNumber() {
+        WorldgenRevision.setForTests(WorldgenRevision.CURRENT);
+        assertTrue(WorldgenRevision.has(WorldgenRevision.SPRING_FORM));
+        assertTrue(WorldgenRevision.has(WorldgenRevision.CRACK_FALLS));
+        assertFalse(WorldgenRevision.has(52));
+    }
+
+    @Test
+    void anOlderWorldHasNoneOfThem() {
+        WorldgenRevision.setForTests(51, new int[0]);
+        assertFalse(WorldgenRevision.has(WorldgenRevision.SPRING_FORM));
+        assertFalse(WorldgenRevision.has(52));
+        assertTrue(WorldgenRevision.has(WorldgenRevision.CRACK_FALLS));
+    }
+
+    @Test
+    void aWorldMadeWithTheChangeAtItsNumberHasIt() {
+        // Once the strata come in under 52, a world made then records nothing missing.
+        WorldgenRevision.setForTests(53, new int[0]);
+        assertTrue(WorldgenRevision.has(52));
+    }
+
+    @Test
+    void theStampKeepsTheListAndOldStampsReadEmpty() {
+        WorldgenRevision.Stamp s = new WorldgenRevision.Stamp();
+        s.revision = 53;
+        s.without = new int[]{52};
+        CompoundTag tag = s.save(new CompoundTag());
+        WorldgenRevision.Stamp back = WorldgenRevision.Stamp.load(tag);
+        assertEquals(53, back.revision);
+        assertArrayEquals(new int[]{52}, back.without);
+
+        WorldgenRevision.Stamp old = new WorldgenRevision.Stamp();
+        old.revision = 51;
+        CompoundTag oldTag = old.save(new CompoundTag());
+        assertFalse(oldTag.contains("without"));
+        assertEquals(0, WorldgenRevision.Stamp.load(oldTag).without.length);
+    }
+}
