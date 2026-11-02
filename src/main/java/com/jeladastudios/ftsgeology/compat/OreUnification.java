@@ -130,13 +130,14 @@ public final class OreUnification {
             for (Holder<Block> h : BuiltInRegistries.BLOCK.getTagOrEmpty(tag)) {
                 // The geology's own ore bodies are laid where it means them: never made into another mod's ore.
                 if (BuiltInRegistries.BLOCK.getKey(h.value()).getNamespace().equals(GeysersMod.MODID)) continue;
-                if (!grouped.add(h.value())) continue;          // in another group already: left to that one
+                if (gregTech(h.value())) continue;
+                if (!grouped.add(h.value())) continue;         // in another group already: left to that one
                 metals.computeIfAbsent(metal, k -> new HashMap<>()).computeIfAbsent(form(h), k -> new ArrayList<>()).add(h.value());
             }
         });
         // A mod that tags none of its ores still names them so: joined to the metal's group where there is one.
         for (Block b : BuiltInRegistries.BLOCK) {
-            if (grouped.contains(b)) continue;
+            if (grouped.contains(b) || gregTech(b)) continue;
             java.util.regex.Matcher mt = UNTAGGED.matcher(BuiltInRegistries.BLOCK.getKey(b).getPath());
             if (!mt.matches()) continue;
             String metal = mt.group(1) != null ? mt.group(1) : mt.group(2);
@@ -183,6 +184,14 @@ public final class OreUnification {
         strip = stripMap;
         if (!out.isEmpty()) GeysersMod.LOGGER.info("Ores made one ({} blocks): {}", out.size(), String.join(", ", report));
         return out;
+    }
+
+    /**
+     * GregTech's ores stay out of it: its veins place them and its machines work them, so they are never replaced, never
+     * kept, and no member of a group, and a vanilla ore beside them stays vanilla.
+     */
+    private static boolean gregTech(Block b) {
+        return BuiltInRegistries.BLOCK.getKey(b).getNamespace().equals("gtceu");
     }
 
     private static final TagKey<Block> IN_STONE = TagKey.create(Registries.BLOCK, new ResourceLocation("forge", "ores_in_ground/stone"));
