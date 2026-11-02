@@ -1229,7 +1229,8 @@ public final class GeyserConfig {
                         "c:ores/ tags), new chunks have only one of them, the first mod's in oreUnifyOrder, in its stone and",
                         "deepslate forms, and the others' ore of it is not placed a second time where that mod places its own,",
                         "so there is as much of it as one mod would put. What is mined drops that mod's ore. Ingots and the",
-                        "like are not made one: a mod such as Almost Unified does that. Not in TerraFirmaCraft.")
+                        "like are not made one: a mod such as Almost Unified does that. GregTech's ores are left as they are.",
+                        "Not in TerraFirmaCraft.")
                 .define("unifyOres", true);
         UNIFY_ORES_ORDER = b
                 .comment("Which mod's ore is kept, first first; mods not named come after, by name.")
