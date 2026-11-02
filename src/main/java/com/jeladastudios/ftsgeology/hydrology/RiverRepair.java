@@ -78,9 +78,10 @@ public final class RiverRepair {
 
     /**
      * What the network says of a chunk's columns and the ring round it, 18 by 18: the water level, or
-     * {@link Integer#MIN_VALUE} where no river or lake is; which way it runs; whether it is a lake.
+     * {@link Integer#MIN_VALUE} where no river or lake is; which way it runs; whether it is a lake; whether it is a column
+     * of a crack that takes what falls from a stream beside it.
      */
-    private record Plan(int[] water, byte[] flow, boolean[] lake, boolean[] narrow, int[] reclaim) {
+    private record Plan(int[] water, byte[] flow, boolean[] lake, boolean[] narrow, int[] reclaim, boolean[] fall) {
         static int index(int lx, int lz) {
             return (lx + 1) * 18 + (lz + 1);
         }
@@ -91,7 +92,7 @@ public final class RiverRepair {
     }
 
     /** A chunk with no river or lake anywhere near it. */
-    private static final Plan DRY = new Plan(new int[0], new byte[0], new boolean[0], new boolean[0], new int[0]);
+    private static final Plan DRY = new Plan(new int[0], new byte[0], new boolean[0], new boolean[0], new int[0], new boolean[0]);
 
     private static final Map<Long, Plan> PLANS = java.util.Collections.synchronizedMap(
             new LinkedHashMap<>(256, 0.75f, true) {
@@ -275,6 +276,7 @@ public final class RiverRepair {
         boolean[] lake = new boolean[18 * 18];
         boolean[] narrow = new boolean[18 * 18];
         int[] reclaim = new int[18 * 18];
+        boolean[] fall = new boolean[18 * 18];
         boolean any = false;
         for (int lx = -1; lx <= 16; lx++) {
             for (int lz = -1; lz <= 16; lz++) {
@@ -283,6 +285,8 @@ public final class RiverRepair {
                 reclaim[i] = Integer.MIN_VALUE;
                 RiverNetwork.At a = RiverNetwork.at(cx * 16 + lx, cz * 16 + lz);
                 if (a.distance() == Double.MAX_VALUE || a.sunk()) continue;
+                fall[i] = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackFall(cx * 16 + lx, cz * 16 + lz, a);
+                if (fall[i] && lx >= 0 && lx < 16 && lz >= 0 && lz < 16) any = true;
                 if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackGap(cx * 16 + lx, cz * 16 + lz, a)) continue;
                 int w = (int) Math.floor(a.water());
                 // As the generator fills them: the channel's floor under its water, and above the sea.
@@ -298,13 +302,14 @@ public final class RiverRepair {
                 }
                 if (a.floor() > w - 0.5 || w <= sea) continue;
                 water[i] = w;
+                fall[i] = false;
                 flow[i] = (byte) RiverWaterFluid.wayOf(a.fx(), a.fz());
                 lake[i] = a.lake();
                 narrow[i] = !a.lake() && a.halfWidth() <= 2.5;
                 if (lx >= 0 && lx < 16 && lz >= 0 && lz < 16) any = true;
             }
         }
-        return any ? new Plan(water, flow, lake, narrow, reclaim) : DRY;
+        return any ? new Plan(water, flow, lake, narrow, reclaim, fall) : DRY;
     }
 
     /**
@@ -330,7 +335,8 @@ public final class RiverRepair {
                     continue;
                 }
                 if (w == Integer.MIN_VALUE) {
-                    if (moved) edge(level, chunk, plan, lx, lz, water, m);
+                    if (plan.fall()[Plan.index(lx, lz)]) keepFall(level, chunk, plan, cp.getMinBlockX() + lx, cp.getMinBlockZ() + lz, lx, lz, seasonLow, water, m);
+                    else if (moved) edge(level, chunk, plan, lx, lz, water, m);
                     continue;
                 }
                 int x = cp.getMinBlockX() + lx, z = cp.getMinBlockZ() + lz;
@@ -397,6 +403,45 @@ public final class RiverRepair {
                     level.setBlock(m, Blocks.ICE.defaultBlockState(), FLAGS);
                 }
             }
+        }
+    }
+
+    /** The tallest sheet of water a crack's column takes, blocks: as the generator lays it. */
+    private static final int FALL_MOST = 48;
+
+    /**
+     * A stream's fall into a crack as the stream beside it now stands (CRACK_FALLS). The stream down a block in its dry
+     * season takes the sheet's top with it, and a stream run dry takes the sheet: it was left falling from nothing. What is
+     * gone while the stream's water stands beside it, a quake's work, is laid again, from the top to whatever lies under it.
+     */
+    private static void keepFall(ServerLevel level, LevelChunk chunk, Plan plan, int x, int z, int lx, int lz, boolean seasonLow,
+                                 BlockState water, BlockPos.MutableBlockPos m) {
+        int high = Integer.MIN_VALUE, want = Integer.MIN_VALUE;
+        int[] from = null;
+        for (int[] d : SIDES) {
+            int n = plan.waterAt(lx + d[0], lz + d[1]);
+            if (n == Integer.MIN_VALUE) continue;
+            high = Math.max(high, n);
+            if (DRIED.contains(ChunkPos.asLong(x + d[0], z + d[1]))) continue;
+            if (seasonLow) n--;
+            if (n > want) {
+                want = n;
+                from = d;
+            }
+        }
+        if (high == Integer.MIN_VALUE) return;
+        for (int y = high, stop = Math.max(want, high - FALL_MOST); y > stop; y--) {
+            BlockState s = chunk.getBlockState(m.set(x, y, z));
+            if (s.is(ModBlocks.RIVER_WATER.get()) && !s.getFluidState().isSource()) level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
+            else if (!s.isAir()) break;
+        }
+        if (from == null || !besideWater(level, chunk, x, z, want, m)) return;
+        BlockState fall = water.setValue(net.minecraft.world.level.block.LiquidBlock.LEVEL, 8)
+                .setValue(RiverWaterFluid.FLOW, RiverWaterFluid.wayOf(-from[0], -from[1]));
+        for (int y = want; y > want - FALL_MOST; y--) {
+            BlockState s = chunk.getBlockState(m.set(x, y, z));
+            if (s.isAir()) level.setBlock(m, fall, FLAGS);
+            else if (!s.is(ModBlocks.RIVER_WATER.get()) || s.getFluidState().isSource()) break;
         }
     }
 
