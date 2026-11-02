@@ -22,6 +22,7 @@
     "BlockEntityRainContextMixin",
     "DieselOilChunksMixin",
     "OreFeatureMixin",
+    "GregTechRockHostMixin",
     "SurfaceFloorMixin",
     "SurfaceSteepMixin",
     "SurfaceLazyConditionAccessor",
