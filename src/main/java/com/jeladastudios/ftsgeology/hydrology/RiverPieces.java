@@ -489,6 +489,8 @@ final class RiverPieces {
     private static final int WAY_PART = 100;
     /** The half width from which a river is not ended in a smaller part of a lake than that, blocks: it would stop as blunt. */
     private static final double WAY_HALF = 4.0;
+    /** How near a raised part of a lake, in grid points, a member's cell leaves no room for a way (LAKE_CASCADES). */
+    private static final int WAY_CLEAR = 2;
 
     /**
      * The ways over one lake's dry cells: for each member a way runs through, the member it runs on to, the node out of
@@ -523,7 +525,10 @@ final class RiverPieces {
      * takes the shore back hundreds of blocks: a river coming to a member with no water in reach had nothing to end in, and
      * stopped at its full width. It runs on from member to member, a cell at a time, by the fewest cells to the nearest
      * part of the water big enough to take it or to the lake's way out. A river of some width runs on past a part of the
-     * water that is no wider than itself as well: a pond of a few columns at its end was no end to it. Worked out once for
+     * water that is no wider than itself as well: a pond of a few columns at its end was no end to it. A way stands at the
+     * lake's own level, so it keeps off the parts raised over that: run through one or into one, it was a river between
+     * walls of still water; a river by a raised part ends in it as it always did, the part's level having been held down
+     * for it. Worked out once for
      * the lake, the other threads asking waiting; it asks only for the masks of this lake and those above it, as the mask does.
      */
     private DryWays dryWays(DrainageLattice.Lake lake) {
@@ -541,6 +546,7 @@ final class RiverPieces {
             long[] ds = riverDonors(m, lake);
             if (ds.length == 0) continue;
             if (big == null) big = mask.bigParts(WAY_PART);
+            if (nearRaised(mask, m)) continue;
             if (dryCell(mask, m) || halfFor(lat.area(ds[0])) >= WAY_HALF && !holdsPart(mask, big, m)) starts.add(m);
         }
         ways.big = big;
@@ -549,8 +555,11 @@ final class RiverPieces {
         Long2LongOpenHashMap toward = new Long2LongOpenHashMap();
         toward.defaultReturnValue(Long.MIN_VALUE);
         LongArrayList queue = new LongArrayList();
+        LongOpenHashSet shut = new LongOpenHashSet();
         for (long m : lake.members) {
-            if (outlet(lake, m) != Long.MIN_VALUE || holdsPart(mask, big, m)) {
+            boolean raised = nearRaised(mask, m);
+            if (raised) shut.add(m);
+            if (outlet(lake, m) != Long.MIN_VALUE || !raised && holdsPart(mask, big, m)) {
                 toward.put(m, m);
                 queue.add(m);
             }
@@ -559,7 +568,7 @@ final class RiverPieces {
             long u = queue.getLong(q);
             for (int s : ring(u)) {
                 long v = DrainageLattice.step(u, s);
-                if (toward.containsKey(v) || Arrays.binarySearch(lake.members, v) < 0) continue;
+                if (toward.containsKey(v) || shut.contains(v) || Arrays.binarySearch(lake.members, v) < 0) continue;
                 toward.put(v, u);
                 queue.add(v);
             }
@@ -613,6 +622,16 @@ final class RiverPieces {
         return ways;
     }
 
+    /** Whether a member's cell lies within {@link #WAY_CLEAR} grid points of a part of the lake raised over its level. */
+    private boolean nearRaised(LakeMask mask, long m) {
+        if (!mask.raised()) return false;
+        Cell c = cell(m);
+        for (int i = 0; i < c.in.length; i++) {
+            if (c.in[i] && mask.highestNear(c.x(i), c.z(i), WAY_CLEAR) > mask.water) return true;
+        }
+        return false;
+    }
+
     /** Whether a member's own cell holds some of the parts of the water {@code big} marks. */
     private boolean holdsPart(LakeMask mask, boolean[] big, long m) {
         Cell c = cell(m);
@@ -651,7 +670,7 @@ final class RiverPieces {
     /**
      * The rivers a member's way carries, through its cell: the biggest from where it crosses in to where the way crosses
      * on, the rest joining that, as rivers do in a river's own cell. At the lake's water, a block under the ground on a
-     * plain, so the way is cut no deeper than a river is. Drawn as the river that comes in: the lake's own way out is the
+     * plain; where a dry cell's ground rises it is cut down to that as a valley. Drawn as the river that comes in: the lake's own way out is the
      * one length a member draws as itself. Where no cell leads on to water, it ends in a pond of its own.
      */
     private void carry(Cell c, long m, DrainageLattice.Lake lake, DryWays ways, LakeMask mask, List<double[]> segs,
@@ -685,7 +704,7 @@ final class RiverPieces {
                 path = fit(c, path, across(d, m), pond ? null : across(m, on), half);
             }
             double w = Math.min(from.water(), mask.water);
-            List<RiverNetwork.Point> pts = tag(lay(path, from.water(), w, from.water(), from.length(), half, JOIN, w, 0), whose(d, m));
+            List<RiverNetwork.Point> pts = tag(lay(path, from.water(), w, from.water(), from.length(), half, JOIN, w, w, 0, null, false, mask), whose(d, m));
             out.addAll(pts);
             if (pond) {
                 dryPonds.increment();
@@ -704,6 +723,43 @@ final class RiverPieces {
         if (!dryLakeWays || !underLake(d) || !underLake(owner) || lat.lakeOf(d).owner != lat.lakeOf(owner).owner) return d;
         long r = dryWays(lat.lakeOf(d)).root.get(d);
         return r == Long.MIN_VALUE ? d : r;
+    }
+
+    /**
+     * The rivers a length drawn as {@code root} in lake member {@code m} brings: past a merge on a dry way, every river
+     * that comes into the way above it, a way being as wide as the sum of them; {@code root} alone anywhere else.
+     */
+    long[] riversOf(long m, long root) {
+        if (!dryLakeWays || !underLake(m)) return new long[] {root};
+        DrainageLattice.Lake lake = lat.lakeOf(m);
+        DryWays ways = dryWays(lake);
+        LongArrayList out = new LongArrayList();
+        for (long d : ways.into(m)) if (whose(d, m) == root) riversInto(d, lake, ways, out);
+        return out.isEmpty() ? new long[] {root} : out.toLongArray();
+    }
+
+    private void riversInto(long v, DrainageLattice.Lake lake, DryWays ways, LongArrayList out) {
+        for (long d : riverDonors(v, lake)) out.add(d);
+        for (long u : ways.into(v)) riversInto(u, lake, ways, out);
+    }
+
+    /** The members a dry way runs on through past member {@code m}, in order; none where it carries no way. */
+    long[] wayOn(long m) {
+        if (m == Long.MIN_VALUE || !onWay(m)) return new long[0];
+        DrainageLattice.Lake lake = lat.lakeOf(m);
+        DryWays ways = dryWays(lake);
+        LongArrayList out = new LongArrayList();
+        for (long v = m; ways.on.containsKey(v); ) {
+            long t = ways.on.get(v);
+            if (t == v || Arrays.binarySearch(lake.members, t) < 0) break;
+            out.add(t);
+            v = t;
+        }
+        return out.toLongArray();
+    }
+
+    private boolean onWay(long d) {
+        return dryLakeWays && underLake(d) && dryWays(lat.lakeOf(d)).on.containsKey(d);
     }
 
     /** Whether a lake's member carries a river on over its dry cell (DRY_LAKE_WAYS). */
@@ -1397,8 +1453,9 @@ final class RiverPieces {
         }
 
         /**
-         * The grid points of the parts of this water of at least {@code least} points, or of its biggest part where none
-         * is that big: a part is what is joined from point to point, corners counting (DRY_LAKE_WAYS).
+         * The grid points of the parts of this water at the lake's own level of at least {@code least} points, or of its
+         * biggest such part where none is that big: a part is what is joined from point to point, corners counting
+         * (DRY_LAKE_WAYS). A part raised over the level (LAKE_CASCADES) is no water for a way at that level.
          */
         boolean[] bigParts(int least) {
             boolean[] out = new boolean[wi * wk];
@@ -1408,7 +1465,7 @@ final class RiverPieces {
             int largest = 0, largestStart = -1;
             boolean any = false;
             for (int start = 0; start < seen.length; start++) {
-                if (seen[start] || raw(gi0 + start % wi, gk0 + start / wi) <= 0) continue;
+                if (seen[start] || !atLevel(start)) continue;
                 int n = flood(start, seen, queue);
                 if (n > largest) {
                     largest = n;
@@ -1438,13 +1495,22 @@ final class RiverPieces {
                         int na = a + da, nb = b + db;
                         if (na < 0 || nb < 0 || na >= wi || nb >= wk) continue;
                         int i = na + wi * nb;
-                        if (seen[i] || raw(gi0 + na, gk0 + nb) <= 0) continue;
+                        if (seen[i] || !atLevel(i)) continue;
                         seen[i] = true;
                         queue[n++] = i;
                     }
                 }
             }
             return n;
+        }
+
+        private boolean atLevel(int i) {
+            return raw(gi0 + i % wi, gk0 + i / wi) > 0 && (lift == null || lift[i] <= 0f);
+        }
+
+        /** Whether a part of this water stands raised over the lake's level. */
+        boolean raised() {
+            return lift != null;
         }
 
         /** Whether a grid point is one of those {@link #bigParts} gave. */
@@ -2152,8 +2218,9 @@ final class RiverPieces {
         if (ontoWater && lake != null) intoLake(path, lake);
         if (!ontoWater && entries) steer(c, path, segs);
         path = fit(c, path, across(d, owner), null, from.half());
-        List<RiverNetwork.Point> pts = tag(lay(path, from.water(), Math.min(from.water(), endWater), from.water(),
-                from.length(), from.half(), JOIN, endWater, 0), whose(d, owner));
+        double most = Math.min(from.water(), endWater);
+        List<RiverNetwork.Point> pts = tag(lay(path, from.water(), most, from.water(), from.length(), from.half(), JOIN, endWater,
+                endWater, 0, null, false, onWay(d) ? lake : null), whose(d, owner));
         out.addAll(pts);
         segments(pts, segs);
         joins.increment();
@@ -2452,6 +2519,17 @@ final class RiverPieces {
     private List<RiverNetwork.Point> lay(List<double[]> path, double tS, double tE, double wIn, double lenIn,
                                          double half, byte kind, double least, double held, int hold, LakeMask lake,
                                          boolean carry) {
+        return lay(path, tS, tE, wIn, lenIn, half, kind, least, held, hold, lake, carry, null);
+    }
+
+    /**
+     * As above, for a way over a lake's dry cells (DRY_LAKE_WAYS): {@code holds} the lake, whose own water holds the way
+     * at its level wherever a bank's sample falls in it. Read as the hollow's floor, the way came down blocks under the
+     * lake past the first pond it ran by, and stood under the lake's water from there on.
+     */
+    private List<RiverNetwork.Point> lay(List<double[]> path, double tS, double tE, double wIn, double lenIn,
+                                         double half, byte kind, double least, double held, int hold, LakeMask lake,
+                                         boolean carry, LakeMask holds) {
         // Never under the water this length runs into, and never over where it started: the floor is only a floor.
         double floorW = Math.min(least, wIn);
         int m = path.size();
@@ -2504,8 +2582,10 @@ final class RiverPieces {
             double dx = tl < 1e-9 ? 0 : -tz / tl, dz = tl < 1e-9 ? 0 : tx / tl;
             double narrowest = Math.max(HALF_MIN, half * steepNarrow()), widest = half * poolWide();
             double in = narrowest + BANK_RISE * h + 1.0, out = widest + BANK_RISE * h + 1.0;
-            double rim = Math.min(Math.min(bank(lake, beside, x + dx * out, z + dz * out), bank(lake, beside, x - dx * out, z - dz * out)),
-                    Math.min(bank(lake, beside, x + dx * in, z + dz * in), bank(lake, beside, x - dx * in, z - dz * in)));
+            LakeMask bl = holds != null ? holds : lake;
+            boolean bb = beside || holds != null;
+            double rim = Math.min(Math.min(bank(bl, bb, x + dx * out, z + dz * out), bank(bl, bb, x - dx * out, z - dz * out)),
+                    Math.min(bank(bl, bb, x + dx * in, z + dz * in), bank(bl, bb, x - dx * in, z - dz * in)));
             // Held up to the floor only as far as a bank can be built up to hold it; past that the water steps down.
             double lw = Math.min(w, Math.max(Math.min(floorW, rim - 1.0 + BANK_HOLD), Math.min(target, rim - 1.0)));
             if (rim - 1.0 < Math.min(w, target)) bankClamps.increment();

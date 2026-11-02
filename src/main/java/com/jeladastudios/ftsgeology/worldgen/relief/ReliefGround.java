@@ -295,7 +295,7 @@ public final class ReliefGround {
         if (depth < 1.0) return null;
         if (com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
             com.jeladastudios.ftsgeology.hydrology.RiverNetwork.At a = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(x, z);
-            if (a.within(FISSURE_RIVER) && !fallsIn(a)) return null;
+            if (a.within(FISSURE_RIVER) && !(fallsIn(a) && comesAcross(a, s))) return null;
         }
         // Off the lakes as well (FISSURE_LEVELS): a crack run into a lake's shore left the lake's water standing over a
         // wall a block thick, the crack ten blocks down beside it (the long world's seed, 205,-2374).
@@ -401,11 +401,25 @@ public final class ReliefGround {
     private static final double FALL_HALF = 4.0;
     /** How far past a crack a stream's water starts again, blocks: a lip of its bed between it and the drop. */
     private static final int FALL_RIM = 2;
+    /** The least share of a stream's run that goes across a crack for it to go down it (CRACK_FALLS): thirty degrees. */
+    private static final double FALL_ACROSS = 0.5;
+    /** The drop that counts as a stream's channel open over a crack where the ground is not to be worked out (see {@link #crackHole}). */
+    private static final double FALL_BLUNT = 2.0;
 
     private static boolean fallsIn(com.jeladastudios.ftsgeology.hydrology.RiverNetwork.At a) {
         return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CRACK_FALLS)
                 && !a.lake() && !a.sunk() && a.halfWidth() < FALL_HALF;
+    }
+
+    /**
+     * Whether a stream comes at a crack rather than along it. Running along one, the crack took its bank out for as far
+     * as the two ran side by side, and the stream's still water stood open over the drop: such a stream keeps the crack
+     * off, as a river does.
+     */
+    private static boolean comesAcross(com.jeladastudios.ftsgeology.hydrology.RiverNetwork.At a, PlateSample s) {
+        double len = Math.hypot(a.fx(), a.fz());
+        return len >= 1e-6 && Math.abs(a.fx() * s.faultNormalX() + a.fz() * s.faultNormalZ()) / len >= FALL_ACROSS;
     }
 
     /**
@@ -418,7 +432,11 @@ public final class ReliefGround {
     public static boolean crackHole(int x, int z, com.jeladastudios.ftsgeology.hydrology.RiverNetwork.At a) {
         if (a.distance() == Double.MAX_VALUE || !a.within(FISSURE_RIVER) || !fallsIn(a) || !Relief.active()) return false;
         Fissure f = fissureAt(x, z);
-        return f != null && f.drop() >= 1.0 && tileAt(x, z).rift() && ReliefChunkGenerator.top(x, z) < (int) Math.floor(a.bed()) - 1;
+        if (f == null || f.drop() < 1.0) return false;
+        // Asked on the server's thread with no tile built there (a mod asking after the river): no tile is built for it,
+        // and the light ground knows neither river nor crack. Off the crack alone, the channel taken at its own bed.
+        if (ServerThreadGround.bluntAt(x, z)) return f.drop() >= FALL_BLUNT;
+        return tileAt(x, z).rift() && ReliefChunkGenerator.top(x, z) < (int) Math.floor(a.bed()) - 1;
     }
 
     /**
@@ -437,6 +455,17 @@ public final class ReliefGround {
             if (crackHole(ux, uz, com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(ux, uz))) return true;
         }
         return false;
+    }
+
+    /**
+     * Whether a column with no water of its own takes what falls from a stream beside it (CRACK_FALLS): a {@link #crackGap},
+     * or the crack's sloping edge beside the channel, let down under the stream's water but not far enough to be a hole.
+     */
+    public static boolean crackFall(int x, int z, com.jeladastudios.ftsgeology.hydrology.RiverNetwork.At a) {
+        if (a.distance() == Double.MAX_VALUE || !a.within(FISSURE_RIVER) || !fallsIn(a) || !Relief.active()) return false;
+        if (crackGap(x, z, a)) return true;
+        Fissure f = fissureAt(x, z);
+        return f != null && f.drop() >= 1.0 && (ServerThreadGround.bluntAt(x, z) || tileAt(x, z).rift());
     }
 
     /** Whether a column of a made world lies in a rift's crack, for the hot springs: a crack there at least a block deep. */

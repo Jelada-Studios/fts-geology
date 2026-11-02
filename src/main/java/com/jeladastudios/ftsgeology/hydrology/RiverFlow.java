@@ -149,7 +149,10 @@ public final class RiverFlow {
             RiverNetwork.Point p = pts[ways.get(w)[0]];
             if (p.kind() == RiverPieces.CHANNEL) base[w] = Math.max(0, qOwn - joined);
             else if (p.kind() == RiverPieces.LAKE) base[w] = qOwn;
-            else if (p.node() != owner) base[w] = discharge(level, p.node());
+            else if (p.node() != owner) {
+                // Past a merge on a lake's dry way the length is drawn as the biggest river, and carries them all.
+                for (long r : pc.riversOf(owner, p.node())) base[w] += discharge(level, r);
+            }
             else base[w] = qOwn;     // the way out of a lake: what leaves it, less what joins it on the way (below)
         }
         // What each way carries out at its end: its own and everything joined on, the latest drawn first.
@@ -277,6 +280,12 @@ public final class RiverFlow {
         long[] owners = {p.node(), lat.receiver(p.node())};
         for (long o : owners) {
             if (o == Long.MIN_VALUE) continue;
+            Drawing d = drawing(level, o);
+            int i = d.indexOf(p);
+            if (i >= 0) return new double[]{d.q[i], capped(p.node()) ? 1 : 0};
+        }
+        // A river's way over a lake's dry cells is drawn by the members it runs through, further on than its receiver.
+        for (long o : RiverNetwork.pieces().wayOn(lat.receiver(p.node()))) {
             Drawing d = drawing(level, o);
             int i = d.indexOf(p);
             if (i >= 0) return new double[]{d.q[i], capped(p.node()) ? 1 : 0};
@@ -411,7 +420,9 @@ public final class RiverFlow {
             if (RiverNetwork.cutShort()) return only(NOT_READY);
             if (a.distance() == Double.MAX_VALUE || !a.within(within)) return only(ABSENT);
             // A stream's channel over a crack, and the lip past it, hold no water (CRACK_FALLS).
-            if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackGap(x, z, a)) return only(ABSENT);
+            boolean gap = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackGap(x, z, a);
+            if (RiverNetwork.cutShort()) return only(NOT_READY);
+            if (gap) return only(ABSENT);
             double water = a.water(), bed = a.bed();
             if (a.lake()) {
                 RiverPieces.LakeMask m = RiverNetwork.lakeAt(x, z);

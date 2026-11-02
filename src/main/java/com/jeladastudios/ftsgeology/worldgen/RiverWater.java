@@ -524,9 +524,9 @@ public final class RiverWater {
     }
 
     /**
-     * A stream going down a crack (CRACK_FALLS): each column of the crack in its channel with the stream's water beside it
-     * takes a sheet of falling water, from the stream's top to whatever lies under it. Off the network and the ground, as
-     * the curtains are, so the columns either side of a chunk's edge agree.
+     * A stream going down a crack (CRACK_FALLS): each column of the crack, or of its sloping edge or the lip past it, with
+     * no water of its own and the stream's water beside it takes a sheet of falling water, from the stream's top to whatever
+     * lies under it. Off the network and the ground, as the curtains are, so the columns either side of a chunk's edge agree.
      */
     private static int crackFalls(WorldGenLevel level, ChunkPos cp, int sea, BlockPos.MutableBlockPos at) {
         if (!WorldgenRevision.has(WorldgenRevision.CRACK_FALLS)) return 0;
@@ -535,7 +535,8 @@ public final class RiverWater {
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int x = cp.getMinBlockX() + dx, z = cp.getMinBlockZ() + dz;
-                if (!com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackHole(x, z, RiverNetwork.at(x, z))) continue;
+                if (!com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackFall(x, z, RiverNetwork.at(x, z))) continue;
+                if (waterTop(x, z, sea) != Integer.MIN_VALUE) continue;
                 int top = Integer.MIN_VALUE;
                 int[] from = null;
                 for (int[] d : SIDES) {
