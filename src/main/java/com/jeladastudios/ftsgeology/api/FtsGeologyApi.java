@@ -417,6 +417,15 @@ public final class FtsGeologyApi {
     }
 
     /**
+     * Whether a world was made with one of those changes. Ask this rather than comparing {@link #worldgenRevision}: a
+     * number can be held for a change still to come, and a world made before that change has it missing under its own,
+     * higher, revision (52 in worlds made at 53 by 0.12.0's test jars). False outside the mod's world. Since 0.12.0.
+     */
+    public static boolean worldgenHas(ServerLevel level, int change) {
+        return isGeologyWorld(level) && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(change);
+    }
+
+    /**
      * Whether a world's streams are another mod's: a world made with Streams Reflowing's streams. The mod keeps only its
      * big rivers (as wide as the river biome is painted on) and its lakes there, in its own river water, and
      * {@link #channel} answers for those alone; the streams are Streams', plain water. {@link #sources} still lists the

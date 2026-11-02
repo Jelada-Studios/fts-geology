@@ -35,5 +35,46 @@ public final class FlowingFluidsRivers {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             GeysersMod.LOGGER.warn("Flowing Fluids: could not put the rivers' water on its list of fluids it leaves alone: {}", e.toString());
         }
+        crustTakesWaterOnce();
+    }
+
+    /**
+     * Whether a hot spring's crust set where water stands takes the water's place (SpringForm): without Flowing Fluids it
+     * always does; with it only once the crust is on that mod's list of blocks that push no water aside. Otherwise its
+     * water goes elsewhere: a spring rebuilding its pool at a new stage pushed the old pool's water up out of the new one,
+     * a film over the pool and the ground round it.
+     */
+    private static volatile boolean crustTakesWater = !ModList.get().isLoaded("flowing_fluids");
+
+    public static boolean crustTakesWater() {
+        return crustTakesWater;
+    }
+
+    /** The blocks a spring lays where its old water stood: its two deposits, the yellow film on its shelf, its warm bed. */
+    private static void crustTakesWaterRegister() {
+        try {
+            Class<?> api = Class.forName("traben.flowing_fluids.api.FlowingFluidsAPI");
+            Object instance = api.getMethod("getInstance", String.class).invoke(null, GeysersMod.MODID);
+            java.lang.reflect.Method register = api.getMethod("registerBlockThatWontDisplaceFluid",
+                    net.minecraft.world.level.material.Fluid.class, net.minecraft.world.level.block.Block.class);
+            net.minecraft.world.level.block.Block[] crust = {
+                    com.jeladastudios.ftsgeology.registry.ModBlocks.SINTER.get(),
+                    com.jeladastudios.ftsgeology.registry.ModBlocks.TRAVERTINE.get(),
+                    com.jeladastudios.ftsgeology.registry.ModBlocks.MICROBIAL_MAT_YELLOW.get(),
+                    com.jeladastudios.ftsgeology.registry.ModBlocks.HOT_SPRING.get()};
+            for (net.minecraft.world.level.block.Block b : crust) {
+                register.invoke(instance, net.minecraft.world.level.material.Fluids.WATER, b);
+                register.invoke(instance, net.minecraft.world.level.material.Fluids.FLOWING_WATER, b);
+            }
+            crustTakesWater = true;
+            GeysersMod.LOGGER.info("Flowing Fluids: a hot spring's crust takes the place of the water it is set in");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            GeysersMod.LOGGER.warn("Flowing Fluids: could not list a hot spring's crust as pushing no water aside: {}", e.toString());
+        }
+    }
+
+    private static void crustTakesWaterOnce() {
+        if (crustTakesWater) return;
+        crustTakesWaterRegister();
     }
 }

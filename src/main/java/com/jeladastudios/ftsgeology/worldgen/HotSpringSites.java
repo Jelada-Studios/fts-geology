@@ -161,6 +161,9 @@ public final class HotSpringSites {
         int ground = centre, waterY = centre - 1;       // recessed: water sits BELOW the rim
         BlockPos firstBed = null;
 
+        // A finished system comes out at stage two, three or four, three in ten, four in ten and three in ten (SPRING_FORM):
+        // always four, every pool in a country was the same wide one.
+        if (HotSpringShape.springForm() && stage == HotSpringShape.MAX_STAGE) stage = rollStage(SiteDice.of(level));
         // How old a pool here may get; the chain spacing comes from the same number, so terraces never overlap.
         int chainStage = terraced ? Math.min(3, stage) : stage;
         int matureR = HotSpringShape.radiusFor(chainStage);
@@ -218,7 +221,12 @@ public final class HotSpringSites {
         for (int i = 0; i < built.size(); i++) {
             SpringSourceBlockEntity be = built.get(i);
             long[] below = i + 1 < built.size() ? built.get(i + 1).poolCells() : null;
-            HotSpringShape.Rill r = HotSpringShape.overflow(level, be.poolCells(), be.waterLine(), be.stage(), below);
+            // A pool's level rim (SPRING_FORM) spills the way its colours run.
+            BlockPos vent = be.vent();
+            HotSpringShape.Rill r = HotSpringShape.springForm() && vent != null
+                    ? HotSpringShape.overflow(level, be.poolCells(), be.waterLine(), be.stage(), below,
+                            SpringForm.flowBearing(level, vent.getX(), vent.getZ(), be.stage()), vent.getX(), vent.getZ())
+                    : HotSpringShape.overflow(level, be.poolCells(), be.waterLine(), be.stage(), below);
             if (r != null) ways.add(r);
         }
         int laid = 0;
@@ -249,6 +257,12 @@ public final class HotSpringSites {
     /** How far a pool of this stage reaches from its centre, blocks: its widest wobbled edge and a block of rim. */
     public static int crackClearance(int stage) {
         return (int) Math.ceil(HotSpringShape.radiusFor(stage) * 1.34) + 2;
+    }
+
+    /** The stage a finished system comes out at (SPRING_FORM): 2, 3 or 4, three, four and three in ten. */
+    static int rollStage(net.minecraft.util.RandomSource dice) {
+        int r = dice.nextInt(10);
+        return r < 3 ? 2 : r < 7 ? 3 : 4;
     }
 
     /** How far under the pool the source sits: well below the deepest a quake digs. */
@@ -284,7 +298,10 @@ public final class HotSpringSites {
         BlockPos vent = new BlockPos(x, ground, z);
         be.setVent(vent);
         if (!be.growTo(level, stage)) return unbuilt(x, z, "the pool would not grow");
-        boreConduit(level, source, ground);
+        // Under a funnel (SPRING_FORM) the conduit stops short of the deepest its floor can go, so the choke it ends in
+        // never takes the place of the funnel's water.
+        boreConduit(level, source, HotSpringShape.springForm() && be.waterLine() != Integer.MIN_VALUE
+                ? Math.min(ground, be.waterLine() - SpringForm.FUNNEL_CAP) : ground);
         return be;
     }
 

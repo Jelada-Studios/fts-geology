@@ -357,7 +357,7 @@ public final class GeothermalBasin {
         double kind = ValueNoise.noise(x - 777, z + 999, 12.0) + 0.06 * (rng.nextDouble() - 0.5);
         Block b;
         if (heat > WHITE_HEAT && over(flat, 0.2, 0.15, rng)) {
-            b = flatBlock(rng);
+            b = flatBlock(model, x, z, rng);
         } else if (heat > 0.55 && over(wet, 0.6, 0.15, rng)) {
             b = rng.nextInt(7) == 0 ? ModBlocks.MUD_POT.get() : Blocks.MUD;
         } else if (heat > MAT_HEAT && over(mat, 0.42, 0.08, rng)) {
@@ -452,7 +452,7 @@ public final class GeothermalBasin {
 
         if (over(flat, 0.12, 0.22, rng)) {
             // The sinter flat itself: the pale bare floor the basin is named for.
-            level.setBlock(at, TfcCompat.translate(level, at, flatBlock(rng).defaultBlockState()), FLAGS);
+            level.setBlock(at, TfcCompat.translate(level, at, flatBlock(level.getLevel(), x, z, rng).defaultBlockState()), FLAGS);
             if (s > 0.7 && rng.nextInt(800) == 0) HotspotSigns.chimney(level, at, rng);
             return true;
         }
@@ -460,6 +460,8 @@ public final class GeothermalBasin {
         // Between the flats, ground the runoff has poisoned - the same palette the halo round a
         // single spring already uses, so the two meet without a seam.
         Block b = rng.nextInt(3) == 0 ? ModBlocks.SINTER_CRUST.get() : HotSpringSites.haloBlock(rng, bare);
+        // Over limestone the crust between the flats is travertine's, not sinter's (BASIN_DEPOSIT).
+        if (b == ModBlocks.SINTER.get() && basinDeposit() && ThermalDeposit.travertine(level.getLevel(), x, z)) b = ModBlocks.TRAVERTINE.get();
         level.setBlock(at, TfcCompat.translate(level, at, b.defaultBlockState()), FLAGS);
         return true;
     }
@@ -475,6 +477,21 @@ public final class GeothermalBasin {
         if (p <= 0.0) return false;
         if (p >= 1.0) return true;
         return rng.nextDouble() < p;
+    }
+
+    /** Whether the world's basins lay one deposit each (BASIN_DEPOSIT). */
+    private static boolean basinDeposit() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BASIN_DEPOSIT);
+    }
+
+    /**
+     * A column of the white flat: since BASIN_DEPOSIT one deposit in patches, travertine over limestone and marble, silica
+     * elsewhere ({@link ThermalDeposit#flat}); before, carbonate and silica rolled column by column.
+     */
+    private static Block flatBlock(ServerLevel level, int x, int z, RandomSource rng) {
+        if (basinDeposit()) return ThermalDeposit.flat(level, x, z);
+        return flatBlock(rng);
     }
 
     /** Carbonate and silica, in the proportions a long-lived flat lays them down. */
