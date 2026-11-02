@@ -809,6 +809,7 @@ public final class TerrainCommands {
                 if (!level.hasChunkAt(x, z)) continue;
                 var a = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(x, z);
                 if (a.distance() == Double.MAX_VALUE || a.lake() || a.distance() > a.halfWidth()) continue;
+                if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackGap(x, z, a)) continue;
                 int w = (int) Math.floor(a.water());
                 if (a.floor() > w - 0.5) continue;
                 boolean mouth = w <= sea;

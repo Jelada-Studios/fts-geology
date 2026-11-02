@@ -238,8 +238,9 @@ public final class RiverFlow {
             DrainageLattice.Lake lake = lat.lakeOf(owner);
             if (outWay != null && lake != null) {
                 double into = 0;
+                // Once each, however many members a river's way runs through (DRY_LAKE_WAYS).
+                LongOpenHashSet seen = new LongOpenHashSet();
                 for (long m : lake.members) {
-                    LongOpenHashSet seen = new LongOpenHashSet();
                     for (RiverNetwork.Point p : pc.of(m)) {
                         if (p.kind() == RiverPieces.JOIN && p.node() != m && seen.add(p.node())) into += discharge(level, p.node());
                     }
@@ -409,6 +410,8 @@ public final class RiverFlow {
             RiverNetwork.At a = RiverNetwork.lookNow(x, z);
             if (RiverNetwork.cutShort()) return only(NOT_READY);
             if (a.distance() == Double.MAX_VALUE || !a.within(within)) return only(ABSENT);
+            // A stream's channel over a crack, and the lip past it, hold no water (CRACK_FALLS).
+            if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackGap(x, z, a)) return only(ABSENT);
             double water = a.water(), bed = a.bed();
             if (a.lake()) {
                 RiverPieces.LakeMask m = RiverNetwork.lakeAt(x, z);

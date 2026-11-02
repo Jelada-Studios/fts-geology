@@ -5,6 +5,7 @@ import com.jeladastudios.ftsgeology.util.SeedHash;
 import com.jeladastudios.ftsgeology.util.SetCache;
 import it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -178,6 +179,8 @@ final class RiverPieces {
     private final boolean shortStraits;
     /** Rivers run on through a lake that is not drawn (CROSSED_DIMPLES): see {@link #underLake}. */
     private final boolean crossDimples;
+    /** Rivers run on over a lake's dry cells to its water (DRY_LAKE_WAYS): see {@link #dryWays}. */
+    private final boolean dryLakeWays;
     /** Cells drawn as one curve, and cells where the curve strayed and the old way was drawn instead. */
     final LongAdder curved = new LongAdder(), cornered = new LongAdder();
     final int areaMin;
@@ -196,13 +199,14 @@ final class RiverPieces {
     private final SetCache<Handoff> handoffs = new SetCache<>(12);
     private final SetCache<float[]> heights = new SetCache<>(13);
     private final SetCache<LakeMask> masks = new SetCache<>(10);
+    private final SetCache<DryWays> dryWayCache = new SetCache<>(10);
 
     final LongAdder channels = new LongAdder(), joins = new LongAdder(), fallbacks = new LongAdder(),
             dams = new LongAdder(), gorges = new LongAdder(), eyes = new LongAdder(), pools = new LongAdder(), inlets = new LongAdder(), inletOpen = new LongAdder(), inletBig = new LongAdder(), inletShut = new LongAdder(), bankClamps = new LongAdder(), lakeMasks = new LongAdder(), sinks = new LongAdder(),
             mouths = new LongAdder(), dryJoins = new LongAdder(), gridReads = new LongAdder(), backwater = new LongAdder(),
             sunk = new LongAdder(), plainLakes = new LongAdder(), berms = new LongAdder(), ramped = new LongAdder(),
             lakeStraits = new LongAdder(), lakeApart = new LongAdder(), lakeDams = new LongAdder(), lakeTunnels = new LongAdder(), steered = new LongAdder(),
-            cascaded = new LongAdder();
+            cascaded = new LongAdder(), dryWayLengths = new LongAdder(), dryPonds = new LongAdder();
 
     RiverPieces(DrainageLattice lat, DrainageLattice.Ground ground, double horizontal, int areaMin) {
         this.lat = lat;
@@ -230,6 +234,8 @@ final class RiverPieces {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHORT_STRAITS);
         this.crossDimples = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CROSSED_DIMPLES);
+        this.dryLakeWays = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.DRY_LAKE_WAYS);
         this.areaMin = areaMin;
         // Eight grid steps to a cell. Every grid point is a read of the ground, and a finer grid made the rivers cost
         // several times what the lattice did; the ground itself is no finer than this in either world.
@@ -451,7 +457,16 @@ final class RiverPieces {
                 joins.increment();
             }
         }
-        for (long d : riverDonors(m, lake)) join(c, d, m, segs, out, local, wet, mask.water, mask, hop);
+        DryWays ways = dryLakeWays ? dryWays(lake) : null;
+        if (ways != null && ways.on.containsKey(m) && segs.isEmpty()) {
+            carry(c, m, lake, ways, mask, segs, out, local);
+        } else {
+            boolean[] broad = ways == null ? wet : broadWater(c, wet, mask, ways, segs);
+            for (long d : riverDonors(m, lake)) {
+                join(c, d, m, segs, out, local, ways != null && halfFor(lat.area(d)) >= WAY_HALF ? broad : wet, mask.water, mask, hop);
+            }
+            if (ways != null) for (long d : ways.into(m)) join(c, d, m, segs, out, local, broad, mask.water, mask, hop);
+        }
         // A raised part's cascade over the ridge down to the main part (LAKE_CASCADES), or its cave under it in karst.
         for (Cascade k : mask.cascadesOf(m)) {
             List<RiverNetwork.Point> pts = tag(lay(k.path(), k.top(), mask.water, k.top(), FROM_LAKE, CASCADE_HALF, JOIN,
@@ -466,6 +481,246 @@ final class RiverPieces {
             cascaded.increment();
         }
         return out.toArray(NONE);
+    }
+
+    // === A lake's dry cells (DRY_LAKE_WAYS) ==================================
+
+    /** The fewest grid points a part of a lake's water has for a river to be led to it past its dry cells. */
+    private static final int WAY_PART = 100;
+    /** The half width from which a river is not ended in a smaller part of a lake than that, blocks: it would stop as blunt. */
+    private static final double WAY_HALF = 4.0;
+
+    /**
+     * The ways over one lake's dry cells: for each member a way runs through, the member it runs on to, the node out of
+     * the lake where it leaves by a dry outlet, or the member itself where it ends in a pond; what the rivers it carries
+     * drain; the biggest of them, whose river it is drawn as; and the members whose ways run into each.
+     */
+    private static final class DryWays {
+        final long owner;
+        final Long2LongOpenHashMap on = new Long2LongOpenHashMap(), root = new Long2LongOpenHashMap();
+        final Long2IntOpenHashMap area = new Long2IntOpenHashMap();
+        private final Long2ObjectOpenHashMap<LongArrayList> in = new Long2ObjectOpenHashMap<>();
+        /** The lake's parts big enough to lead a river to, as {@link LakeMask#bigParts} gives them; null where none comes in. */
+        boolean[] big;
+
+        DryWays(long owner) {
+            this.owner = owner;
+            root.defaultReturnValue(Long.MIN_VALUE);
+        }
+
+        long[] into(long m) {
+            LongArrayList l = in.get(m);
+            return l == null ? new long[0] : l.toLongArray();
+        }
+    }
+
+    private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<DryWays>> dryWaysBuilding =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * The ways a lake's rivers take over its dry cells. A lake's members are the nodes the lattice floods at its level, but
+     * the water is drawn a block under that and only over ground that lies under it, and on a flat plain that one block
+     * takes the shore back hundreds of blocks: a river coming to a member with no water in reach had nothing to end in, and
+     * stopped at its full width. It runs on from member to member, a cell at a time, by the fewest cells to the nearest
+     * part of the water big enough to take it or to the lake's way out. A river of some width runs on past a part of the
+     * water that is no wider than itself as well: a pond of a few columns at its end was no end to it. Worked out once for
+     * the lake, the other threads asking waiting; it asks only for the masks of this lake and those above it, as the mask does.
+     */
+    private DryWays dryWays(DrainageLattice.Lake lake) {
+        DryWays hit = dryWayCache.get(lake.owner);
+        if (hit != null && hit.owner == lake.owner) return hit;
+        return DrainageLattice.once(dryWaysBuilding, lake.owner, dryWayCache, () -> buildDryWays(lake));
+    }
+
+    private DryWays buildDryWays(DrainageLattice.Lake lake) {
+        DryWays ways = new DryWays(lake.owner);
+        LakeMask mask = mask(lake);
+        LongArrayList starts = new LongArrayList();
+        boolean[] big = null;
+        for (long m : lake.members) {
+            long[] ds = riverDonors(m, lake);
+            if (ds.length == 0) continue;
+            if (big == null) big = mask.bigParts(WAY_PART);
+            if (dryCell(mask, m) || halfFor(lat.area(ds[0])) >= WAY_HALF && !holdsPart(mask, big, m)) starts.add(m);
+        }
+        ways.big = big;
+        if (starts.isEmpty()) return ways;
+        // Back from the water and the ways out, a cell at a time; a member's own ring, in one order on every thread.
+        Long2LongOpenHashMap toward = new Long2LongOpenHashMap();
+        toward.defaultReturnValue(Long.MIN_VALUE);
+        LongArrayList queue = new LongArrayList();
+        for (long m : lake.members) {
+            if (outlet(lake, m) != Long.MIN_VALUE || holdsPart(mask, big, m)) {
+                toward.put(m, m);
+                queue.add(m);
+            }
+        }
+        for (int q = 0; q < queue.size(); q++) {
+            long u = queue.getLong(q);
+            for (int s : ring(u)) {
+                long v = DrainageLattice.step(u, s);
+                if (toward.containsKey(v) || Arrays.binarySearch(lake.members, v) < 0) continue;
+                toward.put(v, u);
+                queue.add(v);
+            }
+        }
+        // The ways themselves: down from each member a river stops at, as far as a way already found.
+        LongArrayList carried = new LongArrayList();
+        for (int k = 0; k < starts.size(); k++) {
+            long v = starts.getLong(k);
+            while (!ways.on.containsKey(v)) {
+                long t = toward.get(v);
+                if (t == Long.MIN_VALUE) {
+                    ways.on.put(v, v);
+                    carried.add(v);
+                    break;
+                }
+                if (t == v) {
+                    // A way out with no water by it: the river runs on through it, by the crossing the river below starts at.
+                    if (dryCell(mask, v)) {
+                        ways.on.put(v, outlet(lake, v));
+                        carried.add(v);
+                    }
+                    break;
+                }
+                ways.on.put(v, t);
+                carried.add(v);
+                ways.in.computeIfAbsent(t, x -> new LongArrayList()).add(v);
+                v = t;
+            }
+        }
+        // What each way carries: whatever comes in along it, and whose river the biggest of that is.
+        Long2IntOpenHashMap biggest = new Long2IntOpenHashMap();
+        for (int k = 0; k < carried.size(); k++) {
+            long m = carried.getLong(k);
+            long[] ds = riverDonors(m, lake);
+            if (ds.length == 0) continue;
+            int sum = 0;
+            for (long d : ds) sum += lat.area(d);
+            int most = lat.area(ds[0]);
+            for (long v = m; ; ) {
+                ways.area.addTo(v, sum);
+                if (most > biggest.get(v)) {
+                    biggest.put(v, most);
+                    ways.root.put(v, ds[0]);
+                }
+                if (!ways.on.containsKey(v)) break;
+                long t = ways.on.get(v);
+                if (t == v || Arrays.binarySearch(lake.members, t) < 0) break;
+                v = t;
+            }
+        }
+        return ways;
+    }
+
+    /** Whether a member's own cell holds some of the parts of the water {@code big} marks. */
+    private boolean holdsPart(LakeMask mask, boolean[] big, long m) {
+        Cell c = cell(m);
+        for (int i = 0; i < c.in.length; i++) if (c.in[i] && mask.inParts(big, c.gi(i), c.gk(i))) return true;
+        return false;
+    }
+
+    /**
+     * The points a way of some width ends on in this cell: those of {@code wet} in the parts big enough for it, or where
+     * the cell holds none of those, the way out already drawn here; failing that, what there is.
+     */
+    private boolean[] broadWater(Cell c, boolean[] wet, LakeMask mask, DryWays ways, List<double[]> segs) {
+        if (ways.big == null) return wet;
+        boolean[] out = new boolean[wet.length];
+        boolean any = false;
+        for (int i = 0; i < wet.length; i++) {
+            out[i] = wet[i] && mask.inParts(ways.big, c.gi(i), c.gk(i));
+            any |= out[i];
+        }
+        return any || !segs.isEmpty() ? out : wet;
+    }
+
+    /**
+     * Whether a member's cell has no water in reach: on its grid points, beside them, or within a cell of them. What
+     * {@link #lake} looks for, in that order, before it gives a river nothing to end in.
+     */
+    private boolean dryCell(LakeMask mask, long m) {
+        Cell c = cell(m);
+        for (int i = 0; i < c.in.length; i++) if (c.in[i] && mask.besideWater(c.gi(i), c.gk(i))) return false;
+        for (int i = 0; i < c.in.length; i++) {
+            if (c.in[i] && mask.distanceToWater(c.x(i), c.z(i), lat.cell) < Double.MAX_VALUE) return false;
+        }
+        return true;
+    }
+
+    /**
+     * The rivers a member's way carries, through its cell: the biggest from where it crosses in to where the way crosses
+     * on, the rest joining that, as rivers do in a river's own cell. At the lake's water, a block under the ground on a
+     * plain, so the way is cut no deeper than a river is. Drawn as the river that comes in: the lake's own way out is the
+     * one length a member draws as itself. Where no cell leads on to water, it ends in a pond of its own.
+     */
+    private void carry(Cell c, long m, DrainageLattice.Lake lake, DryWays ways, LakeMask mask, List<double[]> segs,
+                       List<RiverNetwork.Point> out, Long2ObjectOpenHashMap<RiverNetwork.Point[]> local) {
+        long on = ways.on.get(m);
+        boolean pond = on == m;
+        double half = halfFor(ways.area.get(m));
+        double[] middle = {lat.x(m), lat.z(m)};
+        double[] e = pond ? middle : handoff(m, on);
+        LongArrayList in = new LongArrayList(riverDonors(m, lake));
+        in.addElements(in.size(), ways.into(m));
+        Long[] boxed = in.toArray(new Long[0]);
+        Arrays.sort(boxed, (a, b) -> {
+            int aa = ways.area.containsKey(a) ? ways.area.get(a.longValue()) : lat.area(a);
+            int ab = ways.area.containsKey(b) ? ways.area.get(b.longValue()) : lat.area(b);
+            return aa != ab ? Integer.compare(ab, aa) : Long.compare(a, b);
+        });
+        for (long d : boxed) {
+            if (!segs.isEmpty()) {
+                join(c, d, m, segs, out, local, null, 0, null, false);
+                continue;
+            }
+            End from = end(d, local);
+            if (from == null) continue;
+            double[] s = handoff(d, m);
+            List<double[]> path = route(c, s, e, null);
+            if (path == null) {
+                fallbacks.increment();
+                path = new ArrayList<>(List.of(s, middle, e));
+            } else {
+                path = fit(c, path, across(d, m), pond ? null : across(m, on), half);
+            }
+            double w = Math.min(from.water(), mask.water);
+            List<RiverNetwork.Point> pts = tag(lay(path, from.water(), w, from.water(), from.length(), half, JOIN, w, 0), whose(d, m));
+            out.addAll(pts);
+            if (pond) {
+                dryPonds.increment();
+                float ux = (float) middle[0], uz = (float) middle[1], fw = (float) w, bed = (float) (w - LAKE_BED * h);
+                out.add(new RiverNetwork.Point(ux, uz, ux, uz, fw, fw, bed, bed, (float) (SINK_HALF * lat.cell), FROM_LAKE,
+                        0f, 0f, LAKE, (byte) 0, m));
+            }
+            segments(pts, segs);
+            joins.increment();
+            dryWayLengths.increment();
+        }
+    }
+
+    /** The node a way coming into {@code owner} from {@code d} is drawn as: the river it carries, on a lake's dry way. */
+    private long whose(long d, long owner) {
+        if (!dryLakeWays || !underLake(d) || !underLake(owner) || lat.lakeOf(d).owner != lat.lakeOf(owner).owner) return d;
+        long r = dryWays(lat.lakeOf(d)).root.get(d);
+        return r == Long.MIN_VALUE ? d : r;
+    }
+
+    /** Whether a lake's member carries a river on over its dry cell (DRY_LAKE_WAYS). */
+    boolean runsOn(long m) {
+        return dryLakeWays && underLake(m) && dryWays(lat.lakeOf(m)).on.containsKey(m);
+    }
+
+    /** Whether a river that ends at this lake's member has no water to end in there and is carried no further. */
+    boolean endsDry(long m) {
+        if (!underLake(m) || runsOn(m)) return false;
+        LakeMask mask = maskOf(m);
+        return mask != null && dryCell(mask, m) && !outletDrawn(m);
+    }
+
+    private boolean outletDrawn(long m) {
+        for (RiverNetwork.Point p : of(m)) if (p.kind() == JOIN) return true;
+        return false;
     }
 
     /** A cascade's half width, blocks: a stream, whatever the lake. */
@@ -1141,6 +1396,63 @@ final class RiverPieces {
             return best <= reach ? out : null;
         }
 
+        /**
+         * The grid points of the parts of this water of at least {@code least} points, or of its biggest part where none
+         * is that big: a part is what is joined from point to point, corners counting (DRY_LAKE_WAYS).
+         */
+        boolean[] bigParts(int least) {
+            boolean[] out = new boolean[wi * wk];
+            if (wi == 0) return out;
+            boolean[] seen = new boolean[wi * wk];
+            int[] queue = new int[wi * wk];
+            int largest = 0, largestStart = -1;
+            boolean any = false;
+            for (int start = 0; start < seen.length; start++) {
+                if (seen[start] || raw(gi0 + start % wi, gk0 + start / wi) <= 0) continue;
+                int n = flood(start, seen, queue);
+                if (n > largest) {
+                    largest = n;
+                    largestStart = start;
+                }
+                if (n >= least) {
+                    any = true;
+                    for (int q = 0; q < n; q++) out[queue[q]] = true;
+                }
+            }
+            if (!any && largestStart >= 0) {
+                java.util.Arrays.fill(seen, false);
+                int n = flood(largestStart, seen, queue);
+                for (int q = 0; q < n; q++) out[queue[q]] = true;
+            }
+            return out;
+        }
+
+        private int flood(int start, boolean[] seen, int[] queue) {
+            int n = 0;
+            queue[n++] = start;
+            seen[start] = true;
+            for (int q = 0; q < n; q++) {
+                int a = queue[q] % wi, b = queue[q] / wi;
+                for (int da = -1; da <= 1; da++) {
+                    for (int db = -1; db <= 1; db++) {
+                        int na = a + da, nb = b + db;
+                        if (na < 0 || nb < 0 || na >= wi || nb >= wk) continue;
+                        int i = na + wi * nb;
+                        if (seen[i] || raw(gi0 + na, gk0 + nb) <= 0) continue;
+                        seen[i] = true;
+                        queue[n++] = i;
+                    }
+                }
+            }
+            return n;
+        }
+
+        /** Whether a grid point is one of those {@link #bigParts} gave. */
+        boolean inParts(boolean[] parts, int gi, int gk) {
+            int a = gi - gi0, b = gk - gk0;
+            return a >= 0 && b >= 0 && a < wi && b < wk && parts[a + wi * b];
+        }
+
         /** Water on this grid point or on one of the eight round it. */
         boolean besideWater(int gi, int gk) {
             for (int di = -1; di <= 1; di++) {
@@ -1640,7 +1952,14 @@ final class RiverPieces {
     private End end(long d, Long2ObjectOpenHashMap<RiverNetwork.Point[]> local) {
         if (underLake(d)) {
             LakeMask mask = maskOf(d);
-            return mask == null ? null : new End(mask.water, halfFor(lat.area(d)), FROM_LAKE);
+            if (mask == null) return null;
+            // A way over the lake's dry cells is as wide as the rivers it carries (DRY_LAKE_WAYS).
+            int area = lat.area(d);
+            if (dryLakeWays) {
+                DryWays ways = dryWays(lat.lakeOf(d));
+                if (ways.on.containsKey(d)) area = ways.area.get(d);
+            }
+            return new End(mask.water, halfFor(area), FROM_LAKE);
         }
         RiverNetwork.Point[] ps = get(d, local);
         RiverNetwork.Point last = null;
@@ -1834,7 +2153,7 @@ final class RiverPieces {
         if (!ontoWater && entries) steer(c, path, segs);
         path = fit(c, path, across(d, owner), null, from.half());
         List<RiverNetwork.Point> pts = tag(lay(path, from.water(), Math.min(from.water(), endWater), from.water(),
-                from.length(), from.half(), JOIN, endWater, 0), d);
+                from.length(), from.half(), JOIN, endWater, 0), whose(d, owner));
         out.addAll(pts);
         segments(pts, segs);
         joins.increment();

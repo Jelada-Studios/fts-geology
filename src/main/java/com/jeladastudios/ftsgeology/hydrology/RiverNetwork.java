@@ -1267,7 +1267,8 @@ public final class RiverNetwork {
         int[] count = new int[kinds.length];
         List<List<String>> where = new ArrayList<>();
         for (int k = 0; k < kinds.length; k++) where.add(new ArrayList<>());
-        int heads = 0;
+        int heads = 0, dryEnds = 0, wayEnds = 0;
+        String firstDry = "";
         double headHalf = 0, headMin = Double.MAX_VALUE, headMax = 0;
         List<String> wideHeads = new ArrayList<>();
         for (int j = j0; j <= j1; j++) {
@@ -1299,6 +1300,10 @@ public final class RiverNetwork {
                 else if (pc.underLake(r)) {
                     RiverPieces.LakeMask m = pc.maskOf(r);
                     c = m == null || m.wi == 0 ? 3 : 1;
+                    if (pc.runsOn(r)) wayEnds++;
+                    else if (pc.endsDry(r)) {
+                        if (dryEnds++ == 0) firstDry = String.format(java.util.Locale.ROOT, " (first at %.0f,%.0f half %.1f)", last.ex, last.ez, last.halfWidth);
+                    }
                 } else if (pc.isRiver(r)) c = 2;
                 else c = 4;
                 count[c]++;
@@ -1312,6 +1317,8 @@ public final class RiverNetwork {
         for (int c = 0; c < kinds.length; c++) sb.append("; ").append(kinds[c]).append(' ').append(count[c]);
         for (int c = 3; c < kinds.length; c++) if (!where.get(c).isEmpty()) sb.append(" | ").append(kinds[c]).append(": ").append(String.join("; ", where.get(c)));
         if (!wideHeads.isEmpty()) sb.append(" | heads 2+ half wide: ").append(String.join("; ", wideHeads));
+        // A lake's end is only as good as the water near it (DRY_LAKE_WAYS): the lake may stand hundreds of blocks off.
+        sb.append(String.format(java.util.Locale.ROOT, " | lake ends with no water in reach %d%s, run on over dry cells %d", dryEnds, firstDry, wayEnds));
         return sb.toString();
     }
 
@@ -1740,6 +1747,8 @@ public final class RiverNetwork {
             if (mask.depthAt(ps[first].x, ps[first].z) > 0) return 0.0;
             if (mask.depthAt(end.ex, end.ez) > 0) return 0.0;
         }
+        // A way over a lake's dry cells ends where the next member's cell takes it on.
+        if (pc.runsOn(owner)) return 0.0;
         double best = l.isSea(owner) ? Math.max(0.0, readGround(end.ex, end.ez) - l.sea) : Double.MAX_VALUE;
         for (int i = 0; i < ps.length; i++) {
             if (i >= first && i <= q) continue;

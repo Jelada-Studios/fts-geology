@@ -253,7 +253,7 @@ public final class ReliefGround {
      * deep in segments some five hundred blocks long, each stepped sideways from the last and overlapping it a little
      * (en echelon, as the Thingvellir and Krafla fissure swarms run), dying away at its ends, water or lava standing
      * in the bottom of some; null where there is none. It keeps off the rivers' channels: a channel cut across it
-     * would have run on over it on a bed of nothing.
+     * would have run on over it on a bed of nothing. A thin stream it opens under (CRACK_FALLS): see {@link #crackHole}.
      */
     public static Fissure fissureAt(int x, int z) {
         if (!Relief.active() || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
@@ -293,8 +293,10 @@ public final class ReliefGround {
             depth = Math.max(depth, here);
         }
         if (depth < 1.0) return null;
-        if (com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()
-                && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(x, z).within(FISSURE_RIVER)) return null;
+        if (com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
+            com.jeladastudios.ftsgeology.hydrology.RiverNetwork.At a = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(x, z);
+            if (a.within(FISSURE_RIVER) && !fallsIn(a)) return null;
+        }
         // Off the lakes as well (FISSURE_LEVELS): a crack run into a lake's shore left the lake's water standing over a
         // wall a block thick, the crack ten blocks down beside it (the long world's seed, 205,-2374).
         if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
@@ -393,6 +395,48 @@ public final class ReliefGround {
         float[] a = t.height();
         double a00 = a[i * N + j], a10 = a[(i + 1) * N + j], a01 = a[i * N + j + 1], a11 = a[(i + 1) * N + j + 1];
         return (a00 * (1 - fx) + a10 * fx) * (1 - fz) + (a01 * (1 - fx) + a11 * fx) * fz;
+    }
+
+    /** The widest stream that falls into a crack it meets, half width in blocks (CRACK_FALLS); a river keeps the crack off. */
+    private static final double FALL_HALF = 4.0;
+    /** How far past a crack a stream's water starts again, blocks: a lip of its bed between it and the drop. */
+    private static final int FALL_RIM = 2;
+
+    private static boolean fallsIn(com.jeladastudios.ftsgeology.hydrology.RiverNetwork.At a) {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CRACK_FALLS)
+                && !a.lake() && !a.sunk() && a.halfWidth() < FALL_HALF;
+    }
+
+    /**
+     * Whether a stream's channel lies open over a crack at this column (CRACK_FALLS): the crack cut on through it, the
+     * ground well under the stream's bed. No water is laid here but what falls from the stream beside it. Kept off a thin
+     * stream, the crack stopped short of it either side and left a span a dozen blocks long with the stream on top, which
+     * read as a bridge; a stream that meets a crack goes down it, as the Oxara does at Almannagja. The crack's own water
+     * stands too far under the ground to feed the stream on its far side, which rises again past a lip.
+     */
+    public static boolean crackHole(int x, int z, com.jeladastudios.ftsgeology.hydrology.RiverNetwork.At a) {
+        if (a.distance() == Double.MAX_VALUE || !a.within(FISSURE_RIVER) || !fallsIn(a) || !Relief.active()) return false;
+        Fissure f = fissureAt(x, z);
+        return f != null && f.drop() >= 1.0 && tileAt(x, z).rift() && ReliefChunkGenerator.top(x, z) < (int) Math.floor(a.bed()) - 1;
+    }
+
+    /**
+     * Whether a stream's column holds no water because of a crack (CRACK_FALLS): the crack's own columns, and the lip on
+     * its far side: the columns within {@link #FALL_RIM} blocks downstream of the drop.
+     */
+    public static boolean crackGap(int x, int z, com.jeladastudios.ftsgeology.hydrology.RiverNetwork.At a) {
+        if (a.distance() == Double.MAX_VALUE || !a.within(FISSURE_RIVER) || !fallsIn(a) || !Relief.active()) return false;
+        PlateSample s = LargeForm.riftAt(Relief.seed(), Relief.params(), x, z);
+        if (s == null || s.faultDistance() > FISSURE_STEP + FISSURE_WANDER + FISSURE_HALF_MAX + FISSURE_WALL + 1.0 + FALL_RIM) return false;
+        if (crackHole(x, z, a)) return true;
+        double len = Math.hypot(a.fx(), a.fz());
+        if (len < 1e-6) return false;
+        for (int k = 1; k <= FALL_RIM; k++) {
+            int ux = (int) Math.floor(x + 0.5 - a.fx() / len * k), uz = (int) Math.floor(z + 0.5 - a.fz() / len * k);
+            if (crackHole(ux, uz, com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(ux, uz))) return true;
+        }
+        return false;
     }
 
     /** Whether a column of a made world lies in a rift's crack, for the hot springs: a crack there at least a block deep. */
