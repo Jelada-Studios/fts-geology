@@ -96,6 +96,32 @@ class SpringFormTest {
     }
 
     @Test
+    void depositIsTheCountrysNotALoneReading() {
+        // A node with a lone reading of marble among silica country never turns the flat round it to travertine.
+        double lone = 1.0 / 9.0;
+        for (double u = 0.0; u <= 1.0; u += 0.125) {
+            for (double v = 0.0; v <= 1.0; v += 0.125) {
+                for (double n : new double[]{-1.0, 0.0, 1.0}) {
+                    assertTrue(!ThermalDeposit.fromShares(0.0, lone, 0.0, 0.0, u, v, n));
+                    assertTrue(ThermalDeposit.fromShares(1.0, 1.0, 1.0, 1.0, u, v, n));
+                }
+            }
+        }
+        // Between a carbonate node and a silica one the answer changes once, part way across, not on the lattice's line.
+        int changes = 0;
+        boolean last = ThermalDeposit.fromShares(1.0, 0.0, 1.0, 0.0, 0.0, 0.5, 0.0);
+        for (double u = 0.0; u <= 1.0; u += 1.0 / 64) {
+            boolean t = ThermalDeposit.fromShares(1.0, 0.0, 1.0, 0.0, u, 0.5, 0.0);
+            if (t != last) {
+                changes++;
+                assertTrue(u > 0.1 && u < 0.9, "changes at " + u);
+            }
+            last = t;
+        }
+        assertEquals(1, changes);
+    }
+
+    @Test
     void geyserSizesFromMagnitude() {
         assertEquals(0, GeyserPlatform.sizeClass(5));
         assertEquals(0, GeyserPlatform.sizeClass(7));

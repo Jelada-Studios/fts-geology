@@ -397,7 +397,8 @@ public class SpringSourceBlockEntity extends BlockEntity {
             // It has not: rebuild exactly where the spring was.
             if (!applyStage(level, stage)) return recoverPool(level, quake, target, ring);
             resitedFor = quake;
-            if (form) { ringY = ring; ringStage = stage; }
+            // The ring it is set against stays as it was: a block the ground moved, let go now, still counts when the
+            // next quake moves it another, or a run of quakes a block each would leave the pool standing over the ground.
             com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} rebuilt after a quake, same level",
                     siteX(), siteZ());
             setChanged();
@@ -414,7 +415,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
             return recoverPool(level, quake, target, ring);
         }
         resitedFor = quake;
-        if (form) { ringY = ring; ringStage = stage; }
+        if (form) ringAsBuilt(level, ring);
         com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} re-sited after a quake: ground moved {} blocks",
                 siteX(), siteZ(), moved);
         setChanged();
@@ -435,7 +436,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
         boolean onRock = com.jeladastudios.ftsgeology.volcano.VolcanoSummit.standsOnVolcanicRock(level, siteX(), siteZ());
         if (!onRock && HotSpringShape.restoreBasin(level, poolCells, waterLine()) && applyStage(level, stage)) {
             com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} restored its basin after a quake", siteX(), siteZ());
-            if (form) { ringY = ring; ringStage = stage; }
+            // Back at its own level: the ring keeps the reading it had there, so a ground that did move is followed next time.
             setChanged();
             return true;
         }
@@ -444,7 +445,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
         if (datumY != old && applyStage(level, stage)) {
             com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} followed the ground after a quake: {} blocks",
                     siteX(), siteZ(), datumY - old);
-            if (form) { ringY = ring; ringStage = stage; }
+            if (form) ringAsBuilt(level, ring);
             setChanged();
             return true;
         }
@@ -454,6 +455,17 @@ public class SpringSourceBlockEntity extends BlockEntity {
                 siteX(), siteZ());
         setChanged();
         return true;
+    }
+
+    /**
+     * The ring a pool just rebuilt at a new level is set against from now on (SPRING_FORM): read again with the pool
+     * standing there, as a stage's is when it is built, so its trimmed bank counts the same way next time; the reading
+     * before the rebuild where it cannot be read.
+     */
+    private void ringAsBuilt(ServerLevel level, int before) {
+        int after = HotSpringShape.datumAt(level, siteX(), siteZ(), stage);
+        ringY = after == Integer.MIN_VALUE ? before : after;
+        ringStage = stage;
     }
 
     /**
