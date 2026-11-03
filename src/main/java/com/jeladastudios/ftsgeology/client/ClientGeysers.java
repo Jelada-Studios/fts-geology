@@ -233,7 +233,11 @@ public final class ClientGeysers {
             int age = b.age(now);
             double x = mouth.getX() + 0.5, y = mouth.getY() + 1.0, z = mouth.getZ() + 0.5;
             switch (p.stage()) {
-                case GeyserPacket.PREPLAY -> preplay(level, mouth.asLong(), x, y, z, cls, age, dist, share, rng);
+                // The preplay's beats run on the game time: its heartbeat says nothing of how long it has bubbled, and
+                // counted from the last one the beat count started again every two seconds, so the spurt every third
+                // beat never came.
+                case GeyserPacket.PREPLAY -> preplay(level, mouth.asLong(), x, y, z, cls, (int) Math.floorMod(now, 1L << 30),
+                        dist, share, rng);
                 case GeyserPacket.WATER -> water(level, x, y, z, cls, p.height(), age, dist, share, rng);
                 case GeyserPacket.STEAM -> steam(level, x, y, z, cls, p.height(), age, p.age() + p.left(), dist, share, rng);
                 default -> { }

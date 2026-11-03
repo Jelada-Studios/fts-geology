@@ -165,17 +165,34 @@ public final class GeyserCone {
         for (; y <= target && laid < most; y++) {
             BlockPos p = new BlockPos(x, y, z);
             if (!fillable(level.getBlockState(p))) return laid;
-            level.setBlock(p, TfcCompat.translate(level, p, ModBlocks.SINTER.get().defaultBlockState()), FLAGS);
+            lay(level, p, TfcCompat.translate(level, p, ModBlocks.SINTER.get().defaultBlockState()));
             laid++;
         }
         if (slab && laid < most && y == target + 1) {
             BlockPos p = new BlockPos(x, y, z);
             if (fillable(level.getBlockState(p))) {
-                level.setBlock(p, ModBlocks.SINTER_SLAB.get().defaultBlockState(), FLAGS);
+                lay(level, p, ModBlocks.SINTER_SLAB.get().defaultBlockState());
                 laid++;
             }
         }
         return laid;
+    }
+
+    /**
+     * Lays one block of the cone. Written without shape updates, a tall plant whose foot it takes would keep its top
+     * hanging over the course -- tall grass, a sunflower, a cane -- so the rest of that plant goes with it.
+     */
+    private static void lay(ServerLevel level, BlockPos p, BlockState state) {
+        BlockState was = level.getBlockState(p);
+        level.setBlock(p, state, FLAGS);
+        if (!(was.getBlock() instanceof net.minecraft.world.level.block.DoublePlantBlock) && !was.is(Blocks.SUGAR_CANE)
+                && !was.is(Blocks.BAMBOO) && !was.is(Blocks.CACTUS)) return;
+        BlockPos.MutableBlockPos up = p.mutable();
+        for (int i = 0; i < 24; i++) {
+            up.move(net.minecraft.core.Direction.UP);
+            if (!level.getBlockState(up).is(was.getBlock())) break;
+            level.setBlock(up, Blocks.AIR.defaultBlockState(), FLAGS);
+        }
     }
 
     /** A cell a course may go in: open, or only plants or snow; never water or anything else. */
