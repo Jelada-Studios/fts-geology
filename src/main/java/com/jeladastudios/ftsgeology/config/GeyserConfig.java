@@ -614,8 +614,8 @@ public final class GeyserConfig {
                         "cone grows fast and you see it build up quickly).")
                 .defineInRange("coneBuildEruptions", 1, 1, 100);
         ERUPTION_TICKS_PER_MAGNITUDE = b
-                .comment("Water-spout duration per size unit (capped by waterSpoutMaxTicks).",
-                        "200 -> radius-5 spouts ~50s, radius-20 hits the ~2 min cap.")
+                .comment("Stretches the water phase of every size class (capped by waterSpoutMaxTicks).",
+                        "200 keeps the classes' own: small 10-30 s, middling 30-60 s, large 1-2 min; 400 doubles them.")
                 .defineInRange("eruptionTicksPerMagnitude", 200, 20, 720000);
         WATER_SPOUT_MAX_TICKS = b
                 .comment("Hard cap on how long an eruption spouts water. 2400 = 2 minutes. After the",
