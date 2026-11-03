@@ -71,6 +71,8 @@
     "fts_geology:native_sulfur",
     "fts_geology:sinter",
     "fts_geology:sinter_crust",
+    "fts_geology:sinter_slab",
+    "fts_geology:geyser_nozzle",
     "fts_geology:mud_pot",
     "fts_geology:steam_vent",
     "fts_geology:pyrite",

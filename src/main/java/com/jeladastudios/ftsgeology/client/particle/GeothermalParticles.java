@@ -122,9 +122,77 @@ public final class GeothermalParticles {
         }
     }
 
+    /** The mist's sprites, for the geyser columns the client builds itself (see {@link Column}). */
+    private static volatile SpriteSet mistSprites;
+
+    /** Whether the sprites are there to draw a column with: not before the particle providers are registered. */
+    public static boolean columnsReady() {
+        return mistSprites != null;
+    }
+
+    /**
+     * One puff of a geyser's column, made by the client from the core's heartbeat or a block geyser's clock, sized and
+     * timed for what it is: shot up and slowed by the air to stop near the column's top, swelling and thinning as it
+     * goes, drawn over the fog so a column is seen from as far as it should be. {@link #LIVE} counts those alive, for
+     * the particle budget's readout.
+     */
+    public static class Column extends TextureSheetParticle {
+        public static final java.util.concurrent.atomic.AtomicInteger LIVE = new java.util.concurrent.atomic.AtomicInteger();
+        /** Made since the last read, for the same readout. */
+        public static final java.util.concurrent.atomic.AtomicInteger MADE = new java.util.concurrent.atomic.AtomicInteger();
+        private final float baseSize, grow, fade;
+        private boolean counted = true;
+
+        public Column(ClientLevel level, double x, double y, double z, double vx, double vy, double vz,
+                      float size, int life, float drag, float grow, float grey, float fade) {
+            super(level, x, y, z, 0, 0, 0);
+            this.xd = vx; this.yd = vy; this.zd = vz;
+            this.friction = drag;
+            this.gravity = 0.0f;
+            this.hasPhysics = false;
+            this.lifetime = Math.max(2, life);
+            this.baseSize = size;
+            this.quadSize = size;
+            this.grow = grow;
+            this.fade = fade;
+            this.setSize(size, size);
+            this.rCol = this.gCol = this.bCol = grey;
+            this.setSpriteFromAge(mistSprites);
+            LIVE.incrementAndGet();
+            MADE.incrementAndGet();
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            float t = this.age / (float) this.lifetime;
+            this.quadSize = this.baseSize * (1.0f + t * grow);
+            this.alpha = fade * (1.0f - t * t);
+            this.setSpriteFromAge(mistSprites);
+        }
+
+        @Override
+        public void remove() {
+            if (counted) {
+                counted = false;
+                LIVE.decrementAndGet();
+            }
+            super.remove();
+        }
+
+        @Override
+        public ParticleRenderType getRenderType() {
+            return VolcanicParticles.OVER_FOG;
+        }
+    }
+
     // === Providers ==========================================================
 
     public record MistProvider(SpriteSet sprites) implements ParticleProvider<SimpleParticleType> {
+        public MistProvider {
+            mistSprites = sprites;
+        }
+
         @Override
         public Particle createParticle(SimpleParticleType type, ClientLevel level,
                                        double x, double y, double z,

@@ -764,7 +764,7 @@ public final class TectonicCommands {
         String run = String.format(java.util.Locale.ROOT, "%s; %s; %s; %s",
                 com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
                         ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.runtimeSummary() : "not the relief world",
-                com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.summary() + "; " + com.jeladastudios.ftsgeology.tectonics.ThermalBiomes.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.HotspotSigns.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.riftSummary() + "; " + com.jeladastudios.ftsgeology.worldgen.HotSpringSites.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.SpringForm.summary(),
+                com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.summary() + "; " + com.jeladastudios.ftsgeology.tectonics.ThermalBiomes.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.HotspotSigns.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.riftSummary() + "; " + com.jeladastudios.ftsgeology.worldgen.HotSpringSites.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.SpringForm.summary() + "; " + com.jeladastudios.ftsgeology.eruption.GeyserCone.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.BlockGeysers.summary() + "; geyser heartbeats " + com.jeladastudios.ftsgeology.network.ModNetwork.GEYSER_BEATS.sum(),
                 com.jeladastudios.ftsgeology.weather.RainClimate.summary(), com.jeladastudios.ftsgeology.weather.Moisture.summary());
         GeysersMod.LOGGER.info("{}", run);
         ctx.getSource().sendSuccess(() -> Component.literal(run).withStyle(ChatFormatting.GOLD), false);

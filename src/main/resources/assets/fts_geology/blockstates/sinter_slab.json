@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "fts_geology:block/sinter_slab"
+    },
+    "type=double": {
+      "model": "fts_geology:block/sinter"
+    },
+    "type=top": {
+      "model": "fts_geology:block/sinter_slab_top"
+    }
+  }
+}

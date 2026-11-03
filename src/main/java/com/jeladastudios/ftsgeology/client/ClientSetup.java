@@ -35,6 +35,8 @@ public final class ClientSetup {
     @SubscribeEvent
     public static void clientSetup(net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
+            // The block geysers' lips, found by their random display tick when no chunk load showed them.
+            com.jeladastudios.ftsgeology.block.GeyserNozzleBlock.lipSeen = ClientGeysers::lipSeen;
             net.minecraft.client.renderer.ItemBlockRenderTypes.setRenderLayer(
                     com.jeladastudios.ftsgeology.registry.ModFluids.RIVER_WATER.get(),
                     net.minecraft.client.renderer.RenderType.translucent());

@@ -304,7 +304,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
         level.sendParticles(net.minecraft.core.particles.ParticleTypes.BUBBLE_COLUMN_UP, x, y - 0.6, z, n, 0.3, 0.2, 0.3, 0.05);
         level.sendParticles(net.minecraft.core.particles.ParticleTypes.SPLASH, x, y, z, n * 2, 0.5, 0.05, 0.5, 0.1);
         if (level.random.nextInt(3) == 0) {
-            level.playSound(null, x, y, z, net.minecraft.sounds.SoundEvents.BUBBLE_COLUMN_UPWARDS_AMBIENT,
+            level.playSound(null, x, y, z, com.jeladastudios.ftsgeology.registry.ModSounds.POOL_BOIL.get(),
                     net.minecraft.sounds.SoundSource.BLOCKS, (float) (0.3 + 0.3 * (q - 1.0)), 0.9f);
         }
     }

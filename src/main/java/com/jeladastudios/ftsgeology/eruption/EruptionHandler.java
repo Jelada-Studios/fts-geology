@@ -137,6 +137,16 @@ public final class EruptionHandler {
     }
 
     /** Whoever stands near a spout open to the sky has seen a geyser erupt; a vent still boring or in a cave shows nothing. */
+    /**
+     * Whether the vent's water is out in the open: the cell over the mouth air or the geyser's own water, and nothing
+     * standing over it -- not a vent that has broken into a cave on its way up.
+     */
+    public static boolean spoutsInOpen(ServerLevel level, BlockPos mouth) {
+        BlockState above = level.getBlockState(mouth.above());
+        if (!above.isAir() && !above.getFluidState().is(FluidTags.WATER)) return false;
+        return level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, mouth.getX(), mouth.getZ()) <= mouth.getY() + 3;
+    }
+
     public static void awardSpoutSeen(ServerLevel level, BlockPos mouth) {
         // The top of the column is the mouth, or its water.
         if (level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, mouth.getX(), mouth.getZ()) > mouth.getY() + 1) return;
@@ -220,18 +230,20 @@ public final class EruptionHandler {
      * mouth and keep the mouth cell water-filled so surface fluid can't drain back mid-eruption.
      */
     public static void tickJetField(ServerLevel level, BlockPos core, BlockPos mouth, GeyserCoreBlockEntity be) {
+        int cls = GeyserClass.of(be.getMagnitude());
         double sizeScale = 0.7 + be.getMagnitude() / 20.0;
         double decay = Math.exp(-be.getEruptionTicks() / (double) GeyserConfig.JET_BURST_DECAY_TICKS.get());
         double sustained = GeyserConfig.JET_UPWARD_VELOCITY.get() * sizeScale;
         double burst = GeyserConfig.JET_BURST_VELOCITY.get() * sizeScale * decay;
-        double vy = Math.min(sustained + burst, MAX_UPDRAFT);
+        // A small one lifts lightly, an Old Faithful pushes hard and over a wider column.
+        double vy = Math.min((sustained + burst) * GeyserClass.liftScale(cls), MAX_UPDRAFT);
 
         // The updraft runs the whole shaft, capped per tick, so anything dropped in rides up to the mouth.
         double bottom = core.getY();
         AABB column = new AABB(
                 mouth.getX(), bottom, mouth.getZ(),
                 mouth.getX() + 1.0, mouth.getY() + 2.0, mouth.getZ() + 1.0
-        ).inflate(0.35, 0.0, 0.35);
+        ).inflate(GeyserClass.liftRadius(cls), 0.0, GeyserClass.liftRadius(cls));
 
         for (Entity e : level.getEntities((Entity) null, column, ent -> true)) {
             Vec3 v = e.getDeltaMovement();
@@ -243,28 +255,23 @@ public final class EruptionHandler {
 
         // The mouth source is placed once a second; the flowing runoff sheet is re-laid every tick.
         refreshRunoff(level, mouth);
+        // The column itself is the clients' to draw, from the core's heartbeat (GeyserPacket): eight particle packets
+        // a tick to every player within thirty-two blocks it was, and seen from no further.
+    }
 
-        // Particles fired from the mouth with real upward velocity, spreading into fog as they slow.
-        double x = mouth.getX() + 0.5, z = mouth.getZ() + 0.5;
-        double y = mouth.getY() + 1.0;
-        double power = (0.9 + 1.4 * decay) * sizeScale;
-
-        for (int i = 0; i < 6; i++) {
-            // sendParticles with count 0 is the only way to give a particle a chosen velocity: the
-            // offsets are read as the motion vector instead of as a spread. Hence one call each.
-            level.sendParticles(com.jeladastudios.ftsgeology.registry.ModParticles.GEYSER_MIST.get(),
-                    x + (level.random.nextDouble() - 0.5) * 0.4,
-                    y,
-                    z + (level.random.nextDouble() - 0.5) * 0.4,
-                    0,
-                    (level.random.nextDouble() - 0.5) * 0.06,
-                    power * (0.75 + level.random.nextDouble() * 0.5),
-                    (level.random.nextDouble() - 0.5) * 0.06,
-                    1.0);
+    /**
+     * The water coming down round the column scalds whatever stands under it: at the mouth for a small geyser, two blocks
+     * out for a middling one, three and a half for an Old Faithful. Once a second, while the water plays in the open.
+     */
+    public static void scaldUnderColumn(ServerLevel level, BlockPos mouth, int cls) {
+        double r = GeyserClass.scaldRadius(cls);
+        AABB zone = new AABB(mouth.above()).inflate(r, 1.0, r);
+        double cx = mouth.getX() + 0.5, cz = mouth.getZ() + 0.5;
+        for (Entity e : level.getEntities((Entity) null, zone, EruptionHandler::isScaldable)) {
+            double dx = e.getX() - cx, dz = e.getZ() - cz;
+            if (dx * dx + dz * dz > (r + 0.5) * (r + 0.5)) continue;
+            ((LivingEntity) e).hurt(level.damageSources().hotFloor(), GeyserClass.scaldDamage(cls));
         }
-        // Boiling at the mouth itself, where the water is still liquid.
-        level.sendParticles(ParticleTypes.SPLASH, x, y, z, 4, 0.25, 0.05, 0.25, 0.02);
-        level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, x, y + 0.5, z, 2, 0.2, 0.2, 0.2, 0.03);
     }
 
     /**
@@ -287,7 +294,8 @@ public final class EruptionHandler {
                 if (dx == 0 && dz == 0) continue;
                 int cx = mouth.getX() + dx, cz = mouth.getZ() + dz;
                 int cy = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, cx, cz);
-                if (cy > mouth.getY() + 1 || cy < mouth.getY() - 24) continue;   // downhill only
+                // Downhill only: never on a rim as high as the mouth, where water laid would close over it.
+                if (cy > mouth.getY() || cy < mouth.getY() - 24) continue;
                 BlockPos p = new BlockPos(cx, cy, cz);
                 BlockState below = level.getBlockState(p.below());
                 if (!level.getBlockState(p).isAir()) continue;
@@ -326,7 +334,7 @@ public final class EruptionHandler {
                 if (dx == 0 && dz == 0) continue;
                 int cx = mouth.getX() + dx, cz = mouth.getZ() + dz;
                 int cy = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, cx, cz);
-                if (cy > mouth.getY() + 1 || cy < mouth.getY() - 24) continue; // downhill only
+                if (cy > mouth.getY() || cy < mouth.getY() - 24) continue; // downhill only, never on a rim at the mouth's level
                 BlockPos p = new BlockPos(cx, cy, cz);
                 BlockState at = level.getBlockState(p);
                 // Never touch standing water that was already there.
@@ -436,41 +444,7 @@ public final class EruptionHandler {
     private static final int CHIMNEY_WALL_SPAN = 4;
 
     // === Mineral cone (F) ===================================================
-
-    /**
-     * After enough eruptions, lay a course of sinter on the ground round the vent mouth, building a raised cone that
-     * diverts most water to run off (feeding erosion mods) while a little drips back in. Its inner half rises to the
-     * mouth and its outer half a block short of it, whatever already stands there staying. Radius scales with magnitude.
-     */
-    public static void depositMineralCone(ServerLevel level, BlockPos mouth, int magnitude) {
-        int radius = Mth.clamp(magnitude / 5, 1, 4);
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
-                if (dx == 0 && dz == 0) continue;
-                if (dx * dx + dz * dz > radius * radius + radius) continue;
-                int top = mouth.getY() - (int) (2.0 * (Math.sqrt(dx * dx + dz * dz) - 1.0) / radius);
-                BlockPos rim = coneCell(level, mouth.getX() + dx, top, mouth.getZ() + dz);
-                if (rim != null) {
-                    level.setBlock(rim, TfcCompat.translate(level, rim, ModBlocks.SINTER.get().defaultBlockState()), 3);
-                }
-            }
-        }
-    }
-
-    /** How far under a cone's top its next course may lie: further down the slope falls away, and it would be a pillar. */
-    private static final int CONE_REACH = 4;
-
-    /** The cell of a column where a cone's next course goes, on the first natural ground under {@code top}; null if none. */
-    private static BlockPos coneCell(ServerLevel level, int x, int top, int z) {
-        for (int y = top; y > top - CONE_REACH; y--) {
-            BlockPos p = new BlockPos(x, y, z);
-            BlockState s = level.getBlockState(p);
-            if (s.canBeReplaced() && !s.getFluidState().is(FluidTags.LAVA)) continue;
-            if (y == top || !isNaturalTerrain(s) || s.is(BlockTags.LOGS) || s.is(BlockTags.LEAVES)) return null;
-            return s.isFaceSturdy(level, p, Direction.UP) ? p.above() : null;
-        }
-        return null;
-    }
+    // The cone round the mouth is GeyserCone's: laid at generation, grown at the end of each eruption.
 
     // === Travertine / sinter runoff (F) =====================================
 
@@ -549,6 +523,8 @@ public final class EruptionHandler {
     public static boolean isWorked(BlockState s) {
         // Water itself is not made; a trapdoor or a slab under water still is.
         if (s.isAir() || s.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) return false;
+        // A geyser's own sinter steps are slabs the ground laid, not a builder.
+        if (s.is(ModBlocks.SINTER_SLAB.get()) || s.is(ModBlocks.GEYSER_NOZZLE.get())) return false;
         Block b = s.getBlock();
         if (b instanceof net.minecraft.world.level.block.StairBlock || b instanceof net.minecraft.world.level.block.SlabBlock
                 || b instanceof net.minecraft.world.level.block.WallBlock || b instanceof net.minecraft.world.level.block.FenceBlock
@@ -665,6 +641,8 @@ public final class EruptionHandler {
         if (s.is(ModBlocks.HOT_SPRING.get())
                 || s.is(ModBlocks.SINTER.get())
                 || s.is(ModBlocks.SINTER_CRUST.get())
+                || s.is(ModBlocks.SINTER_SLAB.get())
+                || s.is(ModBlocks.GEYSER_NOZZLE.get())
                 || s.is(ModBlocks.SALT_CRUST.get())
                 || s.is(ModBlocks.MUD_POT.get())
                 || s.is(ModBlocks.STEAM_VENT.get())

@@ -87,11 +87,19 @@ public final class HotSpringSites {
             return placeSystem(level, x, z, stage);
         }
         net.minecraft.util.RandomSource before = SiteDice.hold(SiteDice.seeded(level.getSeed(), x, z, SPRING_DICE));
+        boolean placed;
         try {
-            return placeSystem(level, x, z, stage);
+            placed = placeSystem(level, x, z, stage);
         } finally {
             SiteDice.release(before);
         }
+        // Its small geysers, once the pools are down so none stands on one (BLOCK_GEYSERS): dice of their own, the
+        // spring's untouched.
+        if (placed && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BLOCK_GEYSERS)) {
+            BlockGeysers.nearSpring(level, x, z);
+        }
+        return placed;
     }
 
     /** Names a hot spring site's dice among everything else rolled from the world's seed. */

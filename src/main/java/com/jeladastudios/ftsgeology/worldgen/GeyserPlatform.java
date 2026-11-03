@@ -24,7 +24,7 @@ public final class GeyserPlatform {
 
     /** The size classes from a core's magnitude: 5-7 small, 8-12 middling, 13 and over large. */
     public static int sizeClass(int magnitude) {
-        return magnitude <= 7 ? 0 : magnitude <= 12 ? 1 : 2;
+        return com.jeladastudios.ftsgeology.eruption.GeyserClass.of(magnitude);
     }
 
     /** The flat's radius by size class, blocks. */

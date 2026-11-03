@@ -2,11 +2,81 @@
   "quake_siren": {
     "category": "block",
     "subtitle": "subtitles.fts_geology.quake_siren",
-    "sounds": [ { "name": "fts_geology:quake_siren", "stream": false } ]
+    "sounds": [
+      {
+        "name": "fts_geology:quake_siren",
+        "stream": false
+      }
+    ]
   },
   "quake_rumble": {
     "category": "block",
     "subtitle": "subtitles.fts_geology.quake_rumble",
-    "sounds": [ { "name": "fts_geology:quake_rumble", "stream": false } ]
+    "sounds": [
+      {
+        "name": "fts_geology:quake_rumble",
+        "stream": false
+      }
+    ]
+  },
+  "fumarole_hiss": {
+    "category": "block",
+    "subtitle": "subtitles.fts_geology.fumarole_hiss",
+    "sounds": [
+      {
+        "name": "minecraft:block.fire.extinguish",
+        "type": "event"
+      }
+    ]
+  },
+  "mud_pot_bubble": {
+    "category": "block",
+    "subtitle": "subtitles.fts_geology.mud_pot_bubble",
+    "sounds": [
+      {
+        "name": "minecraft:block.lava.pop",
+        "type": "event"
+      }
+    ]
+  },
+  "geyser_preplay": {
+    "category": "block",
+    "subtitle": "subtitles.fts_geology.geyser_preplay",
+    "sounds": [
+      {
+        "name": "minecraft:block.bubble_column.upwards_ambient",
+        "type": "event"
+      }
+    ]
+  },
+  "geyser_water": {
+    "category": "block",
+    "subtitle": "subtitles.fts_geology.geyser_water",
+    "sounds": [
+      {
+        "name": "minecraft:weather.rain",
+        "type": "event"
+      }
+    ]
+  },
+  "geyser_steam": {
+    "category": "block",
+    "subtitle": "subtitles.fts_geology.geyser_steam",
+    "sounds": [
+      {
+        "name": "minecraft:block.lava.extinguish",
+        "type": "event"
+      }
+    ]
+  },
+  "pool_boil": {
+    "category": "block",
+    "subtitle": "subtitles.fts_geology.pool_boil",
+    "sounds": [
+      {
+        "name": "minecraft:block.bubble_column.upwards_ambient",
+        "type": "event"
+      }
+    ]
   }
 }

@@ -2,6 +2,7 @@ package com.jeladastudios.ftsgeology.blockentity;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
+import com.jeladastudios.ftsgeology.eruption.GeyserClass;
 import com.jeladastudios.ftsgeology.eruption.VentPathfinder;
 import com.jeladastudios.ftsgeology.registry.ModBlockEntities;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
@@ -70,7 +71,27 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     private int eruptionCount = 0;
     private int cooldownTimer = 0;           // ticks remaining in COOLING
     private int eruptionTicks = 0;           // ticks spent in current eruption
-    private int eruptionTargetTicks = 0;     // how long this eruption should last (from magnitude)
+    private int eruptionTargetTicks = 0;     // how long this eruption's water plays in the open (from its class)
+
+    /**
+     * Ticks this eruption's water has played in the open. The water phase is counted from when it first reaches the air,
+     * not from the first second: a vent still boring up through a hundred blocks of rock would otherwise spend a small
+     * geyser's whole eruption under ground.
+     */
+    private int spoutTicks = 0;
+    /** Ticks left of the steam phase after the water, one and a half times as long as the water played. */
+    private int steamLeft = 0;
+
+    /** The ground the cone round the mouth stands on, and how high its rim stands over it (0: no cone laid at generation). */
+    private int coneBase = UNKNOWN_CONE;
+    private int coneRim = 0;
+    private static final int UNKNOWN_CONE = Integer.MIN_VALUE;
+
+    /** What the clients near were last told this geyser is doing (GeyserPacket.stage), and when. */
+    private transient byte toldStage = 0;
+    private transient long toldAt = Long.MIN_VALUE;
+    /** How often a playing geyser tells the clients near it, ticks: they draw the column in between. */
+    private static final int BEAT_TICKS = 40;
 
     /** Diagnostic: total server ticks this core has processed. If it stays 0, the ticker is dead. */
     private int tickCount = 0;
@@ -352,7 +373,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         // Rising steam-whistle once we're past the halfway mark, roughly twice a second.
         if (ratio >= 0.5 && level.getGameTime() % 30L < 20L) {
             float p01 = (float) Mth.clamp(ratio, 0.0, 1.0);
-            level.playSound(null, hiss, SoundEvents.LAVA_EXTINGUISH, SoundSource.BLOCKS,
+            level.playSound(null, hiss, com.jeladastudios.ftsgeology.registry.ModSounds.GEYSER_PREPLAY.get(), SoundSource.BLOCKS,
                     0.3f + 0.7f * p01, 0.5f + 0.9f * p01);
         }
     }
@@ -459,10 +480,13 @@ public class GeyserCoreBlockEntity extends BlockEntity {
             emitPressureCue(level, capped || drawnSilent ? pos : mouth);
         }
 
+        // The steam phase after the water runs on its own clock, whatever the chamber does meanwhile.
+        if (phase != Phase.ERUPTING && steamLeft > 0) steamLeft = Math.max(0, steamLeft - 20);
+
         switch (phase) {
             case COOLING -> {
                 // Residual steam while it's still warm — a dormant vent keeps wisping, no water.
-                if (temperatureC > boiling * 0.4) {
+                if (temperatureC > boiling * 0.4 && steamLeft == 0) {
                     EruptionHandler.emitSteamWisps(level, mouth, 0.25f);
                 }
                 if (level.getGameTime() % GeyserConfig.CHAMBER_REFILL_INTERVAL_TICKS.get() < 20L) {
@@ -516,9 +540,15 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                 // no standing column. Natural geysers are groundwater-fed; only a sealed rig runs dry.
                 boolean hasWater = !emergent || waterVolume >= 1.0;
                 boolean atExit = level.getBlockState(mouth.above()).isAir();
+                // The water phase counts while it plays in the open, not while it pours into a cave on the way up; a
+                // player's rig, under whatever roof it was built, as soon as it spouts.
+                boolean inOpen = emergent ? atExit : EruptionHandler.spoutsInOpen(level, mouth);
+                if (hasWater && inOpen) spoutTicks += 20;
                 if (hasWater && atExit) {
                     EruptionHandler.ventEruption(level, mouth, spilledWater);
                     EruptionHandler.depositSinterRunoff(level, mouth, magnitude);
+                    // The falling water scalds round the column, the wider the bigger the geyser.
+                    EruptionHandler.scaldUnderColumn(level, mouth, GeyserClass.of(magnitude));
                     if (!emergent) EruptionHandler.awardSpoutSeen(level, mouth);
                     // A sealed rig (emergent) drains ONLY while it's actually spouting — so its
                     // water isn't wasted during the boring phase — and dies when the basin empties.
@@ -532,16 +562,19 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                 }
 
                 boolean basinDry = emergent && atExit && waterVolume < 1.0;
-                // End on: magnitude-scaled duration, a drained sealed rig, or the chamber going
-                // cold (heat source removed) with pressure collapsed.
-                if (eruptionTicks >= eruptionTargetTicks || basinDry
-                        || (temperatureC < boiling && pressure < safe)) {
+                // End on: the class's time of water in the open, a vent that has bored for as long again as the longest
+                // spout and still not got out, a drained sealed rig, or the chamber going cold (heat source removed)
+                // with pressure collapsed.
+                if (spoutTicks >= eruptionTargetTicks
+                        || eruptionTicks >= eruptionTargetTicks + GeyserConfig.WATER_SPOUT_MAX_TICKS.get()
+                        || basinDry || (temperatureC < boiling && pressure < safe)) {
                     endEruption(level, pos, mouth);
                 }
             }
             case RECHARGING -> {
-                // Water has stopped, but the vent keeps venting weaker steam as it settles.
-                EruptionHandler.emitSteamWisps(level, mouth, 0.45f);
+                // Water has stopped, but the vent keeps venting weaker steam as it settles; in the steam phase the
+                // clients draw the thick column.
+                if (steamLeft == 0) EruptionHandler.emitSteamWisps(level, mouth, 0.45f);
                 EruptionHandler.drawSurfaceWaterIn(level, mouth, GeyserConfig.RECHARGE_INTAKE_FRACTION.get());
                 if (level.getGameTime() % GeyserConfig.CHAMBER_REFILL_INTERVAL_TICKS.get() < 20L) {
                     refillChamberWater(level); // basin refills as surface water drains back in
@@ -554,14 +587,61 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                 }
             }
         }
+        tellClients(level, mouth, capped);
+    }
+
+    /**
+     * Tells the players near enough to see it what the geyser is doing: the preplay, the water or the steam, from where,
+     * how high and for how long. Their clients draw the column from it at their own frame rate; the server sends one
+     * small packet every {@link #BEAT_TICKS} ticks while there is something to see, and one more when it stops. Where
+     * the mouth is not open to the air -- still boring, under a turbine -- there is nothing to see.
+     */
+    private void tellClients(ServerLevel level, BlockPos mouth, boolean capped) {
+        boolean open = !capped && EruptionHandler.spoutsInOpen(level, mouth);
+        byte stage = 0;
+        int left = 0;
+        if (open && phase == Phase.ERUPTING && spoutTicks > 0) {
+            stage = com.jeladastudios.ftsgeology.network.GeyserPacket.WATER;
+            left = Math.max(BEAT_TICKS, eruptionTargetTicks - spoutTicks);
+        } else if (open && phase != Phase.ERUPTING && steamLeft > 0) {
+            stage = com.jeladastudios.ftsgeology.network.GeyserPacket.STEAM;
+            left = steamLeft;
+        } else if (open && phase == Phase.PRESSURIZING && !drawnSilent && pressure >= GeyserConfig.PRESSURE_ERUPTION_THRESHOLD.get() * 0.5) {
+            stage = com.jeladastudios.ftsgeology.network.GeyserPacket.PREPLAY;
+            left = BEAT_TICKS * 2;
+        }
+        long now = level.getGameTime();
+        if (stage == toldStage && (stage == 0 || now - toldAt < BEAT_TICKS)) return;
+        toldStage = stage;
+        toldAt = now;
+        // Up as far as the air goes over the mouth: a vent that came out under an overhang plays against it.
+        int height = GeyserClass.columnHeight(magnitude);
+        if (stage != 0) {
+            BlockPos.MutableBlockPos m = mouth.mutable();
+            for (int dy = 1; dy <= height; dy++) {
+                m.setY(mouth.getY() + dy);
+                if (m.getY() >= level.getMaxBuildHeight() || !level.getBlockState(m).isAir()) {
+                    height = dy - 1;
+                    break;
+                }
+            }
+        }
+        int age = stage == com.jeladastudios.ftsgeology.network.GeyserPacket.WATER ? spoutTicks
+                : stage == com.jeladastudios.ftsgeology.network.GeyserPacket.STEAM
+                ? Math.max(0, GeyserClass.steamTicks(Math.min(spoutTicks, eruptionTargetTicks)) - steamLeft) : 0;
+        com.jeladastudios.ftsgeology.network.ModNetwork.sendGeyser(level, new com.jeladastudios.ftsgeology.network.GeyserPacket(
+                mouth, stage, (byte) GeyserClass.of(magnitude), (byte) Math.min(127, Math.max(0, height)), age, left));
     }
 
     private void beginEruption(ServerLevel level, BlockPos pos, BlockPos mouth) {
         phase = Phase.ERUPTING;
         eruptionTicks = 0;
-        // Water phase length scales with magnitude but is capped so no geyser floods the world:
-        // a short, punchy burst (up to ~2 min), then it winds down to residual steam and cools.
-        eruptionTargetTicks = Math.min(magnitude * GeyserConfig.ERUPTION_TICKS_PER_MAGNITUDE.get(),
+        spoutTicks = 0;
+        steamLeft = 0;
+        // The water phase by the geyser's class, ten seconds for the smallest to two minutes for an Old Faithful, the
+        // config's ticks per magnitude stretching or shortening it and its cap capping it, so no geyser floods the world.
+        eruptionTargetTicks = Math.min((int) Math.round(GeyserClass.waterTicks(magnitude)
+                        * GeyserConfig.ERUPTION_TICKS_PER_MAGNITUDE.get() / 200.0),
                 GeyserConfig.WATER_SPOUT_MAX_TICKS.get());
         eruptionCount++;
         // Only blow the lid if the vent is actually capped — if the roof is already open, there's
@@ -576,17 +656,30 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         // Violent first instant: fling the pool the vent broke into + launch entities high.
         EruptionHandler.onsetWaterBurst(level, mouth, magnitude);
         invalidateChamberCache(); // breach opens new cells; re-survey next tick
-        if (eruptionCount % GeyserConfig.CONE_BUILD_ERUPTIONS.get() == 0) {
-            EruptionHandler.depositMineralCone(level, mouth, magnitude);
-        }
     }
 
     private void endEruption(ServerLevel level, BlockPos pos, BlockPos mouth) {
         phase = Phase.RECHARGING;
         rechargeSeconds = 0;
         EruptionHandler.removeJetField(level, mouth, spilledWater);
+        // The steam phase, one and a half times as long as the water played; none if it never got out.
+        steamLeft = spoutTicks > 0 ? GeyserClass.steamTicks(Math.min(spoutTicks, eruptionTargetTicks)) : 0;
+        // The water that ran down its sides leaves a course of sinter: the cone grows, eruption by eruption. Only where
+        // it came out in the open, and laid from the ground round the mouth, not from wherever the vent stood at first.
+        if (spoutTicks > 0 && !emergent && EruptionHandler.spoutsInOpen(level, mouth)
+                && eruptionCount % GeyserConfig.CONE_BUILD_ERUPTIONS.get() == 0) {
+            if (coneBase == UNKNOWN_CONE) coneBase = com.jeladastudios.ftsgeology.eruption.GeyserCone.groundRound(level, mouth.getX(), mouth.getZ());
+            com.jeladastudios.ftsgeology.eruption.GeyserCone.grow(level, mouth.getX(), mouth.getZ(), coneBase, mouth.getY(), magnitude);
+        }
         setChanged();
         invalidateChamberCache(); // geometry settled; refresh cell set for the recharge survey
+    }
+
+    /** The cone laid round the mouth at generation: its ground, and its rim's height over it. */
+    public void setCone(int base, int rim) {
+        this.coneBase = base;
+        this.coneRim = Math.max(0, rim);
+        setChanged();
     }
 
     /**
@@ -603,7 +696,8 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         } else if (ventTopY == UNKNOWN_MOUTH_Y) {
             // Old stamps may be tree-inflated; re-measure only while the vent has bored nothing.
             int probed = probedCeiling(level, pos);
-            if (ventMouthY > probed + 1) {
+            // A cone laid at generation stands its rim over the ground: the vent opens at the rim's top.
+            if (ventMouthY > probed + 1 + coneRim) {
                 ventMouthY = probed;
                 setChanged();
             }
@@ -711,6 +805,10 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     public int getVentMouthYRaw() { return ventMouthY; }
     public int getVentTopY() { return ventTopY; }
     public int getTickCount() { return tickCount; }
+    public int getSpoutTicks() { return spoutTicks; }
+    public int getEruptionTargetTicks() { return eruptionTargetTicks; }
+    public int getSteamLeft() { return steamLeft; }
+    public int getEruptionCount() { return eruptionCount; }
     public void setEmergent(boolean e) { this.emergent = e; setChanged(); }
 
     /** Assigned once at generation time. Clamped to [{@link #MIN_MAGNITUDE}, {@link #MAX_MAGNITUDE}]. */
@@ -832,6 +930,10 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         tag.putInt("Magnitude", magnitude);
         tag.putInt("EruptionTargetTicks", eruptionTargetTicks);
         tag.putInt("EruptionTicks", eruptionTicks);
+        if (spoutTicks > 0) tag.putInt("SpoutTicks", spoutTicks);
+        if (steamLeft > 0) tag.putInt("SteamLeft", steamLeft);
+        if (coneBase != UNKNOWN_CONE) tag.putInt("ConeBase", coneBase);
+        if (coneRim > 0) tag.putInt("ConeRim", coneRim);
         if (ventMouthY != UNKNOWN_MOUTH_Y) {
             tag.putInt("VentMouthY", ventMouthY);
         }
@@ -867,6 +969,10 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                 : MIN_MAGNITUDE;
         eruptionTargetTicks = tag.getInt("EruptionTargetTicks");
         eruptionTicks = tag.getInt("EruptionTicks");
+        spoutTicks = tag.getInt("SpoutTicks");
+        steamLeft = tag.getInt("SteamLeft");
+        coneBase = tag.contains("ConeBase") ? tag.getInt("ConeBase") : UNKNOWN_CONE;
+        coneRim = tag.getInt("ConeRim");
         ventMouthY = tag.contains("VentMouthY") ? tag.getInt("VentMouthY") : UNKNOWN_MOUTH_Y;
         ventTopY = tag.contains("VentTopY") ? tag.getInt("VentTopY") : UNKNOWN_MOUTH_Y;
         emergent = tag.getBoolean("Emergent");

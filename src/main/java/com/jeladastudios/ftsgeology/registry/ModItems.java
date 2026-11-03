@@ -47,6 +47,12 @@ public final class ModItems {
     public static final RegistryObject<Item> SINTER_CRUST = ITEMS.register("sinter_crust",
             () -> new BlockItem(ModBlocks.SINTER_CRUST.get(), new Item.Properties()));
 
+    public static final RegistryObject<Item> SINTER_SLAB = ITEMS.register("sinter_slab",
+            () -> new BlockItem(ModBlocks.SINTER_SLAB.get(), new Item.Properties()));
+
+    public static final RegistryObject<Item> GEYSER_NOZZLE = ITEMS.register("geyser_nozzle",
+            () -> new BlockItem(ModBlocks.GEYSER_NOZZLE.get(), new Item.Properties()));
+
     public static final RegistryObject<Item> MUD_POT = ITEMS.register("mud_pot",
             () -> new BlockItem(ModBlocks.MUD_POT.get(), new Item.Properties()));
 

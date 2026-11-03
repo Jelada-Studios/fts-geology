@@ -31,7 +31,7 @@ public final class ModNetwork {
 
     private ModNetwork() {}
 
-    private static final String VERSION = "11";
+    private static final String VERSION = "12";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(GeysersMod.MODID, "main"),
@@ -101,6 +101,11 @@ public final class ModNetwork {
                 .decoder(GasControlPacket::decode)
                 .consumerMainThread(GasControlPacket::handle)
                 .add();
+        CHANNEL.messageBuilder(GeyserPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(GeyserPacket::encode)
+                .decoder(GeyserPacket::decode)
+                .consumerMainThread(GeyserPacket::handle)
+                .add();
     }
 
     /** How far away an eruption is still worth drawing: a column hundreds of blocks tall, with a cloud off its top. */
@@ -115,6 +120,21 @@ public final class ModNetwork {
             double dx = p.getX() - packet.summit().getX(), dz = p.getZ() - packet.summit().getZ();
             if (dx * dx + dz * dz > r2) continue;
             CHANNEL.send(PacketDistributor.PLAYER.with(() -> p), packet);
+        }
+    }
+
+    /** Heartbeats sent since the server started, for the cost readout. */
+    public static final java.util.concurrent.atomic.LongAdder GEYSER_BEATS = new java.util.concurrent.atomic.LongAdder();
+
+    /** Tells everyone near enough to see its column what a core geyser is doing: its class's sight, and a chunk more. */
+    public static void sendGeyser(ServerLevel level, GeyserPacket packet) {
+        double range = com.jeladastudios.ftsgeology.eruption.GeyserClass.seenFrom(packet.size()) + 16.0;
+        double r2 = range * range;
+        for (ServerPlayer p : level.players()) {
+            double dx = p.getX() - packet.mouth().getX(), dz = p.getZ() - packet.mouth().getZ();
+            if (dx * dx + dz * dz > r2) continue;
+            CHANNEL.send(PacketDistributor.PLAYER.with(() -> p), packet);
+            GEYSER_BEATS.increment();
         }
     }
 

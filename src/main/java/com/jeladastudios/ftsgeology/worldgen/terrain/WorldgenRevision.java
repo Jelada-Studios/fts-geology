@@ -397,6 +397,17 @@ public final class WorldgenRevision {
     public static final int BASIN_DEPOSIT = 53;
     /** A natural geyser shows before it first erupts: a flat of sinter round its mouth, by its size. */
     public static final int GEYSER_PLATFORM = 53;
+    /**
+     * A natural geyser comes with its cone, on that flat: a short one for a small geyser, three or four blocks for a
+     * middling one, a wide low hill with a cone in its middle for an Old Faithful (GeyserCone), the vent opening at the top
+     * of its throat. Before, it had none until its eruptions laid one, and they laid it in the rock under the ground.
+     */
+    public static final int GEYSER_CONE = 53;
+    /**
+     * Small block geysers (geyser_nozzle) near the hot springs on silica ground, at least sixteen blocks apart: a few
+     * blocks of sinter cone playing on a clock of their own (BlockGeysers).
+     */
+    public static final int BLOCK_GEYSERS = 53;
     /** What a world made now gets. */
     public static final int CURRENT = 53;
     /**
