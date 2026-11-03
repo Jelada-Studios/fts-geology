@@ -164,6 +164,25 @@ public final class ModBlocks {
                     .mapColor(MapColor.TERRACOTTA_WHITE)
                     .strength(0.9F)));
 
+    /**
+     * Sinter slab: the half step a geyser's sinter is laid in where its cone or its hill slopes away, and the steps of a
+     * small geyser's flat. Ground, not a builder's slab: no recipe makes it.
+     */
+    public static final DeferredHolder<Block, Block> SINTER_SLAB = BLOCKS.register("sinter_slab",
+            () -> new SlabBlock(BlockBehaviour.Properties.ofLegacyCopy(Blocks.CALCITE)
+                    .mapColor(MapColor.TERRACOTTA_WHITE)
+                    .strength(0.9F)));
+
+    /**
+     * Geyser nozzle: a small geyser's sinter cone, its mound, throat and lip, playing on a clock every client keeps for
+     * itself (see GeyserNozzleBlock). Not a vent: no turbine, well or API reads it as one.
+     */
+    public static final DeferredHolder<Block, Block> GEYSER_NOZZLE = BLOCKS.register("geyser_nozzle",
+            () -> new com.jeladastudios.ftsgeology.block.GeyserNozzleBlock(BlockBehaviour.Properties.ofLegacyCopy(Blocks.CALCITE)
+                    .mapColor(MapColor.TERRACOTTA_WHITE)
+                    .strength(1.0F, 3.0F)
+                    .noOcclusion()));
+
     // --- Geothermal basin blocks ---------------------------------------------
     //
     // Terrain blocks forming the floor of active geothermal fields and thermal basins.

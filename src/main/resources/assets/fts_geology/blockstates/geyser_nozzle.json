@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "part=mound": {
+      "model": "fts_geology:block/geyser_nozzle_mound"
+    },
+    "part=throat": {
+      "model": "fts_geology:block/geyser_nozzle_throat"
+    },
+    "part=lip": {
+      "model": "fts_geology:block/geyser_nozzle_lip"
+    }
+  }
+}

@@ -128,6 +128,7 @@ public final class RockTypes {
         // The mod's own hot-spring blocks belong here as much as coral does: a sinter terrace is
         // built by silica coming out of solution around the mats growing in it.
         if (s.is(ModBlocks.SINTER.get()) || s.is(ModBlocks.SINTER_CRUST.get())
+                || s.is(ModBlocks.SINTER_SLAB.get()) || s.is(ModBlocks.GEYSER_NOZZLE.get())
                 || s.is(ModBlocks.MICROBIAL_MAT_ORANGE.get())
                 || s.is(ModBlocks.MICROBIAL_MAT_YELLOW.get())
                 || s.is(ModBlocks.MICROBIAL_MAT_BROWN.get())

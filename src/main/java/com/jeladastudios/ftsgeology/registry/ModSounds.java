@@ -30,6 +30,23 @@ public final class ModSounds {
     /** The ground itself, while a rupture is being applied. */
     public static final DeferredHolder<SoundEvent, SoundEvent> QUAKE_RUMBLE = register("quake_rumble");
 
+    // --- Geothermal sounds: vanilla stand-ins (sounds.json) until the owner's own recordings come -----------
+    // Each is the mod's own event, so a file put under assets/fts_geology/sounds and named in sounds.json takes over
+    // without a line of code changing.
+
+    /** A fumarole's or steam vent's hiss, close to: steady, from near. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> FUMAROLE_HISS = register("fumarole_hiss");
+    /** A mud pot's bubble bursting. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> MUD_POT_BUBBLE = register("mud_pot_bubble");
+    /** A geyser's preplay: the bubbling and short bursts before it goes off. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> GEYSER_PREPLAY = register("geyser_preplay");
+    /** A geyser's water column, played at a lower pitch the bigger the geyser. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> GEYSER_WATER = register("geyser_water");
+    /** The steam phase after the water: a long thick roar, dying away. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> GEYSER_STEAM = register("geyser_steam");
+    /** A big hot pool's quiet boil at its middle. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> POOL_BOIL = register("pool_boil");
+
     private static DeferredHolder<SoundEvent, SoundEvent> register(String name) {
         return SOUNDS.register(name,
                 () -> SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(GeysersMod.MODID, name)));

@@ -362,13 +362,21 @@ public final class SurfaceFeatures {
         //    erupting into any cave on the way, up to a fixed ceiling of the original ground plus a
         //    short chimney.
         // Its flat of sinter first (GEYSER_PLATFORM), which takes any tree off its mouth, so the mouth is set over the ground.
+        // Then its cone on the flat (GEYSER_CONE), its throat open down the middle: the vent opens at the throat's top.
+        int coneTop = Integer.MIN_VALUE;
         if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_PLATFORM)) {
             GeyserPlatform.lay(level, core.getX(), core.getZ(), magnitude);
+            if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                    com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_CONE)) {
+                int base = TerrainProbe.groundY(level, core.getX(), core.getZ());
+                coneTop = com.jeladastudios.ftsgeology.eruption.GeyserCone.build(level, core.getX(), core.getZ(), base, magnitude);
+                if (coneTop != Integer.MIN_VALUE && coreBe != null) coreBe.setCone(base, coneTop - base);
+            }
         }
         int surfaceY = level.getHeight(Heightmap.Types.WORLD_SURFACE, core.getX(), core.getZ());
         if (coreBe != null) {
-            coreBe.setVentMouthY(surfaceY + SURFACE_CHIMNEY_HEIGHT);
+            coreBe.setVentMouthY(coneTop != Integer.MIN_VALUE ? coneTop : surfaceY + SURFACE_CHIMNEY_HEIGHT);
         }
 
         // 5. Grow root-like side vents; record cave/air breakthroughs as secondary fumaroles.

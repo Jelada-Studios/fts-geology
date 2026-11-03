@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_column",
+  "textures": {
+    "side": "fts_geology:block/sinter",
+    "end": "fts_geology:block/sinter_crust"
+  }
+}

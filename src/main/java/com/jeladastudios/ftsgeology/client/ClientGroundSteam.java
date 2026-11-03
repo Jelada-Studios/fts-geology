@@ -59,6 +59,7 @@ public final class ClientGroundSteam {
     /** Ground hot enough to boil the rain off it. */
     private static boolean hot(BlockState s) {
         return s.is(ModBlocks.SINTER.get()) || s.is(ModBlocks.SINTER_CRUST.get()) || s.is(ModBlocks.COOLING_LAVA_CRUST.get())
+                || s.is(ModBlocks.SINTER_SLAB.get()) || s.is(ModBlocks.GEYSER_NOZZLE.get())
                 || s.is(ModBlocks.STEAM_VENT.get()) || s.is(ModBlocks.MUD_POT.get()) || s.is(Blocks.MAGMA_BLOCK);
     }
 

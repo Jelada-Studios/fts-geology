@@ -32,7 +32,7 @@ public final class VolcanicParticles {
      * distance, and past it a particle is the colour of the sky behind it, so a column a kilometre off would not be seen at
      * all. Terrain out there still is fog; what stands up out of it shows.
      */
-    private static final ParticleRenderType OVER_FOG = new ParticleRenderType() {
+    static final ParticleRenderType OVER_FOG = new ParticleRenderType() {
         @Override
         public com.mojang.blaze3d.vertex.BufferBuilder begin(com.mojang.blaze3d.vertex.Tesselator tesselator, net.minecraft.client.renderer.texture.TextureManager textures) {
             com.mojang.blaze3d.vertex.BufferBuilder builder = ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT.begin(tesselator, textures);

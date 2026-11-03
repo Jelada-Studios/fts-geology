@@ -79,6 +79,11 @@ public final class GeyserCommands {
         // magma bed / chamber water really there? This tells us bug vs. broken-structure at a glance.
         String below = level.getBlockState(fp.below()).getBlock().getName().getString();
         String above = level.getBlockState(fp.above()).getBlock().getName().getString();
+        // Third: the size class and where the eruption stands (round 218).
+        source.sendSuccess(() -> Component.literal("class " + com.jeladastudios.ftsgeology.eruption.GeyserClass.of(c.getMagnitude())
+                + " column " + com.jeladastudios.ftsgeology.eruption.GeyserClass.columnHeight(c.getMagnitude())
+                + " eruptions " + c.getEruptionCount() + " water " + c.getSpoutTicks() + "/" + c.getEruptionTargetTicks()
+                + " steam left " + c.getSteamLeft()), false);
         source.sendSuccess(() -> Component.translatable("command.fts_geology.ticks_d_venttopy_s_below_core_1_s_above_", c.getTickCount(), c.getVentTopY() == Integer.MIN_VALUE ? "unset" : String.valueOf(c.getVentTopY()), below, above), false);
         return 1;
     }

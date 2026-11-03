@@ -127,7 +127,7 @@ public class SteamVentBlock extends Block {
         }
         // Its hiss, now and then: steam forced out through a narrow throat.
         if (random.nextInt(8) == 0) {
-            level.playLocalSound(x, y, z, net.minecraft.sounds.SoundEvents.FIRE_EXTINGUISH, net.minecraft.sounds.SoundSource.BLOCKS,
+            level.playLocalSound(x, y, z, com.jeladastudios.ftsgeology.registry.ModSounds.FUMAROLE_HISS.get(), net.minecraft.sounds.SoundSource.BLOCKS,
                     0.08f + random.nextFloat() * 0.06f, 1.5f + random.nextFloat() * 0.4f, false);
         }
     }

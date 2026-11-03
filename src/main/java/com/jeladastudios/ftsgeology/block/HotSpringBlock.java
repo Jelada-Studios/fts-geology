@@ -61,7 +61,7 @@ public class HotSpringBlock extends BaseEntityBlock {
         }
         if (random.nextInt(40) == 0) {
             level.playLocalSound(pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5,
-                    net.minecraft.sounds.SoundEvents.BUBBLE_COLUMN_UPWARDS_AMBIENT, net.minecraft.sounds.SoundSource.BLOCKS,
+                    com.jeladastudios.ftsgeology.registry.ModSounds.POOL_BOIL.get(), net.minecraft.sounds.SoundSource.BLOCKS,
                     0.25f + random.nextFloat() * 0.15f, 0.8f + random.nextFloat() * 0.3f, false);
         }
     }

@@ -146,17 +146,25 @@ public class GeothermalProbeItem extends Item {
         // The nearest hot ground showing at the surface round here.
         int best = Integer.MAX_VALUE, bx = 0, bz = 0;
         BlockState seen = null;
+        // And the nearest small geyser's spout on its own: a sign of a geyser field, though no vent a well can use.
+        int spout = Integer.MAX_VALUE, sx = 0, sz = 0;
         for (int dx = -LOOK; dx <= LOOK; dx++) {
             for (int dz = -LOOK; dz <= LOOK; dz++) {
                 int d2 = dx * dx + dz * dz;
-                if (d2 >= best || d2 > LOOK * LOOK) continue;
+                if ((d2 >= best && d2 >= spout) || d2 > LOOK * LOOK) continue;
                 m.set(x + dx, ground, z + dz);
                 if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, m)) continue;
                 int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x + dx, z + dz);
                 for (int y = top; y > top - 6; y--) {
                     BlockState s = level.getBlockState(m.set(x + dx, y, z + dz));
+                    if (d2 < spout && s.is(ModBlocks.GEYSER_NOZZLE.get())) {
+                        spout = d2;
+                        sx = dx;
+                        sz = dz;
+                    }
+                    if (d2 >= best) continue;
                     if (s.is(ModBlocks.HOT_SPRING.get()) || s.is(ModBlocks.STEAM_VENT.get()) || s.is(ModBlocks.MUD_POT.get())
-                            || s.is(ModBlocks.GEYSER_CORE.get()) || s.is(ModBlocks.SINTER.get())
+                            || s.is(ModBlocks.GEYSER_CORE.get()) || s.is(ModBlocks.SINTER.get()) || s.is(ModBlocks.GEYSER_NOZZLE.get())
                             || s.is(ModBlocks.SINTER_CRUST.get()) || s.is(ModBlocks.NATIVE_SULFUR.get())) {
                         best = d2;
                         bx = dx;
@@ -172,6 +180,11 @@ public class GeothermalProbeItem extends Item {
                     (int) Math.round(Math.sqrt(best)),
                     Component.translatable("prospect.fts_geology.dir." + com.jeladastudios.ftsgeology.instrument.Prospecting
                             .bearingOf(bx, bz))).withStyle(ChatFormatting.LIGHT_PURPLE));
+        }
+        if (spout != Integer.MAX_VALUE) {
+            out.add(Component.translatable("probe.fts_geology.spout", (int) Math.round(Math.sqrt(spout)),
+                    Component.translatable("prospect.fts_geology.dir." + com.jeladastudios.ftsgeology.instrument.Prospecting
+                            .bearingOf(sx, sz))).withStyle(ChatFormatting.LIGHT_PURPLE));
         }
         out.add(Component.translatable(GeothermalSuitability.reason(level, x, z, fit)).withStyle(ChatFormatting.GRAY));
         return out;
