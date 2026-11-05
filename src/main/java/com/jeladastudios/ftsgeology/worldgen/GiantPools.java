@@ -56,6 +56,14 @@ public final class GiantPools {
                 && !com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.active() && HotSpringShape.springForm();
     }
 
+    /**
+     * {@link #on()} in this level: the overworld only. The cache is the seed's, and every dimension has the seed; a cell
+     * asked from the Nether's surface pass was answered from the Nether's plates and kept for the overworld.
+     */
+    static boolean on(ServerLevel level) {
+        return on() && net.minecraft.world.level.Level.OVERWORLD.equals(level.dimension());
+    }
+
     private record Held(long seed, int[] site) {}
 
     private static final ColumnCache<Held> CACHE = new ColumnCache<>(10);
@@ -140,7 +148,7 @@ public final class GiantPools {
 
     /** A cell's giant: its place, unless a neighbouring cell's stands within {@link #SPACING} and wins by its hash. */
     static int[] site(ServerLevel level, int cx, int cz) {
-        if (!on()) return null;
+        if (!on(level)) return null;
         int[] c = candidate(level, cx, cz);
         if (c == null) return null;
         long own = SeedHash.hash(level.getSeed(), cx, cz, SALT ^ 1);
@@ -157,7 +165,7 @@ public final class GiantPools {
 
     /** Whether a giant's place, built or not, lies within {@code margin} blocks past its reach. */
     public static boolean near(ServerLevel level, int x, int z, int margin) {
-        if (!on()) return false;
+        if (!on(level)) return false;
         int r = REACH + margin;
         for (int cx = Math.floorDiv(x - r, CELL); cx <= Math.floorDiv(x + r, CELL); cx++) {
             for (int cz = Math.floorDiv(z - r, CELL); cz <= Math.floorDiv(z + r, CELL); cz++) {
@@ -170,7 +178,7 @@ public final class GiantPools {
 
     /** Builds the giant whose middle is in this chunk, if one is: from the surface pass, its neighbours loaded. */
     static void tryChunk(ServerLevel level, ChunkPos cp) {
-        if (!on()) return;
+        if (!on(level)) return;
         int[] s = site(level, Math.floorDiv(cp.getMiddleBlockX(), CELL), Math.floorDiv(cp.getMiddleBlockZ(), CELL));
         if (s == null || s[0] >> 4 != cp.x || s[1] >> 4 != cp.z) return;
         counted(HotSpringSites.placeGiantAt(level, s[0], s[1], true));
@@ -178,6 +186,8 @@ public final class GiantPools {
 
     /** {@code /geology debug giants <half>}: the giants' places round here. */
     public static String census(ServerLevel level, int x0, int z0, int half) {
+        // Not asked in another dimension: its answers would sit in the overworld's cache.
+        if (!on(level)) return "giant pools: none in this world or dimension";
         StringBuilder sb = new StringBuilder();
         int n = 0, cand = 0;
         for (int cx = Math.floorDiv(x0 - half, CELL); cx <= Math.floorDiv(x0 + half, CELL); cx++) {
