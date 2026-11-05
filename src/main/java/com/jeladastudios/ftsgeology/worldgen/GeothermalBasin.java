@@ -358,6 +358,9 @@ public final class GeothermalBasin {
         Block b;
         if (heat > WHITE_HEAT && over(flat, 0.2, 0.15, rng)) {
             b = flatBlock(model, x, z, rng);
+            // A tree on the white flat dies (DEAD_TREES): the deposit under its trunk, not the flat's gravel or calcite.
+            if (DeadTrees.on() && !DeadTrees.killsTree(b.defaultBlockState())
+                    && level.getBlockState(at.above()).is(net.minecraft.tags.BlockTags.LOGS)) b = deposit(model, x, z);
         } else if (heat > 0.55 && over(wet, 0.6, 0.15, rng)) {
             b = rng.nextInt(7) == 0 ? ModBlocks.MUD_POT.get() : Blocks.MUD;
         } else if (heat > MAT_HEAT && over(mat, 0.42, 0.08, rng)) {
@@ -441,18 +444,25 @@ public final class GeothermalBasin {
         // A caldera's floor gets no soil of the mod's: its wet hollows are crusted, not mud.
         boolean bare = com.jeladastudios.ftsgeology.tectonics.ThermalBiomes.isCaldera(level.getLevel(), x, z);
 
+        // A tree standing here dies of the water (DEAD_TREES): the ground under its trunk is the deposit, never the gravel,
+        // calcite or mud a living tree can stand on, so the surface pass finds it (DeadTrees).
+        boolean trunk = DeadTrees.on() && level.getBlockState(at.above()).is(net.minecraft.tags.BlockTags.LOGS);
         if (over(wet, 0.52, 0.20, rng) && s > 0.45) {
             // A mud flat: mud pots among vanilla mud, not one block stamped over and over.
-            level.setBlock(at, TfcCompat.translate(level, at, rng.nextInt(7) == 0
+            BlockState mud = rng.nextInt(7) == 0
                     ? ModBlocks.MUD_POT.get().defaultBlockState()
-                    : bare ? ModBlocks.SINTER_CRUST.get().defaultBlockState() : Blocks.MUD.defaultBlockState()), FLAGS);
+                    : bare ? ModBlocks.SINTER_CRUST.get().defaultBlockState() : Blocks.MUD.defaultBlockState();
+            if (trunk && !DeadTrees.killsTree(mud)) mud = ModBlocks.SINTER_CRUST.get().defaultBlockState();
+            level.setBlock(at, TfcCompat.translate(level, at, mud), FLAGS);
             if (rng.nextInt(440) == 0) HotspotSigns.chimney(level, at, rng);
             return true;
         }
 
         if (over(flat, 0.12, 0.22, rng)) {
             // The sinter flat itself: the pale bare floor the basin is named for.
-            level.setBlock(at, TfcCompat.translate(level, at, flatBlock(level.getLevel(), x, z, rng).defaultBlockState()), FLAGS);
+            Block fb = flatBlock(level.getLevel(), x, z, rng);
+            if (trunk && !DeadTrees.killsTree(fb.defaultBlockState())) fb = deposit(level.getLevel(), x, z);
+            level.setBlock(at, TfcCompat.translate(level, at, fb.defaultBlockState()), FLAGS);
             if (s > 0.7 && rng.nextInt(800) == 0) HotspotSigns.chimney(level, at, rng);
             return true;
         }
@@ -462,8 +472,14 @@ public final class GeothermalBasin {
         Block b = rng.nextInt(3) == 0 ? ModBlocks.SINTER_CRUST.get() : HotSpringSites.haloBlock(rng, bare);
         // Over limestone the crust between the flats is travertine's, not sinter's (BASIN_DEPOSIT).
         if (b == ModBlocks.SINTER.get() && basinDeposit() && ThermalDeposit.travertine(level.getLevel(), x, z)) b = ModBlocks.TRAVERTINE.get();
+        if (trunk && !DeadTrees.killsTree(b.defaultBlockState())) b = ModBlocks.SINTER_CRUST.get();
         level.setBlock(at, TfcCompat.translate(level, at, b.defaultBlockState()), FLAGS);
         return true;
+    }
+
+    /** The bare deposit of a place's water: travertine over limestone and marble, sinter elsewhere. */
+    private static Block deposit(ServerLevel level, int x, int z) {
+        return basinDeposit() && ThermalDeposit.travertine(level, x, z) ? ModBlocks.TRAVERTINE.get() : ModBlocks.SINTER.get();
     }
 
     /**

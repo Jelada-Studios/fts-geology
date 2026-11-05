@@ -413,6 +413,11 @@ public final class WorldgenRevision {
      * built down the fall line (TravertineTerraces), laid once with the land.
      */
     public static final int TRAVERTINE_TERRACES = 53;
+    /**
+     * Bobby-sock trees: a tree whose trunk stands on a basin's white flat, a pool's apron or its colours is dead, its
+     * leaves gone, its logs bare or stripped, a collar of the deposit round its foot (DeadTrees).
+     */
+    public static final int DEAD_TREES = 53;
     /** What a world made now gets. */
     public static final int CURRENT = 53;
     /**

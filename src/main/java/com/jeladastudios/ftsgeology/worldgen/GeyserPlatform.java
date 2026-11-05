@@ -68,6 +68,8 @@ public final class GeyserPlatform {
                 laid++;
             }
         }
+        // A tree left standing on the flat's edge dies (DEAD_TREES).
+        DeadTrees.inBox(level, x - r - 1, z - r - 1, 2 * r + 3, 2 * r + 3);
         return laid;
     }
 }
