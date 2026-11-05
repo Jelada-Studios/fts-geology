@@ -94,6 +94,15 @@ public final class SpringForm {
     /** How long the dry streak runs at most, steps. */
     private static final int STREAK = 40;
 
+    /**
+     * How far from its vent, each way, a pool's streak and stream are laid: a stage four pool's never reach it. A giant's
+     * ran on into a chunk past the ground its site's chunk holds, loading it, or writing into it whichever way it came.
+     */
+    public static final int RUN_BOUND = 53;
+
+    /** How far from its vent a pool's build reads or writes at most, each way: the run's end and the column beside it. */
+    public static final int WRITE_REACH = RUN_BOUND + 1;
+
     // === The water rule, shared with the spring's line ======================
 
     /** How far over its datum (the ground round it) a pool of this stage stands its water: 0 for one or two, the mound for three and four. */
@@ -764,6 +773,7 @@ public final class SpringForm {
         int width = 2;
         for (int step = 0; step < STREAK; step++) {
             if (!walked.add(BlockPos.asLong(cx, 0, cz))) return;
+            if (Math.max(Math.abs(cx - x), Math.abs(cz - z)) > RUN_BOUND) return;
             Block b = streakBlock(step, scale);
             if (b == ModBlocks.SINTER.get()) b = dep.getBlock();
             for (int dx = -width; dx <= width; dx++) {
@@ -771,6 +781,7 @@ public final class SpringForm {
                     if (dx * dx + dz * dz > width * width + width) continue;
                     if ((dx != 0 || dz != 0) && dice.nextInt(3) == 0) continue;
                     int px = cx + dx, pz = cz + dz;
+                    if (Math.max(Math.abs(px - x), Math.abs(pz - z)) > RUN_BOUND) continue;
                     if (g.inside(px, pz) && (g.in[g.at(px, pz)] || g.rim[g.at(px, pz)])) continue;
                     int top = TerrainProbe.groundY(level, px, pz);
                     if (top == Integer.MIN_VALUE || Math.abs(top - last) > 1 || top > w + 1) continue;

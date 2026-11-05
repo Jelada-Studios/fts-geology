@@ -146,7 +146,7 @@ public final class HotSpringSites {
         // The twin's own reach, not a terrace chain's: its edge, apron and colours.
         int twinReach = crackClearance(stage) + SpringForm.apronReach(stage) + 22;
         String why = !onHeldGround(x, z, tx, tz, twinReach) ? "held ground"
-                : !areaLoaded(level, (tx - POOL_REACH) >> 4, (tz - POOL_REACH) >> 4, (tx + POOL_REACH) >> 4, (tz + POOL_REACH) >> 4) ? "unloaded"
+                : !areaLoaded(level, (tx - twinReach) >> 4, (tz - twinReach) >> 4, (tx + twinReach) >> 4, (tz + twinReach) >> 4) ? "unloaded"
                 : tg == Integer.MIN_VALUE ? "no ground" : Math.abs(tg - centre) > 2 ? "a different level " + (tg - centre)
                 : TerrainProbe.hasFluidAbove(level, tx, tz) ? "water" : besideRiver(tx, tz) ? "a river"
                 : lavaNear(level, tx, tg, tz, LAVA_CLEARANCE) ? "lava"
