@@ -542,6 +542,15 @@ public final class TectonicCommands {
                         }))
                         .then(Commands.literal("debug")
                                 .then(Commands.literal("cost").executes(TectonicCommands::cost))
+                                // Old explosion craters round here: the cells rolled, the craters, the basins (round 218).
+                                .then(Commands.literal("craters").then(Commands.argument("half", IntegerArgumentType.integer(64, 16384)).executes(ctx -> {
+                                    BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+                                    String line = com.jeladastudios.ftsgeology.worldgen.ExplosionCraters.census(ctx.getSource().getLevel(), at.getX(), at.getZ(),
+                                            IntegerArgumentType.getInteger(ctx, "half"));
+                                    GeysersMod.LOGGER.info("{}", line);
+                                    ctx.getSource().sendSuccess(() -> Component.literal(line.length() > 1500 ? line.substring(0, 1500) + "..." : line), false);
+                                    return 1;
+                                })))
                                 // The climate off the exact ground and off the coarse one, compared over a box (round 174).
                                 .then(Commands.literal("climatecmp").then(Commands.argument("half", IntegerArgumentType.integer(256, 40000))
                                         .then(Commands.argument("step", IntegerArgumentType.integer(256, 8192)).executes(ctx -> {
@@ -764,7 +773,7 @@ public final class TectonicCommands {
         String run = String.format(java.util.Locale.ROOT, "%s; %s; %s; %s",
                 com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
                         ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.runtimeSummary() : "not the relief world",
-                com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.summary() + "; " + com.jeladastudios.ftsgeology.tectonics.ThermalBiomes.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.HotspotSigns.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.riftSummary() + "; " + com.jeladastudios.ftsgeology.worldgen.HotSpringSites.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.SpringForm.summary() + "; " + com.jeladastudios.ftsgeology.eruption.GeyserCone.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.BlockGeysers.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.TravertineTerraces.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.DeadTrees.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.acidSummary() + "; geyser heartbeats " + com.jeladastudios.ftsgeology.network.ModNetwork.GEYSER_BEATS.sum(),
+                com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.summary() + "; " + com.jeladastudios.ftsgeology.tectonics.ThermalBiomes.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.HotspotSigns.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.riftSummary() + "; " + com.jeladastudios.ftsgeology.worldgen.HotSpringSites.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.SpringForm.summary() + "; " + com.jeladastudios.ftsgeology.eruption.GeyserCone.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.BlockGeysers.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.TravertineTerraces.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.DeadTrees.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.acidSummary() + "; " + com.jeladastudios.ftsgeology.worldgen.ExplosionCraters.summary() + "; geyser heartbeats " + com.jeladastudios.ftsgeology.network.ModNetwork.GEYSER_BEATS.sum(),
                 com.jeladastudios.ftsgeology.weather.RainClimate.summary(), com.jeladastudios.ftsgeology.weather.Moisture.summary());
         GeysersMod.LOGGER.info("{}", run);
         ctx.getSource().sendSuccess(() -> Component.literal(run).withStyle(ChatFormatting.GOLD), false);
@@ -797,7 +806,7 @@ public final class TectonicCommands {
     static final String[] FAULTS = {"subduction", "rift", "collision", "transform"};
     static final String[] VOLCANO_TYPES = {"strato", "shield", "fissure", "caldera", "island", "flooded", "eroded", "atoll",
             "guyot", "active", "dormant", "extinct"};
-    static final String[] FEATURES = {"geyser", "hotspring", "terraces", "volcano",
+    static final String[] FEATURES = {"geyser", "hotspring", "terraces", "crater", "volcano",
             "shield", "strato", "fissure", "caldera"};
 
     // === /geology quake =====================================================
@@ -887,6 +896,9 @@ public final class TectonicCommands {
                             HotSpringShape.MAX_STAGE);
             // A warm spring and its stair of travertine pools down the slope, on any rock.
             case "terraces" -> ok = com.jeladastudios.ftsgeology.worldgen.TravertineTerraces.placeAt(level, at.getX(), at.getZ());
+            // An old explosion crater on any flat ground here, its radius by the stage: 7, 10, 12 or 15 blocks (11 without).
+            case "crater" -> ok = com.jeladastudios.ftsgeology.worldgen.ExplosionCraters.placeAt(level, at.getX(), at.getZ(),
+                    stage >= 1 && stage <= 4 ? new int[] {7, 10, 12, 15}[stage - 1] : 11);
             case "volcano", "shield", "strato", "fissure", "caldera" -> {
                 // Ground, not canopy - see TerrainProbe.
                 int y = com.jeladastudios.ftsgeology.worldgen.TerrainProbe.groundY(level, at.getX(), at.getZ());

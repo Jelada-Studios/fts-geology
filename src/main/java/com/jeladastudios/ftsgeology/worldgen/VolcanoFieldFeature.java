@@ -33,16 +33,21 @@ public class VolcanoFieldFeature extends Feature<NoneFeatureConfiguration> {
         WorldGenLevel level = context.level();
         ChunkPos cp = new ChunkPos(context.origin());
         try {
-            if (!GeyserConfig.LARGE_VOLCANOES.get()) return false;
             boolean any = false;
-            long t0 = System.nanoTime();
-            for (VolcanoField.Site site : VolcanoField.sitesTouching(level.getLevel(), cp)) {
-                any |= VolcanoBuilder.generateFieldChunk(level, context.chunkGenerator(), cp, site) > 0;
+            if (GeyserConfig.LARGE_VOLCANOES.get()) {
+                long t0 = System.nanoTime();
+                for (VolcanoField.Site site : VolcanoField.sitesTouching(level.getLevel(), cp)) {
+                    any |= VolcanoBuilder.generateFieldChunk(level, context.chunkGenerator(), cp, site) > 0;
+                }
+                long t1 = System.nanoTime();
+                if (GeyserConfig.OCEAN_VOLCANOES.get()) any |= SeamountField.generate(level, cp) > 0;
+                GenCost.add(GenCost.VOLCANO, t1 - t0);
+                GenCost.add(GenCost.SEAMOUNT, System.nanoTime() - t1);
             }
-            long t1 = System.nanoTime();
-            if (GeyserConfig.OCEAN_VOLCANOES.get()) any |= SeamountField.generate(level, cp) > 0;
-            GenCost.add(GenCost.VOLCANO, t1 - t0);
-            GenCost.add(GenCost.SEAMOUNT, System.nanoTime() - t1);
+            // Old explosion craters in the geothermal basins (EXPLOSION_CRATERS): after the volcanoes, before the trees.
+            long t2 = System.nanoTime();
+            any |= ExplosionCraters.generate(level, cp) > 0;
+            GenCost.add(GenCost.CRATER, System.nanoTime() - t2);
             return any;
         } catch (RuntimeException e) {
             // Never take world generation down with it; the chunk just goes without its slope.

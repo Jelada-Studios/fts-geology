@@ -424,6 +424,11 @@ public final class WorldgenRevision {
      * nor trees grow on it (GeothermalBasin, DeadTrees).
      */
     public static final int ACID_GROUND = 53;
+    /**
+     * Old hydrothermal explosion craters (Pocket Basin, Mary Bay): now and then in a geothermal basin a round pit fifteen
+     * to thirty blocks across, full of water, its rim the rubble the blast threw out (ExplosionCraters).
+     */
+    public static final int EXPLOSION_CRATERS = 53;
     /** What a world made now gets. */
     public static final int CURRENT = 53;
     /**
