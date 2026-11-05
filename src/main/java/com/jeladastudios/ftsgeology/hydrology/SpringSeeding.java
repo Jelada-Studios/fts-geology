@@ -77,6 +77,9 @@ public final class SpringSeeding {
             if (ground == Integer.MIN_VALUE || ground <= level.getSeaLevel() + 2) { badGround++; continue; }
             if (TerrainProbe.hasFluidAbove(level, x, z)) { badGround++; continue; }
             if (springNear(level, x, z)) { occupied++; continue; }
+            // Off an old explosion crater and a basin's giant pool, built or not (EXPLOSION_CRATERS, GIANT_POOLS): the
+            // pool it grows would cut into their water and rims, as the generator's springs are kept from doing.
+            if (keptOff(level, x, z)) { occupied++; continue; }
 
             BlockPos source = HotSpringSites.seedSourceAt(level, x, z, ground);
             if (source == null) { refused++; continue; }
@@ -91,6 +94,19 @@ public final class SpringSeeding {
                         + "({} unloaded, {} not hot enough, {} no spring line, {} bad ground, "
                         + "{} too close to one, {} refused)",
                 CANDIDATES, unloaded, cold, dry, badGround, occupied, refused);
+    }
+
+    /**
+     * Whether an old explosion crater or a basin's giant pool lies within a stage four pool's reach of here. Only worlds
+     * that have them get an answer other than no.
+     */
+    private static boolean keptOff(ServerLevel level, int x, int z) {
+        int gap = HotSpringSites.crackClearance(com.jeladastudios.ftsgeology.worldgen.HotSpringShape.MAX_STAGE) + 6;
+        boolean[] near = {false};
+        // Their places are kept for every chunk: worked out here, they must read the rivers as a chunk does, not as empty.
+        RiverNetwork.mayWait(() -> near[0] = com.jeladastudios.ftsgeology.worldgen.ExplosionCraters.near(level, x, z, gap)
+                || com.jeladastudios.ftsgeology.worldgen.GiantPools.near(level, x, z, gap));
+        return near[0];
     }
 
     /**
