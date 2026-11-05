@@ -160,6 +160,21 @@ public final class PendingEdits {
     }
 
     /** Whether any chunk's ground is waiting to be written this moment. */
+    /**
+     * Whether a rupture or a running rupture's edits still wait to be written in a chunk within {@code radius} blocks of
+     * here: a spring rebuilt over such ground had it moved under its new rim once the chunk's turn came.
+     */
+    public static boolean pendingNear(ServerLevel level, int x, int z, int radius) {
+        if (WAITING.isEmpty() && EDITS.isEmpty()) return false;
+        for (int cx = (x - radius) >> 4; cx <= (x + radius) >> 4; cx++) {
+            for (int cz = (z - radius) >> 4; cz <= (z + radius) >> 4; cz++) {
+                String k = key(level.dimension(), cx, cz);
+                if (WAITING.containsKey(k) || EDITS.containsKey(k)) return true;
+            }
+        }
+        return false;
+    }
+
     public static boolean writing() {
         return !READY.isEmpty();
     }
