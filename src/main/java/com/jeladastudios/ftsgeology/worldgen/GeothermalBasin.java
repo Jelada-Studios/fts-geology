@@ -113,6 +113,14 @@ public final class GeothermalBasin {
                     }
                 }
                 if (s <= FLOOR_MIN) continue;
+                // Acid ground (ACID_GROUND): its own dice, so the rest of the floor rolls as it did; laid whole, no thinning.
+                if (s >= ACID_DEPTH && acid(model, x, z) && isFloor(ground, dx, dz) && volcanoClearance(model, x, z) >= 1.0) {
+                    if (paintAcid(level, x, z, ground[dx * 16 + dz])) {
+                        painted++;
+                        CHUNKS[3].increment();
+                    }
+                    continue;
+                }
                 RandomSource rng = RandomSource.create(SeedHash.columnSeed(seed, x, z));
                 // Thins out towards the rim instead of ending on a line, the way the sterile halo
                 // around a single spring already does.
@@ -318,6 +326,15 @@ public final class GeothermalBasin {
                                      double heat, RandomSource rng) {
         RIFT[0].increment();
         if (heat < 0.06) return false;
+        // Acid ground near the crack (ACID_GROUND): laid whole, not in patches, on flat ground off a volcano's mountain.
+        if (heat >= ACID_HEAT && acid(model, x, z)) {
+            if (bodyClearance(model, x, z) < 1.0 || !isFlat(ground, dx, dz)) return false;
+            if (paintAcid(level, x, z, ground[dx * 16 + dz])) {
+                RIFT[3].increment();
+                return true;
+            }
+            return false;
+        }
         // Patches, not a sprinkle: two scales of noise, spread out even over 0 to 1 (bunched round the middle, a heat of
         // 0.45 covered a third of the ground instead of the half meant), so the share covered goes with the heat.
         double n = 0.65 * ValueNoise.noise(x + 911, z - 377, 9.0) + 0.35 * ValueNoise.noise(x - 1713, z + 5021, 3.0);
@@ -516,6 +533,132 @@ public final class GeothermalBasin {
         if (r < 5) return ModBlocks.SINTER.get();
         if (r < 8) return ModBlocks.TRAVERTINE.get();
         return Blocks.CALCITE;
+    }
+
+    // === Acid ground (ACID_GROUND) ===========================================
+
+    /** How deep in a plume's basin acid ground may lie, and how near a rift's crack (its heat). */
+    static final double ACID_DEPTH = 0.45, ACID_HEAT = 0.45;
+
+    /** The slow field picking which part of a basin is acid: over this, about a third of the floor. */
+    static final double ACID_EDGE = 0.22;
+
+    /** How far apart the acid ground's steam vents are, about: one cell in two of this many blocks has one. */
+    static final int VENT_CELL = 12;
+
+    private static final long ACID_SALT = 0x3AC1D5E9F0B27C41L, VENT_SALT = 0x7E47A11C05D2B963L;
+
+    /** Acid columns laid: bleached, sulfur, mud, mud pots, vents; trunks given clay. */
+    private static final java.util.concurrent.atomic.LongAdder[] ACID = {new java.util.concurrent.atomic.LongAdder(),
+            new java.util.concurrent.atomic.LongAdder(), new java.util.concurrent.atomic.LongAdder(), new java.util.concurrent.atomic.LongAdder(),
+            new java.util.concurrent.atomic.LongAdder(), new java.util.concurrent.atomic.LongAdder()};
+
+    public static String acidSummary() {
+        return String.format(java.util.Locale.ROOT, "acid ground: %d bleached, %d sulfur, %d mud, %d mud pots, %d vents, %d trunks on clay",
+                ACID[0].sum(), ACID[1].sum(), ACID[2].sum(), ACID[3].sum(), ACID[4].sum(), ACID[5].sum());
+    }
+
+    /** Whether the world lays acid ground in its silica basins (ACID_GROUND). */
+    private static boolean acidGround() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.ACID_GROUND);
+    }
+
+    /**
+     * Whether any of a chunk's ground may be acid by the slow field alone, read on a grid of two blocks with room for what
+     * the field can climb between (under 0.15 in a block and a half): most chunks are not, and need not be looked at for
+     * trees on clay.
+     */
+    static boolean acidNear(int x0, int z0) {
+        for (int i = 0; i <= 16; i += 2) {
+            for (int j = 0; j <= 16; j += 2) {
+                if (acidField(x0 + i, z0 + j) >= ACID_EDGE - 0.2) return true;
+            }
+        }
+        return false;
+    }
+
+    /** The slow field, -1 to 1, a basin's acid part lying where it is high. */
+    static double acidField(int x, int z) {
+        return 0.75 * ValueNoise.noise(x + 6131, z - 2903, 56.0) + 0.25 * ValueNoise.noise(x - 911, z + 3373, 13.0);
+    }
+
+    /**
+     * Whether a column of a basin's floor is acid ground: in a silica basin only (travertine's water is not acid), where
+     * the slow field is high, its edge frayed by the column's own die.
+     */
+    static boolean acid(ServerLevel model, int x, int z) {
+        if (!acidGround()) return false;
+        double f = acidField(x, z);
+        if (f < ACID_EDGE - 0.05) return false;
+        if (f < ACID_EDGE + 0.05) {
+            RandomSource die = RandomSource.create(SeedHash.columnSeed(model.getSeed() ^ ACID_SALT, x, z));
+            if (!over(f, ACID_EDGE, 0.05, die)) return false;
+        }
+        return !ThermalDeposit.travertine(model, x, z);
+    }
+
+    /** How far a column is from the nearest of the acid ground's steam vents, blocks: one at a hashed place in every other cell. */
+    static double ventDistance(long seed, int x, int z) {
+        int cx = Math.floorDiv(x, VENT_CELL), cz = Math.floorDiv(z, VENT_CELL);
+        double best = Double.MAX_VALUE;
+        for (int i = -1; i <= 1; i++) {
+            for (int j = -1; j <= 1; j++) {
+                long h = SeedHash.hash(seed, cx + i, cz + j, VENT_SALT);
+                if (SeedHash.rand01(h) > 0.5) continue;
+                int vx = (cx + i) * VENT_CELL + 2 + (int) ((h >>> 20) & 7);
+                int vz = (cz + j) * VENT_CELL + 2 + (int) ((h >>> 40) & 7);
+                best = Math.min(best, Math.hypot(vx - x, vz - z));
+            }
+        }
+        return best;
+    }
+
+    /**
+     * One column of acid ground, as at Norris: native sulfur crusted round each steam vent, mud and close-set mud pots in
+     * the wet hollows, the rest bleached white and grey in patches (calcite, clay, white terracotta, a little crust). No
+     * plant is left on it, and under a tree's trunk it is clay, so the surface pass takes the tree off (DeadTrees).
+     */
+    private static boolean paintAcid(WorldGenLevel level, int x, int z, int g) {
+        if (level instanceof ServerLevel live && QuakeQuiet.isQuiet(live, x, z)) return false;
+        if (g == Integer.MIN_VALUE || g <= level.getSeaLevel()) return false;
+        if (TerrainProbe.hasFluidAbove(level, x, z)) return false;
+        BlockPos at = new BlockPos(x, g, z);
+        BlockState here = level.getBlockState(at);
+        if (here.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(here)) return false;
+        // A spring's or a fumarole field's own work wins, as on the rest of the floor.
+        if (HotSpringShape.isCrust(here) || isBasinFloor(here) || here.is(ModBlocks.SINTER.get())) return false;
+        if (HotspotSigns.volcanic(here)) return false;
+        if (here.is(ModBlocks.VOLCANIC_BLACK_SAND.get()) || level.getBlockState(at.above()).is(ModBlocks.VOLCANIC_ASH.get())) return false;
+        RandomSource rng = RandomSource.create(SeedHash.columnSeed(level.getSeed() ^ ACID_SALT, x, z));
+        boolean trunk = level.getBlockState(at.above()).is(net.minecraft.tags.BlockTags.LOGS);
+        TerrainProbe.clearGroundCover(level, x, g, z, 2);
+        double vent = ventDistance(level.getSeed(), x, z);
+        Block b;
+        if (trunk) {
+            b = Blocks.CLAY;
+            ACID[5].increment();
+        } else if (vent < 0.5) {
+            HotspotSigns.chimney(level, at, rng);
+            if (level.getBlockState(at).is(ModBlocks.STEAM_VENT.get())) {
+                ACID[4].increment();
+                return true;
+            }
+            b = ModBlocks.NATIVE_SULFUR.get();
+        } else if (vent <= 1.6 && rng.nextDouble() < 0.85 || vent <= 2.6 && rng.nextDouble() < 0.45) {
+            b = ModBlocks.NATIVE_SULFUR.get();
+        } else if (over(ValueNoise.noise(x + 4096, z - 4096, 19.0), 0.35, 0.18, rng)) {
+            b = rng.nextInt(3) == 0 ? ModBlocks.MUD_POT.get() : Blocks.MUD;
+        } else {
+            double kind = ValueNoise.noise(x - 3517, z + 1291, 7.0) + 0.08 * (rng.nextDouble() - 0.5);
+            b = kind < -0.3 ? Blocks.CLAY : kind < 0.1 ? Blocks.CALCITE : kind < 0.45 ? Blocks.WHITE_TERRACOTTA : ModBlocks.SINTER_CRUST.get();
+        }
+        if (b == ModBlocks.NATIVE_SULFUR.get()) ACID[1].increment();
+        else if (b == Blocks.MUD) ACID[2].increment();
+        else if (b == ModBlocks.MUD_POT.get()) ACID[3].increment();
+        else if (b != Blocks.CLAY || !trunk) ACID[0].increment();
+        level.setBlock(at, TfcCompat.translate(level, at, b.defaultBlockState()), FLAGS);
+        return true;
     }
 
     /** Anything this has already laid down, so a second pass cannot repaint its own work. */

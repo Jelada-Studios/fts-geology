@@ -29,6 +29,14 @@ class DeadTreesTest {
 
         /** The pass over one dead tree, as {@link DeadTrees#kill} does it: the leaves in its box that are its own go. */
         void kill(int t) {
+            kill(t, false);
+        }
+
+        /**
+         * The same, and on acid ground ({@code remove}) its logs go too; then every leaf no log holds any more, by vanilla's
+         * rule (a log within six steps through leaves), goes.
+         */
+        void kill(int t, boolean remove) {
             long[] own = trees.get(t).toLongArray();
             LongArrayList others = new LongArrayList();
             for (int i = 0; i < trees.size(); i++) if (i != t) others.addAll(trees.get(i));
@@ -46,6 +54,34 @@ class DeadTreesTest {
                 if (DeadTrees.owns(own, others, x, y, z)) taken.add(k);
             }
             for (int i = 0; i < taken.size(); i++) leaves.remove(taken.getLong(i));
+            if (remove) trees.get(t).clear();
+            LongOpenHashSet logs = new LongOpenHashSet();
+            trees.forEach(logs::addAll);
+            LongArrayList loose = new LongArrayList();
+            for (long k : leaves) if (!held(k, logs)) loose.add(k);
+            for (int i = 0; i < loose.size(); i++) leaves.remove(loose.getLong(i));
+        }
+
+        boolean held(long start, LongOpenHashSet logs) {
+            LongOpenHashSet seen = new LongOpenHashSet();
+            LongArrayList front = new LongArrayList();
+            front.add(start);
+            seen.add(start);
+            int[][] d = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+            for (int step = 0; step < 6 && !front.isEmpty(); step++) {
+                LongArrayList next = new LongArrayList();
+                for (int i = 0; i < front.size(); i++) {
+                    long p = front.getLong(i);
+                    for (int[] o : d) {
+                        long q = BlockPos.asLong(BlockPos.getX(p) + o[0], BlockPos.getY(p) + o[1], BlockPos.getZ(p) + o[2]);
+                        if (!seen.add(q)) continue;
+                        if (logs.contains(q)) return true;
+                        if (leaves.contains(q)) next.add(q);
+                    }
+                }
+                front = next;
+            }
+            return false;
         }
     }
 
@@ -91,19 +127,36 @@ class DeadTreesTest {
     }
 
     @Test
+    void acidGroundTakesTheSameLeavesInEitherOrder() {
+        Random rng = new Random(4242);
+        for (int trial = 0; trial < 200; trial++) {
+            Wood w = wood(rng);
+            boolean both = trial % 2 == 0;
+            Wood ab = w.copy();
+            ab.kill(0, true);
+            ab.kill(1, both);
+            Wood ba = w.copy();
+            ba.kill(1, both);
+            ba.kill(0, true);
+            assertEquals(ab.leaves, ba.leaves, "trial " + trial);
+            assertEquals(ab.trees.get(1), ba.trees.get(1), "trial " + trial);
+        }
+    }
+
+    @Test
     void aLivingTreeKeepsTheLeavesNearestIt() {
         Random rng = new Random(53);
         for (int trial = 0; trial < 100; trial++) {
             Wood w = wood(rng);
-            Wood after = w.copy();
-            after.kill(0);
-            long[] living = w.trees.get(1).toLongArray();
+            long[] dead = w.trees.get(0).toLongArray(), living = w.trees.get(1).toLongArray();
+            LongArrayList others = new LongArrayList();
+            for (int i = 1; i < w.trees.size(); i++) others.addAll(w.trees.get(i));
             for (long k : w.leaves) {
                 int x = BlockPos.getX(k), y = BlockPos.getY(k), z = BlockPos.getZ(k);
                 int dLiving = Integer.MAX_VALUE, dDead = Integer.MAX_VALUE;
                 for (long l : living) dLiving = Math.min(dLiving, d2(l, x, y, z));
-                for (long l : w.trees.get(0)) dDead = Math.min(dDead, d2(l, x, y, z));
-                if (dLiving < dDead) assertTrue(after.leaves.contains(k), "trial " + trial);
+                for (long l : dead) dDead = Math.min(dDead, d2(l, x, y, z));
+                if (dLiving < dDead) assertTrue(!DeadTrees.owns(dead, others, x, y, z), "trial " + trial);
             }
         }
     }
