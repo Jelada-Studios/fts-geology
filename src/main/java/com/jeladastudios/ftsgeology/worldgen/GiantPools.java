@@ -99,8 +99,9 @@ public final class GiantPools {
         } finally {
             if (server) com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.exitExact();
         }
-        // Kept only once the rivers are known: a place read before would not have kept off them.
-        if (com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) CACHE.put(key, new Held(seed, site));
+        // Kept whether or not there are rivers: the network opens as the world's generator is wired, before any chunk is
+        // made, and where it never opens (rivers off, another generator) asking again cost every chunk 256 tries a cell.
+        CACHE.put(key, new Held(seed, site));
         return site;
     }
 
