@@ -274,6 +274,19 @@ public class SpringSourceBlockEntity extends BlockEntity {
     private boolean settlingNear(ServerLevel level) {
         int r = HotSpringShape.radiusFor(Math.max(1, stage)) * 2 + 16;
         int x = siteX(), z = siteZ();
+        // A quake still to be answered. Its rebuild reads and writes out to the end of the pool's streak: a chunk there
+        // not loaded would be loaded by it, and the settling parked on it would run over the new rim. And a rupture
+        // parked on a chunk that came back is written there only on its turn, under the new rim if that came first.
+        if (surfaced && stage > 0 && QuakeQuiet.released(level, x, z) > resitedFor) {
+            int need = stage >= 3 ? Math.max(r, com.jeladastudios.ftsgeology.worldgen.SpringForm.WRITE_REACH + 2) : r;
+            for (int cx = (x - need) >> 4; cx <= (x + need) >> 4; cx++) {
+                for (int cz = (z - need) >> 4; cz <= (z + need) >> 4; cz++) {
+                    if (!com.jeladastudios.ftsgeology.util.Loaded.chunk(level, cx, cz)) return true;
+                }
+            }
+            if (com.jeladastudios.ftsgeology.quake.PendingEdits.pendingNear(level, x, z, need)
+                    && QuakeQuiet.sinceReleased(level, x, z) < SETTLE_WAIT) return true;
+        }
         if (!com.jeladastudios.ftsgeology.quake.Weathering.pendingNear(level, x, z, r)
                 && !com.jeladastudios.ftsgeology.quake.CaveCollapse.pendingNear(level, x, z, r)) return false;
         long since = QuakeQuiet.sinceReleased(level, x, z);
