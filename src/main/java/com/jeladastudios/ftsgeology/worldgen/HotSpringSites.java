@@ -169,6 +169,8 @@ public final class HotSpringSites {
      * command builds one where it stands.
      */
     public static boolean placeGiantAt(ServerLevel level, int x, int z, boolean natural) {
+        // Stage 5 is SpringForm's alone: the older pool builder makes it a stage four pool that saves itself as five.
+        if (!HotSpringShape.springForm()) return refused(x, z, "giant: not in this world");
         net.minecraft.util.RandomSource before = SiteDice.hold(SiteDice.seeded(level.getSeed(), x, z, GIANT_DICE));
         try {
             return placeGiant(level, x, z);
