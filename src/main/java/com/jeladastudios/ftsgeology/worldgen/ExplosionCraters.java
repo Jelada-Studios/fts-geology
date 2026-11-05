@@ -114,6 +114,11 @@ public final class ExplosionCraters {
                 && !com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.active();
     }
 
+    /** {@link #on()} in this level: the overworld only, as the cells are cached by the seed every dimension shares. */
+    static boolean on(ServerLevel level) {
+        return on() && net.minecraft.world.level.Level.OVERWORLD.equals(level.dimension());
+    }
+
     // === Where ===============================================================
 
     /** The share of the cells a wide basin (a plume's, an arc's) keeps after its second die. */
@@ -196,7 +201,7 @@ public final class ExplosionCraters {
 
     /** The crater a cell has, or null: the die first, then the ground, once a session for each cell. */
     static Crater site(ServerLevel level, int cx, int cz) {
-        if (!on()) return null;
+        if (!on(level)) return null;
         double chance = GeyserConfig.EXPLOSION_CRATER_CHANCE.get();
         long seed = level.getSeed();
         if (chance <= 0 || !rolled(seed, cx, cz, chance)) return null;
@@ -335,7 +340,7 @@ public final class ExplosionCraters {
     /** The craters reaching into a box of columns. */
     static List<Crater> touching(ServerLevel level, int minX, int minZ, int maxX, int maxZ) {
         List<Crater> out = new ArrayList<>(1);
-        if (!on()) return out;
+        if (!on(level)) return out;
         for (int cx = Math.floorDiv(minX - MAX_REACH, CELL); cx <= Math.floorDiv(maxX + MAX_REACH, CELL); cx++) {
             for (int cz = Math.floorDiv(minZ - MAX_REACH, CELL); cz <= Math.floorDiv(maxZ + MAX_REACH, CELL); cz++) {
                 Crater c = site(level, cx, cz);
@@ -353,7 +358,7 @@ public final class ExplosionCraters {
      * thread (a hot spring's pools, a geyser's flat), which would dig through its rim.
      */
     public static boolean near(ServerLevel level, int x, int z, int margin) {
-        if (!on()) return false;
+        if (!on(level)) return false;
         for (Crater c : touching(level, x - margin, z - margin, x + margin, z + margin)) {
             if (Math.hypot(x - c.x(), z - c.z()) <= c.reach() + margin) return true;
         }
@@ -366,7 +371,7 @@ public final class ExplosionCraters {
 
     /** Whether a column is a crater's own ground, which the paint of the top layer step leaves as the crater laid it. */
     public static boolean claims(ServerLevel level, int x, int z) {
-        if (!on()) return false;
+        if (!on(level)) return false;
         int cx = x >> 4, cz = z >> 4;
         Memo m = MEMO.get();
         if (m == null || m.cx != cx || m.cz != cz || m.seed != level.getSeed()) {
@@ -432,8 +437,8 @@ public final class ExplosionCraters {
 
     /** Digs and heaps this chunk's columns of the craters that reach it, at generation. */
     public static int generate(WorldGenLevel level, ChunkPos cp) {
-        if (!on()) return 0;
         ServerLevel model = level.getLevel();
+        if (!on(model)) return 0;
         int x0 = cp.getMinBlockX(), z0 = cp.getMinBlockZ();
         int laid = 0;
         for (Crater c : touching(model, x0, z0, x0 + 15, z0 + 15)) {
