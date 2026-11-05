@@ -640,7 +640,10 @@ public final class HotSpringShape {
             if (g == Integer.MIN_VALUE || g >= waterY - 1) continue;
             for (int y = Math.max(g + 1, waterY - 8); y <= waterY - 1; y++) {
                 BlockPos p = new BlockPos(x, y, z);
-                if (EruptionHandler.isPlayerPlaced(level.getBlockState(p))) continue;
+                BlockState s = level.getBlockState(p);
+                if (EruptionHandler.isPlayerPlaced(s)) continue;
+                // Water left standing here is taken up first: calcite set into it pushed it out over the rim (Flowing Fluids).
+                if (!s.getFluidState().isEmpty()) level.setBlock(p, Blocks.AIR.defaultBlockState(), FLAGS);
                 level.setBlock(p, Blocks.CALCITE.defaultBlockState(), FLAGS);
             }
         }
