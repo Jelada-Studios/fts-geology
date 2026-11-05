@@ -418,6 +418,12 @@ public final class WorldgenRevision {
      * leaves gone, its logs bare or stripped, a collar of the deposit round its foot (DeadTrees).
      */
     public static final int DEAD_TREES = 53;
+    /**
+     * Acid ground (Norris type): in part of a silica basin's floor, picked by a slow noise, the ground is bleached to clay,
+     * calcite and white terracotta, native sulfur crusts round its steam vents, its mud pots stand closer, and neither grass
+     * nor trees grow on it (GeothermalBasin, DeadTrees).
+     */
+    public static final int ACID_GROUND = 53;
     /** What a world made now gets. */
     public static final int CURRENT = 53;
     /**

@@ -68,11 +68,11 @@ public final class DeadTrees {
             LEAVES = new java.util.concurrent.atomic.LongAdder(), COLLAR = new java.util.concurrent.atomic.LongAdder(),
             BARE = new java.util.concurrent.atomic.LongAdder(), SKIPPED = new java.util.concurrent.atomic.LongAdder(),
             LOOSE_LEAVES = new java.util.concurrent.atomic.LongAdder(), NANOS = new java.util.concurrent.atomic.LongAdder(),
-            CHUNKS = new java.util.concurrent.atomic.LongAdder();
+            CHUNKS = new java.util.concurrent.atomic.LongAdder(), REMOVED = new java.util.concurrent.atomic.LongAdder();
 
     public static String summary() {
-        return String.format(java.util.Locale.ROOT, "dead trees: %d, leaves taken %d (and %d left hanging), collar blocks %d; %d trunks with no crown of their own, %d skipped; %d chunks looked over, %.1f ms",
-                KILLED.sum(), LEAVES.sum(), LOOSE_LEAVES.sum(), COLLAR.sum(), BARE.sum(), SKIPPED.sum(), CHUNKS.sum(), NANOS.sum() / 1e6);
+        return String.format(java.util.Locale.ROOT, "dead trees: %d, taken off acid ground %d, leaves taken %d (and %d left hanging), collar blocks %d; %d trunks with no crown of their own, %d skipped; %d chunks looked over, %.1f ms",
+                KILLED.sum(), REMOVED.sum(), LEAVES.sum(), LOOSE_LEAVES.sum(), COLLAR.sum(), BARE.sum(), SKIPPED.sum(), CHUNKS.sum(), NANOS.sum() / 1e6);
     }
 
     /** Whether the world has its dead trees. */
@@ -110,9 +110,12 @@ public final class DeadTrees {
 
     /** Whether the chunk has any of the deposit in it at all: read off its sections' palettes, nearly free. */
     private static boolean holdsDeposit(LevelChunk chunk) {
+        // Clay is common in river beds: asked only where the slow field lets the ground be acid at all.
+        boolean acid = acidGround() && GeothermalBasin.acidNear(chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ());
         for (LevelChunkSection s : chunk.getSections()) {
             if (s == null || s.hasOnlyAir()) continue;
             if (s.maybeHas(DeadTrees::killsTree)) return true;
+            if (acid && s.maybeHas(DeadTrees::acidFoot)) return true;
         }
         return false;
     }
@@ -127,7 +130,17 @@ public final class DeadTrees {
                 || HotSpringShape.isMatBlock(s);
     }
 
-    /** One column: a trunk standing on the deposit dies. */
+    /** Whether the world lays acid ground, whose trees are taken off whole (ACID_GROUND). */
+    private static boolean acidGround() {
+        return WorldgenRevision.has(WorldgenRevision.ACID_GROUND);
+    }
+
+    /** The clay acid ground lays under a trunk (GeothermalBasin): a living tree never stands on clay. */
+    static boolean acidFoot(BlockState s) {
+        return s.is(Blocks.CLAY);
+    }
+
+    /** One column: a trunk standing on the deposit dies; one on acid ground is taken off. */
     private static void column(ServerLevel level, int x, int z, BlockPos.MutableBlockPos m) {
         int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
         if (!isLog(level.getBlockState(m.set(x, top, z)))) return;
@@ -140,8 +153,12 @@ public final class DeadTrees {
             foot = s;
             break;
         }
-        if (foot == null || !killsTree(foot) || !isLog(level.getBlockState(m.set(x, y + 1, z)))) return;
-        kill(level, x, y + 1, z, foot);
+        if (foot == null || !isLog(level.getBlockState(m.set(x, y + 1, z)))) return;
+        if (killsTree(foot)) {
+            kill(level, x, y + 1, z, foot, false);
+        } else if (acidGround() && acidFoot(foot) && GeothermalBasin.acid(level, x, z)) {
+            kill(level, x, y + 1, z, foot, true);
+        }
     }
 
     private static boolean isLog(BlockState s) {
@@ -149,11 +166,12 @@ public final class DeadTrees {
     }
 
     /**
-     * Kills the tree whose lowest log is here: its leaves off, its logs bare or stripped, its collar laid.
+     * Kills the tree whose lowest log is here: its leaves off, its logs bare or stripped, its collar laid; or, on acid
+     * ground, takes it off whole, its logs too and what hung on them.
      *
      * @return whether it was a tree with a crown of its own
      */
-    static boolean kill(ServerLevel level, int x, int base, int z, BlockState foot) {
+    static boolean kill(ServerLevel level, int x, int base, int z, BlockState foot, boolean remove) {
         // The tree's own logs: one piece through faces, edges and corners, from its foot.
         LongOpenHashSet own = new LongOpenHashSet();
         LongArrayList queue = new LongArrayList();
@@ -241,12 +259,25 @@ public final class DeadTrees {
             if (level.getBlockState(m).is(Blocks.SNOW)) level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
         }
         LEAVES.add(leaves);
+        if (remove) {
+            for (long k : ownLogs) {
+                m.set(BlockPos.getX(k), BlockPos.getY(k), BlockPos.getZ(k));
+                level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
+                // A bee nest or cocoa on the trunk, a vine up it: nothing is left hanging in the air.
+                for (Direction d : Direction.values()) {
+                    BlockPos q = m.relative(d);
+                    BlockState s = level.getBlockState(q);
+                    if (s.is(Blocks.BEE_NEST) || s.is(Blocks.COCOA) || s.is(Blocks.VINE)) level.setBlock(q, Blocks.AIR.defaultBlockState(), FLAGS);
+                }
+            }
+        }
         // Leaves of another tree that hung on through this one's crown and now hang on nothing: vanilla's rule, a log within
         // six steps through leaves. Such a leaf is within six steps through leaves of one taken, so only those are asked.
         // Taking an unheld leaf never leaves another unheld, so one sweep is all of it, and the result is the same whichever
         // dead tree is done first.
         LongOpenHashSet near = new LongOpenHashSet();
         LongArrayList front = new LongArrayList(taken);
+        if (remove) front.addElements(front.size(), ownLogs);
         for (int step = 0; step < LOOSE && !front.isEmpty(); step++) {
             LongArrayList next = new LongArrayList();
             for (int i = 0; i < front.size(); i++) {
@@ -270,6 +301,10 @@ public final class DeadTrees {
             level.setBlock(p, Blocks.AIR.defaultBlockState(), FLAGS);
             if (level.getBlockState(p.above()).is(Blocks.SNOW)) level.setBlock(p.above(), Blocks.AIR.defaultBlockState(), FLAGS);
             LOOSE_LEAVES.increment();
+        }
+        if (remove) {
+            REMOVED.increment();
+            return true;
         }
 
         long h = SeedHash.hash(level.getSeed(), x, z, SALT);
