@@ -1353,6 +1353,8 @@ public final class Weathering {
             highest = Math.max(highest, n);
             if (n < lowest) { lowest = n; foot = new BlockPos(nx, n + 1, nz); }
         }
+        // A crest with water beside it at its own height is a dam: a pool's rim, a lake's shore. Shed, the water stood open.
+        if (dams(level, crest)) return false;
 
         if (g - highest >= SPIKE) {
             // Nothing holds it up on any side.
@@ -1382,7 +1384,7 @@ public final class Weathering {
             g--;
             crest = crest.below();
             top = level.getBlockState(crest);
-            if (top.isAir() || !top.getFluidState().isEmpty() || top.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(top)) break;
+            if (top.isAir() || !top.getFluidState().isEmpty() || top.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(top) || dams(level, crest)) break;
             lowest = Integer.MAX_VALUE;
             foot = null;
             for (Direction d : Direction.Plane.HORIZONTAL) {
@@ -1396,6 +1398,14 @@ public final class Weathering {
             }
         }
         return shed;
+    }
+
+    /** Whether water stands or runs beside a block at its own height. The four columns were checked as loaded. */
+    private static boolean dams(ServerLevel level, BlockPos crest) {
+        for (Direction d : Direction.Plane.HORIZONTAL) {
+            if (!level.getBlockState(crest.relative(d)).getFluidState().isEmpty()) return true;
+        }
+        return false;
     }
 
     /** Whether a column, or one beside it, is one the quake moved. */
