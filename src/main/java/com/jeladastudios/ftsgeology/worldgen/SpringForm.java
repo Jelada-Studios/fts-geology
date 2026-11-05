@@ -424,7 +424,13 @@ public final class SpringForm {
         // 8. The colours, along the overflow; the dry streak down it.
         double bearing = flowBearing(level, x, z, stage);
         paint(level, g, nat, w, stage, x, z, bearing, dep, trav, dice);
-        if (stage >= 3) streak(level, g, w, x, z, bearing, dep, dice, scale);
+        int[] trail = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        if (stage >= 3) streak(level, g, w, x, z, bearing, dep, dice, scale, trail);
+        // The trees its water now reaches die (DEAD_TREES), in whichever chunk they stand: round the pool, down its streak.
+        if (clearTrees) {
+            DeadTrees.inBox(level, g.x0, g.z0, g.w, g.h);
+            if (trail[0] <= trail[2]) DeadTrees.inBox(level, trail[0], trail[1], trail[2] - trail[0] + 1, trail[3] - trail[1] + 1);
+        }
 
         // Every water cell held on its sides and under it, or one is counted.
         for (long k : water) {
@@ -734,7 +740,7 @@ public final class SpringForm {
      * steps at most, coloured by how far it has run (bare, yellow, orange, brown, then green).
      */
     private static void streak(ServerLevel level, Grid g, int w, int x, int z, double bearing, BlockState dep, RandomSource dice,
-                               double scale) {
+                               double scale, int[] trail) {
         int lipX = 0, lipZ = 0;
         double best = Double.MAX_VALUE;
         for (int i = 0; i < g.in.length; i++) {
@@ -776,6 +782,10 @@ public final class SpringForm {
                     TerrainProbe.clearVegetation(level, px, top, pz, 2);
                     Block put = top == w + 1 ? stain(b, dep) : b;
                     level.setBlock(p, com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.translate(level, p, put.defaultBlockState()), FLAGS);
+                    trail[0] = Math.min(trail[0], px);
+                    trail[1] = Math.min(trail[1], pz);
+                    trail[2] = Math.max(trail[2], px);
+                    trail[3] = Math.max(trail[3], pz);
                 }
             }
             int[] next = HotSpringShape.flowStep(level, cx, cz, last, hx, hz);
