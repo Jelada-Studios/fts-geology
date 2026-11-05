@@ -110,14 +110,15 @@ public final class DeadTrees {
 
     /** Whether the chunk has any of the deposit in it at all: read off its sections' palettes, nearly free. */
     private static boolean holdsDeposit(LevelChunk chunk) {
-        // Clay is common in river beds: asked only where the slow field lets the ground be acid at all.
-        boolean acid = acidGround() && GeothermalBasin.acidNear(chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ());
+        boolean clay = false;
         for (LevelChunkSection s : chunk.getSections()) {
             if (s == null || s.hasOnlyAir()) continue;
             if (s.maybeHas(DeadTrees::killsTree)) return true;
-            if (acid && s.maybeHas(DeadTrees::acidFoot)) return true;
+            if (!clay && s.maybeHas(DeadTrees::acidFoot)) clay = true;
         }
-        return false;
+        // Clay is common in river beds: asked only where the slow field lets the ground be acid at all, and only once the
+        // palettes have some (the field's grid was worked out for every chunk).
+        return clay && acidGround() && GeothermalBasin.acidNear(chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ());
     }
 
     /**
@@ -218,28 +219,59 @@ public final class DeadTrees {
         int ox0 = cx0 - r, ox1 = cx1 + r, oz0 = cz0 - r, oz1 = cz1 + r, oy0 = Math.max(level.getMinBuildHeight(), cy0 - r),
                 oy1 = Math.min(level.getMaxBuildHeight() - 1, cy1 + r);
         LongArrayList crown = new LongArrayList();
-        for (int px = ox0; px <= ox1; px++) {
-            for (int pz = oz0; pz <= oz1; pz++) {
-                // Nothing to read over the column's top: most columns round a tree are bare ground.
-                int hi = Math.min(oy1, level.getHeight(Heightmap.Types.WORLD_SURFACE, px, pz) - 1);
-                for (int py = oy0; py <= hi; py++) {
+        // The crown's own box first: its leaves, and the other logs standing in it.
+        for (int px = cx0; px <= cx1; px++) {
+            for (int pz = cz0; pz <= cz1; pz++) {
+                int hi = Math.min(cy1, level.getHeight(Heightmap.Types.WORLD_SURFACE, px, pz) - 1);
+                for (int py = cy0; py <= hi; py++) {
                     BlockState s = level.getBlockState(m.set(px, py, pz));
                     if (s.isAir()) continue;
                     long k = BlockPos.asLong(px, py, pz);
-                    boolean inCrown = px >= cx0 && px <= cx1 && pz >= cz0 && pz <= cz1 && py >= cy0 && py <= cy1;
                     if (isLog(s)) {
                         if (!own.contains(k)) others.add(k);
-                    } else if (inCrown && (TerrainProbe.isCrown(s) && s.is(BlockTags.LEAVES) || s.is(Blocks.VINE))) {
+                    } else if (TerrainProbe.isCrown(s) && s.is(BlockTags.LEAVES) || s.is(Blocks.VINE)) {
                         crown.add(k);
                     }
                 }
             }
         }
-        // A leaf is this tree's when no other log is nearer to it than this tree's nearest; ties go with the dead tree.
+        // A leaf is this tree's when no other log is nearer to it than this tree's nearest; ties go with the dead tree. More
+        // logs can only take leaves from it, so with the box's own logs alone the count is the most it can have: under the
+        // least, it is a trunk with no crown of its own (a tree already killed: its logs and foot are still there), told
+        // without the wider ring read.
+        long[] ownLogs = own.toLongArray();
+        boolean[] maybe = new boolean[crown.size()];
+        int most = 0;
+        for (int i = 0; i < crown.size(); i++) {
+            long k = crown.getLong(i);
+            int px = BlockPos.getX(k), py = BlockPos.getY(k), pz = BlockPos.getZ(k);
+            if (!owns(ownLogs, others, px, py, pz)) continue;
+            maybe[i] = true;
+            if (level.getBlockState(m.set(px, py, pz)).is(BlockTags.LEAVES)) most++;
+        }
+        if (most < MIN_LEAVES) {
+            BARE.increment();
+            return false;
+        }
+        // Then every other tree's logs near enough to own a leaf in it: the ring round the box, and over and under it.
+        for (int px = ox0; px <= ox1; px++) {
+            for (int pz = oz0; pz <= oz1; pz++) {
+                // Nothing to read over the column's top: most columns round a tree are bare ground.
+                int hi = Math.min(oy1, level.getHeight(Heightmap.Types.WORLD_SURFACE, px, pz) - 1);
+                boolean inBox = px >= cx0 && px <= cx1 && pz >= cz0 && pz <= cz1;
+                for (int py = oy0; py <= hi; py++) {
+                    if (inBox && py >= cy0 && py <= cy1) continue;            // read above
+                    BlockState s = level.getBlockState(m.set(px, py, pz));
+                    if (s.isAir() || !isLog(s)) continue;
+                    long k = BlockPos.asLong(px, py, pz);
+                    if (!own.contains(k)) others.add(k);
+                }
+            }
+        }
         LongArrayList taken = new LongArrayList();
         int leaves = 0;
-        long[] ownLogs = own.toLongArray();
         for (int i = 0; i < crown.size(); i++) {
+            if (!maybe[i]) continue;
             long k = crown.getLong(i);
             int px = BlockPos.getX(k), py = BlockPos.getY(k), pz = BlockPos.getZ(k);
             if (!owns(ownLogs, others, px, py, pz)) continue;
