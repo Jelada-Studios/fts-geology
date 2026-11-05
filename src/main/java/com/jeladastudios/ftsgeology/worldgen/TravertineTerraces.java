@@ -135,7 +135,7 @@ public final class TravertineTerraces {
         if (g == Integer.MIN_VALUE || g <= level.getSeaLevel() + 2) return false;
         if (!level.getBlockState(new BlockPos(x, g + 1, z)).getFluidState().isEmpty()) return false;
         if (!carbonate(firstRock(level, x, g, z))) return false;
-        if (ExplosionCraters.near(level, x, z, 48)) return false;
+        if (ExplosionCraters.near(level, x, z, 48) || GiantPools.near(level, x, z, 48)) return false;
         if (!own(x, z, x, z, others)) return false;
         for (int k = 0; k < 8; k++) {
             double a = k * Math.PI / 4;

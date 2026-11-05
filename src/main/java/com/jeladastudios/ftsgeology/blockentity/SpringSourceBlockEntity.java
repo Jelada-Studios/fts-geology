@@ -123,7 +123,8 @@ public class SpringSourceBlockEntity extends BlockEntity {
 
     /** Called by the generator so a fresh line knows how old a spring it is allowed to grow. */
     public void setMaxStage(int s) {
-        this.maxStage = Math.max(1, Math.min(FINAL_STAGE, s));
+        // A giant's line (GIANT_POOLS) is capped past the stages a spring grows through.
+        this.maxStage = Math.max(1, Math.min(com.jeladastudios.ftsgeology.worldgen.HotSpringShape.GIANT_STAGE, s));
         setChanged();
     }
 
@@ -756,7 +757,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
         outletY = tag.contains("OutletY") ? tag.getInt("OutletY") : Integer.MIN_VALUE;
         mouthY = tag.contains("MouthY") ? tag.getInt("MouthY") : Integer.MIN_VALUE;
         maxStage = tag.contains("MaxStage")
-                ? Math.max(1, Math.min(FINAL_STAGE, tag.getInt("MaxStage")))
+                ? Math.max(1, Math.min(com.jeladastudios.ftsgeology.worldgen.HotSpringShape.GIANT_STAGE, tag.getInt("MaxStage")))
                 : FINAL_STAGE;   // older saves grew without a cap
         stage = tag.getInt("Stage");
         stageSince = tag.getLong("StageSince");

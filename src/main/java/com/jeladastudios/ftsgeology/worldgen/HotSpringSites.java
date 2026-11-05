@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.worldgen;
 
+import com.jeladastudios.ftsgeology.util.SeedHash;
 import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.blockentity.SpringSourceBlockEntity;
@@ -75,7 +76,8 @@ public final class HotSpringSites {
 
     public static String summary() {
         StringBuilder sb = new StringBuilder("hot spring sites: ").append(PLACED.sum()).append(" placed, ")
-                .append(HotSpringShape.rills()).append(" overflowing into water");
+                .append(HotSpringShape.rills()).append(" overflowing into water, ").append(GIANTS.sum()).append(" giant, ")
+                .append(TWINS.sum()).append(" twins (").append(TWINS_REFUSED.sum()).append(" turned down)");
         REFUSALS.forEach((k, v) -> sb.append(", ").append(v.sum()).append(' ').append(k));
         return sb.toString();
     }
@@ -105,6 +107,155 @@ public final class HotSpringSites {
         return placed;
     }
 
+    /** Whether the world's big basin pools may come in twos (TWIN_POOLS). */
+    private static boolean twinsOn() {
+        return HotSpringShape.springForm() && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.TWIN_POOLS);
+    }
+
+    /** The share of a basin's single stage three pools that get a twin. */
+    static final double TWIN_SHARE = 0.35;
+
+    /**
+     * The stage a pair is built at: three, some fifteen blocks across each, as Doublet Pool's two are small beside Grand
+     * Prismatic. A stage four pair would reach past the ground the site's chunk holds round it.
+     */
+    static final int TWIN_STAGE = 3;
+
+    private static final long TWIN_SALT = 0x7D0B1E7A11L;
+
+    /** A die of the site's own, from the seed: the spring's dice are left as they fell. */
+    static boolean twinRoll(long seed, int x, int z) {
+        return SeedHash.rand01(SeedHash.hash(seed, x, z, TWIN_SALT)) < TWIN_SHARE;
+    }
+
+    /** Twins built and twins turned down, for the cost readout. */
+    private static final java.util.concurrent.atomic.LongAdder TWINS = new java.util.concurrent.atomic.LongAdder(),
+            TWINS_REFUSED = new java.util.concurrent.atomic.LongAdder(), GIANTS = new java.util.concurrent.atomic.LongAdder();
+
+    /**
+     * The twin of the pool at x, z: as big, across the way the first spills, its edge a few blocks off the first one's
+     * widest so the two never run into each other; on the same level of ground, or none.
+     */
+    private static SpringSourceBlockEntity twin(ServerLevel level, int x, int z, int centre, int stage) {
+        double side = (SeedHash.hash(level.getSeed(), x, z, TWIN_SALT + 1) & 1) == 0 ? Math.PI / 2 : -Math.PI / 2;
+        double b = SpringForm.flowBearing(level, x, z, stage) + side;
+        int gap = 2 * (int) Math.ceil(HotSpringShape.radiusFor(stage) * 1.34) + 2;
+        int tx = x + (int) Math.round(Math.cos(b) * gap), tz = z + (int) Math.round(Math.sin(b) * gap);
+        int tg = TerrainProbe.groundY(level, tx, tz);
+        // The twin's own reach, not a terrace chain's: its edge, apron and colours.
+        int twinReach = crackClearance(stage) + SpringForm.apronReach(stage) + 22;
+        String why = !onHeldGround(x, z, tx, tz, twinReach) ? "held ground"
+                : !areaLoaded(level, (tx - POOL_REACH) >> 4, (tz - POOL_REACH) >> 4, (tx + POOL_REACH) >> 4, (tz + POOL_REACH) >> 4) ? "unloaded"
+                : tg == Integer.MIN_VALUE ? "no ground" : Math.abs(tg - centre) > 2 ? "a different level " + (tg - centre)
+                : TerrainProbe.hasFluidAbove(level, tx, tz) ? "water" : besideRiver(tx, tz) ? "a river"
+                : lavaNear(level, tx, tg, tz, LAVA_CLEARANCE) ? "lava"
+                : ExplosionCraters.near(level, tx, tz, crackClearance(stage) + CRATER_GAP) ? "a crater"
+                : GiantPools.near(level, tx, tz, crackClearance(stage) + CRATER_GAP) ? "a giant pool" : null;
+        SpringSourceBlockEntity be = why == null ? openSpringAt(level, tx, tz, stage, stage) : null;
+        if (be == null) com.jeladastudios.ftsgeology.util.Diagnostics.info("Twin hot pool at {},{} beside {},{} turned down: {}", tx, tz, x, z,
+                why == null ? "no pool could be built" : why);
+        (be != null ? TWINS : TWINS_REFUSED).increment();
+        if (be != null) com.jeladastudios.ftsgeology.util.Diagnostics.info("Twin hot pool at {},{} beside {},{}, stage {}", tx, tz, x, z, stage);
+        return be;
+    }
+
+    /** Names a giant pool's dice among everything else rolled from the world's seed. */
+    private static final long GIANT_DICE = 0x61A47900L;
+
+    /**
+     * A giant pool here (GIANT_POOLS), Grand Prismatic: a spring at {@link HotSpringShape#GIANT_STAGE} on its own dice,
+     * on flat dry ground clear of water, rivers, lava and explosion craters. {@code natural} from the generator; the
+     * command builds one where it stands.
+     */
+    public static boolean placeGiantAt(ServerLevel level, int x, int z, boolean natural) {
+        net.minecraft.util.RandomSource before = SiteDice.hold(SiteDice.seeded(level.getSeed(), x, z, GIANT_DICE));
+        try {
+            return placeGiant(level, x, z);
+        } finally {
+            SiteDice.release(before);
+        }
+    }
+
+    /** Why a giant's pool cannot stand here (no ground, the sea, water, ice, a river), or null where it can. */
+    private static String giantGround(ServerLevel level, int x, int z, int stage) {
+        int centre = TerrainProbe.groundY(level, x, z);
+        if (centre == Integer.MIN_VALUE) return "giant: no ground";
+        if (centre <= level.getSeaLevel() + 2) return "giant: at sea level";
+        int reach = crackClearance(stage) + 4;
+        for (int dx = -reach; dx <= reach; dx += 2) {
+            for (int dz = -reach; dz <= reach; dz += 2) {
+                if (dx * dx + dz * dz > reach * reach) continue;
+                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                if (g == Integer.MIN_VALUE) return "giant: a cliff edge or open air";
+                if (TerrainProbe.hasFluidAbove(level, x + dx, z + dz)) return "giant: water";
+                if (level.getBlockState(new BlockPos(x + dx, g, z + dz)).is(BlockTags.ICE)) return "giant: ice";
+                if ((dx & 3) == 0 && (dz & 3) == 0 && besideRiver(x + dx, z + dz)) return "giant: a river";
+            }
+        }
+        return null;
+    }
+
+    /** How much the generator's ground under a giant's pool, out to its widest edge, rises and falls. */
+    private static int giantRelief(ServerLevel level, int x, int z, int stage) {
+        int r = crackClearance(stage) - 2, lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+        for (int dx = -r; dx <= r; dx += 3) {
+            for (int dz = -r; dz <= r; dz += 3) {
+                if (dx * dx + dz * dz > r * r) continue;
+                int g = ExplosionCraters.mapTop(level, x + dx, z + dz);
+                if (g == Integer.MIN_VALUE) continue;
+                lo = Math.min(lo, g);
+                hi = Math.max(hi, g);
+            }
+        }
+        return hi - lo;
+    }
+
+    /** The most the ground under a giant's pool may rise and fall, blocks: a basin's gentle slope, not a bank. */
+    static final int GIANT_RELIEF = 10;
+
+    /** Where round its place a giant may stand, tried in turn: the place itself and eight blocks off it each way. */
+    private static final int[][] GIANT_OFFSETS = {{0, 0}, {8, 0}, {-8, 0}, {0, 8}, {0, -8}};
+
+    private static boolean placeGiant(ServerLevel level, int x0, int z0) {
+        int stage = HotSpringShape.GIANT_STAGE;
+        if (!areaLoaded(level, (x0 - POOL_REACH - 8) >> 4, (z0 - POOL_REACH - 8) >> 4, (x0 + POOL_REACH + 8) >> 4, (z0 + POOL_REACH + 8) >> 4))
+            return refused(x0, z0, "giant: an unloaded chunk within pool reach");
+        // The flattest of a few places round the site by the generator's map, the first of equals: on a basin's slope the
+        // site itself often stands on the steeper side of a hollow. Read off the map, not the blocks, so what was built
+        // round it first (a spring, a tree's collar, another mod's water) never moves it.
+        int x = x0, z = z0, best = Integer.MAX_VALUE;
+        boolean server = level.getServer() != null && level.getServer().isSameThread();
+        if (server) com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.enterExact();
+        try {
+            for (int[] o : GIANT_OFFSETS) {
+                int r = giantRelief(level, x0 + o[0], z0 + o[1], stage);
+                if (r < best) {
+                    best = r;
+                    x = x0 + o[0];
+                    z = z0 + o[1];
+                }
+            }
+        } finally {
+            if (server) com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.exitExact();
+        }
+        if (best > GIANT_RELIEF) return refused(x0, z0, "giant: broken ground");
+        String why = giantGround(level, x, z, stage);
+        if (why != null) return refused(x0, z0, why);
+        int centre = TerrainProbe.groundY(level, x, z);
+        int reach = crackClearance(stage) + 4;
+        if (lavaNear(level, x, centre, z, LAVA_CLEARANCE)) return refused(x, z, "giant: lava near");
+        if (ExplosionCraters.near(level, x, z, reach)) return refused(x, z, "giant: an explosion crater");
+        SpringSourceBlockEntity be = openSpringAt(level, x, z, stage, stage);
+        if (be == null) return false;
+        int rills = layRills(level, List.of(be));
+        PLACED.increment();
+        GIANTS.increment();
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("Giant hot pool at {},{}: {} cells, water {}, relief {}, {} running on into water",
+                x, z, be.poolCells().length, be.waterLine(), best, rills);
+        return true;
+    }
+
     /** Names a hot spring site's dice among everything else rolled from the world's seed. */
     private static final long SPRING_DICE = 0x5CA1D1CEL;
 
@@ -114,9 +265,14 @@ public final class HotSpringSites {
      * wherever the loaded ground did, which hung on where the players were.
      */
     private static boolean onHeldGround(int x, int z, int px, int pz) {
+        return onHeldGround(x, z, px, pz, POOL_REACH);
+    }
+
+    /** {@link #onHeldGround(int, int, int, int)} for a pool reaching {@code reach} blocks from its middle. */
+    private static boolean onHeldGround(int x, int z, int px, int pz, int reach) {
         int cx = x >> 4, cz = z >> 4;
-        return (px - POOL_REACH) >> 4 >= cx - SURFACE_REACH && (px + POOL_REACH) >> 4 <= cx + SURFACE_REACH
-                && (pz - POOL_REACH) >> 4 >= cz - SURFACE_REACH && (pz + POOL_REACH) >> 4 <= cz + SURFACE_REACH;
+        return (px - reach) >> 4 >= cx - SURFACE_REACH && (px + reach) >> 4 <= cx + SURFACE_REACH
+                && (pz - reach) >> 4 >= cz - SURFACE_REACH && (pz + reach) >> 4 <= cz + SURFACE_REACH;
     }
 
     private static boolean placeSystem(ServerLevel level, int x, int z, int stage) {
@@ -190,6 +346,8 @@ public final class HotSpringSites {
                     (px + POOL_REACH) >> 4, (pz + POOL_REACH) >> 4)) { why = "an unloaded chunk within pool reach"; break; }
             // Not into an old explosion crater's water or rim (EXPLOSION_CRATERS): the pool and its shelf would cut it.
             if (ExplosionCraters.near(level, px, pz, crackClearance(chainStage) + CRATER_GAP)) { why = "an explosion crater"; break; }
+            // Nor onto a giant pool's ground (GIANT_POOLS), built or not, so neither depends on which came first.
+            if (GiantPools.near(level, px, pz, crackClearance(chainStage) + CRATER_GAP)) { why = "a giant pool"; break; }
             // Every pool is a mineral water line run to maturity: the same builder as after a quake.
             SpringSourceBlockEntity be = openSpringAt(level, px, pz, chainStage, stage);
             if (be != null) {
@@ -211,7 +369,15 @@ public final class HotSpringSites {
             if (waterY <= lo - 6) break;
         }
         if (placed == 0) return refused(x, z, why);
+        // Now and then a big pool in a basin gets a twin beside it, across its overflow (TWIN_POOLS), as Doublet Pool.
+        SpringSourceBlockEntity twin = null;
+        if (placed == 1 && !terraced && chainStage == TWIN_STAGE && twinsOn() && twinRoll(level.getSeed(), x, z) && built.get(0).vent() != null) {
+            twin = twin(level, x, z, centre, chainStage);
+            if (twin != null) placed++;
+        }
         int rills = layRills(level, built);
+        // The twin's overflow on its own: as one chain the first pool's would be aimed at it.
+        if (twin != null) rills += layRills(level, List.of(twin));
         PLACED.increment();
         // Logged so the stage distribution can be counted.
         com.jeladastudios.ftsgeology.util.Diagnostics.info(
@@ -352,8 +518,9 @@ public final class HotSpringSites {
 
     /** Seats a mineral water line with no spring yet, as a quake does; it bores up and grows a spring over days. */
     public static BlockPos seedSourceAt(ServerLevel level, int x, int z, int groundY) {
+        // Capped at the stages a spring grows through, as it always was: never a giant's line.
         return place(level, new BlockPos(x, groundY, z), groundY,
-                5 + SiteDice.of(level).nextInt(3));
+                Math.min(HotSpringShape.MAX_STAGE, 5 + SiteDice.of(level).nextInt(3)));
     }
 
     /**

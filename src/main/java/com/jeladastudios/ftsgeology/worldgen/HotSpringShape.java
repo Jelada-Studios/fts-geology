@@ -33,8 +33,14 @@ public final class HotSpringShape {
     /** The last stage. A stage 4 spring has its microbial colour bands. */
     public static final int MAX_STAGE = 4;
 
+    /**
+     * A giant pool's stage (GIANT_POOLS): past {@link #MAX_STAGE}, which a spring grows to and the generator rolls; only a
+     * giant's line is capped at it, and only in worlds whose pools are {@link SpringForm}'s.
+     */
+    public static final int GIANT_STAGE = 5;
+
     /** Pool radius per stage - diameters of 5, 9, 15 and 21 blocks. */
-    private static final int[] RADIUS = {2, 4, 7, 10};
+    private static final int[] RADIUS = {2, 4, 7, 10, 15};
 
     /** How far past the pool the untouched reference ring is read. */
     private static final int REFERENCE_GAP = 2;
@@ -94,7 +100,7 @@ public final class HotSpringShape {
     }
 
     public static int radiusFor(int stage) {
-        return RADIUS[Math.max(1, Math.min(MAX_STAGE, stage)) - 1];
+        return RADIUS[Math.max(1, Math.min(GIANT_STAGE, stage)) - 1];
     }
 
     /** How far from its vent a pool looks past ground it cannot stand on. */
