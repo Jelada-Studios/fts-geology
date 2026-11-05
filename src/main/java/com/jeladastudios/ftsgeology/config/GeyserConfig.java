@@ -68,6 +68,7 @@ public final class GeyserConfig {
     public static final ModConfigSpec.DoubleValue HOT_SPRING_SPAWN_CHANCE; // per-chunk surface pool
     public static final ModConfigSpec.IntValue HOT_SPRING_RADIUS;          // warmth / melt radius
     public static final ModConfigSpec.DoubleValue TRAVERTINE_TERRACE_CHANCE; // per fitting chunk, new worlds
+    public static final ModConfigSpec.DoubleValue EXPLOSION_CRATER_CHANCE;   // per 64-block cell of basin, new worlds
     public static final ModConfigSpec.BooleanValue HOT_SPRING_REGEN;       // grant regeneration while soaking
 
     // --- Volcanoes ----------------------------------------------------------
@@ -417,6 +418,12 @@ public final class GeyserConfig {
                         "first rock is limestone or marble and which slopes at least one in eight. Worlds made before 0.12 never",
                         "get them. 0 turns them off.")
                 .defineInRange("travertineTerraceChance", 0.0002D, 0.0D, 1.0D);
+        EXPLOSION_CRATER_CHANCE = b
+                .comment("Chance that a 64-block square of new land tries for an old hydrothermal explosion crater: a round pit",
+                        "15-30 blocks across full of water, with a rim of thrown rubble. Only deep in a geothermal basin, on flat",
+                        "dry ground, away from rivers, a rift's crack and volcanoes. Worlds made before 0.12 never get them.",
+                        "0 turns them off.")
+                .defineInRange("explosionCraterChance", 0.2D, 0.0D, 1.0D);
         b.pop();
 
         b.push("volcano");

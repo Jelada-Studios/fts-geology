@@ -197,6 +197,8 @@ public final class SurfaceFeatures {
         int worldX = cp.getMinBlockX() + localX;
         int worldZ = cp.getMinBlockZ() + localZ;
         if (onNamedMountain(level, worldX, worldZ)) return 0;
+        // Not in an old explosion crater or on its rim (EXPLOSION_CRATERS): its flat and cone would stand in the water.
+        if (ExplosionCraters.near(level, worldX, worldZ, 12)) return 0;
 
         // Choose a core Y that leaves room for the chamber below the safety ceiling.
         int coreY = minY + 1;
@@ -288,6 +290,7 @@ public final class SurfaceFeatures {
         if (summitY == Integer.MIN_VALUE) return;
         if (TerrainProbe.hasFluidAbove(level, x, z)) return;   // never in a lake or the sea
         if (summitY <= level.getMinBuildHeight() + 20) return;
+        if (ExplosionCraters.near(level, x, z, 24)) return;
         BlockPos summit = new BlockPos(x, summitY, z);
         if (EruptionHandler.isPlayerPlaced(level.getBlockState(summit))) return;
 

@@ -347,6 +347,8 @@ public final class HotspotSigns {
      * @param band 0 on the trace itself, rising outward
      */
     private static void paint(WorldGenLevel level, int x, int z, int band, RandomSource rng) {
+        // An old explosion crater's rubble and water are its own (EXPLOSION_CRATERS).
+        if (ExplosionCraters.claims(level.getLevel(), x, z)) return;
         boolean bare = com.jeladastudios.ftsgeology.tectonics.ThermalBiomes.isCaldera(level.getLevel(), x, z);
         int g = TerrainProbe.groundY(level, x, z);
         if (g == Integer.MIN_VALUE || g <= level.getSeaLevel() || TerrainProbe.hasFluidAbove(level, x, z)) {

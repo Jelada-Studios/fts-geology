@@ -97,6 +97,7 @@ public final class GeothermalBasin {
         long seed = level.getSeed() ^ SALT;
         // Not on a named mountain's own body or its snow (round 186, see NamedMountain): its valleys keep their basins.
         NamedMountain mountain = NamedMountain.near(mx, mz);
+        boolean craters = !ExplosionCraters.touching(model, x0, z0, x0 + 15, z0 + 15).isEmpty();
         int painted = 0;
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
@@ -104,6 +105,8 @@ public final class GeothermalBasin {
                 double s = Mth.lerp(v, Mth.lerp(u, s00, s10), Mth.lerp(u, s01, s11));
                 int x = x0 + dx, z = z0 + dz;
                 if (mountain != null && (s > FLOOR_MIN || crack) && mountain.heatOff(level, x, ground[dx * 16 + dz], z)) continue;
+                // An old explosion crater's rubble and water are its own (EXPLOSION_CRATERS).
+                if (craters && ExplosionCraters.claims(model, x, z)) continue;
                 if (crack) {
                     double rh = crackHeat(x, z);
                     if (rh > s) {
@@ -302,6 +305,34 @@ public final class GeothermalBasin {
     /** The heat beside a rift's crack at a column, 0 off one. */
     private static double crackHeat(int x, int z) {
         return Math.max(0.0, com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(x, z));
+    }
+
+    /**
+     * Whether a column lies deep enough in a geothermal basin for an old explosion crater (EXPLOSION_CRATERS): beside a
+     * relief rift's crack in one of its geothermal fields, or deep in a plume's or another boundary's basin. {@code fast}
+     * leaves the thermal biomes out, for the census over kilometres (each asks the biome at the ground).
+     */
+    static boolean craterGround(ServerLevel level, int x, int z, boolean fast) {
+        return craterGround(level, x, z, fast, ExplosionCraters.FIELD_HEAT);
+    }
+
+    /** {@link #craterGround}, beside a crack from {@code heat} up: the census counts a basin by a field's hotter core. */
+    static boolean craterGround(ServerLevel level, int x, int z, boolean fast, double heat) {
+        if (riftFields() && crackHeat(x, z) >= heat) return true;
+        double plume = HotspotMap.sample(level, x, z).strength() <= PLUME_THRESHOLD ? 0.0 : HotspotMap.basinStrength(level, x, z);
+        if (plume >= ExplosionCraters.PLUME_DEPTH) return true;
+        if (!(riftFields() && com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(x, z) >= 0)
+                && boundary(level, x, z) >= ExplosionCraters.PLUME_DEPTH) return true;
+        return !fast && ThermalBiomes.strength(level, x, z) >= ExplosionCraters.PLUME_DEPTH;
+    }
+
+    /** Whether a column is in a geothermal field beside a relief rift's crack, as hot as a crater wants. */
+    static boolean crackField(int x, int z) {
+        return riftFields() && crackHeat(x, z) >= ExplosionCraters.FIELD_HEAT;
+    }
+
+    static boolean craterGround(ServerLevel level, int x, int z) {
+        return craterGround(level, x, z, false);
     }
 
     /** A basin's depth at a column without the rift's crack: the thermal biomes, a plume, the other boundaries. */

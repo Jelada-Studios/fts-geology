@@ -27,6 +27,9 @@ public final class HotSpringSites {
     /** No neighbour shape updates: at the edge of the loaded area they load the next chunk on the server thread. */
     private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
 
+    /** How far past its widest edge a pool keeps from an old explosion crater's reach. */
+    private static final int CRATER_GAP = 6;
+
     /** How far from a pool's centre its bands, halo, canopy clearing and runoff reach. */
     private static final int POOL_REACH = 56;
 
@@ -185,6 +188,8 @@ public final class HotSpringSites {
             // A pool that would reach into an unloaded chunk ends the chain rather than loading it.
             if (!areaLoaded(level, (px - POOL_REACH) >> 4, (pz - POOL_REACH) >> 4,
                     (px + POOL_REACH) >> 4, (pz + POOL_REACH) >> 4)) { why = "an unloaded chunk within pool reach"; break; }
+            // Not into an old explosion crater's water or rim (EXPLOSION_CRATERS): the pool and its shelf would cut it.
+            if (ExplosionCraters.near(level, px, pz, crackClearance(chainStage) + CRATER_GAP)) { why = "an explosion crater"; break; }
             // Every pool is a mineral water line run to maturity: the same builder as after a quake.
             SpringSourceBlockEntity be = openSpringAt(level, px, pz, chainStage, stage);
             if (be != null) {

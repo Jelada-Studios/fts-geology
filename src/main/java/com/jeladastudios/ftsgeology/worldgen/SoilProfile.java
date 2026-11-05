@@ -79,12 +79,15 @@ public final class SoilProfile {
         // Worlds made since: the soil's colour under its grass, by the climate as well as the rock. Before: over it.
         boolean underGrass = WorldgenRevision.has(WorldgenRevision.GREENER_GROUND) && GeyserConfig.SOIL_UNDER_GRASS.get();
         ColumnClimate.At[] climate = underGrass ? ColumnClimate.corners(model, x0, z0) : null;
+        boolean craters = !ExplosionCraters.touching(model, x0, z0, x0 + 15, z0 + 15).isEmpty();
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 double s = Mth.lerp(dz / 16.0, Mth.lerp(dx / 16.0, s00, s10), Mth.lerp(dx / 16.0, s01, s11));
                 double b = Mth.lerp(dz / 16.0, Mth.lerp(dx / 16.0, b00, b10), Mth.lerp(dx / 16.0, b01, b11));
                 if (b > GeothermalBasin.FLOOR_MIN) continue;
                 int x = x0 + dx, z = z0 + dz;
+                // An old explosion crater's rubble is its own (EXPLOSION_CRATERS).
+                if (craters && ExplosionCraters.claims(model, x, z)) continue;
                 RandomSource rng = RandomSource.create(SeedHash.columnSeed(seed, x, z));
                 // A third of the ground's patches in quiet country, rising over the gate band to all of them. The
                 // patches thin by standing higher on their own field, so each one shrinks to its core: thinned
