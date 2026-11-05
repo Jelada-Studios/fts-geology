@@ -210,6 +210,20 @@ public final class QuakeQuiet {
         return newest;
     }
 
+    /**
+     * Ticks since the newest released quake over this column was let go, or -1 where none is remembered. For features
+     * that wait on the settling a zone was let go with still running, and must stop waiting some time.
+     */
+    public static synchronized long sinceReleased(ServerLevel level, int x, int z) {
+        long newest = Long.MIN_VALUE;
+        for (Zone zone : ZONES) {
+            if (zone.phase != Phase.RELEASED) continue;
+            if (!zone.covers(level.dimension(), x, z)) continue;
+            newest = Math.max(newest, zone.releasedAt);
+        }
+        return newest == Long.MIN_VALUE ? -1L : Math.max(0L, level.getGameTime() - newest);
+    }
+
     /** Drops every zone. For {@code /geology quake cancel}, and for world unload. */
     public static synchronized void clear() {
         ZONES.clear();

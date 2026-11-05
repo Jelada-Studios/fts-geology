@@ -185,6 +185,9 @@ public class SpringSourceBlockEntity extends BlockEntity {
         if ((server.getGameTime() + pos.hashCode()) % CHECK_INTERVAL != 0) return;
         // Never rebuild into ground a quake is still moving.
         if (QuakeQuiet.isQuiet(server, be.siteX(), be.siteZ())) return;
+        // Nor while the ground round the pool is still being settled: the zone is let go at its deadline with the quake's
+        // own settling still running, and a pool rebuilt meanwhile had its rim shed into the hollow beside it.
+        if (be.settlingNear(server)) return;
 
         // Before the dormancy check: a quake is what makes a dormant spring worth another try, since
         // the ground it failed on has changed.
@@ -257,6 +260,24 @@ public class SpringSourceBlockEntity extends BlockEntity {
                     be.vent(), be.stage, be.maxStage, HotSpringShape.radiusFor(be.stage) * 2 + 1);
             be.setChanged();
         }
+    }
+
+    /** The longest a spring waits on settling round it once its quake's zone is let go, in ticks. */
+    private static final long SETTLE_WAIT = 12_000L;      // ten minutes
+
+    /**
+     * Whether landslide or cave settling is still queued over this pool's ground and its bank. Asked before any rebuild:
+     * a quake's corridor is settled for minutes after its zone is let go, and moves the ground round a pool built in
+     * that time. Waited on at most {@link #SETTLE_WAIT} after the newest quake released here; with none remembered, as
+     * long as it lasts (a rainy slope's slide is settled in seconds).
+     */
+    private boolean settlingNear(ServerLevel level) {
+        int r = HotSpringShape.radiusFor(Math.max(1, stage)) * 2 + 16;
+        int x = siteX(), z = siteZ();
+        if (!com.jeladastudios.ftsgeology.quake.Weathering.pendingNear(level, x, z, r)
+                && !com.jeladastudios.ftsgeology.quake.CaveCollapse.pendingNear(level, x, z, r)) return false;
+        long since = QuakeQuiet.sinceReleased(level, x, z);
+        return since < SETTLE_WAIT;
     }
 
     /** Blocks the wells round a spring may draw its water down before its pool goes dry, and under which it comes back. */
@@ -390,6 +411,8 @@ public class SpringSourceBlockEntity extends BlockEntity {
         lastRebuild = Long.MIN_VALUE;
         // Clear the old pool's water first, so the rebuilt spring does not stand in its spill.
         drainPool(level);
+        // And what the shaking spilled round it: the new pool joins any still water beside it, and stood open through it.
+        takeUpLooseWater(level);
         // resitedFor is stamped only once a pool is back in, below.
 
         // Has the ground moved? Measured on the ring outside the pool, never on the basin, which is the
@@ -494,6 +517,82 @@ public class SpringSourceBlockEntity extends BlockEntity {
         if (cleared > 0) {
             GeysersMod.LOGGER.debug("Spring at {},{} drained {} cells before rebuilding",
                     siteX(), siteZ(), cleared);
+        }
+    }
+
+    /** The most water cells one body may have and still be taken up as a quake's spill. */
+    private static final int LOOSE_BODY_MAX = 20_000;
+
+    /**
+     * Takes up the water a quake left loose round the pool, before it is rebuilt: the old pool's water the ground carried
+     * off its own deposit (into a crack, onto rock), and the thin water Flowing Fluids spread over the apron. A body of
+     * still water, 6-connected, within the pool's reach and {@link #MAX_DATUM_SHIFT} of its line, is taken when it has
+     * thin water in it or a face open to the air; a body running on past the reach is a lake's or a stream's and stays,
+     * as does a closed one (a neighbour's whole pool). Vanilla water only: a river's is never touched.
+     */
+    private void takeUpLooseWater(ServerLevel level) {
+        if (datumY == Integer.MIN_VALUE) return;
+        int st = Math.max(1, stage);
+        int reach = (int) Math.ceil(HotSpringShape.radiusFor(st) * 1.34)
+                + com.jeladastudios.ftsgeology.worldgen.SpringForm.apronReach(st) + 2;
+        long reachSq = (long) reach * reach;
+        int w = waterLine();
+        int lo = w - MAX_DATUM_SHIFT, hi = w + MAX_DATUM_SHIFT;
+        int cx0 = siteX(), cz0 = siteZ();
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet seen = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        it.unimi.dsi.fastutil.longs.LongArrayList body = new it.unimi.dsi.fastutil.longs.LongArrayList();
+        java.util.ArrayDeque<BlockPos> queue = new java.util.ArrayDeque<>();
+        BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
+        int taken = 0, bodies = 0;
+        for (int dx = -reach; dx <= reach; dx++) {
+            for (int dz = -reach; dz <= reach; dz++) {
+                if ((long) dx * dx + (long) dz * dz > reachSq) continue;
+                for (int y = lo; y <= hi; y++) {
+                    BlockPos start = new BlockPos(cx0 + dx, y, cz0 + dz);
+                    if (seen.contains(start.asLong()) || !level.getBlockState(start).is(Blocks.WATER)) continue;
+                    // One body: its cells, whether it runs past the reach, and whether it is loose.
+                    body.clear();
+                    queue.clear();
+                    queue.add(start);
+                    seen.add(start.asLong());
+                    boolean beyond = false, loose = false;
+                    while (!queue.isEmpty()) {
+                        BlockPos p = queue.poll();
+                        // Walked to its end even when too big, so no part of it is taken as a body of its own later.
+                        body.add(p.asLong());
+                        if (body.size() > LOOSE_BODY_MAX) beyond = true;
+                        BlockState s = level.getBlockState(p);
+                        if (!s.getFluidState().isSource()) loose = true;
+                        for (Direction d : Direction.values()) {
+                            q.setWithOffset(p, d);
+                            BlockState n = level.getBlockState(q);
+                            if (d != Direction.UP && n.isAir()) loose = true;
+                            if (!n.is(Blocks.WATER)) {
+                                // Still water of another kind beside it (a river's): a body that is not the spring's alone.
+                                if (!n.getFluidState().isEmpty() && n.getFluidState().isSource()) beyond = true;
+                                continue;
+                            }
+                            if (q.getY() < lo || q.getY() > hi) continue;      // a fall on down, or water over the band
+                            long ddx = q.getX() - cx0, ddz = q.getZ() - cz0;
+                            if (ddx * ddx + ddz * ddz > reachSq) { beyond = true; continue; }
+                            if (seen.add(q.asLong())) queue.add(q.immutable());
+                        }
+                    }
+                    if (beyond || !loose) continue;
+                    // Top down, so no cell is left standing over one already taken.
+                    body.sort((it.unimi.dsi.fastutil.longs.LongComparator) (a, b) -> Integer.compare(BlockPos.getY(b), BlockPos.getY(a)));
+                    for (int i = 0; i < body.size(); i++) {
+                        level.setBlock(BlockPos.of(body.getLong(i)), Blocks.AIR.defaultBlockState(),
+                                net.minecraft.world.level.block.Block.UPDATE_CLIENTS | net.minecraft.world.level.block.Block.UPDATE_KNOWN_SHAPE);
+                    }
+                    taken += body.size();
+                    bodies++;
+                }
+            }
+        }
+        if (taken > 0) {
+            com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} took up {} cells of loose water in {} bodies before rebuilding",
+                    cx0, cz0, taken, bodies);
         }
     }
 
