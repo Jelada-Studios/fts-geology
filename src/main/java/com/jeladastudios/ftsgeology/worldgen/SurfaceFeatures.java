@@ -176,6 +176,9 @@ public final class SurfaceFeatures {
         if (rng.nextDouble() < springChance && waterAllows(level, centreX, centreZ, rng)) {
             generateHotSpring(level, cp, rng);
         }
+        // A warm spring's travertine stair on a limestone or marble slope (TRAVERTINE_TERRACES): dice of its own, the
+        // chunk's untouched.
+        TravertineTerraces.tryChunk(level, cp);
         t = lap(4, t);
         // Volcanoes are rare and only where magma is generated; VolcanoJob spreads the build over ticks.
         if (fit.volcano() > 0 && rng.nextDouble() < GeyserConfig.VOLCANO_SPAWN_CHANCE.get() * fit.volcano()) {

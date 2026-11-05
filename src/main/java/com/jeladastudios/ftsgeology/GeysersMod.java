@@ -229,6 +229,7 @@ public class GeysersMod {
             event.accept(ModItems.SINTER_CRUST.get());
             event.accept(ModItems.SINTER_SLAB.get());
             event.accept(ModItems.GEYSER_NOZZLE.get());
+            event.accept(ModItems.TRAVERTINE_RIM.get());
             event.accept(ModItems.MUD_POT.get());
             event.accept(ModItems.STEAM_VENT.get());
             event.accept(ModItems.VOLCANIC_ASH.get());
