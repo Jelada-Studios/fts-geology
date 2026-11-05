@@ -328,6 +328,9 @@ public final class HotSpringShape {
             cells.add(new int[]{x, last, z});
             int[] next = aimed ? stepToward(level, x, z, last, own, tx, tz) : rillStep(level, x, z, last, hx, hz, own);
             if (next == null) return none(packed, "the ground rises at " + x + "," + z);   // it soaks away here
+            // SPRING_FORM: no further from the vent than its streak, or a giant's ran past the ground its site holds.
+            if (!Double.isNaN(bearing) && Math.max(Math.abs(next[0] - cx), Math.abs(next[2] - cz)) > SpringForm.RUN_BOUND)
+                return none(packed, "past its reach at " + next[0] + "," + next[2]);
             if (next[0] != x && next[2] != z) {
                 // A step to a corner goes by the lower of the two sides beside it, or the water would touch at an edge only.
                 int[] a = side(level, next[0], z), b = side(level, x, next[2]);
