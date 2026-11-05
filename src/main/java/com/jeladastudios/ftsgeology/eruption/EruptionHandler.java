@@ -645,6 +645,7 @@ public final class EruptionHandler {
                 || s.is(ModBlocks.SINTER_CRUST.get())
                 || s.is(ModBlocks.SINTER_SLAB.get())
                 || s.is(ModBlocks.GEYSER_NOZZLE.get())
+                || s.is(ModBlocks.TRAVERTINE_RIM.get())
                 || s.is(ModBlocks.SALT_CRUST.get())
                 || s.is(ModBlocks.MUD_POT.get())
                 || s.is(ModBlocks.STEAM_VENT.get())

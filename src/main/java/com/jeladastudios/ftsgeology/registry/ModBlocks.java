@@ -183,6 +183,15 @@ public final class ModBlocks {
                     .strength(1.0F, 3.0F)
                     .noOcclusion()));
 
+    /**
+     * Travertine rim: the white dam of a live terrace pool, its overflow running down its open face (TravertineRimBlock).
+     * Ground the water laid, not a builder's block: no recipe makes it.
+     */
+    public static final DeferredHolder<Block, Block> TRAVERTINE_RIM = BLOCKS.register("travertine_rim",
+            () -> new com.jeladastudios.ftsgeology.block.TravertineRimBlock(BlockBehaviour.Properties.ofLegacyCopy(Blocks.CALCITE)
+                    .mapColor(MapColor.SNOW)
+                    .strength(1.0F, 3.0F)));
+
     // --- Geothermal basin blocks ---------------------------------------------
     //
     // Terrain blocks forming the floor of active geothermal fields and thermal basins.

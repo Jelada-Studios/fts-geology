@@ -54,6 +54,8 @@ public final class ModItems {
 
     public static final DeferredHolder<Item, Item> GEYSER_NOZZLE = ITEMS.register("geyser_nozzle",
             () -> new BlockItem(ModBlocks.GEYSER_NOZZLE.get(), new Item.Properties()));
+    public static final DeferredHolder<Item, Item> TRAVERTINE_RIM = ITEMS.register("travertine_rim",
+            () -> new BlockItem(ModBlocks.TRAVERTINE_RIM.get(), new Item.Properties()));
 
     public static final DeferredHolder<Item, Item> MUD_POT = ITEMS.register("mud_pot",
             () -> new BlockItem(ModBlocks.MUD_POT.get(), new Item.Properties()));

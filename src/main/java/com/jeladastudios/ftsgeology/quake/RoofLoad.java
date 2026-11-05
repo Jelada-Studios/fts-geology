@@ -125,7 +125,8 @@ public final class RoofLoad {
     private static boolean soluble(BlockState s) {
         return s.is(Blocks.CALCITE) || s.is(Blocks.DRIPSTONE_BLOCK)
                 || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.MARBLE.get())
-                || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.TRAVERTINE.get());
+                || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.TRAVERTINE.get())
+                || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.TRAVERTINE_RIM.get());
     }
 
     /**

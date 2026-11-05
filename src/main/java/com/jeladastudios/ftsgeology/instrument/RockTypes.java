@@ -279,7 +279,7 @@ public final class RockTypes {
     }
 
     private static boolean isTravertine(BlockState s) {
-        return s.is(ModBlocks.TRAVERTINE.get()) || s.is(ModBlocks.POLISHED_TRAVERTINE.get())
+        return s.is(ModBlocks.TRAVERTINE.get()) || s.is(ModBlocks.TRAVERTINE_RIM.get()) || s.is(ModBlocks.POLISHED_TRAVERTINE.get())
                 || s.is(ModBlocks.TRAVERTINE_SLAB.get()) || s.is(ModBlocks.TRAVERTINE_STAIRS.get())
                 || s.is(ModBlocks.TRAVERTINE_WALL.get());
     }

@@ -408,6 +408,11 @@ public final class WorldgenRevision {
      * blocks of sinter cone playing on a clock of their own (BlockGeysers).
      */
     public static final int BLOCK_GEYSERS = 53;
+    /**
+     * Travertine terraces: a warm spring on a limestone or marble slope and the white stair of one-block pools its water
+     * built down the fall line (TravertineTerraces), laid once with the land.
+     */
+    public static final int TRAVERTINE_TERRACES = 53;
     /** What a world made now gets. */
     public static final int CURRENT = 53;
     /**

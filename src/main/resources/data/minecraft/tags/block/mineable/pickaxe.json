@@ -6,6 +6,7 @@
     "fts_geology:well_pump",
     "fts_geology:well_casing",
     "fts_geology:travertine",
+    "fts_geology:travertine_rim",
     "fts_geology:salt_crust",
     "fts_geology:polished_travertine",
     "fts_geology:travertine_slab",
