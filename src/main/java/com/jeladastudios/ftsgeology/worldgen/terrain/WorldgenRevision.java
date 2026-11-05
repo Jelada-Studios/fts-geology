@@ -429,6 +429,13 @@ public final class WorldgenRevision {
      * to thirty blocks across, full of water, its rim the rubble the blast threw out (ExplosionCraters).
      */
     public static final int EXPLOSION_CRATERS = 53;
+    /**
+     * A giant hot pool, at most one to a geothermal basin (Grand Prismatic): a spring built at a stage of its own, some thirty
+     * blocks across, its funnel eight deep, its apron and colours wider (GiantPools).
+     */
+    public static final int GIANT_POOLS = 53;
+    /** Now and then a big pool in a basin has a twin beside it, as Doublet Pool (HotSpringSites). */
+    public static final int TWIN_POOLS = 53;
     /** What a world made now gets. */
     public static final int CURRENT = 53;
     /**

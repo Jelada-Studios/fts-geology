@@ -47,13 +47,13 @@ public final class SpringForm {
     public static final int MOUND = 1;
 
     /** Water blocks in a pool's deepest column, by stage. */
-    private static final int[] FUNNEL = {2, 3, 5, 7};
+    private static final int[] FUNNEL = {2, 3, 5, 7, 8};
 
     /** The deepest a funnel goes, whatever its stage. */
     public static final int FUNNEL_CAP = 8;
 
     /** How far past the rim a pool's apron of crust reaches, by stage. */
-    private static final int[] APRON = {0, 0, 4, 8};
+    private static final int[] APRON = {0, 0, 4, 8, 12};
 
     /**
      * How far out from the rim the bank is trimmed down to the water, and how much higher than that a bank may stand to be
@@ -89,7 +89,7 @@ public final class SpringForm {
     private static final double[] BAND_EDGES = {2.5, 6.5, 11.5, 17.5, 21.5};
 
     /** How wide the bands are at each stage, against a stage four pool's. */
-    private static final double[] BAND_SCALE = {0.4, 0.55, 0.8, 1.0};
+    private static final double[] BAND_SCALE = {0.4, 0.55, 0.8, 1.0, 1.5};
 
     /** How long the dry streak runs at most, steps. */
     private static final int STREAK = 40;
@@ -103,12 +103,12 @@ public final class SpringForm {
 
     /** Water blocks in the deepest column of a pool of this stage: 2, 3, 5, 7. */
     public static int funnelDepth(int stage) {
-        return Math.min(FUNNEL_CAP, FUNNEL[Mth.clamp(stage, 1, HotSpringShape.MAX_STAGE) - 1]);
+        return Math.min(FUNNEL_CAP, FUNNEL[Mth.clamp(stage, 1, HotSpringShape.GIANT_STAGE) - 1]);
     }
 
     /** How far past the rim the apron of a pool of this stage reaches: none at one or two, 4 at three, 8 at four. */
     public static int apronReach(int stage) {
-        return APRON[Mth.clamp(stage, 1, HotSpringShape.MAX_STAGE) - 1];
+        return APRON[Mth.clamp(stage, 1, HotSpringShape.GIANT_STAGE) - 1];
     }
 
     /**
@@ -146,7 +146,8 @@ public final class SpringForm {
      * the place's own.
      */
     public static double flowBearing(ServerLevel level, int x, int z, int stage) {
-        int[] ring = ring(level, x, z, HotSpringShape.MAX_STAGE);
+        // A giant's own ring, outside its wider apron; every other stage the biggest's, as before.
+        int[] ring = ring(level, x, z, Math.max(HotSpringShape.MAX_STAGE, stage));
         if (ring == null || ring[1] < 0) return placeBearing(x, z);
         return -Math.PI + (ring[1] + 0.5) * (Math.PI * 2 / 16);
     }
@@ -218,7 +219,7 @@ public final class SpringForm {
      * @param datumY the ground round the spring, measured once ({@link #datumAt}); {@link Integer#MIN_VALUE} reads it here
      */
     public static List<BlockPos> build(ServerLevel level, int x, int z, int stage, int datumY, boolean clearTrees) {
-        stage = Mth.clamp(stage, 1, HotSpringShape.MAX_STAGE);
+        stage = Mth.clamp(stage, 1, HotSpringShape.GIANT_STAGE);
         int radius = HotSpringShape.radiusFor(stage);
         int datum = datumY != Integer.MIN_VALUE ? datumY : datumAt(level, x, z, 1);
         if (datum == Integer.MIN_VALUE) return refuse(x, z, stage, "no reading of the ground", datum, 0);

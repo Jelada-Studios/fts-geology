@@ -173,6 +173,8 @@ public final class SurfaceFeatures {
         // deeper the dry ground above it, the fewer come up. Asked only once the dice have fallen for a spring: a
         // table reading costs a stack of generator columns, and under Terralith's terrain that was two fifths of
         // the server thread when every chunk asked.
+        // A basin's giant pool, where its middle is in this chunk (GIANT_POOLS): before the chunk's own spring, its own dice.
+        GiantPools.tryChunk(level, cp);
         if (rng.nextDouble() < springChance && waterAllows(level, centreX, centreZ, rng)) {
             generateHotSpring(level, cp, rng);
         }
@@ -198,7 +200,7 @@ public final class SurfaceFeatures {
         int worldZ = cp.getMinBlockZ() + localZ;
         if (onNamedMountain(level, worldX, worldZ)) return 0;
         // Not in an old explosion crater or on its rim (EXPLOSION_CRATERS): its flat and cone would stand in the water.
-        if (ExplosionCraters.near(level, worldX, worldZ, 12)) return 0;
+        if (ExplosionCraters.near(level, worldX, worldZ, 12) || GiantPools.near(level, worldX, worldZ, 12)) return 0;
 
         // Choose a core Y that leaves room for the chamber below the safety ceiling.
         int coreY = minY + 1;
@@ -290,7 +292,7 @@ public final class SurfaceFeatures {
         if (summitY == Integer.MIN_VALUE) return;
         if (TerrainProbe.hasFluidAbove(level, x, z)) return;   // never in a lake or the sea
         if (summitY <= level.getMinBuildHeight() + 20) return;
-        if (ExplosionCraters.near(level, x, z, 24)) return;
+        if (ExplosionCraters.near(level, x, z, 24) || GiantPools.near(level, x, z, 24)) return;
         BlockPos summit = new BlockPos(x, summitY, z);
         if (EruptionHandler.isPlayerPlaced(level.getBlockState(summit))) return;
 
