@@ -1,15 +1,12 @@
 #version 150
 
 in vec3 Position;
-in vec2 UV0;
-in vec4 Color;
-uniform mat4 ModelViewMat;
-uniform mat4 ProjMat;
-out vec2 cloudUV;
-out vec4 material;
+uniform mat4 InverseProjection;
+uniform mat4 ViewToWorld;
+out vec3 worldRay;
 
 void main() {
-    gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
-    cloudUV = UV0;
-    material = Color;
+    vec4 view = InverseProjection * vec4(Position.xy, 1.0, 1.0);
+    worldRay = (ViewToWorld * vec4(view.xyz, 0.0)).xyz;
+    gl_Position = vec4(Position.xy, 0.0, 1.0);
 }
