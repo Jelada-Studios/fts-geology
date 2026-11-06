@@ -3,23 +3,29 @@ package com.jeladastudios.ftsgeology.client;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.block.GeyserNozzleBlock;
 import com.jeladastudios.ftsgeology.client.particle.GeothermalParticles;
+import com.jeladastudios.ftsgeology.config.ClientConfig;
 import com.jeladastudios.ftsgeology.eruption.GeyserClass;
 import com.jeladastudios.ftsgeology.eruption.GeyserClock;
 import com.jeladastudios.ftsgeology.network.GeyserPacket;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.registry.ModSounds;
+import com.jeladastudios.ftsgeology.weather.LocalWeather;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -27,6 +33,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -45,8 +52,8 @@ import java.util.Map;
  * Nothing about them ever comes from the server.
  *
  * <h2>Budget</h2>
- * About 250 to 400 particles alive a geyser at the most, by the rates and lives below; the player's particle setting
- * scales them, and with more than {@link #CROWD} geysers playing in sight at once each gets half.
+ * A lone geyser in full detail holds about 300, 450 or 650 puffs according to its size. The client budget covers
+ * all geysers together; distance, the particle setting and a crowd reduce each column's share.
  */
 @EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
 public final class ClientGeysers {
@@ -61,6 +68,12 @@ public final class ClientGeysers {
     }
 
     private static final Map<BlockPos, Beat> CORES = new HashMap<>();
+    private static final ArrayDeque<GeothermalParticles.Column> PUFFS = new ArrayDeque<>();
+    private static final int PUFF_LIFE = 38;
+
+    /** Weather and settings common to all geysers this tick. */
+    private record SteamStyle(double density, int cap, boolean shaders, float rain, boolean night,
+                              double windX, double windZ) {}
     /** Lips of block geysers in the loaded chunks, packed position to class. */
     private static final Long2IntOpenHashMap LIPS = new Long2IntOpenHashMap();
     /** Two missed heartbeats and the stage is taken to be over, unless the core said how long it had left. */
@@ -72,7 +85,7 @@ public final class ClientGeysers {
 
     /** For the readout (-Dftsgeo.geyserlog=true): what was drawn in the last stretch. */
     private static final boolean LOG = Boolean.getBoolean("ftsgeo.geyserlog");
-    private static int logTicks, logPlaying, logMostLive, logMostAll, logVanilla;
+    private static int logTicks, logPlaying, logMostLive, logMostAll, logVanilla, logMade;
 
     /** Every particle the engine holds now, for the readout only (read by reflection: its queues are private). */
     private static int engineParticles(Minecraft mc) {
@@ -116,6 +129,7 @@ public final class ClientGeysers {
         if (level == gathered) return;
         CORES.clear();
         LIPS.clear();
+        while (!PUFFS.isEmpty()) PUFFS.removeFirst().remove();
         gathered = level;
     }
 
@@ -185,9 +199,20 @@ public final class ClientGeysers {
         ClientLevel level = mc.level;
         same(level);
         if (level == null) return;
-        if (mc.isPaused() || (CORES.isEmpty() && LIPS.isEmpty()) || !GeothermalParticles.columnsReady()) return;
+        if (mc.isPaused()) return;
         long now = level.getGameTime();
+        if (!PUFFS.isEmpty()) PUFFS.removeIf(puff -> puff.expired(now));
+        double density = ClientConfig.GEYSER_STEAM_DENSITY.get();
+        int cap = density == 0 ? 0 : ClientConfig.GEYSER_STEAM_MAX_PARTICLES.get();
+        while (PUFFS.size() > cap) PUFFS.removeFirst().remove();
+        if ((CORES.isEmpty() && LIPS.isEmpty()) || !GeothermalParticles.columnsReady()) return;
         CORES.values().removeIf(b -> now > b.expires());
+        long day = Math.floorMod(level.getDayTime(), 24000);
+        boolean night = day >= 13000 && day <= 23000;
+        boolean shaders = ClientConfig.GEYSER_STEAM_SHADER_REDUCTION.get() && ShaderWater.packInUse();
+        float rain = LocalWeather.active() ? LocalWeather.rain(1) : level.getRainLevel(1);
+        SteamStyle style = new SteamStyle(density, cap, shaders, rain, night,
+                Mth.clamp(LocalWeather.windX() * 0.34, -4, 4), Mth.clamp(LocalWeather.windZ() * 0.34, -4, 4));
         Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
         double setting = switch (mc.options.particles().get()) {
             case ALL -> 1.0;
@@ -237,9 +262,9 @@ public final class ClientGeysers {
                 // counted from the last one the beat count started again every two seconds, so the spurt every third
                 // beat never came.
                 case GeyserPacket.PREPLAY -> preplay(level, mouth.asLong(), x, y, z, cls, (int) Math.floorMod(now, 1L << 30),
-                        dist, share, rng);
-                case GeyserPacket.WATER -> water(level, x, y, z, cls, p.height(), age, dist, share, rng);
-                case GeyserPacket.STEAM -> steam(level, x, y, z, cls, p.height(), age, p.age() + p.left(), dist, share, rng);
+                        dist, share, style, rng);
+                case GeyserPacket.WATER -> water(level, x, y, z, cls, p.height(), age, dist, share, style, rng);
+                case GeyserPacket.STEAM -> steam(level, x, y, z, cls, p.height(), age, p.age() + p.left(), dist, share, style, rng);
                 default -> { }
             }
         }
@@ -252,21 +277,21 @@ public final class ClientGeysers {
             // The lip's vent is its top, a little under the block's: it is ten pixels high.
             double x = m.getX() + 0.5, y = m.getY() + 0.6, z = m.getZ() + 0.5;
             switch (st[0]) {
-                case GeyserClock.QUIET -> quiet(level, x, y, z, dist, rng);
-                case GeyserClock.PREPLAY -> preplay(level, k, x, y, z, cls, st[1], dist, share, rng);
-                case GeyserClock.WATER -> water(level, x, y, z, cls, GeyserClock.columnHeight(k, cls), st[1], dist, share, rng);
-                default -> steam(level, x, y, z, cls, GeyserClock.columnHeight(k, cls), st[1], st[2], dist, share, rng);
+                case GeyserClock.QUIET -> quiet(level, x, y, z, dist, share, style, rng);
+                case GeyserClock.PREPLAY -> preplay(level, k, x, y, z, cls, st[1], dist, share, style, rng);
+                case GeyserClock.WATER -> water(level, x, y, z, cls, GeyserClock.columnHeight(k, cls), st[1], dist, share, style, rng);
+                default -> steam(level, x, y, z, cls, GeyserClock.columnHeight(k, cls), st[1], st[2], dist, share, style, rng);
             }
         }
         if (LOG) {
             logPlaying = Math.max(logPlaying, playing);
-            logMostLive = Math.max(logMostLive, GeothermalParticles.Column.LIVE.get());
+            logMostLive = Math.max(logMostLive, PUFFS.size());
             logMostAll = Math.max(logMostAll, engineParticles(mc));
             if (++logTicks >= 100) {
                 GeysersMod.LOGGER.info("[geysers] cores {} lips {} playing {} | column particles alive now {} most {} | all particles most {} | spawned {} columns {} vanilla in 5 s",
-                        CORES.size(), LIPS.size(), logPlaying, GeothermalParticles.Column.LIVE.get(), logMostLive, logMostAll,
-                        GeothermalParticles.Column.MADE.getAndSet(0), logVanilla);
-                logTicks = logPlaying = logMostLive = logMostAll = logVanilla = 0;
+                        CORES.size(), LIPS.size(), logPlaying, PUFFS.size(), logMostLive, logMostAll,
+                        logMade, logVanilla);
+                logTicks = logPlaying = logMostLive = logMostAll = logVanilla = logMade = 0;
             }
         }
     }
@@ -276,14 +301,14 @@ public final class ClientGeysers {
         return dx * dx + dz * dz <= (double) range * range;
     }
 
-    /** How much of the near detail is drawn from this far off: all of it close to, a third at the edge of sight. */
+    /** Far columns keep their shape with fewer and slightly wider puffs. */
     private static double lod(double dist) {
-        return dist < 48 ? 1.0 : dist < 96 ? 0.6 : 0.35;
+        return Mth.clamp(1.0 - (dist - 64) / 135.0, 0.29, 1.0);
     }
 
-    /** How much bigger the puffs are drawn from this far off, so the column keeps its shape with fewer of them. */
-    private static float far(double dist) {
-        return (float) Math.max(1.0, dist / 48.0);
+    private static float puffSize(double dist, SteamStyle style, RandomSource rng) {
+        float distanceScale = (float) Mth.clamp(1.0 + (dist - 64) / 480.0, 1.0, 1.2);
+        return (0.94f + rng.nextFloat() * 0.18f) * distanceScale * (style.shaders() ? 0.78f : 1.0f);
     }
 
     /** {@code expected} on average: the fraction left over is the chance of one more. */
@@ -293,10 +318,12 @@ public final class ClientGeysers {
     }
 
     /** A sleeping block geyser: a thin wisp off its lip, seen only from near. */
-    private static void quiet(ClientLevel level, double x, double y, double z, double dist, RandomSource rng) {
-        if (dist > 48 || rng.nextInt(8) != 0) return;
-        add(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, x + rng.nextGaussian() * 0.05, y + 0.1,
-                z + rng.nextGaussian() * 0.05, 0.0, 0.015 + rng.nextDouble() * 0.01, 0.0);
+    private static void quiet(ClientLevel level, double x, double y, double z, double dist,
+                              double share, SteamStyle style, RandomSource rng) {
+        if (dist > 48 || PUFFS.size() >= style.cap()
+                || rng.nextDouble() >= 0.12 * share * style.density() * (style.shaders() ? 0.66 : 1.0)) return;
+        int light = LevelRenderer.getLightColor(level, BlockPos.containing(x, y, z));
+        puff(level, x, y + 0.1, z, 0.75, 0.06, 0, 0, 0, puffSize(dist, style, rng), PUFF_LIFE, light);
     }
 
     /**
@@ -304,14 +331,11 @@ public final class ClientGeysers {
      * water now and then, from x, y, z, where the column rises.
      */
     private static void preplay(ClientLevel level, long key, double x, double y, double z, int cls, int age, double dist,
-                                double share, RandomSource rng) {
+                                double share, SteamStyle style, RandomSource rng) {
         int beat = 20 + (int) Long.remainderUnsigned(key * 31, 14);
         int inBeat = age % beat;
         if (inBeat < 4 && dist < 96) {
-            for (int i = count(3 * share * lod(dist), rng); i > 0; i--) {
-                add(level, ParticleTypes.CLOUD, true, x + rng.nextGaussian() * 0.15, y + rng.nextDouble() * 0.5,
-                        z + rng.nextGaussian() * 0.15, rng.nextGaussian() * 0.01, 0.06 + rng.nextDouble() * 0.08, rng.nextGaussian() * 0.01);
-            }
+            emitColumn(level, x, y, z, cls, 1, dist, share * 0.18, false, style, rng);
             if (dist < 48) {
                 for (int i = count(3 * share, rng); i > 0; i--) {
                     add(level, ParticleTypes.SPLASH, x + rng.nextGaussian() * 0.2, y, z + rng.nextGaussian() * 0.2,
@@ -322,7 +346,7 @@ public final class ClientGeysers {
         // Every few beats a spurt a few blocks high.
         if (inBeat == 0 && (age / beat) % 3 == 2) {
             int spurt = 2 + cls * 2;
-            for (int i = count(6 * share * lod(dist), rng); i > 0; i--) column(level, x, y, z, spurt, cls, dist, rng, 0.9f);
+            emitColumn(level, x, y, z, cls, spurt, dist, share * 0.4, true, style, rng);
         }
         if (inBeat == 0 && dist < 48) play(level, x, y, z, ModSounds.GEYSER_PREPLAY.get(), 0.5f + 0.25f * cls, 0.9f - 0.1f * cls, rng);
     }
@@ -332,20 +356,18 @@ public final class ClientGeysers {
      * round it and spatter at its foot.
      */
     private static void water(ClientLevel level, double x, double y, double z, int cls, int height, int age, double dist,
-                              double share, RandomSource rng) {
+                              double share, SteamStyle style, RandomSource rng) {
         if (height < 2) return;
-        double burst = 1.0 + 0.2 * Math.exp(-age / 40.0);
-        int top = (int) Math.round(height * burst);
-        double rate = (4 + 2 * cls) * share * lod(dist);
-        for (int i = count(rate, rng); i > 0; i--) column(level, x, y, z, top, cls, dist, rng, 1.0f);
+        emitColumn(level, x, y, z, cls, height, dist, share, true, style, rng);
+        groundMist(level, x, y, z, dist, share, style, rng);
         if (dist < 64) {
             // Water falling back out of the column, and the spray where it lands.
-            for (int i = count((1.5 + cls) * share, rng); i > 0; i--) {
-                double h = top * (0.4 + rng.nextDouble() * 0.6), spread = 0.4 + h * 0.06;
+            for (int i = count((0.25 + 0.08 * cls) * share, rng); i > 0; i--) {
+                double h = height * (0.4 + rng.nextDouble() * 0.6), spread = 0.4 + h * 0.06;
                 add(level, ParticleTypes.FALLING_WATER, true, x + rng.nextGaussian() * spread, y + h,
                         z + rng.nextGaussian() * spread, 0.0, 0.0, 0.0);
             }
-            for (int i = count(2 * share, rng); i > 0; i--) {
+            for (int i = count(0.55 * share, rng); i > 0; i--) {
                 add(level, ParticleTypes.SPLASH, x + rng.nextGaussian() * (0.5 + cls), y, z + rng.nextGaussian() * (0.5 + cls),
                         0.0, 0.1, 0.0);
             }
@@ -359,21 +381,11 @@ public final class ClientGeysers {
 
     /** The steam phase: a thick, slow, rising cloud off the mouth, thinning out as the phase goes on. */
     private static void steam(ClientLevel level, double x, double y, double z, int cls, int height, int age, int length,
-                              double dist, double share, RandomSource rng) {
+                              double dist, double share, SteamStyle style, RandomSource rng) {
         double left = Math.max(0.15, 1.0 - age / (double) Math.max(1, length));
-        double rate = (1.5 + cls) * share * lod(dist) * left;
-        float f = far(dist);
-        for (int i = count(rate, rng); i > 0; i--) {
-            double up = Math.max(0.15, height * 0.35 * left / 25.0);
-            float size = (1.2f + rng.nextFloat() * 0.8f + cls * 0.5f) * f;
-            Minecraft.getInstance().particleEngine.add(new GeothermalParticles.Column(level,
-                    x + rng.nextGaussian() * 0.3, y + rng.nextDouble() * 0.5, z + rng.nextGaussian() * 0.3,
-                    rng.nextGaussian() * 0.02, up * (0.7 + rng.nextDouble() * 0.6), rng.nextGaussian() * 0.02,
-                    size, 60 + rng.nextInt(30), 0.96f, 2.5f, 0.92f, 0.75f));
-        }
-        if (dist < 32 && rng.nextInt(3) == 0) {
-            add(level, ParticleTypes.CLOUD, x + rng.nextGaussian() * 0.3, y + 0.3, z + rng.nextGaussian() * 0.3,
-                    0.0, 0.08 + rng.nextDouble() * 0.05, 0.0);
+        if (height > 0) {
+            emitColumn(level, x, y, z, cls, height, dist, share * (0.28 + 0.65 * left), false, style, rng);
+            groundMist(level, x, y, z, dist, share * left, style, rng);
         }
         if (age % 40 == 0) {
             float volume = (cls == GeyserClass.SMALL ? 0.8f : cls == GeyserClass.MEDIUM ? 2.5f : 5.0f) * (float) left;
@@ -381,19 +393,57 @@ public final class ClientGeysers {
         }
     }
 
-    /** One puff of the column: shot to stop at about {@code top} blocks, the air slowing it as water slows. */
-    private static void column(ClientLevel level, double x, double y, double z, int top, int cls, double dist,
-                               RandomSource rng, float grey) {
-        int life = 32 + rng.nextInt(9);
-        float drag = 0.9f;
-        // Under drag alone a puff goes v0 (1 - drag^life) / (1 - drag) before it dies.
-        double reach = (1.0 - Math.pow(drag, life)) / (1.0 - drag);
-        double v0 = top * (0.75 + rng.nextDouble() * 0.3) / reach;
-        float size = (0.6f + rng.nextFloat() * 0.5f + 0.2f * cls) * far(dist);
-        double side = 0.03 + 0.01 * cls;
-        Minecraft.getInstance().particleEngine.add(new GeothermalParticles.Column(level,
-                x + rng.nextGaussian() * 0.15, y, z + rng.nextGaussian() * 0.15,
-                rng.nextGaussian() * side, v0, rng.nextGaussian() * side, size, life, drag, 2.4f, grey, 1.0f));
+    /** The water's curtain starts off axis. Pure steam starts at the mouth and billows out as it climbs. */
+    private static void emitColumn(ClientLevel level, double x, double y, double z, int cls, int height,
+                                   double dist, double share, boolean curtain, SteamStyle style, RandomSource rng) {
+        if (PUFFS.size() >= style.cap()) return;
+        BlockPos mouth = BlockPos.containing(x, y, z);
+        boolean loaded = level.hasChunk(mouth.getX() >> 4, mouth.getZ() >> 4);
+        float temperature = loaded ? level.getBiome(mouth).value().getBaseTemperature() : 0.8f;
+        // Sample light at the source once, instead of reading the world for every puff every frame.
+        int light = loaded ? LevelRenderer.getLightColor(level, mouth) : LightTexture.pack(0, 15);
+        double climate = Mth.clamp(1.0 + (0.8 - temperature) * 0.20
+                + style.rain() * 0.21 + (style.night() ? 0.12 : 0), 0.76, 1.35);
+        int target = cls == GeyserClass.SMALL ? 300 : cls == GeyserClass.MEDIUM ? 450 : 650;
+        double rate = target / (double) PUFF_LIFE * share * lod(dist) * style.density()
+                * (style.shaders() ? 0.66 : 1.0) * Math.sqrt(climate);
+        int life = (int) Math.round(PUFF_LIFE * climate);
+        int emit = Math.min(style.cap() - PUFFS.size(), count(rate, rng));
+        for (int i = 0; i < emit; i++) {
+            float angle = rng.nextFloat() * Mth.TWO_PI;
+            double dx = Mth.cos(angle), dz = Mth.sin(angle);
+            double start = (curtain ? 0.25 + 0.06 * cls : 0.06) + rng.nextDouble() * 0.12;
+            double spread = (0.55 + 0.19 * cls) * (0.45 + rng.nextDouble());
+            puff(level, x + dx * start, y, z + dz * start, height * (0.91 + 0.09 * rng.nextDouble()),
+                    dx * spread, dz * spread, style.windX(), style.windZ(), puffSize(dist, style, rng),
+                    life - 4 + rng.nextInt(9), light);
+        }
+    }
+
+    /** A little warm mist spreads along the ground below the mouth, visible only from close by. */
+    private static void groundMist(ClientLevel level, double x, double y, double z, double dist,
+                                   double share, SteamStyle style, RandomSource rng) {
+        if (dist > 32 || PUFFS.size() >= style.cap()
+                || rng.nextDouble() >= 0.28 * share * style.density() * (style.shaders() ? 0.66 : 1.0)) return;
+        float angle = rng.nextFloat() * Mth.TWO_PI;
+        double dx = Mth.cos(angle), dz = Mth.sin(angle);
+        double px = x + dx * 1.5, pz = z + dz * 1.5;
+        int bx = Mth.floor(px), bz = Mth.floor(pz);
+        if (!level.hasChunk(bx >> 4, bz >> 4)) return;
+        int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz);
+        if (ground < y - 5 || ground > y + 0.5) return;
+        int light = LevelRenderer.getLightColor(level, new BlockPos(bx, ground, bz));
+        puff(level, px, ground + 0.10, pz, 0.18, dx * 1.25, dz * 1.25,
+                style.windX() * 0.15, style.windZ() * 0.15, puffSize(dist, style, rng), 26, light);
+    }
+
+    private static void puff(ClientLevel level, double x, double y, double z, double height,
+                             double driftX, double driftZ, double windX, double windZ, float size, int life, int light) {
+        GeothermalParticles.Column puff = new GeothermalParticles.Column(level, x, y, z, height,
+                driftX, driftZ, windX, windZ, size, life, light);
+        PUFFS.addLast(puff);
+        Minecraft.getInstance().particleEngine.add(puff);
+        if (LOG) logMade++;
     }
 
     private static void play(ClientLevel level, double x, double y, double z, SoundEvent sound, float volume, float pitch, RandomSource rng) {

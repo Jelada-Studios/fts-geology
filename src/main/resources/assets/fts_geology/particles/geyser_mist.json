@@ -1,5 +1,29 @@
 {
   "textures": [
-    "fts_geology:geyser_mist"
+    "fts_geology:geyser_mist",
+    "fts_geology:geyser_steam_0_0",
+    "fts_geology:geyser_steam_0_1",
+    "fts_geology:geyser_steam_0_2",
+    "fts_geology:geyser_steam_0_3",
+    "fts_geology:geyser_steam_1_0",
+    "fts_geology:geyser_steam_1_1",
+    "fts_geology:geyser_steam_1_2",
+    "fts_geology:geyser_steam_1_3",
+    "fts_geology:geyser_steam_2_0",
+    "fts_geology:geyser_steam_2_1",
+    "fts_geology:geyser_steam_2_2",
+    "fts_geology:geyser_steam_2_3",
+    "fts_geology:geyser_steam_3_0",
+    "fts_geology:geyser_steam_3_1",
+    "fts_geology:geyser_steam_3_2",
+    "fts_geology:geyser_steam_3_3",
+    "fts_geology:geyser_steam_4_0",
+    "fts_geology:geyser_steam_4_1",
+    "fts_geology:geyser_steam_4_2",
+    "fts_geology:geyser_steam_4_3",
+    "fts_geology:geyser_steam_5_0",
+    "fts_geology:geyser_steam_5_1",
+    "fts_geology:geyser_steam_5_2",
+    "fts_geology:geyser_steam_5_3"
   ]
 }

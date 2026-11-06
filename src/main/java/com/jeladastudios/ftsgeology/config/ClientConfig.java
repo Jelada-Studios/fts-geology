@@ -20,6 +20,9 @@ public final class ClientConfig {
     public static final ModConfigSpec.BooleanValue RIVER_DEBRIS;
     public static final ModConfigSpec.BooleanValue ERUPTION_CLOUDS;
     public static final ModConfigSpec.IntValue SOUND_STREAMS;
+    public static final ModConfigSpec.DoubleValue GEYSER_STEAM_DENSITY;
+    public static final ModConfigSpec.IntValue GEYSER_STEAM_MAX_PARTICLES;
+    public static final ModConfigSpec.BooleanValue GEYSER_STEAM_SHADER_REDUCTION;
 
     static {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
@@ -56,6 +59,17 @@ public final class ClientConfig {
                 .comment("The cloud spreading off the top of an explosive eruption's column, seen from a long way off, and the",
                         "lightning in it. Big and few: turn it off if an eruption on the horizon costs you frames.")
                 .define("eruptionClouds", true);
+        b.pop();
+        b.push("geysers");
+        GEYSER_STEAM_DENSITY = b
+                .comment("Density of geyser steam: zero hides it, one is the normal amount.")
+                .defineInRange("geyserSteamDensity", 1.0, 0.0, 2.0);
+        GEYSER_STEAM_MAX_PARTICLES = b
+                .comment("Maximum number of geyser steam puffs alive on this client at once.")
+                .defineInRange("geyserSteamMaxParticles", 1500, 0, 1500);
+        GEYSER_STEAM_SHADER_REDUCTION = b
+                .comment("Draw fewer and smaller steam puffs while a shader pack is active.")
+                .define("geyserSteamShaderReduction", true);
         b.pop();
         b.push("sound");
         SOUND_STREAMS = b
