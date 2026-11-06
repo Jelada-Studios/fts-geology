@@ -471,8 +471,17 @@ public final class HotSpringSites {
         if (ground == Integer.MIN_VALUE) return unbuilt(x, z, "no ground for the pool");
         if (ground <= level.getSeaLevel() + 2) return unbuilt(x, z, "pool at sea level");
         if (overCrack(x, z, Math.max(maxStage, stage))) return unbuilt(x, z, "a rift's crack under the pool");
+        // SPRING_FOOTING: no bigger a pool than the slope under it allows; none on a mountainside.
+        if (footing() && Math.max(maxStage, stage) < HotSpringShape.GIANT_STAGE) {
+            int fit = fittingStage(level, x, z, Math.max(maxStage, stage));
+            if (fit < 1) return unbuilt(x, z, "a slope under the pool");
+            maxStage = Math.min(maxStage, fit);
+            stage = Math.min(stage, fit);
+        }
 
-        BlockPos source = place(level, new BlockPos(x, ground, z), ground, maxStage);
+        BlockPos source = place(level, new BlockPos(x, ground, z), ground, maxStage,
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                        com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.DEEP_SPRINGS));
         if (source == null) return unbuilt(x, z, "nowhere to seat the source");
         if (!(level.getBlockEntity(source) instanceof SpringSourceBlockEntity be)) return unbuilt(x, z, "source did not seat");
 
@@ -487,6 +496,42 @@ public final class HotSpringSites {
         boreConduit(level, source, HotSpringShape.springForm() && be.waterLine() != Integer.MIN_VALUE
                 ? Math.min(ground, be.waterLine() - SpringForm.FUNNEL_CAP) : ground);
         return be;
+    }
+
+    /** Whether a world's water bodies under springs and geysers are hollows of their own shape (NATURAL_CHAMBERS). */
+    static boolean chambers() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.NATURAL_CHAMBERS);
+    }
+
+    /** Whether a world's pools fit the slope under them (SPRING_FOOTING). */
+    static boolean footing() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SPRING_FOOTING);
+    }
+
+    /** The least a pool's reach may rise or fall across, blocks, and the most as a share of its reach. */
+    static final int FOOT_SPREAD_MIN = 3;
+    static final double FOOT_SLOPE = 0.3;
+
+    /**
+     * The biggest stage, at most {@code most}, whose reach (edge and apron) the land here rises or falls across by no more
+     * than {@link #FOOT_SLOPE} of it (at least {@link #FOOT_SPREAD_MIN}), read at the reach and half of it; 0 where not
+     * even a first stage's does.
+     */
+    static int fittingStage(ServerLevel level, int x, int z, int most) {
+        for (int st = most; st >= 1; st--) {
+            int reach = (int) Math.ceil(HotSpringShape.radiusFor(st) * 1.34) + SpringForm.apronReach(st);
+            int spread = Math.max(BlockGeysers.mapSpread(level, x, z, reach),
+                    BlockGeysers.mapSpread(level, x, z, Math.max(2, reach / 2)));
+            if (spread <= footSpread(reach)) return st;
+        }
+        return 0;
+    }
+
+    /** The most the land may rise or fall across a pool's reach, blocks. */
+    static int footSpread(int reach) {
+        return Math.max(FOOT_SPREAD_MIN, (int) Math.ceil(FOOT_SLOPE * reach));
     }
 
     private static SpringSourceBlockEntity unbuilt(int x, int z, String why) {
@@ -597,18 +642,34 @@ public final class HotSpringSites {
      * @param groundY surface height there, which fixes how deep the line is seated
      */
     static BlockPos place(ServerLevel level, BlockPos at, int groundY, int maxStage) {
+        return place(level, at, groundY, maxStage, false);
+    }
+
+    /** The fewest blocks over the world's floor a deep source sits (DEEP_SPRINGS), and how many more at most. */
+    static final int DEEP_FLOOR = 8, DEEP_SPREAD = 12;
+
+    /** As above; {@code deep}: as deep as a geyser's water, a little over the world's floor (DEEP_SPRINGS). */
+    static BlockPos place(ServerLevel level, BlockPos at, int groundY, int maxStage, boolean deep) {
         // Seated below the water table, since that is what feeds it: as deep as usual, or deeper under dry ground
         // where the table is far down. Pulled up where the world floor is close; refused only if it cannot sit
         // deeper than a quake digs.
         int table = com.jeladastudios.ftsgeology.hydrology.WaterTable.tableY(level, at.getX(), at.getZ());
         int y = Math.max(Math.min(groundY - SOURCE_DEPTH, table - 20), level.getMinBuildHeight() + 5);
+        if (deep) {
+            int j = (int) (SeedHash.rand01(SeedHash.hash(level.getSeed(), at.getX(), at.getZ(), 0xDEE9L)) * (DEEP_SPREAD + 1));
+            y = Math.min(y, level.getMinBuildHeight() + DEEP_FLOOR + Math.min(DEEP_SPREAD, j));
+        }
         if (groundY - y < MIN_SOURCE_DEPTH) return null;           // too shallow a world here
         BlockPos src = new BlockPos(at.getX(), y, at.getZ());
         BlockState existing = level.getBlockState(src);
         if (existing.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(existing)) return null;
 
         // Full of water under a spring (SPRING_PIPES): an air layer at its top took the pipe's water under Flowing Fluids.
-        buildReservoir(level, src, ModBlocks.SPRING_SOURCE.get().defaultBlockState(), 2, 3, pipes());
+        if (chambers()) {
+            NaturalChamber.build(level, src, ModBlocks.SPRING_SOURCE.get().defaultBlockState(), 2, 3, pipes() ? 3 : 2);
+        } else {
+            buildReservoir(level, src, ModBlocks.SPRING_SOURCE.get().defaultBlockState(), 2, 3, pipes());
+        }
         if (level.getBlockEntity(src) instanceof SpringSourceBlockEntity be) {
             be.setMaxStage(maxStage);
         }
