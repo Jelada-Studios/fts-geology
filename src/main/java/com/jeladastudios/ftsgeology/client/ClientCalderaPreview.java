@@ -11,7 +11,7 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
@@ -34,10 +34,7 @@ import java.util.Random;
 public final class ClientCalderaPreview {
     private static final int COLUMN_LOBES = 15, CANOPY_LOBES = 18, FRONT_LOBES = 24;
     private static final double FULL_DETAIL = 3_000, MEDIUM_DETAIL = 7_000;
-    private static final int COARSE_SIDES = 8, FINE_SIDES = 16;
     private static final double TAU = Math.PI * 2;
-    private static final int MESH_VARIANTS = 8, STRIDE = 5;
-    private static final float[][] COARSE_MESHES = meshes(COARSE_SIDES), FINE_MESHES = meshes(FINE_SIDES);
     private static Scene active;
 
     private ClientCalderaPreview() {}
@@ -96,7 +93,6 @@ public final class ClientCalderaPreview {
         double distance = Math.hypot(x, z);
         if (distance > CalderaTimeline.SIGHT) return;
         int step = distance < FULL_DETAIL ? 1 : distance < MEDIUM_DETAIL ? 2 : 3;
-        int sides = step == 1 ? FINE_SIDES : COARSE_SIDES;
         float opacity = (float) frame.opacity();
         List<Shell> shells = new ArrayList<>(COLUMN_LOBES + CANOPY_LOBES + FRONT_LOBES + 2);
         double rise = Math.max(80, frame.rise() * CalderaTimeline.COLUMN_HEIGHT);
@@ -106,6 +102,7 @@ public final class ClientCalderaPreview {
         // A broad dark stem under moving, increasingly wide billows. Every LOD keeps the main stem.
         add(shells, x + windX * 0.12, y + rise * 0.42, z + windZ * 0.12,
                 255, rise * 0.55 + 70, 235, 0.27f, opacity * 0.92f, 0.8);
+        add(shells, x, y + 100, z, 360, 265, 345, 0.38f, opacity * 0.95f, 2.2);
         for (int i = 0; i < scene.column().length; i += step) {
             Lobe lobe = scene.column()[i];
             double h = (i + 0.6) / scene.column().length;
@@ -122,15 +119,15 @@ public final class ClientCalderaPreview {
             double radius = 360 + CalderaTimeline.UMBRELLA_RADIUS * frame.umbrella();
             double top = y + rise;
             float cloudAlpha = opacity * (float) Math.min(1, frame.umbrella() * 4);
-            add(shells, x + windX, top, z + windZ, radius, 210 + 330 * frame.umbrella(),
-                    radius * 0.74, 0.43f, cloudAlpha * 0.90f, 1.1);
+            add(shells, x + windX, top, z + windZ, radius * 0.66, 290 + 610 * frame.umbrella(),
+                    radius * 0.54, 0.43f, cloudAlpha * 0.90f, 1.1);
             for (int i = 0; i < scene.canopy().length; i += step) {
                 Lobe lobe = scene.canopy()[i];
                 double reach = radius * lobe.reach() * 0.72;
                 double bulk = radius * lobe.bulk() * (0.29 + 0.025 * step);
                 add(shells, x + windX + Math.cos(lobe.angle()) * reach,
-                        top + 95 + 150 * Math.sin(lobe.phase()), z + windZ + Math.sin(lobe.angle()) * reach * 0.76,
-                        bulk, (200 + 340 * frame.umbrella()) * lobe.bulk(), bulk * 0.82,
+                        top + 40 + 520 * Math.sin(lobe.phase()) * frame.umbrella(), z + windZ + Math.sin(lobe.angle()) * reach * 0.76,
+                        bulk, (220 + 600 * frame.umbrella()) * lobe.bulk(), bulk * 0.82,
                         0.55f, cloudAlpha * 0.83f, lobe.phase());
             }
         }
@@ -152,7 +149,7 @@ public final class ClientCalderaPreview {
         shells.sort(Comparator.comparingDouble(Shell::depth).reversed());
         double scale = 48 / (distance + Math.abs(y) + CalderaTimeline.UMBRELLA_RADIUS
                 + CalderaTimeline.COLUMN_HEIGHT + 2_500);
-        draw(event.getPoseStack().last().pose(), shells, sides, scale);
+        draw(event.getPoseStack().last().pose(), shells, scale, age / 20.0, y, rise);
     }
 
     private static void add(List<Shell> shells, double x, double y, double z, double rx, double ry, double rz,
@@ -160,80 +157,54 @@ public final class ClientCalderaPreview {
         shells.add(new Shell(x, y, z, rx, ry, rz, shade, alpha, phase, x * x + y * y + z * z));
     }
 
-    private static void draw(Matrix4f pose, List<Shell> shells, int sides, double scale) {
-        float fogStart = RenderSystem.getShaderFogStart(), fogEnd = RenderSystem.getShaderFogEnd();
+    private static void draw(Matrix4f pose, List<Shell> shells, double scale, double seconds,
+                             double groundY, double rise) {
+        ShaderInstance shader = CalderaCloudShader.shader();
+        if (shader == null) return;
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.depthMask(false);
         RenderSystem.disableDepthTest();
-        RenderSystem.enableCull();
-        RenderSystem.setShaderFogStart(128);
-        RenderSystem.setShaderFogEnd(256);
+        RenderSystem.disableCull();
         try {
-            RenderSystem.setShader(GameRenderer::getPositionColorShader);
+            shader.safeGetUniform("PlumeTime").set((float) seconds);
+            RenderSystem.setShader(() -> shader);
             BufferBuilder buffer = Tesselator.getInstance().getBuilder();
-            buffer.begin(VertexFormat.Mode.TRIANGLES, DefaultVertexFormat.POSITION_COLOR);
-            for (Shell shell : shells) shell(buffer, pose, shell, sides, scale);
+            buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+            for (Shell shell : shells) billboard(buffer, pose, shell, scale, seconds, groundY, rise);
             BufferUploader.drawWithShader(buffer.end());
         } finally {
-            RenderSystem.setShaderFogStart(fogStart);
-            RenderSystem.setShaderFogEnd(fogEnd);
+            RenderSystem.enableCull();
             RenderSystem.enableDepthTest();
             RenderSystem.depthMask(true);
             RenderSystem.disableBlend();
         }
     }
 
-    /** Templates are made once. A frame only stretches and colours the seeded shells. */
-    private static float[][] meshes(int sides) {
-        float[][] meshes = new float[MESH_VARIANTS][];
-        for (int variant = 0; variant < meshes.length; variant++) {
-            float[] mesh = new float[4 * sides * 6 * STRIDE];
-            double phase = variant * TAU / meshes.length;
-            int i = 0;
-            for (int band = 0; band < 4; band++) {
-                double low = Math.PI * (band / 4.0 - 0.5);
-                double high = Math.PI * ((band + 1) / 4.0 - 0.5);
-                for (int side = 0; side < sides; side++) {
-                    double a = side * TAU / sides, b = (side + 1) * TAU / sides;
-                    i = point(mesh, i, low, a, phase);
-                    i = point(mesh, i, high, b, phase);
-                    i = point(mesh, i, low, b, phase);
-                    i = point(mesh, i, low, a, phase);
-                    i = point(mesh, i, high, a, phase);
-                    i = point(mesh, i, high, b, phase);
-                }
-            }
-            meshes[variant] = mesh;
-        }
-        return meshes;
+    /** Project each ellipsoid onto the camera plane and shade it in screen-resolution fragments. */
+    private static void billboard(BufferBuilder buffer, Matrix4f pose, Shell shell, double scale,
+                                  double seconds, double groundY, double rise) {
+        float x = (float) ((pose.m00() * shell.x() + pose.m10() * shell.y() + pose.m20() * shell.z()) * scale
+                + pose.m30());
+        float y = (float) ((pose.m01() * shell.x() + pose.m11() * shell.y() + pose.m21() * shell.z()) * scale
+                + pose.m31());
+        float z = (float) ((pose.m02() * shell.x() + pose.m12() * shell.y() + pose.m22() * shell.z()) * scale
+                + pose.m32());
+        if (z >= -0.05f) return;
+        float rx = extent(pose.m00(), pose.m10(), pose.m20(), shell, scale);
+        float ry = extent(pose.m01(), pose.m11(), pose.m21(), shell, scale);
+        float seed = (float) (shell.phase() / TAU);
+        double relativeHeight = Math.abs(shell.y() - groundY) / Math.max(400, rise * 0.40);
+        float heat = (float) (Math.max(0, 1 - relativeHeight) * (0.2 + 0.8 * Math.exp(-seconds / 65)));
+        float opacity = shell.alpha();
+        buffer.vertex(x - rx, y - ry, z).uv(0, 0).color(shell.shade(), heat, seed, opacity).endVertex();
+        buffer.vertex(x + rx, y - ry, z).uv(1, 0).color(shell.shade(), heat, seed, opacity).endVertex();
+        buffer.vertex(x + rx, y + ry, z).uv(1, 1).color(shell.shade(), heat, seed, opacity).endVertex();
+        buffer.vertex(x - rx, y + ry, z).uv(0, 1).color(shell.shade(), heat, seed, opacity).endVertex();
     }
 
-    private static int point(float[] mesh, int i, double lat, double angle, double phase) {
-        double vertical = Math.sin(lat);
-        double rough = 1 + 0.13 * Math.sin(angle * 5 + phase) + 0.06 * Math.cos(angle * 9 - phase);
-        double horizontal = Math.cos(lat) * rough;
-        double x = Math.cos(angle) * horizontal;
-        mesh[i++] = (float) x;
-        mesh[i++] = (float) vertical;
-        mesh[i++] = (float) (Math.sin(angle) * horizontal);
-        mesh[i++] = (float) (0.81 + 0.19 * vertical + 0.10 * x);
-        mesh[i++] = (float) (0.48 + 0.31 * Math.cos(lat));
-        return i;
-    }
-
-    private static void shell(BufferBuilder buffer, Matrix4f pose, Shell shell, int sides, double scale) {
-        float[][] meshes = sides == FINE_SIDES ? FINE_MESHES : COARSE_MESHES;
-        float[] mesh = meshes[Math.min(meshes.length - 1, (int) (shell.phase() / TAU * meshes.length))];
-        float x = (float) (shell.x() * scale), y = (float) (shell.y() * scale), z = (float) (shell.z() * scale);
-        float rx = (float) (shell.rx() * scale), ry = (float) (shell.ry() * scale), rz = (float) (shell.rz() * scale);
-        for (int i = 0; i < mesh.length; i += STRIDE) {
-            float px = x + mesh[i] * rx, py = y + mesh[i + 1] * ry, pz = z + mesh[i + 2] * rz;
-            float shade = shell.shade() * mesh[i + 3];
-            buffer.vertex(pose.m00() * px + pose.m10() * py + pose.m20() * pz + pose.m30(),
-                            pose.m01() * px + pose.m11() * py + pose.m21() * pz + pose.m31(),
-                            pose.m02() * px + pose.m12() * py + pose.m22() * pz + pose.m32())
-                    .color(shade, shade * 0.95f, shade * 0.91f, shell.alpha() * mesh[i + 4]).endVertex();
-        }
+    private static float extent(double a, double b, double c, Shell shell, double scale) {
+        double x = a * shell.rx(), y = b * shell.ry(), z = c * shell.rz();
+        return (float) (Math.sqrt(x * x + y * y + z * z) * scale);
     }
 }
