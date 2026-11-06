@@ -109,7 +109,7 @@ public final class GeyserCommands {
                     ? requestedMagnitude
                     : GeyserCoreBlockEntity.MIN_MAGNITUDE + level.random.nextInt(8); // 5–12 by default
 
-            boolean placed = SurfaceFeatures.forcePlace(level, corePos, magnitude, level.random);
+            boolean placed = SurfaceFeatures.forcePlace(level, corePos, magnitude, level.random, true);
             if (placed) {
                 final int mag = magnitude;
                 source.sendSuccess(() -> Component.translatable("command.fts_geology.geyser_magnitude_s_placed_at_s_s_s_it_wi", mag, corePos.getX(), coreY, corePos.getZ()), true);

@@ -277,11 +277,17 @@ public final class SurfaceFeatures {
      * as natural generation.
      */
     public static boolean forcePlace(ServerLevel level, BlockPos corePos, int magnitude, RandomSource rng) {
+        return forcePlace(level, corePos, magnitude, rng, false);
+    }
+
+    /** Allows placement commands to use natural packed mud for the geyser's surface deposits. */
+    public static boolean forcePlace(ServerLevel level, BlockPos corePos, int magnitude, RandomSource rng,
+                                     boolean allowPackedMud) {
         int maxY = GeyserConfig.RETROGEN_MAX_Y.get();
         int chamberH = GeyserConfig.CHAMBER_TARGET_HEIGHT.get();
         if (corePos.getY() + chamberH + 1 >= maxY) return false;        // must fit below the ceiling
         if (corePos.getY() <= level.getMinBuildHeight() + 1) return false; // no room beneath for the heat source
-        buildSystem(level, corePos, chamberH, magnitude, rng, true);
+        buildSystem(level, corePos, chamberH, magnitude, rng, allowPackedMud);
         return true;
     }
 
