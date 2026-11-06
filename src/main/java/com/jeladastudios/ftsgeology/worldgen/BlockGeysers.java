@@ -159,7 +159,70 @@ public final class BlockGeysers {
             if (!s.isAir() && !TerrainProbe.isVegetation(s) && !s.is(Blocks.SNOW)) return refused();
             level.setBlock(p, nozzle.setValue(GeyserNozzleBlock.PART, parts[i]), FLAGS);
         }
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BLOCK_GEYSER_PIPES)) pipe(level, x, g, z, cls);
         return true;
+    }
+
+    /** How deep a block geyser's pipe goes under its mouth's ground, by class: 12 to 16 for a small one, 16 to 20 for a middling one. */
+    static int pipeDepth(long seed, int x, int z, int cls) {
+        return (cls == GeyserClass.MEDIUM ? 16 : 12) + (int) (SeedHash.rand01(SeedHash.hash(seed, x, z, SALT + 9)) * 5);
+    }
+
+    /**
+     * The pipe under a block geyser (BLOCK_GEYSER_PIPES), for the look of it: a column of water from the block under its
+     * mouth's ground down {@link #pipeDepth} blocks, a small pocket at its foot (a plus a block high under a small one,
+     * three by three and two high under a middling one), every open side round it skinned in sinter first, so it stands
+     * closed and Flowing Fluids has nowhere to run it out to. The mouth's ground over it is the neck. The geyser plays on
+     * its own clock as before; nothing reads the pipe. Stops short where it meets bedrock, a block entity or a player's
+     * block, and is not laid at all under six blocks.
+     */
+    static void pipe(ServerLevel level, int x, int g, int z, int cls) {
+        int bottom = Math.max(g - pipeDepth(level.getSeed(), x, z, cls), level.getMinBuildHeight() + 6);
+        java.util.List<BlockPos> cells = new java.util.ArrayList<>();
+        for (int y = g - 1; y >= bottom; y--) {
+            BlockPos p = new BlockPos(x, y, z);
+            if (!fits(level.getBlockState(p))) break;
+            cells.add(p);
+        }
+        if (cells.size() < 6) return;
+        BlockPos foot = cells.get(cells.size() - 1);
+        int r = cls == GeyserClass.MEDIUM ? 1 : 0;
+        for (int dy = 0; dy <= (cls == GeyserClass.MEDIUM ? 1 : 0); dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dx == 0 && dz == 0) continue;
+                    if (r == 0 && dx != 0 && dz != 0) continue;           // a plus under a small one
+                    BlockPos p = foot.offset(dx, dy, dz);
+                    if (fits(level.getBlockState(p))) cells.add(p);
+                }
+            }
+        }
+        java.util.Set<Long> in = new java.util.HashSet<>();
+        for (BlockPos p : cells) in.add(p.asLong());
+        BlockState skin = ModBlocks.SINTER.get().defaultBlockState();
+        for (BlockPos p : cells) {
+            for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+                BlockPos q = p.relative(d);
+                if (in.contains(q.asLong())) continue;
+                BlockState s = level.getBlockState(q);
+                if (!(s.isAir() || !s.getFluidState().isEmpty() || TerrainProbe.isVegetation(s))) continue;
+                if (s.hasBlockEntity() || EruptionHandler.isPlayerPlaced(s) && s.getFluidState().isEmpty()) continue;
+                if (!s.getFluidState().isEmpty()) level.setBlock(q, Blocks.AIR.defaultBlockState(), FLAGS);
+                level.setBlock(q, skin, FLAGS);
+            }
+        }
+        BlockState water = Blocks.WATER.defaultBlockState();
+        for (int i = cells.size() - 1; i >= 0; i--) {
+            BlockPos p = cells.get(i);
+            if (!level.getBlockState(p).getFluidState().isEmpty()) level.setBlock(p, Blocks.AIR.defaultBlockState(), FLAGS);
+            level.setBlock(p, water, FLAGS);
+        }
+    }
+
+    /** Whether the pipe may take this block: not bedrock, a block entity or a player's. */
+    private static boolean fits(BlockState s) {
+        return !s.is(Blocks.BEDROCK) && !s.hasBlockEntity() && !(EruptionHandler.isPlayerPlaced(s) && s.getFluidState().isEmpty());
     }
 
     private static boolean refused() {
