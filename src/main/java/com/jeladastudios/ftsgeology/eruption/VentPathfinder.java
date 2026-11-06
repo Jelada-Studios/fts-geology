@@ -86,7 +86,7 @@ public final class VentPathfinder {
             // Nor a turbine capping the vent: it is meant to be there, and the core does not erupt under one.
             if (s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.GEOTHERMAL_TURBINE.get())) break;
 
-            boolean easy = EruptionHandler.isNaturalTerrain(s);   // soft/natural terrain clears readily
+            boolean easy = EruptionHandler.isNaturalForVent(s);   // soft/natural terrain clears readily
             boolean force = GeyserConfig.VENT_BREAKS_OBSTRUCTIONS.get()
                     && pressure >= GeyserConfig.VENT_FORCE_BREACH_PRESSURE.get();
             if (easy || force) {

@@ -600,6 +600,24 @@ public final class EruptionHandler {
             "concrete", "glazed", "stripped_", "lamp", "lantern", "pillar", "carved_", "_glass", "shingle", "plaster"};
 
     /**
+     * Active vents can bore through untagged mod ores as well as ordinary terrain. Keep this
+     * extra name rule here so the shared terrain classifier still serves worldgen unchanged.
+     */
+    static boolean isNaturalForVent(BlockState s) {
+        if (s.hasBlockEntity()) return false;
+        if (isNaturalTerrain(s)) return true;
+        net.minecraft.resources.ResourceLocation id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(s.getBlock());
+        return modOreByName(id.getNamespace(), id.getPath());
+    }
+
+    /** Recognises raw ore names from any namespace, excluding worked forms. */
+    static boolean modOreByName(String namespace, String path) {
+        for (String mark : WORKED_MARKS) if (path.contains(mark)) return false;
+        if (path.contains("slab") || path.contains("stairs") || path.contains("wall")) return false;
+        return path.startsWith("resource_") || path.contains("_ore_") || path.endsWith("_ore");
+    }
+
+    /**
      * Rock other mods lay down in the ground that no tag here names: rock salt, rough gem stone, raw ore. By name,
      * and never a worked form of it -- rock salt bricks and polished rock salt are builds.
      */
