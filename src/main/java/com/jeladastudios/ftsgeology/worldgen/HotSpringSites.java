@@ -553,6 +553,13 @@ public final class HotSpringSites {
         BlockState water = Blocks.WATER.defaultBlockState();
         BlockState skin = (ThermalDeposit.travertine(level, x, z) ? ModBlocks.TRAVERTINE.get() : ModBlocks.SINTER.get())
                 .defaultBlockState();
+        // NATURAL_PIPES: up along a wandering way (NaturalPipe), held a block inside the source's chunk, into the neck.
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.NATURAL_PIPES)) {
+            int minX = (x & ~15) + 1, minZ = (z & ~15) + 1;
+            return NaturalPipe.lay(level, NaturalPipe.course(level.getSeed(), x, z, source.getY() + 4, floor - 1, false,
+                    minX, minX + 13, minZ, minZ + 13), skin);
+        }
         int set = 0;
         // Top down: the cells that change are at the top, where the last build floored over the pipe.
         for (int y = floor - 1; y >= source.getY() + 4; y--) {

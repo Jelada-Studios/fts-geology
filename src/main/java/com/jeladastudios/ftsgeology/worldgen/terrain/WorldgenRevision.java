@@ -481,8 +481,28 @@ public final class WorldgenRevision {
      * done so in every world since round 220.
      */
     public static final int GEYSER_MUD = 55;
+    /**
+     * A small block geyser stood by two springs in five, wherever the spring was: on a lone spring high on a mountain its
+     * flat sat on a ledge of a steep meadow. Now it stands only on a geothermal field's floor, its odds falling with the
+     * floor's depth, and not where the land within eight blocks rises or falls more than three
+     * (BlockGeysers.inField); a cored geyser is not sited on such a slope either (SurfaceFeatures).
+     */
+    public static final int GEYSER_FIELDS = 56;
+    /**
+     * A cored geyser's pipe was bored up through the rock a few blocks an eruption, so a new geyser played into caves for
+     * its first plays; a block geyser's and a hot spring's pipe went dead straight down. Now a cored geyser's pipe is laid
+     * whole with it, from its chamber to its mouth, and the three wander a block or two off their column and back, a long
+     * one with a side chamber or two (NaturalPipe).
+     */
+    public static final int NATURAL_PIPES = 56;
+    /**
+     * A geyser's cone and its flat of sinter were round, and the flat ended on a line in the grass. Now they are drawn out
+     * down the slope the water runs off, their edge in a few lobes, and past it crust comes and goes and runs on downhill
+     * in a strip (GeyserShape); cones grown later keep the plan.
+     */
+    public static final int CONE_SHAPES = 56;
     /** What a world made now gets. */
-    public static final int CURRENT = 55;
+    public static final int CURRENT = 56;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

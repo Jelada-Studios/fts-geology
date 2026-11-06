@@ -95,6 +95,49 @@ public final class BlockGeysers {
         return 0.0;
     }
 
+    /**
+     * Of the lattice's places on a field's floor, the share that keeps its geyser where the floor is full
+     * (GEYSER_FIELDS); it falls with the floor to none at its edge. A spring by itself on a mountain has none.
+     */
+    static final double FIELD_SHARE = 0.5;
+    /** How far round a place the land is read for a slope, and the most it may rise or fall there (GEYSER_FIELDS). */
+    static final int SLOPE_REACH = 8, SLOPE_MOST = 3;
+
+    /**
+     * Whether a place keeps its geyser in a world made with GEYSER_FIELDS. Geysers crowd a few fields on a basin's floor,
+     * as Yellowstone holds half the world's: the floor's depth ({@link GeothermalBasin#springFloor}) sets the odds. The
+     * slope is read off the land as the generator lays it, eight places round at {@link #SLOPE_REACH}: a geyser's flat
+     * fitted on a ledge of a steep meadow read as a thing set down on the hill.
+     */
+    static boolean inField(ServerLevel level, int x, int z) {
+        double floor = GeothermalBasin.springFloor(level, x, z);
+        if (floor <= 0.0) return false;
+        if (SeedHash.rand01(SeedHash.hash(level.getSeed(), x, z, SALT + 11)) >= FIELD_SHARE * floor) return false;
+        return mapSpread(level, x, z, SLOPE_REACH) <= SLOPE_MOST;
+    }
+
+    /**
+     * The most the land rises or falls among eight places round x, z at a distance, blocks: the ground as it stands where
+     * its chunk is loaded, else as the generator lays it. On the server's thread the generator's answer is its light
+     * tiles' (ServerThreadGround), smoother than the land: a mountainside read four blocks of fall where it had eleven.
+     */
+    static int mapSpread(ServerLevel level, int x, int z, int reach) {
+        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+        for (int k = 0; k < 8; k++) {
+            double a = k * Math.PI / 4;
+            int px = x + (int) Math.round(reach * Math.cos(a)), pz = z + (int) Math.round(reach * Math.sin(a));
+            boolean loaded = com.jeladastudios.ftsgeology.util.Loaded.at(level, px, pz);
+            // A pool's or a stream's bed is not the land's slope.
+            if (loaded && TerrainProbe.hasFluidAbove(level, px, pz)) continue;
+            int g = loaded ? TerrainProbe.groundY(level, px, pz) : Integer.MIN_VALUE;
+            if (g == Integer.MIN_VALUE) g = ExplosionCraters.exactTop(level, px, pz);
+            if (g == Integer.MIN_VALUE) continue;
+            lo = Math.min(lo, g);
+            hi = Math.max(hi, g);
+        }
+        return hi < lo ? 0 : hi - lo;
+    }
+
     /** Builds one if the ground here takes it: flat, dry, natural, silica. */
     static boolean build(ServerLevel level, int x, int z, int cls) {
         int r = reach(cls);
@@ -105,6 +148,10 @@ public final class BlockGeysers {
         }
         // Carbonate water does not spout: no geyser on a travertine country.
         if (ThermalDeposit.travertine(level, x, z)) return refused();
+        // GEYSER_FIELDS: on a field's floor only, fewer there, and not on a mountainside's ledge.
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_FIELDS)
+                && !inField(level, x, z)) return refused();
         int g = TerrainProbe.groundY(level, x, z);
         if (g == Integer.MIN_VALUE || g <= level.getSeaLevel() + 1) return refused();
         if (level.getBlockState(new BlockPos(x, g + 1, z)).is(ModBlocks.GEYSER_NOZZLE.get())) return false;   // built already
@@ -122,13 +169,23 @@ public final class BlockGeysers {
             }
         }
         HotSpringSites.clearCanopy(level, x, z, r + 2);
-        for (int dx = -r; dx <= r; dx++) {
-            for (int dz = -r; dz <= r; dz++) {
-                double d = Math.sqrt(dx * dx + dz * dz);
+        // CONE_SHAPES: a middling one's flat drawn out downhill and lobed, out to the edge of the ground read for it.
+        GeyserShape shape = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CONE_SHAPES) ? GeyserShape.at(level, x, z) : null;
+        int span = shape != null && cls == GeyserClass.MEDIUM ? r + 2 : r;
+        for (int dx = -span; dx <= span; dx++) {
+            for (int dz = -span; dz <= span; dz++) {
+                double d = shape == null ? Math.sqrt(dx * dx + dz * dz) : shape.distance(dx, dz);
                 // A ragged edge to the middling one's flat, as GeyserPlatform's.
                 if (cls == GeyserClass.MEDIUM && d > r + 0.6 * (SeedHash.rand01(SeedHash.hash(level.getSeed(), x + dx, z + dz, SALT + 7)) - 0.3)) continue;
                 int cx = x + dx, cz = z + dz;
                 int gg = TerrainProbe.groundY(level, cx, cz);
+                // Past the ground read for the flat: only level, dry, the land's own.
+                if (Math.max(Math.abs(dx), Math.abs(dz)) > r + 1) {
+                    if (gg == Integer.MIN_VALUE || Math.abs(gg - g) > 1 || TerrainProbe.hasFluidAbove(level, cx, cz)) continue;
+                    BlockState gs = level.getBlockState(new BlockPos(cx, gg, cz));
+                    if (gs.hasBlockEntity() || EruptionHandler.isPlayerPlaced(gs) || gs.is(Blocks.BEDROCK)) continue;
+                }
                 TerrainProbe.clearVegetation(level, cx, gg, cz, 3);
                 BlockPos ground = new BlockPos(cx, gg, cz);
                 boolean crust = d > r * 0.6 && SeedHash.rand01(SeedHash.hash(level.getSeed(), cx, cz, SALT + 8)) < 0.3;
@@ -159,6 +216,8 @@ public final class BlockGeysers {
             if (!s.isAir() && !TerrainProbe.isVegetation(s) && !s.is(Blocks.SNOW)) return refused();
             level.setBlock(p, nozzle.setValue(GeyserNozzleBlock.PART, parts[i]), FLAGS);
         }
+        // CONE_SHAPES: its edge fading into the land, a strip of crust on downhill.
+        if (shape != null) shape.fade(level, x, z, cls == GeyserClass.MEDIUM ? r + 0.3 : 1.6);
         if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BLOCK_GEYSER_PIPES)) pipe(level, x, g, z, cls);
         return true;
@@ -180,13 +239,26 @@ public final class BlockGeysers {
     static void pipe(ServerLevel level, int x, int g, int z, int cls) {
         int bottom = Math.max(g - pipeDepth(level.getSeed(), x, z, cls), level.getMinBuildHeight() + 6);
         java.util.List<BlockPos> cells = new java.util.ArrayList<>();
-        for (int y = g - 1; y >= bottom; y--) {
-            BlockPos p = new BlockPos(x, y, z);
-            if (!fits(level.getBlockState(p))) break;
-            cells.add(p);
+        BlockPos foot;
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.NATURAL_PIPES)) {
+            // Wandering a block or so off its column and back (NaturalPipe), top down to the first block it may not take.
+            java.util.List<BlockPos> course = NaturalPipe.course(level.getSeed(), x, z, bottom, g - 1, false,
+                    x - 2, x + 2, z - 2, z + 2);
+            int stop = Integer.MIN_VALUE;
+            for (BlockPos p : course) if (!fits(level.getBlockState(p))) stop = Math.max(stop, p.getY());
+            for (int i = course.size() - 1; i >= 0; i--) if (course.get(i).getY() > stop) cells.add(course.get(i));
+            if (g - 1 - Math.max(stop + 1, bottom) + 1 < 6) return;
+            foot = cells.get(cells.size() - 1);
+        } else {
+            for (int y = g - 1; y >= bottom; y--) {
+                BlockPos p = new BlockPos(x, y, z);
+                if (!fits(level.getBlockState(p))) break;
+                cells.add(p);
+            }
+            if (cells.size() < 6) return;
+            foot = cells.get(cells.size() - 1);
         }
-        if (cells.size() < 6) return;
-        BlockPos foot = cells.get(cells.size() - 1);
         int r = cls == GeyserClass.MEDIUM ? 1 : 0;
         for (int dy = 0; dy <= (cls == GeyserClass.MEDIUM ? 1 : 0); dy++) {
             for (int dx = -1; dx <= 1; dx++) {

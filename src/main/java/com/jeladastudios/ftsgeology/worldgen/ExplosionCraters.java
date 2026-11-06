@@ -300,6 +300,19 @@ public final class ExplosionCraters {
         return null;
     }
 
+    /**
+     * {@link #mapTop}, exact on the server's thread too: there the generator otherwise answers off its light tiles
+     * (ServerThreadGround), which read a mountainside some blocks smoother than it is.
+     */
+    static int exactTop(ServerLevel level, int x, int z) {
+        com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.enterExact();
+        try {
+            return mapTop(level, x, z);
+        } finally {
+            com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.exitExact();
+        }
+    }
+
     /** The top block of the ground at a column as the generator lays it, before anything is built on it. */
     static int mapTop(ServerLevel level, int x, int z) {
         if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {

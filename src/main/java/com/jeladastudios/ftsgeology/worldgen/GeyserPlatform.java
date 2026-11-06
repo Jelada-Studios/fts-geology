@@ -27,6 +27,9 @@ public final class GeyserPlatform {
         return com.jeladastudios.ftsgeology.eruption.GeyserClass.of(magnitude);
     }
 
+    /** How much further than its radius a flat drawn out downhill may reach, as a share of it (CONE_SHAPES). */
+    static final double REACH_PAST = 0.9;
+
     /** The flat's radius by size class, blocks. */
     static int radius(int sizeClass) {
         return sizeClass == 0 ? 2 : sizeClass == 1 ? 4 : 9;
@@ -42,12 +45,18 @@ public final class GeyserPlatform {
         int mouth = TerrainProbe.groundY(level, x, z);
         if (mouth == Integer.MIN_VALUE || mouth <= level.getSeaLevel()) return 0;
         if (TerrainProbe.hasFluidAbove(level, x, z)) return 0;
-        HotSpringSites.clearCanopy(level, x, z, r + 3);
+        // CONE_SHAPES: drawn out downhill, lobed, its edge fading into the land; held within REACH_PAST of a circle.
+        GeyserShape shape = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CONE_SHAPES) ? GeyserShape.at(level, x, z) : null;
+        int span = shape == null ? r + 1 : (int) Math.ceil((r + 1) * (1.0 + REACH_PAST));
+        HotSpringSites.clearCanopy(level, x, z, shape == null ? r + 3 : span + 2);
         int laid = 0;
-        for (int dx = -r - 1; dx <= r + 1; dx++) {
-            for (int dz = -r - 1; dz <= r + 1; dz++) {
+        for (int dx = -span; dx <= span; dx++) {
+            for (int dz = -span; dz <= span; dz++) {
                 if (Math.abs(dx) + Math.abs(dz) <= 1) continue;   // the mouth and the four beside it
-                double d = Math.sqrt(dx * dx + dz * dz);
+                double d = shape == null ? Math.sqrt(dx * dx + dz * dz) : shape.distance(dx, dz);
+                if (shape != null && (dx * dx + dz * dz > span * span
+                        || !com.jeladastudios.ftsgeology.util.Loaded.at(level, x + dx, z + dz))) continue;
                 // A ragged edge: the last block or so comes and goes.
                 double edge = r + 0.6 * (SeedHash.rand01(SeedHash.hash(level.getSeed(), x + dx, z + dz, 0x6E75L)) - 0.3);
                 if (d > edge) continue;
@@ -69,8 +78,10 @@ public final class GeyserPlatform {
                 laid++;
             }
         }
+        if (shape != null) laid += shape.fade(level, x, z, r + 0.3);
         // A tree left standing on the flat's edge dies (DEAD_TREES).
-        DeadTrees.inBox(level, x - r - 1, z - r - 1, 2 * r + 3, 2 * r + 3);
+        int box = shape == null ? r + 1 : span + 3;
+        DeadTrees.inBox(level, x - box, z - box, 2 * box + 1, 2 * box + 1);
         return laid;
     }
 }
