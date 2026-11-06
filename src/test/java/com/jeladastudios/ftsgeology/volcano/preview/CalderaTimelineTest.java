@@ -9,7 +9,7 @@ class CalderaTimelineTest {
     void frontGrowsOutwardsAndStopsAtTheTargetEllipse() {
         var before = CalderaTimeline.at(0);
         var middle = CalderaTimeline.at(800);
-        var settled = CalderaTimeline.at(3_500);
+        var settled = CalderaTimeline.at(CalderaTimeline.IGNITION_TICK + 4_100);
         assertEquals(0, before.front());
         assertTrue(middle.front() > before.front());
         assertTrue(middle.front() < settled.front());
@@ -38,11 +38,26 @@ class CalderaTimelineTest {
     }
 
     @Test
+    void terrainGlowOutlastsTheFlashAndThenFades() {
+        int ignition = CalderaTimeline.IGNITION_TICK;
+        assertEquals(0, CalderaTimeline.at(ignition - 1).terrainGlow());
+        var warm = CalderaTimeline.at(ignition + 400);
+        assertTrue(warm.terrainGlow() > 0.50);
+        assertTrue(warm.flash() < 0.001);
+        assertTrue(CalderaTimeline.at(ignition + 900).terrainGlow() < warm.terrainGlow());
+        assertEquals(0, CalderaTimeline.at(ignition + 1_800).terrainGlow());
+    }
+
+    @Test
     void columnStartsBeforeTheUmbrellaAndTheSceneExpires() {
         var rising = CalderaTimeline.at(200);
-        var full = CalderaTimeline.at(3_500);
+        var full = CalderaTimeline.at(CalderaTimeline.IGNITION_TICK + 4_700);
         assertTrue(rising.rise() > 0);
         assertEquals(0, rising.umbrella());
+        var developing = CalderaTimeline.at(CalderaTimeline.IGNITION_TICK + 1_300);
+        assertTrue(developing.rise() < 0.75);
+        assertTrue(developing.front() < 0.30);
+        assertEquals(1, CalderaTimeline.at(CalderaTimeline.IGNITION_TICK + 2_100).rise());
         assertEquals(4_000, full.rise() * CalderaTimeline.COLUMN_HEIGHT);
         assertEquals(1, full.umbrella());
         assertEquals(0, CalderaTimeline.at(-1).opacity());

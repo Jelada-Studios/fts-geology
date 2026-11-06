@@ -134,6 +134,14 @@
       ]
     },
     {
+      "name": "TerrainGlow",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0
+      ]
+    },
+    {
       "name": "Pass",
       "type": "int",
       "count": 1,

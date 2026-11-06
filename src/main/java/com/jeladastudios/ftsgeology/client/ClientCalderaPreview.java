@@ -63,7 +63,8 @@ public final class ClientCalderaPreview {
         }
 
         CalderaTimeline.Frame frame = CalderaTimeline.at(age);
-        if (frame.opacity() <= 0 || afterLevel && !shaderPack && frame.flash() < 0.004) return;
+        if (frame.opacity() <= 0
+                || afterLevel && !shaderPack && frame.flash() + frame.terrainGlow() < 0.004) return;
         Vec3 eye = event.getCamera().getPosition();
         double x = eye.x - (scene.origin().getX() + 0.5);
         double y = eye.y - scene.origin().getY();
@@ -96,6 +97,7 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("Detail").set((float) Math.max(0, Math.min(1, (9_000 - distance) / 7_000)));
         shader.safeGetUniform("Ignition").set((float) frame.prelude(), (float) frame.flash(),
                 (float) frame.blastSeconds());
+        shader.safeGetUniform("TerrainGlow").set((float) frame.terrainGlow());
         shader.safeGetUniform("Pass").set(sky ? 0 : shaderPack ? 2 : 1);
         if (afterLevel) {
             RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
