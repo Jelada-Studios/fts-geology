@@ -212,9 +212,64 @@ public final class SurfaceFeatures {
         if (!columnIsCarvable(level, corePos, chamberH, maxY)) return 0;
 
         int magnitude = pickMagnitude(rng);
+        // GEYSER_SITING: not where its flat and cone would stand mostly on what is not the land's own.
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_SITING)) {
+            int[] at = geyserSite(level, cp, worldX, worldZ, magnitude);
+            if (at == null) return 0;
+            if (at[0] != worldX || at[1] != worldZ) {
+                if (onNamedMountain(level, at[0], at[1])) return 0;
+                if (ExplosionCraters.near(level, at[0], at[1], 12) || GiantPools.near(level, at[0], at[1], 12)) return 0;
+                corePos = new BlockPos(at[0], coreY, at[1]);
+                if (!columnIsCarvable(level, corePos, chamberH, maxY)) return 0;
+            }
+        }
         buildSystem(level, corePos, chamberH, magnitude, rng);
         GeysersMod.LOGGER.debug("Geyser system (magnitude {}) placed at {}", magnitude, corePos);
         return 0;
+    }
+
+    /** The most of a natural geyser's footprint that may be ground not the land's own (GEYSER_SITING). */
+    static final double FOREIGN_MOST = 0.2;
+
+    /** Other places in the chunk a natural geyser is tried at when its first one is refused (GEYSER_SITING). */
+    private static final int SITE_TRIES = 4;
+
+    /**
+     * Where a natural geyser goes in this chunk (GEYSER_SITING): the place drawn, unless more than {@link #FOREIGN_MOST}
+     * of the ground its flat and cone cover tops out in blocks the land did not lay (a build, or a mod's packed mud, which
+     * the cone and flat step round, leaving a ragged hole); then the first of a few other places in the chunk, picked by
+     * the seed, that passes. Null where none does.
+     */
+    private static int[] geyserSite(ServerLevel level, ChunkPos cp, int x, int z, int magnitude) {
+        int reach = Math.max(com.jeladastudios.ftsgeology.eruption.GeyserCone.reach(magnitude), 2);
+        if (foreignShare(level, x, z, reach) <= FOREIGN_MOST) return new int[]{x, z};
+        for (int i = 0; i < SITE_TRIES; i++) {
+            long h = com.jeladastudios.ftsgeology.util.SeedHash.hash(level.getSeed(), cp.x, cp.z, 0x6E75E1L + i);
+            int ax = cp.getMinBlockX() + 2 + (int) (com.jeladastudios.ftsgeology.util.SeedHash.rand01(h) * 12);
+            int az = cp.getMinBlockZ() + 2 + (int) (com.jeladastudios.ftsgeology.util.SeedHash.rand01(h * 31 + 7) * 12);
+            if (foreignShare(level, ax, az, reach) <= FOREIGN_MOST) return new int[]{ax, az};
+        }
+        return null;
+    }
+
+    /**
+     * The share of the columns within a reach of a place, every second one read, whose top is a block the land did not
+     * lay ({@link EruptionHandler#isPlayerPlaced}). Columns in chunks not loaded are not read.
+     */
+    static double foreignShare(ServerLevel level, int x, int z, int reach) {
+        int read = 0, foreign = 0;
+        for (int dx = -reach; dx <= reach; dx += 2) {
+            for (int dz = -reach; dz <= reach; dz += 2) {
+                if (dx * dx + dz * dz > reach * reach) continue;
+                if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, x + dx, z + dz)) continue;
+                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                if (g == Integer.MIN_VALUE) continue;
+                read++;
+                if (EruptionHandler.isPlayerPlaced(level.getBlockState(new BlockPos(x + dx, g, z + dz)))) foreign++;
+            }
+        }
+        return read == 0 ? 0.0 : foreign / (double) read;
     }
 
     /**
