@@ -16,6 +16,10 @@ uniform float Seed;
 uniform float Detail;
 uniform float WaveSpeed;
 uniform float TerrainGlow;
+// The ground's top round the viewer, two bytes a texel: heights over the world floor, blocks.
+uniform sampler2D SurfaceMask;
+uniform vec3 MaskCorner; // the mask's north-west corner from the vent, blocks; y: the vent's height over the floor
+uniform float MaskCell;  // blocks a texel
 out vec4 fragColor;
 
 float hash31(vec3 p) {
@@ -75,6 +79,25 @@ vec3 pointAtDepth(float depth) {
     return (ViewToWorld * vec4(view.xyz / view.w, 0.0)).xyz * 0.001;
 }
 
+// How open to the sky a surface is: lit at the ground's top, dark a few blocks under it (caves, overhangs).
+// Outside the mask, lit, as before.
+float skyOpen(vec3 at) {
+    vec3 blocks = at * 1000.0;
+    vec2 cell = (blocks.xz - MaskCorner.xz) / MaskCell;
+    ivec2 size = textureSize(SurfaceMask, 0);
+    if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= float(size.x) || cell.y >= float(size.y)) return 1.0;
+    // The lowest top in the cells round it: a cliff's face is open to the side it drops to; a cave has rock all round.
+    float top = 1.0e6;
+    for (int i = -1; i <= 1; i++) {
+        for (int j = -1; j <= 1; j++) {
+            ivec2 c = clamp(ivec2(cell) + ivec2(i, j), ivec2(0), size - 1);
+            vec4 t = texelFetch(SurfaceMask, c, 0);
+            top = min(top, floor(t.r * 255.0 + 0.5) + 256.0 * floor(t.g * 255.0 + 0.5));
+        }
+    }
+    return smoothstep(-5.0, -2.0, blocks.y + MaskCorner.y - top);
+}
+
 // Illuminate visible surfaces using their reconstructed position and facing, with no block edits.
 vec4 reflectedLight(vec3 offset) {
     vec3 normal = cross(dFdx(offset), dFdy(offset));
@@ -84,7 +107,8 @@ vec4 reflectedLight(vec3 offset) {
     float facing = max(0.0, dot(normal, toward * inversesqrt(max(0.01, distanceSquared))));
     float flash = Ignition.y * 0.72;
     float glow = TerrainGlow * 0.56;
-    float strength = (flash + glow) * (0.12 + 0.88 * facing) / (1.0 + distanceSquared * 0.048);
+    float strength = (flash + glow) * (0.12 + 0.88 * facing) / (1.0 + distanceSquared * 0.048)
+            * skyOpen(Eye + offset);
     vec3 colour = mix(vec3(1.0, 0.46, 0.17), vec3(1.0, 0.83, 0.55), flash / max(0.001, flash + glow));
     return vec4(colour, min(strength, 0.78));
 }

@@ -12,6 +12,9 @@
   "samplers": [
     {
       "name": "SceneDepth"
+    },
+    {
+      "name": "SurfaceMask"
     }
   ],
   "uniforms": [
@@ -164,6 +167,24 @@
       "count": 1,
       "values": [
         0.0343
+      ]
+    },
+    {
+      "name": "MaskCorner",
+      "type": "float",
+      "count": 3,
+      "values": [
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "MaskCell",
+      "type": "float",
+      "count": 1,
+      "values": [
+        2
       ]
     }
   ]
