@@ -823,6 +823,12 @@ public class SpringSourceBlockEntity extends BlockEntity {
         outletY = pool.get(0).getY();
         // Remembered so health() measures the pool that exists.
         poolCells = HotSpringShape.pack(pool);
+        // The pipe bored back up to the floor this build laid over it (SPRING_PIPES), from this line's own source under
+        // the vent.
+        if (com.jeladastudios.ftsgeology.worldgen.HotSpringSites.pipes()
+                && worldPosition.getX() == outletX && worldPosition.getZ() == outletZ) {
+            com.jeladastudios.ftsgeology.worldgen.HotSpringSites.joinConduit(level, worldPosition, outletY);
+        }
         // A new stage's ring, read as it was built: outside the pool and all it lays round itself (SPRING_FORM).
         if (ringStage != toStage && HotSpringShape.springForm()) {
             ringY = HotSpringShape.datumAt(level, outletX, outletZ, toStage);

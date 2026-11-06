@@ -91,6 +91,31 @@ public final class SpringForm {
     /** How wide the bands are at each stage, against a stage four pool's. */
     private static final double[] BAND_SCALE = {0.4, 0.55, 0.8, 1.0, 1.5};
 
+    // === The ringed pool (RINGED_POOLS) ======================================
+
+    /** The share of big silica pools ringed in colour away from a basin's floor, and on it. */
+    static final double RINGED_SHARE = 0.35, RINGED_SHARE_BASIN = 0.80;
+
+    /**
+     * A ringed pool's bands, blocks out from the water along its overflow for a stage four pool: a bare lip to 1.2 (not
+     * scaled), yellow to 5, orange to 9.5, brown to 15.5, green to 21.5. Shorter round the pool's sides and far side by
+     * {@link #RING_BACK}, longer down its fingers.
+     */
+    private static final double[] RING_EDGES = {1.2, 5.0, 9.5, 15.5, 21.5};
+
+    /** How long a ringed pool's bands are on its far side, against down its overflow. */
+    static final double RING_BACK = 0.4;
+
+    /** How far round from the overflow, as the cosine of the angle, green still ends the bands; past it they end in brown. */
+    private static final double GREEN_COS = 0.35;
+
+    /** The fewest and most fingers of colour a ringed pool has, and how wide one is at its middle, radians each way. */
+    private static final int FINGERS_MIN = 9, FINGERS_MAX = 13;
+    private static final double FINGER_HALF = 0.07;
+
+    /** How far a ringed pool's grid reaches past its bands' longest, for the wobble. */
+    private static final double RING_SLACK = 1.1;
+
     /** How long the dry streak runs at most, steps. */
     private static final int STREAK = 40;
 
@@ -238,6 +263,10 @@ public final class SpringForm {
 
         boolean trav = ThermalDeposit.travertine(level, x, z);
         BlockState dep = (trav ? ModBlocks.TRAVERTINE.get() : ModBlocks.SINTER.get()).defaultBlockState();
+        boolean ringed = ringed(level, x, z, stage, trav);
+        // A travertine pool has no microbial colours at all since RINGED_POOLS: cream and grey crust, its streak too.
+        boolean plain = trav && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RINGED_POOLS);
         int apron = apronReach(stage);
         if (clearTrees) HotSpringSites.clearCanopy(level, x, z, radius + apron + 12);
 
@@ -246,7 +275,7 @@ public final class SpringForm {
 
         // A grid round the pool, out as far as its colours reach.
         double scale = BAND_SCALE[stage - 1];
-        int reach = (int) Math.ceil(BAND_EDGES[4] * scale) + 2;
+        int reach = (int) Math.ceil(BAND_EDGES[4] * scale * (ringed ? RING_SLACK : 1.0)) + 2;
         int margin = Math.max(reach, apron + 2);
         int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, minZ = Integer.MAX_VALUE, maxZ = Integer.MIN_VALUE;
         for (BlockPos p : pool) {
@@ -326,6 +355,9 @@ public final class SpringForm {
             }
         }
         Direction[] sides = {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
+        // The spring's pipe under the vent (SPRING_PIPES) is its own water: never floored over below the floor, as the
+        // pipe is bored back up to it once the pool is built (HotSpringSites.joinConduit).
+        boolean pipes = HotSpringSites.pipes();
         boolean rills = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SPRING_RILLS);
         for (long k : water) {
@@ -357,17 +389,21 @@ public final class SpringForm {
             int ground = nat[gi];
             // Floored up where the ground has fallen away under the pool.
             int from = ground == Integer.MIN_VALUE ? floorY : Math.min(floorY, ground + 1);
-            for (int y = Math.max(from, floorY - RIM_WALL); y < floorY; y++) {
+            boolean pipe = pipes && p.getX() == x && p.getZ() == z;
+            for (int y = Math.max(from, floorY - RIM_WALL); y < floorY && !pipe; y++) {
                 BlockPos q = new BlockPos(p.getX(), y, p.getZ());
                 if (open(level.getBlockState(q))) setSolid(level, q, dep);
             }
             // Bare in the funnel and on the inner shelf, the blue eye; a yellow film on the shelf by the edge.
             boolean outerShelf = depth[i] == 1 && g.edge[gi] <= 2;
-            BlockState floor = outerShelf ? ModBlocks.MICROBIAL_MAT_YELLOW.get().defaultBlockState() : dep;
+            // A ringed pool's shelf: orange along the edge, yellow a block in (RINGED_POOLS).
+            BlockState floor = !outerShelf || plain ? dep : ringed && g.edge[gi] == 1
+                    ? ModBlocks.MICROBIAL_MAT_ORANGE.get().defaultBlockState()
+                    : ModBlocks.MICROBIAL_MAT_YELLOW.get().defaultBlockState();
             setSolid(level, new BlockPos(p.getX(), floorY, p.getZ()), floor);
             // A cave under the funnel is stopped below it, down past the deepest a funnel goes: a floor a block thick over
             // a hollow is what a quake's collapse brings down, and the pool with it into the cave.
-            for (int y = floorY - 1; y >= w - FUNNEL_CAP - 2; y--) {
+            for (int y = floorY - 1; y >= w - FUNNEL_CAP - 2 && !pipe; y--) {
                 BlockPos q = new BlockPos(p.getX(), y, p.getZ());
                 if (open(level.getBlockState(q))) setSolid(level, q, dep);
             }
@@ -429,13 +465,14 @@ public final class SpringForm {
         }
 
         // 7. The warm beds, in the funnel's floor, deepest first.
-        placeBeds(level, pool, depth, fx, fz, w);
+        placeBeds(level, pool, depth, fx, fz, w, pipes ? x : Integer.MIN_VALUE, z);
 
         // 8. The colours, along the overflow; the dry streak down it.
         double bearing = flowBearing(level, x, z, stage);
-        paint(level, g, nat, w, stage, x, z, bearing, dep, trav, dice);
+        if (ringed) paintRinged(level, g, nat, w, stage, x, z, bearing, dep, dice);
+        else paint(level, g, nat, w, stage, x, z, bearing, dep, trav, plain, dice);
         int[] trail = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
-        if (stage >= 3) streak(level, g, w, x, z, bearing, dep, dice, scale, trail);
+        if (stage >= 3) streak(level, g, w, x, z, bearing, dep, dice, scale, trail, plain);
         // The trees its water now reaches die (DEAD_TREES), in whichever chunk they stand: round the pool, down its streak.
         if (clearTrees) {
             DeadTrees.inBox(level, g.x0, g.z0, g.w, g.h);
@@ -571,6 +608,7 @@ public final class SpringForm {
     private static List<BlockPos> poolCells(ServerLevel level, int x, int z, int radius, int w) {
         double phaseA = SiteDice.of(level).nextDouble() * Math.PI * 2;
         double phaseB = SiteDice.of(level).nextDouble() * Math.PI * 2;
+        boolean pipes = HotSpringSites.pipes();
         List<BlockPos> out = new ArrayList<>();
         Set<Long> seen = new HashSet<>();
         Deque<int[]> queue = new ArrayDeque<>();
@@ -585,13 +623,17 @@ public final class SpringForm {
             double reach = radius * (1.0 + 0.22 * Math.sin(2 * ang + phaseA) + 0.12 * Math.sin(3 * ang + phaseB));
             if (dist > reach) continue;
             int gy = TerrainProbe.groundY(level, cx, cz);
-            if (gy == Integer.MIN_VALUE) continue;
-            boolean own = ownWater(level, cx, cz, w);
+            // Over the spring's own pipe (SPRING_PIPES) a quake that broke the neck leaves no ground for the walk to find,
+            // only the pipe's water and air: the fill goes on past the vent rather than ending there with no pool.
+            // Nor does the walk stop on the neck when that is gone: it runs down the pipe to the source at its foot.
+            boolean noGround = gy == Integer.MIN_VALUE || pipes && dist <= VENT_CLEAR && w - gy > 6;
+            if (noGround && !(pipes && dist <= VENT_CLEAR)) continue;
+            boolean own = !noGround && ownWater(level, cx, cz, w);
             // The land rises, or a hollow too deep to floor: the pool ends. Its own water is never either.
-            boolean unfit = !own && (gy > w + 2 || w - gy > 6);
+            boolean unfit = noGround || !own && (gy > w + 2 || w - gy > 6);
             if (unfit && dist > VENT_CLEAR) continue;
             if (!own && dist > 1 && TerrainProbe.hasFluidAbove(level, cx, cz)) continue;   // a lake, a river, the sea
-            if (EruptionHandler.isPlayerPlaced(level.getBlockState(new BlockPos(cx, gy, cz)))) continue;
+            if (!noGround && EruptionHandler.isPlayerPlaced(level.getBlockState(new BlockPos(cx, gy, cz)))) continue;
             if (!unfit) out.add(new BlockPos(cx, w, cz));
             for (Direction d : Direction.Plane.HORIZONTAL) {
                 int nx = cx + d.getStepX(), nz = cz + d.getStepZ();
@@ -602,7 +644,8 @@ public final class SpringForm {
     }
 
     /** One warm bed per {@link #CELLS_PER_BED} cells of pool, at most {@link #MAX_BEDS}, on the funnel's floor from its middle out. */
-    private static void placeBeds(ServerLevel level, List<BlockPos> pool, int[] depth, int fx, int fz, int w) {
+    private static void placeBeds(ServerLevel level, List<BlockPos> pool, int[] depth, int fx, int fz, int w,
+                                  int pipeX, int pipeZ) {
         int wanted = Mth.clamp(pool.size() / CELLS_PER_BED, 1, MAX_BEDS);
         Integer[] idx = new Integer[pool.size()];
         for (int i = 0; i < idx.length; i++) idx[i] = i;
@@ -623,6 +666,8 @@ public final class SpringForm {
             if (EruptionHandler.isPlayerPlaced(level.getBlockState(at))) continue;
             level.setBlock(at, bed, FLAGS);
             BlockPos heat = at.below(2);
+            // Over the pipe (pipeX, pipeZ; MIN_VALUE for none) the heat sits off to a corner of it, out of its water.
+            if (p.getX() == pipeX && p.getZ() == pipeZ) heat = heat.offset(1, 0, 1);
             if (!EruptionHandler.isPlayerPlaced(level.getBlockState(heat)) && !level.getBlockState(heat).hasBlockEntity()) {
                 if (!level.getBlockState(heat).getFluidState().isEmpty()) level.setBlock(heat, Blocks.AIR.defaultBlockState(), FLAGS);
                 level.setBlock(heat, Blocks.MAGMA_BLOCK.defaultBlockState(), FLAGS);
@@ -638,7 +683,7 @@ public final class SpringForm {
      * more than a block over the water line, so no bank is stained.
      */
     private static void paint(ServerLevel level, Grid g, int[] nat, int w, int stage, int x, int z, double bearing,
-                              BlockState dep, boolean trav, RandomSource dice) {
+                              BlockState dep, boolean trav, boolean plain, RandomSource dice) {
         double scale = BAND_SCALE[stage - 1];
         double phase = dice.nextDouble() * Math.PI * 2;
         double bare = Math.max(BAND_EDGES[0] * scale, 1.2);
@@ -652,7 +697,8 @@ public final class SpringForm {
             double ang = Math.atan2(cz - z, cx - x);
             double off = Math.abs(Mth.wrapDegrees(Math.toDegrees(ang - bearing)));
             double half = SECTOR + 10.0 * Math.sin(3 * ang + phase);
-            boolean along = off <= half;
+            // A plain pool (travertine since RINGED_POOLS) has its apron and halo all round, no colours.
+            boolean along = off <= half && !plain;
             Block b;
             if (along) {
                 b = band(d, scale);
@@ -677,6 +723,113 @@ public final class SpringForm {
             if (touchesWater(level, p)) continue;
             // A block over the water line is a stain, not a mat: the film of water the mats live in does not run uphill.
             if (top == w + 1) b = stain(b, dep);
+            TerrainProbe.clearVegetation(level, cx, top, cz, 2);
+            level.setBlock(p, com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.translate(level, p, b.defaultBlockState()), FLAGS);
+        }
+    }
+
+    /**
+     * Whether a pool here is ringed in colour (RINGED_POOLS): never a travertine one nor one under stage three; a giant
+     * always; otherwise {@link #RINGED_SHARE_BASIN} of those on a geothermal basin's floor and {@link #RINGED_SHARE}
+     * elsewhere, by a hash of the world's seed and the vent, so a pool keeps its kind through every stage and rebuild.
+     */
+    static boolean ringed(ServerLevel level, int x, int z, int stage, boolean trav) {
+        if (trav || stage < 3 || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RINGED_POOLS)) return false;
+        if (stage >= HotSpringShape.GIANT_STAGE) return true;
+        double share = GeothermalBasin.onFloor(level, x, z) ? RINGED_SHARE_BASIN : RINGED_SHARE;
+        return ringRoll(level.getSeed(), x, z) < share;
+    }
+
+    /** The roll {@link #ringed} sets against the share, 0 to 1, from the seed and the vent alone. */
+    static double ringRoll(long seed, int x, int z) {
+        return com.jeladastudios.ftsgeology.util.SeedHash.rand01(
+                com.jeladastudios.ftsgeology.util.SeedHash.hash(seed ^ 0x219A1E6L, x, z, 0x2194L));
+    }
+
+    /**
+     * How long a ringed pool's bands are at a bearing out from its vent, against down its overflow: 1 down it, falling
+     * smoothly to {@link #RING_BACK} on the far side, the rings' widths wobbling round the pool, and pulled back out
+     * towards the full length down a finger.
+     *
+     * @param off    the angle from the overflow, radians
+     * @param wobble the rings' wobble there, about 1
+     * @param finger 0 off a finger to 1 down its middle
+     */
+    static double ringStretch(double off, double wobble, double finger) {
+        double toward = (1 + Math.cos(off)) / 2;
+        double s = RING_BACK + (1 - RING_BACK) * toward * toward;
+        s += (1 - s) * 0.85 * finger;
+        return s * wobble;
+    }
+
+    /** Where a ringed pool's band ends, blocks out from the water: the lip as it is, the rest of each band scaled. */
+    static double ringEdge(int i, double scale, double stretch) {
+        return RING_EDGES[0] + (RING_EDGES[i] - RING_EDGES[0]) * scale * stretch;
+    }
+
+    /** The band a ringed pool's ground takes at a distance out and a stretch: 0 bare to 4 green, -1 past the last. */
+    static int ringIndex(double d, double scale, double stretch) {
+        if (d <= RING_EDGES[0]) return 0;
+        for (int i = 1; i < RING_EDGES.length; i++) {
+            if (d <= ringEdge(i, scale, stretch)) return i;
+        }
+        return -1;
+    }
+
+    /**
+     * The colours of a ringed pool (RINGED_POOLS): all the way round it, a bare lip, then yellow, orange and brown,
+     * ending in green only down its overflow; long down the overflow and short on the far side ({@link #ringStretch}),
+     * the widths wobbling, fingers running out from the edge; past the last band a pale halo thinning out as round any
+     * pool. The same footing as {@link #paint}: nothing more than a block over the water line, a block over it a stain,
+     * nothing under water or holding it up, and nothing further from the vent than {@link #RUN_BOUND}.
+     */
+    private static void paintRinged(ServerLevel level, Grid g, int[] nat, int w, int stage, int x, int z, double bearing,
+                                    BlockState dep, RandomSource dice) {
+        double scale = BAND_SCALE[stage - 1];
+        double ph1 = dice.nextDouble() * Math.PI * 2, ph2 = dice.nextDouble() * Math.PI * 2;
+        double[] fingers = new double[FINGERS_MIN + dice.nextInt(FINGERS_MAX - FINGERS_MIN + 1)];
+        for (int f = 0; f < fingers.length; f++) fingers[f] = dice.nextDouble() * Math.PI * 2;
+        double halo = 2 + stage;
+        for (int i = 0; i < nat.length; i++) {
+            if (g.in[i] || g.rim[i]) continue;
+            int cx = g.x0 + i % g.w, cz = g.z0 + i / g.w;
+            if (Math.max(Math.abs(cx - x), Math.abs(cz - z)) > RUN_BOUND) continue;
+            double d = g.out[i] / 3.0;
+            double ang = Math.atan2(cz - z, cx - x);
+            double off = Mth.wrapDegrees(Math.toDegrees(ang - bearing)) * Mth.DEG_TO_RAD;
+            double finger = 0;
+            for (double f : fingers) {
+                double from = Math.abs(Mth.wrapDegrees(Math.toDegrees(ang - f))) * Mth.DEG_TO_RAD;
+                if (from < FINGER_HALF) finger = Math.max(finger, 1 - from / FINGER_HALF);
+            }
+            double wobble = 1 + 0.18 * Math.sin(5 * ang + ph1) + 0.10 * Math.sin(11 * ang + ph2);
+            double stretch = ringStretch(off, wobble, finger);
+            int band = ringIndex(d, scale, stretch);
+            // Green ends the bands only down the overflow and its fingers; round the far side brown is the last.
+            boolean greenHere = Math.cos(off) >= GREEN_COS || finger > 0;
+            if (band == 4 && !greenHere) band = -1;
+            Block b;
+            if (band >= 0) {
+                b = colour(band);
+            } else {
+                double last = ringEdge(greenHere ? 4 : 3, scale, stretch);
+                double outBy = (d - last) / halo;
+                if (outBy > 1.0 || dice.nextDouble() < outBy) continue;
+                b = haloBlock(dice, false, false);
+            }
+            if (b == ModBlocks.SINTER.get()) b = dep.getBlock();
+            int top = TerrainProbe.groundY(level, cx, cz);
+            // Where the bank rises close by the water its first blocks up are stained too, as on the old rings.
+            int highest = w + (d <= RING_BANK ? RING_BANK_RISE : 1);
+            if (top == Integer.MIN_VALUE || top > highest || top < w - RING_FALL) continue;
+            BlockPos p = new BlockPos(cx, top, cz);
+            if (!level.getBlockState(p.above()).getFluidState().isEmpty()) continue;
+            BlockState s = level.getBlockState(p);
+            if (s.is(Blocks.BEDROCK) || s.hasBlockEntity() || !s.getFluidState().isEmpty()) continue;
+            if (EruptionHandler.isPlayerPlaced(s)) continue;
+            if (touchesWater(level, p)) continue;
+            if (top > w) b = ringStain(b);
             TerrainProbe.clearVegetation(level, cx, top, cz, 2);
             level.setBlock(p, com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.translate(level, p, b.defaultBlockState()), FLAGS);
         }
@@ -721,6 +874,22 @@ public final class SpringForm {
         };
     }
 
+    /** How far out from the water, blocks, and how high over it a ringed pool's bank is stained. */
+    private static final double RING_BANK = 4.0;
+    private static final int RING_BANK_RISE = 3;
+
+    /** How far under the water line a ringed pool's colours run on down falling ground: its runoff down a slope. */
+    private static final int RING_FALL = 8;
+
+    /** A ringed pool's colour over the water line: the rock stained the mat's colour, a terracotta. */
+    private static Block ringStain(Block b) {
+        if (b == ModBlocks.MICROBIAL_MAT_YELLOW.get()) return Blocks.YELLOW_TERRACOTTA;
+        if (b == ModBlocks.MICROBIAL_MAT_ORANGE.get()) return Blocks.ORANGE_TERRACOTTA;
+        if (b == ModBlocks.MICROBIAL_MAT_BROWN.get()) return Blocks.BROWN_TERRACOTTA;
+        if (b == ModBlocks.MICROBIAL_MAT_GREEN.get()) return Blocks.GREEN_TERRACOTTA;
+        return b;
+    }
+
     /** A colour a block over the water line: bleached and crusted, never soil. */
     private static Block stain(Block b, BlockState dep) {
         if (b == ModBlocks.MICROBIAL_MAT_YELLOW.get()) return Blocks.YELLOW_TERRACOTTA;
@@ -750,7 +919,7 @@ public final class SpringForm {
      * steps at most, coloured by how far it has run (bare, yellow, orange, brown, then green).
      */
     private static void streak(ServerLevel level, Grid g, int w, int x, int z, double bearing, BlockState dep, RandomSource dice,
-                               double scale, int[] trail) {
+                               double scale, int[] trail, boolean plain) {
         int lipX = 0, lipZ = 0;
         double best = Double.MAX_VALUE;
         for (int i = 0; i < g.in.length; i++) {
@@ -774,7 +943,7 @@ public final class SpringForm {
         for (int step = 0; step < STREAK; step++) {
             if (!walked.add(BlockPos.asLong(cx, 0, cz))) return;
             if (Math.max(Math.abs(cx - x), Math.abs(cz - z)) > RUN_BOUND) return;
-            Block b = streakBlock(step, scale);
+            Block b = plain ? dep.getBlock() : streakBlock(step, scale);
             if (b == ModBlocks.SINTER.get()) b = dep.getBlock();
             for (int dx = -width; dx <= width; dx++) {
                 for (int dz = -width; dz <= width; dz++) {

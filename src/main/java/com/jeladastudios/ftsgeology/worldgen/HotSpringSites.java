@@ -479,6 +479,9 @@ public final class HotSpringSites {
         BlockPos vent = new BlockPos(x, ground, z);
         be.setVent(vent);
         if (!be.growTo(level, stage)) return unbuilt(x, z, "the pool would not grow");
+        // SPRING_PIPES: each stage the spring grew through bored its pipe up to the pool's floor (joinConduit); there is
+        // no choke to put on it.
+        if (pipes()) return be;
         // Under a funnel (SPRING_FORM) the conduit stops short of the deepest its floor can go, so the choke it ends in
         // never takes the place of the funnel's water.
         boreConduit(level, source, HotSpringShape.springForm() && be.waterLine() != Integer.MIN_VALUE
@@ -518,6 +521,61 @@ public final class HotSpringSites {
         }
     }
 
+    /** Whether a spring's pipe comes up to its pool, and its reservoir is full (SPRING_PIPES). */
+    public static boolean pipes() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SPRING_PIPES);
+    }
+
+    /**
+     * Bores a spring's pipe up to its pool (SPRING_PIPES): water from the top of the reservoir to the block under the
+     * pool's floor at the vent, skinned in the spring's deposit wherever its side stands open (a cave, a quake's crack, the
+     * pool's own water at that height), so the pipe opens into nothing but the pool's floor over it. Run after every build
+     * of the pool, which floors over the pipe's top and may have moved the floor up or down a few blocks.
+     *
+     * <p>The floor is found by walking down the vent's own column from the water line through the pool's water; the
+     * block it stops on, crust or a warm bed, is the neck between pipe and pool, so a leak below never runs the pool out
+     * through it. Nothing is written past bedrock, a player's block or a block entity; a cell already water is left.</p>
+     *
+     * @param source the spring's source block, at the bottom of the pipe, under the vent
+     * @param waterY the pool's water line
+     * @return the pipe cells set to water
+     */
+    public static int joinConduit(ServerLevel level, BlockPos source, int waterY) {
+        int x = source.getX(), z = source.getZ();
+        int floor = waterY;
+        while (floor > source.getY() + 4 && level.getBlockState(new BlockPos(x, floor, z)).is(Blocks.WATER)) floor--;
+        // No pool water over the vent (its column left out of the pool), or nothing solid under it to be the neck: the
+        // pipe is left where it is rather than run up open.
+        if (floor == waterY || floor <= source.getY() + 4) return 0;
+        BlockState neck = level.getBlockState(new BlockPos(x, floor, z));
+        if (neck.isAir() || !neck.getFluidState().isEmpty() || TerrainProbe.isVegetation(neck)) return 0;
+        BlockState water = Blocks.WATER.defaultBlockState();
+        BlockState skin = (ThermalDeposit.travertine(level, x, z) ? ModBlocks.TRAVERTINE.get() : ModBlocks.SINTER.get())
+                .defaultBlockState();
+        int set = 0;
+        // Top down: the cells that change are at the top, where the last build floored over the pipe.
+        for (int y = floor - 1; y >= source.getY() + 4; y--) {
+            BlockPos p = new BlockPos(x, y, z);
+            BlockState s = level.getBlockState(p);
+            if (s.is(Blocks.BEDROCK) || s.hasBlockEntity() || EruptionHandler.isPlayerPlaced(s)) continue;
+            // Its sides first, so the water is never set beside an open cell.
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                BlockPos w = p.relative(d);
+                BlockState ws = level.getBlockState(w);
+                if (!(ws.isAir() || !ws.getFluidState().isEmpty() || TerrainProbe.isVegetation(ws))) continue;
+                if (ws.hasBlockEntity() || EruptionHandler.isPlayerPlaced(ws) && ws.getFluidState().isEmpty()) continue;
+                if (!ws.getFluidState().isEmpty()) level.setBlock(w, Blocks.AIR.defaultBlockState(), FLAGS);
+                level.setBlock(w, skin, FLAGS);
+            }
+            if (s.is(Blocks.WATER) && s.getFluidState().isSource()) continue;
+            if (!s.getFluidState().isEmpty()) level.setBlock(p, Blocks.AIR.defaultBlockState(), FLAGS);
+            level.setBlock(p, water, FLAGS);
+            set++;
+        }
+        return set;
+    }
+
     /** Seats a mineral water line with no spring yet, as a quake does; it bores up and grows a spring over days. */
     public static BlockPos seedSourceAt(ServerLevel level, int x, int z, int groundY) {
         // Capped at the stages a spring grows through, as it always was: never a giant's line.
@@ -542,7 +600,8 @@ public final class HotSpringSites {
         BlockState existing = level.getBlockState(src);
         if (existing.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(existing)) return null;
 
-        buildReservoir(level, src, ModBlocks.SPRING_SOURCE.get().defaultBlockState(), 2, 3);
+        // Full of water under a spring (SPRING_PIPES): an air layer at its top took the pipe's water under Flowing Fluids.
+        buildReservoir(level, src, ModBlocks.SPRING_SOURCE.get().defaultBlockState(), 2, 3, pipes());
         if (level.getBlockEntity(src) instanceof SpringSourceBlockEntity be) {
             be.setMaxStage(maxStage);
         }
@@ -555,7 +614,13 @@ public final class HotSpringSites {
      */
     static void buildReservoir(ServerLevel level, BlockPos core, BlockState coreBlock,
                                int rad, int chamberH) {
-        int waterDepth = Math.max(1, chamberH - 1);
+        buildReservoir(level, core, coreBlock, rad, chamberH, false);
+    }
+
+    /** As above; {@code full}: water to the chamber's top, no air over it (a spring's, SPRING_PIPES). */
+    static void buildReservoir(ServerLevel level, BlockPos core, BlockState coreBlock,
+                               int rad, int chamberH, boolean full) {
+        int waterDepth = full ? chamberH : Math.max(1, chamberH - 1);
 
         // Containment floor, then a SOLID magma bed. Fluid lava would mix with the chamber water
         // into cobblestone, or drain away into a cave, and take the heat with it.
