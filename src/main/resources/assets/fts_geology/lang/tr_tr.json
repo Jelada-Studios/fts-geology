@@ -222,6 +222,8 @@
   "command.fts_geology.no_geyser_core_found_in_the_column_here_": "Buradaki sütunda gayzer çekirdeği bulunamadı (%s ile %s arası tarandı). Tam bir gayzer bacasının üzerinde durun.",
   "command.fts_geology.geyser.debug": "Gayzer @ %d,%d,%d | evre=%s sıcaklık=%s°C P=%s (eşik %s) su=%s hazne=%s ısı=%s büyüklük=%d bacaAğzıY=%s püskürmeTick=%d",
   "command.fts_geology.ticks_d_venttopy_s_below_core_1_s_above_": "  tick=%d bacaTepeY=%s | alt(çekirdek-1)=%s üst(çekirdek+1)=%s",
+  "command.fts_geology.geyser.spawn_with_mouth": "Gayzer (büyüklük %s) kuruldu. Çekirdek %s, %s, %s konumunda. Ağız yüksekliği Y=%s. Kısa süre içinde ısınıp yüzeye çıkacak.",
+  "command.fts_geology.geyser.nearby_core": "Uyarı! %s blok ötede başka bir gayzer var (%s, %s, %s). Koniler üst üste binebilir.",
   "command.fts_geology.geyser_magnitude_s_placed_at_s_s_s_it_wi": "Gayzer (büyüklük %s) %s, %s, %s konumuna yerleştirildi — kısa süre içinde ısınıp yüzeye çıkacak.",
   "command.fts_geology.couldn_t_place_a_geyser_here_the_deep_co": "Buraya gayzer yerleştirilemedi: altınızdaki derin sütun temiz doğal kayaç değil (bir mağara, sıvı veya yapı engelliyor). Yapılardan uzak düz bir zemin deneyin.",
   "command.fts_geology.geyser_spawn_failed_s": "Gayzer oluşturma başarısız oldu: %s",
