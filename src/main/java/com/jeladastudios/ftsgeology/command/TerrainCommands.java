@@ -602,8 +602,9 @@ public final class TerrainCommands {
                     com.jeladastudios.ftsgeology.worldgen.relief.Relief.arc(at.getX(), at.getZ()),
                     com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.top(at.getX(), at.getZ()),
                     com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHere(at.getX(), at.getZ()),
-                    fissure == null ? "" : String.format(Locale.ROOT, ", fissure drop %.1f depth %.1f pool %d%s%s",
+                    fissure == null ? "" : String.format(Locale.ROOT, ", fissure drop %.1f depth %.1f pool %d%s%s%s",
                             fissure.drop(), fissure.depth(), fissure.pool(), fissure.lava() ? " lava" : "",
+                            fissure.plug() > 0.0 ? String.format(Locale.ROOT, " plug %.1f", fissure.plug()) : "",
                             fissureWater(at.getX(), at.getZ())));
             source.sendSuccess(() -> Component.literal(kernels).withStyle(ChatFormatting.GRAY), false);
         }

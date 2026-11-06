@@ -224,7 +224,9 @@ public final class SurfaceFeatures {
                 if (!columnIsCarvable(level, corePos, chamberH, maxY)) return 0;
             }
         }
-        buildSystem(level, corePos, chamberH, magnitude, rng, false);
+        // Natural packed mud under a natural geyser's flat and cone counts as ground in worlds made with GEYSER_MUD.
+        buildSystem(level, corePos, chamberH, magnitude, rng, com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_MUD));
         GeysersMod.LOGGER.debug("Geyser system (magnitude {}) placed at {}", magnitude, corePos);
         return 0;
     }

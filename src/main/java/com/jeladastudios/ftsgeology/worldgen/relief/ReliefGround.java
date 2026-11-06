@@ -244,9 +244,10 @@ public final class ReliefGround {
     /**
      * A column's share of a rift's fissure: how far its floor is let down, blocks ({@code drop}, 0 beside the crack);
      * the crack's full depth here, for the wall of basalt both sides of it; the water or lava standing in its bottom,
-     * blocks deep, 0 for none; and whether it is lava.
+     * blocks deep, 0 for none; whether it is lava; and how much of the crack here is choked with rubble under a channel
+     * that comes across it (CRACK_PLUGS), blocks from the floor up, 0 for none.
      */
-    public record Fissure(double drop, double depth, int pool, boolean lava) {}
+    public record Fissure(double drop, double depth, int pool, boolean lava, double plug) {}
 
     /**
      * The fissure down a rift's axis where the floor has no trough: a crack four to ten blocks across and ten to thirty
@@ -293,9 +294,22 @@ public final class ReliefGround {
             depth = Math.max(depth, here);
         }
         if (depth < 1.0) return null;
+        double plug = 0.0;
         if (com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
             com.jeladastudios.ftsgeology.hydrology.RiverNetwork.At a = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(x, z);
-            if (a.within(FISSURE_RIVER) && !(fallsIn(a) && comesAcross(a, s))) return null;
+            if (plugs()) {
+                // A channel that comes across the crack chokes it with rubble (CRACK_PLUGS); one that runs along it, a
+                // lake or a sunk channel keeps it off as before.
+                if (a.distance() != Double.MAX_VALUE) {
+                    if (!a.lake() && !a.sunk() && comesAcross(a, s)) {
+                        double limit = plugLimit(a, depth);
+                        if (limit < drop) {
+                            plug = drop - limit;
+                            drop = limit;
+                        }
+                    } else if (a.within(FISSURE_RIVER)) return null;
+                }
+            } else if (a.within(FISSURE_RIVER) && !(fallsIn(a) && comesAcross(a, s))) return null;
         }
         // Off the lakes as well (FISSURE_LEVELS): a crack run into a lake's shore left the lake's water standing over a
         // wall a block thick, the crack ten blocks down beside it (the long world's seed, 205,-2374).
@@ -303,7 +317,40 @@ public final class ReliefGround {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FISSURE_LEVELS)
                 && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()
                 && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.lakeNear(x, z, (int) FISSURE_RIVER)) return null;
-        return new Fissure(drop, depth, pool, false);
+        return new Fissure(drop, depth, pool, false, plug);
+    }
+
+    /** Whether a channel coming across a crack chokes it with rubble (CRACK_PLUGS) rather than falling into it. */
+    private static boolean plugs() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CRACK_PLUGS);
+    }
+
+    /** How far past a channel's bed the rubble stands full to the ground, blocks: the channel's banks. */
+    static final double PLUG_BANK = 2.0;
+    /** The gentlest the rubble slopes down along the crack, blocks down for every block out: a scree's own angle, 45 degrees. */
+    static final double PLUG_SLOPE = 1.0;
+    /** How far short of where the river query stops seeing the channel the rubble has to have reached the floor, blocks. */
+    static final double PLUG_MARGIN = 1.5;
+
+    /**
+     * The most a crack may let a column down under a channel that comes across it (CRACK_PLUGS), blocks: none under the
+     * channel and its banks, then more by {@link #PLUG_SLOPE} or steeper for every block further from the channel, the
+     * rubble's slope down to the crack's floor. The slope is steepened so the floor is reached before the river query
+     * stops seeing the channel ({@code RiverNetwork.queryReach}): past that the crack is cut full, and a slope cut short
+     * there would have stood as a wall. Measured from the channel's edge, which crosses the crack at thirty degrees or
+     * more, so along the crack the slope is that much gentler again.
+     */
+    static double plugLimit(com.jeladastudios.ftsgeology.hydrology.RiverNetwork.At a, double depth) {
+        double out = a.distance() - a.halfWidth() - PLUG_BANK;
+        if (out <= 0.0) return 0.0;
+        double room = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.queryReach() - a.halfWidth() - PLUG_BANK - PLUG_MARGIN;
+        return out * plugSlope(depth, room);
+    }
+
+    /** The rubble's slope for a crack {@code depth} deep with {@code room} blocks to reach its floor in. */
+    static double plugSlope(double depth, double room) {
+        return Math.max(PLUG_SLOPE, depth / Math.max(4.0, room));
     }
 
     /** The crack's full depth for segment {@code k}'s dice, before its ends and the stretch take it down. */
@@ -406,9 +453,10 @@ public final class ReliefGround {
     /** The drop that counts as a stream's channel open over a crack where the ground is not to be worked out (see {@link #crackHole}). */
     private static final double FALL_BLUNT = 2.0;
 
+    /** Whether a stream falls into a crack it meets (CRACK_FALLS); never once a crack is plugged under it (CRACK_PLUGS). */
     private static boolean fallsIn(com.jeladastudios.ftsgeology.hydrology.RiverNetwork.At a) {
         return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
-                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CRACK_FALLS)
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CRACK_FALLS) && !plugs()
                 && !a.lake() && !a.sunk() && a.halfWidth() < FALL_HALF;
     }
 
