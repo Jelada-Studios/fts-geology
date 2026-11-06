@@ -820,8 +820,9 @@ public final class SpringForm {
             }
             if (b == ModBlocks.SINTER.get()) b = dep.getBlock();
             int top = TerrainProbe.groundY(level, cx, cz);
-            // Where the bank rises close by the water its first blocks up are stained too, as on the old rings.
-            int highest = w + (d <= RING_BANK ? RING_BANK_RISE : 1);
+            // Where the bank rises within the bands its first blocks up are stained too, as on the old rings: round a
+            // giant the far side's bands run up the slope it is cut into.
+            int highest = w + (band >= 0 ? RING_BANK_RISE : 1);
             if (top == Integer.MIN_VALUE || top > highest || top < w - RING_FALL) continue;
             BlockPos p = new BlockPos(cx, top, cz);
             if (!level.getBlockState(p.above()).getFluidState().isEmpty()) continue;
@@ -874,8 +875,7 @@ public final class SpringForm {
         };
     }
 
-    /** How far out from the water, blocks, and how high over it a ringed pool's bank is stained. */
-    private static final double RING_BANK = 4.0;
+    /** How high over the water a ringed pool's bank is stained, within its bands. */
     private static final int RING_BANK_RISE = 3;
 
     /** How far under the water line a ringed pool's colours run on down falling ground: its runoff down a slope. */
