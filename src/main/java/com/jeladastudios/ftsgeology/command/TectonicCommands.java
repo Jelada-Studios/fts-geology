@@ -936,7 +936,7 @@ public final class TectonicCommands {
                 int coreY = net.minecraft.util.Mth.clamp(
                         GeyserConfig.RETROGEN_MIN_Y.get() + 1, deepest, highest);
                 ok = SurfaceFeatures.forcePlace(level,
-                        new BlockPos(at.getX(), coreY, at.getZ()), 15, level.random);
+                        new BlockPos(at.getX(), coreY, at.getZ()), 15, level.random, true);
             }
             default -> ok = false;
         }

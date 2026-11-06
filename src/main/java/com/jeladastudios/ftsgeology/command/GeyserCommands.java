@@ -112,7 +112,7 @@ public final class GeyserCommands {
                     ? requestedMagnitude
                     : GeyserCoreBlockEntity.MIN_MAGNITUDE + level.random.nextInt(8); // 5–12 by default
 
-            boolean placed = SurfaceFeatures.forcePlace(level, corePos, magnitude, level.random);
+            boolean placed = SurfaceFeatures.forcePlace(level, corePos, magnitude, level.random, true);
             if (placed) {
                 int mouthY = level.getBlockEntity(corePos) instanceof GeyserCoreBlockEntity core
                         ? core.getVentMouthYRaw() : Integer.MIN_VALUE;
