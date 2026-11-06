@@ -436,8 +436,37 @@ public final class WorldgenRevision {
     public static final int GIANT_POOLS = 53;
     /** Now and then a big pool in a basin has a twin beside it, as Doublet Pool (HotSpringSites). */
     public static final int TWIN_POOLS = 53;
+    /**
+     * A hot spring's pipe comes all the way up to its pool: the water column from the reservoir stands to the block under
+     * the pool's floor at the vent, with no choke of calcite and no rock between, and the reservoir under it is full of
+     * water, so Flowing Fluids has no air below to run the pipe out into. The warm bed's magma over the pipe sits off to a
+     * corner of it, and every rebuild of the pool (a new stage, a quake) bores the pipe back up to the floor
+     * (HotSpringSites.joinConduit). Before, the pipe stopped eight blocks short, under a plug and a block of magma.
+     */
+    public static final int SPRING_PIPES = 54;
+    /**
+     * A pool of its own kind, ringed in colour (Grand Prismatic, Morning Glory): about one big silica pool in three, and
+     * four in five on a geothermal basin's floor, and every giant, has its colours all the way round, a thin bare lip
+     * then yellow, orange and brown rings, long and ending in green down its overflow, short on its far side, the rings'
+     * widths wobbling, and fingers of colour running out from the edge; under its water an orange film on the shelf by
+     * the edge and yellow a block in (SpringForm.paintRinged). The rest stay as they were, the colours along the overflow
+     * only; travertine pools are never ringed.
+     */
+    public static final int RINGED_POOLS = 54;
+    /**
+     * A small block geyser has a pipe under it, for the look of it: a closed column of water twelve to twenty blocks
+     * down from under its mouth, a small pocket at its foot, skinned in sinter (BlockGeysers.pipe). Before, its mouth sat
+     * on the ground with nothing under it.
+     */
+    public static final int BLOCK_GEYSER_PIPES = 54;
+    /**
+     * A natural geyser is not sited where more than a fifth of the ground its flat and cone cover tops out in blocks the
+     * land did not lay (a build, a mod's packed mud): a few other places in its chunk are tried, then none
+     * (SurfaceFeatures.geyserSite). Its flat and cone stepped round such blocks and left a ragged hole in the middle.
+     */
+    public static final int GEYSER_SITING = 54;
     /** What a world made now gets. */
-    public static final int CURRENT = 53;
+    public static final int CURRENT = 54;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

@@ -122,6 +122,51 @@ class SpringFormTest {
     }
 
     @Test
+    void ringedPoolsHaveTheirShareAndKeepIt() {
+        // About the share asked for, over many vents; the same vent rolls the same, whatever its stage or rebuild.
+        int hits = 0, n = 20000;
+        for (int i = 0; i < n; i++) if (SpringForm.ringRoll(12345L, i * 37, i * 91 - 5000) < SpringForm.RINGED_SHARE) hits++;
+        assertEquals(SpringForm.RINGED_SHARE, hits / (double) n, 0.02);
+        assertEquals(SpringForm.ringRoll(12345L, 15700, 1000), SpringForm.ringRoll(12345L, 15700, 1000));
+        assertTrue(SpringForm.RINGED_SHARE_BASIN > SpringForm.RINGED_SHARE);
+    }
+
+    @Test
+    void ringsRunHotToCoolAndAreLongDownTheOverflow() {
+        // Down the overflow the full length, on the far side RING_BACK of it, smoothly between; a finger pulls it out.
+        assertEquals(1.0, SpringForm.ringStretch(0.0, 1.0, 0.0), 1e-9);
+        assertEquals(SpringForm.RING_BACK, SpringForm.ringStretch(Math.PI, 1.0, 0.0), 1e-9);
+        double last = 2;
+        for (double off = 0; off <= Math.PI; off += 0.05) {
+            double s = SpringForm.ringStretch(off, 1.0, 0.0);
+            assertTrue(s <= last + 1e-9, "stretch at " + off);
+            last = s;
+        }
+        assertTrue(SpringForm.ringStretch(Math.PI, 1.0, 1.0) > 0.9);
+        // Bare, yellow, orange, brown, green outward at any stretch; the lip a block whatever the stage.
+        for (double stretch : new double[]{0.35, 0.4, 0.7, 1.0, 1.1}) {
+            for (double scale : new double[]{0.8, 1.0, 1.5}) {
+                int prev = 0;
+                for (double d = 0.0; d <= 40; d += 0.25) {
+                    int i = SpringForm.ringIndex(d, scale, stretch);
+                    if (i < 0) break;
+                    assertTrue(i >= prev, "band at " + d);
+                    prev = i;
+                }
+                assertEquals(0, SpringForm.ringIndex(1.0, scale, stretch));
+                assertTrue(SpringForm.ringIndex(1.5, scale, stretch) >= 1);
+            }
+        }
+        // Round the far side of a stage three pool each ring is still a block or more.
+        for (int i = 1; i <= 3; i++) {
+            double back = SpringForm.RING_BACK, thin = back * 0.72;
+            assertTrue(SpringForm.ringEdge(i, 0.8, back) - SpringForm.ringEdge(i - 1, 0.8, back) >= 1.0, "ring " + i);
+            // At the wobble's narrowest, still most of a block.
+            assertTrue(SpringForm.ringEdge(i, 0.8, thin) - SpringForm.ringEdge(i - 1, 0.8, thin) >= 0.75, "thin ring " + i);
+        }
+    }
+
+    @Test
     void geyserSizesFromMagnitude() {
         assertEquals(0, GeyserPlatform.sizeClass(5));
         assertEquals(0, GeyserPlatform.sizeClass(7));
