@@ -70,6 +70,29 @@ public final class GeyserCone {
         return Math.max(0.0, Math.min(rim - 1.0, 3.4 * (1.0 - Math.pow(d / 12.5, 1.6))));
     }
 
+    /** How much further than its reach a cone drawn out downhill may go, as a share of the reach (CONE_SHAPES). */
+    static final double REACH_PAST = 0.6;
+
+    /** The cone's plan in a world made with CONE_SHAPES; null for a round one. */
+    private static com.jeladastudios.ftsgeology.worldgen.GeyserShape shape(ServerLevel level, int x, int z) {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CONE_SHAPES)
+                ? com.jeladastudios.ftsgeology.worldgen.GeyserShape.at(level, x, z) : null;
+    }
+
+    /** How far out the loops go: the reach, or with a plan as far as it is drawn out, held to REACH_PAST more. */
+    private static int span(int magnitude, com.jeladastudios.ftsgeology.worldgen.GeyserShape shape) {
+        int r = reach(magnitude);
+        return shape == null ? r : (int) Math.ceil(r * (1.0 + REACH_PAST));
+    }
+
+    /** A place's distance from the mouth, on a circle or in the plan; past the span's circle it is out of the cone. */
+    private static double distance(com.jeladastudios.ftsgeology.worldgen.GeyserShape shape, int span, int dx, int dz) {
+        if (shape == null) return Math.sqrt(dx * dx + dz * dz);
+        if (dx * dx + dz * dz > span * span) return Double.MAX_VALUE;
+        return shape.distance(dx, dz);
+    }
+
     /**
      * Lays the whole cone round the column at x, z on the ground {@code base}, at generation (GEYSER_CONE).
      *
@@ -85,13 +108,15 @@ public final class GeyserCone {
             if (g == Integer.MIN_VALUE || g > base + rim || g < base - DEEPEST
                     || TerrainProbe.hasFluidAbove(level, x + o[0], z + o[1])) return Integer.MIN_VALUE;
         }
-        int r = reach(magnitude);
+        com.jeladastudios.ftsgeology.worldgen.GeyserShape shape = shape(level, x, z);
+        int r = span(magnitude, shape);
         int laid = 0;
         for (int dx = -r; dx <= r; dx++) {
             for (int dz = -r; dz <= r; dz++) {
                 if (dx == 0 && dz == 0) continue;
-                double h = profile(magnitude, Math.sqrt(dx * dx + dz * dz));
+                double h = profile(magnitude, distance(shape, r, dx, dz));
                 if (h < 0.5) continue;
+                if (shape != null && !com.jeladastudios.ftsgeology.util.Loaded.at(level, x + dx, z + dz)) continue;
                 laid += raise(level, x + dx, z + dz, base, h, Integer.MAX_VALUE, Integer.MAX_VALUE, false, allowPackedMud);
             }
         }
@@ -116,13 +141,15 @@ public final class GeyserCone {
      */
     public static int grow(ServerLevel level, int x, int z, int base, int mouthY, int magnitude) {
         if (base == Integer.MIN_VALUE || mouthY == Integer.MIN_VALUE) return 0;
-        int r = reach(magnitude);
+        com.jeladastudios.ftsgeology.worldgen.GeyserShape shape = shape(level, x, z);
+        int r = span(magnitude, shape);
         int laid = 0;
         for (int dx = -r; dx <= r; dx++) {
             for (int dz = -r; dz <= r; dz++) {
                 if (dx == 0 && dz == 0) continue;
-                double h = profile(magnitude, Math.sqrt(dx * dx + dz * dz));
+                double h = profile(magnitude, distance(shape, r, dx, dz));
                 if (h < 0.5) continue;
+                if (shape != null && !com.jeladastudios.ftsgeology.util.Loaded.at(level, x + dx, z + dz)) continue;
                 laid += raise(level, x + dx, z + dz, base, h, mouthY, 1, true, true);
             }
         }

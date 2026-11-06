@@ -224,12 +224,23 @@ public final class SurfaceFeatures {
                 if (!columnIsCarvable(level, corePos, chamberH, maxY)) return 0;
             }
         }
+        // GEYSER_FIELDS: not on a slope, where its flat stood on a ledge.
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_FIELDS)
+                && BlockGeysers.mapSpread(level, corePos.getX(), corePos.getZ(),
+                com.jeladastudios.ftsgeology.eruption.GeyserCone.reach(magnitude) + CORED_SLOPE_PAST) > CORED_SLOPE_MOST) return 0;
         // Natural packed mud under a natural geyser's flat and cone counts as ground in worlds made with GEYSER_MUD.
         buildSystem(level, corePos, chamberH, magnitude, rng, com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_MUD));
         GeysersMod.LOGGER.debug("Geyser system (magnitude {}) placed at {}", magnitude, corePos);
         return 0;
     }
+
+    /**
+     * How far past a cored geyser's cone the land is read for a slope, and the most it may rise or fall there
+     * (GEYSER_FIELDS).
+     */
+    static final int CORED_SLOPE_PAST = 4, CORED_SLOPE_MOST = 4;
 
     /** The most of a natural geyser's footprint that may be ground not the land's own (GEYSER_SITING). */
     static final double FOREIGN_MOST = 0.2;
@@ -451,12 +462,44 @@ public final class SurfaceFeatures {
         if (coreBe != null) {
             coreBe.setVentMouthY(coneTop != Integer.MIN_VALUE ? coneTop : surfaceY + SURFACE_CHIMNEY_HEIGHT);
         }
+        // NATURAL_PIPES: its pipe laid whole, chamber to mouth, rather than bored up a few blocks an eruption.
+        if (coreBe != null && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.NATURAL_PIPES)) {
+            int top = layPipe(level, core, chamberH, coneTop != Integer.MIN_VALUE);
+            if (top != Integer.MIN_VALUE) coreBe.setVentTopY(top);
+        }
 
         // 5. Grow root-like side vents; record cave/air breakthroughs as secondary fumaroles.
         List<BlockPos> tips = VentNetwork.growBranches(level, core, chamberH, magnitude, rng);
         if (coreBe != null && !tips.isEmpty()) {
             coreBe.setFumaroleTips(tips);
         }
+    }
+
+    /**
+     * A cored geyser's pipe (NATURAL_PIPES): water from over its chamber up to under its mouth's ground, wandering on the
+     * way ({@link NaturalPipe}), held inside its chunk; with a cone, the ground block under its throat is opened too, so the
+     * pipe runs into it. The vent's trace then finds its mouth from the first play on.
+     *
+     * @return the top of the open way laid, or MIN_VALUE where the pipe was not laid
+     */
+    static int layPipe(ServerLevel level, BlockPos core, int chamberH, boolean cone) {
+        int x = core.getX(), z = core.getZ();
+        int ground = TerrainProbe.groundY(level, x, z);
+        int bottom = core.getY() + chamberH + 1;
+        if (ground == Integer.MIN_VALUE || ground - 1 <= bottom + 4) return Integer.MIN_VALUE;
+        int minX = (x & ~15) + 2, minZ = (z & ~15) + 2;
+        List<BlockPos> cells = NaturalPipe.course(level.getSeed(), x, z, bottom, ground - 1, true,
+                minX, minX + 11, minZ, minZ + 11);
+        if (NaturalPipe.lay(level, cells, ModBlocks.SINTER.get().defaultBlockState()) == 0) return Integer.MIN_VALUE;
+        for (BlockPos p : cells) {
+            if (p.getY() == ground - 1 && p.getX() == x && p.getZ() == z && !level.getBlockState(p).is(Blocks.WATER)) return Integer.MIN_VALUE;
+        }
+        if (!cone) return ground - 1;
+        BlockPos neck = new BlockPos(x, ground, z);
+        if (!NaturalPipe.fits(level.getBlockState(neck))) return ground - 1;
+        level.setBlock(neck, Blocks.AIR.defaultBlockState(), FLAGS);
+        return ground;
     }
 
     /** Fills a solid square layer of side (2*rad+1), skipping player-placed blocks. */

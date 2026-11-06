@@ -929,6 +929,15 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         setChanged();
     }
 
+    /**
+     * Stamped at generation where the whole pipe was laid with the geyser (NATURAL_PIPES): the vent's trace starts at the
+     * pipe's top, under the mouth, as it would once it had bored that far.
+     */
+    public void setVentTopY(int y) {
+        this.ventTopY = y;
+        setChanged();
+    }
+
     /** Records the secondary-fumarole positions produced by the branching-vent carver. */
     public void setFumaroleTips(List<BlockPos> tips) {
         long[] arr = new long[tips.size()];
