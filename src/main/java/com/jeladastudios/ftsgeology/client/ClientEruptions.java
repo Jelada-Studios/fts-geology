@@ -207,6 +207,7 @@ public final class ClientEruptions {
     public static void onRenderStage(net.neoforged.neoforge.client.event.RenderLevelStageEvent event) {
         if (event.getStage() == net.neoforged.neoforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
             com.jeladastudios.ftsgeology.client.particle.VolcanicParticles.restoreFog();
+            com.jeladastudios.ftsgeology.client.particle.GeothermalParticles.restoreDepth();
         }
     }
 

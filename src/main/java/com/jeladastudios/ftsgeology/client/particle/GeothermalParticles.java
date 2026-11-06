@@ -139,21 +139,24 @@ public final class GeothermalParticles {
         return mistSprites != null;
     }
 
+    /** Whether the steam turned depth writing off this frame; 1.21's render types have no end to turn it back on in. */
+    private static boolean maskOff;
+
+    /** Turns particle depth writing back on once the particles are drawn (called after the particle stage). */
+    public static void restoreDepth() {
+        if (!maskOff) return;
+        maskOff = false;
+        RenderSystem.depthMask(true);
+    }
+
     /** Draw soft edges without writing particle depth. Keep the terrain depth test and restore the shared state. */
     private static final ParticleRenderType STEAM = new ParticleRenderType() {
         @Override
-        public void begin(BufferBuilder builder, TextureManager textures) {
-            VolcanicParticles.OVER_FOG.begin(builder, textures);
+        public BufferBuilder begin(Tesselator tesselator, TextureManager textures) {
+            BufferBuilder builder = VolcanicParticles.OVER_FOG.begin(tesselator, textures);
             RenderSystem.depthMask(false);
-        }
-
-        @Override
-        public void end(Tesselator tesselator) {
-            try {
-                VolcanicParticles.OVER_FOG.end(tesselator);
-            } finally {
-                RenderSystem.depthMask(true);
-            }
+            maskOff = true;
+            return builder;
         }
 
         @Override
@@ -249,9 +252,9 @@ public final class GeothermalParticles {
         private void vertex(VertexConsumer buffer, float x, float y, float z, int across, int up,
                             float u, float v, int light) {
             float shade = rCol * (up < 0 ? 0.84f : 1.0f);
-            buffer.vertex(x + across * RIGHT.x + up * UP.x, y + across * RIGHT.y + up * UP.y,
+            buffer.addVertex(x + across * RIGHT.x + up * UP.x, y + across * RIGHT.y + up * UP.y,
                             z + across * RIGHT.z + up * UP.z)
-                    .uv(u, v).color(shade, shade, shade, alpha).uv2(light).endVertex();
+                    .setUv(u, v).setColor(shade, shade, shade, alpha).setLight(light);
         }
 
         @Override
