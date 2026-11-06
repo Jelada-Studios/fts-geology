@@ -3,6 +3,8 @@ package com.jeladastudios.ftsgeology.client;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.network.CalderaPreviewPacket;
 import com.jeladastudios.ftsgeology.volcano.preview.CalderaTimeline;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -27,32 +29,41 @@ public final class ClientCalderaPreview {
     private static final Matrix4f INVERSE_PROJECTION = new Matrix4f();
     private static final Matrix4f VIEW_TO_WORLD = new Matrix4f();
     private static CalderaPreviewPacket active;
+    private static TextureTarget depthCopy;
 
     private ClientCalderaPreview() {}
 
     public static void receive(CalderaPreviewPacket packet) {
         active = packet.active() ? packet : null;
+        if (active == null) releaseDepth();
     }
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         active = null;
+        releaseDepth();
     }
 
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
         CalderaPreviewPacket scene = active;
-        if (scene == null || event.getStage() != RenderLevelStageEvent.Stage.AFTER_SKY) return;
+        if (scene == null) return;
+        boolean sky = event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY;
+        boolean afterLevel = event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL;
+        if (!sky && !afterLevel) return;
+        boolean shaderPack = ShaderWater.packInUse();
+        if (sky && shaderPack) return;
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null || !level.dimension().location().equals(scene.dimension())) return;
         double age = level.getGameTime() - scene.startTick() + event.getPartialTick();
         if (age >= CalderaTimeline.DURATION) {
             active = null;
+            releaseDepth();
             return;
         }
 
         CalderaTimeline.Frame frame = CalderaTimeline.at(age);
-        if (frame.opacity() <= 0) return;
+        if (frame.opacity() <= 0 || afterLevel && !shaderPack && frame.flash() < 0.004) return;
         Vec3 eye = event.getCamera().getPosition();
         double x = eye.x - (scene.origin().getX() + 0.5);
         double y = eye.y - scene.origin().getY();
@@ -77,7 +88,33 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("Opacity").set((float) frame.opacity());
         shader.safeGetUniform("Seed").set((float) (scene.seed() & 0xFFFF) / 1024);
         shader.safeGetUniform("Detail").set((float) Math.max(0, Math.min(1, (9_000 - distance) / 7_000)));
+        shader.safeGetUniform("Ignition").set((float) frame.prelude(), (float) frame.flash(),
+                (float) frame.blastSeconds());
+        shader.safeGetUniform("Pass").set(sky ? 0 : shaderPack ? 2 : 1);
+        if (afterLevel) {
+            RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+            if (main.getDepthTextureId() <= 0) return;
+            shader.setSampler("SceneDepth", snapshotDepth(main));
+        }
         draw(shader);
+    }
+
+    /** Copy before sampling so the draw never reads the depth attachment it is drawing into. */
+    private static int snapshotDepth(RenderTarget main) {
+        if (depthCopy == null || depthCopy.width != main.width || depthCopy.height != main.height) {
+            releaseDepth();
+            depthCopy = new TextureTarget(main.width, main.height, true, Minecraft.ON_OSX);
+        }
+        depthCopy.copyDepthFrom(main);
+        main.bindWrite(false);
+        return depthCopy.getDepthTextureId();
+    }
+
+    private static void releaseDepth() {
+        if (depthCopy != null) {
+            depthCopy.destroyBuffers();
+            depthCopy = null;
+        }
     }
 
     private static float units(double blocks) {

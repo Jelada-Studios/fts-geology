@@ -18,6 +18,19 @@ class CalderaTimelineTest {
     }
 
     @Test
+    void smokePrecedesTheRapidFlashAndTheFlashDecays() {
+        var smoke = CalderaTimeline.at(CalderaTimeline.IGNITION_TICK - 1);
+        var peak = CalderaTimeline.at(CalderaTimeline.IGNITION_TICK + 4);
+        var cooling = CalderaTimeline.at(CalderaTimeline.IGNITION_TICK + 60);
+        assertTrue(smoke.prelude() > 0);
+        assertEquals(0, smoke.flash());
+        assertEquals(0, smoke.rise());
+        assertEquals(1, peak.flash());
+        assertTrue(cooling.flash() < 0.10);
+        assertTrue(cooling.rise() > peak.rise());
+    }
+
+    @Test
     void columnStartsBeforeTheUmbrellaAndTheSceneExpires() {
         var rising = CalderaTimeline.at(200);
         var full = CalderaTimeline.at(2_000);
