@@ -963,6 +963,8 @@
   "death.attack.fts_geology.gas_poisoning.player": "%1$s, %2$s ile dövüşürken zehirli gazdan öldü",
   "death.attack.fts_geology.gas_explosion": "%1$s bir gaz patlamasında havaya uçtu",
   "death.attack.fts_geology.gas_explosion.player": "%1$s, %2$s tarafından tutuşturulan bir gaz patlamasında havaya uçtu",
+  "death.attack.fts_geology.steam_scald": "%1$s kızgın buharda haşlandı",
+  "death.attack.fts_geology.steam_scald.player": "%1$s, %2$s ile dövüşürken kızgın buharda haşlandı",
   "death.attack.fts_geology.burner_flame": "%1$s brülör alevinde yandı",
   "death.attack.fts_geology.burner_flame.player": "%1$s, %2$s'den kaçarken brülör alevinde yandı",
   "block.fts_geology.oil_sandstone": "Petrollü Kumtaşı",

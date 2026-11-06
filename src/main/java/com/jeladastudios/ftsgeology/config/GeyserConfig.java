@@ -117,6 +117,12 @@ public final class GeyserConfig {
     public static final ModConfigSpec.DoubleValue TRAVERTINE_DEPOSIT_CHANCE;  // per-attempt deposit odds
 
 
+    // --- Steam scalds -------------------------------------------------------
+    public static final ForgeConfigSpec.BooleanValue STEAM_DAMAGE;
+    public static final ForgeConfigSpec.DoubleValue STEAM_DAMAGE_SCALE;
+    public static final ForgeConfigSpec.BooleanValue STEAM_HURTS_MOBS;
+    public static final ForgeConfigSpec.BooleanValue HOT_POOL_SCALD;
+
     // --- Tectonics (plate + fault-line model) -------------------------------
     public static final ModConfigSpec.BooleanValue TECTONICS_ENABLED;
     public static final ModConfigSpec.DoubleValue PLATE_SCALE;  // blocks per plate cell
@@ -652,6 +658,21 @@ public final class GeyserConfig {
                 .comment("While recharging/cooling, the basin regains one water cell every N ticks",
                         "(groundwater + surface intake refilling it between eruptions).")
                 .defineInRange("chamberRefillIntervalTicks", 100, 1, 72000);
+        b.pop();
+
+        b.push("steam");
+        STEAM_DAMAGE = b
+                .comment("Enable damage from geothermal steam.")
+                .define("steamDamage", true);
+        STEAM_DAMAGE_SCALE = b
+                .comment("Multiply all geothermal steam damage by this amount.")
+                .defineInRange("steamDamageScale", 1.0D, 0.0D, 4.0D);
+        STEAM_HURTS_MOBS = b
+                .comment("Allow steam to hurt mobs. Off leaves steam damage to players only.")
+                .define("steamHurtsMobs", true);
+        HOT_POOL_SCALD = b
+                .comment("Reserved for scalding at boiling hot spring mouths.")
+                .define("hotPoolScald", false);
         b.pop();
 
         b.push("emergent");

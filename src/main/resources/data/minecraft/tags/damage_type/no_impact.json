@@ -3,6 +3,7 @@
   "values": [
     "fts_geology:volcanic_gas",
     "fts_geology:asphyxiation",
+    "fts_geology:steam_scald",
     "fts_geology:gas_poisoning"
   ]
 }
