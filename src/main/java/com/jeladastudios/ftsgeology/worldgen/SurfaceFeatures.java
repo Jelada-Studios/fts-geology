@@ -224,7 +224,7 @@ public final class SurfaceFeatures {
                 if (!columnIsCarvable(level, corePos, chamberH, maxY)) return 0;
             }
         }
-        buildSystem(level, corePos, chamberH, magnitude, rng);
+        buildSystem(level, corePos, chamberH, magnitude, rng, false);
         GeysersMod.LOGGER.debug("Geyser system (magnitude {}) placed at {}", magnitude, corePos);
         return 0;
     }
@@ -281,7 +281,7 @@ public final class SurfaceFeatures {
         int chamberH = GeyserConfig.CHAMBER_TARGET_HEIGHT.get();
         if (corePos.getY() + chamberH + 1 >= maxY) return false;        // must fit below the ceiling
         if (corePos.getY() <= level.getMinBuildHeight() + 1) return false; // no room beneath for the heat source
-        buildSystem(level, corePos, chamberH, magnitude, rng);
+        buildSystem(level, corePos, chamberH, magnitude, rng, true);
         return true;
     }
 
@@ -396,7 +396,7 @@ public final class SurfaceFeatures {
         return true;
     }
 
-    static void buildSystem(ServerLevel level, BlockPos core, int chamberH, int magnitude, RandomSource rng) {
+    static void buildSystem(ServerLevel level, BlockPos core, int chamberH, int magnitude, RandomSource rng, boolean allowPackedMud) {
         // A water basin over a heat bed, capped by rock; width and depth scale with magnitude.
         int rad = Mth.clamp(magnitude / 5, 1, 3);          // 1 -> 3x3, 3 -> 7x7
         // Mostly water with just a shallow air gap under the cap — a water reservoir, not an air
@@ -431,11 +431,11 @@ public final class SurfaceFeatures {
         int coneTop = Integer.MIN_VALUE;
         if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_PLATFORM)) {
-            GeyserPlatform.lay(level, core.getX(), core.getZ(), magnitude);
+            GeyserPlatform.lay(level, core.getX(), core.getZ(), magnitude, allowPackedMud);
             if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                     com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_CONE)) {
                 int base = TerrainProbe.groundY(level, core.getX(), core.getZ());
-                coneTop = com.jeladastudios.ftsgeology.eruption.GeyserCone.build(level, core.getX(), core.getZ(), base, magnitude);
+                coneTop = com.jeladastudios.ftsgeology.eruption.GeyserCone.build(level, core.getX(), core.getZ(), base, magnitude, allowPackedMud);
                 if (coneTop != Integer.MIN_VALUE && coreBe != null) coreBe.setCone(base, coneTop - base);
             }
         }

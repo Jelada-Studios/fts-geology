@@ -595,6 +595,31 @@ public final class EruptionHandler {
         return false;
     }
 
+    /**
+     * For a placed or growing geyser, packed mud can be the ground of a cone or its flat when it
+     * tops the column, lies on natural material and has no build next to it or just above it.
+     * Leave it alone if some of that ground is in a chunk that has yet to load.
+     */
+    public static boolean isGeyserGroundProtected(ServerLevel level, BlockPos pos, BlockState state,
+                                                  boolean allowPackedMud) {
+        if (!allowPackedMud || !state.is(Blocks.PACKED_MUD)) return isPlayerPlaced(state);
+        int x = pos.getX(), y = pos.getY(), z = pos.getZ();
+        if (!com.jeladastudios.ftsgeology.util.Loaded.near(level, x, z, 1)) return true;
+        if (level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z) != y + 1
+                || !isNaturalTerrain(level.getBlockState(pos.below()))) return true;
+
+        BlockPos.MutableBlockPos neighbour = new BlockPos.MutableBlockPos();
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dy = 0; dy <= 1; dy++) {
+                    BlockState nearby = level.getBlockState(neighbour.set(x + dx, y + dy, z + dz));
+                    if (nearby.hasBlockEntity() || (!nearby.is(Blocks.PACKED_MUD) && isPlayerPlaced(nearby))) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** Words in a block's name that say it was made: bricks and tiles, dressed, cut and polished stone, concrete. */
     private static final String[] WORKED_MARKS = {"brick", "tile", "polished", "smooth_", "cut_", "chiseled", "planks",
             "concrete", "glazed", "stripped_", "lamp", "lantern", "pillar", "carved_", "_glass", "shingle", "plaster"};
