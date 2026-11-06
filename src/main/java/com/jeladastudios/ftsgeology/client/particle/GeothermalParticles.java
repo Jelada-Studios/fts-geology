@@ -17,6 +17,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
+import java.util.function.BooleanSupplier;
+
 /**
  * The three geothermal particles, and the behaviour that is the whole reason they exist.
  *
@@ -169,15 +171,22 @@ public final class GeothermalParticles {
      * A puff moves fast at the mouth and slows as it reaches the height the geyser reports. The
      * wind has more hold higher up. Four frames break up the same shape as it ages.
      */
+    public record Tail(double vx, double vz, BooleanSupplier claim) {}
+
     public static final class Column extends TextureSheetParticle {
         private static final Vector3f RIGHT = new Vector3f(), UP = new Vector3f();
         private final double startX, startY, startZ, height, driftX, driftZ, windX, windZ;
         private final float size, wobble;
         private final int variant, light;
-        private final long expiresAt;
+        private final boolean vanillaPass, shaderLighting;
+        private final Tail tail;
+        private long expiresAt;
+        private boolean trailing;
+        private float tailSize, tailGrowth;
 
         public Column(ClientLevel level, double x, double y, double z, double height,
-                      double driftX, double driftZ, double windX, double windZ, float size, int life, int light) {
+                      double driftX, double driftZ, double windX, double windZ, float size, int life, int light,
+                      boolean vanillaPass, boolean shaderLighting, Tail tail) {
             super(level, x, y, z);
             this.startX = x;
             this.startY = y;
@@ -191,6 +200,9 @@ public final class GeothermalParticles {
             this.wobble = random.nextFloat() * Mth.TWO_PI;
             this.variant = random.nextInt(6);
             this.light = light;
+            this.vanillaPass = vanillaPass;
+            this.shaderLighting = shaderLighting;
+            this.tail = tail;
             this.lifetime = life;
             this.expiresAt = level.getGameTime() + life + 2;
             this.hasPhysics = false;
@@ -208,13 +220,29 @@ public final class GeothermalParticles {
             xo = x;
             yo = y;
             zo = z;
-            if (age++ >= lifetime) {
-                remove();
+            if (age >= lifetime) {
+                if (trailing || tail == null || !tail.claim().getAsBoolean()) {
+                    remove();
+                    return;
+                }
+                // The last column frame hands off in place. This still occupies one budget slot.
+                trailing = true;
+                age = 0;
+                lifetime = 60 + random.nextInt(61);
+                expiresAt = level.getGameTime() + lifetime + 2;
+                tailSize = quadSize;
+                tailGrowth = 1.3f + random.nextFloat() * 0.5f;
+            }
+            float t = ++age / (float) lifetime;
+            if (trailing) {
+                setPos(x + tail.vx(), y + 0.02, z + tail.vz());
+                updateAppearance(t);
                 return;
             }
-            float t = age / (float) lifetime;
             double rise = t * (2.0 - t);
-            double lean = t * t;
+            // Leave the lower third upright. Wind bends only the part exposed above it.
+            double lean = Math.max(0, (rise - 1.0 / 3.0) * 1.5);
+            lean *= lean;
             double eddy = t * 0.22;
             setPos(startX + driftX * rise + windX * lean + Mth.sin(wobble + t * 7) * eddy,
                     startY + height * rise,
@@ -226,9 +254,14 @@ public final class GeothermalParticles {
             float endSize = Math.max(0.5f, 0.59f * size);
             quadSize = t < 0.75f ? Mth.lerp(t / 0.75f, 0.18f, 0.83f) * size
                     : Mth.lerp((t - 0.75f) * 4, 0.83f * size, endSize);
-            rCol = gCol = bCol = 1.0f - 0.21f * t;
-            alpha = Math.max(0.5f, 0.95f - 0.45f * t);
-            int frame = Math.min(3, (int) (t * 4));
+            if (trailing) {
+                quadSize = t < 0.7f ? Mth.lerp(t / 0.7f, tailSize, tailSize * tailGrowth)
+                        : Mth.lerp((t - 0.7f) / 0.3f, tailSize * tailGrowth, tailSize * 0.5f);
+            }
+            float ageShade = trailing ? 0.7f + t * 0.3f : t;
+            rCol = gCol = bCol = 1.0f - (shaderLighting ? 0.08f : 0.21f) * ageShade;
+            alpha = Math.max(0.5f, shaderLighting ? 1.0f - 0.16f * ageShade : 0.95f - 0.45f * ageShade);
+            int frame = trailing ? Math.min(3, 1 + (int) (t * 3)) : Math.min(3, (int) (t * 4));
             setSprite(mistSprites.get(1 + variant * 4 + frame, 24));
         }
 
@@ -251,7 +284,7 @@ public final class GeothermalParticles {
 
         private void vertex(VertexConsumer buffer, float x, float y, float z, int across, int up,
                             float u, float v, int light) {
-            float shade = rCol * (up < 0 ? 0.84f : 1.0f);
+            float shade = rCol * (up < 0 ? (shaderLighting ? 0.96f : 0.84f) : 1.0f);
             buffer.addVertex(x + across * RIGHT.x + up * UP.x, y + across * RIGHT.y + up * UP.y,
                             z + across * RIGHT.z + up * UP.z)
                     .setUv(u, v).setColor(shade, shade, shade, alpha).setLight(light);
@@ -259,7 +292,7 @@ public final class GeothermalParticles {
 
         @Override
         public ParticleRenderType getRenderType() {
-            return STEAM;
+            return vanillaPass ? ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT : STEAM;
         }
     }
 

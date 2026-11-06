@@ -102,7 +102,7 @@ public final class GeyserClass {
 
     /** How far off the column is drawn, blocks. */
     public static int seenFrom(int cls) {
-        return cls == SMALL ? 64 : cls == MEDIUM ? 96 : 160;
+        return cls == SMALL ? 128 : cls == MEDIUM ? 160 : 256;
     }
 
     private static int clampMagnitude(int m) {
