@@ -3,6 +3,8 @@ package com.jeladastudios.ftsgeology.blockentity;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.eruption.GeyserClass;
+import com.jeladastudios.ftsgeology.eruption.SteamScald;
+import com.jeladastudios.ftsgeology.network.GeyserPacket;
 import com.jeladastudios.ftsgeology.eruption.VentPathfinder;
 import com.jeladastudios.ftsgeology.registry.ModBlockEntities;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
@@ -90,6 +92,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     /** What the clients near were last told this geyser is doing (GeyserPacket.stage), and when. */
     private transient byte toldStage = 0;
     private transient long toldAt = Long.MIN_VALUE;
+    private transient int toldHeight;
     /** How often a playing geyser tells the clients near it, ticks: they draw the column in between. */
     private static final int BEAT_TICKS = 40;
 
@@ -193,19 +196,42 @@ public class GeyserCoreBlockEntity extends BlockEntity {
             EruptionHandler.tickJetField(server, pos, be.cachedMouth(server, pos), be);
         }
 
-        // Pre-eruption warning: steam seepage + scald hazard while pressurising.
-        // Twice per second is responsive enough without spamming particles/damage.
-        if (be.phase == Phase.PRESSURIZING && server.getGameTime() % 10L == 0L) {
-            EruptionHandler.tickFumaroleHazard(server, be.cachedMouth(server, pos), be);
+        long now = server.getGameTime();
+        if (now % 10L != 0L) return;
+
+        if (be.phase == Phase.PRESSURIZING) {
+            BlockPos mouth = be.cachedMouth(server, pos);
+            boolean open = SteamScald.enabled() && !be.drawnSilent && be.openForScald(server, pos, mouth);
+            EruptionHandler.tickFumaroleHazard(server, mouth, be, open);
         }
 
         // Thermodynamics recompute once per second.
-        if (server.getGameTime() % 20L != 0L) return;
+        if (now % 20L == 0L) {
+            be.surveyChamber(server, pos);
+            be.advanceThermodynamics(server, pos);
+            be.runStateMachine(server, pos);
+            be.setChanged();
+        }
+        be.tickColumnScald(server, pos, now);
+    }
 
-        be.surveyChamber(server, pos);
-        be.advanceThermodynamics(server, pos);
-        be.runStateMachine(server, pos);
-        be.setChanged();
+    private boolean openForScald(ServerLevel level, BlockPos core, BlockPos mouth) {
+        return EruptionHandler.spoutsInOpen(level, mouth) && (ventMouthY == UNKNOWN_MOUTH_Y
+                || !GeothermalTurbineBlockEntity.capsVent(level, core, ventMouthY));
+    }
+
+    /** Use the height from the last heartbeat, so the damage follows the column players see. */
+    private void tickColumnScald(ServerLevel level, BlockPos core, long now) {
+        if (!SteamScald.enabled() || toldHeight <= 0) return;
+        boolean water = toldStage == GeyserPacket.WATER && phase == Phase.ERUPTING
+                && (!emergent || waterVolume >= 1.0);
+        boolean steam = toldStage == GeyserPacket.STEAM && phase != Phase.ERUPTING && steamLeft > 0;
+        if (!water && !steam) return;
+        BlockPos mouth = cachedMouth(level, core);
+        if (!openForScald(level, core, mouth)) return;
+        int duration = GeyserClass.steamTicks(Math.min(spoutTicks, eruptionTargetTicks));
+        double remaining = steam && duration > 0 ? (steamLeft - now % 20L) / (double) duration : 0;
+        EruptionHandler.scaldColumn(level, mouth, GeyserClass.of(magnitude), toldHeight, steam, remaining);
     }
 
     // === Environment survey =================================================
@@ -470,7 +496,8 @@ public class GeyserCoreBlockEntity extends BlockEntity {
 
         // Secondary fumaroles puff whenever the system is hot; they bite (lightly) mid-eruption.
         if ((phase == Phase.PRESSURIZING || phase == Phase.ERUPTING) && fumaroleTips.length > 0) {
-            EruptionHandler.tickBranchFumaroles(level, fumaroleTips, phase == Phase.ERUPTING);
+            EruptionHandler.tickBranchFumaroles(level, fumaroleTips, phase == Phase.ERUPTING,
+                    SteamScald.enabled() && !capped && EruptionHandler.spoutsInOpen(level, mouth));
         }
 
         // Visible/audible "it's building" cue: the chamber water bubbles harder and hisses
@@ -547,8 +574,6 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                 if (hasWater && atExit) {
                     EruptionHandler.ventEruption(level, mouth, spilledWater);
                     EruptionHandler.depositSinterRunoff(level, mouth, magnitude);
-                    // The falling water scalds round the column, the wider the bigger the geyser.
-                    EruptionHandler.scaldUnderColumn(level, mouth, GeyserClass.of(magnitude));
                     if (!emergent) EruptionHandler.awardSpoutSeen(level, mouth);
                     // A sealed rig (emergent) drains ONLY while it's actually spouting — so its
                     // water isn't wasted during the boring phase — and dies when the basin empties.
@@ -626,11 +651,12 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                 }
             }
         }
-        int age = stage == com.jeladastudios.ftsgeology.network.GeyserPacket.WATER ? spoutTicks
+        toldHeight = Math.min(127, Math.max(0, height));
+        int age = stage == GeyserPacket.WATER ? spoutTicks
                 : stage == com.jeladastudios.ftsgeology.network.GeyserPacket.STEAM
                 ? Math.max(0, GeyserClass.steamTicks(Math.min(spoutTicks, eruptionTargetTicks)) - steamLeft) : 0;
         com.jeladastudios.ftsgeology.network.ModNetwork.sendGeyser(level, new com.jeladastudios.ftsgeology.network.GeyserPacket(
-                mouth, stage, (byte) GeyserClass.of(magnitude), (byte) Math.min(127, Math.max(0, height)), age, left));
+                mouth, stage, (byte) GeyserClass.of(magnitude), (byte) toldHeight, age, left));
     }
 
     private void beginEruption(ServerLevel level, BlockPos pos, BlockPos mouth) {

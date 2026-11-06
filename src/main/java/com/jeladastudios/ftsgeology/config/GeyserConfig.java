@@ -118,10 +118,10 @@ public final class GeyserConfig {
 
 
     // --- Steam scalds -------------------------------------------------------
-    public static final ForgeConfigSpec.BooleanValue STEAM_DAMAGE;
-    public static final ForgeConfigSpec.DoubleValue STEAM_DAMAGE_SCALE;
-    public static final ForgeConfigSpec.BooleanValue STEAM_HURTS_MOBS;
-    public static final ForgeConfigSpec.BooleanValue HOT_POOL_SCALD;
+    public static final ModConfigSpec.BooleanValue STEAM_DAMAGE;
+    public static final ModConfigSpec.DoubleValue STEAM_DAMAGE_SCALE;
+    public static final ModConfigSpec.BooleanValue STEAM_HURTS_MOBS;
+    public static final ModConfigSpec.BooleanValue HOT_POOL_SCALD;
 
     // --- Tectonics (plate + fault-line model) -------------------------------
     public static final ModConfigSpec.BooleanValue TECTONICS_ENABLED;
