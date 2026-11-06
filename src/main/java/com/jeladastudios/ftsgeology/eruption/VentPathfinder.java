@@ -64,6 +64,15 @@ public final class VentPathfinder {
         boolean throwing = active && throwSize >= 0 && VentPlug.enabled();
         int x = core.getX(), z = core.getZ();
         BlockPos pos = new BlockPos(x, Math.min(startY, ceilingY), z);
+        // A block set into the frontier the vent last reached (a plug laid on its water) is not the way out: the trace
+        // starts from the open cell under it, so the plug is met from below rather than climbed past.
+        if (!isOpen(level, pos)) {
+            BlockPos under = pos;
+            for (int down = 0; down <= VentPlug.MOST + 2 && !isOpen(level, under) && under.getY() > core.getY() + 1; down++) {
+                under = under.below();
+            }
+            if (isOpen(level, under)) pos = under;      // none found: the start stays as it was
+        }
         int steps = 0;
         int breaches = 0;
         int rise = 0;
