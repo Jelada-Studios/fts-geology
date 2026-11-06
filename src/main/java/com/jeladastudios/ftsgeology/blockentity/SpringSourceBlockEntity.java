@@ -317,6 +317,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
             drainPool(level);
             dry = true;
             setChanged();
+            sendPool(level);
             com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} drawn dry: wells or a drought have its water {} blocks down",
                     siteX(), siteZ(), String.format(java.util.Locale.ROOT, "%.1f", s));
             return true;
@@ -823,6 +824,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
         outletY = pool.get(0).getY();
         // Remembered so health() measures the pool that exists.
         poolCells = HotSpringShape.pack(pool);
+        if (level.getChunkSource().chunkMap.getPlayers(new net.minecraft.world.level.ChunkPos(worldPosition), false).size() > 0) sendPool(level);
         // The pipe bored back up to the floor this build laid over it (SPRING_PIPES), from this line's own source under
         // the vent.
         if (com.jeladastudios.ftsgeology.worldgen.HotSpringSites.pipes()
@@ -895,5 +897,65 @@ public class SpringSourceBlockEntity extends BlockEntity {
         rebuilds = tag.getInt("Rebuilds");
         lastRebuild = tag.contains("LastRebuild") ? tag.getLong("LastRebuild") : Long.MIN_VALUE;
         resitedFor = tag.contains("ResitedFor") ? tag.getLong("ResitedFor") : Long.MIN_VALUE;
+    }
+
+    // === The pool's colour on the client ====================================
+
+    /** Whether the pool lies on travertine, read once on the server: the client draws its water milky. */
+    private int poolKind = -1;
+
+    /**
+     * What the client is told of this spring with its chunk: the pool's columns, its water line and its ground, so the
+     * water is drawn in a hot pool's colour (ClientPoolTint). Nothing else of the spring goes to the client.
+     */
+    @Override
+    public CompoundTag getUpdateTag() {
+        CompoundTag tag = new CompoundTag();
+        if (poolCells.length == 0 || dry || outletY == Integer.MIN_VALUE) return tag;
+        if (poolKind < 0 && level instanceof ServerLevel sl) {
+            poolKind = com.jeladastudios.ftsgeology.worldgen.ThermalDeposit.travertine(sl, outletX, outletZ) ? 1 : 0;
+        }
+        tag.putLongArray("PoolCells", poolCells);
+        tag.putInt("PoolY", outletY);
+        tag.putInt("PoolKind", Math.max(0, poolKind));
+        return tag;
+    }
+
+    @Override
+    public net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket getUpdatePacket() {
+        return net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket.create(this);
+    }
+
+    /** On the client: only the pool, never the spring's own state, which is the server's. */
+    @Override
+    public void handleUpdateTag(CompoundTag tag) {
+        if (level == null || !level.isClientSide) return;
+        com.jeladastudios.ftsgeology.client.ClientPoolTint.put(worldPosition.asLong(), tag.getLongArray("PoolCells"),
+                tag.getInt("PoolKind"), tag.getInt("PoolY"));
+    }
+
+    @Override
+    public void onDataPacket(net.minecraft.network.Connection net,
+                             net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket packet) {
+        CompoundTag tag = packet.getTag();
+        if (tag != null) handleUpdateTag(tag);
+    }
+
+    @Override
+    public void setRemoved() {
+        super.setRemoved();
+        if (level != null && level.isClientSide) com.jeladastudios.ftsgeology.client.ClientPoolTint.remove(worldPosition.asLong());
+    }
+
+    @Override
+    public void onChunkUnloaded() {
+        super.onChunkUnloaded();
+        if (level != null && level.isClientSide) com.jeladastudios.ftsgeology.client.ClientPoolTint.remove(worldPosition.asLong());
+    }
+
+    /** Tells the players near it that its pool changed: a new stage, a rebuild, drawn dry. */
+    private void sendPool(ServerLevel level) {
+        BlockState s = getBlockState();
+        level.sendBlockUpdated(worldPosition, s, s, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
     }
 }

@@ -44,6 +44,7 @@
     "PuddleRainMixin",
     "PuddleFloodMixin",
     "RiverMudMixin",
+    "HotPoolWaterMixin",
     "SoundStreamsMixin",
     "RiverFlowRenderMixin",
     "EmbeddiumRiverFlowMixin",
