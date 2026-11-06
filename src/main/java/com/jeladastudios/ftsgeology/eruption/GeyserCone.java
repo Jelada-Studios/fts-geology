@@ -75,7 +75,7 @@ public final class GeyserCone {
      *
      * @return the Y of the cell at the top of its open throat, where the vent opens; MIN_VALUE when none was laid
      */
-    public static int build(ServerLevel level, int x, int z, int base, int magnitude) {
+    public static int build(ServerLevel level, int x, int z, int base, int magnitude, boolean allowPackedMud) {
         if (base == Integer.MIN_VALUE || base <= level.getSeaLevel()) return Integer.MIN_VALUE;
         if (TerrainProbe.hasFluidAbove(level, x, z)) return Integer.MIN_VALUE;
         int rim = rimHeight(magnitude);
@@ -92,7 +92,7 @@ public final class GeyserCone {
                 if (dx == 0 && dz == 0) continue;
                 double h = profile(magnitude, Math.sqrt(dx * dx + dz * dz));
                 if (h < 0.5) continue;
-                laid += raise(level, x + dx, z + dz, base, h, Integer.MAX_VALUE, Integer.MAX_VALUE, false);
+                laid += raise(level, x + dx, z + dz, base, h, Integer.MAX_VALUE, Integer.MAX_VALUE, false, allowPackedMud);
             }
         }
         // The throat: open from the ground to the rim's top, whatever grew in it.
@@ -123,7 +123,7 @@ public final class GeyserCone {
                 if (dx == 0 && dz == 0) continue;
                 double h = profile(magnitude, Math.sqrt(dx * dx + dz * dz));
                 if (h < 0.5) continue;
-                laid += raise(level, x + dx, z + dz, base, h, mouthY, 1, true);
+                laid += raise(level, x + dx, z + dz, base, h, mouthY, 1, true, true);
             }
         }
         if (laid > 0) {
@@ -140,7 +140,7 @@ public final class GeyserCone {
      *
      * @return how many blocks were laid
      */
-    private static int raise(ServerLevel level, int x, int z, int base, double h, int top, int most, boolean growing) {
+    private static int raise(ServerLevel level, int x, int z, int base, double h, int top, int most, boolean growing, boolean allowPackedMud) {
         if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) return 0;
         int full = (int) Math.floor(h);
         boolean slab = h - full >= 0.5;
@@ -150,7 +150,8 @@ public final class GeyserCone {
         if (g == Integer.MIN_VALUE) return 0;
         if (g < (growing ? target : base) - DEEPEST) return 0;
         if (TerrainProbe.hasFluidAbove(level, x, z)) return 0;
-        BlockState ground = level.getBlockState(new BlockPos(x, g, z));
+        BlockPos groundPos = new BlockPos(x, g, z);
+        BlockState ground = level.getBlockState(groundPos);
         // A slab already on top is this cone's own last half step.
         if (ground.is(ModBlocks.SINTER_SLAB.get())) {
             if (ground.getValue(SlabBlock.TYPE) != SlabType.BOTTOM || g >= target) return 0;
@@ -158,8 +159,9 @@ public final class GeyserCone {
             level.setBlock(new BlockPos(x, g, z), ModBlocks.SINTER.get().defaultBlockState(), FLAGS);
             return 1;
         }
-        if (EruptionHandler.isPlayerPlaced(ground) || ground.hasBlockEntity() || ground.is(Blocks.BEDROCK)) return 0;
-        if (!ground.isFaceSturdy(level, new BlockPos(x, g, z), net.minecraft.core.Direction.UP)) return 0;
+        if (EruptionHandler.isGeyserGroundProtected(level, groundPos, ground, allowPackedMud)
+                || ground.hasBlockEntity() || ground.is(Blocks.BEDROCK)) return 0;
+        if (!ground.isFaceSturdy(level, groundPos, net.minecraft.core.Direction.UP)) return 0;
         int laid = 0;
         int y = g + 1;
         for (; y <= target && laid < most; y++) {

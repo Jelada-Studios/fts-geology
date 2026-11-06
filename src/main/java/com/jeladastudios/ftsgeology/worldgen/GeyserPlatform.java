@@ -37,7 +37,7 @@ public final class GeyserPlatform {
      *
      * @return how many columns were laid
      */
-    public static int lay(ServerLevel level, int x, int z, int magnitude) {
+    public static int lay(ServerLevel level, int x, int z, int magnitude, boolean allowPackedMud) {
         int r = radius(sizeClass(magnitude));
         int mouth = TerrainProbe.groundY(level, x, z);
         if (mouth == Integer.MIN_VALUE || mouth <= level.getSeaLevel()) return 0;
@@ -58,7 +58,8 @@ public final class GeyserPlatform {
                 if (TerrainProbe.hasFluidAbove(level, cx, cz)) continue;
                 BlockPos p = new BlockPos(cx, g, cz);
                 BlockState s = level.getBlockState(p);
-                if (s.is(Blocks.BEDROCK) || s.hasBlockEntity() || EruptionHandler.isPlayerPlaced(s)) continue;
+                if (s.is(Blocks.BEDROCK) || s.hasBlockEntity()
+                        || EruptionHandler.isGeyserGroundProtected(level, p, s, allowPackedMud)) continue;
                 TerrainProbe.clearVegetation(level, cx, g, cz, 2);
                 // Mostly the bare deposit, a crusted block here and there towards the edge.
                 boolean crust = d > r * 0.6 && SeedHash.rand01(SeedHash.hash(level.getSeed(), cx, cz, 0xC257L)) < 0.3;
