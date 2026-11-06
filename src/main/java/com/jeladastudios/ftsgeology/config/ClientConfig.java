@@ -23,6 +23,10 @@ public final class ClientConfig {
     public static final ForgeConfigSpec.DoubleValue GEYSER_STEAM_DENSITY;
     public static final ForgeConfigSpec.IntValue GEYSER_STEAM_MAX_PARTICLES;
     public static final ForgeConfigSpec.BooleanValue GEYSER_STEAM_SHADER_REDUCTION;
+    public static final ForgeConfigSpec.EnumValue<SteamShaderMode> GEYSER_STEAM_SHADER_MODE;
+    public static final ForgeConfigSpec.DoubleValue GEYSER_STEAM_WIND_DRIFT;
+
+    public enum SteamShaderMode { AUTO, VANILLA, CUSTOM }
 
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
@@ -68,8 +72,14 @@ public final class ClientConfig {
                 .comment("Maximum number of geyser steam puffs alive on this client at once.")
                 .defineInRange("geyserSteamMaxParticles", 1500, 0, 1500);
         GEYSER_STEAM_SHADER_REDUCTION = b
-                .comment("Draw fewer and smaller steam puffs while a shader pack is active.")
+                .comment("Draw fewer steam puffs while a shader pack is active.")
                 .define("geyserSteamShaderReduction", true);
+        GEYSER_STEAM_SHADER_MODE = b
+                .comment("Steam particle pass: AUTO uses vanilla under shaders and custom otherwise.")
+                .defineEnum("geyserSteamShaderMode", SteamShaderMode.AUTO);
+        GEYSER_STEAM_WIND_DRIFT = b
+                .comment("Scale the lean and trailing drift of geyser steam. Zero disables both.")
+                .defineInRange("geyserSteamWindDrift", 1.0, 0.0, 2.0);
         b.pop();
         b.push("sound");
         SOUND_STREAMS = b

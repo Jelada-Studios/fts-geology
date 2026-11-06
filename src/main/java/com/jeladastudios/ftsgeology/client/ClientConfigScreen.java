@@ -10,6 +10,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.common.ForgeConfigSpec;
 
+import java.util.Locale;
 import java.util.function.IntConsumer;
 
 /**
@@ -50,8 +51,19 @@ public final class ClientConfigScreen extends Screen {
             slider("geyserSteamMaxParticles", x, y + gap, w, ClientConfig.GEYSER_STEAM_MAX_PARTICLES.get(),
                     1500, "", ClientConfig.GEYSER_STEAM_MAX_PARTICLES::set);
             toggle(ClientConfig.GEYSER_STEAM_SHADER_REDUCTION, "geyserSteamShaderReduction", x, y + gap * 2, w, h);
+            slider("geyserSteamWindDrift", x, y + gap * 3, w,
+                    (int) Math.round(ClientConfig.GEYSER_STEAM_WIND_DRIFT.get() * 100),
+                    200, "%", v -> ClientConfig.GEYSER_STEAM_WIND_DRIFT.set(v / 100.0));
+            String modeKey = PREFIX + "geyserSteamShaderMode";
+            addRenderableWidget(CycleButton.<ClientConfig.SteamShaderMode>builder(mode ->
+                            Component.translatable(modeKey + "." + mode.name().toLowerCase(Locale.ROOT)))
+                    .withValues(ClientConfig.SteamShaderMode.values())
+                    .withInitialValue(ClientConfig.GEYSER_STEAM_SHADER_MODE.get())
+                    .withTooltip(mode -> Tooltip.create(Component.translatable(modeKey + ".tooltip")))
+                    .create(x, y + gap * 4, w, h, Component.translatable(modeKey),
+                            (button, mode) -> ClientConfig.GEYSER_STEAM_SHADER_MODE.set(mode)));
             addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
-                    .bounds(width / 2 - 100, height - 28, 200, h).build());
+                    .bounds(width / 2 - 100, Math.max(y + gap * 5, height - 28), 200, h).build());
             return;
         }
         y = toggle(ClientConfig.RIVER_FOAM, "riverFoam", x, y, w, h) + gap;

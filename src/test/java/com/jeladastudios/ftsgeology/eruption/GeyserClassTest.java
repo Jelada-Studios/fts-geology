@@ -39,8 +39,9 @@ class GeyserClassTest {
         assertEquals(2400, GeyserClass.waterTicks(20));
         assertEquals(900, GeyserClass.steamTicks(600));
         assertTrue(GeyserClass.scaldRadius(GeyserClass.LARGE) > GeyserClass.scaldRadius(GeyserClass.MEDIUM));
-        assertEquals(96, GeyserClass.seenFrom(GeyserClass.MEDIUM));
-        assertEquals(160, GeyserClass.seenFrom(GeyserClass.LARGE));
+        assertEquals(128, GeyserClass.seenFrom(GeyserClass.SMALL));
+        assertEquals(160, GeyserClass.seenFrom(GeyserClass.MEDIUM));
+        assertEquals(256, GeyserClass.seenFrom(GeyserClass.LARGE));
     }
 
     @Test
