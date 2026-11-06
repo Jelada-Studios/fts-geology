@@ -66,12 +66,38 @@ public final class GeyserClass {
 
     /** How far from the mouth the falling water scalds while it plays, blocks. */
     public static double scaldRadius(int cls) {
-        return cls == SMALL ? 0.5 : cls == MEDIUM ? 2.0 : 3.5;
+        return cls == SMALL ? 1.5 : cls == MEDIUM ? 2.5 : 3.5;
     }
 
-    /** How much a second of it hurts. */
-    public static float scaldDamage(int cls) {
-        return cls == SMALL ? 1.0f : cls == MEDIUM ? 2.0f : 3.0f;
+    /** The hot inner column, measured from its axis. */
+    public static double scaldCoreRadius(int cls) {
+        return cls == SMALL ? 0.65 : cls == MEDIUM ? 1.1 : 1.7;
+    }
+
+    /** Water damage per half second, from full at the lip to half at the top. */
+    public static float columnScald(int cls, double h, double height) {
+        if (height <= 0 || h < 0 || h > height) return 0;
+        return (float) ((2 + cls) * (1.0 - 0.5 * h / height));
+    }
+
+    /** Steam reaches only partway up the water column. */
+    public static double steamScaldHeight(double height) {
+        return 0.4 * height + 2;
+    }
+
+    /** Cored geyser damage per half second. Steam fades as its remaining fraction falls. */
+    public static float scaldDamage(int cls, double d, double h, double height, boolean steam, double remaining) {
+        if (height <= 0 || h < 0) return 0;
+        double core = scaldCoreRadius(cls);
+        float ringDamage = 1.0f + 0.5f * cls;
+        if (steam) {
+            return d <= core && h <= steamScaldHeight(height)
+                    ? (float) (ringDamage * Math.max(0.0, Math.min(1.0, remaining))) : 0;
+        }
+        if (d <= core) return columnScald(cls, h, height);
+        double outer = scaldRadius(cls);
+        if (d > outer || h > 3) return 0;
+        return (float) (ringDamage + (0.5 - ringDamage) * (d - core) / (outer - core));
     }
 
     /** How far off the column is drawn, blocks. */

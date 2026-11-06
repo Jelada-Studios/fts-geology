@@ -60,7 +60,7 @@ public final class EruptionHandler {
      * from the vent mouth; entities lingering in the escape zone are scalded and shoved. Damage
      * scales with how close pressure sits to the eruption threshold.
      */
-    public static void tickFumaroleHazard(ServerLevel level, BlockPos mouth, GeyserCoreBlockEntity be) {
+    public static void tickFumaroleHazard(ServerLevel level, BlockPos mouth, GeyserCoreBlockEntity be, boolean open) {
         level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE,
                 mouth.getX() + 0.5, mouth.getY() + 1.05, mouth.getZ() + 0.5, 3, 0.18, 0.02, 0.18, 0.03);
         level.sendParticles(ParticleTypes.CLOUD,
@@ -71,8 +71,7 @@ public final class EruptionHandler {
 
         AABB scaldZone = new AABB(mouth.above()).inflate(0.35, 0.75, 0.35);
         for (Entity e : level.getEntities((Entity) null, scaldZone, EruptionHandler::isScaldable)) {
-            ((LivingEntity) e).hurt(level.damageSources().hotFloor(), dmg);
-            e.setSecondsOnFire(1);
+            if (open) SteamScald.hurt(level, (LivingEntity) e, dmg);
             Vec3 v = e.getDeltaMovement();
             e.setDeltaMovement(v.x, Math.max(v.y, 0) + 0.35, v.z);
             e.hurtMarked = true;
@@ -87,7 +86,7 @@ public final class EruptionHandler {
      * Weak secondary fumaroles at the branch tips of the root-vent network. Puffs steam while the
      * system is hot; when {@code erupting} it also lightly scalds and nudges anything over a tip.
      */
-    public static void tickBranchFumaroles(ServerLevel level, long[] tips, boolean erupting) {
+    public static void tickBranchFumaroles(ServerLevel level, long[] tips, boolean erupting, boolean open) {
         for (long packed : tips) {
             BlockPos p = BlockPos.of(packed);
             level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE,
@@ -100,7 +99,7 @@ public final class EruptionHandler {
 
             AABB zone = new AABB(p).inflate(0.2, 0.5, 0.2);
             for (Entity e : level.getEntities((Entity) null, zone, EruptionHandler::isScaldable)) {
-                ((LivingEntity) e).hurt(level.damageSources().hotFloor(), 1.0f);
+                if (open) SteamScald.hurt(level, (LivingEntity) e, 1.0f);
                 Vec3 v = e.getDeltaMovement();
                 e.setDeltaMovement(v.x, Math.max(v.y, 0) + 0.2, v.z);
                 e.hurtMarked = true;
@@ -189,6 +188,7 @@ public final class EruptionHandler {
 
         double launch = Math.min(GeyserConfig.ONSET_LAUNCH_VELOCITY.get() * sizeScale, MAX_UPDRAFT);
         AABB blastDome = new AABB(mouth).inflate(radius, radius + 2.0, radius);
+        boolean open = SteamScald.enabled() && spoutsInOpen(level, mouth);
         for (Entity e : level.getEntities((Entity) null, blastDome, EruptionHandler::isScaldable)) {
             double dist = Math.sqrt(e.distanceToSqr(mouth.getX() + 0.5, mouth.getY() + 0.5, mouth.getZ() + 0.5));
             double falloff = Math.max(0.25, 1.0 - dist / (radius + 3.0));
@@ -196,8 +196,7 @@ public final class EruptionHandler {
             e.setDeltaMovement(v.x, Math.min(Math.max(v.y, launch * falloff), MAX_UPDRAFT), v.z);
             e.hurtMarked = true;
             e.fallDistance = 0;
-            ((LivingEntity) e).hurt(level.damageSources().hotFloor(), (float) (3.0 + magnitude * 0.2));
-            e.setSecondsOnFire(2);
+            if (open) SteamScald.hurt(level, (LivingEntity) e, (float) (3.0 + magnitude * 0.2));
         }
 
         int scatter = (int) Math.round(GeyserConfig.ONSET_WATER_SCATTER.get() * sizeScale);
@@ -259,18 +258,18 @@ public final class EruptionHandler {
         // a tick to every player within thirty-two blocks it was, and seen from no further.
     }
 
-    /**
-     * The water coming down round the column scalds whatever stands under it: at the mouth for a small geyser, two blocks
-     * out for a middling one, three and a half for an Old Faithful. Once a second, while the water plays in the open.
-     */
-    public static void scaldUnderColumn(ServerLevel level, BlockPos mouth, int cls) {
-        double r = GeyserClass.scaldRadius(cls);
-        AABB zone = new AABB(mouth.above()).inflate(r, 1.0, r);
-        double cx = mouth.getX() + 0.5, cz = mouth.getZ() + 0.5;
-        for (Entity e : level.getEntities((Entity) null, zone, EruptionHandler::isScaldable)) {
-            double dx = e.getX() - cx, dz = e.getZ() - cz;
-            if (dx * dx + dz * dz > (r + 0.5) * (r + 0.5)) continue;
-            ((LivingEntity) e).hurt(level.damageSources().hotFloor(), GeyserClass.scaldDamage(cls));
+    /** One query covers the hot core and its falling ring, or the shorter steam column. */
+    public static void scaldColumn(ServerLevel level, BlockPos mouth, int cls, int height,
+                                   boolean steam, double remaining) {
+        double x = mouth.getX() + 0.5, y = mouth.getY() + 1.0, z = mouth.getZ() + 0.5;
+        double radius = steam ? GeyserClass.scaldCoreRadius(cls) : GeyserClass.scaldRadius(cls);
+        double top = steam ? GeyserClass.steamScaldHeight(height) : Math.max(height, 3);
+        AABB zone = new AABB(x - radius, y, z - radius, x + radius, y + top, z + radius);
+        for (LivingEntity entity : level.getEntitiesOfClass(LivingEntity.class, zone, SteamScald::canHurt)) {
+            double distance = Math.hypot(entity.getX() - x, entity.getZ() - z);
+            float damage = GeyserClass.scaldDamage(cls, distance, Math.max(0, entity.getY() - y),
+                    height, steam, remaining);
+            SteamScald.hurt(level, entity, damage);
         }
     }
 

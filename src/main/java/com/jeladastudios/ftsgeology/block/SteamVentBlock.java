@@ -1,6 +1,9 @@
 package com.jeladastudios.ftsgeology.block;
 
+import com.jeladastudios.ftsgeology.eruption.SteamScald;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.StringRepresentable;
@@ -99,6 +102,15 @@ public class SteamVentBlock extends Block {
             level.setBlock(pos.above(2), state.setValue(PART, Part.CAP), 3);
         } else if (roomForNeck) {
             level.setBlock(pos.above(), state.setValue(PART, Part.CAP), 3);
+        }
+    }
+
+    @Override
+    public void stepOn(Level level, BlockPos pos, BlockState state, Entity entity) {
+        super.stepOn(level, pos, state, entity);
+        if (level instanceof ServerLevel server && state.getValue(PART) == Part.CAP
+                && level.getGameTime() % 20L == 0L && entity instanceof LivingEntity living) {
+            SteamScald.hurt(server, living, 1.0f);
         }
     }
 
