@@ -105,6 +105,8 @@
   "block.fts_geology.microbial_mat_yellow": "Yellow Microbial Mat",
   "block.fts_geology.microbial_mat_brown": "Brown Microbial Mat",
   "block.fts_geology.microbial_mat_green": "Green Microbial Mat",
+  "command.fts_geology.caldera_preview.start": "Caldera preview started at %s, %s, %s.",
+  "command.fts_geology.caldera_preview.stop": "Caldera preview stopped.",
   "command.fts_geology.cancelled_s_running_earthquake_s_and_s_v": "Cancelled %s running earthquake(s) and %s volcano build(s).",
   "command.fts_geology.tectonics_are_disabled_in_the_config": "Tectonics are disabled in the config.",
   "command.fts_geology.tectonics_s_s": "== Tectonics @ %s, %s ==",

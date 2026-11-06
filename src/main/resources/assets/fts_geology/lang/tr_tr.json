@@ -105,6 +105,8 @@
   "block.fts_geology.microbial_mat_yellow": "Sarı Mikrobiyal Örtü",
   "block.fts_geology.microbial_mat_brown": "Kahverengi Mikrobiyal Örtü",
   "block.fts_geology.microbial_mat_green": "Yeşil Mikrobiyal Örtü",
+  "command.fts_geology.caldera_preview.start": "Kaldera önizlemesi %s, %s, %s konumunda başladı.",
+  "command.fts_geology.caldera_preview.stop": "Kaldera önizlemesi durduruldu.",
   "command.fts_geology.cancelled_s_running_earthquake_s_and_s_v": "%s devam eden deprem ve %s volkan inşası iptal edildi.",
   "command.fts_geology.tectonics_are_disabled_in_the_config": "Tektonik yapılandırmada (config) devre dışı bırakılmış.",
   "command.fts_geology.tectonics_s_s": "== Tektonik @ %s, %s ==",

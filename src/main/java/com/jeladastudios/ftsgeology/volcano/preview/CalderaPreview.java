@@ -1,0 +1,92 @@
+package com.jeladastudios.ftsgeology.volcano.preview;
+
+import com.jeladastudios.ftsgeology.GeysersMod;
+import com.jeladastudios.ftsgeology.network.CalderaPreviewPacket;
+import com.jeladastudios.ftsgeology.network.ModNetwork;
+import com.jeladastudios.ftsgeology.util.SeedHash;
+import com.jeladastudios.ftsgeology.weather.Atmosphere;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.network.PacketDistributor;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/** One temporary, operator-started visual preview per dimension, with no world edits or tick task. */
+@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+public final class CalderaPreview {
+    private static final Map<ServerLevel, CalderaPreviewPacket> ACTIVE = new HashMap<>();
+
+    private CalderaPreview() {}
+
+    public static LiteralArgumentBuilder<CommandSourceStack> command() {
+        return Commands.literal("caldera_preview").executes(ctx -> start(ctx.getSource()))
+                .then(Commands.literal("stop").executes(ctx -> stop(ctx.getSource())));
+    }
+
+    private static int start(CommandSourceStack source) {
+        ServerLevel level = source.getLevel();
+        BlockPos origin = BlockPos.containing(source.getPosition());
+        long now = level.getGameTime();
+        double[] wind = Atmosphere.wind(level, origin.getX(), origin.getZ());
+        long seed = SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), now);
+        CalderaPreviewPacket packet = new CalderaPreviewPacket(level.dimension().location(), origin, now, seed,
+                (float) wind[0], (float) wind[1], true);
+        ACTIVE.put(level, packet);
+        broadcast(level, packet);
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.start",
+                origin.getX(), origin.getY(), origin.getZ()), false);
+        return 1;
+    }
+
+    private static int stop(CommandSourceStack source) {
+        ServerLevel level = source.getLevel();
+        ACTIVE.remove(level);
+        broadcast(level, new CalderaPreviewPacket(level.dimension().location(), BlockPos.ZERO, 0, 0, 0, 0, false));
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.stop"), false);
+        return 1;
+    }
+
+    private static void broadcast(ServerLevel level, CalderaPreviewPacket packet) {
+        // Send even outside sight: a player can approach the preview without crossing a loaded event chunk.
+        for (ServerPlayer player : level.players()) send(player, packet);
+    }
+
+    private static void send(ServerPlayer player, CalderaPreviewPacket packet) {
+        ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+    }
+
+    private static void sync(ServerPlayer player) {
+        ServerLevel level = player.serverLevel();
+        CalderaPreviewPacket packet = ACTIVE.get(level);
+        if (packet == null || level.getGameTime() - packet.startTick() >= CalderaTimeline.DURATION) {
+            ACTIVE.remove(level);
+            packet = new CalderaPreviewPacket(level.dimension().location(), BlockPos.ZERO, 0, 0, 0, 0, false);
+        }
+        send(player, packet);
+    }
+
+    @SubscribeEvent
+    public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) sync(player);
+    }
+
+    @SubscribeEvent
+    public static void onDimensionChange(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) sync(player);
+    }
+
+    @SubscribeEvent
+    public static void onUnload(LevelEvent.Unload event) {
+        if (event.getLevel() instanceof ServerLevel level) ACTIVE.remove(level);
+    }
+}
