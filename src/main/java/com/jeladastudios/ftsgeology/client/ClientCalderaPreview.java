@@ -73,11 +73,17 @@ public final class ClientCalderaPreview {
         ShaderInstance shader = CalderaCloudShader.shader();
         if (shader == null) return;
 
-        // Only the ray direction comes from the view. Time, position and turbulence are world-space.
-        event.getProjectionMatrix().invert(INVERSE_PROJECTION);
-        event.getPoseStack().last().pose().invert(VIEW_TO_WORLD);
+        // Forge's late hook can carry a different pose stack from the sky pass. Build the
+        // sky basis from the camera and use the projection's focal lengths for both passes.
+        Matrix4f projection = event.getProjectionMatrix();
+        projection.invert(INVERSE_PROJECTION);
+        var camera = event.getCamera();
+        VIEW_TO_WORLD.rotationYXZ((float) Math.toRadians(180 - camera.getYRot()),
+                (float) Math.toRadians(-camera.getXRot()), 0);
         shader.safeGetUniform("InverseProjection").set(INVERSE_PROJECTION);
         shader.safeGetUniform("ViewToWorld").set(VIEW_TO_WORLD);
+        shader.safeGetUniform("RayScale").set(1 / projection.m00(), 1 / projection.m11());
+        shader.safeGetUniform("WaveSpeed").set(units(CalderaTimeline.WAVE_BLOCKS_PER_SECOND));
         shader.safeGetUniform("Eye").set(units(x), units(y), units(z));
         double drift = Math.max(0, Math.min(age, 2_000));
         shader.safeGetUniform("Drift").set(units(scene.windX() * drift), units(scene.windZ() * drift));

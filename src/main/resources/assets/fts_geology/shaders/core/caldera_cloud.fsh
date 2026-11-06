@@ -14,6 +14,7 @@ uniform float PlumeTime;
 uniform float Opacity;
 uniform float Seed;
 uniform float Detail;
+uniform float WaveSpeed;
 out vec4 fragColor;
 
 float hash31(vec3 p) {
@@ -74,16 +75,16 @@ vec4 reflectedFlash(vec3 offset) {
 }
 
 // Thin condensation fronts overtake the ash. Each is a broken, widening world-space ring.
-float wave(vec3 ray, float terrainDistance, float age, float height, float speed) {
-    if (age <= 0.0 || age > 24.0 || abs(ray.y) < 0.0001) return 0.0;
-    float t = (height + age * 0.013 - Eye.y) / ray.y;
+float wave(vec3 ray, float terrainDistance, float age, float height) {
+    if (age <= 0.0 || age > 350.0 || abs(ray.y) < 0.0001) return 0.0;
+    float t = (height + age * 0.001 - Eye.y) / ray.y;
     if (t <= 0.0 || t >= terrainDistance) return 0.0;
     vec2 p = Eye.xz + ray.xz * t;
-    float radius = 0.23 + speed * age;
+    float radius = WaveSpeed * age;
     float warp = noise31(vec3(p * 0.72, Seed)) - 0.5;
-    float width = 0.055 + age * 0.010;
-    float band = 1.0 - smoothstep(width * 0.30, width, abs(length(p) - radius + warp * 0.19));
-    return band * smoothstep(0.0, 0.8, age) * (1.0 - smoothstep(10.0, 24.0, age)) * (0.36 + warp * 0.28);
+    float width = 0.034 + min(age * 0.00024, 0.065);
+    float band = 1.0 - smoothstep(width * 0.35, width, abs(length(p) - radius + warp * width * 0.35));
+    return band * smoothstep(0.0, 0.8, age) * (1.0 - smoothstep(95.0, 350.0, age)) * (0.36 + warp * 0.28);
 }
 
 void main() {
@@ -104,9 +105,9 @@ void main() {
             return;
         }
     }
-    float rings = wave(ray, terrainDistance, Ignition.z, 0.32, 0.34)
-                + wave(ray, terrainDistance, Ignition.z - 1.35, 0.64, 0.29)
-                + wave(ray, terrainDistance, Ignition.z - 3.0, 1.03, 0.27);
+    float rings = wave(ray, terrainDistance, Ignition.z, 0.32)
+                + wave(ray, terrainDistance, Ignition.z - 4.0, 0.64)
+                + wave(ray, terrainDistance, Ignition.z - 9.0, 1.03);
 
     vec3 source = vec3(0.0, 0.21, 0.0) - Eye;
     float along = dot(source, ray);
@@ -126,7 +127,7 @@ void main() {
     vec3 nearSide = min(a, b), farSide = max(a, b);
     float enter = max(0.0, max(nearSide.x, max(nearSide.y, nearSide.z)));
     float exitRay = min(terrainDistance, min(farSide.x, min(farSide.y, farSide.z)));
-    int steps = exitRay > enter ? int(mix(20.0, 36.0, Detail)) : 0;
+    int steps = exitRay > enter ? int(mix(32.0, 48.0, Detail)) : 0;
     float ds = (exitRay - enter) / float(max(steps, 1));
     vec3 colour = vec3(0);
     float transmittance = 1.0;
@@ -151,14 +152,15 @@ void main() {
         vec3 q = p * 2.6 + vec3(Seed, -PlumeTime * 0.23, -Seed * 0.71);
         float coarse = noise31(q);
         float detail = noise31(q * 2.07 + vec3(5, 8, -3));
-        float fine = Detail > 0.25 ? noise31(q * 4.3 - 8.0) : 0.5;
-        float billows = 0.61 * coarse + 0.27 * detail + 0.12 * fine;
+        float fine = noise31(q * 4.3 - 8.0);
+        float wisps = noise31(q * 8.8 + vec3(4.0, -3.0, 7.0));
+        float billows = 0.52 * coarse + 0.27 * detail + 0.15 * fine + 0.06 * wisps;
         float ash = Ignition.z < 0.0
                 ? 0.36 * Ignition.x * smoothstep(-0.035, 0.095, shape + (billows - 0.54) * 0.16)
-                : smoothstep(-0.11, 0.23, shape + (billows - 0.52) * 0.77);
+                : smoothstep(-0.055, 0.155, shape + (billows - 0.52) * 0.88);
         if (ash < 0.008) continue;
 
-        float light = clamp(0.25 + 0.37 * p.y / (rise + 0.4) + (billows - 0.43) * 1.6, 0.0, 1.0);
+        float light = clamp(0.25 + 0.37 * p.y / (rise + 0.4) + (billows - 0.43) * 1.85 + (fine - 0.5) * 0.30, 0.0, 1.0);
         vec3 shade = mix(vec3(0.10, 0.08, 0.072), vec3(0.61, 0.55, 0.49), light);
         shade += vec3(0.015, 0.030, 0.046) * smoothstep(0.25, 2.8, p.y);
         float heat = exp(-length(p.xz) * 1.55 - max(p.y, 0.0) * 2.0 - PlumeTime / 73.0);

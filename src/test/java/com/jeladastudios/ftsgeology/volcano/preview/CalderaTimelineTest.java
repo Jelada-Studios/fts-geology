@@ -9,12 +9,19 @@ class CalderaTimelineTest {
     void frontGrowsOutwardsAndStopsAtTheTargetEllipse() {
         var before = CalderaTimeline.at(0);
         var middle = CalderaTimeline.at(800);
-        var settled = CalderaTimeline.at(2_000);
+        var settled = CalderaTimeline.at(3_500);
         assertEquals(0, before.front());
         assertTrue(middle.front() > before.front());
         assertTrue(middle.front() < settled.front());
         assertEquals(8_000, settled.front() * CalderaTimeline.FRONT_X * 2);
         assertEquals(4_000, settled.front() * CalderaTimeline.FRONT_Z * 2);
+    }
+
+    @Test
+    void pressureFrontUsesTheReliefScale() {
+        assertEquals(343, CalderaTimeline.WAVE_BLOCKS_PER_SECOND * 10, 0.00001);
+        assertEquals(145.77, 5_000 / CalderaTimeline.WAVE_BLOCKS_PER_SECOND, 0.01);
+        assertTrue(CalderaTimeline.DURATION / 20.0 > 10_000 / CalderaTimeline.WAVE_BLOCKS_PER_SECOND);
     }
 
     @Test
@@ -33,7 +40,7 @@ class CalderaTimelineTest {
     @Test
     void columnStartsBeforeTheUmbrellaAndTheSceneExpires() {
         var rising = CalderaTimeline.at(200);
-        var full = CalderaTimeline.at(2_000);
+        var full = CalderaTimeline.at(3_500);
         assertTrue(rising.rise() > 0);
         assertEquals(0, rising.umbrella());
         assertEquals(4_000, full.rise() * CalderaTimeline.COLUMN_HEIGHT);
