@@ -222,6 +222,8 @@
   "command.fts_geology.no_geyser_core_found_in_the_column_here_": "No geyser core found in the column here (scanned %s to %s). Stand right on a geyser vent.",
   "command.fts_geology.geyser.debug": "Geyser @ %d,%d,%d | phase=%s temp=%s°C P=%s (thr %s) water=%s room=%s heat=%s mag=%d ventMouthY=%s eruptTicks=%d",
   "command.fts_geology.ticks_d_venttopy_s_below_core_1_s_above_": "  ticks=%d ventTopY=%s | below(core-1)=%s above(core+1)=%s",
+  "command.fts_geology.geyser.spawn_with_mouth": "Geyser (magnitude %s) placed. Core at %s, %s, %s. Mouth Y is %s. It will heat up and surface shortly.",
+  "command.fts_geology.geyser.nearby_core": "Warning! Another geyser is %s blocks away (%s, %s, %s). The cones may overlap.",
   "command.fts_geology.geyser_magnitude_s_placed_at_s_s_s_it_wi": "Geyser (magnitude %s) placed at %s, %s, %s — it will heat up and surface shortly.",
   "command.fts_geology.couldn_t_place_a_geyser_here_the_deep_co": "Couldn't place a geyser here: the deep column below you isn't clear natural rock (a cave, fluid, or build is in the way). Try flat ground away from structures.",
   "command.fts_geology.geyser_spawn_failed_s": "Geyser spawn failed: %s",

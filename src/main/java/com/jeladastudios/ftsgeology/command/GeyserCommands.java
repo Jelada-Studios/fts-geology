@@ -14,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.chunk.LevelChunk;
 
 import java.util.Locale;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
@@ -33,6 +34,8 @@ import net.neoforged.bus.api.SubscribeEvent;
  */
 @EventBusSubscriber(modid = GeysersMod.MODID)
 public final class GeyserCommands {
+
+    private static final int CONE_WARNING_RADIUS = 24;
 
     private GeyserCommands() {}
 
@@ -111,8 +114,17 @@ public final class GeyserCommands {
 
             boolean placed = SurfaceFeatures.forcePlace(level, corePos, magnitude, level.random);
             if (placed) {
-                final int mag = magnitude;
-                source.sendSuccess(() -> Component.translatable("command.fts_geology.geyser_magnitude_s_placed_at_s_s_s_it_wi", mag, corePos.getX(), coreY, corePos.getZ()), true);
+                int mouthY = level.getBlockEntity(corePos) instanceof GeyserCoreBlockEntity core
+                        ? core.getVentMouthYRaw() : Integer.MIN_VALUE;
+                if (mouthY == Integer.MIN_VALUE) {
+                    source.sendSuccess(() -> Component.translatable(
+                            "command.fts_geology.geyser_magnitude_s_placed_at_s_s_s_it_wi",
+                            magnitude, corePos.getX(), coreY, corePos.getZ()), true);
+                } else {
+                    source.sendSuccess(() -> Component.translatable("command.fts_geology.geyser.spawn_with_mouth",
+                            magnitude, corePos.getX(), coreY, corePos.getZ(), mouthY), true);
+                }
+                warnAboutNearbyGeyser(source, level, corePos);
                 return 1;
             }
             source.sendFailure(Component.translatable("command.fts_geology.couldn_t_place_a_geyser_here_the_deep_co"));
@@ -120,6 +132,39 @@ public final class GeyserCommands {
         } catch (Exception e) {
             source.sendFailure(Component.translatable("command.fts_geology.geyser_spawn_failed_s", e));
             return 0;
+        }
+    }
+
+    /** Warn about the nearest other core by horizontal distance, since cones overlap at the surface. */
+    private static void warnAboutNearbyGeyser(CommandSourceStack source, ServerLevel level, BlockPos corePos) {
+        int minChunkX = (corePos.getX() - CONE_WARNING_RADIUS) >> 4;
+        int maxChunkX = (corePos.getX() + CONE_WARNING_RADIUS) >> 4;
+        int minChunkZ = (corePos.getZ() - CONE_WARNING_RADIUS) >> 4;
+        int maxChunkZ = (corePos.getZ() + CONE_WARNING_RADIUS) >> 4;
+        int bestDistanceSq = CONE_WARNING_RADIUS * CONE_WARNING_RADIUS + 1;
+        BlockPos nearest = null;
+        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(chunkX, chunkZ);
+                if (chunk == null) continue;
+                for (var entry : chunk.getBlockEntities().entrySet()) {
+                    BlockPos other = entry.getKey();
+                    if (!(entry.getValue() instanceof GeyserCoreBlockEntity) || other.equals(corePos)) continue;
+                    int dx = other.getX() - corePos.getX();
+                    int dz = other.getZ() - corePos.getZ();
+                    int distanceSq = dx * dx + dz * dz;
+                    if (distanceSq < bestDistanceSq) {
+                        nearest = other;
+                        bestDistanceSq = distanceSq;
+                    }
+                }
+            }
+        }
+        if (nearest != null) {
+            BlockPos other = nearest;
+            String distance = dec(Math.sqrt(bestDistanceSq), 1);
+            source.sendSuccess(() -> Component.translatable("command.fts_geology.geyser.nearby_core",
+                    distance, other.getX(), other.getY(), other.getZ()), false);
         }
     }
 }
