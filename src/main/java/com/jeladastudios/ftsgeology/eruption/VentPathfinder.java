@@ -52,6 +52,16 @@ public final class VentPathfinder {
      */
     public static BlockPos trace(ServerLevel level, BlockPos core, int startY, int ceilingY,
                                  double pressure, boolean active) {
+        return trace(level, core, startY, ceilingY, pressure, active, -1);
+    }
+
+    /**
+     * As above; {@code throwSize} at 0 or over (a geyser's class) also throws a thin plug out of the vent while active
+     * (VentPlug): one in the throat, or one set over its opening at the top.
+     */
+    public static BlockPos trace(ServerLevel level, BlockPos core, int startY, int ceilingY,
+                                 double pressure, boolean active, int throwSize) {
+        boolean throwing = active && throwSize >= 0 && VentPlug.enabled();
         int x = core.getX(), z = core.getZ();
         BlockPos pos = new BlockPos(x, Math.min(startY, ceilingY), z);
         int steps = 0;
@@ -79,6 +89,16 @@ public final class VentPathfinder {
             }
 
             if (!active) break;                  // passive: mouth is here, at the blockage
+            // A thin plug under open air flies out whole, whatever it is made of.
+            if (throwing) {
+                BlockPos[] plug = VentPlug.plugOver(level, pos);
+                if (plug != null) {
+                    BlockPos open = VentPlug.launch(level, plug, throwSize);
+                    rise += open.getY() - pos.getY();
+                    pos = open;
+                    continue;
+                }
+            }
             if (breaches >= MAX_BREACH_PER_TRACE) break; // gradual: only so much per second
 
             BlockState s = level.getBlockState(above);
@@ -97,6 +117,11 @@ public final class VentPathfinder {
                 continue;
             }
             break;                                // stuck: pressure keeps building, retry next second
+        }
+        // At the opening: a plug set over the hole, above where the vent stops climbing, flies out too.
+        if (throwing && pos.getY() >= ceilingY) {
+            BlockPos[] plug = VentPlug.plugOver(level, pos);
+            if (plug != null) VentPlug.launch(level, plug, throwSize);
         }
         return pos;
     }

@@ -4,6 +4,7 @@ import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.eruption.GeyserClass;
 import com.jeladastudios.ftsgeology.eruption.GeyserClock;
 import com.jeladastudios.ftsgeology.eruption.SteamScald;
+import com.jeladastudios.ftsgeology.eruption.VentPlug;
 import com.jeladastudios.ftsgeology.util.Loaded;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -36,6 +37,10 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * It has no block entity, no random tick and no scheduled tick. When it plays and what it plays is a clock every client
  * reads from the game time and the lip position (see {@code ClientGeysers}). The server reads the same clock only
  * on contact or when looking under a player for a water column. A turbine or well finds no usable reservoir here.
+ *
+ * <p>The one exception is a plugged lip: when something is set over the vent, the lip asks for a tick, and keeps
+ * asking every two seconds while it stays covered, until its clock comes round to water; then the plug is thrown out
+ * ({@link VentPlug}). An open lip asks for nothing.</p>
  */
 @Mod.EventBusSubscriber(modid = GeysersMod.MODID)
 public class GeyserNozzleBlock extends Block {
@@ -186,5 +191,34 @@ public class GeyserNozzleBlock extends Block {
     @Override
     public boolean isRandomlyTicking(BlockState state) {
         return false;
+    }
+
+    /** How often a covered lip looks again for its water, ticks. */
+    static final int PLUG_LOOK = 40;
+
+    @Override
+    public void neighborChanged(BlockState state, Level level, BlockPos pos, Block block, BlockPos from, boolean moving) {
+        super.neighborChanged(state, level, pos, block, from, moving);
+        if (level.isClientSide || state.getValue(PART) != Part.LIP || !from.equals(pos.above())) return;
+        if (covered(level, pos) && !level.getBlockTicks().hasScheduledTick(pos, this)) level.scheduleTick(pos, this, PLUG_LOOK);
+    }
+
+    @Override
+    public void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+        if (state.getValue(PART) != Part.LIP || !VentPlug.enabled() || !covered(level, pos)) return;
+        BlockPos[] plug = VentPlug.plugOver(level, pos);
+        if (plug == null) return;                     // too thick, or nothing a vent can throw: it stays shut
+        int cls = sizeClass(level, pos, this);
+        if (GeyserClock.at(pos.asLong(), cls, level.getGameTime())[0] == GeyserClock.WATER) {
+            VentPlug.launch(level, plug, cls);
+        } else {
+            level.scheduleTick(pos, this, PLUG_LOOK);
+        }
+    }
+
+    /** Something other than more of the cone stands on the lip. */
+    private boolean covered(Level level, BlockPos lip) {
+        BlockState over = level.getBlockState(lip.above());
+        return !over.isAir() && over.getFluidState().isEmpty() && !over.canBeReplaced() && !over.is(this);
     }
 }

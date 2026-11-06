@@ -738,7 +738,8 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         // No boring while the ground overhead is still moving; the bored column is left as it is.
         boolean bore = active
                 && !com.jeladastudios.ftsgeology.quake.QuakeQuiet.isQuiet(level, pos);
-        BlockPos mouth = VentPathfinder.trace(level, pos, startY, ceilingY, pressure, bore);
+        BlockPos mouth = VentPathfinder.trace(level, pos, startY, ceilingY, pressure, bore,
+                com.jeladastudios.ftsgeology.eruption.GeyserClass.of(magnitude));
         if (bore && (ventTopY == UNKNOWN_MOUTH_Y || mouth.getY() > ventTopY)) {
             ventTopY = mouth.getY(); // advance the frontier so next second resumes here
         }

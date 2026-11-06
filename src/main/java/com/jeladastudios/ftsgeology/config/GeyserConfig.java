@@ -33,6 +33,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue VENT_BREAKS_OBSTRUCTIONS;  // blast through deliberate caps
     public static final ForgeConfigSpec.BooleanValue ERUPTIONS_START_FIRES;     // default ON
     public static final ForgeConfigSpec.DoubleValue VENT_FORCE_BREACH_PRESSURE; // P needed to blast a hard cap
+    public static final ForgeConfigSpec.BooleanValue VENT_LAUNCHES_PLUGS;       // an eruption throws a thin plug out
 
     // --- Retrogen / worldgen ------------------------------------------------
     public static final ForgeConfigSpec.IntValue RETROGEN_MAX_Y;      // never touch above this
@@ -355,6 +356,12 @@ public final class GeyserConfig {
                 .comment("Pressure at which the vent force-breaches a tough cap it can't reroute around.",
                         "Higher = you can hold it down longer before it blows through.")
                 .defineInRange("ventForceBreachPressure", 6000.0D, 1.0D, 1.0E7D);
+        VENT_LAUNCHES_PLUGS = b
+                .comment("An erupting geyser throws out whatever stops its vent a few blocks under open air (up to six",
+                        "blocks, placed or natural) as falling blocks that land round about, instead of staying stuck",
+                        "under it. Bedrock, unbreakable blocks, turbines, chests and other blocks with contents, doors",
+                        "and beds are never thrown. Off: plugs are only blasted away by ventBreaksObstructions.")
+                .define("ventLaunchesPlugs", true);
         b.pop();
 
         b.push("worldgen");
