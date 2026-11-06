@@ -2,12 +2,15 @@ package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.config.ClientConfig;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.common.ForgeConfigSpec;
+
+import java.util.function.IntConsumer;
 
 /**
  * The player's own settings, from the mod list's Config button: the sky and what is drawn on the rivers, each a switch
@@ -16,11 +19,18 @@ import net.minecraftforge.common.ForgeConfigSpec;
  */
 public final class ClientConfigScreen extends Screen {
 
+    private static final String PREFIX = "screen.fts_geology.client_config.";
     private final Screen parent;
+    private final boolean geysers;
 
     public ClientConfigScreen(Screen parent) {
-        super(Component.translatable("screen.fts_geology.client_config"));
+        this(parent, false);
+    }
+
+    private ClientConfigScreen(Screen parent, boolean geysers) {
+        super(Component.translatable(geysers ? PREFIX + "geysers" : "screen.fts_geology.client_config"));
         this.parent = parent;
+        this.geysers = geysers;
     }
 
     /** The mod list's Config button opens this screen. Called on the client only. */
@@ -34,14 +44,45 @@ public final class ClientConfigScreen extends Screen {
     @Override
     protected void init() {
         int x = width / 2 - 155, y = height / 6 + 12, w = 310, h = 20, gap = 24;
+        if (geysers) {
+            slider("geyserSteamDensity", x, y, w, (int) Math.round(ClientConfig.GEYSER_STEAM_DENSITY.get() * 100),
+                    200, "%", v -> ClientConfig.GEYSER_STEAM_DENSITY.set(v / 100.0));
+            slider("geyserSteamMaxParticles", x, y + gap, w, ClientConfig.GEYSER_STEAM_MAX_PARTICLES.get(),
+                    1500, "", ClientConfig.GEYSER_STEAM_MAX_PARTICLES::set);
+            toggle(ClientConfig.GEYSER_STEAM_SHADER_REDUCTION, "geyserSteamShaderReduction", x, y + gap * 2, w, h);
+            addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
+                    .bounds(width / 2 - 100, height - 28, 200, h).build());
+            return;
+        }
         y = toggle(ClientConfig.RIVER_FOAM, "riverFoam", x, y, w, h) + gap;
         y = toggle(ClientConfig.RIVER_FOAM_SHEET, "riverFoamSheet", x, y, w, h) + gap;
         y = toggle(ClientConfig.RIVER_DEBRIS, "riverDebris", x, y, w, h) + gap + 8;
         y = toggle(ClientConfig.STORM_CLOUDS, "stormClouds", x, y, w, h) + gap;
         y = toggle(ClientConfig.SHADER_OVERCAST, "shaderOvercast", x, y, w, h) + gap + 8;
         y = toggle(ClientConfig.ERUPTION_CLOUDS, "eruptionClouds", x, y, w, h) + gap + 8;
+        int bottom = Math.max(y, height - 28);
+        addRenderableWidget(Button.builder(Component.translatable(PREFIX + "geysers"),
+                        b -> minecraft.setScreen(new ClientConfigScreen(this, true)))
+                .bounds(x, bottom, 150, h).build());
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
-                .bounds(width / 2 - 100, Math.max(y, height - 28), 200, 20).build());
+                .bounds(x + 160, bottom, 150, h).build());
+    }
+
+    private void slider(String key, int x, int y, int w, int initial, int maximum, String suffix, IntConsumer change) {
+        AbstractSliderButton button = new AbstractSliderButton(x, y, w, 20,
+                Component.translatable(PREFIX + key, initial + suffix), initial / (double) maximum) {
+            @Override
+            protected void updateMessage() {
+                setMessage(Component.translatable(PREFIX + key, Math.round(value * maximum) + suffix));
+            }
+
+            @Override
+            protected void applyValue() {
+                change.accept((int) Math.round(value * maximum));
+            }
+        };
+        button.setTooltip(Tooltip.create(Component.translatable(PREFIX + key + ".tooltip")));
+        addRenderableWidget(button);
     }
 
     private int toggle(ForgeConfigSpec.BooleanValue value, String key, int x, int y, int w, int h) {
@@ -65,6 +106,7 @@ public final class ClientConfigScreen extends Screen {
 
     @Override
     public void onClose() {
+        if (geysers) ClientConfig.SPEC.save();
         if (minecraft != null) minecraft.setScreen(parent);
     }
 }
