@@ -465,8 +465,24 @@ public final class WorldgenRevision {
      * (SurfaceFeatures.geyserSite). Its flat and cone stepped round such blocks and left a ragged hole in the middle.
      */
     public static final int GEYSER_SITING = 54;
+    /**
+     * A stream that came across a rift's crack fell into it (CRACK_FALLS), and its fall ended on a ledge six blocks over
+     * the crack's water, the crack dry for seventeen blocks under it; a river kept the crack off and left a sheer end
+     * either side of a span of ground. Where a channel comes across a crack now, the crack is choked with fallen rubble
+     * up to the channel's bed and its banks, the rubble sloping down along the crack either side to its floor or its
+     * water (ReliefGround.plugLimit); the stream runs over it on its own bed. The rubble is the crack's own basalt,
+     * broken deepslate and blackstone (RiftFissureRule).
+     */
+    public static final int CRACK_PLUGS = 55;
+    /**
+     * A natural geyser's flat and cone stepped round packed mud a mod had laid as ground, taking it for a build, and left
+     * a ragged ring with holes in it. Packed mud on top of its column, on natural ground and with no build beside it now
+     * takes them as any ground does (EruptionHandler.isGeyserGroundProtected); placed geysers and growing cones have
+     * done so in every world since round 220.
+     */
+    public static final int GEYSER_MUD = 55;
     /** What a world made now gets. */
-    public static final int CURRENT = 54;
+    public static final int CURRENT = 55;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

@@ -352,6 +352,11 @@ public final class RiverNetwork {
                 + CAVE_REACH * horizontal + 4.0 * horizontal;
     }
 
+    /** How far from a channel's middle a query still finds it, blocks: past this a column reads as {@link #NOTHING}. */
+    public static double queryReach() {
+        return reach();
+    }
+
     /**
      * How wide a channel has to be before the river biome follows it, in blocks either side of its middle. A rill a
      * block across is a stream in the meadow, not a river; the biome would have painted a sandy stripe down every one.
