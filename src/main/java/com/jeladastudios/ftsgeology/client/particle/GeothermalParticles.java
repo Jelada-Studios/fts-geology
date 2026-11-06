@@ -1,12 +1,21 @@
 package com.jeladastudios.ftsgeology.client.particle;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleProvider;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.particle.SpriteSet;
 import net.minecraft.client.particle.TextureSheetParticle;
+import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.core.particles.SimpleParticleType;
+import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
 
 /**
  * The three geothermal particles, and the behaviour that is the whole reason they exist.
@@ -39,7 +48,7 @@ public final class GeothermalParticles {
             this.lifetime = 26 + this.random.nextInt(18);
             this.baseSize = 0.7f + this.random.nextFloat() * 0.6f;
             this.quadSize = this.baseSize;
-            this.setSpriteFromAge(sprites);
+            this.setSprite(sprites.get(0, 24));
             this.rCol = this.gCol = this.bCol = 1.0f;
         }
 
@@ -130,59 +139,124 @@ public final class GeothermalParticles {
         return mistSprites != null;
     }
 
-    /**
-     * One puff of a geyser's column, made by the client from the core's heartbeat or a block geyser's clock, sized and
-     * timed for what it is: shot up and slowed by the air to stop near the column's top, swelling and thinning as it
-     * goes, drawn over the fog so a column is seen from as far as it should be. {@link #LIVE} counts those alive, for
-     * the particle budget's readout.
-     */
-    public static class Column extends TextureSheetParticle {
-        public static final java.util.concurrent.atomic.AtomicInteger LIVE = new java.util.concurrent.atomic.AtomicInteger();
-        /** Made since the last read, for the same readout. */
-        public static final java.util.concurrent.atomic.AtomicInteger MADE = new java.util.concurrent.atomic.AtomicInteger();
-        private final float baseSize, grow, fade;
-        private boolean counted = true;
+    /** Draw soft edges without writing particle depth. Keep the terrain depth test and restore the shared state. */
+    private static final ParticleRenderType STEAM = new ParticleRenderType() {
+        @Override
+        public void begin(BufferBuilder builder, TextureManager textures) {
+            VolcanicParticles.OVER_FOG.begin(builder, textures);
+            RenderSystem.depthMask(false);
+        }
 
-        public Column(ClientLevel level, double x, double y, double z, double vx, double vy, double vz,
-                      float size, int life, float drag, float grow, float grey, float fade) {
-            super(level, x, y, z, 0, 0, 0);
-            this.xd = vx; this.yd = vy; this.zd = vz;
-            this.friction = drag;
-            this.gravity = 0.0f;
+        @Override
+        public void end(Tesselator tesselator) {
+            try {
+                VolcanicParticles.OVER_FOG.end(tesselator);
+            } finally {
+                RenderSystem.depthMask(true);
+            }
+        }
+
+        @Override
+        public String toString() {
+            return "FTS_GEOLOGY_GEYSER_STEAM";
+        }
+    };
+
+    /**
+     * A puff moves fast at the mouth and slows as it reaches the height the geyser reports. The
+     * wind has more hold higher up. Four frames break up the same shape as it ages.
+     */
+    public static final class Column extends TextureSheetParticle {
+        private static final Vector3f RIGHT = new Vector3f(), UP = new Vector3f();
+        private final double startX, startY, startZ, height, driftX, driftZ, windX, windZ;
+        private final float size, wobble;
+        private final int variant, light;
+        private final long expiresAt;
+
+        public Column(ClientLevel level, double x, double y, double z, double height,
+                      double driftX, double driftZ, double windX, double windZ, float size, int life, int light) {
+            super(level, x, y, z);
+            this.startX = x;
+            this.startY = y;
+            this.startZ = z;
+            this.height = height;
+            this.driftX = driftX;
+            this.driftZ = driftZ;
+            this.windX = windX;
+            this.windZ = windZ;
+            this.size = size;
+            this.wobble = random.nextFloat() * Mth.TWO_PI;
+            this.variant = random.nextInt(6);
+            this.light = light;
+            this.lifetime = life;
+            this.expiresAt = level.getGameTime() + life + 2;
             this.hasPhysics = false;
-            this.lifetime = Math.max(2, life);
-            this.baseSize = size;
-            this.quadSize = size;
-            this.grow = grow;
-            this.fade = fade;
-            this.setSize(size, size);
-            this.rCol = this.gCol = this.bCol = grey;
-            this.setSpriteFromAge(mistSprites);
-            LIVE.incrementAndGet();
-            MADE.incrementAndGet();
+            updateAppearance(0);
+        }
+
+        /** The engine can clear its queues on resource reload without ticking their particles again. */
+        public boolean expired(long now) {
+            if (now >= expiresAt) remove();
+            return !isAlive();
         }
 
         @Override
         public void tick() {
-            super.tick();
-            float t = this.age / (float) this.lifetime;
-            this.quadSize = this.baseSize * (1.0f + t * grow);
-            this.alpha = fade * (1.0f - t * t);
-            this.setSpriteFromAge(mistSprites);
+            xo = x;
+            yo = y;
+            zo = z;
+            if (age++ >= lifetime) {
+                remove();
+                return;
+            }
+            float t = age / (float) lifetime;
+            double rise = t * (2.0 - t);
+            double lean = t * t;
+            double eddy = t * 0.22;
+            setPos(startX + driftX * rise + windX * lean + Mth.sin(wobble + t * 7) * eddy,
+                    startY + height * rise,
+                    startZ + driftZ * rise + windZ * lean + Mth.cos(wobble + t * 7) * eddy);
+            updateAppearance(t);
         }
 
+        private void updateAppearance(float t) {
+            float endSize = Math.max(0.5f, 0.59f * size);
+            quadSize = t < 0.75f ? Mth.lerp(t / 0.75f, 0.18f, 0.83f) * size
+                    : Mth.lerp((t - 0.75f) * 4, 0.83f * size, endSize);
+            rCol = gCol = bCol = 1.0f - 0.21f * t;
+            alpha = Math.max(0.5f, 0.95f - 0.45f * t);
+            int frame = Math.min(3, (int) (t * 4));
+            setSprite(mistSprites.get(1 + variant * 4 + frame, 24));
+        }
+
+        /** The lower edge of each puff is a little darker than its top. */
         @Override
-        public void remove() {
-            if (counted) {
-                counted = false;
-                LIVE.decrementAndGet();
-            }
-            super.remove();
+        public void render(VertexConsumer buffer, Camera camera, float partial) {
+            if (!isAlive()) return;
+            Vec3 eye = camera.getPosition();
+            float px = (float) (Mth.lerp(partial, xo, x) - eye.x);
+            float py = (float) (Mth.lerp(partial, yo, y) - eye.y);
+            float pz = (float) (Mth.lerp(partial, zo, z) - eye.z);
+            float radius = getQuadSize(partial);
+            camera.rotation().transform(RIGHT.set(radius, 0, 0));
+            camera.rotation().transform(UP.set(0, radius, 0));
+            vertex(buffer, px, py, pz, -1, -1, getU1(), getV1(), light);
+            vertex(buffer, px, py, pz, -1, 1, getU1(), getV0(), light);
+            vertex(buffer, px, py, pz, 1, 1, getU0(), getV0(), light);
+            vertex(buffer, px, py, pz, 1, -1, getU0(), getV1(), light);
+        }
+
+        private void vertex(VertexConsumer buffer, float x, float y, float z, int across, int up,
+                            float u, float v, int light) {
+            float shade = rCol * (up < 0 ? 0.84f : 1.0f);
+            buffer.vertex(x + across * RIGHT.x + up * UP.x, y + across * RIGHT.y + up * UP.y,
+                            z + across * RIGHT.z + up * UP.z)
+                    .uv(u, v).color(shade, shade, shade, alpha).uv2(light).endVertex();
         }
 
         @Override
         public ParticleRenderType getRenderType() {
-            return VolcanicParticles.OVER_FOG;
+            return STEAM;
         }
     }
 
