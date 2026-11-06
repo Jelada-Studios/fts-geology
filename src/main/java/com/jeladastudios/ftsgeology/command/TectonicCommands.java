@@ -60,6 +60,7 @@ public final class TectonicCommands {
                 Commands.literal("geology")
                         .requires(src -> src.hasPermission(2))
                         .then(Commands.literal("plate").executes(InspectCommands::plate))
+                        .then(com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.command())
                         .then(Commands.literal("suitability").executes(InspectCommands::suitability))
                         .then(Commands.literal("column").executes(InspectCommands::column))
                         .then(Commands.literal("soil").executes(InspectCommands::soil))

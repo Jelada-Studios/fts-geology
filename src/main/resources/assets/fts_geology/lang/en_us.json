@@ -862,7 +862,8 @@
   "item.fts_geology.seismogram_map": "Seismogram: station %s, %s, day %s %s",
   "block.fts_geology.seismograph.tooltip.1": "Records quakes, volcanic tremors and blasts on its drum: open it to see the last minute and its log.",
   "block.fts_geology.seismograph.tooltip.2": "Sneak to read the log into chat; paper prints its record, an empty map its trace.",
-  "block.fts_geology.seismograph.tooltip.3": "On rock, under ground, away from footsteps it hears the smallest; three stations fix the epicentre.",
+  "block.fts_geology.seismograph.tooltip.3": "On rock, under ground, away from footsteps it hears the smallest; three stations fix the epicentre."
+,
   "itemGroup.fts_geology.gases": "FT's Geology: Gases",
   "gas.fts_geology.nitrogen": "Nitrogen",
   "gas.fts_geology.oxygen": "Oxygen",
@@ -1140,5 +1141,7 @@
   "screen.fts_geology.client_config.stormClouds": "Storm clouds",
   "screen.fts_geology.client_config.stormClouds.tooltip": "The weather's own clouds, drifting with the wind and gathering into storms, in place of vanilla's flat clouds.",
   "screen.fts_geology.client_config.shaderOvercast": "Overcast sky under shaders",
-  "screen.fts_geology.client_config.shaderOvercast.tooltip": "Under a shader pack, the sky is fully overcast wherever it really rains where you stand."
+  "screen.fts_geology.client_config.shaderOvercast.tooltip": "Under a shader pack, the sky is fully overcast wherever it really rains where you stand.",
+  "command.fts_geology.caldera_preview.start": "Caldera preview started at %s, %s, %s.",
+  "command.fts_geology.caldera_preview.stop": "Caldera preview stopped."
 }

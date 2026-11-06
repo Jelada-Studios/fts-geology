@@ -852,7 +852,8 @@
   "item.fts_geology.seismogram_map": "Sismogram: istasyon %s, %s, %s. gün %s",
   "block.fts_geology.seismograph.tooltip.1": "Depremleri, volkan titreşimlerini ve patlamaları tamburuna kaydeder: son dakikayı ve günlüğü görmek için aç.",
   "block.fts_geology.seismograph.tooltip.2": "Eğilerek günlüğü sohbete okur; kâğıtla kaydını, boş haritayla izini basar.",
-  "block.fts_geology.seismograph.tooltip.3": "Kayada, yeraltında, ayak seslerinden uzakta en küçükleri duyar; üç istasyon merkez üssünü bulur.",
+  "block.fts_geology.seismograph.tooltip.3": "Kayada, yeraltında, ayak seslerinden uzakta en küçükleri duyar; üç istasyon merkez üssünü bulur."
+,
   "itemGroup.fts_geology.gases": "FT's Geology: Gazlar",
   "gas.fts_geology.nitrogen": "Azot",
   "gas.fts_geology.oxygen": "Oksijen",
@@ -1130,5 +1131,7 @@
   "screen.fts_geology.client_config.stormClouds": "Fırtına bulutları",
   "screen.fts_geology.client_config.stormClouds.tooltip": "Vanilyanın düz bulutları yerine havanın kendi bulutları: rüzgârla sürüklenir, fırtınalarda toplanır.",
   "screen.fts_geology.client_config.shaderOvercast": "Shader altında kapalı gökyüzü",
-  "screen.fts_geology.client_config.shaderOvercast.tooltip": "Shader paketi açıkken, bulunduğun yerde gerçekten yağmur yağıyorsa gökyüzü tamamen kapalı olur."
+  "screen.fts_geology.client_config.shaderOvercast.tooltip": "Shader paketi açıkken, bulunduğun yerde gerçekten yağmur yağıyorsa gökyüzü tamamen kapalı olur.",
+  "command.fts_geology.caldera_preview.start": "Kaldera önizlemesi %s, %s, %s konumunda başladı.",
+  "command.fts_geology.caldera_preview.stop": "Kaldera önizlemesi durduruldu."
 }
