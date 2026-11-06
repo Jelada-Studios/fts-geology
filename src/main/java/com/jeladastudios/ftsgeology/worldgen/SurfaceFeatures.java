@@ -422,22 +422,27 @@ public final class SurfaceFeatures {
         // tank — so V_su stays high and pressure actually builds.
         int waterDepth = Math.max(1, chamberH - 1);
 
+        // NATURAL_CHAMBERS: a hollow of its own shape, as many cells a layer as the box below, so the same pressure.
+        boolean hollow = HotSpringSites.chambers();
+        if (hollow) NaturalChamber.build(level, core, ModBlocks.GEYSER_CORE.get().defaultBlockState(), rad, chamberH, waterDepth);
         // 1. Containment floor, then a solid magma heat bed under the core. Fluid lava would mix with
         //    the chamber water or drain away; magma is inert and reads as full heat.
-        fillLayer(level, core.below(2), rad + 1, Blocks.DEEPSLATE);
-        fillLayer(level, core.below(1), rad, Blocks.MAGMA_BLOCK);
-        // Skin the bed's open faces, so a nearby cave does not show a slab of magma.
-        MagmaSealing.sealSlab(level, core.below(1), rad);
+        if (!hollow) fillLayer(level, core.below(2), rad + 1, Blocks.DEEPSLATE);
+        if (!hollow) {
+            fillLayer(level, core.below(1), rad, Blocks.MAGMA_BLOCK);
+            // Skin the bed's open faces, so a nearby cave does not show a slab of magma.
+            MagmaSealing.sealSlab(level, core.below(1), rad);
 
-        // 2. Core level: rock ring separating lava from water, with the core at its centre.
-        fillLayer(level, core, rad, Blocks.DEEPSLATE);
-        level.setBlock(core, ModBlocks.GEYSER_CORE.get().defaultBlockState(), FLAGS);
+            // 2. Core level: rock ring separating lava from water, with the core at its centre.
+            fillLayer(level, core, rad, Blocks.DEEPSLATE);
+            level.setBlock(core, ModBlocks.GEYSER_CORE.get().defaultBlockState(), FLAGS);
+        }
         GeyserCoreBlockEntity coreBe =
                 level.getBlockEntity(core) instanceof GeyserCoreBlockEntity be ? be : null;
         if (coreBe != null) coreBe.setMagnitude(magnitude);
 
         // 3. Water basin, then an air gap, walled against caves. No cap: the chamber opens into the vent.
-        for (int dy = 1; dy <= chamberH; dy++) {
+        for (int dy = 1; dy <= chamberH && !hollow; dy++) {
             fillLayer(level, core.above(dy), rad, dy <= waterDepth ? Blocks.WATER : Blocks.AIR);
             ringWall(level, core.above(dy), rad + 1);
         }

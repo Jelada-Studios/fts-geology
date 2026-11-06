@@ -82,6 +82,12 @@ public final class SpringForm {
     /** The most a rim is walled down to the ground below it. */
     private static final int RIM_WALL = 6;
 
+    /** The most a rim or an apron is walled or built up where the ground was made up first (SPRING_FOOTING). */
+    private static final int FOOT_WALL = 3;
+
+    /** How far out from a pool's edge a bank is made up under it, blocks, and the highest it is made up (SPRING_FOOTING). */
+    private static final int SKIRT_REACH = 14, SKIRT_MOST = 10;
+
     /** How far a pool's wobbled edge can reach, as a multiple of its radius. */
     private static final double MAX_WOBBLE = 1.34;
 
@@ -346,6 +352,13 @@ public final class SpringForm {
             nat[i] = allowed;
         }
 
+        // 2b. Where the ground falls away round the pool (SPRING_FOOTING), it is made up first with a grassed bank: under the
+        //     apron a block under its crust, past it a block down a block out. The rim and the apron then stand on it.
+        boolean footing = HotSpringSites.footing();
+        double phase = footing ? dice.nextDouble() * Math.PI * 2 : 0;
+        if (footing) skirt(level, g, nat, w, apron, x, z, phase, margin);
+        int rimWall = footing ? FOOT_WALL : RIM_WALL, apronFill = footing ? FOOT_WALL : APRON_FILL;
+
         // 3. Solid before water: the liner round every water cell below the line, the rim at it, then each floor. The beds
         //    an earlier stage left are retired first, or one buried under the new floor would go on steaming.
         for (BlockPos p : pool) {
@@ -377,7 +390,7 @@ public final class SpringForm {
         for (int i = 0; i < nat.length; i++) {
             if (g.in[i] || !g.rim[i] || nat[i] == Integer.MIN_VALUE) continue;
             int cx = g.x0 + i % g.w, cz = g.z0 + i / g.w;
-            for (int y = Math.max(nat[i] + 1, w - RIM_WALL); y < w; y++) {
+            for (int y = Math.max(nat[i] + 1, w - rimWall); y < w; y++) {
                 BlockPos q = new BlockPos(cx, y, cz);
                 if (open(level.getBlockState(q))) setSolid(level, q, dep);
             }
@@ -390,7 +403,7 @@ public final class SpringForm {
             // Floored up where the ground has fallen away under the pool.
             int from = ground == Integer.MIN_VALUE ? floorY : Math.min(floorY, ground + 1);
             boolean pipe = pipes && p.getX() == x && p.getZ() == z;
-            for (int y = Math.max(from, floorY - RIM_WALL); y < floorY && !pipe; y++) {
+            for (int y = Math.max(from, floorY - rimWall); y < floorY && !pipe; y++) {
                 BlockPos q = new BlockPos(p.getX(), y, p.getZ());
                 if (open(level.getBlockState(q))) setSolid(level, q, dep);
             }
@@ -411,17 +424,16 @@ public final class SpringForm {
 
         // 4. The mound: an apron of crust out from the rim, built up on the ground and never cut into it, stepping down a
         //    block every four to six blocks.
-        double phase = dice.nextDouble() * Math.PI * 2;
+        if (!footing) phase = dice.nextDouble() * Math.PI * 2;
         if (apron > 0) {
             for (int i = 0; i < nat.length; i++) {
                 if (g.in[i] || g.out[i] > apron * 3 || nat[i] == Integer.MIN_VALUE) continue;
                 int cx = g.x0 + i % g.w, cz = g.z0 + i / g.w;
                 double ang = Math.atan2(cz - z, cx - x);
-                int step = 4 + (int) Math.floor(1.5 * (1.0 + Math.sin(2 * ang + phase)));
-                int top = w - (Math.max(0, g.out[i] / 3 - 1)) / step;
+                int top = apronTop(g.out[i], w, ang, phase);
                 if (nat[i] >= top) continue;
                 // A mound, not a dam: ground falling away further than this (a cliff, a rift's crack) is left so.
-                if (top - nat[i] > APRON_FILL) continue;
+                if (top - nat[i] > apronFill) continue;
                 if (TerrainProbe.hasFluidAbove(level, cx, cz)) continue;
                 for (int y = nat[i] + 1; y <= top; y++) {
                     BlockPos q = new BlockPos(cx, y, cz);
@@ -493,6 +505,53 @@ public final class SpringForm {
         }
         BUILT.increment();
         return pool;
+    }
+
+    /** The top of a pool's apron at this chamfer distance out ({@code out}, 3 a block) and bearing from its vent. */
+    private static int apronTop(int out, int w, double ang, double phase) {
+        int step = 4 + (int) Math.floor(1.5 * (1.0 + Math.sin(2 * ang + phase)));
+        return w - (Math.max(0, out / 3 - 1)) / step;
+    }
+
+    /**
+     * Makes up the ground round a pool where it falls away (SPRING_FOOTING): each column out to {@link #SKIRT_REACH} is
+     * built up with earth, its old top on top, to a block under the apron's crust over it, or past the apron to a block
+     * lower for each block further out, so the slope under a pool is a grassed bank and not a wall of crust. Ground more
+     * than {@link #SKIRT_MOST} under that (a cliff, a crack) and water are left so. {@code nat} follows.
+     */
+    private static void skirt(ServerLevel level, Grid g, int[] nat, int w, int apron, int x, int z, double phase, int margin) {
+        int reach = Math.min(SKIRT_REACH, margin);
+        for (int i = 0; i < nat.length; i++) {
+            if (g.in[i] || nat[i] == Integer.MIN_VALUE) continue;
+            int d = (int) Math.ceil(g.out[i] / 3.0 - 0.01);
+            if (d > reach) continue;
+            int cx = g.x0 + i % g.w, cz = g.z0 + i / g.w;
+            double ang = Math.atan2(cz - z, cx - x);
+            int support;
+            if (d <= 1) support = w - 1;
+            else if (d <= apron) support = apronTop(g.out[i], w, ang, phase) - 1;
+            else support = apronTop(apron * 3, w, ang, phase) - 1 - (d - Math.max(1, apron));
+            if (nat[i] >= support || support - nat[i] > SKIRT_MOST) continue;
+            if (TerrainProbe.hasFluidAbove(level, cx, cz)) continue;
+            BlockPos topPos = new BlockPos(cx, nat[i], cz);
+            BlockState old = level.getBlockState(topPos);
+            BlockState top = old.is(net.minecraft.tags.BlockTags.DIRT) || old.is(net.minecraft.tags.BlockTags.SAND)
+                    || old.is(Blocks.GRAVEL) ? old : Blocks.GRASS_BLOCK.defaultBlockState();
+            BlockState earth = com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.translate(level, topPos, Blocks.DIRT.defaultBlockState());
+            if (top.is(net.minecraft.tags.BlockTags.SAND) || top.is(Blocks.GRAVEL)) earth = top;
+            TerrainProbe.clearVegetation(level, cx, nat[i], cz, 2);
+            boolean built = false;
+            for (int y = nat[i] + 1; y <= support; y++) {
+                BlockPos q = new BlockPos(cx, y, cz);
+                BlockState s = level.getBlockState(q);
+                if (!s.isAir() && !TerrainProbe.isVegetation(s)) break;     // a trunk or anything else: no further
+                level.setBlock(q, y == support ? top : earth, FLAGS);
+                built = true;
+                nat[i] = y;
+            }
+            // The old top is under the bank now: earth, not grass.
+            if (built && old.is(Blocks.GRASS_BLOCK)) level.setBlock(topPos, earth, FLAGS);
+        }
     }
 
     /** Puts a solid block here: takes the water up first where water stands, so Flowing Fluids has none to push out. */

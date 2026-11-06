@@ -501,8 +501,35 @@ public final class WorldgenRevision {
      * in a strip (GeyserShape); cones grown later keep the plan.
      */
     public static final int CONE_SHAPES = 56;
+    /**
+     * A hot pool on a slope was walled down to the ground below it, up to six blocks of bare sinter, and its apron stood
+     * on six more: a white plinth on the hillside. Now a pool is only as big as the slope under it allows
+     * (HotSpringSites.fittingStage: the land's rise or fall across its reach), and the ground falling away round its rim
+     * is made up first with a grassed bank, a block down a block out under its apron and past it, before the crust is
+     * laid; the rim and the apron are walled at most three blocks (SpringForm).
+     */
+    public static final int SPRING_FOOTING = 57;
+    /**
+     * A hot spring's water body sat fifty blocks under its pool, or twenty under the water table; a cored geyser's at the
+     * world's floor. Now a spring's sits as deep as a geyser's, eight to twenty blocks over the floor, its pipe running up
+     * from there (HotSpringSites.place; a line a quake seeds keeps the old depth, as it bores up on its own).
+     */
+    public static final int DEEP_SPRINGS = 57;
+    /**
+     * The water body under a spring or a geyser was a box: square layers, square walls. Now it is a hollow grown out from
+     * the column over its heat bed, lobed and leaning, as many cells a layer as the box had so a geyser builds the same
+     * pressure (NaturalChamber).
+     */
+    public static final int NATURAL_CHAMBERS = 57;
+    /**
+     * The bed of a river's last stretch is ramped up to meet the shore, and stood a block over the water drawn for it
+     * near the sea; the fill took a column whose floor stood over the drawn water as the bank, so over a low beach a
+     * river stopped five to eight blocks short of the sea with a strip of grass between. At a mouth the floor is now
+     * held against the water the fill lays there, the sea's (RiverWater).
+     */
+    public static final int MOUTH_FILL = 57;
     /** What a world made now gets. */
-    public static final int CURRENT = 56;
+    public static final int CURRENT = 57;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

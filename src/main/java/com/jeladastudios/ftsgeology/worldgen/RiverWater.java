@@ -225,7 +225,21 @@ public final class RiverWater {
                 // water, before the mouth drops it to the sea's: a stream's floor is a block and a half under its water,
                 // so against the sea's level every narrow stream came out dry for its last few blocks, and where the
                 // ground stood a block over the line it kept its grass in the middle of the river.
-                if (a.floor() > w - 0.5) {
+                // At the mouth (MOUTH_FILL) against the water the fill lays there, the sea's, a block over the river's own:
+                // the bed ramped up to the shore stood a block over the river's drawn water for the last few blocks
+                // before the sea, and a low beach there kept the channel dry, a strip of grass between river and sea.
+                // In the channel itself the ramp may stand the bed up to the fill's water: there it is cut a block under it,
+                // so the river runs on into the sea a block deep rather than ending a few blocks short of it.
+                boolean mouthFill = !a.lake() && w <= sea && WorldgenRevision.has(WorldgenRevision.MOUTH_FILL);
+                boolean mouthCut = mouthFill && a.inChannel();
+                double against = mouthCut ? sea : mouthFill ? Math.max(w, sea - 1) : w;
+                // Near the sea the ramp lays the bed a few tenths under the river's water, and the water read down to its
+                // block left that bed over it: the last fall to the sea came out a column or two of grass. There the
+                // channel is held against the water as drawn.
+                if (!a.lake() && a.inChannel() && a.water() <= sea + 3 && WorldgenRevision.has(WorldgenRevision.MOUTH_FILL)) {
+                    against = Math.max(against, a.water());
+                }
+                if (a.floor() > against - 0.5) {
                     // The sea's floor round a river's mouth is what the river brings down, not soil (RIVER_BEDS): the
                     // shallow floor off a raised coast came out as dirt, half of it in front of some mouths.
                     if (!a.lake() && w <= sea && WorldgenRevision.has(WorldgenRevision.RIVER_BEDS)) seaFloor(level, at, x, z, sea);
@@ -245,6 +259,7 @@ public final class RiverWater {
                         && !com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.wet(x, z);
                 int drawn = mouth && !a.lake() && WorldgenRevision.has(WorldgenRevision.RIVER_SHAPES)
                         ? mouthBed(a, w, sea, inland) : Integer.MIN_VALUE;
+                if (mouthCut) drawn = drawn == Integer.MIN_VALUE ? w - 1 : Math.min(drawn, w - 1);
                 CANDIDATES.increment();
                 int g = TerrainProbe.groundY(level, x, z);
                 if (g == Integer.MIN_VALUE) {
