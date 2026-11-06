@@ -1,6 +1,18 @@
 package com.jeladastudios.ftsgeology.block;
 
+import com.jeladastudios.ftsgeology.GeysersMod;
+import com.jeladastudios.ftsgeology.eruption.GeyserClass;
+import com.jeladastudios.ftsgeology.eruption.GeyserClock;
+import com.jeladastudios.ftsgeology.eruption.SteamScald;
+import com.jeladastudios.ftsgeology.util.Loaded;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.StringRepresentable;
@@ -22,10 +34,10 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  *
  * <h2>Why it costs the server nothing</h2>
  * It has no block entity, no random tick and no scheduled tick. When it plays and what it plays is a clock every client
- * reads for itself, from the game time and where the lip is (see {@code ClientGeysers}): every client agrees, and the
- * server is never asked. Nothing here is a vent: a turbine or a well over it finds no reservoir, and the API's geyser
- * vents are the cores alone.
+ * reads from the game time and the lip position (see {@code ClientGeysers}). The server reads the same clock only
+ * on contact or when looking under a player for a water column. A turbine or well finds no usable reservoir here.
  */
+@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
 public class GeyserNozzleBlock extends Block {
 
     /** Which piece of the cone this is. */
@@ -102,6 +114,73 @@ public class GeyserNozzleBlock extends Block {
     @Override
     public void animateTick(BlockState state, Level level, BlockPos pos, RandomSource random) {
         if (state.getValue(PART) == Part.LIP) lipSeen.accept(level, pos);
+    }
+
+    @Override
+    public void stepOn(Level level, BlockPos pos, BlockState state, Entity entity) {
+        super.stepOn(level, pos, state, entity);
+        scaldAtLip(level, pos, state, entity);
+    }
+
+    @Override
+    public void entityInside(BlockState state, Level level, BlockPos pos, Entity entity) {
+        super.entityInside(state, level, pos, entity);
+        scaldAtLip(level, pos, state, entity);
+    }
+
+    private void scaldAtLip(Level level, BlockPos pos, BlockState state, Entity entity) {
+        if (!(level instanceof ServerLevel server) || state.getValue(PART) != Part.LIP
+                || !(entity instanceof LivingEntity living) || level.getGameTime() % 10L != 0L
+                || !SteamScald.enabled() || !SteamScald.canHurt(living)
+                || !level.getBlockState(pos.above()).isAir()) return;
+        int cls = sizeClass(level, pos, this);
+        int phase = GeyserClock.at(pos.asLong(), cls, level.getGameTime())[0];
+        float damage = switch (phase) {
+            case GeyserClock.WATER -> cls == GeyserClass.SMALL ? 1.5f : 2.0f;
+            case GeyserClock.STEAM -> 0.75f;
+            default -> 0;
+        };
+        SteamScald.hurt(server, living, damage);
+    }
+
+    private static int sizeClass(Level level, BlockPos lip, Block nozzle) {
+        BlockState under = level.getBlockState(lip.below());
+        return under.is(nozzle) && under.getValue(PART) == Part.THROAT ? GeyserClass.MEDIUM : GeyserClass.SMALL;
+    }
+
+    /** Players above a lip may be in its water column. Contact at lip height is handled by the block. */
+    @SubscribeEvent
+    public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || !(event.player instanceof ServerPlayer player)
+                || !SteamScald.enabled() || !SteamScald.canHurt(player)) return;
+        ServerLevel level = player.serverLevel();
+        long now = level.getGameTime();
+        if (now % 10L != 0L) return;
+        BlockPos feet = player.blockPosition();
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        float damage = 0;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                int x = feet.getX() + dx, z = feet.getZ() + dz;
+                if (!Loaded.at(level, x, z)) continue;
+                for (int dy = 1; dy <= 16 && feet.getY() - dy >= level.getMinBuildHeight(); dy++) {
+                    cursor.set(x, feet.getY() - dy, z);
+                    BlockState state = level.getBlockState(cursor);
+                    if (state.isAir()) continue;
+                    if (state.getBlock() instanceof GeyserNozzleBlock && state.getValue(PART) == Part.LIP) {
+                        long key = cursor.asLong();
+                        int cls = sizeClass(level, cursor, state.getBlock());
+                        if (GeyserClock.at(key, cls, now)[0] == GeyserClock.WATER) {
+                            double h = player.getY() - (cursor.getY() + 0.6);
+                            damage = Math.max(damage, GeyserClass.columnScald(cls, h, GeyserClock.columnHeight(key, cls)));
+                        }
+                    }
+                    // A solid cap or intervening floor stops the column here.
+                    break;
+                }
+            }
+        }
+        SteamScald.hurt(level, player, damage);
     }
 
     @Override
