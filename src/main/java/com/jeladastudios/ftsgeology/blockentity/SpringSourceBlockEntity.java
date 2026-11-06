@@ -909,7 +909,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
      * water is drawn in a hot pool's colour (ClientPoolTint). Nothing else of the spring goes to the client.
      */
     @Override
-    public CompoundTag getUpdateTag() {
+    public CompoundTag getUpdateTag(net.minecraft.core.HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();
         if (poolCells.length == 0 || dry || outletY == Integer.MIN_VALUE) return tag;
         if (poolKind < 0 && level instanceof ServerLevel sl) {
@@ -928,7 +928,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
 
     /** On the client: only the pool, never the spring's own state, which is the server's. */
     @Override
-    public void handleUpdateTag(CompoundTag tag) {
+    public void handleUpdateTag(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         if (level == null || !level.isClientSide) return;
         com.jeladastudios.ftsgeology.client.ClientPoolTint.put(worldPosition.asLong(), tag.getLongArray("PoolCells"),
                 tag.getInt("PoolKind"), tag.getInt("PoolY"));
@@ -936,9 +936,10 @@ public class SpringSourceBlockEntity extends BlockEntity {
 
     @Override
     public void onDataPacket(net.minecraft.network.Connection net,
-                             net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket packet) {
+                             net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket packet,
+                             net.minecraft.core.HolderLookup.Provider registries) {
         CompoundTag tag = packet.getTag();
-        if (tag != null) handleUpdateTag(tag);
+        if (tag != null) handleUpdateTag(tag, registries);
     }
 
     @Override
