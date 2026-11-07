@@ -34,15 +34,35 @@ public final class GeyserTiming {
 
     /** Intervals before heat, groundwater and earthquake effects: 20-45, 40-80 and 60-110 minutes. */
     public static int intervalSeconds(long position, int magnitude, int eruptionNumber, int waterTicks, double scale) {
+        return intervalSeconds(position, magnitude, eruptionNumber, waterTicks, (int) Math.round(3_000 / SHORT_SHARE), scale);
+    }
+
+    /**
+     * The same, the eruption just over counted short against {@code fullTicks}, the water a full eruption of its class
+     * plays: under {@link #SHORT_SHARE} of that is a short one.
+     */
+    public static int intervalSeconds(long position, int magnitude, int eruptionNumber, int waterTicks, int fullTicks, double scale) {
         long key = position ^ ((long) eruptionNumber * 0x9E3779B97F4A7C15L);
         int seconds = switch (GeyserClass.of(magnitude)) {
             case GeyserClass.SMALL -> between(key, 0x1A7E2L, 1_200, 2_700);
             case GeyserClass.MEDIUM -> between(key, 0x1A7E2L, 2_400, 4_800);
-            default -> waterTicks < 3_000
+            default -> waterTicks < SHORT_SHARE * fullTicks
                     ? (int) Math.round(between(key, 0x1A7E2L, 3_600, 6_600) * 0.65)
                     : between(key, 0x1A7E2L, 5_100, 6_600);
         };
         return (int) Math.max(1, Math.min(Integer.MAX_VALUE / 2, Math.round(seconds * scale)));
+    }
+
+    /** How much of a full eruption's water counts as a short one. */
+    public static final double SHORT_SHARE = 0.78;
+
+    /**
+     * How much of its class's full water a natural large geyser's eruption plays, from its place and the eruption's
+     * number: some short, some full, as Old Faithful's do, so its intervals alternate as they follow them.
+     */
+    public static double eruptionShare(long position, int eruptionNumber) {
+        long key = position ^ ((long) eruptionNumber * 0x632BE59BD9B4E019L);
+        return 0.55 + 0.45 * (between(key, 0x5A4EL, 0, 1_000) / 1_000.0);
     }
 
     /** Quiet seconds still owed after the preceding play and recharge, allowing for the next preplay. */

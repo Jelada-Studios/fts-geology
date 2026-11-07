@@ -163,21 +163,30 @@ public final class ClientGeysers {
             return;
         }
         long now = level.getGameTime();
-        CORES.put(p.mouth(), new Beat(p, now, now + Math.max(GRACE_TICKS, p.left())));
+        // A preplay's beat carries the whole splashing's length for its strength, not for how long to keep drawing it:
+        // its heartbeat comes again while it lasts, so it is kept no longer than the grace a heartbeat has.
+        long keep = p.stage() == GeyserPacket.PREPLAY ? GRACE_TICKS : Math.max(GRACE_TICKS, p.left());
+        CORES.put(p.mouth(), new Beat(p, now, now + keep));
     }
 
     /** A lip its random display tick came on: the way one a player has just set is found. */
     public static void lipSeen(Level level, BlockPos pos) {
         if (!(level instanceof ClientLevel cl)) return;
         same(cl);
-        rememberLip(cl, pos);
+        rememberLip(cl, pos, false);
     }
 
-    private static void rememberLip(ClientLevel level, BlockPos pos) {
+    /**
+     * A lip found. {@code late}: found by the rescan, built after its chunk reached this client; one playing then is
+     * drawn quiet until its next cycle, so lips do not seem to switch on as a player comes up. Lips found any other
+     * way are drawn as their clock is, as the server plays them.
+     */
+    private static void rememberLip(ClientLevel level, BlockPos pos, boolean late) {
         long key = pos.asLong();
         if (LIPS.containsKey(key)) return;
         int cls = classOf(level, pos);
         LIPS.put(key, cls);
+        if (!late) return;
         long now = level.getGameTime();
         int wait = GeyserClock.ticksUntilQuiet(key, cls, now);
         if (wait > 0) LIP_WAIT_UNTIL.put(key, now + wait);
@@ -194,11 +203,11 @@ public final class ClientGeysers {
     public static void onChunkLoad(ChunkEvent.Load event) {
         if (!(event.getLevel() instanceof ClientLevel level) || !(event.getChunk() instanceof LevelChunk chunk)) return;
         same(level);
-        scanLips(level, chunk);
+        scanLips(level, chunk, false);
     }
 
     /** The palette rejects almost every section; only sections containing nozzle blocks are read cell by cell. */
-    private static void scanLips(ClientLevel level, LevelChunk chunk) {
+    private static void scanLips(ClientLevel level, LevelChunk chunk, boolean late) {
         LevelChunkSection[] sections = chunk.getSections();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int i = 0; i < sections.length; i++) {
@@ -211,7 +220,7 @@ public final class ClientGeysers {
                         BlockState b = s.getBlockState(x, y, z);
                         if (!b.is(ModBlocks.GEYSER_NOZZLE.get()) || b.getValue(GeyserNozzleBlock.PART) != GeyserNozzleBlock.Part.LIP) continue;
                         m.set(chunk.getPos().getMinBlockX() + x, baseY + y, chunk.getPos().getMinBlockZ() + z);
-                        rememberLip(level, m);
+                        rememberLip(level, m, late);
                     }
                 }
             }
@@ -238,7 +247,7 @@ public final class ClientGeysers {
             double dz = Math.max(0, Math.max(cz * 16.0 - eye.z, eye.z - (cz * 16.0 + 16)));
             if (dx * dx + dz * dz > (double) LIP_SIGHT * LIP_SIGHT) continue;
             LevelChunk chunk = level.getChunkSource().getChunk(cx, cz, ChunkStatus.FULL, false);
-            if (chunk != null) scanLips(level, chunk);
+            if (chunk != null) scanLips(level, chunk, true);
         }
     }
 
