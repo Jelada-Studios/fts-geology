@@ -127,6 +127,8 @@ public final class CalderaPreview {
         broadcast(level, packet);
         // The lie of the land round it, for the clients to hide its bombs behind hills (sent once worked out).
         CalderaGround.begin(level, seed, origin);
+        // The fine ash it puts high into the air, which stays in the sky for weeks after the scene (AshVeil).
+        AshVeil.begin(level, origin, now + CalderaTimeline.IGNITION_TICK, 1.0f);
         // Kept with the world, so the land nobody had loaded while it went on is given its share when it is loaded.
         CalderaAftermath.begin(level, packet);
         return origin;
@@ -144,6 +146,7 @@ public final class CalderaPreview {
         }
         CalderaGround.forget(level);
         broadcast(level, new CalderaPreviewPacket(level.dimension().location(), BlockPos.ZERO, 0, 0, 0, 0, false));
+        AshVeil.clear(level);
         source.sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.stop"), false);
         return 1;
     }

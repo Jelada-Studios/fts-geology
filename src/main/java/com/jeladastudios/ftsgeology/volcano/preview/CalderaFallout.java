@@ -97,8 +97,8 @@ public final class CalderaFallout {
         // Ash under the umbrella, its middle carried downwind as the clients draw it.
         double umbrella = CalderaTimeline.UMBRELLA_RADIUS * frame.umbrella();
         if (umbrella > 0 && GeyserConfig.VOLCANIC_ASHFALL.get()) {
-            double drift = Math.min(age, 4_000);
-            double ux = ox + scene.windX() * drift * 0.55, uz = oz + scene.windZ() * drift * 0.55;
+            double[] middle = AshSky.umbrellaMiddle(ox, oz, scene.windX(), scene.windZ(), age);
+            double ux = middle[0], uz = middle[1];
             for (ServerPlayer player : level.players()) {
                 for (int k = 0; k < ASH_SAMPLES; k++) {
                     int x = player.blockPosition().getX() + rng.nextInt(ASH_RANGE * 2 + 1) - ASH_RANGE;

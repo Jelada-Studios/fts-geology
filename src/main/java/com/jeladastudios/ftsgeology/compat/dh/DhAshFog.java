@@ -13,6 +13,9 @@ import net.neoforged.fml.ModList;
  * fog is turned back on through Distant Horizons' API, and its own fog over the far terrain is thickened with the ash,
  * so the mountains go grey too; when the air clears, the player's settings are handed back as they were. Nothing is
  * written to its config file. Client only.
+ *
+ * <p>A caldera's ash veil high in the sky ({@link #veil}) only hazes the far terrain: its far fog is thickened by it,
+ * and the game's own fog is left off, as it is for weeks under the veil.</p>
  */
 public final class DhAshFog {
 
@@ -20,15 +23,22 @@ public final class DhAshFog {
 
     private static Boolean present;
     /** Whether the fog is being held on, and the thickness last handed over. */
-    private static boolean holding;
+    private static boolean holding, vanilla;
     private static float given = -1f;
+    /** How thick the ash veil overhead is, 0 to 1, as last told (ClientAshSky). */
+    private static volatile double veil;
+
+    /** The ash veil's thickness overhead, 0 to 1, taken with the next {@link #update}. */
+    public static void veil(double thickness) {
+        veil = thickness;
+    }
 
     /** Called every client tick with how thick the ash is round the viewer, 0 to 1. */
     public static void update(double ash) {
         if (present == null) present = ModList.get().isLoaded("distanthorizons");
         if (!present) return;
         try {
-            Hooks.update(ash);
+            Hooks.update(ash, veil);
         } catch (Throwable t) {
             // An API that has moved on: the sky still greys, and the fog goes on being Distant Horizons' own.
             present = false;
@@ -38,26 +48,33 @@ public final class DhAshFog {
 
     /** Separate so that {@link DhAshFog} itself names nothing of Distant Horizons'. */
     private static final class Hooks {
-        static void update(double ash) {
+        static void update(double ash, double veil) {
             IDhApiConfig configs = DhApi.Delayed.configs;
             if (configs == null) return;
             IDhApiFogConfig fog = configs.graphics().fog();
-            if (ash > 0.02) {
-                if (!holding) {
+            // The veil hazes the far terrain half as much as ash in the air round the viewer would.
+            double haze = Math.max(ash, 0.5 * veil);
+            if (haze > 0.02) {
+                if (ash > 0.02 && !vanilla) {
                     set(fog.enableVanillaFog(), Boolean.TRUE);
-                    holding = true;
+                    vanilla = true;
+                } else if (ash <= 0.02 && vanilla) {
+                    fog.enableVanillaFog().clearValue();
+                    vanilla = false;
                 }
-                float thick = (float) Math.min(1.0, ash * 1.2);
+                holding = true;
+                float thick = (float) Math.min(1.0, haze * 1.2);
                 if (Math.abs(thick - given) > 0.04f) {
                     set(fog.farFog().farFogMinThickness(), thick);
-                    set(fog.farFog().farFogStartDistance(), (float) (0.4 * (1.0 - ash)));
+                    set(fog.farFog().farFogStartDistance(), (float) (0.4 * (1.0 - haze)));
                     given = thick;
                 }
             } else if (holding) {
-                fog.enableVanillaFog().clearValue();
+                if (vanilla) fog.enableVanillaFog().clearValue();
                 fog.farFog().farFogMinThickness().clearValue();
                 fog.farFog().farFogStartDistance().clearValue();
                 holding = false;
+                vanilla = false;
                 given = -1f;
             }
         }

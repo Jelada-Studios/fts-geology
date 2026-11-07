@@ -47,7 +47,8 @@
     "RiverFlowRenderMixin",
     "SodiumRiverFlowMixin",
     "LiquidBlockRiverFaceMixin",
-        "GasFurnaceSmokeMixin"
+        "GasFurnaceSmokeMixin",
+    "ClientLevelAshSkyMixin"
   ],
   "injectors": {
     "defaultRequire": 1

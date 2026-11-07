@@ -31,7 +31,7 @@ public final class ModNetwork {
 
     private ModNetwork() {}
 
-    private static final String VERSION = "15";
+    private static final String VERSION = "16";
 
     /** Registers every packet, on the mod bus. */
     public static void register(RegisterPayloadHandlersEvent event) {
@@ -51,6 +51,7 @@ public final class ModNetwork {
         r.playToClient(GeyserPacket.TYPE, GeyserPacket.STREAM_CODEC, GeyserPacket::handle);
         r.playToClient(CalderaPreviewPacket.TYPE, CalderaPreviewPacket.STREAM_CODEC, CalderaPreviewPacket::handle);
         r.playToClient(CalderaGroundPacket.TYPE, CalderaGroundPacket.STREAM_CODEC, CalderaGroundPacket::handle);
+        r.playToClient(AshVeilPacket.TYPE, AshVeilPacket.STREAM_CODEC, AshVeilPacket::handle);
     }
 
     /** How far away an eruption is still worth drawing: a column hundreds of blocks tall, with a cloud off its top. */
