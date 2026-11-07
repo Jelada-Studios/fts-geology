@@ -79,16 +79,40 @@ public final class CalderaScene {
             double t = ignition + 25 * Math.pow(SeedHash.rand01(SeedHash.hash(seed, k, 3, 0xB0B2L)), 1.6);
             double a = SeedHash.rand01(SeedHash.hash(seed, k, 4, 0xB0B2L)) * Math.PI * 2;
             double r = 300 * Math.sqrt(SeedHash.rand01(SeedHash.hash(seed, k, 5, 0xB0B2L)));
-            out.add(thrown(seed, n++, t, Math.cos(a) * r, Math.sin(a) * r, 35, 110, 150, 320, 0.35, 1.0));
+            out.add(flung(seed, n++, t, Math.cos(a) * r, Math.sin(a) * r, 1.0, 0.35, 1.0));
         }
         // And on, fewer, while the column stands: about one a second for the next four minutes.
         for (int k = 0; k < 90; k++) {
             double t = ignition + 25 + 240 * SeedHash.rand01(SeedHash.hash(seed, k, 6, 0xB0B4L));
             double a = SeedHash.rand01(SeedHash.hash(seed, k, 7, 0xB0B4L)) * Math.PI * 2;
             double r = 300 * Math.sqrt(SeedHash.rand01(SeedHash.hash(seed, k, 8, 0xB0B4L)));
-            out.add(thrown(seed, n++, t, Math.cos(a) * r, Math.sin(a) * r, 30, 95, 130, 300, 0.2, 0.8));
+            out.add(flung(seed, n++, t, Math.cos(a) * r, Math.sin(a) * r, 0.85, 0.2, 0.8));
         }
         return out;
+    }
+
+    /**
+     * How far a bomb of the main blast lands from where it was thrown, blocks, from a roll {@code u} of 0 to 1: most
+     * (seven in ten) between seven hundred and thirteen hundred, a quarter on to eighteen hundred, the last one in
+     * twenty as far as twenty-three hundred.
+     */
+    public static double reach(double u) {
+        if (u < 0.7) return 700 + 600 * u / 0.7;
+        if (u < 0.95) return 1_300 + 500 * (u - 0.7) / 0.25;
+        return 1_800 + 500 * (u - 0.95) / 0.05;
+    }
+
+    /**
+     * A bomb of the main blast, thrown to land {@link #reach} times {@code scale} away, steeply (fifty to seventy-two
+     * degrees up), so the far ones climb high before they come down.
+     */
+    private static Bomb flung(long seed, long n, double t, double x, double z, double scale, double sizeLow, double sizeHigh) {
+        double a = SeedHash.rand01(SeedHash.hash(seed, (int) n, 7, 0xB0B3L)) * Math.PI * 2;
+        double range = scale * reach(SeedHash.rand01(SeedHash.hash(seed, (int) n, 8, 0xB0B3L)));
+        double tan = Math.tan(Math.toRadians(50 + 22 * SeedHash.rand01(SeedHash.hash(seed, (int) n, 9, 0xB0B3L))));
+        double side = Math.sqrt(range * GRAVITY / (2 * tan)), up = side * tan;
+        double big = Math.pow(SeedHash.rand01(SeedHash.hash(seed, (int) n, 10, 0xB0B3L)), 2.2);
+        return new Bomb(t, x, z, Math.cos(a) * side, up, Math.sin(a) * side, sizeLow + (sizeHigh - sizeLow) * big);
     }
 
     private static Bomb thrown(long seed, long n, double t, double x, double z, double sideLow, double sideHigh,
