@@ -43,9 +43,10 @@ public final class CalderaScene {
 
     /**
      * One bomb: thrown at {@code start} seconds after the scene's start from x, z (blocks, at the ground), at vx, vy,
-     * vz blocks a second.
+     * vz blocks a second; {@code size} 0 to 1, from a lump the size of a fist to one the size of a house, for its
+     * trail and the crater it blows.
      */
-    public record Bomb(double start, double x, double z, double vx, double vy, double vz) {
+    public record Bomb(double start, double x, double z, double vx, double vy, double vz, double size) {
         /** Seconds in the air. */
         public double flight() {
             return 2 * vy / GRAVITY;
@@ -71,30 +72,32 @@ public final class CalderaScene {
             // A burst about every three seconds, as the shader's fire bursts in the vent's column.
             for (double t = ventOpens(i) + 1.5; t < ignition + 120; t += 2.86) {
                 int count = 1 + (int) (SeedHash.rand01(SeedHash.hash(seed, i, (int) (t * 10), 0xB0B1L)) * 2);
-                for (int k = 0; k < count; k++) out.add(thrown(seed, n++, t, v[0], v[1], 12, 40, 70, 150));
+                for (int k = 0; k < count; k++) out.add(thrown(seed, n++, t, v[0], v[1], 12, 40, 70, 150, 0.15, 0.55));
             }
         }
         for (int k = 0; k < 70; k++) {
             double t = ignition + 25 * Math.pow(SeedHash.rand01(SeedHash.hash(seed, k, 3, 0xB0B2L)), 1.6);
             double a = SeedHash.rand01(SeedHash.hash(seed, k, 4, 0xB0B2L)) * Math.PI * 2;
             double r = 300 * Math.sqrt(SeedHash.rand01(SeedHash.hash(seed, k, 5, 0xB0B2L)));
-            out.add(thrown(seed, n++, t, Math.cos(a) * r, Math.sin(a) * r, 20, 60, 120, 260));
+            out.add(thrown(seed, n++, t, Math.cos(a) * r, Math.sin(a) * r, 20, 60, 120, 260, 0.35, 1.0));
         }
         // And on, fewer, while the column stands: about one a second for the next four minutes.
         for (int k = 0; k < 90; k++) {
             double t = ignition + 25 + 240 * SeedHash.rand01(SeedHash.hash(seed, k, 6, 0xB0B4L));
             double a = SeedHash.rand01(SeedHash.hash(seed, k, 7, 0xB0B4L)) * Math.PI * 2;
             double r = 300 * Math.sqrt(SeedHash.rand01(SeedHash.hash(seed, k, 8, 0xB0B4L)));
-            out.add(thrown(seed, n++, t, Math.cos(a) * r, Math.sin(a) * r, 20, 55, 110, 240));
+            out.add(thrown(seed, n++, t, Math.cos(a) * r, Math.sin(a) * r, 20, 55, 110, 240, 0.2, 0.8));
         }
         return out;
     }
 
     private static Bomb thrown(long seed, long n, double t, double x, double z, double sideLow, double sideHigh,
-                               double upLow, double upHigh) {
+                               double upLow, double upHigh, double sizeLow, double sizeHigh) {
         double a = SeedHash.rand01(SeedHash.hash(seed, (int) n, 7, 0xB0B3L)) * Math.PI * 2;
         double side = sideLow + (sideHigh - sideLow) * SeedHash.rand01(SeedHash.hash(seed, (int) n, 8, 0xB0B3L));
         double up = upLow + (upHigh - upLow) * SeedHash.rand01(SeedHash.hash(seed, (int) n, 9, 0xB0B3L));
-        return new Bomb(t, x, z, Math.cos(a) * side, up, Math.sin(a) * side);
+        // Most are small; a few are big.
+        double big = Math.pow(SeedHash.rand01(SeedHash.hash(seed, (int) n, 10, 0xB0B3L)), 2.2);
+        return new Bomb(t, x, z, Math.cos(a) * side, up, Math.sin(a) * side, sizeLow + (sizeHigh - sizeLow) * big);
     }
 }

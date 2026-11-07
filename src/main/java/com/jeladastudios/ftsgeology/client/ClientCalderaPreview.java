@@ -59,7 +59,7 @@ public final class ClientCalderaPreview {
     private static CalderaPreviewPacket active;
     private static TextureTarget depthCopy;
     /** Pixels across the ash's own picture at most. */
-    private static final int MAX_WIDTH = 800;
+    private static final int MAX_WIDTH = 1_000;
     /** The half-size picture of the ash. */
     private static TextureTarget half;
     private static final int[] VIEWPORT = new int[4];
@@ -192,13 +192,6 @@ public final class ClientCalderaPreview {
         // The light and shade on the terrain, at the screen's own size; then the bombs, in front of the ash and behind
         // the terrain; and the pressure wave's arrival. Once a frame, in the late pass.
         if (afterLevel) {
-            shader.safeGetUniform("Pass").set(3);
-            bindNoise(shader);
-            try {
-                quad(shader, true);
-            } finally {
-                unbindNoise();
-            }
             waveArrives(level, eye, scene, frame);
             ClientCalderaBombs.render(event.getCamera(), event.getProjectionMatrix(), partial, daylight);
         }
@@ -412,8 +405,9 @@ public final class ClientCalderaPreview {
         float near = (float) Math.exp(-distance / 5_000);
         ClientShake.add(0.6f + 2.4f * near, 50 + (int) (40 * near), 1.6f);
         float loud = 0.45f + 0.55f * near;
-        level.playLocalSound(eye.x, eye.y, eye.z, net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE,
-                net.minecraft.sounds.SoundSource.WEATHER, loud, 0.5f, false);
+        level.playLocalSound(eye.x, eye.y, eye.z, ClientCalderaBombs.sound("nuclear_explosion",
+                net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE), net.minecraft.sounds.SoundSource.WEATHER, loud,
+                ClientCalderaBombs.sound("nuclear_explosion", null) != null ? 0.8f : 0.5f, false);
         level.playLocalSound(eye.x, eye.y, eye.z, net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER,
                 net.minecraft.sounds.SoundSource.WEATHER, loud, 0.55f, false);
         level.playLocalSound(eye.x, eye.y, eye.z, com.jeladastudios.ftsgeology.registry.ModSounds.QUAKE_RUMBLE.get(),
