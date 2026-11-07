@@ -136,7 +136,8 @@ public final class CalderaPreview {
                     column.getX(), column.getZ());
             if (oy + at[1] > ground && t <= bomb.flight()) continue;
             struck.set(n);
-            float power = 2.2f + (float) (SeedHash.rand01(SeedHash.hash(scene.seed(), n, 11, 0xB0B5L)) * 1.6);
+            // A fist-sized bomb a pit two or three blocks across, a house-sized one a crater of ten or more.
+            float power = 1.4f + 3.8f * (float) bomb.size();
             level.explode(null, column.getX() + 0.5, ground + 0.5, column.getZ() + 0.5, power, true,
                     net.minecraft.world.level.Level.ExplosionInteraction.BLOCK);
         }

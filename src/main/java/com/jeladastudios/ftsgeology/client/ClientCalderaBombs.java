@@ -58,8 +58,8 @@ final class ClientCalderaBombs {
     private static final List<Puff> PUFFS = new ArrayList<>();
     private static long listSeed = Long.MIN_VALUE;
     private static List<CalderaScene.Bomb> list = List.of();
-    /** Bombs that have struck, this scene. */
-    private static final BitSet LANDED = new BitSet();
+    /** Bombs that have struck, and bombs whose whistle has been heard, this scene. */
+    private static final BitSet LANDED = new BitSet(), WHISTLED = new BitSet();
 
     private ClientCalderaBombs() {}
 
@@ -67,6 +67,7 @@ final class ClientCalderaBombs {
     static void clear() {
         PUFFS.clear();
         LANDED.clear();
+        WHISTLED.clear();
         listSeed = Long.MIN_VALUE;
     }
 
@@ -89,6 +90,7 @@ final class ClientCalderaBombs {
             list = CalderaScene.bombs(scene.seed(), CalderaTimeline.IGNITION_TICK / 20.0);
             listSeed = scene.seed();
             LANDED.clear();
+            WHISTLED.clear();
         }
         double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
         RandomSource rng = level.getRandom();
@@ -102,7 +104,7 @@ final class ClientCalderaBombs {
             double x = ox + now[0], y = oy + now[1], z = oz + now[2];
             double distance = Math.sqrt(eye.distanceToSqr(x, y, z));
             if (distance > SIGHT) continue;
-            float size = (float) Math.max(4, distance * 0.006);
+            float size = (float) (Math.max(4, distance * 0.006) * (0.6 + 0.8 * bomb.size()));
             // Down on the ground: where the terrain is loaded, its top; elsewhere the vent's level.
             int bx = Mth.floor(x), bz = Mth.floor(z);
             double ground = level.hasChunk(bx >> 4, bz >> 4)
@@ -112,7 +114,18 @@ final class ClientCalderaBombs {
                 for (int k = 0; k < 6 && budget > 0; k++, budget--) {
                     add(x, ground + size * 0.4, z, rng, size * 1.4f, size * 5f, 120 + rng.nextInt(60), 0.12f, 0.15);
                 }
+                strike(level, x, ground, z, bomb.size(), Math.sqrt(eye.distanceToSqr(x, ground, z)), eye, rng);
                 continue;
+            }
+            // Coming down near the viewer: its whistle, a couple of seconds before it strikes.
+            if (!WHISTLED.get(n) && t > bomb.flight() - 2.5 && t > bomb.flight() * 0.5) {
+                double[] end = bomb.at(bomb.flight());
+                double landing = Math.sqrt(eye.distanceToSqr(ox + end[0], oy, oz + end[2]));
+                if (landing < 350) {
+                    WHISTLED.set(n);
+                    level.playLocalSound(x, y, z, sound("bombwhistle", net.minecraft.sounds.SoundEvents.FIREWORK_ROCKET_LAUNCH),
+                            net.minecraft.sounds.SoundSource.WEATHER, 4.0f, 0.75f + rng.nextFloat() * 0.2f, false);
+                }
             }
             double[] before = bomb.at(Math.max(0, t - step));
             double bx0 = ox + before[0], by0 = oy + before[1], bz0 = oz + before[2];
@@ -127,6 +140,51 @@ final class ClientCalderaBombs {
             Puff head = add(x, y, z, rng, size * 1.6f, size * 1.2f, 2, 1f, 0);
             if (head != null) head.vy = 0;
         }
+    }
+
+    /**
+     * A bomb striking the ground seen from the viewer: a ring of the ground's own dust thrown outwards (the bomb's small
+     * shock wave), a bang heard at its distance, and near enough, a jolt. The crater itself is the server's.
+     */
+    private static void strike(ClientLevel level, double x, double ground, double z, double bombSize, double distance,
+                               Vec3 eye, RandomSource rng) {
+        if (distance > 600) return;
+        int bx = Mth.floor(x), bz = Mth.floor(z);
+        if (level.hasChunk(bx >> 4, bz >> 4)) {
+            net.minecraft.world.level.block.state.BlockState top = level.getBlockState(
+                    new net.minecraft.core.BlockPos(bx, (int) ground - 1, bz));
+            if (!top.isAir()) {
+                net.minecraft.core.particles.BlockParticleOption dirt =
+                        new net.minecraft.core.particles.BlockParticleOption(ParticleTypes.BLOCK, top);
+                int ring = 24 + (int) (40 * bombSize);
+                for (int k = 0; k < ring; k++) {
+                    double a = Math.PI * 2 * k / ring + rng.nextDouble() * 0.2;
+                    double speed = 0.6 + 1.4 * bombSize * (0.6 + 0.4 * rng.nextDouble());
+                    level.addAlwaysVisibleParticle(dirt, true, x, ground + 0.2, z,
+                            Math.cos(a) * speed, 0.15 + rng.nextDouble() * 0.35, Math.sin(a) * speed);
+                }
+            }
+        }
+        float near = (float) Math.max(0, 1 - distance / (80 + 220 * bombSize));
+        if (near > 0) ClientShake.add((0.3f + 1.4f * (float) bombSize) * near, 14 + (int) (16 * bombSize), 2.2f);
+        // Heard where the viewer is, softer the farther off.
+        float loud = (float) Math.max(0.1, 1 - distance / 600) * (0.5f + 0.5f * (float) bombSize);
+        net.minecraft.sounds.SoundEvent bang = distance < 150
+                ? sound("explosionsmallnear" + (1 + rng.nextInt(3)), net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE)
+                : sound("explosionsmallfar" + (1 + rng.nextInt(2)), net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE);
+        level.playLocalSound(eye.x, eye.y, eye.z, bang, net.minecraft.sounds.SoundSource.WEATHER, loud,
+                0.85f + rng.nextFloat() * 0.2f, false);
+    }
+
+    /**
+     * A sound of HBM's Nuclear Tech (hbm_m) by its name when that mod is there, the vanilla one given otherwise: its
+     * explosions and bomb whistle are better than vanilla's, and nothing of it is copied or needed.
+     */
+    static net.minecraft.sounds.SoundEvent sound(String hbm, net.minecraft.sounds.SoundEvent fallback) {
+        net.minecraft.resources.ResourceLocation key = new net.minecraft.resources.ResourceLocation("hbm_m", hbm);
+        net.minecraft.sounds.SoundEvent found = net.minecraftforge.registries.ForgeRegistries.SOUND_EVENTS.containsKey(key)
+                ? net.minecraftforge.registries.ForgeRegistries.SOUND_EVENTS.getValue(key) : null;
+        return found != null ? found : fallback;
     }
 
     private static Puff add(double x, double y, double z, RandomSource rng, float from, float to, int life, float hot,
@@ -170,8 +228,9 @@ final class ClientCalderaBombs {
         float edge = far * 0.9f;
         Matrix4f distant = new Matrix4f(projection);
         float reach = 40_000;
-        distant.m22((reach + near) / (near - reach));
-        distant.m32(2 * reach * near / (near - reach));
+        // Their depth pinned just short of the far plane: anything the game drew in front of them, a wall, a tree, a
+        // hill, still hides them; only where nothing is drawn (the sky) do they show.
+        distant.m02(0).m12(0).m22(-0.99999f).m32(0);
         for (int pass = 0; pass < 2; pass++) {
             boolean outer = pass == 1;
             BufferBuilder buffer = Tesselator.getInstance().getBuilder();
@@ -201,11 +260,11 @@ final class ClientCalderaBombs {
                 buffer.end().release();
                 continue;
             }
-            draw(buffer, outer ? distant : projection, !outer);
+            draw(buffer, outer ? distant : projection);
         }
     }
 
-    private static void draw(BufferBuilder buffer, Matrix4f projection, boolean depthTest) {
+    private static void draw(BufferBuilder buffer, Matrix4f projection) {
         RenderSystem.backupProjectionMatrix();
         RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
         PoseStack modelView = RenderSystem.getModelViewStack();
@@ -216,8 +275,7 @@ final class ClientCalderaBombs {
         RenderSystem.setShaderTexture(0, TextureAtlas.LOCATION_PARTICLES);
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
-        if (depthTest) RenderSystem.enableDepthTest();
-        else RenderSystem.disableDepthTest();
+        RenderSystem.enableDepthTest();
         RenderSystem.depthMask(false);
         RenderSystem.disableCull();
         try {
@@ -245,8 +303,8 @@ final class ClientCalderaBombs {
         // From when the front is just short of the viewer till it is some way past.
         if (front < here - 60 || front > here + 260) return;
         RandomSource rng = level.getRandom();
-        for (int k = 0; k < 5; k++) {
-            double a = rng.nextDouble() * Math.PI * 2, r = 12 + rng.nextDouble() * 110;
+        for (int k = 0; k < 12; k++) {
+            double a = rng.nextDouble() * Math.PI * 2, r = 4 + rng.nextDouble() * 70;
             double x = eye.x + Math.cos(a) * r, z = eye.z + Math.sin(a) * r;
             double from = Math.hypot(x - ox, z - oz);
             if (from > front || from < front - 140) continue;      // just behind the front, where it has passed
@@ -255,12 +313,15 @@ final class ClientCalderaBombs {
             double y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) + 0.3;
             double ux = (x - ox) / Math.max(1, from), uz = (z - oz) / Math.max(1, from);
             double push = 0.25 + rng.nextDouble() * 0.25;
-            float size = 3f + rng.nextFloat() * 3f;
-            Puff p = add(x, y + size * 0.4, z, rng, size, size * 3.5f, 120 + rng.nextInt(80), 0f, 0);
-            if (p != null) {
-                p.vx = ux * push * 2;
-                p.vy = 0.05 + rng.nextDouble() * 0.08;
-                p.vz = uz * push * 2;
+            net.minecraft.world.level.block.state.BlockState top = level.getBlockState(
+                    new net.minecraft.core.BlockPos(bx, (int) Math.floor(y) - 1, bz));
+            if (!top.isAir()) {
+                net.minecraft.core.particles.BlockParticleOption dirt =
+                        new net.minecraft.core.particles.BlockParticleOption(ParticleTypes.BLOCK, top);
+                for (int d = 0; d < 6; d++) {
+                    level.addAlwaysVisibleParticle(dirt, true, x + rng.nextDouble() - 0.5, y, z + rng.nextDouble() - 0.5,
+                            ux * push * 3, 0.2 + rng.nextDouble() * 0.3, uz * push * 3);
+                }
             }
             if (rng.nextInt(3) == 0) {
                 level.addAlwaysVisibleParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE, true, x, y, z,

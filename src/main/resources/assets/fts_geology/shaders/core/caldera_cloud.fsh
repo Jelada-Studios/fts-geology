@@ -45,7 +45,7 @@ const float NEUTRAL = 2.7;   // the umbrella's level
 const float RING = 0.9;      // the ring fracture's radius, where the first vents open
 const float BASE = 0.30;     // the main column's radius at the ground
 const int VENTS = 4;
-const float SIGMA = 26.0;    // extinction of the thickest ash, per unit
+const float SIGMA = 50.0;    // extinction of the thickest ash, per unit
 const vec3 ASH = vec3(0.50, 0.45, 0.41);
 const vec3 FIRE = vec3(2.6, 0.85, 0.22);
 
@@ -162,26 +162,15 @@ float surgeShape(vec3 p, float ground, out float e, out float size) {
     // Clouds lofting off the hot current behind its front, round-topped.
     float loft = smoothstep(0.15, 0.85, texture(Noise, vec3(p.xz * 0.3, Seed + 0.5)).r);
     float lofting = 0.55 * loft * smoothstep(0.25, 0.7, e) * (1.0 - smoothstep(0.8, 0.97, e)) * sat(Shape.y / 1.5);
-    wall *= Linger.y;
+    // Sloping down to nothing at the rim, not a cliff.
+    float rim = smoothstep(1.06, 0.82, e);
+    wall *= Linger.y * rim;
     lofting *= Linger.y;
     size = wall + lofting * 0.5;
     return min(wall + lofting - h, (1.0 - e) * min(Shape.y, Shape.z) + 0.02);
 }
 
-float dust;     // how much of the last shape asked for is the wave's dust
-
-float dustShape(vec3 p, float ground, out float size) {
-    size = 0.06;
-    float age = Clock.y;
-    if (age <= 0.3 || age >= 170.0) return -10.0;
-    float rw = WaveSpeed * age;
-    float behind = rw - length(p.xz);
-    float trail = 0.08 + 0.04 * rw;
-    float fade = (1.0 - smoothstep(70.0, 170.0, age)) * smoothstep(0.3, 2.0, age);
-    float top = 0.055 * fade * (0.45 + 0.55 * exp(-max(behind, 0.0) / trail));
-    size = max(top, 0.02);
-    return min(top - (p.y - ground), min(behind + 0.015, 3.0 * trail - behind));
-}
+float dust;     // kept for the albedo below; the wave raises no dust in the volume
 
 // All shapes together; lowWeight is how much of it is the current on the ground rather than a column.
 float shapeAt(vec3 p, out float e, out float lowWeight, out float ground, out float size) {
@@ -198,15 +187,8 @@ float shapeAt(vec3 p, out float e, out float lowWeight, out float ground, out fl
     float low = surgeShape(p, ground, e, s2);
     lowWeight = smoothstep(-0.05, 0.05, low - high);
     if (low > high) size = s2;
-    float all = max(high, low);
-    float s3;
-    float raised = dustShape(p, ground, s3);
-    dust = smoothstep(-0.03, 0.03, raised - all);
-    if (raised > all) {
-        size = s3;
-        all = raised;
-    }
-    return all;
+    dust = 0.0;
+    return max(high, low);
 }
 
 // How far out the lobes can push a surface of this size.
@@ -233,6 +215,9 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
     if (quality >= 2) {
         float small = texture(Noise, q * 1.25 + vec3(0.71, 0.23, Seed)).g;
         s += 0.9 * min(0.1, size * 0.8) * (small - 0.5);
+        // Close by, the smallest billows too.
+        float least = texture(Noise, q * 3.6 + vec3(0.29, Seed, 0.83)).g;
+        s += 0.8 * min(0.035, size * 0.5) * (least - 0.5);
     }
     shell = s;
     float d = smoothstep(0.0, 0.05 + 0.05 * size, s);
@@ -458,7 +443,8 @@ void main() {
             t += max((-sd - reachOut) * 0.7, 0.008);
             continue;
         }
-        float stride = clamp(0.008 + t * 0.004, 0.012, 0.07) * mix(1.6, 1.0, Detail);
+        // Fine close by, where a slice of a dense cloud would show as a flat sheet; coarser far off.
+        float stride = clamp(0.002 + t * 0.0055, 0.004, 0.07) * mix(1.6, 1.0, Detail);
         float at = t + stride * jitter;
         p = Eye + ray * at;
         sd = shapeAt(p, e, lowWeight, groundY, size);
@@ -471,8 +457,6 @@ void main() {
         }
         float fire, shell;
         float d = density(p, sd, size, e, lowWeight, groundY, at < 4.0 ? 2 : 1, fire, shell);
-        // The wave's dust near the eye is the particles' to show; drawn here it would only fog the view.
-        d *= mix(1.0, smoothstep(0.15, 0.4, at), dust);
         if (d <= 0.0) {
             // In the lobes' reach but outside them: on by about the distance to their surface.
             t += -shell > 3.0 * stride ? -shell * 0.6 : stride;
@@ -481,7 +465,8 @@ void main() {
         if (d > 0.01) {
             float depth = sunDepth(p, transmittance > 0.35 ? 2 : 1);
             vec2 shaded = underUmbrella(p);
-            float sun = (exp(-depth * SIGMA * 1.4) + 0.32 * exp(-depth * SIGMA * 0.2)) * (1.0 - shaded.x);
+            // The light through the ash keeps its own, softer extinction: thick enough to shade, not to blacken.
+            float sun = (exp(-depth * 36.0) + 0.32 * exp(-depth * 5.2)) * (1.0 - shaded.x);
             float powder = 1.0 - 0.45 * exp(-d * 3.0);
             vec3 sky = mix(SkyColor, vec3(dot(SkyColor, vec3(0.3333))), 0.5);
             vec3 ambient = sky * (0.34 + 0.5 * sat(0.25 + 0.25 * p.y)) * (1.0 - shaded.y) + vec3(0.045, 0.042, 0.04);
@@ -520,12 +505,7 @@ void main() {
     float white = Clock.z * Clock.z * (1.0 - smoothstep(3.0, 14.0, length(Eye))) * 0.95;
     // Away from daylight the air round the vent's foot glows with the fire: a red haze over it, wide and low.
     float dark = 1.0 - sat(dot(SunColor, vec3(0.33)) * 1.6);
-    if (along > 0.0 && Clock.w > 0.0) {
-        float haze = Clock.w * dark * 0.32 * exp(-off * off * 9.0) * (0.4 + 0.6 * sat(1.0 - ray.y * 3.0))
-                / (1.0 + length(toVent) * 0.15);
-        colour += vec3(1.0, 0.38, 0.12) * haze * transmittance;
-        transmittance *= 1.0 - haze * 0.5;
-    }
+
     if (along > 0.0 && along < far + 0.3 && Clock.w > 0.0) {
         vec3 foot = vec3(0.0, 0.03, 0.0) - Eye;
         float offFoot = length(cross(normalize(foot + vec3(0.00001)), ray));
