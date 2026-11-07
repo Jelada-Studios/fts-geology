@@ -101,7 +101,60 @@ public final class CalderaCollapse {
         }
         int had = state.done.get(key);
         lower(level, cx, cz, ox, oz, had, state.jolt);
+        if (state.jolt == JOLTS) floor(level, cx, cz, ox, oz, scene.seed());
         state.done.put(key, state.jolt);
+    }
+
+    /**
+     * The sunken floor once the last jolt is in, as a caldera's floor is when it has just gone down: no soil and no trees
+     * left on it, the broken ground filled with hot ash and pumice (tuff, ash, a few blocks of still-glowing crust), and
+     * lava standing in the vents the eruption came out of, along the ring (CalderaScene.vent). Not a lava lake over it
+     * all: a caldera fills with the ash it threw out, its lava comes later and in places.
+     */
+    private static void floor(ServerLevel level, int cx, int cz, double ox, double oz, long seed) {
+        LongSet built = PlayerBuilt.inChunk(level, cx, cz);
+        net.minecraft.util.RandomSource rng = level.getRandom();
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        BlockState tuff = Blocks.TUFF.defaultBlockState(), crust = com.jeladastudios.ftsgeology.registry.ModBlocks.COOLING_LAVA_CRUST.get().defaultBlockState();
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int x = cx * 16 + dx, z = cz * 16 + dz;
+                double ring = inRing(x + 0.5 - ox, z + 0.5 - oz);
+                if (ring >= 0.96) continue;
+                int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+                // Off with what stood on it: trees, plants, snow.
+                int y = top;
+                for (; y > top - 40; y--) {
+                    BlockState s = level.getBlockState(m.set(x, y, z));
+                    if (built.contains(m.asLong())) break;
+                    if (s.isAir() || !s.getFluidState().isEmpty()) continue;
+                    if (com.jeladastudios.ftsgeology.worldgen.TerrainProbe.isTreePart(s) || s.canBeReplaced()) {
+                        level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                        continue;
+                    }
+                    break;
+                }
+                if (built.contains(m.asLong())) continue;
+                // Lava in the vents along the ring.
+                double vent = Double.MAX_VALUE;
+                for (int i = 0; i < CalderaScene.VENTS; i++) {
+                    double[] v = CalderaScene.vent(seed, i);
+                    vent = Math.min(vent, Math.hypot(x + 0.5 - ox - v[0], z + 0.5 - oz - v[1]));
+                }
+                double pool = 34 + 10 * Math.sin(Math.atan2(z - oz, x - ox) * 5 + seed);
+                if (vent < pool) {
+                    level.setBlock(m.set(x, y, z), Blocks.LAVA.defaultBlockState(), Block.UPDATE_CLIENTS);
+                    level.setBlock(m.set(x, y - 1, z), Blocks.MAGMA_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+                    continue;
+                }
+                // Hot ash and pumice over the broken floor.
+                BlockState cover = vent < pool + 30 || rng.nextFloat() < 0.06f ? crust
+                        : rng.nextFloat() < 0.5f ? tuff : com.jeladastudios.ftsgeology.registry.ModBlocks.VOLCANIC_ASH.get().defaultBlockState();
+                level.setBlock(m.set(x, y, z), cover.hasProperty(com.jeladastudios.ftsgeology.block.VolcanicAshBlock.LAYERS)
+                        ? tuff : cover, Block.UPDATE_CLIENTS);
+                if (rng.nextFloat() < 0.5f) com.jeladastudios.ftsgeology.volcano.VolcanoEruption.layAsh(level, x, y, z, 1 + rng.nextInt(4));
+            }
+        }
     }
 
     /** Lets each column of a chunk down from where {@code from} jolts had left it to where {@code to} put it. */

@@ -152,23 +152,25 @@ final class ClientCalderaBombs {
      */
     private static void strike(ClientLevel level, double x, double ground, double z, double bombSize, double distance,
                                Vec3 eye, RandomSource rng) {
-        if (distance > 600) return;
-        // The impact's own shock wave, as HBM's mini-nuke impact draws it: a ring of dark smoke racing out from it.
+        if (distance > 4_000) return;
+        // The impact's own shock wave, as HBM's mini-nuke impact draws it: a ring of dust racing out from it, wider the
+        // bigger the bomb, its puffs bigger the farther off it is seen so a strike a few kilometres away still shows.
+        float far = (float) Math.max(1, distance * 0.004);
         int smoke = 30 + (int) (60 * bombSize);
         for (int k = 0; k < smoke; k++) {
             double a = Math.PI * 2 * k / smoke;
-            double start = (1.5 + rng.nextDouble() * 2) * (0.6 + bombSize);
-            double speed = (0.85 + rng.nextDouble() * 0.35) * (0.6 + 1.4 * bombSize);
-            float size = (float) (1.5 + 2.5 * bombSize) * (0.8f + rng.nextFloat() * 0.4f);
+            double start = (1.5 + rng.nextDouble() * 2) * (0.6 + bombSize) * far;
+            double speed = (0.85 + rng.nextDouble() * 0.35) * (0.8 + 2.4 * bombSize) * Math.sqrt(far);
+            float size = (float) (1.5 + 2.5 * bombSize) * (0.8f + rng.nextFloat() * 0.4f) * far;
             Puff p = add(x + Math.cos(a) * start, ground + 0.6 + rng.nextDouble() * 1.2, z + Math.sin(a) * start, rng,
-                    size, size * 3f, 25 + rng.nextInt(15), 0f, 0);
+                    size, size * 3f, 30 + rng.nextInt(20), 0f, 0);
             if (p != null) {
                 p.vx = Math.cos(a) * speed;
                 p.vy = -0.02 + rng.nextDouble() * 0.08;
                 p.vz = Math.sin(a) * speed;
-                p.dark = true;
             }
         }
+        if (distance > 600) return;
         int bx = Mth.floor(x), bz = Mth.floor(z);
         if (level.hasChunk(bx >> 4, bz >> 4)) {
             net.minecraft.world.level.block.state.BlockState top = level.getBlockState(

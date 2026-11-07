@@ -79,14 +79,14 @@ public final class CalderaScene {
             double t = ignition + 25 * Math.pow(SeedHash.rand01(SeedHash.hash(seed, k, 3, 0xB0B2L)), 1.6);
             double a = SeedHash.rand01(SeedHash.hash(seed, k, 4, 0xB0B2L)) * Math.PI * 2;
             double r = 300 * Math.sqrt(SeedHash.rand01(SeedHash.hash(seed, k, 5, 0xB0B2L)));
-            out.add(thrown(seed, n++, t, Math.cos(a) * r, Math.sin(a) * r, 20, 60, 120, 260, 0.35, 1.0));
+            out.add(thrown(seed, n++, t, Math.cos(a) * r, Math.sin(a) * r, 35, 110, 150, 320, 0.35, 1.0));
         }
         // And on, fewer, while the column stands: about one a second for the next four minutes.
         for (int k = 0; k < 90; k++) {
             double t = ignition + 25 + 240 * SeedHash.rand01(SeedHash.hash(seed, k, 6, 0xB0B4L));
             double a = SeedHash.rand01(SeedHash.hash(seed, k, 7, 0xB0B4L)) * Math.PI * 2;
             double r = 300 * Math.sqrt(SeedHash.rand01(SeedHash.hash(seed, k, 8, 0xB0B4L)));
-            out.add(thrown(seed, n++, t, Math.cos(a) * r, Math.sin(a) * r, 20, 55, 110, 240, 0.2, 0.8));
+            out.add(thrown(seed, n++, t, Math.cos(a) * r, Math.sin(a) * r, 30, 95, 130, 300, 0.2, 0.8));
         }
         return out;
     }
