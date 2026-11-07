@@ -109,6 +109,7 @@ public final class CalderaFallout {
                     int g = TerrainProbe.groundY(level, x, z);
                     if (g == Integer.MIN_VALUE) continue;
                     VolcanoEruption.layAsh(level, x, g, z, 1);
+                    CalderaAftermath.mark(level, scene, x >> 4, z >> 4, CalderaAftermath.ASH);
                 }
             }
         }
@@ -152,12 +153,18 @@ public final class CalderaFallout {
             }
             java.util.BitSet done = state.swept.computeIfAbsent(key, k -> new java.util.BitSet(ALL));
             sweep(level, cx, cz, ox, oz, frame.front(), done, builds, rng);
+            if (done.cardinality() == ALL) CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.CURRENT);
             if (done.cardinality() < ALL && inCurrent(cx * 16 + 8 - ox, cz * 16 + 8 - oz, frame.front()) < 1.6) {
                 state.queue.enqueue(key);
             } else {
                 state.queued.remove(key);
             }
         }
+    }
+
+    /** A whole chunk as the current left it at its fullest reach: for land loaded after the eruption (CalderaAftermath). */
+    static void sweepAll(ServerLevel level, int cx, int cz, double ox, double oz, double front, RandomSource rng) {
+        sweep(level, cx, cz, ox, oz, front, new java.util.BitSet(ALL), GeyserConfig.CALDERA_SHOCK_BREAKS_BUILDS.get(), rng);
     }
 
     /**

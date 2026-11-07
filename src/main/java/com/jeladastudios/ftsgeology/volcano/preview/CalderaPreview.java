@@ -110,6 +110,8 @@ public final class CalderaPreview {
         broadcast(level, packet);
         // The lie of the land round it, for the clients to hide its bombs behind hills (sent once worked out).
         CalderaGround.begin(level, seed, origin);
+        // Kept with the world, so the land nobody had loaded while it went on is given its share when it is loaded.
+        CalderaAftermath.begin(level, packet);
         return origin;
     }
 
@@ -117,6 +119,7 @@ public final class CalderaPreview {
         ServerLevel level = source.getLevel();
         CalderaPreviewPacket was = ACTIVE.remove(level);
         if (was != null) {
+            CalderaAftermath.forget(level, was);
             STRUCK.remove(was);
             CalderaShock.forget(was);
             CalderaFallout.forget(was);

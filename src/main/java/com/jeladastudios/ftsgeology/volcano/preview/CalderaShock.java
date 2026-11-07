@@ -96,7 +96,10 @@ public final class CalderaShock {
         for (int n = 0; n < CHUNKS_PER_TICK && !state.queue.isEmpty(); n++) {
             long key = state.queue.dequeueLong();
             int cx = (int) (key >> 32), cz = (int) key;
-            if (level.hasChunk(cx, cz)) sweep(level, cx, cz, ox, oz);
+            if (level.hasChunk(cx, cz)) {
+                sweep(level, cx, cz, ox, oz);
+                CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.SHOCK);
+            }
         }
 
         // Living things the front passed this tick.
@@ -120,7 +123,7 @@ public final class CalderaShock {
         }
     }
 
-    private static void sweep(ServerLevel level, int cx, int cz, double ox, double oz) {
+    static void sweep(ServerLevel level, int cx, int cz, double ox, double oz) {
         RandomSource rng = level.getRandom();
         boolean builds = GeyserConfig.CALDERA_SHOCK_BREAKS_BUILDS.get();
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
