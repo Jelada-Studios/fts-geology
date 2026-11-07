@@ -20,14 +20,26 @@ class GiantPoolsTest {
 
     @Test
     void aGiantIsAboutThirtyAcrossAndDeeper() {
+        com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.setForTests(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.YELLOWSTONE - 1);
         int r = HotSpringShape.radiusFor(HotSpringShape.GIANT_STAGE);
         assertEquals(15, r);
         assertTrue(2 * r + 1 >= 30 && 2 * r * 1.34 + 1 <= 42, "across " + (2 * r + 1));
+        // Grand Prismatic's size in worlds made since YELLOWSTONE, its reach still inside what others keep off.
+        com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.setForTests(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.YELLOWSTONE);
+        assertEquals(20, HotSpringShape.radiusFor(HotSpringShape.GIANT_STAGE));
+        assertTrue(HotSpringSites.crackClearance(HotSpringShape.GIANT_STAGE) + SpringForm.apronReach(HotSpringShape.GIANT_STAGE)
+                <= GiantPools.REACH);
+        com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.setForTests(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.YELLOWSTONE - 1);
         assertEquals(SpringForm.FUNNEL_CAP, SpringForm.funnelDepth(HotSpringShape.GIANT_STAGE));
         assertTrue(SpringForm.apronReach(HotSpringShape.GIANT_STAGE) > SpringForm.apronReach(HotSpringShape.MAX_STAGE));
         // Its colours and apron stay inside the reach the springs and geysers round it keep off.
         assertTrue(HotSpringSites.crackClearance(HotSpringShape.GIANT_STAGE) + SpringForm.apronReach(HotSpringShape.GIANT_STAGE)
                 <= GiantPools.REACH);
+        com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.setForTests(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CURRENT);
     }
 
     @Test
