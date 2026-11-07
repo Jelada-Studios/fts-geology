@@ -33,6 +33,8 @@ uniform vec3 SunColor;
 uniform vec3 SkyColor;
 uniform vec4 VentsA;     // the first two vents, x z each
 uniform vec4 VentsB;     // the other two
+uniform float Reach;     // how far the game draws its own terrain; past it (Distant Horizons) no depth is known
+uniform vec2 Linger;     // how much of the column and of the ground current is left as the eruption wanes
 // The ground's top round the viewer, two bytes a texel: heights over the world floor, blocks.
 uniform vec3 MaskCorner; // the mask's north-west corner from the vent, blocks; y: the vent's height over the floor
 uniform float MaskCell;  // blocks a texel
@@ -43,7 +45,7 @@ const float RING = 0.9;      // the ring fracture's radius, where the first vent
 const float BASE = 0.30;     // the main column's radius at the ground
 const int VENTS = 4;
 const float SIGMA = 26.0;    // extinction of the thickest ash, per unit
-const vec3 ASH = vec3(0.45, 0.39, 0.34);
+const vec3 ASH = vec3(0.56, 0.50, 0.45);
 const vec3 FIRE = vec3(2.6, 0.85, 0.22);
 
 vec3 sunDir;
@@ -109,7 +111,7 @@ float ventShape(vec3 p, int i, out float size) {
     float top = 0.05 + 1.25 * (1.0 - exp(-age / 14.0)) + 0.5 * sat(Clock.y / 90.0);
     float yc = clamp(p.y, 0.0, top);
     vec2 c = ventAt(i) + Drift * pow(yc / 3.5, 2.0) * 0.5;
-    float r = 0.05 + 0.09 * yc + 0.12 * smoothstep(top - 0.4, top, yc) + 0.06 * sat(Clock.y / 120.0);
+    float r = (0.05 + 0.09 * yc + 0.12 * smoothstep(top - 0.4, top, yc) + 0.06 * sat(Clock.y / 120.0)) * Linger.x;
     size = r;
     return r - length(vec3(p.x - c.x, (p.y - yc) * 1.25, p.z - c.y));
 }
@@ -123,7 +125,7 @@ float columnShape(vec3 p, out float size) {
     vec2 c = Drift * k * k * 0.5;
     // A wide head while it climbs, gone into the umbrella once that spreads.
     float head = (1.0 - smoothstep(0.2, 1.2, Shape.w)) * smoothstep(top - 1.0, top, yc) * 0.5;
-    float r = (BASE + 0.15 * yc) * (1.0 + head);
+    float r = (BASE + 0.15 * yc) * (1.0 + head) * Linger.x;
     size = r;
     return r - length(vec3(p.x - c.x, (p.y - yc) * 1.15, p.z - c.y));
 }
@@ -143,13 +145,15 @@ float umbrellaShape(vec3 p, out float size) {
 float surgeShape(vec3 p, float ground, out float e, out float size) {
     e = 10.0;
     size = 0.2;
-    if (Shape.y <= 0.02) return -10.0;
+    if (Shape.y <= 0.02 || Linger.y <= 0.02) return -10.0;
     e = length(p.xz / Shape.yz);
     float h = p.y - ground;
     float wall = 0.06 + 0.20 * smoothstep(0.55, 0.97, e) + 0.08 * sat(Shape.y / 2.0);
     // Clouds lofting off the hot current behind its front, round-topped.
     float loft = dome(texture(Noise, vec3(p.xz * 0.45, Seed + 0.5)).b, 0.45);
     float lofting = 0.7 * loft * smoothstep(0.25, 0.7, e) * (1.0 - smoothstep(0.8, 0.95, e)) * sat(Shape.y / 1.5);
+    wall *= Linger.y;
+    lofting *= Linger.y;
     size = wall + lofting * 0.5;
     return min(wall + lofting - h, (1.0 - e) * min(Shape.y, Shape.z) + 0.02);
 }
@@ -325,13 +329,15 @@ vec4 groundLight(vec3 offset) {
     float distanceSquared = dot(toward, toward);
     float facing = max(0.0, dot(normal, toward * inversesqrt(max(0.01, distanceSquared))));
     float flash = Clock.z * 0.72;
-    float glow = TerrainGlow * 0.56;
-    float lit = min(0.78, (flash + glow) * (0.12 + 0.88 * facing) / (1.0 + distanceSquared * 0.048) * skyOpen(at));
+    float glow = TerrainGlow * 0.62 * (1.0 - 0.6 * sat(dot(SunColor, vec3(0.33))));
+    float lit = min(0.78, (flash + glow) * (0.12 + 0.88 * facing) / (1.0 + distanceSquared * 0.012) * skyOpen(at));
     vec3 colour = mix(vec3(1.0, 0.46, 0.17), vec3(1.0, 0.83, 0.55), flash / max(0.001, flash + glow));
     float shade = 0.0;
     if (Shape.w > 0.05 && sunDir.y > 0.05) {
         vec2 under = at.xz + sunDir.xz * ((NEUTRAL - at.y) / sunDir.y) - Drift * 0.55;
-        shade = 0.72 * (1.0 - smoothstep(Shape.w * 0.85, Shape.w, length(under))) * smoothstep(0.0, 0.6, Shape.w);
+        shade = 0.4 * (1.0 - smoothstep(Shape.w * 0.85, Shape.w, length(under))) * smoothstep(0.0, 0.6, Shape.w);
+        // Faded out before the edge of the game's own terrain, where far terrain drawn by others gets none.
+        shade *= 1.0 - smoothstep(0.6 * Reach, Reach, length(offset));
     }
     float alpha = 1.0 - (1.0 - shade) * (1.0 - lit);
     return vec4(alpha > 0.0 ? colour * lit / alpha : vec3(0.0), alpha);
@@ -358,7 +364,9 @@ void main() {
     }
 
     vec3 lit = vec3(dot(SkyColor, vec3(0.3333))) * 0.75 + SunColor * 0.4;
-    for (int k = 0; k < 4; k++) waveLayer(k, ray, far, lit);
+    for (int k = 0; k < 3; k++) waveLayer(k, ray, far, lit);
+    waveA[3] = 0.0;
+    waveT[3] = 1.0e9;
 
     // The box everything stands in.
     float drift = length(Drift);
@@ -421,14 +429,14 @@ void main() {
         }
         if (d > 0.01) {
             float depth = sunDepth(p, transmittance > 0.35 ? 2 : 1);
-            float sun = exp(-depth * SIGMA * 1.4) + 0.2 * exp(-depth * SIGMA * 0.2);
+            float sun = exp(-depth * SIGMA * 1.4) + 0.32 * exp(-depth * SIGMA * 0.2);
             float powder = 1.0 - 0.45 * exp(-d * 3.0);
             vec3 sky = mix(SkyColor, vec3(dot(SkyColor, vec3(0.3333))), 0.5);
-            vec3 ambient = sky * (0.28 + 0.5 * sat(0.25 + 0.25 * p.y));
+            vec3 ambient = sky * (0.34 + 0.5 * sat(0.25 + 0.25 * p.y)) + vec3(0.045, 0.042, 0.04);
             vec3 albedo = ASH * mix(1.0, 1.25, smoothstep(2.4, 3.6, p.y));
             vec3 c = albedo * (SunColor * sun * phase * powder + ambient) + FIRE * fire;
             // Lit from below by the fire at the foot.
-            c += vec3(1.0, 0.42, 0.14) * Clock.w * 0.3 * exp(-max(p.y, 0.0) / 0.4) * albedo;
+            c += vec3(1.0, 0.42, 0.14) * Clock.w * 0.35 * exp(-max(p.y, 0.0) / 0.8) * albedo;
             if (bolt > 0.05 && abs(p.y - strikeY) < 0.7) {
                 float bend = (hash31(vec3(floor(p.y * 9.0), strikeBurst, Seed)) - 0.5) * 0.12;
                 float off = length(p.xz - strike - vec2(bend, bend * 0.4));
@@ -462,6 +470,14 @@ void main() {
     float glare = along > 0.0 && along < far
             ? Clock.z * (0.9 * exp(-off * off * 120.0) + 0.45 * exp(-off * off * 15.0)) : 0.0;
     float white = Clock.z * Clock.z * (1.0 - smoothstep(3.0, 14.0, length(Eye))) * 0.95;
+    // Away from daylight the air round the vent's foot glows with the fire: a red haze over it, wide and low.
+    float dark = 1.0 - sat(dot(SunColor, vec3(0.33)) * 1.6);
+    if (along > 0.0 && Clock.w > 0.0) {
+        float haze = Clock.w * dark * 0.32 * exp(-off * off * 9.0) * (0.4 + 0.6 * sat(1.0 - ray.y * 3.0))
+                / (1.0 + length(toVent) * 0.15);
+        colour += vec3(1.0, 0.38, 0.12) * haze * transmittance;
+        transmittance *= 1.0 - haze * 0.5;
+    }
     float over = sat(max(glare, white));
     float alpha = 1.0 - transmittance;
     colour = mix(colour, vec3(1.0, 0.95, 0.86), over);
