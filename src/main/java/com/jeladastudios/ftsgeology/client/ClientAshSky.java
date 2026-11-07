@@ -252,7 +252,8 @@ public final class ClientAshSky {
      * Under thick ash the far view hazes in a little, by up to a quarter, over the terrain only, and only as far as the
      * eye is open to the sky: not in a cave or a closed room.
      */
-    @SubscribeEvent
+    // Seen though another of the mod's fogs has cancelled it (each scales the fog it finds), so none hides the rest.
+    @SubscribeEvent(receiveCanceled = true)
     public static void onFog(ViewportEvent.RenderFog event) {
         if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN || event.getType() != FogType.NONE) return;
         float d = darkness((float) event.getPartialTick()) * exposure;

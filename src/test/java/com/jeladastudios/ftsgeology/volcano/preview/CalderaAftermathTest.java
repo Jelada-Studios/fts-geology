@@ -18,4 +18,26 @@ class CalderaAftermathTest {
         // Six kilometres off: nothing.
         assertEquals(0, CalderaAftermath.parts(375, 0, 8, 8));
     }
+
+    @Test
+    void theCollapseReachesEveryChunkWithAColumnInTheRing() {
+        // Turned and scaled as Yellowstone's: any chunk with a column under 1 (the outer step) is let in.
+        double scale = 1.2, turn = 4.07;
+        for (int cx = -90; cx <= 90; cx++) {
+            for (int cz = -90; cz <= 90; cz++) {
+                double least = Double.MAX_VALUE;
+                for (int dx = 0; dx < 16; dx++) {
+                    for (int dz = 0; dz < 16; dz++) {
+                        least = Math.min(least, CalderaCollapse.inRing(cx * 16 + dx + 0.5, cz * 16 + dz + 0.5, scale, turn));
+                    }
+                }
+                if (least < 1) {
+                    assertTrue(CalderaCollapse.reaches(cx, cz, 0, 0, scale, turn), cx + "," + cz);
+                    assertTrue((CalderaAftermath.parts(cx, cz, 0, 0, scale, turn) & CalderaAftermath.COLLAPSE) != 0, cx + "," + cz);
+                }
+                // And none far outside it.
+                if (least > 1.1) assertFalse(CalderaCollapse.reaches(cx, cz, 0, 0, scale, turn), cx + "," + cz);
+            }
+        }
+    }
 }

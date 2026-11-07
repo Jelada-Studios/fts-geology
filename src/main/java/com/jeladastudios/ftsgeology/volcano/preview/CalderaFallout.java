@@ -147,7 +147,8 @@ public final class CalderaFallout {
         for (int n = 0; n < turns; n++) {
             long key = state.queue.dequeueLong();
             int cx = (int) (key >> 32), cz = (int) key;
-            if (!level.hasChunk(cx, cz)) {
+            // Not loaded, or (kept with the world) swept whole before a restart.
+            if (!level.hasChunk(cx, cz) || CalderaAftermath.has(level, scene, cx, cz, CalderaAftermath.CURRENT)) {
                 state.queued.remove(key);
                 continue;
             }
@@ -164,7 +165,25 @@ public final class CalderaFallout {
 
     /** A whole chunk as the current left it at its fullest reach: for land loaded after the eruption (CalderaAftermath). */
     static void sweepAll(ServerLevel level, int cx, int cz, double ox, double oz, double front, RandomSource rng) {
-        sweep(level, cx, cz, ox, oz, front, new java.util.BitSet(ALL), GeyserConfig.CALDERA_SHOCK_BREAKS_BUILDS.get(), rng);
+        sweepRest(level, cx, cz, ox, oz, front, null, rng);
+    }
+
+    /** The same, past the columns already swept while the eruption ran ({@code swept}, or none). */
+    static void sweepRest(ServerLevel level, int cx, int cz, double ox, double oz, double front, java.util.BitSet swept,
+                          RandomSource rng) {
+        sweep(level, cx, cz, ox, oz, front, swept != null ? swept : new java.util.BitSet(ALL),
+                GeyserConfig.CALDERA_SHOCK_BREAKS_BUILDS.get(), rng);
+    }
+
+    /** As the eruption ends: the chunks the current had swept only some columns of, with those columns. */
+    static it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<java.util.BitSet> partly(CalderaPreviewPacket scene) {
+        State state = STATES.get(scene);
+        var out = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<java.util.BitSet>();
+        if (state == null) return out;
+        for (var e : state.swept.long2ObjectEntrySet()) {
+            if (e.getValue().cardinality() < ALL) out.put(e.getLongKey(), e.getValue());
+        }
+        return out;
     }
 
     /**

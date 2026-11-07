@@ -101,7 +101,8 @@ final class ClientCalderaBombs {
     private static int streaks;
     /** Where the sight tests go on from next tick. */
     private static int sightCursor;
-    private static long listSeed = Long.MIN_VALUE;
+    /** The scene the bomb lists are for: a scene played again at the same place (the same seed) is still another. */
+    private static CalderaPreviewPacket listScene;
     private static List<CalderaScene.Bomb> list = List.of(), shower = List.of();
     /** Bombs that have struck, and bombs whose whistle has been heard, this scene; shower bombs that are down. */
     private static final BitSet LANDED = new BitSet(), WHISTLED = new BitSet(), SHOWER_LANDED = new BitSet();
@@ -117,7 +118,7 @@ final class ClientCalderaBombs {
         LANDED.clear();
         WHISTLED.clear();
         SHOWER_LANDED.clear();
-        listSeed = Long.MIN_VALUE;
+        listScene = null;
         ClientCalderaGround.clear();
     }
 
@@ -150,10 +151,10 @@ final class ClientCalderaBombs {
             float size = Mth.lerp((float) Math.sqrt(Math.min(1f, (float) p.age / p.life)), p.from, p.to);
             p.seen = ClientCalderaGround.sight(level, seed, eye, p.x, p.y + size * 0.35, p.z, size * 0.5);
         }
-        if (seed != listSeed) {
+        if (!scene.equals(listScene)) {
             list = CalderaScene.bombs(seed, CalderaTimeline.IGNITION_TICK / 20.0, scene.ringScale(), scene.turn());
             shower = CalderaScene.shower(seed, CalderaTimeline.IGNITION_TICK / 20.0, scene.ringScale(), scene.turn());
-            listSeed = seed;
+            listScene = scene;
             LANDED.clear();
             WHISTLED.clear();
             SHOWER_LANDED.clear();

@@ -152,7 +152,8 @@ public final class ClientWeather {
      * A downpour closes the view in: at the heaviest rain, by about a third, outdoors. Inside a cloud, on a mountain or
      * flying, the mist closes it to some twenty blocks; a ground fog to under thirty.
      */
-    @SubscribeEvent
+    // Seen though another of the mod's fogs has cancelled it (each scales the fog it finds), so none hides the rest.
+    @SubscribeEvent(receiveCanceled = true)
     public static void onFog(ViewportEvent.RenderFog event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || event.getType() != FogType.NONE || mc.player == null) return;
