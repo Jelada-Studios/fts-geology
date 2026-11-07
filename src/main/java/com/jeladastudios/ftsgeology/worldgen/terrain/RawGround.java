@@ -61,6 +61,17 @@ public final class RawGround {
         }
 
         @Override
+        public double latticeHeight(int x, int z) {
+            double g = RawGround.heightAt(x, z);
+            return relief ? Math.min(g, com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.latticeCanyon(x, z)) : g;
+        }
+
+        @Override
+        public double designedWater(double x, double z) {
+            return relief ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.designedWater(x, z) : Double.NaN;
+        }
+
+        @Override
         public boolean wet(int x, int z) {
             return RawGround.wet(x, z);
         }

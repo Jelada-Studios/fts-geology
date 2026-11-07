@@ -28,7 +28,8 @@ class ReliefYellowstoneTest {
     void theRiverReachesTheWallsFootPastTheLake() {
         double along = ReliefYellowstone.wallAlong();
         assertTrue(along > 600 && along < 1_400, "wall at " + along);
-        assertTrue(ReliefYellowstone.lake(420, 430) < 0.2);
+        assertTrue(ReliefYellowstone.lake(290, 500) < 0.1);
+        assertTrue(ReliefYellowstone.outline(290, 170) > -3 && ReliefYellowstone.outline(290, 170) < 3, "outlet on the shore");
         assertTrue(ReliefYellowstone.lake(0, 0) > 1.5);
     }
 }

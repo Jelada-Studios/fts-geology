@@ -180,7 +180,8 @@ public final class SurfaceFeatures {
         GiantPools.tryChunk(level, cp);
         yellowstoneSpots(level, cp, minY, chamberH, maxY, rng);
         if (rng.nextDouble() < springChance && waterAllows(level, centreX, centreZ, rng)) {
-            generateHotSpring(level, cp, rng);
+            if (yellowstone > 0) yellowstoneSpring(level, cp, rng);
+            else generateHotSpring(level, cp, rng);
         }
         // A warm spring's travertine stair on a limestone or marble slope (TRAVERTINE_TERRACES): dice of its own, the
         // chunk's untouched.
@@ -195,7 +196,13 @@ public final class SurfaceFeatures {
         lap(5, t);
 
         // One candidate column per chunk keeps density low and cost bounded.
-        double chance = Math.max(GeyserConfig.CHAMBER_SPAWN_CHANCE.get() * fit.geyser(), YELLOWSTONE_GEYSERS * yellowstone);
+        double chance = GeyserConfig.CHAMBER_SPAWN_CHANCE.get() * fit.geyser();
+        // In Yellowstone's basins the geysers stand on their own lattice, one chunk in nine, so no two are closer than
+        // three chunks: a basin of them, not a crowd.
+        if (yellowstone > 0.05) {
+            chance = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.geyserChunk(level.getSeed(), cp.x, cp.z)
+                    ? YELLOWSTONE_GEYSERS * yellowstone : 0;
+        }
         if (chance <= 0 || rng.nextDouble() >= chance) return 0;
 
         int localX = rng.nextInt(12) + 2; // keep away from chunk borders (2..13)
@@ -203,6 +210,7 @@ public final class SurfaceFeatures {
         int worldX = cp.getMinBlockX() + localX;
         int worldZ = cp.getMinBlockZ() + localZ;
         if (onNamedMountain(level, worldX, worldZ)) return 0;
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.reserved(worldX, worldZ, 12)) return 0;
         // Not in an old explosion crater or on its rim (EXPLOSION_CRATERS): its flat and cone would stand in the water.
         if (ExplosionCraters.near(level, worldX, worldZ, 12) || GiantPools.near(level, worldX, worldZ, 12)) return 0;
 
@@ -394,7 +402,18 @@ public final class SurfaceFeatures {
      * and large hour-long geysers are rare landmarks.
      */
     /** The chance of a hot spring, and of a cored geyser, a chunk has in the middle of a Yellowstone geyser basin. */
-    static final double YELLOWSTONE_SPRINGS = 0.45, YELLOWSTONE_GEYSERS = 0.15;
+    static final double YELLOWSTONE_SPRINGS = 0.3, YELLOWSTONE_GEYSERS = 0.55;
+
+    /**
+     * A spring in one of Yellowstone's basins: small pools mostly (stage two, now and then three), so the named great
+     * pool stands out among them as Grand Prismatic does, and none on the ground kept round Old Faithful and Grand
+     * Prismatic.
+     */
+    private static void yellowstoneSpring(ServerLevel level, ChunkPos cp, RandomSource rng) {
+        int x = cp.getMinBlockX() + rng.nextInt(12) + 2, z = cp.getMinBlockZ() + rng.nextInt(12) + 2;
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.reserved(x, z, 10)) return;
+        HotSpringSites.placeHotSpringAt(level, x, z, rng.nextFloat() < 0.2f ? 3 : 2);
+    }
     /** How far round its spot Mammoth's terraces cover the hillside, blocks. */
     static final int MAMMOTH_REACH = 60;
 

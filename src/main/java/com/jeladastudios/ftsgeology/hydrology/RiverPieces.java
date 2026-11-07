@@ -2575,6 +2575,10 @@ final class RiverPieces {
                 // Level beside the lake, then down evenly from the lake's level to the end.
                 target = q < from ? wIn : wIn + (tE - wIn) * (q - from + 1) / (double) (n - from + 1);
             }
+            // Where the world lays the river's water out by design (Yellowstone's canyon and its falls), that is the
+            // water, under whatever has come before it.
+            double designed = ground.designedWater(x, z);
+            if (!Double.isNaN(designed)) target = designed;
             // The banks: the lowest ground either side, just past where the cut wall stops. How wide the channel is
             // drawn depends on how fast the water falls, which is what is being worked out, so both the narrowest
             // and the widest it can be drawn are read.
@@ -2663,12 +2667,55 @@ final class RiverPieces {
             double bedS = qw[q] - depth - deeper[q], bedE = qw[q + 1] - depth - deeper[q + 1];
             double cutS = gorge(qg[q], qw[q], bedS, hw), cutE = gorge(qg[q + 1], qw[q + 1], bedE, hw);
             if (cutS > 0) gorges.increment();
+            // A designed fall inside this length: the water held level to the lip and dropped in one block there, so it
+            // comes down as a fall and not as a slope of water the length long.
+            double lip = fallAt(qx[q], qz[q], qx[q + 1], qz[q + 1], qw[q], qw[q + 1]);
+            if (!Double.isNaN(lip)) {
+                double ux = qx[q + 1] - qx[q], uz = qz[q + 1] - qz[q], ul = Math.max(1e-6, Math.hypot(ux, uz));
+                double a = Math.max(0, lip - 0.5 / ul), b = Math.min(1, lip + 0.5 / ul);
+                float ax = (float) (qx[q] + ux * a), az = (float) (qz[q] + uz * a);
+                float bx = (float) (qx[q] + ux * b), bz = (float) (qz[q] + uz * b);
+                float hwf = (float) hw, head = (float) (lenIn + step * q);
+                pts.add(new RiverNetwork.Point((float) qx[q], (float) qz[q], ax, az, (float) qw[q], (float) qw[q],
+                        (float) bedS, (float) bedS, hwf, head, (float) cutS, (float) cutS, kind, (byte) 0, Long.MIN_VALUE));
+                pts.add(new RiverNetwork.Point(ax, az, bx, bz, (float) qw[q], (float) qw[q + 1],
+                        (float) bedS, (float) bedE, hwf, (float) (head + step * a), (float) cutS, (float) cutE, kind, (byte) 0, Long.MIN_VALUE));
+                pts.add(new RiverNetwork.Point(bx, bz, (float) qx[q + 1], (float) qz[q + 1], (float) qw[q + 1], (float) qw[q + 1],
+                        (float) bedE, (float) bedE, hwf, (float) (head + step * b), (float) cutE, (float) cutE, kind, (byte) 0, Long.MIN_VALUE));
+                designedFalls.increment();
+                continue;
+            }
             pts.add(new RiverNetwork.Point((float) qx[q], (float) qz[q], (float) qx[q + 1], (float) qz[q + 1],
                     (float) qw[q], (float) qw[q + 1], (float) bedS, (float) bedE,
                     (float) hw, (float) (lenIn + step * q), (float) cutS, (float) cutE, kind, (byte) 0, Long.MIN_VALUE));
         }
         return pts;
     }
+
+    /** Lengths split at a designed fall. */
+    private final java.util.concurrent.atomic.LongAdder designedFalls = new java.util.concurrent.atomic.LongAdder();
+
+    /**
+     * Where along a length from a to b (0 to 1) a designed fall's lip lies: where the world's designed water there
+     * passes half way down from the water at a to the water at b. NaN where the water falls less than
+     * {@link #DESIGNED_FALL} blocks over the length, or where the world designs no water at either end.
+     */
+    private double fallAt(double ax, double az, double bx, double bz, double wa, double wb) {
+        if (wa - wb < DESIGNED_FALL) return Double.NaN;
+        double da = ground.designedWater(ax, az), db = ground.designedWater(bx, bz);
+        if (Double.isNaN(da) || Double.isNaN(db) || da - db < DESIGNED_FALL) return Double.NaN;
+        double mid = (wa + wb) / 2, lo = 0, hi = 1;
+        for (int k = 0; k < 12; k++) {
+            double t = (lo + hi) / 2;
+            double d = ground.designedWater(ax + (bx - ax) * t, az + (bz - az) * t);
+            if (Double.isNaN(d) || d > mid) lo = t;
+            else hi = t;
+        }
+        return (lo + hi) / 2;
+    }
+
+    /** The least drop over one length that is laid as a fall at its lip rather than as a slope, blocks. */
+    private static final double DESIGNED_FALL = 2.0;
 
     /** The lengths laid, marked with the node whose river they carry. */
     private static List<RiverNetwork.Point> tag(List<RiverNetwork.Point> pts, long node) {

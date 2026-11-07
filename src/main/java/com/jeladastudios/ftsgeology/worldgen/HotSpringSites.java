@@ -151,7 +151,9 @@ public final class HotSpringSites {
                 : TerrainProbe.hasFluidAbove(level, tx, tz) ? "water" : besideRiver(tx, tz) ? "a river"
                 : lavaNear(level, tx, tg, tz, LAVA_CLEARANCE) ? "lava"
                 : ExplosionCraters.near(level, tx, tz, crackClearance(stage) + CRATER_GAP) ? "a crater"
-                : GiantPools.near(level, tx, tz, crackClearance(stage) + CRATER_GAP) ? "a giant pool" : null;
+                : GiantPools.near(level, tx, tz, crackClearance(stage) + CRATER_GAP) ? "a giant pool"
+                : com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.reserved(tx, tz, crackClearance(stage)) ? "Yellowstone's named ground"
+                : null;
         SpringSourceBlockEntity be = why == null ? openSpringAt(level, tx, tz, stage, stage) : null;
         if (be == null) com.jeladastudios.ftsgeology.util.Diagnostics.info("Twin hot pool at {},{} beside {},{} turned down: {}", tx, tz, x, z,
                 why == null ? "no pool could be built" : why);
