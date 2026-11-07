@@ -60,6 +60,7 @@ public final class TectonicCommands {
                         .requires(src -> src.hasPermission(2))
                         .then(Commands.literal("plate").executes(InspectCommands::plate))
                         .then(com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.command())
+                        .then(com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.yellowstone())
                         .then(Commands.literal("suitability").executes(InspectCommands::suitability))
                         .then(Commands.literal("column").executes(InspectCommands::column))
                         .then(Commands.literal("soil").executes(InspectCommands::soil))
@@ -812,7 +813,7 @@ public final class TectonicCommands {
     }
 
     static final String[] SETTINGS = {"subduction", "rift", "collision", "transform", "hotspot", "tube", "valley",
-            "everest", "k2", "matterhorn", "sinkhole", "swallowhole", "oil", "fossils", "hydrogen", "porphyry", "reef"};
+            "everest", "k2", "matterhorn", "yellowstone", "sinkhole", "swallowhole", "oil", "fossils", "hydrogen", "porphyry", "reef"};
     static final String[] FAULTS = {"subduction", "rift", "collision", "transform"};
     static final String[] VOLCANO_TYPES = {"strato", "shield", "fissure", "caldera", "island", "flooded", "eroded", "atoll",
             "guyot", "active", "dormant", "extinct"};

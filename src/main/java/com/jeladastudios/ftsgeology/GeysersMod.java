@@ -240,6 +240,7 @@ public class GeysersMod {
             event.accept(ModItems.SALT.get());
             event.accept(ModItems.TRAVERTINE.get());
             event.accept(ModItems.RHYOLITE.get());
+            event.accept(ModItems.ALTERED_RHYOLITE.get());
             event.accept(ModItems.GABBRO.get());
             event.accept(ModItems.PERIDOTITE.get());
             event.accept(ModItems.SERPENTINITE.get());

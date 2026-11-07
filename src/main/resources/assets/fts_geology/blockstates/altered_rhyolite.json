@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "": [
+      { "model": "fts_geology:block/altered_rhyolite" },
+      { "model": "fts_geology:block/altered_rhyolite_mirrored" },
+      { "model": "fts_geology:block/altered_rhyolite", "y": 180 },
+      { "model": "fts_geology:block/altered_rhyolite_mirrored", "y": 180 }
+    ]
+  }
+}

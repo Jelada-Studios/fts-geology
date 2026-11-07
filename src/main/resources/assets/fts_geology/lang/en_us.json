@@ -11,6 +11,7 @@
   "block.fts_geology.sinter": "Sinter",
   "block.fts_geology.travertine": "Travertine",
   "block.fts_geology.rhyolite": "Rhyolite",
+  "block.fts_geology.altered_rhyolite": "Altered Rhyolite",
   "block.fts_geology.gabbro": "Gabbro",
   "block.fts_geology.peridotite": "Peridotite",
   "block.fts_geology.serpentinite": "Serpentinite",
@@ -107,6 +108,8 @@
   "block.fts_geology.microbial_mat_green": "Green Microbial Mat",
   "command.fts_geology.caldera_preview.start": "Caldera preview started at %s, %s, %s.",
   "command.fts_geology.caldera_preview.stop": "Caldera preview stopped.",
+  "command.fts_geology.yellowstone.where": "Yellowstone: the caldera's middle is at %s, %s, %s blocks from here.",
+  "command.fts_geology.yellowstone.none": "This world has no Yellowstone (relief worlds made with this version only).",
   "command.fts_geology.cancelled_s_running_earthquake_s_and_s_v": "Cancelled %s running earthquake(s) and %s volcano build(s).",
   "command.fts_geology.tectonics_are_disabled_in_the_config": "Tectonics are disabled in the config.",
   "command.fts_geology.tectonics_s_s": "== Tectonics @ %s, %s ==",
@@ -864,7 +867,8 @@
   "item.fts_geology.seismogram_map": "Seismogram: station %s, %s, day %s %s",
   "block.fts_geology.seismograph.tooltip.1": "Records quakes, volcanic tremors and blasts on its drum: open it to see the last minute and its log.",
   "block.fts_geology.seismograph.tooltip.2": "Sneak to read the log into chat; paper prints its record, an empty map its trace.",
-  "block.fts_geology.seismograph.tooltip.3": "On rock, under ground, away from footsteps it hears the smallest; three stations fix the epicentre.",
+  "block.fts_geology.seismograph.tooltip.3": "On rock, under ground, away from footsteps it hears the smallest; three stations fix the epicentre."
+,
   "itemGroup.fts_geology.gases": "FT's Geology: Gases",
   "gas.fts_geology.nitrogen": "Nitrogen",
   "gas.fts_geology.oxygen": "Oxygen",

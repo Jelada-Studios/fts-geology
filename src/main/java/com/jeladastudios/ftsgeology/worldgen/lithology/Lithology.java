@@ -29,7 +29,8 @@ public final class Lithology {
     /** The rocks the sequences use. {@link #KEEP} leaves whatever the generator put there. */
     public enum Rock {
         KEEP, STONE, SANDSTONE, SHALE, CALCITE, RED_BEDS, GRANITE, DIORITE, ANDESITE, TUFF, RHYOLITE, BASALT,
-        SMOOTH_BASALT, BLACKSTONE, GABBRO, PERIDOTITE, SERPENTINITE, CHERT, GNEISS, SCHIST, SLATE, MARBLE, QUARTZITE
+        SMOOTH_BASALT, BLACKSTONE, GABBRO, PERIDOTITE, SERPENTINITE, CHERT, GNEISS, SCHIST, SLATE, MARBLE, QUARTZITE,
+        ALTERED_RHYOLITE
     }
 
     public enum Setting { PLATFORM, FOLD_BELT, FORELAND, ARC, PRISM, RIFT, SHEAR_ZONE, HOTSPOT, OCEAN_FLOOR }
@@ -50,10 +51,14 @@ public final class Lithology {
      * @param layers       the config's scales on layer thickness, dip, dikes and wandering contacts
      * @param foldOffset   how far up or down the folds carry a layer here, in blocks (worlds since FOLDED_BELTS)
      * @param grade        a fold belt's metamorphic grade here, 0 at its outer edge to 1 in its core
+     * @param rhyolite     whether this is Yellowstone's swell: a continental hot spot's rhyolite and tuff over granite
+     * @param altered      whether its rhyolite near the surface is rotted yellow by hot water: the canyon's walls, the
+     *                     geyser basins
      */
     public record Column(Setting setting, double weight, Setting fallback, double across, double folded, int cover,
                          int plutonTop, int bedShift, Rock basement, Rock pluton, boolean dike, double highFrom,
-                         double highOver, GeologyParams.Layers layers, double foldOffset, double grade, int ragged, int riftBasin) {
+                         double highOver, GeologyParams.Layers layers, double foldOffset, double grade, int ragged, int riftBasin,
+                         boolean rhyolite, boolean altered) {
 
         /**
          * How far up a mountain a column stands, 0 at the foot and 1 at the top.
@@ -150,6 +155,15 @@ public final class Lithology {
             setting = fallback;
             weight = 1.0;
         }
+        // Yellowstone's swell: a hot spot under a continent, whose lavas and ash are rhyolite, not basalt.
+        boolean rhyolite = false, altered = false;
+        double swell = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.swellAt(x, z);
+        if (swell > 0.0 && !oceanic) {
+            setting = Setting.HOTSPOT;
+            weight = swell;
+            rhyolite = true;
+            altered = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.altered(x, z);
+        }
 
         GeologyParams.Layers layers = p.layers();
         double granite = noise(seed, x, z, 90.0 * p.horizontal(), 0x7A11L);
@@ -212,7 +226,7 @@ public final class Lithology {
                 noise(seed, x, z, 160.0 * p.horizontal(), 0x6D0BL) > 0.0 ? Rock.GRANITE : Rock.GNEISS,
                 noise(seed, x, z, 200.0 * p.horizontal(), 0x1E5AL) > 0.0 ? Rock.GRANITE : Rock.DIORITE,
                 noise(seed, x, z, 60.0 * p.horizontal(), 0x44D1L) > 0.2,
-                highFrom, highOver, layers, foldOffset, grade, ragged, riftBasin);
+                highFrom, highOver, layers, foldOffset, grade, ragged, riftBasin, rhyolite, altered);
     }
 
     /** A thickness in blocks, scaled by the config and never under one. */
@@ -303,7 +317,11 @@ public final class Lithology {
             case RIFT -> rift(seed, salt, c, x, y, z, depth, cur);
             case SHEAR_ZONE -> depth > 40 ? basement(seed, c, x, y, z, depth - 40, cur)
                     : pick(SHEAR_BANDS, salt ^ 0x90L, Math.floorDiv((int) Math.floor(c.folded()), thick(c, 3)));
-            case HOTSPOT -> depth < 50 ? pick(HOTSPOT_BEDS, salt ^ 0xA0L, Math.floorDiv(depth + c.bedShift(), thick(c, 5)))
+            case HOTSPOT -> c.rhyolite()
+                    ? c.altered() && depth < 32 ? pick(ALTERED_BEDS, salt ^ 0xA2L, Math.floorDiv(depth + c.bedShift(), thick(c, 3)))
+                    : depth < 60 ? pick(RHYOLITE_BEDS, salt ^ 0xA1L, Math.floorDiv(depth + c.bedShift(), thick(c, 6)))
+                    : body(seed, x, y, z, Rock.GRANITE, cur)
+                    : depth < 50 ? pick(HOTSPOT_BEDS, salt ^ 0xA0L, Math.floorDiv(depth + c.bedShift(), thick(c, 5)))
                     : body(seed, x, y, z, Rock.GABBRO, cur);
             case OCEAN_FLOOR -> depth < 8 ? ((h >>> 5) & 3) == 0 ? Rock.SMOOTH_BASALT : Rock.BASALT
                     : depth < 30 ? body(seed, x, y, z, Rock.GABBRO, cur)
@@ -561,6 +579,13 @@ public final class Lithology {
     private static final Rock[] HOTSPOT_BEDS = {
             Rock.BASALT, Rock.BASALT, Rock.BASALT, Rock.BASALT, Rock.BASALT, Rock.BASALT, Rock.BLACKSTONE,
             Rock.BLACKSTONE, Rock.TUFF, Rock.SMOOTH_BASALT};
+    /** A continental hot spot's stack: rhyolite flows and the welded tuffs of its great eruptions, a basalt or two. */
+    private static final Rock[] RHYOLITE_BEDS = {
+            Rock.RHYOLITE, Rock.RHYOLITE, Rock.RHYOLITE, Rock.RHYOLITE, Rock.RHYOLITE, Rock.TUFF, Rock.TUFF, Rock.TUFF,
+            Rock.BASALT};
+    /** The same rotted by hot water near the surface: mostly the yellow, a sound bed of rhyolite here and there. */
+    private static final Rock[] ALTERED_BEDS = {
+            Rock.ALTERED_RHYOLITE, Rock.ALTERED_RHYOLITE, Rock.ALTERED_RHYOLITE, Rock.ALTERED_RHYOLITE, Rock.RHYOLITE};
     private static final Rock[] MANTLE = {Rock.PERIDOTITE, Rock.PERIDOTITE, Rock.PERIDOTITE, Rock.SERPENTINITE};
 
     // === Noise ==============================================================

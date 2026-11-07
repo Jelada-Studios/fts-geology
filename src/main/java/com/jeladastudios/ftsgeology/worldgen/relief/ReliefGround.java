@@ -823,7 +823,7 @@ public final class ReliefGround {
                          double[] classes, double[] above) {
         double base = metres(seed, p, x, z, fields, classes, false);
         double tex = texture(seed, x, z, classes);
-        double cut = valleys.cut(x, z, ReliefValleys.sides(classes) * wander(seed, x, z), blocks(base), above);
+        double cut = ReliefYellowstone.cutKept(x, z) * valleys.cut(x, z, ReliefValleys.sides(classes) * wander(seed, x, z), blocks(base), above);
         return ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, cut, above[0], above[1]), cut);
     }
 
@@ -836,7 +836,7 @@ public final class ReliefGround {
         double base = metres(seed, p, x, z, s[0], s[1], false);
         double tex = texture(seed, x, z, s[1]);
         ReliefValleys.Channels valleys = ReliefValleys.tile(x >> SHIFT, z >> SHIFT);
-        double cut = valleys.cut(x, z, ReliefValleys.sides(s[1]) * wander(seed, x, z), blocks(base), s[2]);
+        double cut = ReliefYellowstone.cutKept(x, z) * valleys.cut(x, z, ReliefValleys.sides(s[1]) * wander(seed, x, z), blocks(base), s[2]);
         return finish(base, tex, cut, s[2][0], s[2][1]);
     }
 
@@ -857,7 +857,7 @@ public final class ReliefGround {
         return switch (which) {
             case 1 -> base;
             case 2 -> texture(seed, x, z, s[1]);
-            case 3 -> METRES_PER_BLOCK * ReliefValleys.tile(x >> SHIFT, z >> SHIFT)
+            case 3 -> METRES_PER_BLOCK * ReliefYellowstone.cutKept(x, z) * ReliefValleys.tile(x >> SHIFT, z >> SHIFT)
                     .cut(x, z, ReliefValleys.sides(s[1]) * wander(seed, x, z), blocks(base), s[2]);
             case 4 -> (ReliefValleys.drainageGround(x, z) - SEA) * METRES_PER_BLOCK;
             case 5 -> (exactAt(x, z) - plainAt(x, z)) * METRES_PER_BLOCK;
@@ -941,7 +941,8 @@ public final class ReliefGround {
             for (int j = 0; j < VN; j++) {
                 int x = x0 + i * VSTEP, z = z0 + j * VSTEP;
                 double base = metres(seed, p, x, z, fields, classes, false);
-                cut[i * VN + j] = (float) valleys.cut(x, z, ReliefValleys.sides(classes) * wander(seed, x, z), blocks(base), above, index);
+                cut[i * VN + j] = (float) (ReliefYellowstone.cutKept(x, z)
+                        * valleys.cut(x, z, ReliefValleys.sides(classes) * wander(seed, x, z), blocks(base), above, index));
                 over[i * VN + j] = (float) Math.min(1000.0, above[0]);
                 ice[i * VN + j] = (float) above[1];
             }
@@ -1084,8 +1085,11 @@ public final class ReliefGround {
         double unfilled = base;
         base = ReliefBasins.filled(x, z, base);
         RAISE.get()[0] = base - unfilled;
+        // Yellowstone's caldera, where this world has it, over the filled ground: the drainage and the rivers read it.
+        base = ReliefYellowstone.ground(seed, x, z, base);
         if (!texture) return base;
-        return base + buried(ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes));
+        return base + ReliefYellowstone.texture(x, z)
+                * buried(ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes));
     }
 
     /**
@@ -1245,7 +1249,7 @@ public final class ReliefGround {
 
     /** The texture at a column, as the fill of the broad shape just read there leaves it (see {@link #buried}). */
     private static double texture(long seed, int x, int z, double[] classes) {
-        return buried(ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes));
+        return ReliefYellowstone.texture(x, z) * buried(ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes));
     }
 
     /** The crust's height: the abyss, the slope, the shelf, the coast and the continent's own ground. */
