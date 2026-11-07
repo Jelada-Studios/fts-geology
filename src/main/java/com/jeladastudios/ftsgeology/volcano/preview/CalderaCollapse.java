@@ -101,7 +101,10 @@ public final class CalderaCollapse {
         }
         int had = state.done.get(key);
         lower(level, cx, cz, ox, oz, had, state.jolt);
-        if (state.jolt == JOLTS) floor(level, cx, cz, ox, oz, scene.seed());
+        if (state.jolt == JOLTS) {
+            floor(level, cx, cz, ox, oz, scene.seed());
+            CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.COLLAPSE);
+        }
         state.done.put(key, state.jolt);
     }
 
@@ -155,6 +158,12 @@ public final class CalderaCollapse {
                 if (rng.nextFloat() < 0.5f) com.jeladastudios.ftsgeology.volcano.VolcanoEruption.layAsh(level, x, y, z, 1 + rng.nextInt(4));
             }
         }
+    }
+
+    /** A whole chunk sunk and floored at once, as the collapse left it: for land loaded after the eruption. */
+    static void sinkWhole(ServerLevel level, int cx, int cz, double ox, double oz, long seed) {
+        lower(level, cx, cz, ox, oz, 0, JOLTS);
+        floor(level, cx, cz, ox, oz, seed);
     }
 
     /** Lets each column of a chunk down from where {@code from} jolts had left it to where {@code to} put it. */
