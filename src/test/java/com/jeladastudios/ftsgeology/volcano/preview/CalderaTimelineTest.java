@@ -8,9 +8,9 @@ class CalderaTimelineTest {
     private static final int IGNITION = CalderaTimeline.IGNITION_TICK;
 
     @Test
-    void ventsComeBeforeTheBlast() {
+    void theOpeningColumnComesBeforeTheBlast() {
         var vents = CalderaTimeline.at(IGNITION - 1);
-        assertEquals(0, vents.rise());
+        assertTrue(vents.rise() > 0.05 && vents.rise() < 0.1, "rise " + vents.rise());
         assertEquals(0, vents.flash());
         assertEquals(0, vents.fire());
         assertTrue(vents.opacity() > 0.99);

@@ -14,10 +14,10 @@ class CalderaShowerTest {
     /** The real bombs (each a crater on the server) are exactly the ones before the shower came in. */
     @Test
     void realBombsUnchanged() {
-        assertEquals(-6826229185740735784L, checksum(CalderaScene.bombs(42L, 30.0)));
-        assertEquals(-1262969427091363310L, checksum(CalderaScene.bombs(-7L, 30.0)));
-        assertEquals(6490486252260842731L, checksum(CalderaScene.bombs(123456789L, 30.0)));
-        assertEquals(461, CalderaScene.bombs(42L, 30.0).size());
+        assertEquals(-6161892972525074611L, checksum(CalderaScene.bombs(42L, 30.0)));
+        assertEquals(-8303743736713478710L, checksum(CalderaScene.bombs(-7L, 30.0)));
+        assertEquals(2018933130131236063L, checksum(CalderaScene.bombs(123456789L, 30.0)));
+        assertEquals(336, CalderaScene.bombs(42L, 30.0).size());
     }
 
     @Test
@@ -56,21 +56,22 @@ class CalderaShowerTest {
         int vents = 0, blast = 0, after = 0;
         for (long seed = 0; seed < 10; seed++) {
             for (CalderaScene.Bomb b : CalderaScene.shower(seed, IGNITION)) {
-                assertTrue(b.start() > CalderaScene.ventOpens(0) && b.start() < IGNITION + 266, "start " + b.start());
+                assertTrue(b.start() >= IGNITION && b.start() < IGNITION + 266, "start " + b.start());
                 assertTrue(b.vy() > 0 && b.flight() > 2 && b.flight() < 30, "flight " + b.flight());
                 double[] end = b.at(b.flight());
                 assertEquals(0, end[1], 1e-6);
                 double d = Math.hypot(end[0], end[2]);
                 assertTrue(d < 3_200, "lands " + d + " off");
-                if (b.start() < IGNITION) vents++;
-                else if (b.start() < IGNITION + 28) blast++;
+                if (b.start() >= CalderaScene.ventOpens(0) && b.start() < CalderaScene.ventOpens(0) + 2) vents++;
+                if (b.start() < IGNITION + 28) blast++;
                 else after++;
             }
         }
-        // Before the blast only the vents; the blast's first half minute densest of all.
+        // Nothing before the blast (the opening column throws none); the ring vents' bursts once they open; the
+        // blast's first half minute densest of all.
         assertTrue(vents > 0 && blast > 0 && after > 0);
         double blastRate = blast / 28.0, afterRate = after / 238.0;
-        assertTrue(blastRate > 4 * afterRate, blastRate + " a second in the blast, " + afterRate + " after");
+        assertTrue(blastRate > 2.5 * afterRate, blastRate + " a second in the blast, " + afterRate + " after");
     }
 
     private static long checksum(List<CalderaScene.Bomb> list) {

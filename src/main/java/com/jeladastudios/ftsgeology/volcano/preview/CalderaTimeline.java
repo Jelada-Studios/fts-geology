@@ -40,8 +40,9 @@ public final class CalderaTimeline {
     public static Frame at(double age) {
         double blast = age - IGNITION_TICK;
         double flash = blast < 0 ? 0 : ease(blast, 0, 3) * Math.exp(-Math.max(0, blast - 3) / 22);
-        // The column opens fast, then climbs on the longer clock.
-        double rise = 0.10 * ease(blast, 0, 100) + 0.90 * ease(blast, 0, 2_000);
+        // A Plinian column from the main vent before the blast, the eruption's opening; at the blast it opens fast,
+        // then climbs on the longer clock.
+        double rise = 0.08 * ease(age, 0, IGNITION_TICK) + 0.10 * ease(blast, 0, 100) + 0.82 * ease(blast, 0, 2_000);
         // Full reach in under six minutes, then on spreading slowly for the rest of the half hour.
         double umbrella = ease(blast, 1_100, 6_800) + 0.5 * ease(blast, 6_800, DURATION - IGNITION_TICK);
         // A low surge round the vent from the start; the column falls back about a minute and a half in, and the

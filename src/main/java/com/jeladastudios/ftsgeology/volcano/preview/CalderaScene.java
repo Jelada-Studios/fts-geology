@@ -12,12 +12,16 @@ import java.util.List;
  */
 public final class CalderaScene {
 
-    /** The vents that open along the ring before the main blast. */
+    /**
+     * The vents that open along the ring fracture. As in a caldera-forming eruption, they come after the opening
+     * Plinian column, one after another as the roof begins to founder in the main blast: a single column first, the
+     * ring of them later.
+     */
     public static final int VENTS = 4;
     /** The ring fracture's radius, blocks. */
     public static final double RING = 900;
-    /** Seconds after the start the first vent opens, and between one vent and the next. */
-    public static final double FIRST_VENT = 2.0, VENT_GAP = 5.5;
+    /** Seconds after the main blast the first ring vent opens, and between one vent and the next. */
+    public static final double FIRST_VENT = 20.0, VENT_GAP = 12.0;
     /** Gravity on a bomb, blocks a second squared: the relief scale's ten metres a block, slowed for the eye. */
     public static final double GRAVITY = 30;
     /** Seconds of smoke trail behind a bomb. */
@@ -36,9 +40,9 @@ public final class CalderaScene {
         return SeedHash.rand01(SeedHash.hash(seed, 0, 0, 0x7A17L)) * Math.PI * 2;
     }
 
-    /** Seconds after the start vent i opens. */
+    /** Seconds after the start vent i opens (the shader's ventAge counts the same, from the main blast). */
     public static double ventOpens(int i) {
-        return FIRST_VENT + i * VENT_GAP;
+        return CalderaTimeline.IGNITION_TICK / 20.0 + FIRST_VENT + i * VENT_GAP;
     }
 
     /**
