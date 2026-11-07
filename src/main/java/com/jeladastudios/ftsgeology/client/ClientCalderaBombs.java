@@ -4,85 +4,233 @@ import com.jeladastudios.ftsgeology.client.particle.GeothermalParticles;
 import com.jeladastudios.ftsgeology.network.CalderaPreviewPacket;
 import com.jeladastudios.ftsgeology.volcano.preview.CalderaScene;
 import com.jeladastudios.ftsgeology.volcano.preview.CalderaTimeline;
-import net.minecraft.client.Minecraft;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.BufferUploader;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.blaze3d.vertex.VertexSorting;
+import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
+import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 
 /**
- * The caldera preview's particles, a game tick at a time.
+ * The caldera preview's volcanic bombs and the dust its pressure wave raises, a game tick at a time.
  *
- * <p>The volcanic bombs: each is a glowing lump on its arc, and every tick it leaves puffs behind it along the way it
- * flew that tick ({@link GeothermalParticles.TrailPuff}): hot and orange for a moment, then dark smoke that swells and
- * thins, so the trail is a ragged smoky streak, fire-tinged at the bomb's end, as in the films. A landing throws up a
- * last few puffs. The puffs are bigger the farther off they are, so a trail kilometres away still reads.</p>
+ * <p>Each bomb is a glowing lump on its arc, and every tick it leaves puffs along the way it flew that tick: hot and
+ * orange for a moment, then grey-brown smoke that swells and thins, so the trail is a ragged smoky streak, fire-tinged
+ * at the bomb's end. Where it strikes the ground it throws up a last burst. The puffs are bigger the farther off they
+ * are, so a trail kilometres away still reads.</p>
  *
- * <p>And the dust the pressure wave raises where it passes the viewer: the ground smokes up behind its front and the
- * dust is blown on outwards.</p>
+ * <p>The puffs are this class's own, drawn after the level with the camera's own view, not handed to the particle
+ * engine: renderers that cull particles by the chunks in sight (Embeddium) dropped trails hanging over chunks not in
+ * view, so a trail broke off as the head turned; and a shader pack's view of the late pass put them in the wrong place.
+ * The mist's sprites give them their shape.</p>
  */
 final class ClientCalderaBombs {
 
-    /** At most this many trail puffs in a tick, all bombs together. */
-    private static final int PUFFS_PER_TICK = 160;
-    /** Bombs farther off than this are not drawn, blocks. */
+    /** At most this many puffs at once, and this many new ones a tick. */
+    private static final int MOST = 6_000, PER_TICK = 160;
+    /** Bombs farther off than this leave no trail, blocks. */
     private static final double SIGHT = 9_000;
 
+    private static final class Puff {
+        double x, y, z, vx, vy, vz;
+        float from, to, hot;
+        int age, life, variant;
+    }
+
+    private static final List<Puff> PUFFS = new ArrayList<>();
     private static long listSeed = Long.MIN_VALUE;
     private static List<CalderaScene.Bomb> list = List.of();
+    /** Bombs that have struck, this scene. */
+    private static final BitSet LANDED = new BitSet();
 
     private ClientCalderaBombs() {}
 
+    /** Forgets every puff: the scene ended or the player left. */
+    static void clear() {
+        PUFFS.clear();
+        LANDED.clear();
+        listSeed = Long.MIN_VALUE;
+    }
+
     static void tick(ClientLevel level, CalderaPreviewPacket scene, double seconds, Vec3 eye) {
-        if (!GeothermalParticles.TrailPuff.ready()) return;
+        for (int i = PUFFS.size() - 1; i >= 0; i--) {
+            Puff p = PUFFS.get(i);
+            if (++p.age >= p.life) {
+                PUFFS.set(i, PUFFS.get(PUFFS.size() - 1));
+                PUFFS.remove(PUFFS.size() - 1);
+                continue;
+            }
+            p.x += p.vx;
+            p.y += p.vy;
+            p.z += p.vz;
+            p.vx *= 0.92;
+            p.vy *= 0.92;
+            p.vz *= 0.92;
+        }
         if (scene.seed() != listSeed) {
             list = CalderaScene.bombs(scene.seed(), CalderaTimeline.IGNITION_TICK / 20.0);
             listSeed = scene.seed();
+            LANDED.clear();
         }
         double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
         RandomSource rng = level.getRandom();
-        int budget = PUFFS_PER_TICK;
+        int budget = PER_TICK;
         double step = 0.05;
-        for (CalderaScene.Bomb bomb : list) {
-            if (budget <= 0) break;
+        for (int n = 0; n < list.size() && budget > 0; n++) {
+            CalderaScene.Bomb bomb = list.get(n);
             double t = seconds - bomb.start();
-            if (t <= 0 || t > bomb.flight() + step) continue;
+            if (t <= 0 || t > bomb.flight() + step || LANDED.get(n)) continue;
             double[] now = bomb.at(Math.min(t, bomb.flight()));
             double x = ox + now[0], y = oy + now[1], z = oz + now[2];
             double distance = Math.sqrt(eye.distanceToSqr(x, y, z));
             if (distance > SIGHT) continue;
-            float size = (float) Math.max(5, distance * 0.006);
-            if (t > bomb.flight()) {
-                // Landed: a last burst of dust and smoke where it struck.
-                for (int k = 0; k < 4 && budget > 0; k++, budget--) {
-                    puff(level, x, y + size * 0.5, z, rng, size * 1.6f, size * 5f, 120, 0.06f, 0.12);
+            float size = (float) Math.max(4, distance * 0.006);
+            // Down on the ground: where the terrain is loaded, its top; elsewhere the vent's level.
+            int bx = Mth.floor(x), bz = Mth.floor(z);
+            double ground = level.hasChunk(bx >> 4, bz >> 4)
+                    ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) : oy;
+            if (t > bomb.flight() || t > bomb.flight() * 0.5 && y <= ground) {
+                LANDED.set(n);
+                for (int k = 0; k < 6 && budget > 0; k++, budget--) {
+                    add(x, ground + size * 0.4, z, rng, size * 1.4f, size * 5f, 120 + rng.nextInt(60), 0.12f, 0.15);
                 }
                 continue;
             }
             double[] before = bomb.at(Math.max(0, t - step));
-            double bx = ox + before[0], by = oy + before[1], bz = oz + before[2];
-            double run = Math.sqrt((x - bx) * (x - bx) + (y - by) * (y - by) + (z - bz) * (z - bz));
-            int puffs = Math.min(3, 1 + (int) (run / (size * 0.7)));
+            double bx0 = ox + before[0], by0 = oy + before[1], bz0 = oz + before[2];
+            double run = Math.sqrt((x - bx0) * (x - bx0) + (y - by0) * (y - by0) + (z - bz0) * (z - bz0));
+            int puffs = Math.min(4, 1 + (int) (run / (size * 0.6)));
             for (int k = 0; k < puffs && budget > 0; k++, budget--) {
                 double f = (k + rng.nextDouble()) / puffs;
-                float grow = 3.5f + rng.nextFloat() * 3f;
-                puff(level, bx + (x - bx) * f, by + (y - by) * f, bz + (z - bz) * f, rng, size, size * grow,
-                        60 + rng.nextInt(50), 0.2f, 0.05);
+                add(bx0 + (x - bx0) * f, by0 + (y - by0) * f, bz0 + (z - bz0) * f, rng, size,
+                        size * (3.5f + rng.nextFloat() * 3f), 60 + rng.nextInt(50), 0.2f, 0.05);
             }
-            // The bomb itself, glowing: a short-lived bright puff at its place each tick.
-            Minecraft.getInstance().particleEngine.add(new GeothermalParticles.TrailPuff(level, x, y, z, 0, 0, 0,
-                    size * 1.6f, size * 1.2f, 2, 1f));
+            // The bomb itself: a bright puff where it is, gone the next tick.
+            Puff head = add(x, y, z, rng, size * 1.6f, size * 1.2f, 2, 1f, 0);
+            if (head != null) head.vy = 0;
         }
     }
 
-    private static void puff(ClientLevel level, double x, double y, double z, RandomSource rng, float from, float to,
-                             int life, float hot, double spread) {
-        Minecraft.getInstance().particleEngine.add(new GeothermalParticles.TrailPuff(level, x, y, z,
-                (rng.nextDouble() - 0.5) * spread * from, 0.015 * from, (rng.nextDouble() - 0.5) * spread * from,
-                from, to, life, hot));
+    private static Puff add(double x, double y, double z, RandomSource rng, float from, float to, int life, float hot,
+                            double spread) {
+        if (PUFFS.size() >= MOST) return null;
+        Puff p = new Puff();
+        p.x = x;
+        p.y = y;
+        p.z = z;
+        p.vx = (rng.nextDouble() - 0.5) * spread * from;
+        p.vy = 0.015 * from;
+        p.vz = (rng.nextDouble() - 0.5) * spread * from;
+        p.from = from;
+        p.to = to;
+        p.hot = hot;
+        p.life = life;
+        p.variant = rng.nextInt(6);
+        PUFFS.add(p);
+        return p;
+    }
+
+    /**
+     * Draws the puffs, after the level, with the camera's own turn and the level's projection: the view the ash cloud
+     * is drawn with too, whatever a shader pack does to the late pass.
+     *
+     * @param daylight how much the sun lights the smoke, 0 to 1
+     */
+    static void render(Camera camera, Matrix4f projection, float partial, float daylight) {
+        if (PUFFS.isEmpty() || GeothermalParticles.mistSprite(0) == null) return;
+        Vec3 eye = camera.getPosition();
+        Matrix4f view = new Matrix4f()
+                .rotationZ((float) Math.toRadians(ClientShake.roll()))
+                .rotateX((float) Math.toRadians(camera.getXRot()))
+                .rotateY((float) Math.toRadians(camera.getYRot() + 180));
+        Vector3f right = camera.rotation().transform(new Vector3f(1, 0, 0));
+        Vector3f up = camera.rotation().transform(new Vector3f(0, 1, 0));
+        float smoke = 0.22f + 0.78f * daylight;
+        // The level's projection stops at its far plane, a few chunks past the render distance: puffs beyond it are
+        // drawn with the far plane pushed out, and with no depth test (no terrain the game draws stands out there).
+        float near = projection.m32() / (projection.m22() - 1), far = projection.m32() / (projection.m22() + 1);
+        float edge = far * 0.9f;
+        Matrix4f distant = new Matrix4f(projection);
+        float reach = 40_000;
+        distant.m22((reach + near) / (near - reach));
+        distant.m32(2 * reach * near / (near - reach));
+        for (int pass = 0; pass < 2; pass++) {
+            boolean outer = pass == 1;
+            BufferBuilder buffer = Tesselator.getInstance().getBuilder();
+            buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+            int quads = 0;
+            for (Puff p : PUFFS) {
+                float x = (float) (p.x + p.vx * partial - eye.x), y = (float) (p.y + p.vy * partial - eye.y);
+                float z = (float) (p.z + p.vz * partial - eye.z);
+                if (x * x + y * y + z * z > edge * edge != outer) continue;
+                float t = Math.min(1, (p.age + partial) / p.life);
+                float size = Mth.lerp((float) Math.sqrt(t), p.from, p.to);
+                float glow = p.hot >= 1 ? 1 : Math.max(0, 1 - t / Math.max(0.001f, p.hot));
+                float r = Mth.lerp(glow, 0.46f * smoke, 1.0f);
+                float g = Mth.lerp(glow * glow, 0.43f * smoke, 0.62f);
+                float b = Mth.lerp(glow * glow, 0.40f * smoke, 0.22f);
+                float a = p.hot >= 1 ? 1.0f : 0.62f * (t < 0.45f ? 1 : 1 - (t - 0.45f) / 0.55f);
+                TextureAtlasSprite sprite = GeothermalParticles.mistSprite(1 + p.variant * 4 + Math.min(3, (int) (t * 4)));
+                float rx = right.x * size, ry = right.y * size, rz = right.z * size;
+                float ux = up.x * size, uy = up.y * size, uz = up.z * size;
+                buffer.vertex(view, x - rx - ux, y - ry - uy, z - rz - uz).uv(sprite.getU1(), sprite.getV1()).color(r, g, b, a).endVertex();
+                buffer.vertex(view, x - rx + ux, y - ry + uy, z - rz + uz).uv(sprite.getU1(), sprite.getV0()).color(r, g, b, a).endVertex();
+                buffer.vertex(view, x + rx + ux, y + ry + uy, z + rz + uz).uv(sprite.getU0(), sprite.getV0()).color(r, g, b, a).endVertex();
+                buffer.vertex(view, x + rx - ux, y + ry - uy, z + rz - uz).uv(sprite.getU0(), sprite.getV1()).color(r, g, b, a).endVertex();
+                quads++;
+            }
+            if (quads == 0) {
+                buffer.end().release();
+                continue;
+            }
+            draw(buffer, outer ? distant : projection, !outer);
+        }
+    }
+
+    private static void draw(BufferBuilder buffer, Matrix4f projection, boolean depthTest) {
+        RenderSystem.backupProjectionMatrix();
+        RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
+        PoseStack modelView = RenderSystem.getModelViewStack();
+        modelView.pushPose();
+        modelView.setIdentity();
+        RenderSystem.applyModelViewMatrix();
+        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+        RenderSystem.setShaderTexture(0, TextureAtlas.LOCATION_PARTICLES);
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        if (depthTest) RenderSystem.enableDepthTest();
+        else RenderSystem.disableDepthTest();
+        RenderSystem.depthMask(false);
+        RenderSystem.disableCull();
+        try {
+            BufferUploader.drawWithShader(buffer.end());
+        } finally {
+            RenderSystem.enableCull();
+            RenderSystem.enableDepthTest();
+            RenderSystem.depthMask(true);
+            RenderSystem.disableBlend();
+            modelView.popPose();
+            RenderSystem.applyModelViewMatrix();
+            RenderSystem.restoreProjectionMatrix();
+        }
     }
 
     /**
@@ -102,16 +250,17 @@ final class ClientCalderaBombs {
             double x = eye.x + Math.cos(a) * r, z = eye.z + Math.sin(a) * r;
             double from = Math.hypot(x - ox, z - oz);
             if (from > front || from < front - 140) continue;      // just behind the front, where it has passed
-            int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
+            int bx = Mth.floor(x), bz = Mth.floor(z);
             if (!level.hasChunk(bx >> 4, bz >> 4)) continue;
             double y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) + 0.3;
             double ux = (x - ox) / Math.max(1, from), uz = (z - oz) / Math.max(1, from);
             double push = 0.25 + rng.nextDouble() * 0.25;
-            if (GeothermalParticles.TrailPuff.ready()) {
-                float size = 3f + rng.nextFloat() * 3f;
-                Minecraft.getInstance().particleEngine.add(new GeothermalParticles.TrailPuff(level, x, y + size * 0.4, z,
-                        ux * push * 2, 0.05 + rng.nextDouble() * 0.08, uz * push * 2, size, size * 3.5f,
-                        120 + rng.nextInt(80), 0f));
+            float size = 3f + rng.nextFloat() * 3f;
+            Puff p = add(x, y + size * 0.4, z, rng, size, size * 3.5f, 120 + rng.nextInt(80), 0f, 0);
+            if (p != null) {
+                p.vx = ux * push * 2;
+                p.vy = 0.05 + rng.nextDouble() * 0.08;
+                p.vz = uz * push * 2;
             }
             if (rng.nextInt(3) == 0) {
                 level.addAlwaysVisibleParticle(ParticleTypes.CAMPFIRE_COSY_SMOKE, true, x, y, z,

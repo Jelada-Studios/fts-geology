@@ -32,6 +32,7 @@ public final class GeyserConfig {
     public static final ModConfigSpec.IntValue ONSET_WATER_SCATTER;          // pool cells flung at onset
     public static final ModConfigSpec.BooleanValue VENT_BREAKS_OBSTRUCTIONS;  // blast through deliberate caps
     public static final ModConfigSpec.BooleanValue ERUPTIONS_START_FIRES;     // default ON
+    public static final ModConfigSpec.BooleanValue CALDERA_PREVIEW_IMPACTS;   // default ON
     public static final ModConfigSpec.DoubleValue VENT_FORCE_BREACH_PRESSURE; // P needed to blast a hard cap
     public static final ModConfigSpec.BooleanValue VENT_LAUNCHES_PLUGS;       // an eruption throws a thin plug out
 
@@ -623,6 +624,11 @@ public final class GeyserConfig {
                         "behaviour back. Worth leaving on alongside mods that model fire spread",
                         "properly, such as Burnt.")
                 .define("eruptionsStartFires", true);
+        CALDERA_PREVIEW_IMPACTS = b
+                .comment("Let the volcanic bombs of /geology caldera_preview strike the ground where it is loaded: each",
+                        "blows a crater some five to ten blocks across and sets what is round it alight. Off, the preview",
+                        "changes nothing in the world.")
+                .define("calderaPreviewImpacts", true);
         b.pop();
 
         b.push("cycle");

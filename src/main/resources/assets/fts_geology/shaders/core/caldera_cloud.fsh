@@ -373,14 +373,12 @@ float skyOpen(vec3 at) {
 // shades it. Returned as a colour and the share of it laid over the terrain.
 vec4 groundLight(vec3 offset) {
     vec3 at = Eye + offset;
-    vec3 normal = cross(dFdx(offset), dFdy(offset));
-    normal *= inversesqrt(max(1e-24, dot(normal, normal)));
     vec3 toward = vec3(0.0, 0.28, 0.0) - at;
     float distanceSquared = dot(toward, toward);
-    float facing = max(0.0, dot(normal, toward * inversesqrt(max(0.01, distanceSquared))));
     float flash = Clock.z * 0.72;
     float glow = TerrainGlow * 0.62 * (1.0 - 0.6 * sat(dot(SunColor, vec3(0.33))));
-    float lit = min(0.78, (flash + glow) * (0.12 + 0.88 * facing) / (1.0 + distanceSquared * 0.012) * skyOpen(at));
+    // The same whichever way the eye looks: by distance from the vent and whether the ground is open to the sky.
+    float lit = min(0.78, (flash + glow) * 0.6 / (1.0 + distanceSquared * 0.012) * skyOpen(at));
     vec3 colour = mix(vec3(1.0, 0.46, 0.17), vec3(1.0, 0.83, 0.55), flash / max(0.001, flash + glow));
     float shade = 0.0;
     if (Shape.w > 0.05 && sunDir.y > 0.05) {
