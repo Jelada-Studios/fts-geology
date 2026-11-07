@@ -53,6 +53,8 @@ final class ClientCalderaBombs {
         double x, y, z, vx, vy, vz;
         float from, to, hot;
         int age, life, variant;
+        /** The wave's darker smoke. */
+        boolean dark;
     }
 
     private static final List<Puff> PUFFS = new ArrayList<>();
@@ -187,6 +189,44 @@ final class ClientCalderaBombs {
         return found != null ? found : fallback;
     }
 
+    /**
+     * The wave's front where the viewer can see it, as HBM's mini-nuke draws its shock wave: a ring of dark smoke rolling
+     * out along the ground, a little ahead of the dust, thinning as it goes. Only the part of the ring within some
+     * hundreds of blocks of the viewer, and only out to where the wave still does anything.
+     */
+    private static void waveRing(ClientLevel level, CalderaPreviewPacket scene, double front, Vec3 eye) {
+        double reach = com.jeladastudios.ftsgeology.volcano.preview.CalderaShock.REACH;
+        if (front < 30 || front > reach + 400) return;
+        double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
+        double here = Math.hypot(eye.x - ox, eye.z - oz);
+        double sight = 700;
+        if (Math.abs(here - front) > sight) return;
+        // The arc of the ring within sight of the viewer.
+        double toward = Math.atan2(eye.z - oz, eye.x - ox);
+        double cos = (front * front + here * here - sight * sight) / (2 * front * Math.max(1, here));
+        double half = cos <= -1 ? Math.PI : Math.acos(Math.min(1, cos));
+        if (half <= 0) return;
+        RandomSource rng = level.getRandom();
+        float fade = (float) Math.max(0.25, 1 - front / (reach + 400));
+        int count = (int) (24 * fade) + 4;
+        for (int k = 0; k < count; k++) {
+            double a = toward + (rng.nextDouble() * 2 - 1) * half;
+            double x = ox + Math.cos(a) * front, z = oz + Math.sin(a) * front;
+            int bx = Mth.floor(x), bz = Mth.floor(z);
+            double y = level.hasChunk(bx >> 4, bz >> 4) ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) : oy;
+            double distance = Math.sqrt(eye.distanceToSqr(x, y, z));
+            float size = (float) Math.max(4, distance * 0.012) * (0.7f + rng.nextFloat() * 0.6f) * fade;
+            Puff p = add(x, y + size * 0.5, z, rng, size, size * 3f, 40 + rng.nextInt(30), 0f, 0);
+            if (p != null) {
+                double out = 0.6 + rng.nextDouble() * 0.5;
+                p.vx = Math.cos(a) * out;
+                p.vy = 0.02 + rng.nextDouble() * 0.05;
+                p.vz = Math.sin(a) * out;
+                p.dark = true;
+            }
+        }
+    }
+
     private static Puff add(double x, double y, double z, RandomSource rng, float from, float to, int life, float hot,
                             double spread) {
         if (PUFFS.size() >= MOST) return null;
@@ -243,9 +283,10 @@ final class ClientCalderaBombs {
                 float t = Math.min(1, (p.age + partial) / p.life);
                 float size = Mth.lerp((float) Math.sqrt(t), p.from, p.to);
                 float glow = p.hot >= 1 ? 1 : Math.max(0, 1 - t / Math.max(0.001f, p.hot));
-                float r = Mth.lerp(glow, 0.46f * smoke, 1.0f);
-                float g = Mth.lerp(glow * glow, 0.43f * smoke, 0.62f);
-                float b = Mth.lerp(glow * glow, 0.40f * smoke, 0.22f);
+                float tone = p.dark ? 0.6f : 1f;
+                float r = Mth.lerp(glow, 0.46f * smoke * tone, 1.0f);
+                float g = Mth.lerp(glow * glow, 0.43f * smoke * tone, 0.62f);
+                float b = Mth.lerp(glow * glow, 0.40f * smoke * tone, 0.22f);
                 float a = p.hot >= 1 ? 1.0f : 0.62f * (t < 0.45f ? 1 : 1 - (t - 0.45f) / 0.55f);
                 TextureAtlasSprite sprite = GeothermalParticles.mistSprite(1 + p.variant * 4 + Math.min(3, (int) (t * 4)));
                 float rx = right.x * size, ry = right.y * size, rz = right.z * size;
@@ -299,6 +340,7 @@ final class ClientCalderaBombs {
         if (blastSeconds <= 0) return;
         double ox = scene.origin().getX() + 0.5, oz = scene.origin().getZ() + 0.5;
         double front = blastSeconds * CalderaTimeline.WAVE_BLOCKS_PER_SECOND;
+        waveRing(level, scene, front, eye);
         double here = Math.hypot(eye.x - ox, eye.z - oz);
         // From when the front is just short of the viewer till it is some way past.
         if (front < here - 60 || front > here + 260) return;
