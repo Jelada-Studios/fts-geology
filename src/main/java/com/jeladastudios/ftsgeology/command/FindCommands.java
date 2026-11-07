@@ -152,6 +152,11 @@ public final class FindCommands {
             return s == null ? null : new Hit((int) Math.floor(s[0]), (int) Math.floor(s[1]),
                     (int) Math.round(Math.hypot(s[0] - at.getX(), s[1] - at.getZ())));
         }
+        // Yellowstone: one to a relief world, at its seed's place.
+        if (what.equals("yellowstone")) {
+            var y = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.site();
+            return y == null ? null : new Hit(y.x(), y.z(), (int) Math.round(Math.hypot(y.x() - at.getX(), y.z() - at.getZ())));
+        }
         // A named mountain stands in one place in a world, worked out from the seed: there is nothing to spiral for.
         for (String name : com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.LANDMARKS) {
             if (!what.equals(name)) continue;

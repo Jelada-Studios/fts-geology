@@ -245,6 +245,15 @@ public final class ModBlocks {
                     .mapColor(MapColor.TERRACOTTA_PINK)
                     .strength(1.5F, 6.0F)));
 
+    /**
+     * Altered rhyolite: rhyolite the hot water has rotted soft and stained yellow, orange and white, as the walls of
+     * Yellowstone's canyon are.
+     */
+    public static final DeferredHolder<Block, Block> ALTERED_RHYOLITE = BLOCKS.register("altered_rhyolite",
+            () -> new Block(BlockBehaviour.Properties.ofLegacyCopy(Blocks.STONE)
+                    .mapColor(MapColor.COLOR_YELLOW)
+                    .strength(1.0F, 4.0F)));
+
     /** Gabbro: coarse dark intrusive ocean-crust rock, speckled black-green. */
     public static final DeferredHolder<Block, Block> GABBRO = BLOCKS.register("gabbro",
             () -> new Block(BlockBehaviour.Properties.ofLegacyCopy(Blocks.STONE)

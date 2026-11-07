@@ -185,7 +185,7 @@ public final class GeothermalBasin {
             hit = besidesRift(level, x, z);
             if (!com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.bluntAt(x, z)) BESIDES_CACHE.put(key, hit);
         }
-        return hit > FLOOR_MIN;
+        return hit > FLOOR_MIN || com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.thermal(x, z) > FLOOR_MIN;
     }
 
     /**
@@ -196,6 +196,8 @@ public final class GeothermalBasin {
     public static double springFloor(ServerLevel level, int x, int z) {
         double depth = riftFields() ? Math.max(besidesRift(level, x, z),
                 com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.springHeat(x, z)) : basin(level, x, z);
+        // Yellowstone's geyser basins.
+        depth = Math.max(depth, com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.thermal(x, z));
         return Mth.clamp((depth - FLOOR_MIN) / 0.30, 0.0, 1.0);
     }
 
@@ -229,7 +231,9 @@ public final class GeothermalBasin {
                 ? 0.0
                 : HotspotMap.basinStrength(level, x, z);
 
-        return Math.max(plume, boundary(level, x, z));
+        // Yellowstone's geyser basins: a continental hot spot's, laid out as on the real map.
+        return Math.max(Math.max(plume, boundary(level, x, z)),
+                com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.thermal(x, z));
     }
 
     /**

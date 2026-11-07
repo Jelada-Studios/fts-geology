@@ -37,9 +37,40 @@ public final class CalderaPreview {
                                 com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "seconds")))));
     }
 
+    /**
+     * {@code /geology yellowstone}: where this world's Yellowstone is, and its eruption ({@code erupt}, the preview's,
+     * at the caldera's middle).
+     */
+    public static LiteralArgumentBuilder<CommandSourceStack> yellowstone() {
+        return Commands.literal("yellowstone")
+                .executes(ctx -> where(ctx.getSource()))
+                .then(Commands.literal("erupt").requires(s -> s.hasPermission(2)).executes(ctx -> {
+                    var site = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.site();
+                    if (site == null) {
+                        ctx.getSource().sendFailure(Component.translatable("command.fts_geology.yellowstone.none"));
+                        return 0;
+                    }
+                    return start(ctx.getSource(), new BlockPos(site.x(), 0, site.z()), 0);
+                }));
+    }
+
+    private static int where(CommandSourceStack source) {
+        var site = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.site();
+        if (site == null) {
+            source.sendFailure(Component.translatable("command.fts_geology.yellowstone.none"));
+            return 0;
+        }
+        int d = (int) Math.round(Math.hypot(site.x() - source.getPosition().x, site.z() - source.getPosition().z));
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.yellowstone.where", site.x(), site.z(), d), false);
+        return 1;
+    }
+
     private static int start(CommandSourceStack source, int seconds) {
+        return start(source, BlockPos.containing(source.getPosition()), seconds);
+    }
+
+    private static int start(CommandSourceStack source, BlockPos at, int seconds) {
         ServerLevel level = source.getLevel();
-        BlockPos at = BlockPos.containing(source.getPosition());
         // On the ground under where it was asked for, loaded or not: a vent in the air leaves the cloud hanging there.
         int ground = level.hasChunkAt(at)
                 ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at.getX(), at.getZ())

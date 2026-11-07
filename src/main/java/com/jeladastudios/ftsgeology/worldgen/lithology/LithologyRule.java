@@ -229,6 +229,12 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
                             need = Math.min(need, ALPINE_RISE);
                         }
                     }
+                    // Yellowstone's canyon and its basins: rotted rock that holds no soil on any real slope.
+                    boolean rotted = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.altered(x, z);
+                    if (rotted) {
+                        need = Math.min(need, 2);
+                        band = 0.0;
+                    }
                     if (band <= 0.0) {
                         cliff = rise >= need;
                     } else {
@@ -238,7 +244,7 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
                     // A ledge on the face: level with a neighbour across the slope, a shelf a block or more deep. In a wet
                     // climate under the tree line soil holds on it and plants with it, as on the green ledges of the
                     // cliffs of Madeira and the Faroes, while the face above and below it stays bare.
-                    if (cliff && WorldgenRevision.has(WorldgenRevision.GREEN_LEDGES)) {
+                    if (cliff && !rotted && WorldgenRevision.has(WorldgenRevision.GREEN_LEDGES)) {
                         double hold = GeyserConfig.LEDGE_GREENING.get() * green(here, x, z, ground);
                         if (hold > 0.0 && ledge(lx, lz, ground, Math.abs(spanX) >= Math.abs(spanZ))
                                 && 0.5 + 0.5 * ValueNoise.noise(x + 7121, z - 3307, LEDGE_GRAIN) < hold) {
@@ -406,6 +412,7 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
             put(Rock.ANDESITE, Blocks.ANDESITE);
             put(Rock.TUFF, Blocks.TUFF);
             put(Rock.RHYOLITE, ModBlocks.RHYOLITE.get());
+            put(Rock.ALTERED_RHYOLITE, ModBlocks.ALTERED_RHYOLITE.get());
             put(Rock.BASALT, Blocks.BASALT);
             put(Rock.SMOOTH_BASALT, Blocks.SMOOTH_BASALT);
             put(Rock.BLACKSTONE, Blocks.BLACKSTONE);

@@ -725,6 +725,15 @@ public final class VolcanoField {
      * kilometres from it.
      */
     private static boolean nearNamed(Site site) {
+        // Yellowstone's swell is its own volcano's: no other stands on it.
+        var yellowstone = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.site();
+        if (yellowstone != null) {
+            double keep = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.SWELL
+                    + com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.SWELL_FADE
+                    + Math.max(site.reach(), site.edificeReach()) + QUIET_MARGIN;
+            double dx = site.x() - yellowstone.x(), dz = site.z() - yellowstone.z();
+            if (dx * dx + dz * dz < keep * keep) return true;
+        }
         if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.NAMED_QUIET)) return false;
         if (!com.jeladastudios.ftsgeology.worldgen.terrain.DemLibrary.landmarksReady()) return false;

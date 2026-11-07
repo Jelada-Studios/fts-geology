@@ -168,6 +168,9 @@ public final class SurfaceFeatures {
                 <= com.jeladastudios.ftsgeology.volcano.VolcanoField.FOOT_CLUSTER_R) {
             springChance = Math.max(springChance, FOOT_CLUSTER_CHANCE);
         }
+        // Yellowstone's geyser basins are crowded with springs, whatever the plates say.
+        double yellowstone = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.thermal(centreX, centreZ);
+        if (yellowstone > 0) springChance = Math.max(springChance, YELLOWSTONE_SPRINGS * yellowstone);
         EXPECTED_SPRINGS.add(Math.min(1.0, springChance));
         // The water has to be there too: on a spring line the table reaches the surface and every spring can; the
         // deeper the dry ground above it, the fewer come up. Asked only once the dice have fallen for a spring: a
@@ -175,6 +178,7 @@ public final class SurfaceFeatures {
         // the server thread when every chunk asked.
         // A basin's giant pool, where its middle is in this chunk (GIANT_POOLS): before the chunk's own spring, its own dice.
         GiantPools.tryChunk(level, cp);
+        yellowstoneSpots(level, cp, minY, chamberH, maxY, rng);
         if (rng.nextDouble() < springChance && waterAllows(level, centreX, centreZ, rng)) {
             generateHotSpring(level, cp, rng);
         }
@@ -191,7 +195,7 @@ public final class SurfaceFeatures {
         lap(5, t);
 
         // One candidate column per chunk keeps density low and cost bounded.
-        double chance = GeyserConfig.CHAMBER_SPAWN_CHANCE.get() * fit.geyser();
+        double chance = Math.max(GeyserConfig.CHAMBER_SPAWN_CHANCE.get() * fit.geyser(), YELLOWSTONE_GEYSERS * yellowstone);
         if (chance <= 0 || rng.nextDouble() >= chance) return 0;
 
         int localX = rng.nextInt(12) + 2; // keep away from chunk borders (2..13)
@@ -389,6 +393,42 @@ public final class SurfaceFeatures {
      * Weighted size roll: most vents are small short-lived spouters, a few are mid-sized,
      * and large hour-long geysers are rare landmarks.
      */
+    /** The chance of a hot spring, and of a cored geyser, a chunk has in the middle of a Yellowstone geyser basin. */
+    static final double YELLOWSTONE_SPRINGS = 0.45, YELLOWSTONE_GEYSERS = 0.15;
+    /** How far round its spot Mammoth's terraces cover the hillside, blocks. */
+    static final int MAMMOTH_REACH = 60;
+
+    /**
+     * Yellowstone's named places, each built where its spot falls in this chunk: Old Faithful (the largest cored
+     * geyser), Grand Prismatic (a giant pool) and Mammoth's travertine terraces.
+     */
+    private static void yellowstoneSpots(ServerLevel level, ChunkPos cp, int minY, int chamberH, int maxY, RandomSource rng) {
+        if (!com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.enabled()) return;
+        for (int which = 0; which < 3; which++) {
+            int[] at = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.spot(which);
+            if (at == null) continue;
+            // Mammoth's hillside is laid a chunk at a time, by every chunk it covers.
+            if (which == com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.MAMMOTH) {
+                TravertineTerraces.mammothChunk(level, cp, at[0], at[1], MAMMOTH_REACH);
+                continue;
+            }
+            if (at[0] >> 4 != cp.x || at[1] >> 4 != cp.z) continue;
+            boolean built = switch (which) {
+                case com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.GRAND_PRISMATIC ->
+                        HotSpringSites.placeGiantAt(level, at[0], at[1], true);
+                default -> {
+                    BlockPos core = new BlockPos(at[0], minY + 1, at[1]);
+                    if (core.getY() + chamberH >= maxY || !columnIsCarvable(level, core, chamberH, maxY)) yield false;
+                    buildSystem(level, core, chamberH, 20, rng, com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                            com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_MUD));
+                    yield true;
+                }
+            };
+            GeysersMod.LOGGER.info("Yellowstone: {} at {}, {}: {}", which == 0 ? "Old Faithful" : "Grand Prismatic",
+                    at[0], at[1], built ? "built" : "refused");
+        }
+    }
+
     static int pickMagnitude(RandomSource rng) {
         double r = rng.nextDouble();
         if (r < 0.75) return 5 + rng.nextInt(3);   // 5–7   common

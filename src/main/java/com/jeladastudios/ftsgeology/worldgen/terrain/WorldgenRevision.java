@@ -534,8 +534,13 @@ public final class WorldgenRevision {
      * the rest stand with their white collars (DeadTrees.column).
      */
     public static final int FEWER_SNAGS = 58;
+    /**
+     * Each relief world has its Yellowstone: a great caldera on the hot spot's swell, its lake, domes, canyon and
+     * geyser basins laid out as on the real map at about a third of its size (ReliefYellowstone).
+     */
+    public static final int YELLOWSTONE = 59;
     /** What a world made now gets. */
-    public static final int CURRENT = 58;
+    public static final int CURRENT = 59;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

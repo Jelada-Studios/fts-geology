@@ -70,6 +70,8 @@ public final class ModItems {
 
     public static final DeferredHolder<Item, Item> RHYOLITE = ITEMS.register("rhyolite",
             () -> new BlockItem(ModBlocks.RHYOLITE.get(), new Item.Properties()));
+    public static final DeferredHolder<Item, Item> ALTERED_RHYOLITE = ITEMS.register("altered_rhyolite",
+            () -> new BlockItem(ModBlocks.ALTERED_RHYOLITE.get(), new Item.Properties()));
 
     public static final DeferredHolder<Item, Item> GABBRO = ITEMS.register("gabbro",
             () -> new BlockItem(ModBlocks.GABBRO.get(), new Item.Properties()));
