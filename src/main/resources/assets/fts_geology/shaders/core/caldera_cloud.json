@@ -1,9 +1,4 @@
 {
-  "blend": {
-    "func": "add",
-    "srcrgb": "srcalpha",
-    "dstrgb": "1-srcalpha"
-  },
   "vertex": "fts_geology:caldera_cloud",
   "fragment": "fts_geology:caldera_cloud",
   "attributes": [
@@ -95,14 +90,6 @@
       ]
     },
     {
-      "name": "PlumeTime",
-      "type": "float",
-      "count": 1,
-      "values": [
-        0
-      ]
-    },
-    {
       "name": "Opacity",
       "type": "float",
       "count": 1,
@@ -124,16 +111,6 @@
       "count": 1,
       "values": [
         1
-      ]
-    },
-    {
-      "name": "Ignition",
-      "type": "float",
-      "count": 3,
-      "values": [
-        0,
-        0,
-        0
       ]
     },
     {
@@ -185,6 +162,69 @@
       "count": 1,
       "values": [
         2
+      ]
+    },
+    {
+      "name": "Clock",
+      "type": "float",
+      "count": 4,
+      "values": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "SunDir",
+      "type": "float",
+      "count": 3,
+      "values": [
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "name": "SunColor",
+      "type": "float",
+      "count": 3,
+      "values": [
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "name": "SkyColor",
+      "type": "float",
+      "count": 3,
+      "values": [
+        0.5,
+        0.6,
+        0.8
+      ]
+    },
+    {
+      "name": "VentsA",
+      "type": "float",
+      "count": 4,
+      "values": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "name": "VentsB",
+      "type": "float",
+      "count": 4,
+      "values": [
+        0,
+        0,
+        0,
+        0
       ]
     }
   ]

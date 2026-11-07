@@ -28,16 +28,21 @@ public final class CalderaPreview {
     private CalderaPreview() {}
 
     public static LiteralArgumentBuilder<CommandSourceStack> command() {
-        return Commands.literal("caldera_preview").executes(ctx -> start(ctx.getSource()))
-                .then(Commands.literal("stop").executes(ctx -> stop(ctx.getSource())));
+        return Commands.literal("caldera_preview").executes(ctx -> start(ctx.getSource(), 0))
+                .then(Commands.literal("stop").executes(ctx -> stop(ctx.getSource())))
+                // From a later moment of the eruption, seconds in: to look at one stage without waiting for it.
+                .then(Commands.literal("at").then(Commands.argument("seconds",
+                                com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, CalderaTimeline.DURATION / 20))
+                        .executes(ctx -> start(ctx.getSource(),
+                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "seconds")))));
     }
 
-    private static int start(CommandSourceStack source) {
+    private static int start(CommandSourceStack source, int seconds) {
         ServerLevel level = source.getLevel();
         BlockPos origin = BlockPos.containing(source.getPosition());
-        long now = level.getGameTime();
+        long now = level.getGameTime() - seconds * 20L;
         double[] wind = Atmosphere.wind(level, origin.getX(), origin.getZ());
-        long seed = SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), now);
+        long seed = SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), 0xCA1DE7AL);
         CalderaPreviewPacket packet = new CalderaPreviewPacket(level.dimension().location(), origin, now, seed,
                 (float) wind[0], (float) wind[1], true);
         ACTIVE.put(level, packet);
