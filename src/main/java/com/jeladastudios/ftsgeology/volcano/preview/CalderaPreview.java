@@ -150,8 +150,9 @@ public final class CalderaPreview {
     public static void onLevelTick(net.minecraftforge.event.TickEvent.LevelTickEvent event) {
         if (event.phase != net.minecraftforge.event.TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
         CalderaPreviewPacket scene = ACTIVE.get(level);
-        if (scene == null || !com.jeladastudios.ftsgeology.config.GeyserConfig.CALDERA_PREVIEW_IMPACTS.get()) return;
+        if (scene == null) return;
         double seconds = (level.getGameTime() - scene.startTick()) / 20.0;
+        // Over: what was kept for it is let go, impacts or none.
         if (seconds >= CalderaTimeline.DURATION / 20.0) {
             CalderaGround.forget(level);
             STRUCK.remove(scene);
@@ -160,6 +161,7 @@ public final class CalderaPreview {
             CalderaCollapse.forget(scene);
             return;
         }
+        if (!com.jeladastudios.ftsgeology.config.GeyserConfig.CALDERA_PREVIEW_IMPACTS.get()) return;
         CalderaShock.tick(level, scene);
         CalderaFallout.tick(level, scene);
         CalderaCollapse.tick(level, scene);

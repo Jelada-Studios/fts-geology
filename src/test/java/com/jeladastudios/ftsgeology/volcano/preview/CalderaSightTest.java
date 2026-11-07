@@ -75,5 +75,54 @@ class CalderaSightTest {
         assertEquals((cells - 1) * cell, last - first);
         // Wide enough for the farthest bombs and their viewers a few kilometres out.
         assertTrue(last > 2_900);
+        // The far square: as far out as a trail is still drawn.
+        int far = CalderaGround.column(0, CalderaGround.FAR_CELLS - 1, CalderaGround.FAR_CELLS, CalderaGround.FAR_CELL);
+        assertEquals(-far, CalderaGround.column(0, 0, CalderaGround.FAR_CELLS, CalderaGround.FAR_CELL));
+        assertTrue(far > 8_800, "far square reaches " + far);
+        assertTrue(CalderaGround.FAR_CELLS <= com.jeladastudios.ftsgeology.network.CalderaGroundPacket.MOST_CELLS);
+    }
+
+    @Test
+    void ringOrderGoesOutwardOverEveryHeight() {
+        int cells = 9;
+        int[] order = CalderaGround.ringOrder(cells);
+        assertEquals(cells * cells, order.length);
+        boolean[] seen = new boolean[order.length];
+        double before = -1;
+        for (int k : order) {
+            assertFalse(seen[k]);
+            seen[k] = true;
+            double d = Math.hypot(k % cells - 4, k / cells - 4);
+            assertTrue(d >= before - 1e-9, "out of order at " + k);
+            before = d;
+        }
+        assertEquals(4 * cells + 4, order[0]);
+    }
+
+    @Test
+    void unknownHeightsReadAsNothing() {
+        int cells = 3;
+        short[] h = {70, 70, 70, 70, 80, CalderaGround.UNKNOWN, 70, 70, 70};
+        CalderaSight.Grid grid = new CalderaSight.Grid(0, 0, cells, 64, h);
+        assertEquals(80, grid.highest());
+        // Between known heights, read; next to the unknown one, nothing.
+        assertEquals(75, grid.at(-32, 0), 1e-9);
+        assertTrue(Double.isNaN(grid.at(32, 0)));
+        short[] none = new short[4];
+        java.util.Arrays.fill(none, CalderaGround.UNKNOWN);
+        assertEquals(Integer.MIN_VALUE, new CalderaSight.Grid(0, 0, 2, 64, none).highest());
+    }
+
+    @Test
+    void aBigPuffShowsOverTheRidgeItsMiddleIsUnder() {
+        // A flat-topped ridge at 200 from x 900 to 1,200; a level line six blocks under its top: a point at the end is
+        // hidden, a puff sixty blocks across partly not.
+        CalderaSight.Ground mesa = (x, z) -> x >= 900 && x <= 1_200 ? 200 : 70;
+        float point = CalderaSight.visibility(mesa, 260, 0, 194, 0, 2_100, 194, 0, 16);
+        float puff = CalderaSight.visibility(mesa, 260, 0, 194, 0, 2_100, 194, 0, 16, 60);
+        assertTrue(point < 0.05f, "point " + point);
+        assertTrue(puff > point + 0.1f && puff < 1f, "puff " + puff);
+        // A small one is as a point.
+        assertEquals(point, CalderaSight.visibility(mesa, 260, 0, 194, 0, 2_100, 194, 0, 16, 2), 1e-6f);
     }
 }
