@@ -168,17 +168,11 @@ float umbrellaShape(vec3 p, out float size) {
     float th = 0.16 + 0.30 * sqrt(max(0.0, 1.0 - e * e)) * min(1.0, u * 1.5);
     float mid = NEUTRAL + 0.15 * (1.0 - min(e, 1.0));
     size = th * 1.4;
-    umbrellaUnder = sat((mid - p.y) / th);
-    // Under the grown umbrella's middle ring, round pouches hanging from its underside (mammatus): one read of the
-    // noise, and only in the layer just under the umbrella, so the march through open air pays nothing for them.
-    float hang = 0.0;
-    if (p.y < mid && mid - p.y < th + 0.6 && e < 0.95 && u > 0.6) {
-        vec2 m = middle * 1.4;
-        float pouch = dome(smoothNoise(vec3(m.x, Seed * 3.1 + 0.4, m.y)).b, 0.6);
-        hang = 0.09 * pouch * smoothstep(0.25, 0.55, e) * (1.0 - smoothstep(0.75, 0.95, e)) * smoothstep(0.6, 1.5, u)
-                * sat((mid - p.y) / 0.08);
-    }
-    return min(th + hang - abs(p.y - mid), (u - rho) * 0.7);
+    // The lower half of the umbrella away from its rim: the rim stands up as a wall and is lit as one.
+    umbrellaUnder = sat((mid - p.y) / th) * (1.0 - smoothstep(0.7, 0.95, e));
+    // No pouches (mammatus) hang from the underside: tried as one more read of the noise in the layer under the
+    // umbrella, they cost a fifth of the frame looking up from under it and could hardly be told from the lobes.
+    return min(th - abs(p.y - mid), (u - rho) * 0.7);
 }
 
 float surgeShape(vec3 p, float ground, out float e, out float size) {
@@ -187,9 +181,14 @@ float surgeShape(vec3 p, float ground, out float e, out float size) {
     if (Shape.y <= 0.02 || Linger.y <= 0.02) return -10.0;
     e = length(p.xz / Shape.yz);
     float h = p.y - ground;
-    float wall = 0.06 + 0.20 * smoothstep(0.55, 0.97, e) + 0.08 * sat(Shape.y / 2.0);
-    // Clouds lofting off the hot current behind its front, round-topped.
-    float loft = smoothstep(0.15, 0.85, texture(Noise, vec3(p.xz * 0.3, Seed + 0.5)).r);
+    // Clouds lofting off the hot current behind its front: a round hump over each cell of cellular noise, so each
+    // rises as a separate rounded thermal. (Read as plateaus of the billow noise they stood up as tall smooth-sided
+    // tents near the eye.) The same read gives the front its own heads, taller and lower along it: a front of one
+    // height all round stood up near the eye as one smooth wall.
+    vec4 n = smoothNoise(vec3(p.x * 0.45, Seed + 0.5, p.z * 0.45));
+    float loft = dome(n.b, 0.75);
+    float wall = 0.06 + 0.20 * smoothstep(0.55, 0.97, e) * (0.45 + 0.9 * smoothstep(0.2, 0.7, n.g))
+            + 0.08 * sat(Shape.y / 2.0);
     float lofting = 0.55 * loft * smoothstep(0.25, 0.7, e) * (1.0 - smoothstep(0.8, 0.97, e)) * sat(Shape.y / 1.5);
     // Sloping down to nothing at the rim, not a cliff.
     float rim = smoothstep(1.06, 0.82, e);
@@ -247,13 +246,17 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
     vec3 q = p - way;
     vec3 qBig = p - way * 0.8;
     vec3 qMid = p - way * 1.35;
-    float bigCell = smoothNoise(qBig * 0.42 + vec3(Seed, 0.0, Seed * 0.7)).b;
+    // The ground current is a few hundred blocks thick, not kilometres: its lobes come
+    // smaller (more to a kilometre), or its front stood up near the eye as one smooth dome the height of a
+    // hill.
+    float fine = 1.0 + 0.8 * lowWeight;
+    float bigCell = smoothNoise(qBig * (0.42 * fine) + vec3(Seed, 0.0, Seed * 0.7)).b;
     float big = dome(bigCell, 0.7);
-    float mid = dome(smoothNoise(TURN * qMid + vec3(0.37, Seed, 0.11)).b, 0.7);
+    float mid = dome(smoothNoise(TURN * (qMid * fine) + vec3(0.37, Seed, 0.11)).b, 0.7);
     // The middle lobes swell and sink back, at a phase that runs out from each big lobe's middle: the surface
     // boils, new lobes pushing up where the last ones sank. No extra read of the noise.
     float swell = 1.0 + 0.18 * sin(Clock.x * 0.21 + bigCell * 8.0 + Seed * 6.283);
-    float s = sd + min(0.6, size * 0.8) * (big - 0.4) + min(0.25, size * 0.8) * (mid - 0.4) * swell;
+    float s = sd + min(0.6, size * 0.8) * (1.0 - 0.4 * lowWeight) * (big - 0.4) + min(0.25, size * 0.8) * (mid - 0.4) * swell;
     // In the crease where lobes meet the sky is half shut out; on a crown it is all there.
     lobeOpen = (0.5 + 0.5 * mid) * (0.72 + 0.28 * big);
     if (quality >= 2) {
@@ -310,9 +313,9 @@ float ventNear(vec2 xz) {
 vec3 ashColour(vec3 p, float lowWeight, float vent, float umbrella, float under, float ground) {
     vec3 column = mix(vec3(0.42, 0.36, 0.31), vec3(0.55, 0.52, 0.49), smoothstep(0.1, 2.6, p.y));
     column *= 1.0 - 0.12 * vent;
-    vec3 spread = mix(vec3(0.68, 0.66, 0.63), vec3(0.52, 0.49, 0.46), under);
+    vec3 spread = mix(vec3(0.58, 0.56, 0.53), vec3(0.52, 0.49, 0.46), under);
     vec3 high = mix(column, spread, umbrella);
-    vec3 current = mix(vec3(0.50, 0.42, 0.34), vec3(0.56, 0.51, 0.46), smoothstep(0.05, 0.4, p.y - ground));
+    vec3 current = mix(vec3(0.45, 0.38, 0.31), vec3(0.53, 0.48, 0.43), smoothstep(0.05, 0.4, p.y - ground));
     return mix(high, current, lowWeight);
 }
 
@@ -334,10 +337,11 @@ vec2 underUmbrella(vec3 p) {
 
 // How much ash lies between p and the sun: steps short to long (one long one where little of it will show). With
 // three steps the first two are short, inside a lobe's own size, so a lobe that stands between p and the sun shades it:
-// the crease on a lobe's far side goes dark, its crown stays lit. The light reads the ash softened (from the lobes'
-// surface value rather than the crisp edge the eye sees), so the shade ramps in over a lobe's flank instead of
-// switching on at one line.
-float sunDepth(vec3 p, int steps) {
+// the crease on a lobe's far side goes dark, its crown stays lit.
+// The short steps count only ash lying deeper in the lobes than p itself (own: p's own surface value): the sample the
+// eye sees sits a little under the surface, and counting the thin layer over it shaded every face, the sunlit ones
+// too, by a third or more. The long step counts all the ash, for the bulk of the column.
+float sunDepth(vec3 p, int steps, float own) {
     float depth = 0.0;
     float along = 0.0;
     float s = steps == 3 ? 0.035 : steps == 2 ? 0.06 : 0.2;
@@ -348,7 +352,8 @@ float sunDepth(vec3 p, int steps) {
         float e, low, ground, size, fire, shell;
         float sd = shapeAt(at, e, low, ground, size);
         density(at, sd, size, e, low, ground, 0, fire, shell);
-        depth += smoothstep(0.0, 0.08, shell) * s;
+        float over = k == steps - 1 ? shell : shell - max(own, 0.0);
+        depth += smoothstep(0.0, 0.08, over) * s;
         s *= grow;
     }
     return depth;
@@ -448,8 +453,8 @@ vec4 groundLight(vec3 offset) {
     vec3 at = Eye + offset;
     vec3 toward = vec3(0.0, 0.28, 0.0) - at;
     float distanceSquared = dot(toward, toward);
-    float flash = Clock.z * 0.40 / (1.0 + distanceSquared * 0.05);
-    float glow = TerrainGlow * nightness * 0.30 / (1.0 + distanceSquared * 0.35);
+    float flash = Clock.z * 0.35 / (1.0 + distanceSquared * 0.05);
+    float glow = TerrainGlow * nightness * 0.20 / (1.0 + distanceSquared * 0.35);
     float lit = min(0.5, flash + glow) * fade;
     if (lit > 0.002) lit *= skyOpen(at);
     vec3 colour = mix(vec3(1.0, 0.46, 0.17), vec3(1.0, 0.83, 0.55), flash / max(0.001, flash + glow));
@@ -521,7 +526,9 @@ void main() {
     if (ray.y < -0.0005) leave = min(leave, (-0.04 - Eye.y) / ray.y);
 
     float cosine = dot(ray, sunDir);
-    float phase = 0.6 * henyey(cosine, 0.45) + 0.4 * henyey(cosine, -0.2);
+    // Ash absorbs much of what it scatters: a softer forward peak than water cloud, so a lobe against the sun gets a
+    // bright rim and not a blown white one.
+    float phase = 0.5 * henyey(cosine, 0.4) + 0.5 * henyey(cosine, -0.15);
     // A fixed subpixel phase breaks up slice contours without frame-to-frame noise.
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     // Lightning in the column: a bolt now and then, somewhere up it.
@@ -599,11 +606,11 @@ void main() {
             float umbrellaShare = shapeUmbrella, ventShare = shapeVent, under = umbrellaUnder;
             // The front samples, the ones the eye sees, step to the sun three times (two inside a lobe's size);
             // the deeper ones, mostly hidden already, fewer.
-            float depth = sunDepth(p, transmittance > 0.6 ? 3 : transmittance > 0.3 ? 2 : 1);
+            float depth = sunDepth(p, transmittance > 0.6 ? 3 : transmittance > 0.3 ? 2 : 1, shell);
             vec2 shaded = underUmbrella(p);
             // The light through the ash keeps its own, softer extinction: thick enough to shade, not to blacken. A
             // crease loses a little of the sun's light too, the share scattered on into it from the lobes round it.
-            float sun = (exp(-depth * 36.0) + 0.32 * exp(-depth * 5.2)) * (1.0 - shaded.x) * mix(1.0, open, 0.2);
+            float sun = 0.85 * (exp(-depth * 36.0) + 0.32 * exp(-depth * 5.2)) * (1.0 - shaded.x) * mix(1.0, open, 0.2);
             float powder = 1.0 - 0.45 * exp(-d * 3.0);
             vec3 sky = mix(SkyColor, vec3(dot(SkyColor, vec3(0.3333))), 0.5);
             // The sky's light comes from above and all round: less into the creases between lobes, and little onto
@@ -613,9 +620,10 @@ void main() {
             vec3 ambient = sky * skyShare + vec3(0.045, 0.042, 0.04) * (0.5 + 0.5 * open);
             vec3 albedo = ashColour(p, lowWeight, ventShare, umbrellaShare, under, groundY);
             vec3 c = albedo * (SunColor * sun * phase * powder + ambient) + FIRE * fire;
-            // Lit from below by the fire at the vents: close round them, and by day hardly at all.
-            c += vec3(1.0, 0.42, 0.14) * Clock.w * 0.35 * exp(-max(p.y, 0.0) / 0.5) * ventNear(p.xz)
-                    * (0.25 + 0.75 * nightness) * albedo;
+            // Lit from below by the fire at the vents: close round them, and by day hardly at all; after dark the glow
+            // climbs a little higher up the column.
+            c += vec3(1.0, 0.42, 0.14) * Clock.w * 0.35 * exp(-max(p.y, 0.0) / (0.5 + 0.35 * nightness))
+                    * ventNear(p.xz) * (0.25 + 0.75 * nightness) * albedo;
             if (bolt > 0.05 && abs(p.y - strikeY) < 0.7) {
                 float bend = (hash31(vec3(floor(p.y * 9.0), strikeBurst, Seed)) - 0.5) * 0.12;
                 float off = length(p.xz - strike - vec2(bend, bend * 0.4));
