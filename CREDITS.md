@@ -41,6 +41,9 @@ CC0 (public domain):
 
 Thank you to both recordists.
 
+The caldera preview's blast, bomb whistle and bomb strikes are from HBM's Nuclear Tech Mod (the 1.20 port,
+`hbm_m`), released under the GNU General Public License v3.0, used with its authors' leave.
+
 ## Built on
 
 - Minecraft Forge, and the MDK it ships with.

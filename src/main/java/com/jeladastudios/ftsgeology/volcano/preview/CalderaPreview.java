@@ -64,6 +64,8 @@ public final class CalderaPreview {
         if (was != null) {
             STRUCK.remove(was);
             CalderaShock.forget(was);
+            CalderaFallout.forget(was);
+            CalderaCollapse.forget(was);
         }
         broadcast(level, new CalderaPreviewPacket(level.dimension().location(), BlockPos.ZERO, 0, 0, 0, 0, false));
         source.sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.stop"), false);
@@ -116,9 +118,13 @@ public final class CalderaPreview {
         if (seconds >= CalderaTimeline.DURATION / 20.0) {
             STRUCK.remove(scene);
             CalderaShock.forget(scene);
+            CalderaFallout.forget(scene);
+            CalderaCollapse.forget(scene);
             return;
         }
         CalderaShock.tick(level, scene);
+        CalderaFallout.tick(level, scene);
+        CalderaCollapse.tick(level, scene);
         java.util.List<CalderaScene.Bomb> bombs = BOMBS.computeIfAbsent(scene.seed(),
                 s -> CalderaScene.bombs(s, CalderaTimeline.IGNITION_TICK / 20.0));
         java.util.BitSet struck = STRUCK.computeIfAbsent(scene, s -> new java.util.BitSet());
@@ -142,14 +148,43 @@ public final class CalderaPreview {
                     column.getX(), column.getZ());
             if (oy + at[1] > ground && t <= bomb.flight()) continue;
             struck.set(n);
-            // A fist-sized bomb a pit two or three blocks across, a house-sized one a crater of ten or more.
-            float power = 1.4f + 3.8f * (float) bomb.size();
+            // A fist-sized bomb a pit two or three blocks across; the biggest a crater up to twenty.
+            BlockPos landing = new BlockPos(column.getX(), ground, column.getZ());
+            if (bomb.size() > 0.6) carve(level, landing, (int) Math.round(3 + 7 * bomb.size()));
+            float power = (float) (1.4 + 3.0 * Math.min(bomb.size(), 0.6) / 0.6);
             level.explode(null, column.getX() + 0.5, ground + 0.5, column.getZ() + 0.5, power, true,
                     net.minecraft.world.level.Level.ExplosionInteraction.BLOCK);
         }
     }
 
     private static final Map<Long, java.util.List<CalderaScene.Bomb>> BOMBS = new HashMap<>();
+
+    /**
+     * A bowl blown out of the ground, after HBM's {@code ShockwaveGenerator}: everything within a sphere's lower part,
+     * deepest at the middle and shelving to the rim, with a ragged edge. Leaves bedrock and what players built.
+     */
+    private static void carve(ServerLevel level, BlockPos centre, int radius) {
+        net.minecraft.util.RandomSource rng = level.getRandom();
+        double depth = radius * 0.6;
+        it.unimi.dsi.fastutil.longs.LongSet built = com.jeladastudios.ftsgeology.quake.PlayerBuilt.inChunk(
+                level, centre.getX() >> 4, centre.getZ() >> 4);
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                double r = Math.sqrt(dx * dx + dz * dz);
+                if (r > radius) continue;
+                double floor = depth * Math.cos(r / radius * Math.PI / 2) + (rng.nextDouble() - 0.5) * 1.5;
+                for (int dy = (int) Math.ceil(-floor); dy <= radius / 2; dy++) {
+                    m.set(centre.getX() + dx, centre.getY() + dy, centre.getZ() + dz);
+                    if (!level.hasChunkAt(m)) break;
+                    net.minecraft.world.level.block.state.BlockState s = level.getBlockState(m);
+                    if (s.isAir() || s.is(net.minecraft.world.level.block.Blocks.BEDROCK) || s.getDestroySpeed(level, m) < 0
+                            || built.contains(m.asLong())) continue;
+                    level.setBlock(m, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+                }
+            }
+        }
+    }
 
     @SubscribeEvent
     public static void onUnload(LevelEvent.Unload event) {

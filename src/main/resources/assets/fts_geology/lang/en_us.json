@@ -1143,5 +1143,8 @@
   "screen.fts_geology.client_config.shaderOvercast": "Overcast sky under shaders",
   "screen.fts_geology.client_config.shaderOvercast.tooltip": "Under a shader pack, the sky is fully overcast wherever it really rains where you stand.",
   "command.fts_geology.caldera_preview.start": "Caldera preview started at %s, %s, %s.",
-  "command.fts_geology.caldera_preview.stop": "Caldera preview stopped."
+  "command.fts_geology.caldera_preview.stop": "Caldera preview stopped.",
+  "subtitles.fts_geology.caldera_blast": "Eruption blast",
+  "subtitles.fts_geology.caldera_bomb_whistle": "Volcanic bomb whistles",
+  "subtitles.fts_geology.caldera_bomb": "Volcanic bomb strikes"
 }

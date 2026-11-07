@@ -95,6 +95,27 @@ public final class ClientCalderaPreview {
         Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
         ClientCalderaBombs.tick(mc.level, scene, age / 20, eye);
         ClientCalderaBombs.dust(mc.level, scene, (age - CalderaTimeline.IGNITION_TICK) / 20, eye);
+        ashFalling(mc.level, scene, age, eye);
+    }
+
+    /** Ash flakes drifting down round the viewer while the umbrella is overhead, thicker nearer the vent. */
+    private static void ashFalling(ClientLevel level, CalderaPreviewPacket scene, double age, Vec3 eye) {
+        double umbrella = CalderaTimeline.UMBRELLA_RADIUS * CalderaTimeline.at(age).umbrella();
+        if (umbrella <= 0) return;
+        double drift = Math.min(age, 4_000);
+        double ux = scene.origin().getX() + 0.5 + scene.windX() * drift * 0.55;
+        double uz = scene.origin().getZ() + 0.5 + scene.windZ() * drift * 0.55;
+        double rate = com.jeladastudios.ftsgeology.volcano.preview.CalderaFallout.ashRate(
+                Math.hypot(eye.x - ux, eye.z - uz), umbrella);
+        if (rate <= 0) return;
+        net.minecraft.util.RandomSource rng = level.getRandom();
+        int flakes = (int) (rate * 14 + rng.nextDouble());
+        for (int k = 0; k < flakes; k++) {
+            double x = eye.x + (rng.nextDouble() - 0.5) * 48, z = eye.z + (rng.nextDouble() - 0.5) * 48;
+            double y = eye.y + 6 + rng.nextDouble() * 18;
+            level.addParticle(com.jeladastudios.ftsgeology.registry.ModParticles.ASH_FLAKE.get(), x, y, z,
+                    (rng.nextDouble() - 0.5) * 0.02, -0.04 - rng.nextDouble() * 0.03, (rng.nextDouble() - 0.5) * 0.02);
+        }
     }
 
     @SubscribeEvent
@@ -405,16 +426,11 @@ public final class ClientCalderaPreview {
         float near = (float) Math.exp(-distance / 5_000);
         ClientShake.add(0.6f + 2.4f * near, 50 + (int) (40 * near), 1.6f);
         float loud = 0.45f + 0.55f * near;
-        // HBM's mini-nuke blast when that mod is there, its larger one under it; vanilla's, deepened, without it.
-        boolean hbm = ClientCalderaBombs.sound("mukeexplosion", null) != null;
-        level.playLocalSound(eye.x, eye.y, eye.z, ClientCalderaBombs.sound("mukeexplosion",
-                net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE), net.minecraft.sounds.SoundSource.WEATHER, loud,
-                hbm ? 0.85f : 0.5f, false);
-        if (hbm) {
-            level.playLocalSound(eye.x, eye.y, eye.z, ClientCalderaBombs.sound("nuclear_explosion",
-                    net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE), net.minecraft.sounds.SoundSource.WEATHER,
-                    loud * 0.8f, 0.8f, false);
-        }
+        // The blast, and under it a long deep roll.
+        level.playLocalSound(eye.x, eye.y, eye.z, com.jeladastudios.ftsgeology.registry.ModSounds.CALDERA_BLAST.get(),
+                net.minecraft.sounds.SoundSource.WEATHER, loud, 0.85f, false);
+        level.playLocalSound(eye.x, eye.y, eye.z, com.jeladastudios.ftsgeology.registry.ModSounds.CALDERA_BLAST_DEEP.get(),
+                net.minecraft.sounds.SoundSource.WEATHER, loud * 0.8f, 0.8f, false);
         level.playLocalSound(eye.x, eye.y, eye.z, net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER,
                 net.minecraft.sounds.SoundSource.WEATHER, loud, 0.55f, false);
         level.playLocalSound(eye.x, eye.y, eye.z, com.jeladastudios.ftsgeology.registry.ModSounds.QUAKE_RUMBLE.get(),
