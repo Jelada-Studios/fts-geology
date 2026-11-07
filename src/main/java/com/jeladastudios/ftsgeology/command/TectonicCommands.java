@@ -61,6 +61,7 @@ public final class TectonicCommands {
                         .then(Commands.literal("plate").executes(InspectCommands::plate))
                         .then(com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.command())
                         .then(com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.yellowstone())
+                        .then(com.jeladastudios.ftsgeology.volcano.preview.AshVeil.command())
                         .then(Commands.literal("suitability").executes(InspectCommands::suitability))
                         .then(Commands.literal("column").executes(InspectCommands::column))
                         .then(Commands.literal("soil").executes(InspectCommands::soil))

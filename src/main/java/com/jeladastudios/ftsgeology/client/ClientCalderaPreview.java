@@ -68,6 +68,11 @@ public final class ClientCalderaPreview {
 
     private ClientCalderaPreview() {}
 
+    /** The scene being shown, or null: for the sky its umbrella darkens (ClientAshSky). */
+    static CalderaPreviewPacket scene() {
+        return active;
+    }
+
     public static void receive(CalderaPreviewPacket packet) {
         active = packet.active() ? packet : null;
         if (active == null) {
@@ -102,11 +107,10 @@ public final class ClientCalderaPreview {
     private static void ashFalling(ClientLevel level, CalderaPreviewPacket scene, double age, Vec3 eye) {
         double umbrella = CalderaTimeline.UMBRELLA_RADIUS * CalderaTimeline.at(age).umbrella();
         if (umbrella <= 0) return;
-        double drift = Math.min(age, 4_000);
-        double ux = scene.origin().getX() + 0.5 + scene.windX() * drift * 0.55;
-        double uz = scene.origin().getZ() + 0.5 + scene.windZ() * drift * 0.55;
+        double[] middle = com.jeladastudios.ftsgeology.volcano.preview.AshSky.umbrellaMiddle(
+                scene.origin().getX() + 0.5, scene.origin().getZ() + 0.5, scene.windX(), scene.windZ(), age);
         double rate = com.jeladastudios.ftsgeology.volcano.preview.CalderaFallout.ashRate(
-                Math.hypot(eye.x - ux, eye.z - uz), umbrella);
+                Math.hypot(eye.x - middle[0], eye.z - middle[1]), umbrella);
         if (rate <= 0) return;
         net.minecraft.util.RandomSource rng = level.getRandom();
         int flakes = (int) (rate * 14 + rng.nextDouble());

@@ -48,7 +48,8 @@
     "SoundStreamsMixin",
     "RiverFlowRenderMixin",
     "EmbeddiumRiverFlowMixin",
-    "GasFurnaceSmokeMixin"
+    "GasFurnaceSmokeMixin",
+    "ClientLevelAshSkyMixin"
   ],
   "injectors": {
     "defaultRequire": 1

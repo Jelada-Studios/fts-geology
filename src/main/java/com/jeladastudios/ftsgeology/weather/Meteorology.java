@@ -90,14 +90,18 @@ public final class Meteorology {
      * the world's snow line and belts are drawn from, on the same day of the year, so a day's mean reads half a degree
      * at the snow line whatever the biome; in another's it is the biome's. What the air does goes on neither: see
      * {@link Atmosphere#temperatureAt}.
+     *
+     * <p>Under a caldera's ash veil it reads a few degrees colder, the sun kept off (a volcanic winter): on the
+     * thermometers and their forecasts only, so that the snow, the crops and the air's own water go on as they were.</p>
      */
     private static double temperatureAt(ServerLevel level, BlockPos pos, long ahead, double rain) {
+        double winter = com.jeladastudios.ftsgeology.volcano.preview.AshVeil.cooling(level, pos, ahead);
         if (!com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) {
-            return readTemperature(level, pos, Atmosphere.temperatureAt(level, pos, ahead, rain));
+            return readTemperature(level, pos, Atmosphere.temperatureAt(level, pos, ahead, rain)) - winter;
         }
         double today = com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.today(level, pos,
                 com.jeladastudios.ftsgeology.worldgen.SeasonLine.warmthToday());
-        return Atmosphere.withWeather(level, pos, ahead, rain, today);
+        return Atmosphere.withWeather(level, pos, ahead, rain, today) - winter;
     }
 
     public static double humidity(ServerLevel level, BlockPos pos) {

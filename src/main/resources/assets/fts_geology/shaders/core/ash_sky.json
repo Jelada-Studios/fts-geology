@@ -1,0 +1,31 @@
+{
+  "vertex": "fts_geology:caldera_cloud",
+  "fragment": "fts_geology:ash_sky",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [],
+  "uniforms": [
+    {
+      "name": "InverseProjection",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    },
+    {
+      "name": "ViewToWorld",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    },
+    { "name": "EyeY", "type": "float", "count": 1, "values": [0] },
+    { "name": "LayerHeight", "type": "float", "count": 1, "values": [384] },
+    { "name": "LayerOffset", "type": "float", "count": 2, "values": [0, 0] },
+    { "name": "LayerScale", "type": "float", "count": 1, "values": [1500] },
+    { "name": "Share", "type": "float", "count": 1, "values": [0] },
+    { "name": "Layer", "type": "float", "count": 1, "values": [0] },
+    { "name": "SkyFogColor", "type": "float", "count": 3, "values": [0.6, 0.7, 0.9] },
+    { "name": "AshColor", "type": "float", "count": 3, "values": [0.4, 0.4, 0.4] },
+    { "name": "Pass", "type": "int", "count": 1, "values": [0] }
+  ]
+}

@@ -38,6 +38,8 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.DoubleValue YELLOWSTONE_ERUPTION_DAYS_MIN;
     public static final ForgeConfigSpec.DoubleValue YELLOWSTONE_ERUPTION_DAYS_MAX;
     public static final ForgeConfigSpec.DoubleValue YELLOWSTONE_UNREST_DAYS;
+    public static final ForgeConfigSpec.IntValue ASH_VEIL_THICK_DAYS;        // a caldera's ash veil, thick
+    public static final ForgeConfigSpec.IntValue ASH_VEIL_THIN_DAYS;         // and thin after
     public static final ForgeConfigSpec.DoubleValue VENT_FORCE_BREACH_PRESSURE; // P needed to blast a hard cap
     public static final ForgeConfigSpec.BooleanValue VENT_LAUNCHES_PLUGS;       // an eruption throws a thin plug out
 
@@ -655,6 +657,17 @@ public final class GeyserConfig {
         YELLOWSTONE_UNREST_DAYS = b
                 .comment("How many game days the earthquake swarms under Yellowstone go on before it erupts.")
                 .defineInRange("yellowstoneUnrestDays", 2.0, 0.05, 30.0);
+        ASH_VEIL_THICK_DAYS = b
+                .comment("In-game days the ash veil of a caldera eruption (/geology caldera_preview, /geology yellowstone",
+                        "erupt) keeps the sky dark after its main blast: over the first day it spreads out from the caldera",
+                        "across the world, then hangs there, a brown-grey overcast that never rains, dimming the daylight",
+                        "and keeping the sun, moon and stars out, and reading a few degrees colder on the thermometers.",
+                        "0 with ashVeilThinDays 0 leaves the sky alone after the scene. /geology ashveil clear ends one.")
+                .defineInRange("ashVeilThickDays", 4, 0, 365);
+        ASH_VEIL_THIN_DAYS = b
+                .comment("In-game days the ash veil hangs on thinned after its thick days, the sun showing dimly through",
+                        "it, before the sky clears.")
+                .defineInRange("ashVeilThinDays", 25, 0, 365);
         b.pop();
 
         b.push("cycle");
