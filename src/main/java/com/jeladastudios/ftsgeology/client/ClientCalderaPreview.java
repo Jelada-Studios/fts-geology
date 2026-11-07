@@ -2,9 +2,13 @@ package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.network.CalderaPreviewPacket;
+import com.jeladastudios.ftsgeology.volcano.preview.CalderaScene;
 import com.jeladastudios.ftsgeology.volcano.preview.CalderaTimeline;
+import com.jeladastudios.ftsgeology.volcano.preview.CloudNoise;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.shaders.ProgramManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -23,15 +27,44 @@ import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL13;
+import org.lwjgl.opengl.GL20;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.system.MemoryUtil;
 
-/** Integrates a single world-space ash volume behind the terrain, independently of the chunk range. */
+import java.nio.ByteBuffer;
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * Draws the caldera preview: one world-space volume of ash, marched per pixel by the {@code caldera_cloud} shader,
+ * independently of the chunk range.
+ *
+ * <p>Without a shader pack it is drawn twice a frame: once right after the sky, whole, so the terrain drawn later hides
+ * what stands behind it (Distant Horizons' far terrain too); and once after the level, only over the terrain and only
+ * the part of the volume in front of it, with the light the blast throws on the ground. With a shader pack the sky
+ * pass is not ours to use, and the late pass draws the whole, stopped at the terrain's depth.</p>
+ *
+ * <p>The shape is carved from a repeating cube of cellular noise ({@link CloudNoise}), made once off the render thread
+ * and kept on the graphics card as a 3D texture. Light comes from the game's own sun or moon, through the cloud.</p>
+ */
 @Mod.EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
 public final class ClientCalderaPreview {
     private static final double BLOCKS_PER_UNIT = 1_000;
     private static final Matrix4f INVERSE_PROJECTION = new Matrix4f();
     private static final Matrix4f VIEW_TO_WORLD = new Matrix4f();
+    /** The texture unit the noise cube is bound to, clear of the samplers the shader instance binds itself. */
+    private static final int NOISE_UNIT = 6;
     private static CalderaPreviewPacket active;
     private static TextureTarget depthCopy;
+    /** Pixels across the ash's own picture at most. */
+    private static final int MAX_WIDTH = 800;
+    /** The half-size picture of the ash. */
+    private static TextureTarget half;
+    private static final int[] VIEWPORT = new int[4];
+    private static CompletableFuture<byte[]> noiseMaking;
+    private static int noiseTexture;
 
     private ClientCalderaPreview() {}
 
@@ -57,16 +90,17 @@ public final class ClientCalderaPreview {
         if (sky && shaderPack) return;
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null || !level.dimension().location().equals(scene.dimension())) return;
-        double age = level.getGameTime() - scene.startTick() + event.getPartialTick();
+        float partial = event.getPartialTick();
+        double age = level.getGameTime() - scene.startTick() + partial;
         if (age >= CalderaTimeline.DURATION) {
             active = null;
             releaseDepth();
             return;
         }
+        if (!noiseReady()) return;
 
         CalderaTimeline.Frame frame = CalderaTimeline.at(age);
-        if (frame.opacity() <= 0
-                || afterLevel && !shaderPack && frame.flash() + frame.terrainGlow() < 0.004) return;
+        if (frame.opacity() <= 0) return;
         Vec3 eye = event.getCamera().getPosition();
         double x = eye.x - (scene.origin().getX() + 0.5);
         double y = eye.y - scene.origin().getY();
@@ -88,46 +122,143 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("RayScale").set(1 / projection.m00(), 1 / projection.m11());
         shader.safeGetUniform("WaveSpeed").set(units(CalderaTimeline.WAVE_BLOCKS_PER_SECOND));
         shader.safeGetUniform("Eye").set(units(x), units(y), units(z));
-        double drift = Math.max(0, Math.min(age, 2_000));
+        double drift = Math.max(0, Math.min(age, 4_000));
         shader.safeGetUniform("Drift").set(units(scene.windX() * drift), units(scene.windZ() * drift));
         shader.safeGetUniform("Shape").set(units(CalderaTimeline.COLUMN_HEIGHT * frame.rise()),
                 units(CalderaTimeline.FRONT_X * frame.front()), units(CalderaTimeline.FRONT_Z * frame.front()),
                 units(CalderaTimeline.UMBRELLA_RADIUS * frame.umbrella()));
-        shader.safeGetUniform("PlumeTime").set((float) (age / 20));
+        shader.safeGetUniform("Clock").set((float) frame.ageSeconds(), (float) frame.blastSeconds(),
+                (float) frame.flash(), (float) frame.fire());
         shader.safeGetUniform("Opacity").set((float) frame.opacity());
-        shader.safeGetUniform("Seed").set((float) (scene.seed() & 0xFFFF) / 1024);
+        shader.safeGetUniform("Seed").set((float) (scene.seed() & 0xFFFF) / 65536f);
         shader.safeGetUniform("Detail").set((float) Math.max(0, Math.min(1, (9_000 - distance) / 7_000)));
-        shader.safeGetUniform("Ignition").set((float) frame.prelude(), (float) frame.flash(),
-                (float) frame.blastSeconds());
         shader.safeGetUniform("TerrainGlow").set((float) frame.terrainGlow());
-        shader.safeGetUniform("Pass").set(sky ? 0 : shaderPack ? 2 : 1);
+        float daylight = setLight(shader, level, eye, partial);
+        double[] v0 = CalderaScene.vent(scene.seed(), 0), v1 = CalderaScene.vent(scene.seed(), 1);
+        double[] v2 = CalderaScene.vent(scene.seed(), 2), v3 = CalderaScene.vent(scene.seed(), 3);
+        shader.safeGetUniform("VentsA").set(units(v0[0]), units(v0[1]), units(v1[0]), units(v1[1]));
+        shader.safeGetUniform("VentsB").set(units(v2[0]), units(v2[1]), units(v3[0]), units(v3[1]));
+        shader.safeGetUniform("Pass").set(shaderPack ? 2 : sky ? 0 : 1);
+
+        // The ground's top round the viewer, read once a frame: where the ground current runs, and where the light
+        // of the blast falls on the open ground and not into caves.
+        if (sky || shaderPack) refreshMask(level, eye);
+        if (mask == null) return;
+        shader.setSampler("SurfaceMask", mask.getId());
+        shader.safeGetUniform("MaskCorner").set((float) (maskX - (scene.origin().getX() + 0.5)),
+                (float) (scene.origin().getY() - level.getMinBuildHeight()),
+                (float) (maskZ - (scene.origin().getZ() + 0.5)));
+        shader.safeGetUniform("MaskCell").set((float) MASK_CELL);
+        // Whatever framebuffer the pass found bound (a shader pack's own, or the main one) gets the result back.
+        int framebuffer = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
+        GL11.glGetIntegerv(GL11.GL_VIEWPORT, VIEWPORT);
+        RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         if (afterLevel) {
-            RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
             if (main.getDepthTextureId() <= 0) return;
             shader.setSampler("SceneDepth", snapshotDepth(main));
-            // The light falls on the ground's top, not into the caves and overhangs under it.
-            refreshMask(level, eye);
-            shader.setSampler("SurfaceMask", mask.getId());
-            shader.safeGetUniform("MaskCorner").set((float) (maskX - (scene.origin().getX() + 0.5)),
-                    (float) (scene.origin().getY() - level.getMinBuildHeight()),
-                    (float) (maskZ - (scene.origin().getZ() + 0.5)));
-            shader.safeGetUniform("MaskCell").set((float) MASK_CELL);
+        } else {
+            shader.setSampler("SceneDepth", mask.getId());   // unread in the sky pass; any 2D texture will do
         }
-        draw(shader);
+        try {
+            drawHalf(shader, main);
+        } finally {
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
+            GlStateManager._viewport(VIEWPORT[0], VIEWPORT[1], VIEWPORT[2], VIEWPORT[3]);
+        }
+        ShaderInstance blit = CalderaCloudShader.blit();
+        if (blit == null) return;
+        blit.setSampler("Cloud", half.getColorTextureId());
+        quad(blit, true);
+        // The bombs, in front of the ash and behind the terrain: once a frame, in the late pass.
+        if (afterLevel) {
+            ClientCalderaBombs.draw(event.getPoseStack(), eye, scene.origin(), scene.seed(), frame.ageSeconds(),
+                    CalderaTimeline.IGNITION_TICK / 20.0, daylight);
+        }
+    }
+
+    /**
+     * The light on the cloud: the sun's direction and colour (warm and weak low in the sky), or the moon's at night,
+     * and the sky's colour for the light that comes from all round. Returns how much it is day, 0 to 1.
+     */
+    private static float setLight(ShaderInstance shader, ClientLevel level, Vec3 eye, float partial) {
+        // Vanilla turns the sun about the north-south axis: overhead at noon, in the east (+x) at dawn.
+        double angle = level.getSunAngle(partial);
+        float sx = (float) -Math.sin(angle), sy = (float) Math.cos(angle);
+        float day = smooth(-0.05f, 0.10f, sy), night = smooth(-0.05f, 0.10f, -sy);
+        float warm = smooth(0.0f, 0.40f, sy);
+        float r, g, b;
+        if (day >= night) {
+            r = 1.30f * day;
+            g = (0.62f + 0.36f * warm) * 1.30f * day;
+            b = (0.36f + 0.56f * warm) * 1.30f * day;
+            shader.safeGetUniform("SunDir").set(sx, sy, 0.12f);
+        } else {
+            r = 0.10f * night;
+            g = 0.12f * night;
+            b = 0.17f * night;
+            shader.safeGetUniform("SunDir").set(-sx, -sy, 0.12f);
+        }
+        shader.safeGetUniform("SunColor").set(r, g, b);
+        Vec3 skyColour = level.getSkyColor(eye, partial);
+        shader.safeGetUniform("SkyColor").set((float) skyColour.x + 0.015f, (float) skyColour.y + 0.015f,
+                (float) skyColour.z + 0.02f);
+        return day;
+    }
+
+    private static float smooth(float a, float b, float v) {
+        float t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+        return t * t * (3 - 2 * t);
+    }
+
+    /** The noise cube on the graphics card: made off the render thread the first time, uploaded once it is ready. */
+    private static boolean noiseReady() {
+        if (noiseTexture != 0) return true;
+        if (noiseMaking == null) noiseMaking = CompletableFuture.supplyAsync(() -> CloudNoise.build(0x5EEDCA1DL));
+        if (!noiseMaking.isDone()) return false;
+        byte[] cube = noiseMaking.join();
+        int n = CloudNoise.SIZE;
+        ByteBuffer buffer = MemoryUtil.memAlloc(cube.length);
+        try {
+            buffer.put(cube).flip();
+            // Whatever the last image upload left in the unpack state would skew the cube.
+            GlStateManager._pixelStore(GL11.GL_UNPACK_ROW_LENGTH, 0);
+            GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
+            GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
+            GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, 4);
+            GL11.glPixelStorei(GL12.GL_UNPACK_IMAGE_HEIGHT, 0);
+            GL11.glPixelStorei(GL12.GL_UNPACK_SKIP_IMAGES, 0);
+            int id = GL11.glGenTextures();
+            GL11.glBindTexture(GL12.GL_TEXTURE_3D, id);
+            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
+            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
+            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL12.GL_TEXTURE_WRAP_R, GL11.GL_REPEAT);
+            GL12.glTexImage3D(GL12.GL_TEXTURE_3D, 0, GL11.GL_RGBA8, n, n, n, 0, GL11.GL_RGBA,
+                    GL11.GL_UNSIGNED_BYTE, buffer);
+            GL11.glBindTexture(GL12.GL_TEXTURE_3D, 0);
+            noiseTexture = id;
+        } finally {
+            MemoryUtil.memFree(buffer);
+        }
+        return true;
     }
 
     /** Copy before sampling so the draw never reads the depth attachment it is drawing into. */
     private static int snapshotDepth(RenderTarget main) {
         if (depthCopy == null || depthCopy.width != main.width || depthCopy.height != main.height) {
-            releaseDepth();
+            if (depthCopy != null) depthCopy.destroyBuffers();
             depthCopy = new TextureTarget(main.width, main.height, true, Minecraft.ON_OSX);
         }
         depthCopy.copyDepthFrom(main);
-        main.bindWrite(false);
         return depthCopy.getDepthTextureId();
     }
 
     private static void releaseDepth() {
+        if (half != null) {
+            half.destroyBuffers();
+            half = null;
+        }
         if (depthCopy != null) {
             depthCopy.destroyBuffers();
             depthCopy = null;
@@ -181,7 +312,7 @@ public final class ClientCalderaPreview {
             int z = maskZ + r * MASK_CELL;
             for (int c = 0; c < MASK_SIZE; c++) {
                 int x = maskX + c * MASK_CELL;
-                // An unloaded column reads the world floor: everything over it counts as open, as before the mask.
+                // An unloaded column reads the world floor: the shader takes that as no ground known there.
                 int top = Math.max(0, level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - floor);
                 // ABGR: red is the low byte.
                 image.setPixelRGBA(c, r, 0xFF000000 | (top >> 8 & 0xFF) << 8 | top & 0xFF);
@@ -193,9 +324,46 @@ public final class ClientCalderaPreview {
         return (float) (blocks / BLOCKS_PER_UNIT);
     }
 
-    private static void draw(ShaderInstance shader) {
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
+    /**
+     * The ash is marched at half the screen's width and height, a quarter of the pixels, into its own target, colour
+     * already multiplied by opacity; then laid over the scene, smoothed back up.
+     */
+    private static void drawHalf(ShaderInstance shader, RenderTarget main) {
+        // Half the screen, and never wider than MAX_WIDTH: on a large screen the cost would grow with it.
+        double scale = Math.min(0.5, MAX_WIDTH / (double) main.width);
+        int w = Math.max(1, (int) Math.round(main.width * scale)), h = Math.max(1, (int) Math.round(main.height * scale));
+        if (half == null || half.width != w || half.height != h) {
+            if (half != null) half.destroyBuffers();
+            half = new TextureTarget(w, h, false, Minecraft.ON_OSX);
+            half.setFilterMode(GL11.GL_LINEAR);
+        }
+        half.bindWrite(true);
+        GlStateManager._clearColor(0, 0, 0, 0);
+        GlStateManager._clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
+        // The noise cube is not one of the shader instance's samplers: bound and pointed at by hand.
+        GlStateManager._activeTexture(GL13.GL_TEXTURE0 + NOISE_UNIT);
+        GL11.glBindTexture(GL12.GL_TEXTURE_3D, noiseTexture);
+        GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+        ProgramManager.glUseProgram(shader.getId());
+        int at = GL20.glGetUniformLocation(shader.getId(), "Noise");
+        if (at >= 0) GL20.glUniform1i(at, NOISE_UNIT);
+        try {
+            quad(shader, false);
+        } finally {
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0 + NOISE_UNIT);
+            GL11.glBindTexture(GL12.GL_TEXTURE_3D, 0);
+            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+        }
+    }
+
+    private static void quad(ShaderInstance shader, boolean blend) {
+        if (blend) {
+            // Colour already multiplied by its opacity.
+            RenderSystem.enableBlend();
+            RenderSystem.blendFunc(GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
+        } else {
+            RenderSystem.disableBlend();
+        }
         RenderSystem.depthMask(false);
         RenderSystem.disableDepthTest();
         RenderSystem.disableCull();
@@ -213,6 +381,7 @@ public final class ClientCalderaPreview {
             RenderSystem.enableDepthTest();
             RenderSystem.depthMask(true);
             RenderSystem.disableBlend();
+            RenderSystem.defaultBlendFunc();
         }
     }
 }
