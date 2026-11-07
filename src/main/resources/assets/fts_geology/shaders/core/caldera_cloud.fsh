@@ -39,6 +39,12 @@ uniform vec2 Linger;     // how much of the column and of the ground current is 
 // The ground's top round the viewer, two bytes a texel: heights over the world floor, blocks.
 uniform vec3 MaskCorner; // the mask's north-west corner from the vent, blocks; y: the vent's height over the floor
 uniform float MaskCell;  // blocks a texel
+uniform vec2 HalfSize;   // the ash's own picture, pixels; the scene's depth is read at the same texel the blit reads
+// The game's fog as it lay on the terrain this frame (or the last): its colour, and where it starts and ends, blocks.
+// FogEnd 0: not known yet.
+uniform vec3 FogColor;
+uniform float FogStart;
+uniform float FogEnd;
 out vec4 fragColor;
 
 const float NEUTRAL = 2.7;   // the umbrella's level
@@ -46,14 +52,24 @@ const float RING = 0.9;      // the ring fracture's radius, where the first vent
 const float BASE = 0.30;     // the main column's radius at the ground
 const int VENTS = 4;
 const float SIGMA = 140.0;   // ash is opaque: nothing is seen through it    // extinction of the thickest ash, per unit
-const vec3 ASH = vec3(0.50, 0.45, 0.41);
 const vec3 FIRE = vec3(2.6, 0.85, 0.22);
+// A turn of the noise's axes (orthonormal), for the middle lobes: so the cube's repeats do not line up with the big
+// lobes' repeats along the world's axes, and the two layers never fall into one grid.
+const mat3 TURN = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
 
 vec3 sunDir;
 float nightness;   // 0 in full daylight, 1 at night: fire shows the more the darker it is
 float waveT[4];
 float waveA[4];
 vec3 waveC[4];
+// Left by the last shapeAt: how much of the point is the umbrella, and how much a ring vent's column; and by the last
+// umbrellaShape, how far down the umbrella's lower half the point sits (0 at its middle level or above, 1 at its foot).
+float shapeUmbrella;
+float shapeVent;
+float umbrellaUnder;
+// Left by the last density: how far out on its lobes the point sits, 1 on a lobe's crown, about 0.4 deep in the crease
+// between lobes, where less of the sky reaches it.
+float lobeOpen;
 
 float hash31(vec3 p) {
     p = fract(p * 0.1031);
@@ -143,14 +159,26 @@ float columnShape(vec3 p, out float size) {
 
 float umbrellaShape(vec3 p, out float size) {
     size = 0.3;
+    umbrellaUnder = 0.0;
     float u = Shape.w;
     if (u <= 0.02) return -10.0;
-    float rho = length(p.xz - Drift * 0.55);
+    vec2 middle = p.xz - Drift * 0.55;
+    float rho = length(middle);
     float e = rho / u;
     float th = 0.16 + 0.30 * sqrt(max(0.0, 1.0 - e * e)) * min(1.0, u * 1.5);
     float mid = NEUTRAL + 0.15 * (1.0 - min(e, 1.0));
     size = th * 1.4;
-    return min(th - abs(p.y - mid), (u - rho) * 0.7);
+    umbrellaUnder = sat((mid - p.y) / th);
+    // Under the grown umbrella's middle ring, round pouches hanging from its underside (mammatus): one read of the
+    // noise, and only in the layer just under the umbrella, so the march through open air pays nothing for them.
+    float hang = 0.0;
+    if (p.y < mid && mid - p.y < th + 0.6 && e < 0.95 && u > 0.6) {
+        vec2 m = middle * 1.4;
+        float pouch = dome(smoothNoise(vec3(m.x, Seed * 3.1 + 0.4, m.y)).b, 0.6);
+        hang = 0.09 * pouch * smoothstep(0.25, 0.55, e) * (1.0 - smoothstep(0.75, 0.95, e)) * smoothstep(0.6, 1.5, u)
+                * sat((mid - p.y) / 0.08);
+    }
+    return min(th + hang - abs(p.y - mid), (u - rho) * 0.7);
 }
 
 float surgeShape(vec3 p, float ground, out float e, out float size) {
@@ -177,49 +205,66 @@ float dust;     // kept for the albedo below; the wave raises no dust in the vol
 float shapeAt(vec3 p, out float e, out float lowWeight, out float ground, out float size) {
     ground = p.y < 0.8 ? groundAt(p.xz) : 0.0;
     float s1, s2;
-    float high = columnShape(p, s1);
+    float column = columnShape(p, s1);
     float u = umbrellaShape(p, s2);
+    float high = column;
     size = s1;
     if (u > high) { high = u; size = s2; }
+    float vents = -10.0;
     for (int i = 0; i < VENTS; i++) {
         float v = ventShape(p, i, s2);
+        vents = max(vents, v);
         if (v > high) { high = v; size = s2; }
     }
     float low = surgeShape(p, ground, e, s2);
     lowWeight = smoothstep(-0.05, 0.05, low - high);
     if (low > high) size = s2;
+    shapeUmbrella = smoothstep(-0.05, 0.05, u - max(column, vents));
+    shapeVent = smoothstep(-0.05, 0.05, vents - max(column, u));
     dust = 0.0;
     return max(high, low);
 }
 
 // How far out the lobes can push a surface of this size.
 float lobeReach(float size) {
-    return 0.55 * min(0.6, size * 0.8) + 0.55 * min(0.25, size * 0.8) + 0.06;
+    return 0.55 * min(0.6, size * 0.8) + 0.65 * min(0.25, size * 0.8) + 0.06;
 }
 
 // The ash's density at p: the shape's surface pushed out into rounded lobes on lobes (cellular noise at three
-// sizes, each as deep as the shape is big there), a crisp edge. Quality 0: the shape alone (for the light); 1: and
-// the fire; 2: and the smallest lobes, near the eye.
+// sizes, each as deep as the shape is big there), a crisp edge. Quality 0: the shape and its two big layers of lobes
+// (for the light); 1: and the fire; 2: and the smallest lobes, near the eye.
 float density(vec3 p, float sd, float size, float e, float lowWeight, float ground, int quality, out float fire,
               out float shell) {
     fire = 0.0;
+    lobeOpen = 1.0;
     shell = sd + lobeReach(size);
     if (sd < -lobeReach(size)) return 0.0;
-    // The lobes ride up the columns and out along the ground.
+    // The lobes ride up the columns and out along the ground; each layer at its own pace, the small faster than the
+    // big, so the small lobes roll up over the big ones as in a churning column instead of the whole sliding as one.
     float age = max(Clock.y, Clock.x * 0.4);
     vec2 outward = p.xz / max(length(p.xz), 0.05);
-    vec3 carried = mix(vec3(0.0, 0.030 * age, 0.0), vec3(outward.x, 0.0, outward.y) * 0.010 * age, lowWeight);
-    vec3 q = p - carried;
-    float big = dome(smoothNoise(q * 0.42 + vec3(Seed, 0.0, Seed * 0.7)).b, 0.7);
-    float mid = dome(smoothNoise(q * 1.0 + vec3(0.37, Seed, 0.11)).b, 0.7);
-    float s = sd + min(0.6, size * 0.8) * (big - 0.4) + min(0.25, size * 0.8) * (mid - 0.4);
+    vec3 way = mix(vec3(0.0, 0.030, 0.0), vec3(outward.x, 0.0, outward.y) * 0.010, lowWeight) * age;
+    vec3 q = p - way;
+    vec3 qBig = p - way * 0.8;
+    vec3 qMid = p - way * 1.35;
+    float bigCell = smoothNoise(qBig * 0.42 + vec3(Seed, 0.0, Seed * 0.7)).b;
+    float big = dome(bigCell, 0.7);
+    float mid = dome(smoothNoise(TURN * qMid + vec3(0.37, Seed, 0.11)).b, 0.7);
+    // The middle lobes swell and sink back, at a phase that runs out from each big lobe's middle: the surface
+    // boils, new lobes pushing up where the last ones sank. No extra read of the noise.
+    float swell = 1.0 + 0.18 * sin(Clock.x * 0.21 + bigCell * 8.0 + Seed * 6.283);
+    float s = sd + min(0.6, size * 0.8) * (big - 0.4) + min(0.25, size * 0.8) * (mid - 0.4) * swell;
+    // In the crease where lobes meet the sky is half shut out; on a crown it is all there.
+    lobeOpen = (0.5 + 0.5 * mid) * (0.72 + 0.28 * big);
     if (quality >= 2) {
-        float small = texture(Noise, q * 1.25 + vec3(0.71, 0.23, Seed)).g;
+        float small = texture(Noise, (p - way * 1.7) * 1.25 + vec3(0.71, 0.23, Seed)).g;
         s += 0.9 * min(0.1, size * 0.8) * (small - 0.5);
         // Close by, the smallest billows too.
-        float least = texture(Noise, q * 3.6 + vec3(0.29, Seed, 0.83)).g;
+        float least = texture(Noise, (p - way * 2.2) * 3.6 + vec3(0.29, Seed, 0.83)).g;
         s += 0.8 * min(0.035, size * 0.5) * (least - 0.5);
+        lobeOpen *= 0.86 + 0.28 * small;
     }
+    lobeOpen = min(lobeOpen, 1.0);
     shell = s;
     float d = smoothstep(0.0, 0.05 + 0.05 * size, s);
     if (quality == 0 || d <= 0.0) return d;
@@ -244,9 +289,31 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
         float burstY = (0.15 + 0.6 * hash31(vec3(floor(clock), float(i), Seed))) * sat(vage / 10.0);
         float ball = exp(-length(vec3(p.x - v.x, (p.y - burstY) * 0.8, p.z - v.y)) / 0.07);
         float throat = exp(-max(p.y, 0.0) / 0.08) * exp(-length(p.xz - v) / 0.08);
-        fire += (0.9 * throat + 1.6 * burst * ball) * smoothstep(0.0, 2.0, vage) * (0.4 + 0.6 * pocket);
+        fire += (0.9 * throat + 1.6 * burst * ball) * smoothstep(0.0, 2.0, vage) * (0.4 + 0.6 * pocket)
+                * (0.55 + 0.45 * nightness);
     }
     return d;
+}
+
+// How near xz is to a vent that has opened, 1 on one: the main vent at the middle, the ring's vents smaller.
+float ventNear(vec2 xz) {
+    float near = exp(-length(xz) / 0.45);
+    for (int i = 0; i < VENTS; i++) {
+        if (ventAge(i) > 0.0) near = max(near, exp(-length(xz - ventAt(i)) / 0.25));
+    }
+    return near;
+}
+
+// The ash's own colour. A Plinian column is dark brown-grey low down, where the ash is coarse and thick and the vents
+// throw out rock; the fine ash that spreads in the umbrella is a paler grey, its underside darker; the current on the
+// ground is brown, the clouds lofting off it greyer as they rise.
+vec3 ashColour(vec3 p, float lowWeight, float vent, float umbrella, float under, float ground) {
+    vec3 column = mix(vec3(0.42, 0.36, 0.31), vec3(0.55, 0.52, 0.49), smoothstep(0.1, 2.6, p.y));
+    column *= 1.0 - 0.12 * vent;
+    vec3 spread = mix(vec3(0.68, 0.66, 0.63), vec3(0.52, 0.49, 0.46), under);
+    vec3 high = mix(column, spread, umbrella);
+    vec3 current = mix(vec3(0.50, 0.42, 0.34), vec3(0.56, 0.51, 0.46), smoothstep(0.05, 0.4, p.y - ground));
+    return mix(high, current, lowWeight);
 }
 
 // How much the umbrella overhead keeps off p: of the sun's light along the sun's way, and of the sky's from above.
@@ -265,18 +332,24 @@ vec2 underUmbrella(vec3 p) {
     return vec2(0.85 * sun, 0.55 * overhead) * grown;
 }
 
-// How much ash lies between p and the sun: steps short to long (one long one where little of it will show).
+// How much ash lies between p and the sun: steps short to long (one long one where little of it will show). With
+// three steps the first two are short, inside a lobe's own size, so a lobe that stands between p and the sun shades it:
+// the crease on a lobe's far side goes dark, its crown stays lit. The light reads the ash softened (from the lobes'
+// surface value rather than the crisp edge the eye sees), so the shade ramps in over a lobe's flank instead of
+// switching on at one line.
 float sunDepth(vec3 p, int steps) {
     float depth = 0.0;
     float along = 0.0;
-    float s = steps == 1 ? 0.2 : 0.06;
+    float s = steps == 3 ? 0.035 : steps == 2 ? 0.06 : 0.2;
+    float grow = steps == 3 ? 3.4 : 7.0;
     for (int k = 0; k < steps; k++) {
         vec3 at = p + sunDir * (along + s * 0.5);
         along += s;
         float e, low, ground, size, fire, shell;
         float sd = shapeAt(at, e, low, ground, size);
-        depth += density(at, sd, size, e, low, ground, 0, fire, shell) * s;
-        s *= steps == 2 ? 7.0 : 3.2;
+        density(at, sd, size, e, low, ground, 0, fire, shell);
+        depth += smoothstep(0.0, 0.08, shell) * s;
+        s *= grow;
     }
     return depth;
 }
@@ -339,44 +412,65 @@ vec3 pointAtDepth(float depth) {
     return (ViewToWorld * vec4(view.xyz / view.w, 0.0)).xyz * 0.001;
 }
 
-// How open to the sky a surface is: lit at the ground's top, dark a few blocks under it (caves, overhangs).
-float skyOpen(vec3 at) {
-    vec3 blocks = at * 1000.0;
-    vec2 cell = (blocks.xz - MaskCorner.xz) / MaskCell;
-    ivec2 size = textureSize(SurfaceMask, 0);
-    if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= float(size.x) || cell.y >= float(size.y)) return 1.0;
-    // The lowest top in the cells round it: a cliff's face is open to the side it drops to; a cave has rock all round.
-    float top = 1.0e6;
-    for (int i = -1; i <= 1; i++) {
-        for (int j = -1; j <= 1; j++) {
-            ivec2 c = clamp(ivec2(cell) + ivec2(i, j), ivec2(0), size - 1);
-            vec4 t = texelFetch(SurfaceMask, c, 0);
-            top = min(top, floor(t.r * 255.0 + 0.5) + 256.0 * floor(t.g * 255.0 + 0.5));
-        }
-    }
-    return smoothstep(-5.0, -2.0, blocks.y + MaskCorner.y - top);
+// The ground's top in one texel of the mask, blocks over the world floor; 0 where nothing is known.
+float maskTop(ivec2 c) {
+    vec4 t = texelFetch(SurfaceMask, c, 0);
+    return floor(t.r * 255.0 + 0.5) + 256.0 * floor(t.g * 255.0 + 0.5);
 }
 
-// What the eruption does to the terrain seen at offset from the eye: the flash and the fire light it, the umbrella
-// shades it. Returned as a colour and the share of it laid over the terrain.
+// How open to the sky a surface is: lit at the ground's top, dark well under it (caves, rooms under a roof). The tops
+// are blended between the four texels round the point, so the answer runs smoothly over the ground: the earlier
+// lowest-of-nine read stepped from texel to texel on every slope, which drew the stripes. The ramp is wide, so a hill's
+// steps and a cliff's face stay lit and only what lies a room's height under the top goes dark.
+float skyOpen(vec3 at) {
+    vec3 blocks = at * 1000.0;
+    // A texel holds the block at its north-west corner; that block's middle is half a block in.
+    vec2 cell = (blocks.xz - MaskCorner.xz - 0.5) / MaskCell;
+    ivec2 size = textureSize(SurfaceMask, 0);
+    if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= float(size.x - 1) || cell.y >= float(size.y - 1)) return 1.0;
+    ivec2 c = ivec2(floor(cell));
+    vec2 f = cell - floor(cell);
+    float t00 = maskTop(c), t10 = maskTop(c + ivec2(1, 0)), t01 = maskTop(c + ivec2(0, 1)), t11 = maskTop(c + ivec2(1, 1));
+    if (min(min(t00, t10), min(t01, t11)) < 1.0) return 1.0;
+    float top = mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
+    return smoothstep(-8.0, -3.0, blocks.y + MaskCorner.y - top);
+}
+
+// What the eruption does to the terrain seen at offset from the eye: the flash and, after dark, the fire light it;
+// by day the umbrella's shadow darkens it. Returned as a colour and the share of it laid over the terrain.
+// Every term is a function of the terrain's place in the world alone (its distance from the vent, the sun's way through
+// the umbrella, whether the sky reaches it), read at the screen's own size from the depth: so it holds still as the
+// eye turns. Faint on purpose, and faded out before the edge of the game's own terrain, where the far terrain drawn
+// by others (Distant Horizons) gets none and no edge should show.
 vec4 groundLight(vec3 offset) {
+    float fade = 1.0 - smoothstep(0.65 * Reach, Reach, length(offset.xz));
+    if (fade <= 0.0) return vec4(0.0);
     vec3 at = Eye + offset;
     vec3 toward = vec3(0.0, 0.28, 0.0) - at;
     float distanceSquared = dot(toward, toward);
-    float flash = Clock.z * 0.72;
-    float glow = TerrainGlow * 0.62 * (1.0 - 0.6 * sat(dot(SunColor, vec3(0.33))));
-    // The same whichever way the eye looks: by distance from the vent and whether the ground is open to the sky.
-    float lit = min(0.78, (flash + glow) * 0.6 / (1.0 + distanceSquared * 0.012) * skyOpen(at));
+    float flash = Clock.z * 0.40 / (1.0 + distanceSquared * 0.05);
+    float glow = TerrainGlow * nightness * 0.30 / (1.0 + distanceSquared * 0.35);
+    float lit = min(0.5, flash + glow) * fade;
+    if (lit > 0.002) lit *= skyOpen(at);
     vec3 colour = mix(vec3(1.0, 0.46, 0.17), vec3(1.0, 0.83, 0.55), flash / max(0.001, flash + glow));
     float shade = 0.0;
     if (Shape.w > 0.05 && sunDir.y > 0.05) {
         vec2 under = at.xz + sunDir.xz * ((NEUTRAL - at.y) / sunDir.y) - Drift * 0.55;
-        shade = 0.4 * (1.0 - smoothstep(Shape.w * 0.85, Shape.w, length(under))) * smoothstep(0.0, 0.6, Shape.w);
-        // Faded out before the edge of the game's own terrain, where far terrain drawn by others gets none.
-        shade *= 1.0 - smoothstep(0.6 * Reach, Reach, length(offset));
+        shade = 0.3 * (1.0 - smoothstep(Shape.w * 0.8, Shape.w, length(under))) * smoothstep(0.0, 0.6, Shape.w)
+                * (1.0 - nightness) * fade;
     }
     float alpha = 1.0 - (1.0 - shade) * (1.0 - lit);
     return vec4(alpha > 0.0 ? colour * lit / alpha : vec3(0.0), alpha);
+}
+
+// The share of the game's own fog over a sample at this many units from the eye. The game's ordinary fog ends at its
+// render distance, short of the cloud kilometres off, which stands up out of it as the sky does: there it is left to
+// the haze. Only a fog closing in well short of the render distance (under water, blindness, a thick-fog biome or a
+// mod's fog) lies over the cloud too, as it lies over the terrain.
+float gameFog(float at) {
+    if (FogEnd <= 0.0) return 0.0;
+    float thick = 1.0 - smoothstep(0.55, 0.9, FogEnd / max(Reach * 1000.0, 1.0));
+    return thick * smoothstep(FogStart, max(FogEnd, FogStart + 1.0), at * 1000.0);
 }
 
 void main() {
@@ -386,14 +480,19 @@ void main() {
     float far = 60.0;
     if (Pass == 3) {
         // At the screen's own size, apart from the half-size ash: in that its derivatives and edges came out in rows.
-        float depth = texture(SceneDepth, screenUV).r;
-        vec4 light = groundLight(pointAtDepth(min(depth, 0.999999)));
-        if (depth >= 0.999999 || light.a < 0.002) discard;
+        // Each pixel reads its own depth texel, no filtering, no derivatives.
+        float depth = texelFetch(SceneDepth, ivec2(screenUV * vec2(textureSize(SceneDepth, 0))), 0).r;
+        if (depth >= 0.999999) discard;
+        vec4 light = groundLight(pointAtDepth(depth));
+        if (light.a < 0.002) discard;
         fragColor = vec4(light.rgb * light.a, light.a) * Opacity;
         return;
     }
     if (Pass != 0) {
-        float depth = texture(SceneDepth, screenUV).r;
+        // The depth texel under this pixel's middle, found the same way the blit finds it for this texel, so the blit
+        // can tell which of the ash's texels saw the same surface as the screen's pixel.
+        vec2 ratio = vec2(textureSize(SceneDepth, 0)) / max(HalfSize, vec2(1.0));
+        float depth = texelFetch(SceneDepth, ivec2(gl_FragCoord.xy * ratio), 0).r;
         if (depth < 0.999999) {
             far = length(pointAtDepth(depth));
         } else if (Pass == 1) {
@@ -434,6 +533,7 @@ void main() {
             * (0.4 + Shape.x * 0.3);
     float strikeY = (0.4 + 0.5 * hash31(vec3(strikeBurst, Seed, 2.0))) * max(Shape.x, 0.5);
 
+    vec3 haze = FogEnd > 0.0 ? FogColor : SkyColor * 1.05 + 0.03;
     vec3 colour = vec3(0.0);
     float transmittance = 1.0;
     float t = enter;
@@ -487,27 +587,45 @@ void main() {
             sd = shapeAt(p, e, lowWeight, groundY, size);
             d = max(density(p, sd, size, e, lowWeight, groundY, quality, fire, shell), 0.02);
             outside = -1.0;
+            // The steps on in from the surface just found, not from where this pixel's steps happened to fall: each
+            // pixel then reads its colour the same depth under the surface as its neighbours, where before the
+            // second sample lay anywhere from nothing to two steps in, lit or dark by chance, and drew a stipple of
+            // dark dots and contour lines over the near ash.
+            t = at - stride * jitter;
         }
         if (d > 0.01) {
-            float depth = sunDepth(p, transmittance > 0.35 ? 2 : 1);
+            // What this sample's own shape and lobes left behind, read before the light's steps overwrite it.
+            float open = lobeOpen;
+            float umbrellaShare = shapeUmbrella, ventShare = shapeVent, under = umbrellaUnder;
+            // The front samples, the ones the eye sees, step to the sun three times (two inside a lobe's size);
+            // the deeper ones, mostly hidden already, fewer.
+            float depth = sunDepth(p, transmittance > 0.6 ? 3 : transmittance > 0.3 ? 2 : 1);
             vec2 shaded = underUmbrella(p);
-            // The light through the ash keeps its own, softer extinction: thick enough to shade, not to blacken.
-            float sun = (exp(-depth * 36.0) + 0.32 * exp(-depth * 5.2)) * (1.0 - shaded.x);
+            // The light through the ash keeps its own, softer extinction: thick enough to shade, not to blacken. A
+            // crease loses a little of the sun's light too, the share scattered on into it from the lobes round it.
+            float sun = (exp(-depth * 36.0) + 0.32 * exp(-depth * 5.2)) * (1.0 - shaded.x) * mix(1.0, open, 0.2);
             float powder = 1.0 - 0.45 * exp(-d * 3.0);
             vec3 sky = mix(SkyColor, vec3(dot(SkyColor, vec3(0.3333))), 0.5);
-            vec3 ambient = sky * (0.34 + 0.5 * sat(0.25 + 0.25 * p.y)) * (1.0 - shaded.y) + vec3(0.045, 0.042, 0.04);
-            vec3 albedo = mix(ASH * mix(1.0, 1.25, smoothstep(2.4, 3.6, p.y)), vec3(0.55, 0.48, 0.40), dust);
+            // The sky's light comes from above and all round: less into the creases between lobes, and little onto
+            // the umbrella's underside, which looks down on the dark ground and its own ash.
+            float skyShare = (0.34 + 0.5 * sat(0.25 + 0.25 * p.y)) * (1.0 - shaded.y)
+                    * mix(1.0, open, 0.7) * (1.0 - 0.55 * under * umbrellaShare);
+            vec3 ambient = sky * skyShare + vec3(0.045, 0.042, 0.04) * (0.5 + 0.5 * open);
+            vec3 albedo = ashColour(p, lowWeight, ventShare, umbrellaShare, under, groundY);
             vec3 c = albedo * (SunColor * sun * phase * powder + ambient) + FIRE * fire;
-            // Lit from below by the fire at the foot.
-            c += vec3(1.0, 0.42, 0.14) * Clock.w * 0.35 * exp(-max(p.y, 0.0) / 0.8) * albedo;
+            // Lit from below by the fire at the vents: close round them, and by day hardly at all.
+            c += vec3(1.0, 0.42, 0.14) * Clock.w * 0.35 * exp(-max(p.y, 0.0) / 0.5) * ventNear(p.xz)
+                    * (0.25 + 0.75 * nightness) * albedo;
             if (bolt > 0.05 && abs(p.y - strikeY) < 0.7) {
                 float bend = (hash31(vec3(floor(p.y * 9.0), strikeBurst, Seed)) - 0.5) * 0.12;
                 float off = length(p.xz - strike - vec2(bend, bend * 0.4));
                 c += vec3(0.65, 0.74, 1.15) * bolt * (exp(-7.0 * off) + 2.6 * exp(-30.0 * off))
                         * (1.0 - smoothstep(0.3, 0.7, abs(p.y - strikeY)));
             }
-            // Air between: far cloud fades into the sky's colour.
-            c = mix(c, SkyColor * 1.05 + 0.03, 1.0 - exp(-at * 0.06));
+            // Air between: far cloud fades into the haze, the game's own fog colour once it is known (so the far
+            // cloud greys as the far terrain does, warm at sunset, dark in rain), and under a fog closing in it is
+            // lost in that fog as the terrain is.
+            c = mix(c, haze, max(1.0 - exp(-at * 0.06), gameFog(at)));
             float alpha = 1.0 - exp(-d * SIGMA * stride);
             colour += c * alpha * transmittance;
             transmittance *= 1.0 - alpha;

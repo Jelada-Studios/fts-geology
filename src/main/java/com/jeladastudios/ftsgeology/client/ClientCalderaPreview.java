@@ -124,6 +124,7 @@ public final class ClientCalderaPreview {
         if (scene == null) return;
         boolean sky = event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY;
         boolean afterLevel = event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL;
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) keepFog();
         if (!sky && !afterLevel) return;
         boolean shaderPack = ShaderWater.packInUse();
         if (sky && shaderPack) return;
@@ -180,6 +181,9 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("VentsA").set(units(v0[0]), units(v0[1]), units(v1[0]), units(v1[1]));
         shader.safeGetUniform("VentsB").set(units(v2[0]), units(v2[1]), units(v3[0]), units(v3[1]));
         shader.safeGetUniform("Pass").set(shaderPack ? 2 : sky ? 0 : 1);
+        shader.safeGetUniform("FogColor").set(FOG[0], FOG[1], FOG[2]);
+        shader.safeGetUniform("FogStart").set(FOG[3]);
+        shader.safeGetUniform("FogEnd").set(FOG[4]);
 
         // The ground's top round the viewer, read once a frame: where the ground current runs, and where the light
         // of the blast falls on the open ground and not into caves.
@@ -194,24 +198,41 @@ public final class ClientCalderaPreview {
         int framebuffer = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
         GL11.glGetIntegerv(GL11.GL_VIEWPORT, VIEWPORT);
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+        int depth;
         if (afterLevel) {
             if (main.getDepthTextureId() <= 0) return;
-            shader.setSampler("SceneDepth", snapshotDepth(main));
+            depth = snapshotDepth(main);
         } else {
-            shader.setSampler("SceneDepth", mask.getId());   // unread in the sky pass; any 2D texture will do
+            depth = mask.getId();   // unread in the sky pass; any 2D texture will do
         }
+        shader.setSampler("SceneDepth", depth);
         try {
             drawHalf(shader, main);
         } finally {
             GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
             GlStateManager._viewport(VIEWPORT[0], VIEWPORT[1], VIEWPORT[2], VIEWPORT[3]);
         }
+        // The light and shade the eruption lays on the terrain, at the screen's own size and under the ash laid next.
+        // Not under a shader pack: the pack lights its own terrain, and its depth need not be the one read here.
+        if (afterLevel && !shaderPack) {
+            shader.safeGetUniform("Pass").set(3);
+            bindNoise(shader);
+            try {
+                quad(shader, true);
+            } finally {
+                unbindNoise();
+            }
+        }
         ShaderInstance blit = CalderaCloudShader.blit();
         if (blit == null) return;
         blit.setSampler("Cloud", half.getColorTextureId());
+        blit.setSampler("SceneDepth", depth);
+        blit.safeGetUniform("InverseProjection").set(INVERSE_PROJECTION);
+        blit.safeGetUniform("HalfSize").set((float) half.width, (float) half.height);
+        blit.safeGetUniform("DepthAware").set(afterLevel ? 1 : 0);
         quad(blit, true);
-        // The light and shade on the terrain, at the screen's own size; then the bombs, in front of the ash and behind
-        // the terrain; and the pressure wave's arrival. Once a frame, in the late pass.
+        // The bombs, in front of the ash and behind the terrain; and the pressure wave's arrival. Once a frame, in the
+        // late pass.
         if (afterLevel) {
             waveArrives(level, eye, scene, frame);
             ClientCalderaBombs.render(event.getCamera(), event.getProjectionMatrix(), partial, daylight);
@@ -377,8 +398,10 @@ public final class ClientCalderaPreview {
         if (half == null || half.width != w || half.height != h) {
             if (half != null) half.destroyBuffers();
             half = new TextureTarget(w, h, false, Minecraft.ON_OSX);
+            halfFloat(half);
             half.setFilterMode(GL11.GL_LINEAR);
         }
+        shader.safeGetUniform("HalfSize").set((float) w, (float) h);
         half.bindWrite(true);
         GlStateManager._clearColor(0, 0, 0, 0);
         GlStateManager._clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
@@ -389,6 +412,42 @@ public final class ClientCalderaPreview {
             unbindNoise();
         }
     }
+
+    /**
+     * The ash's picture in half floats rather than a byte a channel: the fire's colour runs past 1 and would be clipped
+     * there, turning its orange towards red, and the dim, thin ash at a cloud's edge would come out in bands. The
+     * game's target is made with bytes; its colour texture is laid out again in half floats, which the framebuffer
+     * keeps attached. Where the driver will not draw into that, back to bytes.
+     */
+    private static void halfFloat(TextureTarget target) {
+        int id = target.getColorTextureId();
+        GlStateManager._bindTexture(id);
+        GlStateManager._texImage2D(GL11.GL_TEXTURE_2D, 0, GL30.GL_RGBA16F, target.width, target.height, 0,
+                GL11.GL_RGBA, GL11.GL_FLOAT, null);
+        target.bindWrite(false);
+        if (GlStateManager.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER) != GL30.GL_FRAMEBUFFER_COMPLETE) {
+            GlStateManager._bindTexture(id);
+            GlStateManager._texImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, target.width, target.height, 0,
+                    GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, null);
+        }
+        GlStateManager._bindTexture(0);
+    }
+
+    /**
+     * The game's fog as it lies on the terrain, kept from the middle of the level's drawing (after the entities): at the
+     * sky pass the sky's own fog is set, and after the level none may be. The sky pass uses the last frame's.
+     */
+    private static void keepFog() {
+        float[] colour = RenderSystem.getShaderFogColor();
+        FOG[0] = colour[0];
+        FOG[1] = colour[1];
+        FOG[2] = colour[2];
+        FOG[3] = RenderSystem.getShaderFogStart();
+        FOG[4] = Math.max(0, RenderSystem.getShaderFogEnd());
+    }
+
+    /** The fog's colour, start and end (blocks); an end of 0 until it is first read. */
+    private static final float[] FOG = {0.7f, 0.8f, 1.0f, 0, 0};
 
     /** The noise cube is not one of the shader instance's samplers: bound and pointed at by hand. */
     private static void bindNoise(ShaderInstance shader) {
