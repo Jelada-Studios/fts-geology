@@ -175,7 +175,8 @@ public final class GeothermalParticles {
 
     /**
      * A puff moves fast at the mouth and slows as it reaches the height the geyser reports. The
-     * wind has more hold higher up. Four frames break up the same shape as it ages.
+     * wind peels part of the steam away higher up, while an upright core still reaches the top.
+     * Four frames break up the same shape as it ages.
      */
     public record Tail(double vx, double vz, BooleanSupplier claim) {}
 
@@ -183,6 +184,8 @@ public final class GeothermalParticles {
         private static final Vector3f RIGHT = new Vector3f(), UP = new Vector3f();
         private final double startX, startY, startZ, height, driftX, driftZ, windX, windZ;
         private final float size, wobble;
+        /** One draw per rising puff. A negative value keeps the short ground wisps on their original curve. */
+        private final float peelHeight;
         private final int variant, light;
         private final boolean vanillaPass, shaderLighting;
         private final Tail tail;
@@ -205,6 +208,7 @@ public final class GeothermalParticles {
             this.size = size;
             this.wobble = random.nextFloat() * Mth.TWO_PI;
             this.variant = random.nextInt(6);
+            this.peelHeight = height >= 1 ? SteamShear.peelHeight(random.nextFloat()) : -1;
             this.light = light;
             this.vanillaPass = vanillaPass;
             this.shaderLighting = shaderLighting;
@@ -227,7 +231,7 @@ public final class GeothermalParticles {
             yo = y;
             zo = z;
             if (age >= lifetime) {
-                if (trailing || tail == null || !tail.claim().getAsBoolean()) {
+                if (trailing || tail == null || peelHeight >= 1 || !tail.claim().getAsBoolean()) {
                     remove();
                     return;
                 }
@@ -246,13 +250,14 @@ public final class GeothermalParticles {
                 return;
             }
             double rise = t * (2.0 - t);
-            // Leave the lower third upright. Wind bends only the part exposed above it.
-            double lean = Math.max(0, (rise - 1.0 / 3.0) * 1.5);
-            lean *= lean;
+            // Each puff leaves at its own height. Core puffs keep the same rise and small eddy wobble.
+            double lean = SteamShear.leanAt(rise, peelHeight);
+            double lift = peelHeight < 0 ? rise : rise - 0.08 * lean;
+            double spread = peelHeight >= 1 ? 0 : rise;
             double eddy = t * 0.22;
-            setPos(startX + driftX * rise + windX * lean + Mth.sin(wobble + t * 7) * eddy,
-                    startY + height * rise,
-                    startZ + driftZ * rise + windZ * lean + Mth.cos(wobble + t * 7) * eddy);
+            setPos(startX + driftX * spread + windX * lean + Mth.sin(wobble + t * 7) * eddy,
+                    startY + height * lift,
+                    startZ + driftZ * spread + windZ * lean + Mth.cos(wobble + t * 7) * eddy);
             updateAppearance(t);
         }
 
@@ -260,6 +265,9 @@ public final class GeothermalParticles {
             float endSize = Math.max(0.5f, 0.59f * size);
             quadSize = t < 0.75f ? Mth.lerp(t / 0.75f, 0.18f, 0.83f) * size
                     : Mth.lerp((t - 0.75f) * 4, 0.83f * size, endSize);
+            if (!trailing) {
+                quadSize *= (float) (1 + 0.30 * SteamShear.peelProgress(t * (2.0 - t), peelHeight));
+            }
             if (trailing) {
                 quadSize = t < 0.7f ? Mth.lerp(t / 0.7f, tailSize, tailSize * tailGrowth)
                         : Mth.lerp((t - 0.7f) / 0.3f, tailSize * tailGrowth, tailSize * 0.5f);
