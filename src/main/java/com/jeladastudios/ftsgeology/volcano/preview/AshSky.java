@@ -106,6 +106,44 @@ public final class AshSky {
         return COOLING * Math.max(0, Math.min(1, veil));
     }
 
+    /**
+     * One eruption's veil as the server keeps it and sends it: its caldera, the game tick of its main blast, how strong
+     * (0 for none), and how long it is thick and thin, ticks.
+     */
+    public record Veil(int x, int z, long start, float strength, long thickTicks, long thinTicks) {
+        public static final Veil NONE = new Veil(0, 0, 0, 0f, 0, 0);
+
+        /** How thick it is at a place at game tick {@code now}, 0 to its strength. */
+        public double at(double px, double pz, double now) {
+            if (strength <= 0) return 0;
+            return strength * veil(now - start, Math.hypot(px - x - 0.5, pz - z - 0.5), thickTicks, thinTicks);
+        }
+
+        /** Whether it is none, or has cleared by game tick {@code now}. */
+        public boolean over(long now) {
+            return strength <= 0 || now - start >= Math.max(0, thickTicks) + Math.max(0, thinTicks);
+        }
+    }
+
+    /**
+     * The sky under a veil and the one it followed, at a place and game tick: the thicker of the two. A new eruption
+     * under an old veil leaves the old one overhead until its own has grown thicker, so the sky does not clear while the
+     * new one's main blast is still to come.
+     */
+    public static double veils(Veil veil, Veil earlier, double px, double pz, double now) {
+        return Math.max(veil.at(px, pz, now), earlier.at(px, pz, now));
+    }
+
+    /**
+     * The veil a new eruption keeps behind its own, of the one overhead and the one that one followed: whichever has not
+     * cleared by game tick {@code now}, the thicker over the new caldera at {@code (px, pz)} if both, none if neither.
+     */
+    public static Veil kept(Veil veil, Veil earlier, double px, double pz, long now) {
+        if (veil.over(now)) return earlier.over(now) ? Veil.NONE : earlier;
+        if (earlier.over(now)) return veil;
+        return veil.at(px, pz, now) >= earlier.at(px, pz, now) ? veil : earlier;
+    }
+
     static double smooth(double a, double b, double v) {
         double t = Math.max(0, Math.min(1, (v - a) / (b - a)));
         return t * t * (3 - 2 * t);

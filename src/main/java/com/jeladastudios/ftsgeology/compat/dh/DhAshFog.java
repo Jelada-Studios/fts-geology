@@ -14,8 +14,9 @@ import net.neoforged.fml.ModList;
  * so the mountains go grey too; when the air clears, the player's settings are handed back as they were. Nothing is
  * written to its config file. Client only.
  *
- * <p>A caldera's ash veil high in the sky ({@link #veil}) only hazes the far terrain: its far fog is thickened by it,
- * and the game's own fog is left off, as it is for weeks under the veil.</p>
+ * <p>A caldera's ash overhead ({@link #veil}: its umbrella cloud while the scene runs, and the veil it leaves for weeks
+ * after) only hazes the far terrain, at half the thickness: its far fog is thickened by it, and the game's own fog is
+ * left off.</p>
  */
 public final class DhAshFog {
 
@@ -25,10 +26,10 @@ public final class DhAshFog {
     /** Whether the fog is being held on, and the thickness last handed over. */
     private static boolean holding, vanilla;
     private static float given = -1f;
-    /** How thick the ash veil overhead is, 0 to 1, as last told (ClientAshSky). */
+    /** How thick a caldera's ash overhead is, umbrella or veil, 0 to 1, as last told (ClientAshSky). */
     private static volatile double veil;
 
-    /** The ash veil's thickness overhead, 0 to 1, taken with the next {@link #update}. */
+    /** A caldera's ash overhead, the umbrella's or the veil's, 0 to 1, taken with the next {@link #update}. */
     public static void veil(double thickness) {
         veil = thickness;
     }

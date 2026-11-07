@@ -16,7 +16,9 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.DimensionSpecialEffects;
 import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
@@ -61,24 +63,38 @@ public final class ClientAshSky {
     private static final float FOLLOW = 0.03f;
 
     private static volatile AshVeilPacket veil;
+    /** The dimension the last word on the veil was for, whether it had one or not; null before the first. */
+    private static net.minecraft.resources.ResourceLocation veilDimension;
     /** How thick the ash is overhead now and a tick ago, and of it, the veil's; eased towards where they should be. */
     private static volatile float darkness, lastDarkness, layer, lastLayer;
-    /** Set when the sky is new (a world joined, a veil told): it goes straight to where it should be. */
+    /** How open to the sky the eye is, 0 in a cave or a closed room to 1 under the open sky; eased too. */
+    private static float exposure = 1f;
+    /**
+     * Set when the sky is new (a world joined, another dimension, a first veil told): it goes straight to where it
+     * should be. A new veil told under an old one is eased into, as the ash overhead changes.
+     */
     private static boolean snap = true;
+    /** The last sky colour the level was asked for, before the ash and after (the fog takes a share of it). */
+    private static double rawSkyR, rawSkyG, rawSkyB, ashSkyR, ashSkyG, ashSkyB;
     /** The fog's colour as the game laid it this frame, every mod's change in it. */
     private static final float[] FOG = {0.6f, 0.7f, 0.9f};
     private static final Matrix4f INVERSE_PROJECTION = new Matrix4f();
     private static final Matrix4f VIEW_TO_WORLD = new Matrix4f();
 
     public static void receive(AshVeilPacket packet) {
+        boolean had = veil != null;
+        boolean elsewhere = veilDimension == null || !veilDimension.equals(packet.dimension());
         veil = packet.active() ? packet : null;
-        snap = true;
+        veilDimension = packet.dimension();
+        if (elsewhere || !had) snap = true;
     }
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         veil = null;
+        veilDimension = null;
         darkness = lastDarkness = layer = lastLayer = 0;
+        exposure = 1f;
         snap = true;
         com.jeladastudios.ftsgeology.compat.dh.DhAshFog.veil(0);
     }
@@ -115,22 +131,25 @@ public final class ClientAshSky {
         }
         AshVeilPacket v = veil;
         if (v != null && level.dimension().location().equals(v.dimension())) {
-            thick = v.strength() * AshSky.veil(level.getGameTime() - v.start(),
-                    Math.hypot(eye.x - v.x() - 0.5, eye.z - v.z() - 0.5), v.thickTicks(), v.thinTicks());
+            thick = AshSky.veils(v.veil(), v.earlier(), eye.x, eye.z, level.getGameTime());
         }
         float want = (float) Mth.clamp(Math.max(umbrella, thick), 0, 1), wantLayer = (float) Mth.clamp(thick, 0, 1);
+        float open = level.getBrightness(LightLayer.SKY, BlockPos.containing(eye)) / 15f;
         lastDarkness = darkness;
         lastLayer = layer;
         if (snap) {
             darkness = lastDarkness = want;
             layer = lastLayer = wantLayer;
+            exposure = open;
             snap = false;
         } else {
             darkness += (want - darkness) * FOLLOW;
             layer += (wantLayer - layer) * FOLLOW;
+            exposure += (open - exposure) * 0.05f;
             if (Math.abs(want - darkness) < 0.0005f) darkness = want;
             if (Math.abs(wantLayer - layer) < 0.0005f) layer = wantLayer;
         }
+        // All the ash overhead, the umbrella's in the scene and the veil's after: the far mountains haze under both.
         com.jeladastudios.ftsgeology.compat.dh.DhAshFog.veil(darkness);
     }
 
@@ -139,8 +158,14 @@ public final class ClientAshSky {
     /** The sky's colour under the ash: drawn towards a brown-grey of its own brightness, darker the thicker. */
     public static Vec3 sky(Vec3 colour, float partial) {
         float d = darkness(partial);
-        if (d <= 0.001f) return colour;
-        return toAsh(colour, Math.min(1f, d * 1.1f), 1.25f * (1 - 0.5f * d));
+        Vec3 ashed = d <= 0.001f ? colour : toAsh(colour, Math.min(1f, d * 1.1f), 1.25f * (1 - 0.5f * d));
+        rawSkyR = colour.x;
+        rawSkyG = colour.y;
+        rawSkyB = colour.z;
+        ashSkyR = ashed.x;
+        ashSkyG = ashed.y;
+        ashSkyB = ashed.z;
+        return ashed;
     }
 
     /** The clouds' colour under the ash: greyed and darkened with the sky over them. */
@@ -175,17 +200,44 @@ public final class ClientAshSky {
 
     // === Fog ==============================================================================
 
-    /** The fog's colour goes the ash's brown-grey with the sky's, outside water and lava. */
+    /**
+     * The fog's colour goes the ash's brown-grey with the sky's, outside water and lava. Vanilla has already mixed a
+     * share of the sky's colour into it (FogRenderer.setupColor), and that sky was ashed already: the darkening it
+     * brought is handed back first ({@link #unashedFog}), so that the ash darkens the fog once, not twice.
+     */
     @SubscribeEvent
     public static void onFogColour(ViewportEvent.ComputeFogColor event) {
         if (event.getCamera().getFluidInCamera() != FogType.NONE) return;
-        float d = darkness((float) event.getPartialTick());
+        float partial = (float) event.getPartialTick();
+        float d = darkness(partial);
         if (d <= 0.001f) return;
-        Vec3 c = toAsh(new Vec3(event.getRed(), event.getGreen(), event.getBlue()), Math.min(1f, d * 1.05f),
-                1.25f * (1 - 0.5f * d));
+        Vec3 c = unashedFog(new Vec3(event.getRed(), event.getGreen(), event.getBlue()), event.getCamera(), partial);
+        c = toAsh(c, Math.min(1f, d * 1.05f), 1.25f * (1 - 0.5f * d));
         event.setRed((float) c.x);
         event.setGreen((float) c.y);
         event.setBlue((float) c.z);
+    }
+
+    /**
+     * The fog's colour as vanilla would have laid it with the sky unashed. Vanilla moves the fog towards the sky's colour
+     * by {@code 1 - (0.25 + 0.75 * chunks / 32)^0.25} (a sixth at twelve chunks, none at thirty-two), then darkens it
+     * for rain and thunder; the same share of what the ash took off the sky is given back, darkened the same way. Not
+     * under blindness or the warden's darkness, or deep by the void, where vanilla takes the fog to black after.
+     */
+    private static Vec3 unashedFog(Vec3 fog, net.minecraft.client.Camera camera, float partial) {
+        Minecraft mc = Minecraft.getInstance();
+        ClientLevel level = mc.level;
+        if (level == null) return fog;
+        if (camera.getEntity() instanceof net.minecraft.world.entity.LivingEntity living
+                && (living.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS)
+                    || living.hasEffect(net.minecraft.world.effect.MobEffects.DARKNESS))) return fog;
+        if ((camera.getPosition().y - level.getMinBuildHeight()) * level.getLevelData().getClearColorScale() < 1) return fog;
+        float share = 1f - (float) Math.pow(0.25f + 0.75f * mc.options.getEffectiveRenderDistance() / 32f, 0.25);
+        if (share <= 0) return fog;
+        float rain = level.getRainLevel(partial), thunder = level.getThunderLevel(partial);
+        float wetRG = (1f - rain * 0.5f) * (1f - thunder * 0.5f), wetB = (1f - rain * 0.4f) * (1f - thunder * 0.5f);
+        return new Vec3(fog.x + share * wetRG * (rawSkyR - ashSkyR), fog.y + share * wetRG * (rawSkyG - ashSkyG),
+                fog.z + share * wetB * (rawSkyB - ashSkyB));
     }
 
     /** The fog as every mod has left it: the colour the sky's overcast fades into at the horizon. */
@@ -196,11 +248,14 @@ public final class ClientAshSky {
         FOG[2] = event.getBlue();
     }
 
-    /** Under thick ash the far view hazes in a little, by up to a quarter, over the terrain only. */
+    /**
+     * Under thick ash the far view hazes in a little, by up to a quarter, over the terrain only, and only as far as the
+     * eye is open to the sky: not in a cave or a closed room.
+     */
     @SubscribeEvent
     public static void onFog(ViewportEvent.RenderFog event) {
         if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN || event.getType() != FogType.NONE) return;
-        float d = darkness((float) event.getPartialTick());
+        float d = darkness((float) event.getPartialTick()) * exposure;
         if (d <= 0.01f) return;
         float k = 1f - 0.25f * d;
         event.setFarPlaneDistance(event.getFarPlaneDistance() * k);
