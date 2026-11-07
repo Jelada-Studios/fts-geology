@@ -54,11 +54,15 @@ public final class ReliefYellowstone {
      * so they are drawn higher.
      */
     private static final double UPPER_FALL = 50, LOWER_FALL = 120, UPPER_AT = 40, LOWER_AT = 190;
-    /** The canyon below the falls: its bottom's half width and its walls' rise, blocks and metres a block. */
-    private static final double CANYON_HALF = 8, WALL_RISE = 30;
+    /**
+     * The canyon below the falls: its bottom's half width and its walls' rise, blocks and metres a block. The bottom is
+     * as wide as the river network's course can wander from the line between its lattice's nodes: narrower, the river
+     * cut its own gorge through the canyon's walls beside the canyon.
+     */
+    private static final double CANYON_HALF = 22, WALL_RISE = 30;
 
     /** One world's Yellowstone: its middle, how it is turned, the country's own level there in metres, and its river. */
-    public record Site(int x, int z, double turn, double level, double[] line) {}
+    public record Site(int x, int z, double turn, double level, double[] line, double low) {}
 
     /**
      * The river's line, in the caldera's own frame (blocks along its long side, east, and across it, south): out of the
@@ -186,7 +190,7 @@ public final class ReliefYellowstone {
         if (l == null) return Double.NaN;
         Site s = site;
         double[] near = riverAt(Relief.seed(), l[0], l[1], bx, bz);
-        if (near[1] < TO_WALL - 60 || near[1] > TO_WALL + LOWER_AT + 220 || near[0] > CANYON_HALF + 6) return Double.NaN;
+        if (near[1] < TO_WALL - 60 || near[1] > TO_WALL + LOWER_AT + 220 || near[0] > CANYON_HALF + 8) return Double.NaN;
         double floor = s.level() + SWELL_RISE - FLOOR_DROP;
         double line = lineAt(s, near[1], floor);
         return Double.isNaN(line) ? Double.NaN : ReliefGround.blocks(line + 10);
@@ -428,8 +432,8 @@ public final class ReliefYellowstone {
             double walls = Math.max(line, smooth / got);
             double dd = near[0];
             double ledges = seed == 0 ? 0 : 0.25 * Simplex.fbm(seed ^ 0x7E21L, x, z, 24, 2, 0.5);
-            gorge = dd < CANYON_HALF ? line + Math.max(0, dd - 3) * 1.0
-                    : walls + 5 + (dd - CANYON_HALF) * WALL_RISE * (1 + ledges);
+            gorge = dd < CANYON_HALF ? line + Math.max(0, dd - 4) * 1.0
+                    : walls + (CANYON_HALF - 4) + (dd - CANYON_HALF) * WALL_RISE * (1 + ledges);
         }
         return ReliefGround.lerp(canyon, valley, gorge);
     }
@@ -522,6 +526,9 @@ public final class ReliefYellowstone {
     private static double lineAt(Site s, double along, double floor) {
         double designed = designed(along, floor);
         if (along <= TO_WALL || s.line().length == 0) return designed;
+        // Over the falls and a way below them, the design itself, its steps sharp (the laid line, read every LINE_STEP
+        // blocks, would draw each fall out over that length), held over the lowest country as the laid line is.
+        if (along <= TO_WALL + LOWER_AT + 60) return Math.max(designed, s.low());
         double[] line = s.line();
         double i = Math.min(line.length - 1, along / LINE_STEP);
         int k = (int) Math.floor(i);
@@ -576,10 +583,16 @@ public final class ReliefYellowstone {
         return Math.atan2(p[1] / HALF_ACROSS, p[0] / HALF_LONG);
     }
 
-    /** Where a column stands to the river, read a little displaced so its line wanders ({@link #nearRiver}). */
+    /**
+     * Where a column stands to the river, read a little displaced so its line wanders ({@link #nearRiver}): over the
+     * floor; through the wall and down the canyon much less, so the river network's course, drawn smooth between its
+     * lattice's nodes, keeps to the canyon's bottom.
+     */
     private static double[] riverAt(long seed, double u, double v, int x, int z) {
-        double wu = u + 55 * Simplex.fbm(seed ^ 0x7E1CL, x, z, 380, 2, 0.5);
-        double wv = v + 55 * Simplex.fbm(seed ^ 0x7E1DL, x, z, 380, 2, 0.5);
+        double along = nearRiver(u, v)[1];
+        double wander = 55 - 40 * ReliefGround.smooth((along - TO_WALL + 150) / 150);
+        double wu = u + wander * Simplex.fbm(seed ^ 0x7E1CL, x, z, 380, 2, 0.5);
+        double wv = v + wander * Simplex.fbm(seed ^ 0x7E1DL, x, z, 380, 2, 0.5);
         return nearRiver(wu, wv);
     }
 
@@ -632,7 +645,7 @@ public final class ReliefYellowstone {
                 double turn = turn0, lowest = Double.MAX_VALUE;
                 for (int k = 0; k < 12; k++) {
                     double t = turn0 + k * Math.PI / 6;
-                    Site trial = new Site(cx, cz, t, level, new double[0]);
+                    Site trial = new Site(cx, cz, t, level, new double[0], Double.NEGATIVE_INFINITY);
                     double end = Double.MAX_VALUE;
                     for (double along = TO_WALL + 600; along <= LENGTH; along += 250) {
                         double[] q = pointAlong(along);
@@ -645,12 +658,14 @@ public final class ReliefYellowstone {
                         turn = t;
                     }
                 }
-                double[] line = layLine(seed, p, new Site(cx, cz, turn, level, new double[0]), s);
+                double[] line = layLine(seed, p, new Site(cx, cz, turn, level, new double[0], Double.NEGATIVE_INFINITY), s);
+                double low = Double.POSITIVE_INFINITY;
+                for (double l : line) if (!Double.isNaN(l)) low = Math.min(low, l);
                 int ends = 0;
                 while (ends + 1 < line.length && !Double.isNaN(line[ends + 1])) ends++;
                 GeysersMod.LOGGER.info("Yellowstone stands at {}, {}, turned {} degrees; its canyon comes out {} blocks down the river at {} m",
                         cx, cz, Math.round(Math.toDegrees(turn)), Math.round(ends * LINE_STEP), Math.round(line[ends]));
-                return new Site(cx, cz, turn, level, line);
+                return new Site(cx, cz, turn, level, line, low);
             }
             if (r >= TO && r < TO + STEP) GeysersMod.LOGGER.info("No ground for Yellowstone within {} blocks, looking further", (int) TO);
         }
