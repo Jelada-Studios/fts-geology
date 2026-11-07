@@ -40,7 +40,13 @@ public final class CalderaPreview {
 
     private static int start(CommandSourceStack source, int seconds) {
         ServerLevel level = source.getLevel();
-        BlockPos origin = BlockPos.containing(source.getPosition());
+        BlockPos at = BlockPos.containing(source.getPosition());
+        // On the ground under where it was asked for, loaded or not: a vent in the air leaves the cloud hanging there.
+        int ground = level.hasChunkAt(at)
+                ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at.getX(), at.getZ())
+                : level.getChunkSource().getGenerator().getBaseHeight(at.getX(), at.getZ(),
+                        net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, level, level.getChunkSource().randomState());
+        BlockPos origin = new BlockPos(at.getX(), Math.max(level.getSeaLevel(), ground), at.getZ());
         long now = level.getGameTime() - seconds * 20L;
         double[] wind = Atmosphere.wind(level, origin.getX(), origin.getZ());
         long seed = SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), 0xCA1DE7AL);

@@ -226,6 +226,23 @@
         0,
         0
       ]
+    },
+    {
+      "name": "Linger",
+      "type": "float",
+      "count": 2,
+      "values": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "Reach",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0.2
+      ]
     }
   ]
 }

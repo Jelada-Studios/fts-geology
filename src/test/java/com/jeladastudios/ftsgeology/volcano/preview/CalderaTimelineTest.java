@@ -29,7 +29,8 @@ class CalderaTimelineTest {
         var climbing = CalderaTimeline.at(IGNITION + 600);
         assertTrue(climbing.rise() > 0.2 && climbing.rise() < 0.8);
         assertEquals(0, climbing.umbrella());
-        assertEquals(0, climbing.front());
+        // Only the low surge round the vent so far.
+        assertEquals(0.1, climbing.front(), 1e-9);
         assertEquals(1, CalderaTimeline.at(IGNITION + 2_000).rise(), 1e-9);
         var spreading = CalderaTimeline.at(IGNITION + 2_500);
         assertTrue(spreading.umbrella() > 0);
@@ -38,6 +39,16 @@ class CalderaTimelineTest {
         assertEquals(8_000, full.front() * CalderaTimeline.FRONT_X * 2, 1e-6);
         assertEquals(4_000, full.front() * CalderaTimeline.FRONT_Z * 2, 1e-6);
         assertTrue(full.umbrella() > 0.99);
+    }
+
+    @Test
+    void theAshLingersAfterTheEruptionWanes() {
+        var late = CalderaTimeline.at(IGNITION + 24_000);
+        assertTrue(late.umbrella() > 1.3, "umbrella still spreading: " + late.umbrella());
+        assertTrue(late.columnLeft() < 0.4 && late.columnLeft() > 0.3);
+        assertEquals(0, late.currentLeft(), 1e-9);
+        assertTrue(late.opacity() > 0.99);
+        assertTrue(CalderaTimeline.DURATION / 20 >= 1_800);
     }
 
     @Test
