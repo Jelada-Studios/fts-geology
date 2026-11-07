@@ -36,6 +36,23 @@ public final class DrainageLattice {
         double heightAt(int x, int z);
 
         /**
+         * The ground as the lattice reads it, for its nodes and sills: the ground itself, but where a narrow valley the
+         * world means to drain through (Yellowstone's canyon) is narrower than the lattice's own step, that valley read
+         * wide enough to be found. Read only by the lattice; the river's own course and its banks read the ground.
+         */
+        default double latticeHeight(int x, int z) {
+            return heightAt(x, z);
+        }
+
+        /**
+         * The water a river is meant to stand at here, in blocks, where the world lays it out by design (Yellowstone's
+         * canyon and its falls); NaN everywhere else, where the river finds its own level.
+         */
+        default double designedWater(double x, double z) {
+            return Double.NaN;
+        }
+
+        /**
          * Whether the world holds water over its ground here. Asked only where the ground above lies a little under sea
          * level, which it reads too smoothly to tell a shallow sea from a plain standing just out of the water.
          */
@@ -271,7 +288,7 @@ public final class DrainageLattice {
 
     private double read(int x, int z) {
         groundReads.increment();
-        return ground.heightAt(x, z);
+        return ground.latticeHeight(x, z);
     }
 
     private Tile tile(int ti, int tj) {

@@ -100,8 +100,16 @@ public final class HotSpringShape {
     }
 
     public static int radiusFor(int stage) {
-        return RADIUS[Math.max(1, Math.min(GIANT_STAGE, stage)) - 1];
+        int s = Math.max(1, Math.min(GIANT_STAGE, stage));
+        // A giant pool in worlds made since YELLOWSTONE is Grand Prismatic's size against the others: at fifteen
+        // blocks it was only half again a large ordinary pool.
+        if (s == GIANT_STAGE && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.YELLOWSTONE)) return GRAND_RADIUS;
+        return RADIUS[s - 1];
     }
+
+    /** A giant pool's radius in worlds made since YELLOWSTONE, blocks. */
+    static final int GRAND_RADIUS = 20;
 
     /** How far from its vent a pool looks past ground it cannot stand on. */
     private static final double VENT_CLEAR = 3.0;
