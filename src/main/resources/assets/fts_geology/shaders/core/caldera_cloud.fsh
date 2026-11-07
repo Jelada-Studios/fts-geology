@@ -94,6 +94,15 @@ float groundAt(vec2 xz) {
     return clamp((top - MaskCorner.y) / 1000.0, -0.2, 0.5) * smoothstep(0.0, 32.0, min(edge.x, edge.y));
 }
 
+// The noise cube read with its texels eased into each other (a smooth step across each texel instead of a straight
+// line), so the big lobes, many blocks to a texel, come out round rather than cut into flat faces.
+vec4 smoothNoise(vec3 q) {
+    vec3 x = q * 64.0 + 0.5;
+    vec3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return texture(Noise, (i + f - 0.5) / 64.0);
+}
+
 // The vents along the ring, from the client (CalderaScene), so its bombs fly out of the same places.
 vec2 ventAt(int i) {
     return i == 0 ? VentsA.xy : i == 1 ? VentsA.zw : i == 2 ? VentsB.xy : VentsB.zw;
@@ -218,8 +227,8 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
     vec2 outward = p.xz / max(length(p.xz), 0.05);
     vec3 carried = mix(vec3(0.0, 0.030 * age, 0.0), vec3(outward.x, 0.0, outward.y) * 0.010 * age, lowWeight);
     vec3 q = p - carried;
-    float big = dome(texture(Noise, q * 0.42 + vec3(Seed, 0.0, Seed * 0.7)).b, 0.7);
-    float mid = dome(texture(Noise, q * 1.0 + vec3(0.37, Seed, 0.11)).b, 0.7);
+    float big = dome(smoothNoise(q * 0.42 + vec3(Seed, 0.0, Seed * 0.7)).b, 0.7);
+    float mid = dome(smoothNoise(q * 1.0 + vec3(0.37, Seed, 0.11)).b, 0.7);
     float s = sd + min(0.6, size * 0.8) * (big - 0.4) + min(0.25, size * 0.8) * (mid - 0.4);
     if (quality >= 2) {
         float small = texture(Noise, q * 1.25 + vec3(0.71, 0.23, Seed)).g;
@@ -233,9 +242,10 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
     float pocket = smoothstep(0.5, 0.8, swirl);
     float h = max(p.y - ground, 0.0);
     float foot = exp(-max(p.y, 0.0) / 0.15) * (1.0 - lowWeight);
-    float front = smoothstep(0.88, 1.0, e) * exp(-h / 0.025) * lowWeight;
+    // At the current's front, not out past it.
+    float front = smoothstep(0.88, 1.0, e) * (1.0 - smoothstep(1.0, 1.08, e)) * exp(-h / 0.025) * lowWeight;
     float ignite = Clock.y > 0.0 ? exp(-Clock.y / 4.5) * exp(-max(p.y, 0.0) / 0.7) : 0.0;
-    fire = Clock.w * (foot * 0.75 * pocket + front * (0.2 + 0.6 * pocket)) + 1.4 * ignite;
+    fire = (Clock.w * (foot * 0.75 * pocket + front * (0.2 + 0.6 * pocket)) + 1.4 * ignite) * (1.0 - dust);
     for (int i = 0; i < VENTS; i++) {
         float vage = ventAge(i);
         if (vage <= 0.0) continue;
@@ -463,6 +473,8 @@ void main() {
         }
         float fire, shell;
         float d = density(p, sd, size, e, lowWeight, groundY, at < 4.0 ? 2 : 1, fire, shell);
+        // The wave's dust near the eye is the particles' to show; drawn here it would only fog the view.
+        d *= mix(1.0, smoothstep(0.15, 0.4, at), dust);
         if (d <= 0.0) {
             // In the lobes' reach but outside them: on by about the distance to their surface.
             t += -shell > 3.0 * stride ? -shell * 0.6 : stride;
@@ -475,7 +487,7 @@ void main() {
             float powder = 1.0 - 0.45 * exp(-d * 3.0);
             vec3 sky = mix(SkyColor, vec3(dot(SkyColor, vec3(0.3333))), 0.5);
             vec3 ambient = sky * (0.34 + 0.5 * sat(0.25 + 0.25 * p.y)) * (1.0 - shaded.y) + vec3(0.045, 0.042, 0.04);
-            vec3 albedo = mix(ASH * mix(1.0, 1.25, smoothstep(2.4, 3.6, p.y)), vec3(0.66, 0.58, 0.47), dust);
+            vec3 albedo = mix(ASH * mix(1.0, 1.25, smoothstep(2.4, 3.6, p.y)), vec3(0.55, 0.48, 0.40), dust);
             vec3 c = albedo * (SunColor * sun * phase * powder + ambient) + FIRE * fire;
             // Lit from below by the fire at the foot.
             c += vec3(1.0, 0.42, 0.14) * Clock.w * 0.35 * exp(-max(p.y, 0.0) / 0.8) * albedo;
@@ -515,6 +527,15 @@ void main() {
                 / (1.0 + length(toVent) * 0.15);
         colour += vec3(1.0, 0.38, 0.12) * haze * transmittance;
         transmittance *= 1.0 - haze * 0.5;
+    }
+    if (along > 0.0 && along < far + 0.3 && Clock.w > 0.0) {
+        vec3 foot = vec3(0.0, 0.03, 0.0) - Eye;
+        float offFoot = length(cross(normalize(foot + vec3(0.00001)), ray));
+        float near = 1.0 / (1.0 + length(foot) * 0.25);
+        float core = Clock.w * near * (0.7 * exp(-offFoot * offFoot * 30000.0)
+                + 0.12 * dark * exp(-offFoot * offFoot * 2500.0));
+        colour += vec3(1.0, 0.72, 0.38) * core * transmittance;
+        transmittance *= 1.0 - 0.5 * sat(core);
     }
     float over = sat(max(glare, white));
     float alpha = 1.0 - transmittance;

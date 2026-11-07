@@ -296,6 +296,72 @@ public final class GeothermalParticles {
         }
     }
 
+    /**
+     * A puff of a volcanic bomb's trail (the caldera preview), or the glowing bomb itself. Left in the air where the bomb
+     * passed: it starts hot, an orange glow lit by itself, cools within a moment to dark grey-brown smoke, swells and
+     * thins away. Drawn over the fog like the geyser columns, so a trail kilometres off still shows.
+     */
+    public static final class TrailPuff extends TextureSheetParticle {
+        private static final int OPEN_SKY = net.minecraft.client.renderer.LightTexture.pack(0, 15);
+        private final float from, to, hot;
+        private final int variant;
+
+        /**
+         * @param from size when left, blocks
+         * @param to   size when gone
+         * @param hot  share of its life it glows; 1 for the bomb itself
+         */
+        public TrailPuff(ClientLevel level, double x, double y, double z, double vx, double vy, double vz,
+                         float from, float to, int life, float hot) {
+            super(level, x, y, z);
+            this.xd = vx;
+            this.yd = vy;
+            this.zd = vz;
+            this.friction = 0.92f;
+            this.gravity = 0.0f;
+            this.hasPhysics = false;
+            this.from = from;
+            this.to = to;
+            this.hot = hot;
+            this.lifetime = life;
+            this.variant = random.nextInt(6);
+            appear(0);
+        }
+
+        /** Whether its sprites are there: not before the particle providers are registered. */
+        public static boolean ready() {
+            return mistSprites != null;
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            if (isAlive()) appear(age / (float) lifetime);
+        }
+
+        private void appear(float t) {
+            quadSize = Mth.lerp((float) Math.sqrt(t), from, to);
+            // Hot for its first moments: bright orange, cooling through dull red into smoke.
+            float glow = hot >= 1 ? 1 : Math.max(0, 1 - t / Math.max(0.001f, hot));
+            float smokeR = 0.46f, smokeG = 0.43f, smokeB = 0.40f;
+            rCol = Mth.lerp(glow, smokeR, 1.0f);
+            gCol = Mth.lerp(glow * glow, smokeG, 0.62f);
+            bCol = Mth.lerp(glow * glow, smokeB, 0.22f);
+            alpha = hot >= 1 ? 1.0f : 0.62f * (t < 0.45f ? 1 : 1 - (t - 0.45f) / 0.55f);
+            setSprite(mistSprites.get(1 + variant * 4 + Math.min(3, (int) (t * 4)), 24));
+        }
+
+        @Override
+        protected int getLightColor(float partial) {
+            return hot >= 1 || age < lifetime * hot ? net.minecraft.client.renderer.LightTexture.FULL_BRIGHT : OPEN_SKY;
+        }
+
+        @Override
+        public ParticleRenderType getRenderType() {
+            return STEAM;
+        }
+    }
+
     // === Providers ==========================================================
 
     public record MistProvider(SpriteSet sprites) implements ParticleProvider<SimpleParticleType> {

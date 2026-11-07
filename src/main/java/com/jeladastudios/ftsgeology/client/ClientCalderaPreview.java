@@ -79,6 +79,20 @@ public final class ClientCalderaPreview {
         releaseDepth();
     }
 
+    /** The bombs' trails and the wave's dust, a game tick at a time. */
+    @SubscribeEvent
+    public static void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
+        CalderaPreviewPacket scene = active;
+        Minecraft mc = Minecraft.getInstance();
+        if (event.phase != net.minecraftforge.event.TickEvent.Phase.END || scene == null || mc.level == null
+                || mc.isPaused() || !mc.level.dimension().location().equals(scene.dimension())) return;
+        double age = mc.level.getGameTime() - scene.startTick();
+        if (age < 0 || age >= CalderaTimeline.DURATION) return;
+        Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
+        ClientCalderaBombs.tick(mc.level, scene, age / 20, eye);
+        ClientCalderaBombs.dust(mc.level, scene, (age - CalderaTimeline.IGNITION_TICK) / 20, eye);
+    }
+
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
         CalderaPreviewPacket scene = active;
@@ -115,8 +129,14 @@ public final class ClientCalderaPreview {
         Matrix4f projection = event.getProjectionMatrix();
         projection.invert(INVERSE_PROJECTION);
         var camera = event.getCamera();
-        VIEW_TO_WORLD.rotationYXZ((float) Math.toRadians(180 - camera.getYRot()),
-                (float) Math.toRadians(-camera.getXRot()), (float) Math.toRadians(-ClientShake.roll()));
+        if (afterLevel) {
+            // The late pass's own view: whatever the camera was turned by, a shader pack's view bobbing included (it
+            // moves the bobbing out of the projection and into this).
+            VIEW_TO_WORLD.set(event.getPoseStack().last().pose()).invert();
+        } else {
+            VIEW_TO_WORLD.rotationYXZ((float) Math.toRadians(180 - camera.getYRot()),
+                    (float) Math.toRadians(-camera.getXRot()), (float) Math.toRadians(-ClientShake.roll()));
+        }
         shader.safeGetUniform("InverseProjection").set(INVERSE_PROJECTION);
         shader.safeGetUniform("ViewToWorld").set(VIEW_TO_WORLD);
         shader.safeGetUniform("RayScale").set(1 / projection.m00(), 1 / projection.m11());
@@ -182,8 +202,6 @@ public final class ClientCalderaPreview {
                 unbindNoise();
             }
             waveArrives(level, eye, scene, frame);
-            ClientCalderaBombs.draw(event.getPoseStack(), eye, scene.origin(), scene.seed(), frame.ageSeconds(),
-                    CalderaTimeline.IGNITION_TICK / 20.0, daylight);
         }
     }
 
