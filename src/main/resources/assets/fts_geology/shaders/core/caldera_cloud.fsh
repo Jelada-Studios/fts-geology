@@ -437,6 +437,7 @@ void main() {
     vec3 colour = vec3(0.0);
     float transmittance = 1.0;
     float t = enter;
+    float outside = enter;   // the last distance found empty, or -1 once inside
     for (int i = 0; i < 128 && t < leave; i++) {
         vec3 p = Eye + ray * t;
         float e, lowWeight, groundY, size;
@@ -445,6 +446,7 @@ void main() {
         float reachOut = lobeReach(size);
         if (sd < -reachOut - 0.02) {
             t += max((-sd - reachOut) * 0.7, 0.008);
+            outside = t;
             continue;
         }
         // Fine close by, where a slice of a dense cloud would show as a flat sheet; coarser far off.
@@ -460,11 +462,31 @@ void main() {
             }
         }
         float fire, shell;
-        float d = density(p, sd, size, e, lowWeight, groundY, at < 4.0 ? 2 : 1, fire, shell);
+        int quality = at < 4.0 ? 2 : 1;
+        float d = density(p, sd, size, e, lowWeight, groundY, quality, fire, shell);
         if (d <= 0.0) {
             // In the lobes' reach but outside them: on by about the distance to their surface.
+            outside = at;
             t += -shell > 3.0 * stride ? -shell * 0.6 : stride;
             continue;
+        }
+        if (outside >= 0.0) {
+            // Just in from outside: the surface lies between the last empty sample and this one. Found by halving, so
+            // an opaque cloud's edge is where it is and not where a step happened to land (which drew it in rings).
+            float lo = outside, hi = at;
+            for (int b = 0; b < 4; b++) {
+                float mid = 0.5 * (lo + hi);
+                vec3 q = Eye + ray * mid;
+                float e2, w2, g2, s2, f2, sh2;
+                float sd2 = shapeAt(q, e2, w2, g2, s2);
+                if (density(q, sd2, s2, e2, w2, g2, quality, f2, sh2) > 0.0) hi = mid;
+                else lo = mid;
+            }
+            at = hi;
+            p = Eye + ray * at;
+            sd = shapeAt(p, e, lowWeight, groundY, size);
+            d = max(density(p, sd, size, e, lowWeight, groundY, quality, fire, shell), 0.02);
+            outside = -1.0;
         }
         if (d > 0.01) {
             float depth = sunDepth(p, transmittance > 0.35 ? 2 : 1);

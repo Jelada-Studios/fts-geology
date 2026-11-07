@@ -61,6 +61,9 @@ public final class DeadTrees {
     /** The share of dead trees whose logs are stripped to the bare wood; the rest keep their bark. */
     static final double STRIPPED = 2.0 / 3.0;
 
+    /** The share of dead trees on the deposit that are gone whole (FEWER_SNAGS). */
+    static final double SNAGS_GONE = 0.6;
+
     /** The share of dead trees whose collar is two blocks high; the rest have one. */
     static final double TALL_COLLAR = 0.4;
 
@@ -156,7 +159,11 @@ public final class DeadTrees {
         }
         if (foot == null || !isLog(level.getBlockState(m.set(x, y + 1, z)))) return;
         if (killsTree(foot)) {
-            kill(level, x, y + 1, z, foot, false);
+            // Most dead trees have fallen and rotted away; some stand on (FEWER_SNAGS).
+            boolean gone = WorldgenRevision.has(WorldgenRevision.FEWER_SNAGS)
+                    && com.jeladastudios.ftsgeology.util.SeedHash.rand01(
+                            com.jeladastudios.ftsgeology.util.SeedHash.hash(level.getSeed(), x, z, SALT + 1)) < SNAGS_GONE;
+            kill(level, x, y + 1, z, foot, gone);
         } else if (acidGround() && acidFoot(foot) && GeothermalBasin.acid(level, x, z)) {
             kill(level, x, y + 1, z, foot, true);
         }

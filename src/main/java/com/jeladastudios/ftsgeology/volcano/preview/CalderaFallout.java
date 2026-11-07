@@ -46,9 +46,19 @@ public final class CalderaFallout {
     private static final Map<CalderaPreviewPacket, State> STATES = new HashMap<>();
 
     private static final class State {
-        final LongSet swept = new LongOpenHashSet();
+        /** Columns already swept, per chunk: 256 bits a chunk. */
+        final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<java.util.BitSet> swept =
+                new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+        /** Chunks the current is over and not yet all swept, worked round in turn. */
         final LongArrayFIFOQueue queue = new LongArrayFIFOQueue();
+        final LongSet queued = new LongOpenHashSet();
     }
+
+    /**
+     * How far inside the current's ellipse the ground is swept: behind the wall the clients see (whose rim slopes off
+     * from about 0.82 of the way out), so the ash comes after the cloud and not before it.
+     */
+    public static final double BEHIND = 0.8;
 
     private CalderaFallout() {}
 
@@ -100,45 +110,78 @@ public final class CalderaFallout {
 
         // The current: chunks round the players its front has reached.
         if (frame.front() <= 0 || frame.currentLeft() <= 0) return;
+        boolean builds = GeyserConfig.CALDERA_SHOCK_BREAKS_BUILDS.get();
         int view = Math.min(12, level.getServer().getPlayerList().getViewDistance());
         for (ServerPlayer player : level.players()) {
             int pcx = player.blockPosition().getX() >> 4, pcz = player.blockPosition().getZ() >> 4;
             for (int cx = pcx - view; cx <= pcx + view; cx++) {
                 for (int cz = pcz - view; cz <= pcz + view; cz++) {
-                    if (inCurrent(cx * 16 + 8 - ox, cz * 16 + 8 - oz, frame.front()) > 1) continue;
+                    // The chunk's nearest corner to the vent behind the wall.
+                    double nx = Math.max(cx * 16 - ox, Math.min(0, cx * 16 + 15 - ox));
+                    double nz = Math.max(cz * 16 - oz, Math.min(0, cz * 16 + 15 - oz));
+                    if (inCurrent(nx, nz, frame.front()) > BEHIND) continue;
                     long key = (long) cx << 32 | (cz & 0xFFFFFFFFL);
-                    if (state.swept.add(key)) state.queue.enqueue(key);
+                    java.util.BitSet done = state.swept.get(key);
+                    if (done != null && done.cardinality() == 256) continue;
+                    if (state.queued.add(key)) state.queue.enqueue(key);
                 }
             }
             // Whoever is inside it now.
             for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(view * 16))) {
-                if (inCurrent(e.getX() - ox, e.getZ() - oz, frame.front()) > 1) continue;
+                if (inCurrent(e.getX() - ox, e.getZ() - oz, frame.front()) > 0.95) continue;
                 int g = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, e.getBlockX(), e.getBlockZ());
                 if (e.getY() > g + CURRENT_HEIGHT * frame.currentLeft()) continue;
-                e.setSecondsOnFire(8);
-                if (level.getGameTime() % 10 == 0) e.hurt(e.damageSources().inFire(), 4f);
+                // Six hundred degrees of ash and gas: nothing caught in it lives.
+                e.setSecondsOnFire(15);
+                if (level.getGameTime() % 5 == 0) e.hurt(e.damageSources().inFire(), 10f);
             }
         }
-        for (int n = 0; n < CHUNKS_PER_TICK && !state.queue.isEmpty(); n++) {
+        // A few chunks in turn: each its columns now behind the wall; one not finished goes round again.
+        int turns = Math.min(state.queue.size(), CHUNKS_PER_TICK);
+        for (int n = 0; n < turns; n++) {
             long key = state.queue.dequeueLong();
             int cx = (int) (key >> 32), cz = (int) key;
-            if (level.hasChunk(cx, cz)) sweep(level, cx, cz, ox, oz, rng);
+            if (!level.hasChunk(cx, cz)) {
+                state.queued.remove(key);
+                continue;
+            }
+            java.util.BitSet done = state.swept.computeIfAbsent(key, k -> new java.util.BitSet(256));
+            sweep(level, cx, cz, ox, oz, frame.front(), done, builds, rng);
+            if (done.cardinality() < 256 && inCurrent(cx * 16 + 8 - ox, cz * 16 + 8 - oz, frame.front()) < 1.6) {
+                state.queue.enqueue(key);
+            } else {
+                state.queued.remove(key);
+            }
         }
     }
 
-    /** One chunk the current has run over: burnt, stripped, and bedded in hot ash. */
-    private static void sweep(ServerLevel level, int cx, int cz, double ox, double oz, RandomSource rng) {
+    /**
+     * The columns of a chunk the current's wall has passed: burnt, stripped, and bedded in hot ash. What players built
+     * catches fire where it burns, with calderaShockBreaksBuilds; otherwise it is left alone.
+     */
+    private static void sweep(ServerLevel level, int cx, int cz, double ox, double oz, double front, java.util.BitSet done,
+                              boolean builds, RandomSource rng) {
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
+                int bit = dx * 16 + dz;
+                if (done.get(bit)) continue;
                 int x = cx * 16 + dx, z = cz * 16 + dz;
+                if (inCurrent(x + 0.5 - ox, z + 0.5 - oz, front) > BEHIND) continue;
+                done.set(bit);
                 int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
                 int ground = Integer.MIN_VALUE;
                 for (int y = top; y > top - 40 && y > level.getMinBuildHeight(); y--) {
                     BlockState s = level.getBlockState(m.set(x, y, z));
                     if (s.isAir()) continue;
-                    if (built.contains(m.asLong())) break;
+                    if (built.contains(m.asLong())) {
+                        if (builds && s.isFlammable(level, m, net.minecraft.core.Direction.UP)
+                                && level.getBlockState(m.above()).isAir()) {
+                            level.setBlock(m.above(), Blocks.FIRE.defaultBlockState(), Block.UPDATE_ALL);
+                        }
+                        break;
+                    }
                     if (s.is(BlockTags.LEAVES)) {
                         level.setBlock(m, rng.nextFloat() < 0.35f ? Blocks.FIRE.defaultBlockState() : Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
                         continue;

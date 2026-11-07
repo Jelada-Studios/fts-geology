@@ -528,8 +528,14 @@ public final class WorldgenRevision {
      * held against the water the fill lays there, the sea's (RiverWater).
      */
     public static final int MOUTH_FILL = 57;
+    /**
+     * Every tree standing on a basin's deposit was left as a bleached trunk, so a basin under forest became a field of
+     * snags. Now three in five of them are gone whole, trunk and all, as the hot ground's dead trees fall and rot away;
+     * the rest stand with their white collars (DeadTrees.column).
+     */
+    public static final int FEWER_SNAGS = 58;
     /** What a world made now gets. */
-    public static final int CURRENT = 57;
+    public static final int CURRENT = 58;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
