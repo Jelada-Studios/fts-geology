@@ -212,6 +212,14 @@ public final class CalderaAftermath {
     public static void onLevelTick(TickEvent.LevelTickEvent event) {
         if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
         if (!Level.OVERWORLD.equals(level.dimension()) || QUEUE.isEmpty()) return;
+        // Paced by its own cost: a chunk sunk thirty blocks and buried takes tens of milliseconds, so after each the
+        // next waits a tick for every five it took, and none comes while the server is behind.
+        if (rest > 0) {
+            rest--;
+            return;
+        }
+        if (level.getServer().getAverageTickTime() > PACE_MSPT) return;
+        long began = System.nanoTime();
         long key = QUEUE.dequeueLong();
         QUEUED.remove(key);
         int cx = (int) (key >> 32), cz = (int) key;
@@ -228,7 +236,12 @@ public final class CalderaAftermath {
             k.done.put(key, (byte) (had | todo));
             s.setDirty();
         }
+        rest = (int) Math.min(40, (System.nanoTime() - began) / 5_000_000L);
     }
+
+    /** Ticks still to wait before the next chunk, and the server's average tick past which none is done, ms. */
+    private static int rest;
+    private static final double PACE_MSPT = 40.0;
 
     /** What the eruption left on a chunk, the parts asked for, in the order it came: wave, current, collapse, ash. */
     private static void apply(ServerLevel level, Kept k, int cx, int cz, double ox, double oz, int todo) {

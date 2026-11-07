@@ -140,7 +140,7 @@ public final class YellowstoneUnrest {
                     String.format(java.util.Locale.ROOT, "%.1f", (from - now) / (double) DAY),
                     String.format(java.util.Locale.ROOT, "%.1f", (s.eruptAt - now) / (double) DAY));
         }
-        return Component.translatable("command.fts_geology.yellowstone.restless", (s.eruptAt - now) / 1_200);
+        return Component.translatable("command.fts_geology.yellowstone.restless", Math.max(1, (s.eruptAt - now + 1_199) / 1_200));
     }
 
     /**
