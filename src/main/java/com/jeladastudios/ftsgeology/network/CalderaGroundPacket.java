@@ -1,0 +1,62 @@
+package com.jeladastudios.ftsgeology.network;
+
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.DistExecutor;
+import net.minecraftforge.network.NetworkEvent;
+
+import java.util.function.Supplier;
+
+/**
+ * The ground round a caldera preview, coarse (CalderaGround): a square of heights, a row at a time from the north-west,
+ * for the client to hide the bombs' smoke behind hills with. Each height is sent as its step from the one before, so a
+ * square of smooth country goes in about a byte a height.
+ *
+ * @param seed    the scene's seed, so the client knows which preview it belongs to
+ * @param originX the vent's x, the square's middle
+ * @param originZ the vent's z
+ * @param cells   heights a side
+ * @param cell    blocks between heights
+ * @param heights the ground's top at each, as a heightmap has it, row by row (z), x within a row
+ */
+public record CalderaGroundPacket(long seed, int originX, int originZ, int cells, int cell, short[] heights) {
+
+    /** The most heights a side a packet is read with: no client makes room for more. */
+    public static final int MOST_CELLS = 256;
+
+    public static void encode(CalderaGroundPacket p, FriendlyByteBuf buf) {
+        buf.writeLong(p.seed);
+        buf.writeInt(p.originX);
+        buf.writeInt(p.originZ);
+        buf.writeVarInt(p.cells);
+        buf.writeVarInt(p.cell);
+        int before = 0;
+        for (int i = 0; i < p.cells * p.cells; i++) {
+            int step = p.heights[i] - before;
+            // Zig-zag, so a small step down is as short as a small step up.
+            buf.writeVarInt((step << 1) ^ (step >> 31));
+            before = p.heights[i];
+        }
+    }
+
+    public static CalderaGroundPacket decode(FriendlyByteBuf buf) {
+        long seed = buf.readLong();
+        int ox = buf.readInt(), oz = buf.readInt();
+        int cells = buf.readVarInt(), cell = buf.readVarInt();
+        if (cells < 1 || cells > MOST_CELLS || cell < 1) throw new IllegalArgumentException("caldera ground " + cells);
+        short[] heights = new short[cells * cells];
+        int before = 0;
+        for (int i = 0; i < heights.length; i++) {
+            int z = buf.readVarInt();
+            before += (z >>> 1) ^ -(z & 1);
+            heights[i] = (short) before;
+        }
+        return new CalderaGroundPacket(seed, ox, oz, cells, cell, heights);
+    }
+
+    public static void handle(CalderaGroundPacket packet, Supplier<NetworkEvent.Context> context) {
+        context.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                () -> () -> com.jeladastudios.ftsgeology.client.ClientCalderaGround.receive(packet)));
+        context.get().setPacketHandled(true);
+    }
+}

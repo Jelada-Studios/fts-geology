@@ -84,6 +84,8 @@ public final class CalderaPreview {
                 (float) wind[0], (float) wind[1], true);
         ACTIVE.put(level, packet);
         broadcast(level, packet);
+        // The lie of the land round it, for the clients to hide its bombs behind hills (sent once worked out).
+        CalderaGround.begin(level, seed, origin);
         source.sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.start",
                 origin.getX(), origin.getY(), origin.getZ()), false);
         return 1;
@@ -98,6 +100,7 @@ public final class CalderaPreview {
             CalderaFallout.forget(was);
             CalderaCollapse.forget(was);
         }
+        CalderaGround.forget(level);
         broadcast(level, new CalderaPreviewPacket(level.dimension().location(), BlockPos.ZERO, 0, 0, 0, 0, false));
         source.sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.stop"), false);
         return 1;
@@ -118,8 +121,10 @@ public final class CalderaPreview {
         if (packet == null || level.getGameTime() - packet.startTick() >= CalderaTimeline.DURATION) {
             ACTIVE.remove(level);
             packet = new CalderaPreviewPacket(level.dimension().location(), BlockPos.ZERO, 0, 0, 0, 0, false);
+            CalderaGround.forget(level);
         }
         send(player, packet);
+        if (packet.active()) CalderaGround.sync(player);
     }
 
     @SubscribeEvent
@@ -147,6 +152,7 @@ public final class CalderaPreview {
         if (scene == null || !com.jeladastudios.ftsgeology.config.GeyserConfig.CALDERA_PREVIEW_IMPACTS.get()) return;
         double seconds = (level.getGameTime() - scene.startTick()) / 20.0;
         if (seconds >= CalderaTimeline.DURATION / 20.0) {
+            CalderaGround.forget(level);
             STRUCK.remove(scene);
             CalderaShock.forget(scene);
             CalderaFallout.forget(scene);

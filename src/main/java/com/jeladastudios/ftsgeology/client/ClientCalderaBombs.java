@@ -26,6 +26,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 
@@ -35,21 +36,47 @@ import java.util.List;
  * <p>Each bomb is a glowing lump on its arc, and every tick it leaves puffs along the way it flew that tick: hot and
  * orange for a moment, then grey-brown smoke that swells and thins, so the trail is a ragged smoky streak, fire-tinged
  * at the bomb's end. Where it strikes the ground it throws up a last burst. The puffs are bigger the farther off they
- * are, so a trail kilometres away still reads.</p>
+ * are, so a trail kilometres away still reads, but only up to a point ({@link #grown}): past a couple of kilometres a
+ * puff keeps to about the same share of the view, a few to some tens of pixels, rather than swelling to a hundred
+ * blocks that stood out over the ridges in front of it.</p>
+ *
+ * <p>Besides the real bombs (CalderaScene.bombs, each a crater on the server), a shower of some three and a half times
+ * as many for the look only (CalderaScene.shower): sparks and lumps with a short glowing streak, the largest fifth with
+ * a smoke trail as the real ones have. They come down in a little dust, with no sound and no crater.</p>
+ *
+ * <p>What stands between the viewer and a puff hides it ({@link ClientCalderaGround}): the line from the eye is tested
+ * against the blocks round the viewer and the ground beyond, the coarse ground the server sent where no chunk is
+ * loaded, so smoke behind a hill is hidden whatever draws the hill (Distant Horizons' far terrain is in no depth the
+ * puffs are tested against). Each bomb is tested every other tick, each puff now and again ({@link #SIGHT_TESTS} a tick), and
+ * a puff fades in and out over a few ticks as its line clears or closes.</p>
  *
  * <p>The puffs are this class's own, drawn after the level with the camera's own view, not handed to the particle
  * engine: renderers that cull particles by the chunks in sight (Embeddium) dropped trails hanging over chunks not in
  * view, so a trail broke off as the head turned; and a shader pack's view of the late pass put them in the wrong place.
- * The mist's sprites give them their shape.</p>
+ * The mist's sprites give them their shape. They are drawn farthest first, so the see-through ones do not flicker as
+ * the order they were made in changes.</p>
  */
 final class ClientCalderaBombs {
 
-    /** At most this many puffs at once, and this many new ones a tick. */
-    private static final int MOST = 6_000, PER_TICK = 160;
-    /** How many puffs the trails may fill the list with, leaving the rest for the strikes. */
-    private static final int TRAILS_MOST = 4_200;
+    /** At most this many puffs at once, and this many new ones a tick for the smoke trails. */
+    private static final int MOST = 8_800, PER_TICK = 160;
+    /** The shower's smoky bombs' own share of new trail puffs a tick. */
+    private static final int SMOKY_PER_TICK = 60;
+    /** How many puffs the trails may fill the list with (streaks apart), leaving the rest for the strikes. */
+    private static final int TRAILS_MOST = 4_800;
+    /** The shower's streaks: at most this many puffs at once, and this many new ones a tick. */
+    private static final int STREAKS_MOST = 2_000, STREAKS_PER_TICK = 220;
     /** Bombs farther off than this leave no trail, blocks. */
     private static final double SIGHT = 9_000;
+    /** Puffs whose line of sight is tested again in a tick, at most. */
+    private static final int SIGHT_TESTS = 600;
+    /** How far a puff's sight moves to what was last found in a tick: over some five ticks. */
+    private static final float FADE = 0.3f;
+    /**
+     * A far puff grows to at most this share of its distance across (half of it each side), and a near one to
+     * {@link #NEAR_GROWN} blocks: about a degree, some tens of pixels on a wide screen.
+     */
+    private static final float FAR_GROWN = 0.016f, NEAR_GROWN = 40f;
 
     private static final class Puff {
         double x, y, z, vx, vy, vz;
@@ -59,28 +86,44 @@ final class ClientCalderaBombs {
         boolean dark;
         /** A strike's ring of pale dust, its little shock wave, seen from afar. */
         boolean pale;
+        /** One of the shower's short streaks, counted apart from the trails. */
+        boolean streak;
+        /** How much of it is in sight, as drawn and as last tested. */
+        float vis = 1, seen = 1;
+        /** How thick it is drawn, of the usual. */
+        float strength = 1;
     }
 
     private static final List<Puff> PUFFS = new ArrayList<>();
+    private static int streaks;
+    /** Where the sight tests go on from next tick. */
+    private static int sightCursor;
     private static long listSeed = Long.MIN_VALUE;
-    private static List<CalderaScene.Bomb> list = List.of();
-    /** Bombs that have struck, and bombs whose whistle has been heard, this scene. */
-    private static final BitSet LANDED = new BitSet(), WHISTLED = new BitSet();
+    private static List<CalderaScene.Bomb> list = List.of(), shower = List.of();
+    /** Bombs that have struck, and bombs whose whistle has been heard, this scene; shower bombs that are down. */
+    private static final BitSet LANDED = new BitSet(), WHISTLED = new BitSet(), SHOWER_LANDED = new BitSet();
+    /** How much of each bomb is in sight, faded over ticks; NaN before it is first tested. */
+    private static float[] listSight = new float[0], showerSight = new float[0];
 
     private ClientCalderaBombs() {}
 
     /** Forgets every puff: the scene ended or the player left. */
     static void clear() {
         PUFFS.clear();
+        streaks = 0;
         LANDED.clear();
         WHISTLED.clear();
+        SHOWER_LANDED.clear();
         listSeed = Long.MIN_VALUE;
+        ClientCalderaGround.clear();
     }
 
     static void tick(ClientLevel level, CalderaPreviewPacket scene, double seconds, Vec3 eye) {
+        ClientCalderaGround.tick(eye, level.getGameTime());
         for (int i = PUFFS.size() - 1; i >= 0; i--) {
             Puff p = PUFFS.get(i);
             if (++p.age >= p.life) {
+                if (p.streak) streaks--;
                 PUFFS.set(i, PUFFS.get(PUFFS.size() - 1));
                 PUFFS.remove(PUFFS.size() - 1);
                 continue;
@@ -91,15 +134,39 @@ final class ClientCalderaBombs {
             p.vx *= 0.92;
             p.vy *= 0.92;
             p.vz *= 0.92;
+            p.vis += (p.seen - p.vis) * FADE;
         }
-        if (scene.seed() != listSeed) {
-            list = CalderaScene.bombs(scene.seed(), CalderaTimeline.IGNITION_TICK / 20.0);
-            listSeed = scene.seed();
+        long seed = scene.seed();
+        // Some of the puffs' lines tested again, in turn round the list.
+        int tests = Math.min(SIGHT_TESTS, PUFFS.size());
+        for (int k = 0; k < tests; k++) {
+            if (sightCursor >= PUFFS.size()) sightCursor = 0;
+            Puff p = PUFFS.get(sightCursor++);
+            // The heads are tested with their bombs; a streak's puff lives too short to be worth it.
+            if (p.life <= 2 || p.streak) continue;
+            float size = Mth.lerp((float) Math.sqrt(Math.min(1f, (float) p.age / p.life)), p.from, p.to);
+            p.seen = ClientCalderaGround.sight(level, seed, eye, p.x, p.y + size * 0.35, p.z);
+        }
+        if (seed != listSeed) {
+            list = CalderaScene.bombs(seed, CalderaTimeline.IGNITION_TICK / 20.0);
+            shower = CalderaScene.shower(seed, CalderaTimeline.IGNITION_TICK / 20.0);
+            listSeed = seed;
             LANDED.clear();
             WHISTLED.clear();
+            SHOWER_LANDED.clear();
+            listSight = new float[list.size()];
+            showerSight = new float[shower.size()];
+            Arrays.fill(listSight, Float.NaN);
+            Arrays.fill(showerSight, Float.NaN);
         }
-        double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
         RandomSource rng = level.getRandom();
+        real(level, scene, seconds, eye, rng);
+        shower(level, scene, seconds, eye, rng);
+    }
+
+    /** The real bombs: the ones the server has strike the ground, each with its trail, its whistle and its bang. */
+    private static void real(ClientLevel level, CalderaPreviewPacket scene, double seconds, Vec3 eye, RandomSource rng) {
+        double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
         int budget = PER_TICK;
         double step = 0.05;
         // Round the list from a different bomb each tick, so the trails' share of puffs goes to all of them in turn.
@@ -115,18 +182,21 @@ final class ClientCalderaBombs {
             double distance = Math.sqrt(eye.distanceToSqr(x, y, z));
             if (distance > SIGHT) continue;
             float size = (float) (Math.max(4, distance * 0.006) * (0.6 + 0.8 * bomb.size()));
-            // Down on the ground: where the terrain is loaded, its top; elsewhere the vent's level.
-            int bx = Mth.floor(x), bz = Mth.floor(z);
-            double ground = level.hasChunk(bx >> 4, bz >> 4)
-                    ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) : oy;
+            // Down on the ground: where the terrain is loaded, its top; elsewhere the coarse ground's, or the vent's.
+            double ground = groundAt(level, scene, x, z, oy);
             if (t > bomb.flight() || t > bomb.flight() * 0.5 && y <= ground) {
                 LANDED.set(n);
+                double floor = landing(level, x, ground, z);
+                double far = Math.sqrt(eye.distanceToSqr(x, floor, z));
+                float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z);
                 for (int k = 0; k < 6; k++) {
-                    add(x, ground + size * 0.4, z, rng, size * 1.4f, size * 5f, 120 + rng.nextInt(60), 0.12f, 0.15);
+                    seen(add(x, floor + size * 0.4, z, rng, size * 1.4f, grown(size * 1.4f, size * 5f, far),
+                            120 + rng.nextInt(60), 0.12f, 0.15), seen);
                 }
-                strike(level, x, ground, z, bomb.size(), Math.sqrt(eye.distanceToSqr(x, ground, z)), eye, rng);
+                strike(level, x, floor, z, bomb.size(), far, eye, rng, seen, true);
                 continue;
             }
+            float seen = sightOf(listSight, n, level, scene, eye, x, y, z);
             // Coming down near the viewer: its whistle, a couple of seconds before it strikes.
             if (!WHISTLED.get(n) && t > bomb.flight() - 2.5 && t > bomb.flight() * 0.5) {
                 double[] end = bomb.at(bomb.flight());
@@ -140,50 +210,195 @@ final class ClientCalderaBombs {
                 }
             }
             // The bomb itself: a bright puff where it is, gone the next tick.
-            Puff head = add(x, y, z, rng, size * 1.6f, size * 1.2f, 2, 1f, 0);
+            Puff head = seen(add(x, y, z, rng, size * 1.6f, size * 1.2f, 2, 1f, 0), seen);
             if (head != null) head.vy = 0;
             // Only the trails share out the tick's puffs, and leave room in the list for the strikes' rings.
-            if (budget <= 0 || PUFFS.size() >= TRAILS_MOST) continue;
+            if (budget <= 0 || PUFFS.size() - streaks >= TRAILS_MOST) continue;
+            budget -= trail(bomb, t, step, ox, oy, oz, x, y, z, size, distance, rng, seen, budget);
+        }
+    }
+
+    /**
+     * The shower: for the look only. Sparks and small lumps with a short glowing streak, the bigger ones (CalderaScene
+     * .smoky) with a smoke trail as a real bomb's; where one comes down, a little dust and no more.
+     */
+    private static void shower(ClientLevel level, CalderaPreviewPacket scene, double seconds, Vec3 eye, RandomSource rng) {
+        double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
+        int smokyBudget = SMOKY_PER_TICK, streakBudget = STREAKS_PER_TICK;
+        double step = 0.05;
+        int first = shower.isEmpty() ? 0 : (int) (level.getGameTime() % shower.size());
+        for (int i = 0; i < shower.size(); i++) {
+            int n = (first + i) % shower.size();
+            CalderaScene.Bomb bomb = shower.get(n);
+            double t = seconds - bomb.start();
+            if (t <= 0 || t > bomb.flight() + 1.0 || SHOWER_LANDED.get(n)) continue;
+            double[] now = bomb.at(Math.min(t, bomb.flight()));
+            double x = ox + now[0], y = oy + now[1], z = oz + now[2];
+            double distance = Math.sqrt(eye.distanceToSqr(x, y, z));
+            if (distance > SIGHT) continue;
+            boolean smoky = CalderaScene.smoky(bomb);
+            // Smaller for its size than a real bomb, the sparks least of all.
+            float size = (float) (Math.max(3, distance * 0.005) * (0.35 + 1.0 * bomb.size()));
+            double ground = groundAt(level, scene, x, z, oy);
+            if (t > bomb.flight() || t > bomb.flight() * 0.5 && y <= ground) {
+                SHOWER_LANDED.set(n);
+                if (distance > 5_000) continue;
+                double floor = ground;
+                float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z);
+                if (seen <= 0.02f) continue;
+                if (smoky) {
+                    double far = Math.sqrt(eye.distanceToSqr(x, floor, z));
+                    for (int k = 0; k < 4; k++) {
+                        seen(add(x, floor + size * 0.4, z, rng, size * 1.3f, grown(size * 1.3f, size * 4f, far),
+                                90 + rng.nextInt(50), 0.1f, 0.15), seen);
+                    }
+                    strike(level, x, floor, z, bomb.size() * 0.6, far, eye, rng, seen, false);
+                } else {
+                    // A spark or a small lump: a little dust where it falls.
+                    int puffs = bomb.size() > 0.2 ? 2 : 1;
+                    for (int k = 0; k < puffs; k++) {
+                        Puff p = seen(add(x, floor + size * 0.3, z, rng, size * 0.9f, grown(size * 0.9f, size * 2.6f, distance),
+                                30 + rng.nextInt(25), 0.05f, 0.1), seen);
+                        if (p != null) p.pale = true;
+                    }
+                }
+                continue;
+            }
+            float seen = sightOf(showerSight, n, level, scene, eye, x, y, z);
+            // The lump itself, glowing.
+            Puff head = seen(add(x, y, z, rng, size * 1.4f, size * 1.0f, 2, 1f, 0), seen);
+            if (head != null) head.vy = 0;
+            if (seen <= 0.02f) continue;
+            if (smoky) {
+                if (smokyBudget <= 0 || PUFFS.size() - streaks >= TRAILS_MOST) continue;
+                smokyBudget -= trail(bomb, t, step, ox, oy, oz, x, y, z, size, distance, rng, seen, smokyBudget);
+                continue;
+            }
+            // A short streak: a puff or a few along the tick's way, still glowing, gone within a second.
+            if (streakBudget <= 0 || streaks >= STREAKS_MOST) continue;
             double[] before = bomb.at(Math.max(0, t - step));
             double bx0 = ox + before[0], by0 = oy + before[1], bz0 = oz + before[2];
             double run = Math.sqrt((x - bx0) * (x - bx0) + (y - by0) * (y - by0) + (z - bz0) * (z - bz0));
-            int puffs = Math.min(4, 1 + (int) (run / (size * 0.6)));
-            for (int k = 0; k < puffs && budget > 0; k++, budget--) {
+            int puffs = Math.min(streakBudget, Math.min(3, 1 + (int) (run / (size * 1.5))));
+            for (int k = 0; k < puffs; k++) {
                 double f = (k + rng.nextDouble()) / puffs;
-                add(bx0 + (x - bx0) * f, by0 + (y - by0) * f, bz0 + (z - bz0) * f, rng, size,
-                        size * (3.5f + rng.nextFloat() * 3f), 60 + rng.nextInt(50), 0.2f, 0.05);
+                Puff p = seen(add(bx0 + (x - bx0) * f, by0 + (y - by0) * f, bz0 + (z - bz0) * f, rng, size * 0.9f,
+                        grown(size * 0.9f, size * 1.8f, distance), 8 + rng.nextInt(9), 0.7f, 0.02), seen);
+                if (p == null) break;
+                p.streak = true;
+                p.strength = 0.75f;
+                streaks++;
+                streakBudget--;
             }
         }
     }
 
     /**
+     * A bomb's smoke trail for this tick: puffs along the way it flew since the last, at most {@code budget}.
+     *
+     * @return how many were made
+     */
+    private static int trail(CalderaScene.Bomb bomb, double t, double step, double ox, double oy, double oz,
+                             double x, double y, double z, float size, double distance, RandomSource rng, float seen,
+                             int budget) {
+        double[] before = bomb.at(Math.max(0, t - step));
+        double bx0 = ox + before[0], by0 = oy + before[1], bz0 = oz + before[2];
+        double run = Math.sqrt((x - bx0) * (x - bx0) + (y - by0) * (y - by0) + (z - bz0) * (z - bz0));
+        int puffs = Math.min(budget, Math.min(4, 1 + (int) (run / (size * 0.6))));
+        for (int k = 0; k < puffs; k++) {
+            double f = (k + rng.nextDouble()) / puffs;
+            seen(add(bx0 + (x - bx0) * f, by0 + (y - by0) * f, bz0 + (z - bz0) * f, rng, size,
+                    grown(size, size * (3.5f + rng.nextFloat() * 3f), distance), 60 + rng.nextInt(50), 0.2f, 0.05), seen);
+        }
+        return puffs;
+    }
+
+    /**
+     * How big a puff {@code distance} blocks off grows to, from {@code from}: {@code to}, but no bigger than
+     * {@link #NEAR_GROWN} blocks near by or {@link #FAR_GROWN} of the distance far off, so a far puff keeps to about a
+     * degree of the view.
+     */
+    private static float grown(float from, float to, double distance) {
+        float most = Math.max(NEAR_GROWN, (float) (distance * FAR_GROWN));
+        return Math.min(to, Math.max(from * 1.2f, most));
+    }
+
+    /** A bomb's sight this tick: tested anew every other tick, and faded towards from what it was. */
+    private static float sightOf(float[] sights, int n, ClientLevel level, CalderaPreviewPacket scene, Vec3 eye,
+                                 double x, double y, double z) {
+        float was = sights[n];
+        if (!Float.isNaN(was) && ((n + level.getGameTime()) & 1) != 0) return was;
+        float now = ClientCalderaGround.sight(level, scene.seed(), eye, x, y, z);
+        float seen = Float.isNaN(was) ? now : was + (now - was) * FADE;
+        sights[n] = seen;
+        return seen;
+    }
+
+    private static Puff seen(Puff p, float seen) {
+        if (p != null) {
+            p.vis = seen;
+            p.seen = seen;
+        }
+        return p;
+    }
+
+    /** The ground's top under a point: the loaded chunk's, else the coarse ground's the server sent, else the vent's. */
+    private static double groundAt(ClientLevel level, CalderaPreviewPacket scene, double x, double z, double fallback) {
+        double g = ClientCalderaGround.ground(level, scene.seed(), x, z);
+        return Double.isNaN(g) ? fallback : g;
+    }
+
+    /**
+     * Where a bomb comes down in a loaded chunk, under the trees: the client keeps no heightmap without leaves, so the
+     * leaves over the ground are stepped through.
+     */
+    private static double landing(ClientLevel level, double x, double ground, double z) {
+        int bx = Mth.floor(x), bz = Mth.floor(z);
+        if (!level.hasChunk(bx >> 4, bz >> 4)) return ground;
+        net.minecraft.core.BlockPos.MutableBlockPos at = new net.minecraft.core.BlockPos.MutableBlockPos(bx, (int) ground - 1, bz);
+        for (int k = 0; k < 24 && at.getY() > level.getMinBuildHeight(); k++) {
+            net.minecraft.world.level.block.state.BlockState s = level.getBlockState(at);
+            if (!s.is(net.minecraft.tags.BlockTags.LEAVES) && !s.isAir()) break;
+            at.move(0, -1, 0);
+        }
+        return at.getY() + 1;
+    }
+
+    /**
      * A bomb striking the ground seen from the viewer: a ring of the ground's own dust thrown outwards (the bomb's small
-     * shock wave), a bang heard at its distance, and near enough, a jolt. The crater itself is the server's.
+     * shock wave), and for a real bomb a bang heard at its distance, and near enough, a jolt. The crater itself is the
+     * server's.
+     *
+     * @param seen how much of the strike is in sight
+     * @param real a real bomb's, with its dirt, its jolt and its sound; a shower bomb's has only its ring
      */
     private static void strike(ClientLevel level, double x, double ground, double z, double bombSize, double distance,
-                               Vec3 eye, RandomSource rng) {
+                               Vec3 eye, RandomSource rng, float seen, boolean real) {
         if (distance > 4_000) return;
-        // The impact's own shock wave, as HBM's mini-nuke impact draws it: a ring of dust racing out from it, wider the
-        // bigger the bomb, its puffs bigger the farther off it is seen so a strike a few kilometres away still shows.
-        float far = (float) Math.max(1, distance * 0.004);
-        int smoke = 30 + (int) (60 * bombSize);
-        for (int k = 0; k < smoke; k++) {
-            double a = Math.PI * 2 * k / smoke;
-            double start = (1.5 + rng.nextDouble() * 2) * (0.6 + bombSize) * far;
-            double speed = (0.85 + rng.nextDouble() * 0.35) * (0.8 + 2.4 * bombSize) * Math.sqrt(far);
-            float size = (float) (1.5 + 2.5 * bombSize) * (0.8f + rng.nextFloat() * 0.4f) * far;
-            Puff p = add(x + Math.cos(a) * start, ground + 0.6 + rng.nextDouble() * 1.2, z + Math.sin(a) * start, rng,
-                    size, size * 3f, 50 + rng.nextInt(30), 0f, 0);
-            if (p != null) {
-                p.pale = true;
-                p.vx = Math.cos(a) * speed;
-                p.vy = -0.02 + rng.nextDouble() * 0.08;
-                p.vz = Math.sin(a) * speed;
+        if (seen > 0.02f) {
+            // The impact's own shock wave, as HBM's mini-nuke impact draws it: a ring of dust racing out from it, wider
+            // the bigger the bomb, its puffs bigger the farther off it is seen so a strike a few kilometres away still
+            // shows.
+            float far = (float) Math.max(1, distance * 0.004);
+            int smoke = real ? 30 + (int) (60 * bombSize) : 10 + (int) (24 * bombSize);
+            for (int k = 0; k < smoke; k++) {
+                double a = Math.PI * 2 * k / smoke;
+                double start = (1.5 + rng.nextDouble() * 2) * (0.6 + bombSize) * far;
+                double speed = (0.85 + rng.nextDouble() * 0.35) * (0.8 + 2.4 * bombSize) * Math.sqrt(far);
+                float size = (float) (1.5 + 2.5 * bombSize) * (0.8f + rng.nextFloat() * 0.4f) * far;
+                Puff p = seen(add(x + Math.cos(a) * start, ground + 0.6 + rng.nextDouble() * 1.2, z + Math.sin(a) * start,
+                        rng, size, grown(size, size * 3f, distance), 50 + rng.nextInt(30), 0f, 0), seen);
+                if (p != null) {
+                    p.pale = true;
+                    p.vx = Math.cos(a) * speed;
+                    p.vy = -0.02 + rng.nextDouble() * 0.08;
+                    p.vz = Math.sin(a) * speed;
+                }
             }
         }
-        if (distance > 600) return;
+        if (!real || distance > 600) return;
         int bx = Mth.floor(x), bz = Mth.floor(z);
-        if (level.hasChunk(bx >> 4, bz >> 4)) {
+        if (seen > 0.02f && level.hasChunk(bx >> 4, bz >> 4)) {
             net.minecraft.world.level.block.state.BlockState top = level.getBlockState(
                     new net.minecraft.core.BlockPos(bx, (int) ground - 1, bz));
             if (!top.isAir()) {
@@ -232,11 +447,13 @@ final class ClientCalderaBombs {
         for (int k = 0; k < count; k++) {
             double a = toward + (rng.nextDouble() * 2 - 1) * half;
             double x = ox + Math.cos(a) * front, z = oz + Math.sin(a) * front;
-            int bx = Mth.floor(x), bz = Mth.floor(z);
-            double y = level.hasChunk(bx >> 4, bz >> 4) ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) : oy;
+            double y = groundAt(level, scene, x, z, oy);
             double distance = Math.sqrt(eye.distanceToSqr(x, y, z));
             float size = (float) Math.max(4, distance * 0.012) * (0.7f + rng.nextFloat() * 0.6f) * fade;
-            Puff p = add(x, y + size * 0.5, z, rng, size, size * 3f, 40 + rng.nextInt(30), 0f, 0);
+            float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, y + size, z);
+            if (seen <= 0.02f) continue;
+            Puff p = seen(add(x, y + size * 0.5, z, rng, size, grown(size, size * 3f, distance), 40 + rng.nextInt(30), 0f, 0),
+                    seen);
             if (p != null) {
                 double out = 0.6 + rng.nextDouble() * 0.5;
                 p.vx = Math.cos(a) * out;
@@ -266,9 +483,13 @@ final class ClientCalderaBombs {
         return p;
     }
 
+    /** The puffs to draw this frame, farthest first: each its squared distance's bits over its index. */
+    private static long[] order = new long[0];
+
     /**
      * Draws the puffs, after the level, with the camera's own turn and the level's projection: the view the ash cloud
-     * is drawn with too, whatever a shader pack does to the late pass.
+     * is drawn with too, whatever a shader pack does to the late pass. Farthest first, the ones beyond the level's
+     * far plane before the rest, so each see-through puff is laid over what is behind it.
      *
      * @param daylight how much the sun lights the smoke, 0 to 1
      */
@@ -281,22 +502,40 @@ final class ClientCalderaBombs {
                 .rotateY((float) Math.toRadians(camera.getYRot() + 180));
         Vector3f right = camera.rotation().transform(new Vector3f(1, 0, 0));
         Vector3f up = camera.rotation().transform(new Vector3f(0, 1, 0));
+        Vector3f look = camera.getLookVector();
         float smoke = 0.22f + 0.78f * daylight;
         // The level's projection stops at its far plane, a few chunks past the render distance: puffs beyond it are
         // drawn with the far plane pushed out, and with no depth test (no terrain the game draws stands out there).
-        float near = projection.m32() / (projection.m22() - 1), far = projection.m32() / (projection.m22() + 1);
+        float far = projection.m32() / (projection.m22() + 1);
         float edge = far * 0.9f;
         Matrix4f distant = new Matrix4f(projection);
-        float reach = 40_000;
         // Their depth pinned just short of the far plane: anything the game drew in front of them, a wall, a tree, a
         // hill, still hides them; only where nothing is drawn (the sky) do they show.
         distant.m02(0).m12(0).m22(-0.99999f).m32(0);
+        // Farthest first. Those out of sight, behind the eye or behind the ground, are left out.
+        if (order.length < PUFFS.size()) order = new long[PUFFS.size() + 512];
+        int count = 0;
+        for (int i = 0; i < PUFFS.size(); i++) {
+            Puff p = PUFFS.get(i);
+            if (p.vis <= 0.01f) continue;
+            float x = (float) (p.x + p.vx * partial - eye.x), y = (float) (p.y + p.vy * partial - eye.y);
+            float z = (float) (p.z + p.vz * partial - eye.z);
+            float d2 = x * x + y * y + z * z;
+            // Behind the eye, by more than the puff's own size.
+            float ahead = x * look.x + y * look.y + z * look.z;
+            if (ahead < -Math.max(p.from, p.to) * 1.5f) continue;
+            order[count++] = (long) Float.floatToIntBits(d2) << 32 | i;
+        }
+        if (count == 0) return;
+        Arrays.sort(order, 0, count);
         for (int pass = 0; pass < 2; pass++) {
-            boolean outer = pass == 1;
+            // The ones beyond the far plane first: they are the farther.
+            boolean outer = pass == 0;
             BufferBuilder buffer = Tesselator.getInstance().getBuilder();
             buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
             int quads = 0;
-            for (Puff p : PUFFS) {
+            for (int k = count - 1; k >= 0; k--) {
+                Puff p = PUFFS.get((int) order[k]);
                 float x = (float) (p.x + p.vx * partial - eye.x), y = (float) (p.y + p.vy * partial - eye.y);
                 float z = (float) (p.z + p.vz * partial - eye.z);
                 if (x * x + y * y + z * z > edge * edge != outer) continue;
@@ -308,6 +547,8 @@ final class ClientCalderaBombs {
                 float g = Mth.lerp(glow * glow, 0.43f * smoke * tone, 0.62f);
                 float b = Mth.lerp(glow * glow, 0.40f * smoke * tone, 0.22f);
                 float a = p.hot >= 1 ? 1.0f : 0.62f * (t < 0.45f ? 1 : 1 - (t - 0.45f) / 0.55f);
+                a *= p.strength * Mth.clamp(p.vis, 0, 1);
+                if (a <= 0.004f) continue;
                 TextureAtlasSprite sprite = GeothermalParticles.mistSprite(1 + p.variant * 4 + Math.min(3, (int) (t * 4)));
                 float rx = right.x * size, ry = right.y * size, rz = right.z * size;
                 float ux = up.x * size, uy = up.y * size, uz = up.z * size;
@@ -372,7 +613,8 @@ final class ClientCalderaBombs {
             if (from > front || from < front - 140) continue;      // just behind the front, where it has passed
             int bx = Mth.floor(x), bz = Mth.floor(z);
             if (!level.hasChunk(bx >> 4, bz >> 4)) continue;
-            double y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) + 0.3;
+            // The ground's top, under any trees (the client has no heightmap without leaves).
+            double y = landing(level, x, level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz), z) + 0.3;
             double ux = (x - ox) / Math.max(1, from), uz = (z - oz) / Math.max(1, from);
             double push = 0.25 + rng.nextDouble() * 0.25;
             net.minecraft.world.level.block.state.BlockState top = level.getBlockState(
