@@ -70,13 +70,17 @@ public final class ClientCalderaPreview {
 
     public static void receive(CalderaPreviewPacket packet) {
         active = packet.active() ? packet : null;
-        if (active == null) releaseDepth();
+        if (active == null) {
+            releaseDepth();
+            ClientCalderaBombs.clear();
+        }
     }
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         active = null;
         releaseDepth();
+        ClientCalderaBombs.clear();
     }
 
     /** The bombs' trails and the wave's dust, a game tick at a time. */
@@ -129,14 +133,8 @@ public final class ClientCalderaPreview {
         Matrix4f projection = event.getProjectionMatrix();
         projection.invert(INVERSE_PROJECTION);
         var camera = event.getCamera();
-        if (afterLevel) {
-            // The late pass's own view: whatever the camera was turned by, a shader pack's view bobbing included (it
-            // moves the bobbing out of the projection and into this).
-            VIEW_TO_WORLD.set(event.getPoseStack().last().pose()).invert();
-        } else {
-            VIEW_TO_WORLD.rotationYXZ((float) Math.toRadians(180 - camera.getYRot()),
-                    (float) Math.toRadians(-camera.getXRot()), (float) Math.toRadians(-ClientShake.roll()));
-        }
+        VIEW_TO_WORLD.rotationYXZ((float) Math.toRadians(180 - camera.getYRot()),
+                (float) Math.toRadians(-camera.getXRot()), (float) Math.toRadians(-ClientShake.roll()));
         shader.safeGetUniform("InverseProjection").set(INVERSE_PROJECTION);
         shader.safeGetUniform("ViewToWorld").set(VIEW_TO_WORLD);
         shader.safeGetUniform("RayScale").set(1 / projection.m00(), 1 / projection.m11());
@@ -202,6 +200,7 @@ public final class ClientCalderaPreview {
                 unbindNoise();
             }
             waveArrives(level, eye, scene, frame);
+            ClientCalderaBombs.render(event.getCamera(), event.getProjectionMatrix(), partial, daylight);
         }
     }
 

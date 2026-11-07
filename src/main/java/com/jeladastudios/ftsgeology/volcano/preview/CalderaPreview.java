@@ -96,6 +96,55 @@ public final class CalderaPreview {
         if (event.getEntity() instanceof ServerPlayer player) sync(player);
     }
 
+    /** Bombs that have struck, per scene. */
+    private static final Map<CalderaPreviewPacket, java.util.BitSet> STRUCK = new HashMap<>();
+
+    /**
+     * The bombs striking the ground (calderaPreviewImpacts): where a bomb's arc meets the ground in a loaded chunk, an
+     * explosion that blows a crater five to ten blocks across and sets fire round it, with its own sound. The same arcs
+     * the clients draw (CalderaScene), so the crater opens where the trail ends. Unloaded ground is left alone.
+     */
+    @SubscribeEvent
+    public static void onLevelTick(net.minecraftforge.event.TickEvent.LevelTickEvent event) {
+        if (event.phase != net.minecraftforge.event.TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
+        CalderaPreviewPacket scene = ACTIVE.get(level);
+        if (scene == null || !com.jeladastudios.ftsgeology.config.GeyserConfig.CALDERA_PREVIEW_IMPACTS.get()) return;
+        double seconds = (level.getGameTime() - scene.startTick()) / 20.0;
+        if (seconds >= CalderaTimeline.DURATION / 20.0) {
+            STRUCK.remove(scene);
+            return;
+        }
+        java.util.List<CalderaScene.Bomb> bombs = BOMBS.computeIfAbsent(scene.seed(),
+                s -> CalderaScene.bombs(s, CalderaTimeline.IGNITION_TICK / 20.0));
+        java.util.BitSet struck = STRUCK.computeIfAbsent(scene, s -> new java.util.BitSet());
+        double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
+        for (int n = 0; n < bombs.size(); n++) {
+            CalderaScene.Bomb bomb = bombs.get(n);
+            double t = seconds - bomb.start();
+            if (t < bomb.flight() * 0.5 || struck.get(n)) continue;
+            // Started past this bomb's landing (caldera_preview at): it is not thrown again.
+            if (t > bomb.flight() + 2) {
+                struck.set(n);
+                continue;
+            }
+            double[] at = bomb.at(Math.min(t, bomb.flight()));
+            BlockPos column = BlockPos.containing(ox + at[0], 0, oz + at[2]);
+            if (!level.hasChunkAt(column)) {
+                if (t > bomb.flight()) struck.set(n);
+                continue;
+            }
+            int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                    column.getX(), column.getZ());
+            if (oy + at[1] > ground && t <= bomb.flight()) continue;
+            struck.set(n);
+            float power = 2.2f + (float) (SeedHash.rand01(SeedHash.hash(scene.seed(), n, 11, 0xB0B5L)) * 1.6);
+            level.explode(null, column.getX() + 0.5, ground + 0.5, column.getZ() + 0.5, power, true,
+                    net.minecraft.world.level.Level.ExplosionInteraction.BLOCK);
+        }
+    }
+
+    private static final Map<Long, java.util.List<CalderaScene.Bomb>> BOMBS = new HashMap<>();
+
     @SubscribeEvent
     public static void onUnload(LevelEvent.Unload event) {
         if (event.getLevel() instanceof ServerLevel level) ACTIVE.remove(level);

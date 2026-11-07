@@ -35,8 +35,9 @@ class CalderaSceneTest {
             highest = Math.max(highest, top[1]);
             farthest = Math.max(farthest, Math.hypot(end[0] - b.x(), end[2] - b.z()));
         }
-        // The blast's bombs go up thousands of blocks and come down kilometres off, as in the films.
-        assertTrue(highest > 2_000 && highest < 3_000, "highest " + highest);
-        assertTrue(farthest > 1_500 && farthest < 4_000, "farthest " + farthest);
+        // Up some hundreds of blocks and down within about a kilometre of where they were thrown: the five to ten
+        // kilometres the largest real bombs reach, at ten metres a block.
+        assertTrue(highest > 700 && highest < 1_200, "highest " + highest);
+        assertTrue(farthest > 500 && farthest < 1_100, "farthest " + farthest);
     }
 }
