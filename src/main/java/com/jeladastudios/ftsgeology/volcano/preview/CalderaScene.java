@@ -92,6 +92,92 @@ public final class CalderaScene {
     }
 
     /**
+     * A shower bomb this big or bigger trails smoke as the real ones do; the rest are sparks and lumps with a short
+     * glowing streak. About the largest fifth of the shower ({@link #showerSize}).
+     */
+    public static final double SMOKY = 0.43;
+
+    /**
+     * The look of the eruption's bombs, for the eye only: some three and a half times as many as {@link #bombs}, from
+     * the same seed and thrown over the same stretches of the scene (the vents' bursts from their opening till two
+     * minutes after the main blast, a dense spray in the blast's first half minute, then fewer for four minutes), but
+     * none of them is anything on the server. No crater, no fire, no sound of its own: the client draws its glow and
+     * its streak, and where it comes down a little dust. The real bombs, the ones that strike, are all among
+     * {@link #bombs} and stay as they are.
+     *
+     * <p>Their sizes go by a power law ({@link #showerSize}): a great many sparks and fist-sized lumps, fewer as big as
+     * a cart, and only the largest fifth or so ({@link #SMOKY}) with the full smoke trail.</p>
+     *
+     * @param ignition seconds after the start of the main blast
+     */
+    public static List<Bomb> shower(long seed, double ignition) {
+        List<Bomb> out = new ArrayList<>();
+        // Its own rolls: a shower bomb is never one of the real ones drawn twice.
+        long s = SeedHash.hash(seed, 0, 0, 0x5B0E7A1L);
+        long n = 0;
+        for (int i = 0; i < VENTS; i++) {
+            double[] v = vent(seed, i);
+            // The same bursts as the real ones from this vent, three to seven to each.
+            for (double t = ventOpens(i) + 1.5; t < ignition + 120; t += 2.86) {
+                int count = 3 + (int) (SeedHash.rand01(SeedHash.hash(s, i, (int) (t * 10), 0xC0B1L)) * 5);
+                for (int k = 0; k < count; k++) {
+                    // Spread a little over the burst's second, not all in the one tick.
+                    double at = t + 0.8 * SeedHash.rand01(SeedHash.hash(s, (int) n, 11, 0xC0B3L));
+                    out.add(tossed(s, n++, at, v[0], v[1], 8, 55, 50, 160));
+                }
+            }
+        }
+        for (int k = 0; k < 320; k++) {
+            double t = ignition + 28 * Math.pow(SeedHash.rand01(SeedHash.hash(s, k, 3, 0xC0B2L)), 1.6);
+            double a = SeedHash.rand01(SeedHash.hash(s, k, 4, 0xC0B2L)) * Math.PI * 2;
+            double r = 320 * Math.sqrt(SeedHash.rand01(SeedHash.hash(s, k, 5, 0xC0B2L)));
+            out.add(sprayed(s, n++, t, Math.cos(a) * r, Math.sin(a) * r, 0.55, 1.05));
+        }
+        for (int k = 0; k < 300; k++) {
+            double t = ignition + 25 + 240 * SeedHash.rand01(SeedHash.hash(s, k, 6, 0xC0B4L));
+            double a = SeedHash.rand01(SeedHash.hash(s, k, 7, 0xC0B4L)) * Math.PI * 2;
+            double r = 300 * Math.sqrt(SeedHash.rand01(SeedHash.hash(s, k, 8, 0xC0B4L)));
+            out.add(sprayed(s, n++, t, Math.cos(a) * r, Math.sin(a) * r, 0.45, 0.9));
+        }
+        return out;
+    }
+
+    /**
+     * A shower bomb's size, 0 to 1, from a roll {@code u} of 0 to 1: {@code 0.04 + 0.76 u^3}, so that its density
+     * falls off as a power of the size (as the two-thirds power): two in five under a tenth, one in five over
+     * {@link #SMOKY}, none as big as the biggest real bomb.
+     */
+    public static double showerSize(double u) {
+        return 0.04 + 0.76 * u * u * u;
+    }
+
+    /** Whether a shower bomb trails smoke, as against a short streak. */
+    public static boolean smoky(Bomb b) {
+        return b.size() >= SMOKY;
+    }
+
+    /** A shower bomb of the main blast: thrown steeply as {@link #flung}, to land a share of {@link #reach} away. */
+    private static Bomb sprayed(long s, long n, double t, double x, double z, double scaleLow, double scaleHigh) {
+        double a = SeedHash.rand01(SeedHash.hash(s, (int) n, 7, 0xC0B3L)) * Math.PI * 2;
+        double scale = scaleLow + (scaleHigh - scaleLow) * SeedHash.rand01(SeedHash.hash(s, (int) n, 12, 0xC0B3L));
+        double range = scale * reach(SeedHash.rand01(SeedHash.hash(s, (int) n, 8, 0xC0B3L)));
+        double tan = Math.tan(Math.toRadians(48 + 26 * SeedHash.rand01(SeedHash.hash(s, (int) n, 9, 0xC0B3L))));
+        double side = Math.sqrt(range * GRAVITY / (2 * tan)), up = side * tan;
+        double size = showerSize(SeedHash.rand01(SeedHash.hash(s, (int) n, 10, 0xC0B3L)));
+        return new Bomb(t, x, z, Math.cos(a) * side, up, Math.sin(a) * side, size);
+    }
+
+    /** A shower bomb from a vent's burst, as {@link #thrown}. */
+    private static Bomb tossed(long s, long n, double t, double x, double z, double sideLow, double sideHigh,
+                               double upLow, double upHigh) {
+        double a = SeedHash.rand01(SeedHash.hash(s, (int) n, 7, 0xC0B3L)) * Math.PI * 2;
+        double side = sideLow + (sideHigh - sideLow) * SeedHash.rand01(SeedHash.hash(s, (int) n, 8, 0xC0B3L));
+        double up = upLow + (upHigh - upLow) * SeedHash.rand01(SeedHash.hash(s, (int) n, 9, 0xC0B3L));
+        double size = showerSize(SeedHash.rand01(SeedHash.hash(s, (int) n, 10, 0xC0B3L)));
+        return new Bomb(t, x, z, Math.cos(a) * side, up, Math.sin(a) * side, size);
+    }
+
+    /**
      * How far a bomb of the main blast lands from where it was thrown, blocks, from a roll {@code u} of 0 to 1: most
      * (seven in ten) between seven hundred and thirteen hundred, a quarter on to eighteen hundred, the last one in
      * twenty as far as twenty-three hundred.

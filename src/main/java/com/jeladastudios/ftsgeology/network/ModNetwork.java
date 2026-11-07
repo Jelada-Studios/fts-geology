@@ -31,7 +31,7 @@ public final class ModNetwork {
 
     private ModNetwork() {}
 
-    private static final String VERSION = "13";
+    private static final String VERSION = "14";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(GeysersMod.MODID, "main"),
@@ -110,6 +110,11 @@ public final class ModNetwork {
                 .encoder(CalderaPreviewPacket::encode)
                 .decoder(CalderaPreviewPacket::decode)
                 .consumerMainThread(CalderaPreviewPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(CalderaGroundPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(CalderaGroundPacket::encode)
+                .decoder(CalderaGroundPacket::decode)
+                .consumerMainThread(CalderaGroundPacket::handle)
                 .add();
     }
 
