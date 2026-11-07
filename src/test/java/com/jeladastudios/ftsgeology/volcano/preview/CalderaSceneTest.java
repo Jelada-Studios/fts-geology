@@ -39,4 +39,27 @@ class CalderaSceneTest {
         assertTrue(highest > 1_200 && highest < 1_800, "highest " + highest);
         assertTrue(farthest > 1_200 && farthest < 2_500, "farthest " + farthest);
     }
+
+    @Test
+    void mainBombsLandAKilometreOffAndAFewTwo() {
+        assertEquals(700, CalderaScene.reach(0), 1e-9);
+        assertEquals(1_300, CalderaScene.reach(0.7), 1e-9);
+        assertEquals(1_800, CalderaScene.reach(0.95), 1e-9);
+        assertEquals(2_300, CalderaScene.reach(1), 1e-9);
+        double ignition = CalderaTimeline.IGNITION_TICK / 20.0;
+        int far = 0, kilo = 0, main = 0;
+        for (long seed = 0; seed < 10; seed++) {
+            for (CalderaScene.Bomb b : CalderaScene.bombs(seed, ignition)) {
+                if (b.start() < ignition) continue;
+                double[] end = b.at(b.flight());
+                double d = Math.hypot(end[0] - b.x(), end[2] - b.z());
+                if (d < 500) continue;
+                main++;
+                if (d > 800) kilo++;
+                if (d > 1_700) far++;
+            }
+        }
+        assertTrue(kilo > main * 0.6, kilo + " of " + main + " past 800");
+        assertTrue(far > main * 0.03 && far < main * 0.25, far + " of " + main + " past 1700");
+    }
 }

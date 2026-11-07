@@ -46,6 +46,8 @@ final class ClientCalderaBombs {
 
     /** At most this many puffs at once, and this many new ones a tick. */
     private static final int MOST = 6_000, PER_TICK = 160;
+    /** How many puffs the trails may fill the list with, leaving the rest for the strikes. */
+    private static final int TRAILS_MOST = 4_200;
     /** Bombs farther off than this leave no trail, blocks. */
     private static final double SIGHT = 9_000;
 
@@ -55,6 +57,8 @@ final class ClientCalderaBombs {
         int age, life, variant;
         /** The wave's darker smoke. */
         boolean dark;
+        /** A strike's ring of pale dust, its little shock wave, seen from afar. */
+        boolean pale;
     }
 
     private static final List<Puff> PUFFS = new ArrayList<>();
@@ -98,10 +102,14 @@ final class ClientCalderaBombs {
         RandomSource rng = level.getRandom();
         int budget = PER_TICK;
         double step = 0.05;
-        for (int n = 0; n < list.size() && budget > 0; n++) {
+        // Round the list from a different bomb each tick, so the trails' share of puffs goes to all of them in turn.
+        int first = list.isEmpty() ? 0 : (int) (level.getGameTime() % list.size());
+        for (int i = 0; i < list.size(); i++) {
+            int n = (first + i) % list.size();
             CalderaScene.Bomb bomb = list.get(n);
             double t = seconds - bomb.start();
-            if (t <= 0 || t > bomb.flight() + step || LANDED.get(n)) continue;
+            // A bomb is watched until it is down, a little past its flight so a skipped tick does not lose its strike.
+            if (t <= 0 || t > bomb.flight() + 1.0 || LANDED.get(n)) continue;
             double[] now = bomb.at(Math.min(t, bomb.flight()));
             double x = ox + now[0], y = oy + now[1], z = oz + now[2];
             double distance = Math.sqrt(eye.distanceToSqr(x, y, z));
@@ -113,7 +121,7 @@ final class ClientCalderaBombs {
                     ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, bx, bz) : oy;
             if (t > bomb.flight() || t > bomb.flight() * 0.5 && y <= ground) {
                 LANDED.set(n);
-                for (int k = 0; k < 6 && budget > 0; k++, budget--) {
+                for (int k = 0; k < 6; k++) {
                     add(x, ground + size * 0.4, z, rng, size * 1.4f, size * 5f, 120 + rng.nextInt(60), 0.12f, 0.15);
                 }
                 strike(level, x, ground, z, bomb.size(), Math.sqrt(eye.distanceToSqr(x, ground, z)), eye, rng);
@@ -131,6 +139,11 @@ final class ClientCalderaBombs {
                             0.62f - 0.14f * (float) bomb.size() + rng.nextFloat() * 0.06f, false);
                 }
             }
+            // The bomb itself: a bright puff where it is, gone the next tick.
+            Puff head = add(x, y, z, rng, size * 1.6f, size * 1.2f, 2, 1f, 0);
+            if (head != null) head.vy = 0;
+            // Only the trails share out the tick's puffs, and leave room in the list for the strikes' rings.
+            if (budget <= 0 || PUFFS.size() >= TRAILS_MOST) continue;
             double[] before = bomb.at(Math.max(0, t - step));
             double bx0 = ox + before[0], by0 = oy + before[1], bz0 = oz + before[2];
             double run = Math.sqrt((x - bx0) * (x - bx0) + (y - by0) * (y - by0) + (z - bz0) * (z - bz0));
@@ -140,9 +153,6 @@ final class ClientCalderaBombs {
                 add(bx0 + (x - bx0) * f, by0 + (y - by0) * f, bz0 + (z - bz0) * f, rng, size,
                         size * (3.5f + rng.nextFloat() * 3f), 60 + rng.nextInt(50), 0.2f, 0.05);
             }
-            // The bomb itself: a bright puff where it is, gone the next tick.
-            Puff head = add(x, y, z, rng, size * 1.6f, size * 1.2f, 2, 1f, 0);
-            if (head != null) head.vy = 0;
         }
     }
 
@@ -163,8 +173,9 @@ final class ClientCalderaBombs {
             double speed = (0.85 + rng.nextDouble() * 0.35) * (0.8 + 2.4 * bombSize) * Math.sqrt(far);
             float size = (float) (1.5 + 2.5 * bombSize) * (0.8f + rng.nextFloat() * 0.4f) * far;
             Puff p = add(x + Math.cos(a) * start, ground + 0.6 + rng.nextDouble() * 1.2, z + Math.sin(a) * start, rng,
-                    size, size * 3f, 30 + rng.nextInt(20), 0f, 0);
+                    size, size * 3f, 50 + rng.nextInt(30), 0f, 0);
             if (p != null) {
+                p.pale = true;
                 p.vx = Math.cos(a) * speed;
                 p.vy = -0.02 + rng.nextDouble() * 0.08;
                 p.vz = Math.sin(a) * speed;
@@ -292,7 +303,7 @@ final class ClientCalderaBombs {
                 float t = Math.min(1, (p.age + partial) / p.life);
                 float size = Mth.lerp((float) Math.sqrt(t), p.from, p.to);
                 float glow = p.hot >= 1 ? 1 : Math.max(0, 1 - t / Math.max(0.001f, p.hot));
-                float tone = p.dark ? 0.6f : 1f;
+                float tone = p.dark ? 0.6f : p.pale ? 1.5f : 1f;
                 float r = Mth.lerp(glow, 0.46f * smoke * tone, 1.0f);
                 float g = Mth.lerp(glow * glow, 0.43f * smoke * tone, 0.62f);
                 float b = Mth.lerp(glow * glow, 0.40f * smoke * tone, 0.22f);

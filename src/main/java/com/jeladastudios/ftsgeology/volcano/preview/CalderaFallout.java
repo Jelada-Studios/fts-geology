@@ -29,9 +29,9 @@ import java.util.Map;
  * the vent (a block and more within a couple of kilometres over the half hour, a layer or two at the umbrella's
  * edge), on the ground and on roofs, which may give way under it as under any eruption's ash (AshLoad).</p>
  *
- * <p><b>The current.</b> Where the pyroclastic current has run, a chunk at a time as its front reaches it: what grows
- * burns (trees and leaves catch fire or are gone, grass is scorched, plants swept off) and a bed of hot ash a few layers
- * deep is laid over it. Anything alive inside the current is set alight and badly hurt: nothing survives one. What
+ * <p><b>The current.</b> Column by column as its front reaches them: where its wall touches, what grows catches fire
+ * (leaves and crowns burn, plants go up, grass is scorched); some way behind the wall the fires are out, the trees
+ * mostly gone, and a bed of hot ash a few layers deep is laid over it. Anything alive inside the current is set alight and badly hurt: nothing survives one. What
  * players built is not touched by the sweep, though a fire it starts may reach it.</p>
  */
 public final class CalderaFallout {
@@ -46,7 +46,9 @@ public final class CalderaFallout {
     private static final Map<CalderaPreviewPacket, State> STATES = new HashMap<>();
 
     private static final class State {
-        /** Columns already swept, per chunk: 256 bits a chunk. */
+        /**
+         * Columns already burnt (the first 256 bits of a chunk) and already bedded in ash (the next 256), per chunk.
+         */
         final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<java.util.BitSet> swept =
                 new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
         /** Chunks the current is over and not yet all swept, worked round in turn. */
@@ -55,10 +57,13 @@ public final class CalderaFallout {
     }
 
     /**
-     * How far inside the current's ellipse the ground is swept: behind the wall the clients see (whose rim slopes off
-     * from about 0.82 of the way out), so the ash comes after the cloud and not before it.
+     * How far inside the current's ellipse the ground burns, and how far it is bedded in ash. It burns where the wall
+     * the clients see touches it (its rim slopes off from about 0.82 of the way out to the ellipse), and the ash
+     * settles some way behind, once the wall has gone by: the cloud first, the fire with it, the ash after.
      */
-    public static final double BEHIND = 0.8;
+    public static final double BURN = 0.97, BEHIND = 0.75;
+    /** Bits of a chunk's swept set: its 256 columns burnt, then its 256 columns bedded in ash. */
+    private static final int ALL = 512, ASHED = 256;
 
     private CalderaFallout() {}
 
@@ -119,16 +124,16 @@ public final class CalderaFallout {
                     // The chunk's nearest corner to the vent behind the wall.
                     double nx = Math.max(cx * 16 - ox, Math.min(0, cx * 16 + 15 - ox));
                     double nz = Math.max(cz * 16 - oz, Math.min(0, cz * 16 + 15 - oz));
-                    if (inCurrent(nx, nz, frame.front()) > BEHIND) continue;
+                    if (inCurrent(nx, nz, frame.front()) > BURN) continue;
                     long key = (long) cx << 32 | (cz & 0xFFFFFFFFL);
                     java.util.BitSet done = state.swept.get(key);
-                    if (done != null && done.cardinality() == 256) continue;
+                    if (done != null && done.cardinality() == ALL) continue;
                     if (state.queued.add(key)) state.queue.enqueue(key);
                 }
             }
             // Whoever is inside it now.
             for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(view * 16))) {
-                if (inCurrent(e.getX() - ox, e.getZ() - oz, frame.front()) > 0.95) continue;
+                if (inCurrent(e.getX() - ox, e.getZ() - oz, frame.front()) > BURN) continue;
                 int g = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, e.getBlockX(), e.getBlockZ());
                 if (e.getY() > g + CURRENT_HEIGHT * frame.currentLeft()) continue;
                 // Six hundred degrees of ash and gas: nothing caught in it lives.
@@ -145,9 +150,9 @@ public final class CalderaFallout {
                 state.queued.remove(key);
                 continue;
             }
-            java.util.BitSet done = state.swept.computeIfAbsent(key, k -> new java.util.BitSet(256));
+            java.util.BitSet done = state.swept.computeIfAbsent(key, k -> new java.util.BitSet(ALL));
             sweep(level, cx, cz, ox, oz, frame.front(), done, builds, rng);
-            if (done.cardinality() < 256 && inCurrent(cx * 16 + 8 - ox, cz * 16 + 8 - oz, frame.front()) < 1.6) {
+            if (done.cardinality() < ALL && inCurrent(cx * 16 + 8 - ox, cz * 16 + 8 - oz, frame.front()) < 1.6) {
                 state.queue.enqueue(key);
             } else {
                 state.queued.remove(key);
@@ -156,58 +161,115 @@ public final class CalderaFallout {
     }
 
     /**
-     * The columns of a chunk the current's wall has passed: burnt, stripped, and bedded in hot ash. What players built
-     * catches fire where it burns, with calderaShockBreaksBuilds; otherwise it is left alone.
+     * The columns of a chunk the current has reached. Where its wall touches ({@link #BURN}) what grows catches fire:
+     * leaves and the crowns of trees burn, plants go up, grass is scorched. Once the wall has gone by ({@link #BEHIND})
+     * the fires are out under it and the ground is bedded in hot ash, the trees mostly gone, a few stumps left. What
+     * players built catches fire where the wall touches it, with calderaShockBreaksBuilds; otherwise it is left alone.
      */
     private static void sweep(ServerLevel level, int cx, int cz, double ox, double oz, double front, java.util.BitSet done,
                               boolean builds, RandomSource rng) {
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
+        boolean fires = GeyserConfig.ERUPTIONS_START_FIRES.get();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int bit = dx * 16 + dz;
-                if (done.get(bit)) continue;
+                if (done.get(bit) && done.get(ASHED + bit)) continue;
                 int x = cx * 16 + dx, z = cz * 16 + dz;
-                if (inCurrent(x + 0.5 - ox, z + 0.5 - oz, front) > BEHIND) continue;
-                done.set(bit);
-                int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
-                int ground = Integer.MIN_VALUE;
-                for (int y = top; y > top - 40 && y > level.getMinBuildHeight(); y--) {
-                    BlockState s = level.getBlockState(m.set(x, y, z));
-                    if (s.isAir()) continue;
-                    if (built.contains(m.asLong())) {
-                        if (builds && s.isFlammable(level, m, net.minecraft.core.Direction.UP)
-                                && level.getBlockState(m.above()).isAir()) {
-                            level.setBlock(m.above(), Blocks.FIRE.defaultBlockState(), Block.UPDATE_ALL);
-                        }
-                        break;
-                    }
-                    if (s.is(BlockTags.LEAVES)) {
-                        level.setBlock(m, rng.nextFloat() < 0.35f ? Blocks.FIRE.defaultBlockState() : Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-                        continue;
-                    }
-                    if (TerrainProbe.isTreePart(s)) {
-                        // Trunks burn where they stand: a few are left as charred stumps, the rest gone.
-                        level.setBlock(m, rng.nextFloat() < 0.15f ? Blocks.FIRE.defaultBlockState() : Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-                        continue;
-                    }
-                    if (s.canBeReplaced() && s.getFluidState().isEmpty()) {
-                        level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-                        continue;
-                    }
-                    if (!s.getFluidState().isEmpty()) break;
-                    if (s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.PODZOL) || s.is(Blocks.MYCELIUM)) {
-                        level.setBlock(m, Blocks.COARSE_DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
-                    }
+                double e = inCurrent(x + 0.5 - ox, z + 0.5 - oz, front);
+                if (e > BURN) continue;
+                if (!done.get(bit)) {
+                    done.set(bit);
+                    burn(level, x, z, built, builds, fires, rng, m);
+                }
+                if (e <= BEHIND && !done.get(ASHED + bit)) {
+                    done.set(ASHED + bit);
+                    bury(level, x, z, ox, oz, built, rng, m);
+                }
+            }
+        }
+    }
+
+    /** The wall's touch on a column: what grows on it set alight (or gone, with eruptionsStartFires off). */
+    private static void burn(ServerLevel level, int x, int z, LongSet built, boolean builds, boolean fires, RandomSource rng,
+                             BlockPos.MutableBlockPos m) {
+        BlockState fire = Blocks.FIRE.defaultBlockState(), air = Blocks.AIR.defaultBlockState();
+        int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+        for (int y = top; y > top - 40 && y > level.getMinBuildHeight(); y--) {
+            BlockState s = level.getBlockState(m.set(x, y, z));
+            if (s.isAir()) continue;
+            if (built.contains(m.asLong())) {
+                if (builds && fires && s.isFlammable(level, m, net.minecraft.core.Direction.UP)
+                        && level.getBlockState(m.above()).isAir()) {
+                    level.setBlock(m.above(), fire, Block.UPDATE_ALL);
+                }
+                return;
+            }
+            if (s.is(BlockTags.LEAVES)) {
+                level.setBlock(m, fires && rng.nextFloat() < 0.55f ? fire : air, Block.UPDATE_CLIENTS);
+                continue;
+            }
+            if (TerrainProbe.isTreePart(s)) {
+                // The trunk stands and burns: flames on it where the crown was.
+                if (fires && rng.nextFloat() < 0.3f && level.getBlockState(m.above()).isAir()) {
+                    level.setBlock(m.above(), fire, Block.UPDATE_CLIENTS);
+                }
+                continue;
+            }
+            if (!s.getFluidState().isEmpty()) return;
+            if (s.canBeReplaced()) {
+                level.setBlock(m, fires && rng.nextFloat() < 0.3f && s.isFlammable(level, m, net.minecraft.core.Direction.UP)
+                        ? fire : air, Block.UPDATE_CLIENTS);
+                continue;
+            }
+            if (s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.PODZOL) || s.is(Blocks.MYCELIUM)) {
+                level.setBlock(m, Blocks.COARSE_DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+            return;
+        }
+    }
+
+    /**
+     * The ground once the wall has gone by: the fires on it out, what is left of the trees down but for a stump here
+     * and there, and a bed of ash, thicker nearer the vent.
+     */
+    private static void bury(ServerLevel level, int x, int z, double ox, double oz, LongSet built, RandomSource rng,
+                             BlockPos.MutableBlockPos m) {
+        BlockState air = Blocks.AIR.defaultBlockState();
+        int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+        int ground = Integer.MIN_VALUE;
+        for (int y = top; y > top - 40 && y > level.getMinBuildHeight(); y--) {
+            BlockState s = level.getBlockState(m.set(x, y, z));
+            if (s.isAir()) continue;
+            if (built.contains(m.asLong())) return;
+            if (s.is(BlockTags.LEAVES)) {
+                level.setBlock(m, air, Block.UPDATE_CLIENTS);
+                continue;
+            }
+            if (TerrainProbe.isTreePart(s)) {
+                BlockState below = level.getBlockState(m.below());
+                boolean base = !below.isAir() && !TerrainProbe.isTreePart(below) && below.getFluidState().isEmpty();
+                if (base && rng.nextFloat() < 0.12f) {
                     ground = y;
                     break;
                 }
-                if (ground == Integer.MIN_VALUE) continue;
-                // A bed of ash, thicker nearer the vent.
-                double d = Math.hypot(x - ox, z - oz);
-                int layers = 1 + (int) Math.round(4 * Math.exp(-d / 1_500)) + (rng.nextInt(3) == 0 ? 1 : 0);
-                VolcanoEruption.layAsh(level, x, ground, z, layers);
+                level.setBlock(m, air, Block.UPDATE_CLIENTS);
+                continue;
             }
+            if (!s.getFluidState().isEmpty()) return;
+            if (s.canBeReplaced()) {
+                level.setBlock(m, air, Block.UPDATE_CLIENTS);
+                continue;
+            }
+            if (s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.PODZOL) || s.is(Blocks.MYCELIUM)) {
+                level.setBlock(m, Blocks.COARSE_DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
+            }
+            ground = y;
+            break;
         }
+        if (ground == Integer.MIN_VALUE) return;
+        double d = Math.hypot(x - ox, z - oz);
+        int layers = 1 + (int) Math.round(4 * Math.exp(-d / 1_500)) + (rng.nextInt(3) == 0 ? 1 : 0);
+        VolcanoEruption.layAsh(level, x, ground, z, layers);
     }
 }
