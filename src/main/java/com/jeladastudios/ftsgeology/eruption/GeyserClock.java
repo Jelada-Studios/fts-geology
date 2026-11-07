@@ -5,7 +5,7 @@ package com.jeladastudios.ftsgeology.eruption;
  * server keeps every client in step with, and from where the lip is, so no two geysers keep time together and nothing
  * is ever sent.
  *
- * <p>Three to eight minutes a cycle: a long quiet with a thin wisp, about a minute of preplay -- short bursts of steam
+ * <p>Eight to twenty minutes a cycle: a long quiet with a thin wisp, about a minute of preplay -- short bursts of steam
  * and spattering drops --, the water column, ten to thirty seconds for a small one and thirty to sixty for a middling
  * one, and then the steam phase, one and a half times as long as the water.</p>
  */
@@ -38,9 +38,9 @@ public final class GeyserClock {
         return 600 + (int) Long.remainderUnsigned(mix(key) >>> 32, 601);
     }
 
-    /** Ticks a whole cycle takes: three to eight minutes, and never so short the quiet is under a minute and a half. */
+    /** Ticks a whole cycle takes: eight to twenty minutes, including at least a minute and a half of quiet. */
     public static int period(long key, int cls) {
-        int p = 3600 + (int) Long.remainderUnsigned(mix(key), 6001);
+        int p = 9600 + (int) Long.remainderUnsigned(mix(key), 14401);
         int w = waterTicks(key, cls);
         return Math.max(p, preplayTicks(key) + w + GeyserClass.steamTicks(w) + LEAST_QUIET);
     }
@@ -59,8 +59,7 @@ public final class GeyserClock {
     public static int[] at(long key, int cls, long gameTime) {
         int p = period(key, cls);
         int r = preplayTicks(key), w = waterTicks(key, cls), s = GeyserClass.steamTicks(w);
-        long offset = Long.remainderUnsigned(mix(key) >>> 20, p);
-        int t = (int) Math.floorMod(gameTime + offset, (long) p);
+        int t = cycleTick(key, gameTime, p);
         int quiet = p - r - w - s;
         if (t < quiet) return new int[]{QUIET, t, quiet};
         t -= quiet;
@@ -68,5 +67,19 @@ public final class GeyserClock {
         t -= r;
         if (t < w) return new int[]{WATER, t, w};
         return new int[]{STEAM, t - w, s};
+    }
+
+    /** A newly discovered active lip waits for the next quiet, without moving the shared clock. */
+    public static int ticksUntilQuiet(long key, int cls, long gameTime) {
+        int p = period(key, cls);
+        int t = cycleTick(key, gameTime, p);
+        int water = waterTicks(key, cls);
+        int quiet = p - preplayTicks(key) - water - GeyserClass.steamTicks(water);
+        return t < quiet ? 0 : p - t;
+    }
+
+    private static int cycleTick(long key, long gameTime, int period) {
+        long offset = Long.remainderUnsigned(mix(key) >>> 20, period);
+        return (int) ((Math.floorMod(gameTime, (long) period) + offset) % period);
     }
 }

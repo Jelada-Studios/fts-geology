@@ -112,6 +112,7 @@ public final class GeyserConfig {
     // --- Cooldown / recharge cycle -----------------------------------------
     public static final ForgeConfigSpec.IntValue COOLDOWN_TICKS_MIN;  // seconds, whatever the name: 6000 is about 100 min
     public static final ForgeConfigSpec.IntValue COOLDOWN_TICKS_MAX;  // 12000 is about 200 min
+    public static final ForgeConfigSpec.DoubleValue GEYSER_INTERVAL_SCALE; // natural core intervals, 1 = class ranges
     public static final ForgeConfigSpec.DoubleValue RECHARGE_INTAKE_FRACTION; // % of surface water sucked back (0.20)
     public static final ForgeConfigSpec.IntValue CONE_BUILD_ERUPTIONS; // eruptions before cone forms
     public static final ForgeConfigSpec.IntValue ERUPTION_TICKS_PER_MAGNITUDE; // spout duration per size unit
@@ -639,11 +640,19 @@ public final class GeyserConfig {
 
         b.push("cycle");
         COOLDOWN_TICKS_MIN = b
-                .comment("Minimum recharge time after an eruption. Counted in seconds, whatever the name says: 6000 is about 100 minutes.")
+                .comment("Minimum recharge time for player-built and command-spawned cores. Counted in seconds,",
+                        "whatever the name says: 6000 is about 100 minutes. Natural cores use geyserIntervalScale.")
                 .defineInRange("cooldownTicksMin", 6000, 20, 720000);
         COOLDOWN_TICKS_MAX = b
-                .comment("Maximum recharge time after an eruption, in seconds: 12000 is about 200 minutes.")
+                .comment("Maximum recharge time for player-built and command-spawned cores, in seconds:",
+                        "12000 is about 200 minutes. Natural cores use geyserIntervalScale.")
                 .defineInRange("cooldownTicksMax", 12000, 20, 720000);
+        GEYSER_INTERVAL_SCALE = b
+                .comment("Natural core eruption intervals. 1.0 means small 20-45 min, medium 40-80 min, large 60-110 min;",
+                        "a large eruption under 2.5 min uses 0.65 of that range, longer ones use its upper part.",
+                        "Multiplies these intervals before groundwater and quake effects. Does not shorten the first wait",
+                        "or preplay. Player-built and command-spawned cores still use cooldownTicksMin/Max (seconds).")
+                .defineInRange("geyserIntervalScale", 1.0D, 0.01D, 100.0D);
         RECHARGE_INTAKE_FRACTION = b
                 .comment("Fraction of erupted surface water that drains back into the vent (cone gates ~20%).")
                 .defineInRange("rechargeIntakeFraction", 0.20D, 0.0D, 1.0D);

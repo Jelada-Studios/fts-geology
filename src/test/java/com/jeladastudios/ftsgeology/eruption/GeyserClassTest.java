@@ -69,7 +69,7 @@ class GeyserClassTest {
         for (long key = -5000; key < 5000; key += 37) {
             for (int cls = 0; cls <= 1; cls++) {
                 int p = GeyserClock.period(key, cls), w = GeyserClock.waterTicks(key, cls);
-                assertTrue(p >= 3600 && p <= 9600, "three to eight minutes: " + p);
+                assertTrue(p >= 9600 && p <= 24000, "eight to twenty minutes: " + p);
                 assertTrue(cls == 0 ? w >= 200 && w <= 600 : w >= 600 && w <= 1200);
                 int seenWater = 0, seenSteam = 0, quiet = 0;
                 int last = -1;
