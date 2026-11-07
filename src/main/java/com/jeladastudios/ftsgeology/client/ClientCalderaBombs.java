@@ -252,9 +252,12 @@ final class ClientCalderaBombs {
                 if (seen <= 0.02f) continue;
                 if (smoky) {
                     double far = Math.sqrt(eye.distanceToSqr(x, floor, z));
-                    for (int k = 0; k < 4; k++) {
-                        seen(add(x, floor + size * 0.4, z, rng, size * 1.3f, grown(size * 1.3f, size * 4f, far),
-                                90 + rng.nextInt(50), 0.1f, 0.15), seen);
+                    // Pale ground dust that settles soon: dark and long-lived, the shower's strikes left the ground
+                    // spotted with lingering blots.
+                    for (int k = 0; k < 2; k++) {
+                        Puff p = seen(add(x, floor + size * 0.4, z, rng, size * 1.2f, grown(size * 1.2f, size * 3f, far),
+                                40 + rng.nextInt(30), 0.05f, 0.15), seen);
+                        if (p != null) p.pale = true;
                     }
                     strike(level, x, floor, z, bomb.size() * 0.6, far, eye, rng, seen, false);
                 } else {
