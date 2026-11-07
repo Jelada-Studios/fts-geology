@@ -675,10 +675,13 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         steamLeft = 0;
         // The water phase by the geyser's class, ten seconds for the smallest to two minutes for an Old Faithful, the
         // config's ticks per magnitude stretching or shortening it and its cap capping it, so no geyser floods the world.
-        eruptionTargetTicks = Math.min((int) Math.round(GeyserClass.waterTicks(magnitude)
-                        * GeyserConfig.ERUPTION_TICKS_PER_MAGNITUDE.get() / 200.0),
-                GeyserConfig.WATER_SPOUT_MAX_TICKS.get());
+        eruptionTargetTicks = fullEruptionTicks();
         eruptionCount++;
+        // A natural large geyser's eruptions vary, short and long, and its next wait follows (GeyserTiming).
+        if (naturalCycle && GeyserClass.of(magnitude) == GeyserClass.LARGE) {
+            eruptionTargetTicks = Math.max(20, (int) Math.round(eruptionTargetTicks
+                    * GeyserTiming.eruptionShare(worldPosition.asLong(), eruptionCount)));
+        }
         // Only blow the lid if the vent is actually capped — if the roof is already open, there's
         // nothing to break, so don't fire a pointless explosion.
         BlockState above = level.getBlockState(mouth.above());
@@ -811,12 +814,13 @@ public class GeyserCoreBlockEntity extends BlockEntity {
      */
     private void migrateCycleOrigin() {
         if (cycleOriginKnown) return;
-        naturalCycle = !emergent && ventMouthY != UNKNOWN_MOUTH_Y;
+        // Only a core that has never run is taken for a natural one: a core placed from the item or by an older
+        // command that has already ticked has a stamped mouth too, and keeps the configured cooldown it ran by.
+        boolean neverRun = eruptionCount == 0 && phase == Phase.HEATING && temperatureC <= 20.0 && latentSteam == 0.0
+                && chamberCells == null;
+        naturalCycle = !emergent && ventMouthY != UNKNOWN_MOUTH_Y && neverRun;
         cycleOriginKnown = true;
-        if (naturalCycle && !primed && eruptionCount == 0 && phase == Phase.HEATING
-                && temperatureC <= 20.0 && latentSteam == 0.0 && chamberCells == null) {
-            initialiseCycle(true);
-        }
+        if (naturalCycle && !primed) initialiseCycle(true);
         setChanged();
     }
 
@@ -834,11 +838,18 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         return com.jeladastudios.ftsgeology.hydrology.Aquifer.drawdown(level, worldPosition.getX() + 0.5, worldPosition.getZ() + 0.5);
     }
 
+    /** The water a full eruption of this geyser's class plays, ticks: its class's, by the config, under the cap. */
+    private int fullEruptionTicks() {
+        return Math.min((int) Math.round(GeyserClass.waterTicks(magnitude)
+                        * GeyserConfig.ERUPTION_TICKS_PER_MAGNITUDE.get() / 200.0),
+                GeyserConfig.WATER_SPOUT_MAX_TICKS.get());
+    }
+
     private void enterCooldown(ServerLevel level) {
         phase = Phase.COOLING;
         if (naturalCycle) {
             cooldownTimer = GeyserTiming.intervalSeconds(worldPosition.asLong(), magnitude, eruptionCount,
-                    spoutTicks, GeyserConfig.GEYSER_INTERVAL_SCALE.get());
+                    spoutTicks, fullEruptionTicks(), GeyserConfig.GEYSER_INTERVAL_SCALE.get());
         } else {
             int min = GeyserConfig.COOLDOWN_TICKS_MIN.get();
             int max = GeyserConfig.COOLDOWN_TICKS_MAX.get();

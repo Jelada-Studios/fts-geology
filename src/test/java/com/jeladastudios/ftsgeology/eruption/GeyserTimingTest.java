@@ -104,4 +104,23 @@ class GeyserTimingTest {
             }
         }
     }
+
+    @Test
+    void largeEruptionsComeShortAndLongAndTheirWaitsFollow() {
+        int shortOnes = 0, longOnes = 0;
+        for (int n = 1; n <= 200; n++) {
+            double share = GeyserTiming.eruptionShare(77_123L, n);
+            assertTrue(share >= 0.55 && share <= 1.0, "share " + share);
+            int full = 2_400, water = (int) Math.round(full * share);
+            int wait = GeyserTiming.intervalSeconds(77_123L, 20, n, water, full, 1);
+            if (water < GeyserTiming.SHORT_SHARE * full) {
+                shortOnes++;
+                assertTrue(wait <= 4_290, "short " + wait);
+            } else {
+                longOnes++;
+                assertTrue(wait >= 5_100 && wait <= 6_600, "long " + wait);
+            }
+        }
+        assertTrue(shortOnes > 20 && longOnes > 20, shortOnes + " short, " + longOnes + " long");
+    }
 }
