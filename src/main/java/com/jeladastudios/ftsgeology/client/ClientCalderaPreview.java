@@ -116,7 +116,7 @@ public final class ClientCalderaPreview {
         projection.invert(INVERSE_PROJECTION);
         var camera = event.getCamera();
         VIEW_TO_WORLD.rotationYXZ((float) Math.toRadians(180 - camera.getYRot()),
-                (float) Math.toRadians(-camera.getXRot()), 0);
+                (float) Math.toRadians(-camera.getXRot()), (float) Math.toRadians(-ClientShake.roll()));
         shader.safeGetUniform("InverseProjection").set(INVERSE_PROJECTION);
         shader.safeGetUniform("ViewToWorld").set(VIEW_TO_WORLD);
         shader.safeGetUniform("RayScale").set(1 / projection.m00(), 1 / projection.m11());
@@ -171,8 +171,17 @@ public final class ClientCalderaPreview {
         if (blit == null) return;
         blit.setSampler("Cloud", half.getColorTextureId());
         quad(blit, true);
-        // The bombs, in front of the ash and behind the terrain: once a frame, in the late pass.
+        // The light and shade on the terrain, at the screen's own size; then the bombs, in front of the ash and behind
+        // the terrain; and the pressure wave's arrival. Once a frame, in the late pass.
         if (afterLevel) {
+            shader.safeGetUniform("Pass").set(3);
+            bindNoise(shader);
+            try {
+                quad(shader, true);
+            } finally {
+                unbindNoise();
+            }
+            waveArrives(level, eye, scene, frame);
             ClientCalderaBombs.draw(event.getPoseStack(), eye, scene.origin(), scene.seed(), frame.ageSeconds(),
                     CalderaTimeline.IGNITION_TICK / 20.0, daylight);
         }
@@ -342,20 +351,56 @@ public final class ClientCalderaPreview {
         half.bindWrite(true);
         GlStateManager._clearColor(0, 0, 0, 0);
         GlStateManager._clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
-        // The noise cube is not one of the shader instance's samplers: bound and pointed at by hand.
+        bindNoise(shader);
+        try {
+            quad(shader, false);
+        } finally {
+            unbindNoise();
+        }
+    }
+
+    /** The noise cube is not one of the shader instance's samplers: bound and pointed at by hand. */
+    private static void bindNoise(ShaderInstance shader) {
         GlStateManager._activeTexture(GL13.GL_TEXTURE0 + NOISE_UNIT);
         GL11.glBindTexture(GL12.GL_TEXTURE_3D, noiseTexture);
         GlStateManager._activeTexture(GL13.GL_TEXTURE0);
         ProgramManager.glUseProgram(shader.getId());
         int at = GL20.glGetUniformLocation(shader.getId(), "Noise");
         if (at >= 0) GL20.glUniform1i(at, NOISE_UNIT);
-        try {
-            quad(shader, false);
-        } finally {
-            GlStateManager._activeTexture(GL13.GL_TEXTURE0 + NOISE_UNIT);
-            GL11.glBindTexture(GL12.GL_TEXTURE_3D, 0);
-            GlStateManager._activeTexture(GL13.GL_TEXTURE0);
-        }
+    }
+
+    private static void unbindNoise() {
+        GlStateManager._activeTexture(GL13.GL_TEXTURE0 + NOISE_UNIT);
+        GL11.glBindTexture(GL12.GL_TEXTURE_3D, 0);
+        GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+    }
+
+    /** The scene whose pressure wave has reached the viewer, so it shakes and booms once. */
+    private static long waveHeard = Long.MIN_VALUE;
+
+    /**
+     * The pressure wave reaching the viewer, at the speed of sound from the main vent: the view shakes, more the
+     * nearer, and a deep boom with a roll of thunder and the ground's rumble. Once a scene; not when the scene was
+     * started past that moment.
+     */
+    private static void waveArrives(ClientLevel level, Vec3 eye, CalderaPreviewPacket scene, CalderaTimeline.Frame frame) {
+        long key = scene.seed() ^ scene.startTick() * 31;
+        if (waveHeard == key) return;
+        double distance = Math.sqrt(eye.distanceToSqr(scene.origin().getX() + 0.5, scene.origin().getY(),
+                scene.origin().getZ() + 0.5));
+        double late = frame.blastSeconds() - distance / CalderaTimeline.WAVE_BLOCKS_PER_SECOND;
+        if (late < 0) return;
+        waveHeard = key;
+        if (late > 4) return;
+        float near = (float) Math.exp(-distance / 5_000);
+        ClientShake.add(0.6f + 2.4f * near, 50 + (int) (40 * near), 1.6f);
+        float loud = 0.45f + 0.55f * near;
+        level.playLocalSound(eye.x, eye.y, eye.z, net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE,
+                net.minecraft.sounds.SoundSource.WEATHER, loud, 0.5f, false);
+        level.playLocalSound(eye.x, eye.y, eye.z, net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER,
+                net.minecraft.sounds.SoundSource.WEATHER, loud, 0.55f, false);
+        level.playLocalSound(eye.x, eye.y, eye.z, com.jeladastudios.ftsgeology.registry.ModSounds.QUAKE_RUMBLE.get(),
+                net.minecraft.sounds.SoundSource.WEATHER, loud, 0.8f, false);
     }
 
     private static void quad(ShaderInstance shader, boolean blend) {

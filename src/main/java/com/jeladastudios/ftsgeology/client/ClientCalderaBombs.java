@@ -64,7 +64,7 @@ final class ClientCalderaBombs {
                 p[2] += oz;
                 // How long ago the bomb passed here: the smoke there has spread and thinned for that long.
                 double age = t - at;
-                float width = (float) (2.5 + 3.5 * age);
+                float width = (float) (6 + 8 * age);
                 float alpha = (float) (0.7 * Math.pow(Math.max(0, 1 - age / CalderaScene.TRAIL), 1.5));
                 double[] dir = bomb.at(Math.min(at + 0.05, bomb.flight()));
                 double dx = dir[0] + ox - p[0], dy = dir[1] + oy - p[1], dz = dir[2] + oz - p[2];
@@ -125,7 +125,7 @@ final class ClientCalderaBombs {
         double ux = side[1] * p[2] - side[2] * p[1], uy = side[2] * p[0] - side[0] * p[2], uz = side[0] * p[1] - side[1] * p[0];
         double len = Math.sqrt(ux * ux + uy * uy + uz * uz);
         if (len < 1e-9) return;
-        double h = 7;
+        double h = 12;
         ux = ux / len * h;
         uy = uy / len * h;
         uz = uz / len * h;

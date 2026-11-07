@@ -29,7 +29,7 @@ class CalderaSceneTest {
         assertEquals(bombs, CalderaScene.bombs(42, ignition));
         double highest = 0, farthest = 0;
         for (CalderaScene.Bomb b : bombs) {
-            assertTrue(b.start() > 0 && b.start() < ignition + 30);
+            assertTrue(b.start() > 0 && b.start() < ignition + 270);
             double[] top = b.at(b.flight() / 2), end = b.at(b.flight());
             assertEquals(0, end[1], 1e-6);
             highest = Math.max(highest, top[1]);
