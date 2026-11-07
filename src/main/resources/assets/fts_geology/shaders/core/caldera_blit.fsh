@@ -2,12 +2,69 @@
 
 // Lays the caldera preview's ash, drawn at half the screen's size with its colour already multiplied by its opacity,
 // over the scene.
+//
+// Over the terrain (DepthAware 1) the four ash texels round each screen pixel are blended as a plain smooth upscale
+// would, but each weighed by how near the depth its own ash march stopped at lies to this pixel's own depth: along a
+// ridge seen against the sky, or the caldera's rim against the cloud, a pixel on the rim takes the ash of the texels
+// that saw the rim, and a pixel of sky the ash of those that saw the sky. A plain upscale blends the two across the
+// edge, which drew a pale or dark seam (a halo) along every edge. In the sky pass no depth is known yet: a plain
+// upscale.
 in vec2 screenUV;
 uniform sampler2D Cloud;
+uniform sampler2D SceneDepth;
+uniform mat4 InverseProjection;
+uniform vec2 HalfSize;
+uniform int DepthAware;
 out vec4 fragColor;
 
+// Distance from the eye along the view, from a depth texel; the sky far off.
+float viewDistance(vec2 uv, float depth) {
+    if (depth >= 0.999999) return 1.0e7;
+    vec4 view = InverseProjection * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+    return length(view.xyz / view.w);
+}
+
 void main() {
-    vec4 c = texture(Cloud, screenUV);
+    ivec2 size = ivec2(HalfSize);
+    if (DepthAware == 0 || size.x < 2 || size.y < 2) {
+        vec4 c = texture(Cloud, screenUV);
+        if (c.a < 0.002) discard;
+        fragColor = c;
+        return;
+    }
+    vec2 depthSize = vec2(textureSize(SceneDepth, 0));
+    float here = viewDistance(screenUV, texelFetch(SceneDepth, ivec2(screenUV * depthSize), 0).r);
+    // The ash texels round this pixel, and how far into the square between them it lies.
+    vec2 at = screenUV * HalfSize - 0.5;
+    vec2 corner = floor(at);
+    vec2 f = at - corner;
+    // Found the same way the cloud pass found its own depth texel, so each texel's depth is the one its march used.
+    vec2 ratio = depthSize / HalfSize;
+    vec4 sum = vec4(0.0);
+    float weights = 0.0;
+    vec4 closest = vec4(0.0);
+    float closestGap = 1.0e9;
+    for (int k = 0; k < 4; k++) {
+        ivec2 o = ivec2(k & 1, k >> 1);
+        ivec2 texel = clamp(ivec2(corner) + o, ivec2(0), size - 1);
+        vec2 middle = vec2(texel) + 0.5;
+        float there = viewDistance(middle / HalfSize, texelFetch(SceneDepth, ivec2(middle * ratio), 0).r);
+        float gap = abs(there - here) / max(min(there, here), 0.05);
+        vec4 c = texelFetch(Cloud, texel, 0);
+        float plain = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+        // A gap of a few hundredths (a slope seen at a slant) costs little; a gap of a tenth or more, a surface
+        // somewhere else, nearly all. Each texel keeps a small floor of weight, so one that saw this pixel's surface
+        // wins over one that did not even when the pixel lies right on the other.
+        float w = (plain + 0.02) / (1.0 + gap * gap * 400.0);
+        sum += c * w;
+        weights += w;
+        if (gap < closestGap) {
+            closestGap = gap;
+            closest = c;
+        }
+    }
+    // When no texel saw this pixel's surface (a thin thing a texel wide), the one that came nearest.
+    vec4 c = weights > 1.0e-4 ? sum / weights : closest;
     if (c.a < 0.002) discard;
     fragColor = c;
 }
