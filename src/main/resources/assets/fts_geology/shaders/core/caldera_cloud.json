@@ -254,7 +254,7 @@
       ]
     },
     {
-      "name": "FogColor",
+      "name": "CloudFogColor",
       "type": "float",
       "count": 3,
       "values": [
@@ -264,7 +264,7 @@
       ]
     },
     {
-      "name": "FogStart",
+      "name": "CloudFogStart",
       "type": "float",
       "count": 1,
       "values": [
@@ -272,7 +272,7 @@
       ]
     },
     {
-      "name": "FogEnd",
+      "name": "CloudFogEnd",
       "type": "float",
       "count": 1,
       "values": [

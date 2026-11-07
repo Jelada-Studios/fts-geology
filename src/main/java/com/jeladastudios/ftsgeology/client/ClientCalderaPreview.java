@@ -181,9 +181,9 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("VentsA").set(units(v0[0]), units(v0[1]), units(v1[0]), units(v1[1]));
         shader.safeGetUniform("VentsB").set(units(v2[0]), units(v2[1]), units(v3[0]), units(v3[1]));
         shader.safeGetUniform("Pass").set(shaderPack ? 2 : sky ? 0 : 1);
-        shader.safeGetUniform("FogColor").set(FOG[0], FOG[1], FOG[2]);
-        shader.safeGetUniform("FogStart").set(FOG[3]);
-        shader.safeGetUniform("FogEnd").set(FOG[4]);
+        shader.safeGetUniform("CloudFogColor").set(FOG[0], FOG[1], FOG[2]);
+        shader.safeGetUniform("CloudFogStart").set(FOG[3]);
+        shader.safeGetUniform("CloudFogEnd").set(FOG[4]);
 
         // The ground's top round the viewer, read once a frame: where the ground current runs, and where the light
         // of the blast falls on the open ground and not into caves.
@@ -229,7 +229,8 @@ public final class ClientCalderaPreview {
         blit.setSampler("SceneDepth", depth);
         blit.safeGetUniform("InverseProjection").set(INVERSE_PROJECTION);
         blit.safeGetUniform("HalfSize").set((float) half.width, (float) half.height);
-        blit.safeGetUniform("DepthAware").set(afterLevel ? 1 : 0);
+        // The depth-aware upsample only in the game's own late pass: under a shader pack the ash's edges stay as they were.
+        blit.safeGetUniform("DepthAware").set(afterLevel && !shaderPack ? 1 : 0);
         quad(blit, true);
         // The bombs, in front of the ash and behind the terrain; and the pressure wave's arrival. Once a frame, in the
         // late pass.
