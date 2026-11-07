@@ -1,0 +1,159 @@
+package com.jeladastudios.ftsgeology.volcano.preview;
+
+import com.jeladastudios.ftsgeology.GeysersMod;
+import com.jeladastudios.ftsgeology.config.GeyserConfig;
+import com.jeladastudios.ftsgeology.util.SeedHash;
+import com.jeladastudios.ftsgeology.volcano.VolcanoUnrest;
+import com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+/**
+ * Yellowstone's own eruption, where the server config lets it come by itself (yellowstoneEruptions): once in a world,
+ * a seeded number of days after the world first runs with its site, after days of unrest.
+ *
+ * <p>The unrest is what a volcano observatory would read before such an eruption: swarms of small earthquakes under
+ * the caldera, more and larger as the day comes, filed on the seismographs, the ground's hot water stirred (through
+ * {@link VolcanoUnrest}, which the springs, geysers and the probe already ask). Players in the world are told once when
+ * it begins. On the day, the super-eruption itself ({@link CalderaPreview}) starts at the caldera's middle.</p>
+ *
+ * <p>Its state is kept with the world (when it erupts, whether it has), so a server restart neither loses it nor
+ * starts it again. Nothing runs where the world has no Yellowstone.</p>
+ */
+@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+public final class YellowstoneUnrest {
+
+    /** How often the unrest is looked at, ticks. */
+    private static final int EVERY = 20;
+    /** Ticks in a game day. */
+    private static final long DAY = 24_000L;
+
+    private YellowstoneUnrest() {}
+
+    /** The world's record: when it erupts (game time; 0 not yet set), whether the players were told, whether it has. */
+    static final class State extends SavedData {
+        long eruptAt;
+        boolean told, erupted;
+
+        static State load(CompoundTag tag) {
+            State s = new State();
+            s.eruptAt = tag.getLong("EruptAt");
+            s.told = tag.getBoolean("Told");
+            s.erupted = tag.getBoolean("Erupted");
+            return s;
+        }
+
+        @Override
+        public CompoundTag save(CompoundTag tag) {
+            tag.putLong("EruptAt", eruptAt);
+            tag.putBoolean("Told", told);
+            tag.putBoolean("Erupted", erupted);
+            return tag;
+        }
+    }
+
+    private static State state(ServerLevel level) {
+        return level.getDataStorage().computeIfAbsent(State::load, State::new, "fts_geology_yellowstone");
+    }
+
+    /** Ticks of unrest before the eruption. */
+    private static long unrestTicks() {
+        return Math.round(GeyserConfig.YELLOWSTONE_UNREST_DAYS.get() * DAY);
+    }
+
+    @SubscribeEvent
+    public static void onLevelTick(TickEvent.LevelTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
+        if (!Level.OVERWORLD.equals(level.dimension()) || level.getGameTime() % EVERY != 0) return;
+        if (!GeyserConfig.YELLOWSTONE_ERUPTIONS.get()) return;
+        ReliefYellowstone.Site site = ReliefYellowstone.site();
+        if (site == null) return;
+        State s = state(level);
+        if (s.erupted) return;
+        long now = level.getGameTime();
+        if (s.eruptAt == 0) {
+            // The day it erupts, drawn once from the world's seed between the config's bounds.
+            double lo = GeyserConfig.YELLOWSTONE_ERUPTION_DAYS_MIN.get(), hi = Math.max(lo, GeyserConfig.YELLOWSTONE_ERUPTION_DAYS_MAX.get());
+            double days = lo + (hi - lo) * SeedHash.rand01(SeedHash.hash(level.getSeed(), site.x(), site.z(), 0x7E5EL));
+            s.eruptAt = now + Math.max(unrestTicks() + DAY / 4, Math.round(days * DAY));
+            s.setDirty();
+            GeysersMod.LOGGER.info("Yellowstone will erupt in {} days (game time {})", Math.round(days * 10) / 10.0, s.eruptAt);
+        }
+        long from = s.eruptAt - unrestTicks();
+        if (now < from) return;
+        if (now >= s.eruptAt) {
+            erupt(level, site, s);
+            return;
+        }
+        double progress = (now - from) / (double) Math.max(1, unrestTicks());
+        if (!s.told) {
+            s.told = true;
+            s.setDirty();
+            tell(level, Component.translatable("message.fts_geology.yellowstone.unrest"));
+        }
+        // The swarm under one part of the caldera at a time: its middle and its basins in turn, each held for the
+        // instruments a while after.
+        int part = (int) Math.floorMod(now / (EVERY * 30), 5L);
+        int[] at = part == 0 ? new int[]{site.x(), site.z()} : basin(site, part - 1);
+        int y = level.getChunkSource().getGenerator().getBaseHeight(at[0], at[1],
+                net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, level, level.getChunkSource().randomState());
+        VolcanoUnrest.tick(level, new BlockPos(at[0], y, at[1]), 20, progress, true);
+    }
+
+    /** A basin's middle, {x, z}: Upper, Midway, Lower, Norris. */
+    private static int[] basin(ReliefYellowstone.Site site, int which) {
+        int[] spot = ReliefYellowstone.basinMiddle(which);
+        return spot != null ? spot : new int[]{site.x(), site.z()};
+    }
+
+    private static void erupt(ServerLevel level, ReliefYellowstone.Site site, State s) {
+        s.erupted = true;
+        s.setDirty();
+        BlockPos origin = CalderaPreview.begin(level, new BlockPos(site.x(), 0, site.z()), 0);
+        tell(level, Component.translatable("message.fts_geology.yellowstone.erupting"));
+        GeysersMod.LOGGER.info("Yellowstone erupts at {}", origin);
+    }
+
+    private static void tell(ServerLevel level, Component message) {
+        for (ServerPlayer p : level.players()) p.sendSystemMessage(message);
+    }
+
+    /** {@code /geology yellowstone status}: where things stand. */
+    public static Component status(ServerLevel level) {
+        if (ReliefYellowstone.site() == null) return Component.translatable("command.fts_geology.yellowstone.none");
+        if (!GeyserConfig.YELLOWSTONE_ERUPTIONS.get()) return Component.translatable("command.fts_geology.yellowstone.off");
+        State s = state(level);
+        if (s.erupted) return Component.translatable("command.fts_geology.yellowstone.done");
+        if (s.eruptAt == 0) return Component.translatable("command.fts_geology.yellowstone.unset");
+        long now = level.getGameTime(), from = s.eruptAt - unrestTicks();
+        if (now < from) {
+            return Component.translatable("command.fts_geology.yellowstone.next",
+                    String.format(java.util.Locale.ROOT, "%.1f", (from - now) / (double) DAY),
+                    String.format(java.util.Locale.ROOT, "%.1f", (s.eruptAt - now) / (double) DAY));
+        }
+        return Component.translatable("command.fts_geology.yellowstone.restless", (s.eruptAt - now) / 1_200);
+    }
+
+    /**
+     * {@code /geology yellowstone unrest <minutes>}: the unrest begins now and the eruption comes in that many minutes,
+     * to watch the whole thing without waiting for its day. Sets the world's eruption anew, even after one.
+     */
+    public static Component hurry(ServerLevel level, int minutes) {
+        if (ReliefYellowstone.site() == null) return Component.translatable("command.fts_geology.yellowstone.none");
+        State s = state(level);
+        s.erupted = false;
+        s.told = false;
+        // The unrest's length is the config's; the eruption comes when asked, so the unrest is read as already under way.
+        s.eruptAt = level.getGameTime() + minutes * 1_200L;
+        s.setDirty();
+        return Component.translatable("command.fts_geology.yellowstone.hurried", minutes);
+    }
+}

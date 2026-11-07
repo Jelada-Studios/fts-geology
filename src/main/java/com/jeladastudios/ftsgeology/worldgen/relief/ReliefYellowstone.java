@@ -240,6 +240,13 @@ public final class ReliefYellowstone {
         return world(s, SPOTS[which][0], SPOTS[which][1]);
     }
 
+    /** The middle of one of the geyser basins (0 Upper, 1 Midway, 2 Lower, 3 Norris), {x, z}; null with no site. */
+    public static int[] basinMiddle(int which) {
+        Site s = site();
+        if (s == null || which < 0 || which >= BASINS.length) return null;
+        return world(s, BASINS[which][0], BASINS[which][1]);
+    }
+
     /** A point of the caldera's frame in the world, {x, z}. */
     static int[] world(Site s, double u, double v) {
         double c = Math.cos(s.turn()), n = Math.sin(s.turn());
