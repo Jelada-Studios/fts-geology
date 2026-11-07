@@ -50,21 +50,22 @@ public final class CalderaPreview {
                         ctx.getSource().sendFailure(Component.translatable("command.fts_geology.yellowstone.none"));
                         return 0;
                     }
-                    BlockPos origin = begin(ctx.getSource().getLevel(), new BlockPos(site.x(), 0, site.z()), 0,
+                    // Yellowstone is the overworld's, wherever the command is given.
+                    BlockPos origin = begin(ctx.getSource().getServer().overworld(), new BlockPos(site.x(), 0, site.z()), 0,
                             yellowstoneRing(site)[0], yellowstoneRing(site)[1]);
                     ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.start",
                             origin.getX(), origin.getY(), origin.getZ()), false);
                     return 1;
                 }))
                 .then(Commands.literal("status").executes(ctx -> {
-                    ctx.getSource().sendSuccess(() -> YellowstoneUnrest.status(ctx.getSource().getLevel()), false);
+                    ctx.getSource().sendSuccess(() -> YellowstoneUnrest.status(ctx.getSource().getServer().overworld()), false);
                     return 1;
                 }))
                 // The unrest from now, and the eruption that many minutes on: to watch it all without waiting days.
                 .then(Commands.literal("unrest").requires(s -> s.hasPermission(2))
                         .then(Commands.argument("minutes", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 24 * 60))
                                 .executes(ctx -> {
-                                    Component said = YellowstoneUnrest.hurry(ctx.getSource().getLevel(),
+                                    Component said = YellowstoneUnrest.hurry(ctx.getSource().getServer().overworld(),
                                             com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "minutes"));
                                     ctx.getSource().sendSuccess(() -> said, false);
                                     return 1;
@@ -123,7 +124,12 @@ public final class CalderaPreview {
         long seed = SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), 0xCA1DE7AL);
         CalderaPreviewPacket packet = new CalderaPreviewPacket(level.dimension().location(), origin, now, seed,
                 (float) wind[0], (float) wind[1], true, ringScale, ringTurn);
-        ACTIVE.put(level, packet);
+        CalderaPreviewPacket old = ACTIVE.put(level, packet);
+        if (old != null) {
+            // One cut off by this one is let go as a stopped one is: no aftermath, nothing to take up again.
+            if (level.getGameTime() - old.startTick() < CalderaTimeline.DURATION) CalderaAftermath.forget(level, old);
+            let(old);
+        }
         broadcast(level, packet);
         // The lie of the land round it, for the clients to hide its bombs behind hills (sent once worked out).
         CalderaGround.begin(level, seed, origin);
@@ -136,13 +142,13 @@ public final class CalderaPreview {
 
     private static int stop(CommandSourceStack source) {
         ServerLevel level = source.getLevel();
+        // Yellowstone's runs in the overworld: stopped from wherever the command is given, if none runs here.
+        if (!ACTIVE.containsKey(level) && ACTIVE.containsKey(source.getServer().overworld())) level = source.getServer().overworld();
         CalderaPreviewPacket was = ACTIVE.remove(level);
         if (was != null) {
-            CalderaAftermath.forget(level, was);
-            STRUCK.remove(was);
-            CalderaShock.forget(was);
-            CalderaFallout.forget(was);
-            CalderaCollapse.forget(was);
+            // Only one still going: an eruption that has run its course keeps its aftermath.
+            if (level.getGameTime() - was.startTick() < CalderaTimeline.DURATION) CalderaAftermath.forget(level, was);
+            let(was);
         }
         CalderaGround.forget(level);
         broadcast(level, new CalderaPreviewPacket(level.dimension().location(), BlockPos.ZERO, 0, 0, 0, 0, false));
@@ -150,6 +156,18 @@ public final class CalderaPreview {
         source.sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.stop"), false);
         return 1;
     }
+
+    /** What was held in memory for a scene, let go. */
+    private static void let(CalderaPreviewPacket scene) {
+        STRUCK.remove(scene);
+        BOMBS.remove(scene);
+        CalderaShock.forget(scene);
+        CalderaFallout.forget(scene);
+        CalderaCollapse.forget(scene);
+    }
+
+    /** Levels looked at for an eruption to take up again since they were loaded. */
+    private static final java.util.Set<ServerLevel> CHECKED = new java.util.HashSet<>();
 
     private static void broadcast(ServerLevel level, CalderaPreviewPacket packet) {
         // Send even outside sight: a player can approach the preview without crossing a loaded event chunk.
@@ -194,15 +212,26 @@ public final class CalderaPreview {
     public static void onLevelTick(net.minecraftforge.event.TickEvent.LevelTickEvent event) {
         if (event.phase != net.minecraftforge.event.TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
         CalderaPreviewPacket scene = ACTIVE.get(level);
+        if (scene == null && CHECKED.add(level)) {
+            // An eruption the server stopped in the middle of (kept with the world): taken up again where it is.
+            scene = CalderaAftermath.resume(level);
+            if (scene != null) {
+                ACTIVE.put(level, scene);
+                CalderaGround.begin(level, scene.seed(), scene.origin());
+                broadcast(level, scene);
+                GeysersMod.LOGGER.info("Caldera eruption at {} taken up again, {} s in", scene.origin(),
+                        (level.getGameTime() - scene.startTick()) / 20);
+            }
+        }
         if (scene == null) return;
         double seconds = (level.getGameTime() - scene.startTick()) / 20.0;
-        // Over: what was kept for it is let go, impacts or none.
+        // Over: what was kept for it is let go, impacts or none; the ground still loaded is given what it did not get.
         if (seconds >= CalderaTimeline.DURATION / 20.0) {
             CalderaGround.forget(level);
-            STRUCK.remove(scene);
-            CalderaShock.forget(scene);
-            CalderaFallout.forget(scene);
-            CalderaCollapse.forget(scene);
+            CalderaAftermath.handOver(level, scene, CalderaFallout.partly(scene));
+            let(scene);
+            ACTIVE.remove(level);
+            CalderaAftermath.considerLoaded(level);
             return;
         }
         if (!com.jeladastudios.ftsgeology.config.GeyserConfig.CALDERA_PREVIEW_IMPACTS.get()) return;
@@ -272,6 +301,9 @@ public final class CalderaPreview {
 
     @SubscribeEvent
     public static void onUnload(LevelEvent.Unload event) {
-        if (event.getLevel() instanceof ServerLevel level) ACTIVE.remove(level);
+        if (event.getLevel() instanceof ServerLevel level) {
+            ACTIVE.remove(level);
+            CHECKED.remove(level);
+        }
     }
 }

@@ -96,7 +96,7 @@ public final class CalderaShock {
         for (int n = 0; n < CHUNKS_PER_TICK && !state.queue.isEmpty(); n++) {
             long key = state.queue.dequeueLong();
             int cx = (int) (key >> 32), cz = (int) key;
-            if (level.hasChunk(cx, cz)) {
+            if (level.hasChunk(cx, cz) && !CalderaAftermath.has(level, scene, cx, cz, CalderaAftermath.SHOCK)) {
                 sweep(level, cx, cz, ox, oz);
                 CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.SHOCK);
             }

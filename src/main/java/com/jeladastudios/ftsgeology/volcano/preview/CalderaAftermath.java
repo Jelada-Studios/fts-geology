@@ -39,6 +39,11 @@ public final class CalderaAftermath {
 
     /** The parts: the pressure wave, the current, the floor's collapse, the ash fall. */
     static final int SHOCK = 1, CURRENT = 2, COLLAPSE = 4, ASH = 8;
+    /**
+     * Beside the parts, the collapse's jolts a chunk has had (0 to {@link CalderaCollapse#JOLTS}), in these bits: a chunk
+     * let down partly while the eruption ran is let down only the rest of the way later, never twice.
+     */
+    private static final int JOLT_SHIFT = 4, JOLT_MASK = 0x30;
     /** How far out its ash is laid on land loaded later, blocks: further, it is a dusting the weather takes. */
     private static final double ASH_REACH = 5_000;
     /** Ash layers laid nearest the vent over the half hour, at most: about what a player beside it sees settle. */
@@ -57,6 +62,11 @@ public final class CalderaAftermath {
         final long seed, start;
         final float windX, windZ, scale, turn;
         final Long2ByteOpenHashMap done = new Long2ByteOpenHashMap();
+        /**
+         * Chunks the current had swept only some columns of when the eruption ended, with those columns: the rest is
+         * swept later, not the whole chunk again. Not kept with the world (a restart sweeps such a chunk whole).
+         */
+        it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<java.util.BitSet> partly;
 
         Kept(BlockPos origin, long seed, long start, float windX, float windZ, float scale, float turn) {
             this.origin = origin;
@@ -147,6 +157,85 @@ public final class CalderaAftermath {
         }
     }
 
+    /** The kept record of an eruption, or null. */
+    private static Kept kept(ServerLevel level, CalderaPreviewPacket p) {
+        if (!Level.OVERWORLD.equals(level.dimension())) return null;
+        for (Kept k : store(level).kept) if (k.is(p)) return k;
+        return null;
+    }
+
+    /** Whether a chunk has had a part, live or here. */
+    static boolean has(ServerLevel level, CalderaPreviewPacket p, int cx, int cz, int part) {
+        Kept k = kept(level, p);
+        return k != null && (k.done.get(key(cx, cz)) & part) == part;
+    }
+
+    /** How many of the collapse's jolts a chunk has had. */
+    static int jolts(ServerLevel level, CalderaPreviewPacket p, int cx, int cz) {
+        Kept k = kept(level, p);
+        return k == null ? 0 : joltsOf(k.done.get(key(cx, cz)));
+    }
+
+    private static int joltsOf(int had) {
+        return (had & JOLT_MASK) >> JOLT_SHIFT;
+    }
+
+    /** A chunk let down by the collapse's jolt {@code n} while the eruption ran. */
+    static void jolted(ServerLevel level, CalderaPreviewPacket p, int cx, int cz, int n) {
+        Kept k = kept(level, p);
+        if (k == null) return;
+        long key = key(cx, cz);
+        byte was = k.done.get(key);
+        if (joltsOf(was) >= n) return;
+        k.done.put(key, (byte) ((was & ~JOLT_MASK) | (Math.min(n, CalderaCollapse.JOLTS) << JOLT_SHIFT)));
+        store(level).setDirty();
+    }
+
+    /** As an eruption ends: the chunks its current had swept only partly, for the rest to be swept later. */
+    static void handOver(ServerLevel level, CalderaPreviewPacket p,
+                         it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<java.util.BitSet> partly) {
+        Kept k = kept(level, p);
+        if (k != null && partly != null && !partly.isEmpty()) k.partly = partly;
+    }
+
+    /**
+     * As an eruption ends: every chunk loaded now is looked at as if it had just been loaded, so ground that stayed
+     * loaded through it (past the live reach round the players, still waiting its turn, kept loaded by force) gets
+     * what it did not have. The paced queue does the work.
+     */
+    static void considerLoaded(ServerLevel level) {
+        if (!Level.OVERWORLD.equals(level.dimension())) return;
+        int view = level.getServer().getPlayerList().getViewDistance() + 1;
+        for (net.minecraft.server.level.ServerPlayer player : level.players()) {
+            int pcx = player.blockPosition().getX() >> 4, pcz = player.blockPosition().getZ() >> 4;
+            for (int cx = pcx - view; cx <= pcx + view; cx++) {
+                for (int cz = pcz - view; cz <= pcz + view; cz++) {
+                    if (level.hasChunk(cx, cz)) consider(level, cx, cz);
+                }
+            }
+        }
+        for (long pos : level.getForcedChunks()) {
+            int cx = net.minecraft.world.level.ChunkPos.getX(pos), cz = net.minecraft.world.level.ChunkPos.getZ(pos);
+            if (level.hasChunk(cx, cz)) consider(level, cx, cz);
+        }
+    }
+
+    /**
+     * An eruption still going on by the world's clock, kept from before the server last stopped: the scene to take up
+     * again where it is (the one begun last, as they are kept in the order begun), or null.
+     */
+    static CalderaPreviewPacket resume(ServerLevel level) {
+        if (!Level.OVERWORLD.equals(level.dimension())) return null;
+        long now = level.getGameTime();
+        Kept found = null;
+        for (Kept k : store(level).kept) {
+            if (now >= k.start && now < k.start + CalderaTimeline.DURATION) found = k;
+        }
+        if (found == null) return null;
+        return new CalderaPreviewPacket(level.dimension().location(), found.origin, found.start, found.seed,
+                found.windX, found.windZ, true, found.scale, found.turn);
+    }
+
     /** {@code /geology caldera_preview stop}: an eruption stopped by hand leaves no aftermath on land loaded later. */
     static void forget(ServerLevel level, CalderaPreviewPacket p) {
         if (!Level.OVERWORLD.equals(level.dimension())) return;
@@ -171,9 +260,8 @@ public final class CalderaAftermath {
         int parts = 0;
         if (Math.hypot(nx, nz) <= CalderaShock.REACH) parts |= SHOCK;
         if (CalderaFallout.inCurrent(nx, nz, finalFront()) <= CalderaFallout.BEHIND) parts |= CURRENT;
-        // The ring the nearest corner falls in, or the middle of the chunk for a turned one.
-        double cmx = cx * 16 + 8 - ox, cmz = cz * 16 + 8 - oz;
-        if (Math.min(CalderaCollapse.inRing(nx, nz, scale, turn), CalderaCollapse.inRing(cmx, cmz, scale, turn) - 0.02) < 0.96) parts |= COLLAPSE;
+        // The collapse wherever any column of the chunk may lie inside the ring (its outer step too).
+        if (CalderaCollapse.reaches(cx, cz, ox, oz, scale, turn)) parts |= COLLAPSE;
         if (Math.hypot(nx, nz) <= ASH_REACH) parts |= ASH;
         return parts;
     }
@@ -232,8 +320,10 @@ public final class CalderaAftermath {
             int want = parts(cx, cz, ox, oz, k.scale, k.turn), had = k.done.get(key);
             int todo = want & ~had;
             if (todo == 0) continue;
-            apply(level, k, cx, cz, ox, oz, todo);
-            k.done.put(key, (byte) (had | todo));
+            apply(level, k, cx, cz, ox, oz, todo, joltsOf(had));
+            int now2 = had | todo;
+            if ((todo & COLLAPSE) != 0) now2 = (now2 & ~JOLT_MASK) | (CalderaCollapse.JOLTS << JOLT_SHIFT);
+            k.done.put(key, (byte) now2);
             s.setDirty();
         }
         rest = (int) Math.min(40, (System.nanoTime() - began) / 5_000_000L);
@@ -244,14 +334,15 @@ public final class CalderaAftermath {
     private static final double PACE_MSPT = 40.0;
 
     /** What the eruption left on a chunk, the parts asked for, in the order it came: wave, current, collapse, ash. */
-    private static void apply(ServerLevel level, Kept k, int cx, int cz, double ox, double oz, int todo) {
+    private static void apply(ServerLevel level, Kept k, int cx, int cz, double ox, double oz, int todo, int jolts) {
         RandomSource rng = level.getRandom();
         if ((todo & SHOCK) != 0) CalderaShock.sweep(level, cx, cz, ox, oz);
         if ((todo & CURRENT) != 0) {
-            CalderaFallout.sweepAll(level, cx, cz, ox, oz, finalFront(), rng);
+            java.util.BitSet swept = k.partly != null ? k.partly.remove(key(cx, cz)) : null;
+            CalderaFallout.sweepRest(level, cx, cz, ox, oz, finalFront(), swept, rng);
         }
         if ((todo & COLLAPSE) != 0) {
-            CalderaCollapse.sinkWhole(level, cx, cz, ox, oz, k.seed, k.scale, k.turn);
+            CalderaCollapse.sinkWhole(level, cx, cz, ox, oz, k.seed, k.scale, k.turn, jolts);
         }
         if ((todo & ASH) != 0 && GeyserConfig.VOLCANIC_ASHFALL.get()) {
             // The umbrella's middle carried downwind as it was while it rained ash, and its full reach.

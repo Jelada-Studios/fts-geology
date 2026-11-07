@@ -220,11 +220,13 @@ public final class ClientEruptions {
     }
 
     /** Ash in the air closes the view in and greys it: what standing under an eruption's fallout looks like. */
-    @SubscribeEvent
+    // Seen though another of the mod's fogs has cancelled it (each scales the fog it finds), so none hides the rest.
+    @SubscribeEvent(receiveCanceled = true)
     public static void onRenderFog(ViewportEvent.RenderFog event) {
         if (fog < 0.01 || event.getCamera().getFluidInCamera() != FogType.NONE) return;
         float far = event.getFarPlaneDistance();
-        float thick = Math.max(12.0f, far * 0.08f);
+        // Never further than the fog it is handed (another of the mod's fogs may have closed it in already).
+        float thick = Math.min(far, Math.max(12.0f, far * 0.08f));
         float end = Mth.lerp((float) fog, far, thick);
         event.setFarPlaneDistance(end);
         event.setNearPlaneDistance(Mth.lerp((float) fog, event.getNearPlaneDistance(), 0.0f));

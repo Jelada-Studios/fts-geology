@@ -65,6 +65,16 @@ public final class CalderaCollapse {
     }
 
     /**
+     * Whether any column of a chunk may lie inside the ring (under 1, the outer step included): the ring value at the
+     * chunk's middle less the most it can change over the half of a chunk's diagonal, so a turned ring is not missed
+     * at a corner. A chunk wrongly let in is no harm: its columns outside the ring are not let down.
+     */
+    public static boolean reaches(int cx, int cz, double ox, double oz, double scale, double turn) {
+        double mid = inRing(cx * 16 + 8 - ox, cz * 16 + 8 - oz, scale, turn);
+        return mid - 11.4 / (Math.min(RADIUS_X, RADIUS_Z) * scale) < 1;
+    }
+
+    /**
      * How far the ground at {@code ring} (see {@link #inRing}) has sunk after {@code jolts} jolts: the floor all the
      * way, the scarp at the ring in steps of a third, two thirds and a seventh of it.
      */
@@ -81,7 +91,6 @@ public final class CalderaCollapse {
         double ox = scene.origin().getX() + 0.5, oz = scene.origin().getZ() + 0.5;
         if (jolt > state.jolt) {
             state.jolt = jolt;
-            state.queued.clear();
             // The ground shakes as the floor drops, far round.
             com.jeladastudios.ftsgeology.network.ModNetwork.shakeNear(level, ox, oz, 6_000, 2.0f, 80);
         }
@@ -90,10 +99,8 @@ public final class CalderaCollapse {
             int pcx = player.blockPosition().getX() >> 4, pcz = player.blockPosition().getZ() >> 4;
             for (int cx = pcx - view; cx <= pcx + view; cx++) {
                 for (int cz = pcz - view; cz <= pcz + view; cz++) {
-                    // Any chunk the ring reaches into: its nearest corner to the vent inside the ring.
-                    double nx = Math.max(cx * 16 - ox, Math.min(0, cx * 16 + 15 - ox));
-                    double nz = Math.max(cz * 16 - oz, Math.min(0, cz * 16 + 15 - oz));
-                    if (inRing(nx, nz, scene.ringScale(), scene.turn()) >= 1) continue;
+                    // Any chunk the ring reaches into.
+                    if (!reaches(cx, cz, ox, oz, scene.ringScale(), scene.turn())) continue;
                     long key = (long) cx << 32 | (cz & 0xFFFFFFFFL);
                     if (state.done.get(key) >= state.jolt || !state.queued.add(key)) continue;
                     state.queue.enqueue(key);
@@ -102,18 +109,20 @@ public final class CalderaCollapse {
         }
         if (level.getGameTime() % 2 != 0 || state.queue.isEmpty()) return;
         long key = state.queue.dequeueLong();
+        state.queued.remove(key);
         int cx = (int) (key >> 32), cz = (int) key;
-        if (!level.hasChunk(cx, cz)) {
-            state.queued.remove(key);
-            return;
-        }
-        int had = state.done.get(key);
+        if (!level.hasChunk(cx, cz)) return;
+        // The jolts it has had, here or (kept with the world) before a restart.
+        int had = Math.max(state.done.get(key), CalderaAftermath.jolts(level, scene, cx, cz));
+        state.done.put(key, had);
+        if (had >= state.jolt) return;
         lower(level, cx, cz, ox, oz, had, state.jolt, scene.ringScale(), scene.turn());
+        state.done.put(key, state.jolt);
+        CalderaAftermath.jolted(level, scene, cx, cz, state.jolt);
         if (state.jolt == JOLTS) {
             floor(level, cx, cz, ox, oz, scene.seed(), scene.ringScale(), scene.turn());
             CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.COLLAPSE);
         }
-        state.done.put(key, state.jolt);
     }
 
     /**
@@ -168,9 +177,12 @@ public final class CalderaCollapse {
         }
     }
 
-    /** A whole chunk sunk and floored at once, as the collapse left it: for land loaded after the eruption. */
-    static void sinkWhole(ServerLevel level, int cx, int cz, double ox, double oz, long seed, double scale, double turn) {
-        lower(level, cx, cz, ox, oz, 0, JOLTS, scale, turn);
+    /**
+     * A chunk sunk the rest of the way and floored at once, as the collapse left it: for land loaded after the eruption,
+     * {@code from} the jolts it had while the eruption ran.
+     */
+    static void sinkWhole(ServerLevel level, int cx, int cz, double ox, double oz, long seed, double scale, double turn, int from) {
+        lower(level, cx, cz, ox, oz, Math.max(0, Math.min(JOLTS, from)), JOLTS, scale, turn);
         floor(level, cx, cz, ox, oz, seed, scale, turn);
     }
 

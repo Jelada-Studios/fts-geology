@@ -177,8 +177,9 @@ public final class ClientGeysers {
     }
 
     /**
-     * A lip found. {@code late}: found by the rescan, built after its chunk reached this client; one playing then is
-     * drawn quiet until its next cycle, so lips do not seem to switch on as a player comes up. Lips found any other
+     * A lip found. {@code late}: found by the rescan, built after its chunk reached this client; one in its
+     * preplay then is drawn quiet until its next cycle or its water, whichever comes first, so lips do not seem to
+     * switch on as a player comes up, and never quiet while the server has it erupting. Lips found any other
      * way are drawn as their clock is, as the server plays them.
      */
     private static void rememberLip(ClientLevel level, BlockPos pos, boolean late) {
@@ -326,7 +327,9 @@ public final class ClientGeysers {
             int[] st = GeyserClock.at(k, e.getIntValue(), now);
             if (LIP_WAIT_UNTIL.containsKey(k)) {
                 long until = LIP_WAIT_UNTIL.get(k);
-                if (now < until) st = new int[]{GeyserClock.QUIET, 0, (int) (until - now)};
+                // Held quiet only while the server's clock is short of the water too: never a quiet lip while the
+                // server has it scald and throw its plug.
+                if (now < until && st[0] < GeyserClock.WATER) st = new int[]{GeyserClock.QUIET, 0, (int) (until - now)};
                 else LIP_WAIT_UNTIL.remove(k);
             }
             lipKeys[n] = k;

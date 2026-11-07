@@ -139,6 +139,7 @@ public final class ClientCalderaPreview {
         if (age >= CalderaTimeline.DURATION) {
             active = null;
             releaseDepth();
+            ClientCalderaBombs.clear();
             return;
         }
         if (!noiseReady()) return;
