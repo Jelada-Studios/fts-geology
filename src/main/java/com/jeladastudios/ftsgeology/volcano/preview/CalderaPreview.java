@@ -51,7 +51,20 @@ public final class CalderaPreview {
                         return 0;
                     }
                     return start(ctx.getSource(), new BlockPos(site.x(), 0, site.z()), 0);
-                }));
+                }))
+                .then(Commands.literal("status").executes(ctx -> {
+                    ctx.getSource().sendSuccess(() -> YellowstoneUnrest.status(ctx.getSource().getLevel()), false);
+                    return 1;
+                }))
+                // The unrest from now, and the eruption that many minutes on: to watch it all without waiting days.
+                .then(Commands.literal("unrest").requires(s -> s.hasPermission(2))
+                        .then(Commands.argument("minutes", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 24 * 60))
+                                .executes(ctx -> {
+                                    Component said = YellowstoneUnrest.hurry(ctx.getSource().getLevel(),
+                                            com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "minutes"));
+                                    ctx.getSource().sendSuccess(() -> said, false);
+                                    return 1;
+                                })));
     }
 
     private static int where(CommandSourceStack source) {
@@ -70,7 +83,17 @@ public final class CalderaPreview {
     }
 
     private static int start(CommandSourceStack source, BlockPos at, int seconds) {
-        ServerLevel level = source.getLevel();
+        BlockPos origin = begin(source.getLevel(), at, seconds);
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.start",
+                origin.getX(), origin.getY(), origin.getZ()), false);
+        return 1;
+    }
+
+    /**
+     * Starts the eruption at a place, {@code seconds} into it, for every player in the level; its origin on the ground
+     * there. For the commands and for Yellowstone's own eruption ({@link YellowstoneUnrest}).
+     */
+    public static BlockPos begin(ServerLevel level, BlockPos at, int seconds) {
         // On the ground under where it was asked for, loaded or not: a vent in the air leaves the cloud hanging there.
         int ground = level.hasChunkAt(at)
                 ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at.getX(), at.getZ())
@@ -86,9 +109,7 @@ public final class CalderaPreview {
         broadcast(level, packet);
         // The lie of the land round it, for the clients to hide its bombs behind hills (sent once worked out).
         CalderaGround.begin(level, seed, origin);
-        source.sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.start",
-                origin.getX(), origin.getY(), origin.getZ()), false);
-        return 1;
+        return origin;
     }
 
     private static int stop(CommandSourceStack source) {

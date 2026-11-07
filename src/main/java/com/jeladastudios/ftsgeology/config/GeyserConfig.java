@@ -34,6 +34,10 @@ public final class GeyserConfig {
     public static final ModConfigSpec.BooleanValue ERUPTIONS_START_FIRES;     // default ON
     public static final ModConfigSpec.BooleanValue CALDERA_PREVIEW_IMPACTS;   // default ON
     public static final ModConfigSpec.BooleanValue CALDERA_SHOCK_BREAKS_BUILDS; // default OFF
+    public static final ModConfigSpec.BooleanValue YELLOWSTONE_ERUPTIONS;       // test jars ON; the release OFF
+    public static final ModConfigSpec.DoubleValue YELLOWSTONE_ERUPTION_DAYS_MIN;
+    public static final ModConfigSpec.DoubleValue YELLOWSTONE_ERUPTION_DAYS_MAX;
+    public static final ModConfigSpec.DoubleValue YELLOWSTONE_UNREST_DAYS;
     public static final ModConfigSpec.DoubleValue VENT_FORCE_BREACH_PRESSURE; // P needed to blast a hard cap
     public static final ModConfigSpec.BooleanValue VENT_LAUNCHES_PLUGS;       // an eruption throws a thin plug out
 
@@ -636,6 +640,21 @@ public final class GeyserConfig {
                         "players built near it of glass, doors, fences and torches. Off, it strips only the land: trees,",
                         "leaves, grass and plants.")
                 .define("calderaShockBreaksBuilds", false);
+        YELLOWSTONE_ERUPTIONS = b
+                .comment("Let Yellowstone (relief worlds made since 0.12) erupt by itself, once in a world: days of",
+                        "earthquake swarms under the caldera, then the super-eruption, which strips and buries the land",
+                        "for kilometres round it. Off, it erupts only by /geology yellowstone erupt. (On in test builds;",
+                        "the release has it off.)")
+                .define("yellowstoneEruptions", true);
+        YELLOWSTONE_ERUPTION_DAYS_MIN = b
+                .comment("The fewest and the most game days after the world first runs with its Yellowstone that it",
+                        "erupts by itself, the day drawn from the world's seed between them.")
+                .defineInRange("yellowstoneEruptionDaysMin", 30.0, 1.0, 100_000.0);
+        YELLOWSTONE_ERUPTION_DAYS_MAX = b
+                .defineInRange("yellowstoneEruptionDaysMax", 60.0, 1.0, 100_000.0);
+        YELLOWSTONE_UNREST_DAYS = b
+                .comment("How many game days the earthquake swarms under Yellowstone go on before it erupts.")
+                .defineInRange("yellowstoneUnrestDays", 2.0, 0.05, 30.0);
         b.pop();
 
         b.push("cycle");
