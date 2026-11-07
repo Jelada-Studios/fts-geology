@@ -27,6 +27,8 @@ public final class ClientShake {
     private static int total;
     /** How quick the swaying is; see ShakePacket. */
     private static float speed = 1.0f;
+    /** The roll given to the camera this frame, degrees: for drawing that builds its own view of the sky. */
+    private static float lastRoll;
 
     /** Game time the last instruction arrived, so two in one tick can be told from two in a row. */
     private static long lastAt = Long.MIN_VALUE;
@@ -71,6 +73,7 @@ public final class ClientShake {
 
     @SubscribeEvent
     public static void onCameraAngles(ViewportEvent.ComputeCameraAngles event) {
+        lastRoll = 0.0f;
         if (remaining <= 0 || intensity <= 0.0f) return;
 
         // Linear run-out. Anything cleverer is invisible next to the jitter itself, and a decay that
@@ -91,6 +94,12 @@ public final class ClientShake {
         event.setYaw(event.getYaw() + yaw);
         event.setPitch(event.getPitch() + pitch);
         event.setRoll(event.getRoll() + roll);
+        lastRoll = roll;
+    }
+
+    /** The roll this frame's shake gave the camera, degrees. */
+    public static float roll() {
+        return lastRoll;
     }
 
     private static float wobble(double t, double a, double b, double c) {
