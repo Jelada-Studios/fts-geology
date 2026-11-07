@@ -41,10 +41,11 @@ uniform vec3 MaskCorner; // the mask's north-west corner from the vent, blocks; 
 uniform float MaskCell;  // blocks a texel
 uniform vec2 HalfSize;   // the ash's own picture, pixels; the scene's depth is read at the same texel the blit reads
 // The game's fog as it lay on the terrain this frame (or the last): its colour, and where it starts and ends, blocks.
-// FogEnd 0: not known yet.
-uniform vec3 FogColor;
-uniform float FogStart;
-uniform float FogEnd;
+// CloudFogEnd 0: not known yet. Not named FogColor, FogStart, FogEnd: the game fills uniforms of those names itself at
+// every draw, with the fog of that moment (and a four-float colour).
+uniform vec3 CloudFogColor;
+uniform float CloudFogStart;
+uniform float CloudFogEnd;
 out vec4 fragColor;
 
 const float NEUTRAL = 2.7;   // the umbrella's level
@@ -425,8 +426,9 @@ float maskTop(ivec2 c) {
 
 // How open to the sky a surface is: lit at the ground's top, dark well under it (caves, rooms under a roof). The tops
 // are blended between the four texels round the point, so the answer runs smoothly over the ground: the earlier
-// lowest-of-nine read stepped from texel to texel on every slope, which drew the stripes. The ramp is wide, so a hill's
-// steps and a cliff's face stay lit and only what lies a room's height under the top goes dark.
+// lowest-of-nine read stepped from texel to texel on every slope, which drew the stripes. The ramp is narrow, so a
+// floor a storey under its roof or a shallow cave's floor is already dark; a cliff's face under an overhang darkens a
+// little with it.
 float skyOpen(vec3 at) {
     vec3 blocks = at * 1000.0;
     // A texel holds the block at its north-west corner; that block's middle is half a block in.
@@ -438,7 +440,7 @@ float skyOpen(vec3 at) {
     float t00 = maskTop(c), t10 = maskTop(c + ivec2(1, 0)), t01 = maskTop(c + ivec2(0, 1)), t11 = maskTop(c + ivec2(1, 1));
     if (min(min(t00, t10), min(t01, t11)) < 1.0) return 1.0;
     float top = mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
-    return smoothstep(-8.0, -3.0, blocks.y + MaskCorner.y - top);
+    return smoothstep(-3.5, -1.5, blocks.y + MaskCorner.y - top);
 }
 
 // What the eruption does to the terrain seen at offset from the eye: the flash and, after dark, the fire light it;
@@ -456,13 +458,18 @@ vec4 groundLight(vec3 offset) {
     float flash = Clock.z * 0.35 / (1.0 + distanceSquared * 0.05);
     float glow = TerrainGlow * nightness * 0.20 / (1.0 + distanceSquared * 0.35);
     float lit = min(0.5, flash + glow) * fade;
-    if (lit > 0.002) lit *= skyOpen(at);
     vec3 colour = mix(vec3(1.0, 0.46, 0.17), vec3(1.0, 0.83, 0.55), flash / max(0.001, flash + glow));
     float shade = 0.0;
     if (Shape.w > 0.05 && sunDir.y > 0.05) {
         vec2 under = at.xz + sunDir.xz * ((NEUTRAL - at.y) / sunDir.y) - Drift * 0.55;
         shade = 0.3 * (1.0 - smoothstep(Shape.w * 0.8, Shape.w, length(under))) * smoothstep(0.0, 0.6, Shape.w)
                 * (1.0 - nightness) * fade;
+    }
+    // Neither the light nor the shadow reaches under a roof: a torch-lit room stays as it was.
+    if (lit > 0.002 || shade > 0.002) {
+        float open = skyOpen(at);
+        lit *= open;
+        shade *= open;
     }
     float alpha = 1.0 - (1.0 - shade) * (1.0 - lit);
     return vec4(alpha > 0.0 ? colour * lit / alpha : vec3(0.0), alpha);
@@ -473,9 +480,9 @@ vec4 groundLight(vec3 offset) {
 // the haze. Only a fog closing in well short of the render distance (under water, blindness, a thick-fog biome or a
 // mod's fog) lies over the cloud too, as it lies over the terrain.
 float gameFog(float at) {
-    if (FogEnd <= 0.0) return 0.0;
-    float thick = 1.0 - smoothstep(0.55, 0.9, FogEnd / max(Reach * 1000.0, 1.0));
-    return thick * smoothstep(FogStart, max(FogEnd, FogStart + 1.0), at * 1000.0);
+    if (CloudFogEnd <= 0.0) return 0.0;
+    float thick = 1.0 - smoothstep(0.55, 0.9, CloudFogEnd / max(Reach * 1000.0, 1.0));
+    return thick * smoothstep(CloudFogStart, max(CloudFogEnd, CloudFogStart + 1.0), at * 1000.0);
 }
 
 void main() {
@@ -540,7 +547,7 @@ void main() {
             * (0.4 + Shape.x * 0.3);
     float strikeY = (0.4 + 0.5 * hash31(vec3(strikeBurst, Seed, 2.0))) * max(Shape.x, 0.5);
 
-    vec3 haze = FogEnd > 0.0 ? FogColor : SkyColor * 1.05 + 0.03;
+    vec3 haze = CloudFogEnd > 0.0 ? CloudFogColor : SkyColor * 1.05 + 0.03;
     vec3 colour = vec3(0.0);
     float transmittance = 1.0;
     float t = enter;
