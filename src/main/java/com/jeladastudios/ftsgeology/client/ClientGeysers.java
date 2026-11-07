@@ -3,6 +3,7 @@ package com.jeladastudios.ftsgeology.client;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.block.GeyserNozzleBlock;
 import com.jeladastudios.ftsgeology.client.particle.GeothermalParticles;
+import com.jeladastudios.ftsgeology.client.particle.SteamShear;
 import com.jeladastudios.ftsgeology.config.ClientConfig;
 import com.jeladastudios.ftsgeology.eruption.GeyserClass;
 import com.jeladastudios.ftsgeology.eruption.GeyserClock;
@@ -425,7 +426,7 @@ public final class ClientGeysers {
         int life = (int) Math.round(PUFF_LIFE * climate);
         int emit = Math.min(style.cap() - PUFFS.size(), count(rate, rng));
         double wind = Math.hypot(style.windX(), style.windZ());
-        double lean = Math.min(8, wind * 0.68 * style.driftScale());
+        double lean = SteamShear.windOffset(height, wind, style.driftScale());
         double leanX = wind > 0 ? lean * style.windX() / wind : 0;
         double leanZ = wind > 0 ? lean * style.windZ() / wind : 0;
         GeothermalParticles.Tail tail = height >= 8 && style.driftScale() > 0 ? tail(level, mouth.asLong(), style, wind) : null;
