@@ -25,7 +25,7 @@ class CalderaSceneTest {
     void bombsFlyArcsAndLandBack() {
         double ignition = CalderaTimeline.IGNITION_TICK / 20.0;
         List<CalderaScene.Bomb> bombs = CalderaScene.bombs(42, ignition);
-        assertTrue(bombs.size() > 150, "bombs: " + bombs.size());
+        assertTrue(bombs.size() > 120, "bombs: " + bombs.size());
         assertEquals(bombs, CalderaScene.bombs(42, ignition));
         double highest = 0, farthest = 0;
         for (CalderaScene.Bomb b : bombs) {

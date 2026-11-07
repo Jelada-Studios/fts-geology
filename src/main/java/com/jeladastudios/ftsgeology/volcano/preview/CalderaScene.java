@@ -70,18 +70,18 @@ public final class CalderaScene {
             double[] v = vent(seed, i);
             // A burst about every three seconds, as the shader's fire bursts in the vent's column.
             for (double t = ventOpens(i) + 1.5; t < ignition + 120; t += 2.86) {
-                int count = 3 + (int) (SeedHash.rand01(SeedHash.hash(seed, i, (int) (t * 10), 0xB0B1L)) * 3);
+                int count = 1 + (int) (SeedHash.rand01(SeedHash.hash(seed, i, (int) (t * 10), 0xB0B1L)) * 2);
                 for (int k = 0; k < count; k++) out.add(thrown(seed, n++, t, v[0], v[1], 40, 140, 160, 280));
             }
         }
-        for (int k = 0; k < 140; k++) {
+        for (int k = 0; k < 70; k++) {
             double t = ignition + 25 * Math.pow(SeedHash.rand01(SeedHash.hash(seed, k, 3, 0xB0B2L)), 1.6);
             double a = SeedHash.rand01(SeedHash.hash(seed, k, 4, 0xB0B2L)) * Math.PI * 2;
             double r = 300 * Math.sqrt(SeedHash.rand01(SeedHash.hash(seed, k, 5, 0xB0B2L)));
             out.add(thrown(seed, n++, t, Math.cos(a) * r, Math.sin(a) * r, 40, 130, 200, 420));
         }
         // And on, fewer, while the column stands: about one a second for the next four minutes.
-        for (int k = 0; k < 200; k++) {
+        for (int k = 0; k < 90; k++) {
             double t = ignition + 25 + 240 * SeedHash.rand01(SeedHash.hash(seed, k, 6, 0xB0B4L));
             double a = SeedHash.rand01(SeedHash.hash(seed, k, 7, 0xB0B4L)) * Math.PI * 2;
             double r = 300 * Math.sqrt(SeedHash.rand01(SeedHash.hash(seed, k, 8, 0xB0B4L)));
