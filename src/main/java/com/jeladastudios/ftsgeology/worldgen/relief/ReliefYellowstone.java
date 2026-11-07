@@ -103,8 +103,10 @@ public final class ReliefYellowstone {
     private static final double CROSSING = crossing();
 
     private static final ThreadLocal<boolean[]> BUSY = ThreadLocal.withInitial(() -> new boolean[1]);
-    private static long forSeed = Long.MIN_VALUE;
+    private static volatile long forSeed = Long.MIN_VALUE;
     private static volatile Site site;
+    /** Whether the search has been made for {@link #forSeed}, found or not: a world with no site is not searched again. */
+    private static volatile boolean searched;
 
     private ReliefYellowstone() {}
 
@@ -117,23 +119,32 @@ public final class ReliefYellowstone {
     public static Site site() {
         if (!enabled()) return null;
         long seed = Relief.seed();
-        Site s = site;
-        if (s != null && forSeed == seed) return s;
+        if (searched && forSeed == seed) return site;
         // The named mountains are sited without it (their search reads the ground, which would ask for this site), and
         // first, outside this class's lock, so the two searches never wait on each other.
         if (Thread.holdsLock(LandmarkSites.class)) return null;
         LandmarkSites.Site[] named = LandmarkSites.all(seed, Relief.params());
         synchronized (ReliefYellowstone.class) {
-            if (site != null && forSeed == seed) return site;
+            if (searched && forSeed == seed) return site;
             boolean[] busy = BUSY.get();
             busy[0] = true;
             try {
                 site = choose(seed, Relief.params(), named);
                 forSeed = seed;
+                searched = true;
             } finally {
                 busy[0] = false;
             }
             return site;
+        }
+    }
+
+    /** Forgets the site, as a server opens or closes: the next world, even with the same seed, is searched anew. */
+    public static void clear() {
+        synchronized (ReliefYellowstone.class) {
+            searched = false;
+            site = null;
+            forSeed = Long.MIN_VALUE;
         }
     }
 
@@ -156,6 +167,7 @@ public final class ReliefYellowstone {
         double[] l = local(x, z);
         if (l == null) return base;
         Site s = site;
+        if (s == null) return base; // cleared as the server closed
         double w = swellWeight(s, x, z);
         double h = w > 0 ? ReliefGround.lerp(w, base, shape(seed, s, l[0], l[1], l[2], x, z)) : base;
         return carve(seed, s, l[0], l[1], l[2], x, z, h, false);
@@ -173,6 +185,7 @@ public final class ReliefYellowstone {
         double[] l = local(x, z);
         if (l == null) return Double.POSITIVE_INFINITY;
         Site s = site;
+        if (s == null) return Double.POSITIVE_INFINITY; // cleared as the server closed
         double[] near = riverAt(Relief.seed(), l[0], l[1], x, z);
         if (near[1] < TO_WALL - 60 || near[0] > 200) return Double.POSITIVE_INFINITY;
         double floor = s.level() + SWELL_RISE - FLOOR_DROP;
@@ -189,6 +202,7 @@ public final class ReliefYellowstone {
         double[] l = local(bx, bz);
         if (l == null) return Double.NaN;
         Site s = site;
+        if (s == null) return Double.NaN; // cleared as the server closed
         double[] near = riverAt(Relief.seed(), l[0], l[1], bx, bz);
         if (near[1] < TO_WALL - 60 || near[1] > TO_WALL + LOWER_AT + 220 || near[0] > CANYON_HALF + 8) return Double.NaN;
         double floor = s.level() + SWELL_RISE - FLOOR_DROP;
@@ -268,6 +282,7 @@ public final class ReliefYellowstone {
         double[] l = local(x, z);
         if (l == null) return 1;
         Site s = site;
+        if (s == null) return 1; // cleared as the server closed
         double out = 1 - swellWeight(s, x, z);
         double floor = 1 - ReliefGround.smooth((l[2] - 0.86) / 0.14);
         double kept = ReliefGround.lerp(out, ReliefGround.lerp(floor, 0.45, 0.12), 1);
@@ -283,6 +298,7 @@ public final class ReliefYellowstone {
         double[] l = local(x, z);
         if (l == null) return 1;
         Site s = site;
+        if (s == null) return 1; // cleared as the server closed
         double out = 1 - swellWeight(s, x, z);
         double floor = 1 - ReliefGround.smooth((l[2] - 0.9) / 0.25);
         double kept = ReliefGround.lerp(out, ReliefGround.lerp(floor, 0.35, 0.08), 1);

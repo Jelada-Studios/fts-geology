@@ -185,7 +185,7 @@ public final class GeothermalBasin {
             hit = besidesRift(level, x, z);
             if (!com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.bluntAt(x, z)) BESIDES_CACHE.put(key, hit);
         }
-        return hit > FLOOR_MIN || com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.thermal(x, z) > FLOOR_MIN;
+        return hit > FLOOR_MIN || yellowstone(level, x, z) > FLOOR_MIN;
     }
 
     /**
@@ -197,7 +197,7 @@ public final class GeothermalBasin {
         double depth = riftFields() ? Math.max(besidesRift(level, x, z),
                 com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.springHeat(x, z)) : basin(level, x, z);
         // Yellowstone's geyser basins.
-        depth = Math.max(depth, com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.thermal(x, z));
+        depth = Math.max(depth, yellowstone(level, x, z));
         return Mth.clamp((depth - FLOOR_MIN) / 0.30, 0.0, 1.0);
     }
 
@@ -233,7 +233,7 @@ public final class GeothermalBasin {
 
         // Yellowstone's geyser basins: a continental hot spot's, laid out as on the real map.
         return Math.max(Math.max(plume, boundary(level, x, z)),
-                com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.thermal(x, z));
+                yellowstone(level, x, z));
     }
 
     /**
@@ -331,6 +331,12 @@ public final class GeothermalBasin {
     }
 
     /** Whether a column is in a geothermal field beside a relief rift's crack, as hot as a crater wants. */
+    /** Yellowstone's basins, in the overworld only: the other dimensions share its coordinates, not its ground. */
+    private static double yellowstone(ServerLevel level, int x, int z) {
+        return net.minecraft.world.level.Level.OVERWORLD.equals(level.dimension())
+                ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.thermal(x, z) : 0;
+    }
+
     static boolean crackField(int x, int z) {
         return riftFields() && crackHeat(x, z) >= ExplosionCraters.FIELD_HEAT;
     }

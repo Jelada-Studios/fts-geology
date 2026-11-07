@@ -48,6 +48,21 @@ public final class GiantPools {
 
     /** Its middle's least distance from a rift crack's edge, and the most: its pool clear of the crack, its band hot. */
     static final double CRACK_NEAR = 26.0, CRACK_FAR = 36.0;
+    /**
+     * How much further out the band's near and far edges lie from Yellowstone's revision, where a giant's pool is wider
+     * ({@link HotSpringShape#radiusFor}): the near edge clear of the wider pool, the far one still in the crack's heat.
+     */
+    static final double WIDER_NEAR = 6.0, WIDER_FAR = 3.0;
+
+    /** {@link #CRACK_NEAR} for this world's pools. */
+    static double crackNear() {
+        return CRACK_NEAR + (WorldgenRevision.has(WorldgenRevision.YELLOWSTONE) ? WIDER_NEAR : 0);
+    }
+
+    /** {@link #CRACK_FAR} for this world's pools. */
+    static double crackFar() {
+        return CRACK_FAR + (WorldgenRevision.has(WorldgenRevision.YELLOWSTONE) ? WIDER_FAR : 0);
+    }
 
     private static final long SALT = 0x7A11C0FFEE5EED42L;
 
@@ -118,9 +133,9 @@ public final class GiantPools {
         boolean basin;
         if (GeothermalBasin.crackField(x, z)) {
             double off = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.stripDistance(x, z, 64.0);
-            basin = off >= CRACK_NEAR && off <= CRACK_FAR;
+            basin = off >= crackNear() && off <= crackFar();
         } else if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
-                && com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.stripDistance(x, z, CRACK_NEAR) >= 0) {
+                && com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.stripDistance(x, z, crackNear()) >= 0) {
             basin = false;
         } else {
             basin = GeothermalBasin.craterGround(level, x, z, true);

@@ -169,7 +169,9 @@ public final class SurfaceFeatures {
             springChance = Math.max(springChance, FOOT_CLUSTER_CHANCE);
         }
         // Yellowstone's geyser basins are crowded with springs, whatever the plates say.
-        double yellowstone = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.thermal(centreX, centreZ);
+        // (The overworld's: other dimensions share its coordinates but not its Yellowstone.)
+        double yellowstone = net.minecraft.world.level.Level.OVERWORLD.equals(level.dimension())
+                ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.thermal(centreX, centreZ) : 0;
         if (yellowstone > 0) springChance = Math.max(springChance, YELLOWSTONE_SPRINGS * yellowstone);
         EXPECTED_SPRINGS.add(Math.min(1.0, springChance));
         // The water has to be there too: on a spring line the table reaches the surface and every spring can; the
@@ -422,7 +424,8 @@ public final class SurfaceFeatures {
      * geyser), Grand Prismatic (a giant pool) and Mammoth's travertine terraces.
      */
     private static void yellowstoneSpots(ServerLevel level, ChunkPos cp, int minY, int chamberH, int maxY, RandomSource rng) {
-        if (!com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.enabled()) return;
+        if (!com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.enabled()
+                || !net.minecraft.world.level.Level.OVERWORLD.equals(level.dimension())) return;
         for (int which = 0; which < 3; which++) {
             int[] at = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.spot(which);
             if (at == null) continue;
