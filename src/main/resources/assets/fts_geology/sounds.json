@@ -78,5 +78,59 @@
         "type": "event"
       }
     ]
+  },
+  "caldera_blast": {
+    "category": "weather",
+    "subtitle": "subtitles.fts_geology.caldera_blast",
+    "sounds": [
+      {
+        "name": "fts_geology:caldera/blast"
+      }
+    ]
+  },
+  "caldera_blast_deep": {
+    "category": "weather",
+    "subtitle": "subtitles.fts_geology.caldera_blast",
+    "sounds": [
+      {
+        "name": "fts_geology:caldera/blast_deep"
+      }
+    ]
+  },
+  "caldera_bomb_whistle": {
+    "category": "weather",
+    "subtitle": "subtitles.fts_geology.caldera_bomb_whistle",
+    "sounds": [
+      {
+        "name": "fts_geology:caldera/bomb_whistle"
+      }
+    ]
+  },
+  "caldera_bomb_near": {
+    "category": "weather",
+    "subtitle": "subtitles.fts_geology.caldera_bomb",
+    "sounds": [
+      {
+        "name": "fts_geology:caldera/bomb_near1"
+      },
+      {
+        "name": "fts_geology:caldera/bomb_near2"
+      },
+      {
+        "name": "fts_geology:caldera/bomb_near3"
+      }
+    ]
+  },
+  "caldera_bomb_far": {
+    "category": "weather",
+    "subtitle": "subtitles.fts_geology.caldera_bomb",
+    "sounds": [
+      {
+        "name": "fts_geology:caldera/bomb_far1"
+      },
+      {
+        "name": "fts_geology:caldera/bomb_far2"
+      }
+    ]
   }
 }

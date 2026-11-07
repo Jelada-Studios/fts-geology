@@ -45,11 +45,12 @@ const float NEUTRAL = 2.7;   // the umbrella's level
 const float RING = 0.9;      // the ring fracture's radius, where the first vents open
 const float BASE = 0.30;     // the main column's radius at the ground
 const int VENTS = 4;
-const float SIGMA = 50.0;    // extinction of the thickest ash, per unit
+const float SIGMA = 140.0;   // ash is opaque: nothing is seen through it    // extinction of the thickest ash, per unit
 const vec3 ASH = vec3(0.50, 0.45, 0.41);
 const vec3 FIRE = vec3(2.6, 0.85, 0.22);
 
 vec3 sunDir;
+float nightness;   // 0 in full daylight, 1 at night: fire shows the more the darker it is
 float waveT[4];
 float waveA[4];
 vec3 waveC[4];
@@ -230,7 +231,9 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
     // At the current's front, not out past it.
     float front = smoothstep(0.88, 1.0, e) * (1.0 - smoothstep(1.0, 1.08, e)) * exp(-h / 0.025) * lowWeight;
     float ignite = Clock.y > 0.0 ? exp(-Clock.y / 4.5) * exp(-max(p.y, 0.0) / 0.7) : 0.0;
-    fire = (Clock.w * (foot * 0.75 * pocket + front * (0.2 + 0.6 * pocket)) + 1.4 * ignite) * (1.0 - dust);
+    // By day the current's front is dark ash, its glow seen only as the light goes; the foot's fire likewise less.
+    fire = (Clock.w * (foot * 0.75 * pocket * (0.45 + 0.55 * nightness)
+            + front * (0.2 + 0.6 * pocket) * (0.12 + 0.88 * nightness)) + 1.4 * ignite) * (1.0 - dust);
     for (int i = 0; i < VENTS; i++) {
         float vage = ventAge(i);
         if (vage <= 0.0) continue;
@@ -378,6 +381,7 @@ vec4 groundLight(vec3 offset) {
 
 void main() {
     sunDir = normalize(SunDir);
+    nightness = 1.0 - sat(dot(SunColor, vec3(0.33)) * 1.6);
     vec3 ray = normalize(worldRay);
     float far = 60.0;
     if (Pass == 3) {

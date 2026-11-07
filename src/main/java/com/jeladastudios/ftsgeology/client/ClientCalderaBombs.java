@@ -125,8 +125,10 @@ final class ClientCalderaBombs {
                 double landing = Math.sqrt(eye.distanceToSqr(ox + end[0], oy, oz + end[2]));
                 if (landing < 350) {
                     WHISTLED.set(n);
-                    level.playLocalSound(x, y, z, sound("bombwhistle", net.minecraft.sounds.SoundEvents.FIREWORK_ROCKET_LAUNCH),
-                            net.minecraft.sounds.SoundSource.WEATHER, 4.0f, 0.75f + rng.nextFloat() * 0.2f, false);
+                    // Lower the bigger the bomb.
+                    level.playLocalSound(x, y, z, com.jeladastudios.ftsgeology.registry.ModSounds.CALDERA_BOMB_WHISTLE.get(),
+                            net.minecraft.sounds.SoundSource.WEATHER, 4.0f,
+                            0.62f - 0.14f * (float) bomb.size() + rng.nextFloat() * 0.06f, false);
                 }
             }
             double[] before = bomb.at(Math.max(0, t - step));
@@ -151,6 +153,22 @@ final class ClientCalderaBombs {
     private static void strike(ClientLevel level, double x, double ground, double z, double bombSize, double distance,
                                Vec3 eye, RandomSource rng) {
         if (distance > 600) return;
+        // The impact's own shock wave, as HBM's mini-nuke impact draws it: a ring of dark smoke racing out from it.
+        int smoke = 30 + (int) (60 * bombSize);
+        for (int k = 0; k < smoke; k++) {
+            double a = Math.PI * 2 * k / smoke;
+            double start = (1.5 + rng.nextDouble() * 2) * (0.6 + bombSize);
+            double speed = (0.85 + rng.nextDouble() * 0.35) * (0.6 + 1.4 * bombSize);
+            float size = (float) (1.5 + 2.5 * bombSize) * (0.8f + rng.nextFloat() * 0.4f);
+            Puff p = add(x + Math.cos(a) * start, ground + 0.6 + rng.nextDouble() * 1.2, z + Math.sin(a) * start, rng,
+                    size, size * 3f, 25 + rng.nextInt(15), 0f, 0);
+            if (p != null) {
+                p.vx = Math.cos(a) * speed;
+                p.vy = -0.02 + rng.nextDouble() * 0.08;
+                p.vz = Math.sin(a) * speed;
+                p.dark = true;
+            }
+        }
         int bx = Mth.floor(x), bz = Mth.floor(z);
         if (level.hasChunk(bx >> 4, bz >> 4)) {
             net.minecraft.world.level.block.state.BlockState top = level.getBlockState(
@@ -172,21 +190,10 @@ final class ClientCalderaBombs {
         // Heard where the viewer is, softer the farther off.
         float loud = (float) Math.max(0.1, 1 - distance / 600) * (0.5f + 0.5f * (float) bombSize);
         net.minecraft.sounds.SoundEvent bang = distance < 150
-                ? sound("explosionsmallnear" + (1 + rng.nextInt(3)), net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE)
-                : sound("explosionsmallfar" + (1 + rng.nextInt(2)), net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE);
+                ? com.jeladastudios.ftsgeology.registry.ModSounds.CALDERA_BOMB_NEAR.get()
+                : com.jeladastudios.ftsgeology.registry.ModSounds.CALDERA_BOMB_FAR.get();
         level.playLocalSound(eye.x, eye.y, eye.z, bang, net.minecraft.sounds.SoundSource.WEATHER, loud,
-                0.85f + rng.nextFloat() * 0.2f, false);
-    }
-
-    /**
-     * A sound of HBM's Nuclear Tech (hbm_m) by its name when that mod is there, the vanilla one given otherwise: its
-     * explosions and bomb whistle are better than vanilla's, and nothing of it is copied or needed.
-     */
-    static net.minecraft.sounds.SoundEvent sound(String hbm, net.minecraft.sounds.SoundEvent fallback) {
-        net.minecraft.resources.ResourceLocation key = new net.minecraft.resources.ResourceLocation("hbm_m", hbm);
-        net.minecraft.sounds.SoundEvent found = net.minecraftforge.registries.ForgeRegistries.SOUND_EVENTS.containsKey(key)
-                ? net.minecraftforge.registries.ForgeRegistries.SOUND_EVENTS.getValue(key) : null;
-        return found != null ? found : fallback;
+                0.8f - 0.2f * (float) bombSize + rng.nextFloat() * 0.1f, false);
     }
 
     /**

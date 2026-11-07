@@ -29,8 +29,9 @@ import java.util.Map;
  * farther out stripped, the farthest only shaken.
  *
  * <ul>
- *   <li>within {@link #FELL}: trees burn or are thrown down, leaves catch fire or are blown off, grass is scorched to
- *   coarse dirt, small plants and snow are swept away;</li>
+ *   <li>within {@link #FELL}: trees are thrown down, leaves blown off, grass stripped to coarse dirt, small plants
+ *   and snow swept away. Nothing is set alight: unlike a nuclear blast's, a volcanic blast carries no heat flash; the
+ *   fires are the hot current's and the bombs';</li>
  *   <li>within {@link #STRIP}: half the leaves are blown off, small plants are swept away;</li>
  *   <li>within {@link #REACH}: a few leaves and plants go.</li>
  * </ul>
@@ -141,10 +142,7 @@ public final class CalderaShock {
                     }
                     if (state.is(BlockTags.LEAVES)) {
                         float gone = d < FELL ? 0.85f : d < STRIP ? 0.5f : 0.15f * (float) s;
-                        if (rng.nextFloat() < gone) {
-                            boolean fire = d < FELL && rng.nextFloat() < 0.3f;
-                            level.setBlock(m, fire ? Blocks.FIRE.defaultBlockState() : Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-                        }
+                        if (rng.nextFloat() < gone) level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
                         continue;
                     }
                     if (TerrainProbe.isTreePart(state)) {

@@ -1132,5 +1132,8 @@
   "screen.fts_geology.client_config.stormClouds": "Fırtına bulutları",
   "screen.fts_geology.client_config.stormClouds.tooltip": "Vanilyanın düz bulutları yerine havanın kendi bulutları: rüzgârla sürüklenir, fırtınalarda toplanır.",
   "screen.fts_geology.client_config.shaderOvercast": "Shader altında kapalı gökyüzü",
-  "screen.fts_geology.client_config.shaderOvercast.tooltip": "Shader paketi açıkken, bulunduğun yerde gerçekten yağmur yağıyorsa gökyüzü tamamen kapalı olur."
+  "screen.fts_geology.client_config.shaderOvercast.tooltip": "Shader paketi açıkken, bulunduğun yerde gerçekten yağmur yağıyorsa gökyüzü tamamen kapalı olur.",
+  "subtitles.fts_geology.caldera_blast": "Patlamanın gürlemesi",
+  "subtitles.fts_geology.caldera_bomb_whistle": "Volkan bombası ıslığı",
+  "subtitles.fts_geology.caldera_bomb": "Volkan bombası düşüyor"
 }

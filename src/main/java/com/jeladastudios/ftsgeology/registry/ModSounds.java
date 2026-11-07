@@ -45,6 +45,18 @@ public final class ModSounds {
     /** A big hot pool's quiet boil at its middle. */
     public static final RegistryObject<SoundEvent> POOL_BOIL = register("pool_boil");
 
+    // --- The caldera preview: from HBM's Nuclear Tech (hbm_m, GPL-3), with its authors' leave; see CREDITS.md ------
+
+    /** The pressure wave arriving: the mini-nuke's blast. */
+    public static final RegistryObject<SoundEvent> CALDERA_BLAST = register("caldera_blast");
+    /** Under it, the long deep roll of the big one. */
+    public static final RegistryObject<SoundEvent> CALDERA_BLAST_DEEP = register("caldera_blast_deep");
+    /** A volcanic bomb coming down. */
+    public static final RegistryObject<SoundEvent> CALDERA_BOMB_WHISTLE = register("caldera_bomb_whistle");
+    /** A bomb striking, close by and far off. */
+    public static final RegistryObject<SoundEvent> CALDERA_BOMB_NEAR = register("caldera_bomb_near");
+    public static final RegistryObject<SoundEvent> CALDERA_BOMB_FAR = register("caldera_bomb_far");
+
     private static RegistryObject<SoundEvent> register(String name) {
         return SOUNDS.register(name,
                 () -> SoundEvent.createVariableRangeEvent(new ResourceLocation(GeysersMod.MODID, name)));

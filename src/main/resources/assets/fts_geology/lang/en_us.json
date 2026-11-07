@@ -1142,5 +1142,8 @@
   "screen.fts_geology.client_config.stormClouds": "Storm clouds",
   "screen.fts_geology.client_config.stormClouds.tooltip": "The weather's own clouds, drifting with the wind and gathering into storms, in place of vanilla's flat clouds.",
   "screen.fts_geology.client_config.shaderOvercast": "Overcast sky under shaders",
-  "screen.fts_geology.client_config.shaderOvercast.tooltip": "Under a shader pack, the sky is fully overcast wherever it really rains where you stand."
+  "screen.fts_geology.client_config.shaderOvercast.tooltip": "Under a shader pack, the sky is fully overcast wherever it really rains where you stand.",
+  "subtitles.fts_geology.caldera_blast": "Eruption blast",
+  "subtitles.fts_geology.caldera_bomb_whistle": "Volcanic bomb whistles",
+  "subtitles.fts_geology.caldera_bomb": "Volcanic bomb strikes"
 }
