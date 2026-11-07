@@ -70,6 +70,7 @@ public final class Relief {
         ReliefBasins.clear();
         ReliefLandmarks.clear();
         com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.clear();
+        ReliefYellowstone.clear();
         ReliefValleys.clear();
         ARID.clear();
         active = true;
@@ -86,6 +87,7 @@ public final class Relief {
         ReliefValleys.clear();
         ReliefLandmarks.clear();
         com.jeladastudios.ftsgeology.worldgen.terrain.LandmarkSites.clear();
+        ReliefYellowstone.clear();
     }
 
     /** The climate the biomes are read from, handed over as the server opens, for the ground to ask how dry it is. */

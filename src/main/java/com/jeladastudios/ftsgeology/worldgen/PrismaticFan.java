@@ -71,7 +71,7 @@ public final class PrismaticFan {
                 || top.is(ModBlocks.SINTER_CRUST.get()) || top.is(Blocks.MUD))) return;
         for (int y = g + 1; y < g + 30; y++) {
             BlockState s = level.getBlockState(m.set(x, y, z));
-            if (s.isAir()) break;
+            if (s.isAir()) continue;
             if (!TerrainProbe.isTreePart(s) && !TerrainProbe.isVegetation(s)) break;
             level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
         }
