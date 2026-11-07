@@ -249,8 +249,10 @@ public final class GeothermalParticles {
             double rise = t * (2.0 - t);
             // Each puff leaves at its own height. Core puffs keep the same rise and small eddy wobble.
             double lean = SteamShear.leanAt(rise, peelHeight);
-            double lift = peelHeight < 0 ? rise : rise - 0.08 * lean;
-            double spread = peelHeight >= 1 ? 0 : rise;
+            // A peeled puff gives up a little of its updraft as the wind takes it, the more the stronger the wind; in
+            // calm air it rises as the core does. Every puff, core or peeled, keeps its own billow out from the column.
+            double lift = peelHeight < 0 ? rise : rise - 0.08 * lean * windShare();
+            double spread = rise;
             double eddy = t * 0.22;
             setPos(startX + driftX * spread + windX * lean + Mth.sin(wobble + t * 7) * eddy,
                     startY + height * lift,
@@ -258,12 +260,17 @@ public final class GeothermalParticles {
             updateAppearance(t);
         }
 
+        /** How much the wind is doing to this column, 0 in calm air to 1 at three blocks of lean and more. */
+        private double windShare() {
+            return Math.min(1.0, Math.hypot(windX, windZ) / 3.0);
+        }
+
         private void updateAppearance(float t) {
             float endSize = Math.max(0.5f, 0.59f * size);
             quadSize = t < 0.75f ? Mth.lerp(t / 0.75f, 0.18f, 0.83f) * size
                     : Mth.lerp((t - 0.75f) * 4, 0.83f * size, endSize);
             if (!trailing) {
-                quadSize *= (float) (1 + 0.30 * SteamShear.peelProgress(t * (2.0 - t), peelHeight));
+                quadSize *= (float) (1 + 0.30 * windShare() * SteamShear.peelProgress(t * (2.0 - t), peelHeight));
             }
             if (trailing) {
                 quadSize = t < 0.7f ? Mth.lerp(t / 0.7f, tailSize, tailSize * tailGrowth)
