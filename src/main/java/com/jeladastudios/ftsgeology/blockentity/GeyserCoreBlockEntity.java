@@ -3,6 +3,7 @@ package com.jeladastudios.ftsgeology.blockentity;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.eruption.GeyserClass;
+import com.jeladastudios.ftsgeology.eruption.GeyserTiming;
 import com.jeladastudios.ftsgeology.eruption.SteamScald;
 import com.jeladastudios.ftsgeology.network.GeyserPacket;
 import com.jeladastudios.ftsgeology.eruption.VentPathfinder;
@@ -71,7 +72,11 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     private Phase phase = Phase.HEATING;
 
     private int eruptionCount = 0;
-    private int cooldownTimer = 0;           // ticks remaining in COOLING
+    private int cooldownTimer = 0;           // loaded seconds remaining in COOLING
+    /** Explicit provenance for new cores; absent on disk only for worlds made before the natural cycle clock. */
+    private boolean naturalCycle;
+    private boolean cycleOriginKnown = true;
+    private boolean primed;
     private int eruptionTicks = 0;           // ticks spent in current eruption
     private int eruptionTargetTicks = 0;     // how long this eruption's water plays in the open (from its class)
 
@@ -181,6 +186,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, GeyserCoreBlockEntity be) {
         if (!(level instanceof ServerLevel server)) return;
+        be.migrateCycleOrigin();
         be.tickCount++; // diagnostic heartbeat
 
         // Player-built geysers switched off: one caught mid-eruption winds down, then the rig lies still.
@@ -532,7 +538,8 @@ public class GeyserCoreBlockEntity extends BlockEntity {
             }
             case PRESSURIZING -> {
                 EruptionHandler.emitSteamWisps(level, mouth, 1.0f);
-                warningSeconds++;
+                int warning = minimumPreplaySeconds();
+                if (warningSeconds < MAX_WARNING_SECONDS) warningSeconds++;
                 if (pressure >= crackP) {
                     EruptionHandler.erodeCrust(level, mouth);
                 }
@@ -544,7 +551,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                     // the geothermal wells round them were drilled.
                     latentSteam = 0.0;
                     warningSeconds = 0;
-                } else if (pressure >= erupt && warningSeconds >= WARNING_SECONDS) {
+                } else if (pressure >= erupt && warningSeconds >= warning) {
                     beginEruption(level, pos, mouth);
                 }
                 // If we lost heat before erupting, fall back.
@@ -631,9 +638,10 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         } else if (open && phase != Phase.ERUPTING && steamLeft > 0) {
             stage = com.jeladastudios.ftsgeology.network.GeyserPacket.STEAM;
             left = steamLeft;
-        } else if (open && phase == Phase.PRESSURIZING && !drawnSilent && pressure >= GeyserConfig.PRESSURE_ERUPTION_THRESHOLD.get() * 0.5) {
+        } else if (open && phase == Phase.PRESSURIZING && !drawnSilent
+                && (naturalCycle || pressure >= GeyserConfig.PRESSURE_ERUPTION_THRESHOLD.get() * 0.5)) {
             stage = com.jeladastudios.ftsgeology.network.GeyserPacket.PREPLAY;
-            left = BEAT_TICKS * 2;
+            left = Math.max(BEAT_TICKS * 2, (minimumPreplaySeconds() - warningSeconds) * 20);
         }
         long now = level.getGameTime();
         if (stage == toldStage && (stage == 0 || now - toldAt < BEAT_TICKS)) return;
@@ -654,7 +662,8 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         toldHeight = Math.min(127, Math.max(0, height));
         int age = stage == GeyserPacket.WATER ? spoutTicks
                 : stage == com.jeladastudios.ftsgeology.network.GeyserPacket.STEAM
-                ? Math.max(0, GeyserClass.steamTicks(Math.min(spoutTicks, eruptionTargetTicks)) - steamLeft) : 0;
+                ? Math.max(0, GeyserClass.steamTicks(Math.min(spoutTicks, eruptionTargetTicks)) - steamLeft)
+                : stage == GeyserPacket.PREPLAY ? warningSeconds * 20 : 0;
         com.jeladastudios.ftsgeology.network.ModNetwork.sendGeyser(level, new com.jeladastudios.ftsgeology.network.GeyserPacket(
                 mouth, stage, (byte) GeyserClass.of(magnitude), (byte) toldHeight, age, left));
     }
@@ -766,7 +775,50 @@ public class GeyserCoreBlockEntity extends BlockEntity {
      * threshold from its first second at the boil.
      */
     private static final int WARNING_SECONDS = 20;
+    /** Leave room for the packet's conversion to ticks and its heartbeat grace without wrapping the age. */
+    private static final int MAX_WARNING_SECONDS = Integer.MAX_VALUE / 20 - BEAT_TICKS * 2;
     private int warningSeconds;
+
+    private int minimumPreplaySeconds() {
+        return naturalCycle ? GeyserTiming.preplaySeconds(worldPosition.asLong(), magnitude) : WARNING_SECONDS;
+    }
+
+    /**
+     * Stamps how the core was made without consuming the world's placement dice. Natural systems start hot but at
+     * rest, with their own first quiet wait; command and player cores retain the cold, unprimed heating start.
+     * Called after the system is assembled, so the chamber, mouth and size are already assigned.
+     */
+    public void initialiseCycle(boolean natural) {
+        naturalCycle = natural;
+        cycleOriginKnown = true;
+        if (natural && !primed && eruptionCount == 0 && phase == Phase.HEATING && tickCount == 0) {
+            temperatureC = Math.max(20.0, GeyserConfig.MAX_TEMPERATURE_C.get() - 1.0);
+            phase = Phase.COOLING;
+            // The first thermodynamic tick may be less than a second away. Round up so the entire minimum is owed.
+            cooldownTimer = GeyserTiming.firstWaitSeconds(worldPosition.asLong(), magnitude) + 1;
+            warningSeconds = 0;
+            latentSteam = 0.0;
+            pressure = 0.0;
+            primed = true;
+        }
+        setChanged();
+    }
+
+    /**
+     * Older NBT has no provenance. A stamped mouth identifies an assembled system; an emergent rig or an unstamped
+     * core block stays player-built. Only a cold, never-surveyed, never-erupted natural core receives the first wait.
+     * An older stamped command system has the same NBT as a natural one and follows this same migration.
+     */
+    private void migrateCycleOrigin() {
+        if (cycleOriginKnown) return;
+        naturalCycle = !emergent && ventMouthY != UNKNOWN_MOUTH_Y;
+        cycleOriginKnown = true;
+        if (naturalCycle && !primed && eruptionCount == 0 && phase == Phase.HEATING
+                && temperatureC <= 20.0 && latentSteam == 0.0 && chamberCells == null) {
+            initialiseCycle(true);
+        }
+        setChanged();
+    }
 
     /** Seconds a geyser stays recharging at most, and how long this one has. */
     private static final int RECHARGE_MOST_SECONDS = 300;
@@ -784,9 +836,14 @@ public class GeyserCoreBlockEntity extends BlockEntity {
 
     private void enterCooldown(ServerLevel level) {
         phase = Phase.COOLING;
-        int min = GeyserConfig.COOLDOWN_TICKS_MIN.get();
-        int max = GeyserConfig.COOLDOWN_TICKS_MAX.get();
-        this.cooldownTimer = min + level.random.nextInt(Math.max(1, max - min));
+        if (naturalCycle) {
+            cooldownTimer = GeyserTiming.intervalSeconds(worldPosition.asLong(), magnitude, eruptionCount,
+                    spoutTicks, GeyserConfig.GEYSER_INTERVAL_SCALE.get());
+        } else {
+            int min = GeyserConfig.COOLDOWN_TICKS_MIN.get();
+            int max = GeyserConfig.COOLDOWN_TICKS_MAX.get();
+            cooldownTimer = min + level.random.nextInt(Math.max(1, max - min));
+        }
         // A natural geyser refills from the water in the ground: drawn down by the wells round it, it takes the longer.
         if (!emergent) this.cooldownTimer = (int) Math.min(Integer.MAX_VALUE / 2, cooldownTimer * (1.0 + drawnDown(level)));
         // And by how much water the ground has: sooner after a wet spell, slower in a drought (see SoilWater.springFlow).
@@ -796,6 +853,10 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         }
         // What a quake did to its plumbing, easing back over its eruptions.
         this.cooldownTimer = (int) Math.min(Integer.MAX_VALUE / 2, cooldownTimer * intervalFactor);
+        if (naturalCycle) {
+            cooldownTimer = GeyserTiming.quietSeconds(cooldownTimer, eruptionTicks, rechargeSeconds,
+                    minimumPreplaySeconds());
+        }
         intervalFactor = 1.0 + (intervalFactor - 1.0) * 0.97;
         this.latentSteam = 0.0;
         this.pressure = 0.0;
@@ -813,7 +874,9 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         if (intensity < 4.5 || emergent) return;
         double f = Math.exp(level.random.nextGaussian() * 0.25 * (intensity - 4.0));
         intervalFactor = Math.max(0.4, Math.min(2.5, intervalFactor * f));
-        if (intensity >= 6.0 && phase == Phase.COOLING) cooldownTimer = Math.min(cooldownTimer, 40 + level.random.nextInt(200));
+        if (intensity >= 6.0 && phase == Phase.COOLING && !(naturalCycle && eruptionCount == 0)) {
+            cooldownTimer = Math.min(cooldownTimer, 40 + level.random.nextInt(200));
+        }
         setChanged();
         com.jeladastudios.ftsgeology.util.Diagnostics.info("geyser at {} shaken at intensity {}: its interval now {} of its own",
                 worldPosition, String.format(java.util.Locale.ROOT, "%.1f", intensity), String.format(java.util.Locale.ROOT, "%.2f", intervalFactor));
@@ -962,6 +1025,11 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         tag.putInt("Phase", phase.ordinal());
         tag.putInt("EruptionCount", eruptionCount);
         tag.putInt("CooldownTimer", cooldownTimer);
+        // Keep an unknown old origin unknown if the chunk is saved before its first server tick.
+        if (cycleOriginKnown) tag.putBoolean("NaturalCycle", naturalCycle);
+        tag.putBoolean("Primed", primed);
+        tag.putInt("WarningSeconds", warningSeconds);
+        tag.putInt("RechargeSeconds", rechargeSeconds);
         tag.putDouble("IntervalFactor", intervalFactor);
         tag.putInt("Magnitude", magnitude);
         tag.putInt("EruptionTargetTicks", eruptionTargetTicks);
@@ -999,6 +1067,11 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         phase = Phase.values()[Math.floorMod(tag.getInt("Phase"), Phase.values().length)];
         eruptionCount = tag.getInt("EruptionCount");
         cooldownTimer = tag.getInt("CooldownTimer");
+        cycleOriginKnown = tag.contains("NaturalCycle");
+        naturalCycle = tag.getBoolean("NaturalCycle");
+        primed = tag.getBoolean("Primed");
+        warningSeconds = Mth.clamp(tag.getInt("WarningSeconds"), 0, MAX_WARNING_SECONDS);
+        rechargeSeconds = Math.max(0, tag.getInt("RechargeSeconds"));
         intervalFactor = tag.contains("IntervalFactor") ? tag.getDouble("IntervalFactor") : 1.0;
         magnitude = tag.contains("Magnitude")
                 ? Mth.clamp(tag.getInt("Magnitude"), MIN_MAGNITUDE, MAX_MAGNITUDE)

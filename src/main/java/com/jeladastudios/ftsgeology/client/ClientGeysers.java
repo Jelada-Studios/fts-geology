@@ -7,12 +7,14 @@ import com.jeladastudios.ftsgeology.client.particle.SteamShear;
 import com.jeladastudios.ftsgeology.config.ClientConfig;
 import com.jeladastudios.ftsgeology.eruption.GeyserClass;
 import com.jeladastudios.ftsgeology.eruption.GeyserClock;
+import com.jeladastudios.ftsgeology.eruption.GeyserTiming;
 import com.jeladastudios.ftsgeology.network.GeyserPacket;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.registry.ModSounds;
 import com.jeladastudios.ftsgeology.weather.LocalWeather;
 import com.jeladastudios.ftsgeology.util.SeedHash;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -27,6 +29,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -81,12 +84,20 @@ public final class ClientGeysers {
     private static long tailTick = Long.MIN_VALUE;
     /** Lips of block geysers in the loaded chunks, packed position to class. */
     private static final Long2IntOpenHashMap LIPS = new Long2IntOpenHashMap();
+    /** A first sight of a lip never starts its water halfway through; this client waits for the next quiet. */
+    private static final Long2LongOpenHashMap LIP_WAIT_UNTIL = new Long2LongOpenHashMap();
     /** Two missed heartbeats and the stage is taken to be over, unless the core said how long it had left. */
     private static final int GRACE_TICKS = 90;
     /** How many geysers may play in sight at full detail; with more, each gets half. */
     static final int CROWD = 3;
     /** How far off a block geyser is drawn: a middling one's sight. */
     private static final int LIP_SIGHT = 160;
+    /** Revisit the nearby loaded chunk palettes every five seconds, at most six chunks in a client tick. */
+    private static final int LIP_SCAN_INTERVAL = 100, LIP_SCAN_CHUNKS_PER_TICK = 6;
+    private static final int LIP_SCAN_RADIUS = (LIP_SIGHT + 15) / 16;
+    private static final int LIP_SCAN_SIDE = LIP_SCAN_RADIUS * 2 + 1;
+    private static int lipScanCursor = LIP_SCAN_SIDE * LIP_SCAN_SIDE, lipScanX, lipScanZ;
+    private static long nextLipScan = Long.MIN_VALUE;
 
     /** For the readout (-Dftsgeo.geyserlog=true): what was drawn in the last stretch. */
     private static final boolean LOG = Boolean.getBoolean("ftsgeo.geyserlog");
@@ -134,6 +145,9 @@ public final class ClientGeysers {
         if (level == gathered) return;
         CORES.clear();
         LIPS.clear();
+        LIP_WAIT_UNTIL.clear();
+        lipScanCursor = LIP_SCAN_SIDE * LIP_SCAN_SIDE;
+        nextLipScan = Long.MIN_VALUE;
         TAILS_THIS_TICK.clear();
         tailTick = Long.MIN_VALUE;
         while (!PUFFS.isEmpty()) PUFFS.removeFirst().remove();
@@ -156,8 +170,17 @@ public final class ClientGeysers {
     public static void lipSeen(Level level, BlockPos pos) {
         if (!(level instanceof ClientLevel cl)) return;
         same(cl);
-        if (LIPS.containsKey(pos.asLong())) return;
-        LIPS.put(pos.asLong(), classOf(level, pos));
+        rememberLip(cl, pos);
+    }
+
+    private static void rememberLip(ClientLevel level, BlockPos pos) {
+        long key = pos.asLong();
+        if (LIPS.containsKey(key)) return;
+        int cls = classOf(level, pos);
+        LIPS.put(key, cls);
+        long now = level.getGameTime();
+        int wait = GeyserClock.ticksUntilQuiet(key, cls, now);
+        if (wait > 0) LIP_WAIT_UNTIL.put(key, now + wait);
     }
 
     /** Small over a mound or alone, middling over a throat. */
@@ -171,6 +194,11 @@ public final class ClientGeysers {
     public static void onChunkLoad(ChunkEvent.Load event) {
         if (!(event.getLevel() instanceof ClientLevel level) || !(event.getChunk() instanceof LevelChunk chunk)) return;
         same(level);
+        scanLips(level, chunk);
+    }
+
+    /** The palette rejects almost every section; only sections containing nozzle blocks are read cell by cell. */
+    private static void scanLips(ClientLevel level, LevelChunk chunk) {
         LevelChunkSection[] sections = chunk.getSections();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int i = 0; i < sections.length; i++) {
@@ -183,10 +211,34 @@ public final class ClientGeysers {
                         BlockState b = s.getBlockState(x, y, z);
                         if (!b.is(ModBlocks.GEYSER_NOZZLE.get()) || b.getValue(GeyserNozzleBlock.PART) != GeyserNozzleBlock.Part.LIP) continue;
                         m.set(chunk.getPos().getMinBlockX() + x, baseY + y, chunk.getPos().getMinBlockZ() + z);
-                        LIPS.put(m.asLong(), classOf(level, m));
+                        rememberLip(level, m);
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Surface features may place a nozzle after its chunk has already reached the client. Reuse the load scan on a
+     * bounded sweep of chunks already present, without fetching missing chunks or scanning a whole field in one tick.
+     */
+    private static void rescanLips(ClientLevel level, Vec3 eye, long now) {
+        if (lipScanCursor >= LIP_SCAN_SIDE * LIP_SCAN_SIDE) {
+            if (now < nextLipScan) return;
+            lipScanCursor = 0;
+            lipScanX = Mth.floor(eye.x) >> 4;
+            lipScanZ = Mth.floor(eye.z) >> 4;
+            nextLipScan = now + LIP_SCAN_INTERVAL;
+        }
+        int end = Math.min(lipScanCursor + LIP_SCAN_CHUNKS_PER_TICK, LIP_SCAN_SIDE * LIP_SCAN_SIDE);
+        for (; lipScanCursor < end; lipScanCursor++) {
+            int cx = lipScanX + lipScanCursor % LIP_SCAN_SIDE - LIP_SCAN_RADIUS;
+            int cz = lipScanZ + lipScanCursor / LIP_SCAN_SIDE - LIP_SCAN_RADIUS;
+            double dx = Math.max(0, Math.max(cx * 16.0 - eye.x, eye.x - (cx * 16.0 + 16)));
+            double dz = Math.max(0, Math.max(cz * 16.0 - eye.z, eye.z - (cz * 16.0 + 16)));
+            if (dx * dx + dz * dz > (double) LIP_SIGHT * LIP_SIGHT) continue;
+            LevelChunk chunk = level.getChunkSource().getChunk(cx, cz, ChunkStatus.FULL, false);
+            if (chunk != null) scanLips(level, chunk);
         }
     }
 
@@ -196,7 +248,10 @@ public final class ClientGeysers {
         int cx = event.getChunk().getPos().x, cz = event.getChunk().getPos().z;
         for (var it = LIPS.keySet().iterator(); it.hasNext(); ) {
             long k = it.nextLong();
-            if ((BlockPos.getX(k) >> 4) == cx && (BlockPos.getZ(k) >> 4) == cz) it.remove();
+            if ((BlockPos.getX(k) >> 4) == cx && (BlockPos.getZ(k) >> 4) == cz) {
+                it.remove();
+                LIP_WAIT_UNTIL.remove(k);
+            }
         }
     }
 
@@ -208,6 +263,8 @@ public final class ClientGeysers {
         if (level == null) return;
         if (mc.isPaused()) return;
         long now = level.getGameTime();
+        Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
+        rescanLips(level, eye, now);
         if (!PUFFS.isEmpty()) PUFFS.removeIf(puff -> puff.expired(now));
         double density = ClientConfig.GEYSER_STEAM_DENSITY.get();
         int cap = density == 0 ? 0 : ClientConfig.GEYSER_STEAM_MAX_PARTICLES.get();
@@ -228,7 +285,6 @@ public final class ClientGeysers {
                 shaders && ClientConfig.GEYSER_STEAM_SHADER_REDUCTION.get(), shaders, vanillaPass, rain, night,
                 localWeather ? LocalWeather.windX() : 0, localWeather ? LocalWeather.windZ() : 0,
                 ClientConfig.GEYSER_STEAM_WIND_DRIFT.get());
-        Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
         double setting = switch (mc.options.particles().get()) {
             case ALL -> 1.0;
             case DECREASED -> 0.45;
@@ -253,11 +309,17 @@ public final class ClientGeysers {
                 BlockState s = level.getBlockState(m);
                 if (!s.is(ModBlocks.GEYSER_NOZZLE.get()) || s.getValue(GeyserNozzleBlock.PART) != GeyserNozzleBlock.Part.LIP) {
                     it.remove();
+                    LIP_WAIT_UNTIL.remove(k);
                     continue;
                 }
                 e.setValue(classOf(level, m));
             }
             int[] st = GeyserClock.at(k, e.getIntValue(), now);
+            if (LIP_WAIT_UNTIL.containsKey(k)) {
+                long until = LIP_WAIT_UNTIL.get(k);
+                if (now < until) st = new int[]{GeyserClock.QUIET, 0, (int) (until - now)};
+                else LIP_WAIT_UNTIL.remove(k);
+            }
             lipKeys[n] = k;
             lipStates[n++] = st;
             if (st[0] >= GeyserClock.WATER) playing++;
@@ -273,10 +335,9 @@ public final class ClientGeysers {
             int age = b.age(now);
             double x = mouth.getX() + 0.5, y = mouth.getY() + 1.0, z = mouth.getZ() + 0.5;
             switch (p.stage()) {
-                // The preplay's beats run on the game time: its heartbeat says nothing of how long it has bubbled, and
-                // counted from the last one the beat count started again every two seconds, so the spurt every third
-                // beat never came.
-                case GeyserPacket.PREPLAY -> preplay(level, mouth.asLong(), x, y, z, cls, (int) Math.floorMod(now, 1L << 30),
+                // The heartbeat carries the warning's elapsed age, so neither its rhythm nor its growing strength
+                // restarts when the next packet arrives.
+                case GeyserPacket.PREPLAY -> preplay(level, mouth.asLong(), x, y, z, cls, age, p.age() + p.left(),
                         dist, share, style, rng);
                 case GeyserPacket.WATER -> water(level, x, y, z, cls, p.height(), age, dist, share, style, rng);
                 case GeyserPacket.STEAM -> steam(level, x, y, z, cls, p.height(), age, p.age() + p.left(), dist, share, style, rng);
@@ -293,7 +354,7 @@ public final class ClientGeysers {
             double x = m.getX() + 0.5, y = m.getY() + 0.6, z = m.getZ() + 0.5;
             switch (st[0]) {
                 case GeyserClock.QUIET -> quiet(level, x, y, z, dist, share, style, rng);
-                case GeyserClock.PREPLAY -> preplay(level, k, x, y, z, cls, st[1], dist, share, style, rng);
+                case GeyserClock.PREPLAY -> preplay(level, k, x, y, z, cls, st[1], st[2], dist, share, style, rng);
                 case GeyserClock.WATER -> water(level, x, y, z, cls, GeyserClock.columnHeight(k, cls), st[1], dist, share, style, rng);
                 default -> steam(level, x, y, z, cls, GeyserClock.columnHeight(k, cls), st[1], st[2], dist, share, style, rng);
             }
@@ -345,25 +406,28 @@ public final class ClientGeysers {
      * The preplay: bubbling at the mouth, a short burst of steam and spatter every second or so, with a short spurt of
      * water now and then, from x, y, z, where the column rises.
      */
-    private static void preplay(ClientLevel level, long key, double x, double y, double z, int cls, int age, double dist,
+    private static void preplay(ClientLevel level, long key, double x, double y, double z, int cls, int age, int duration, double dist,
                                 double share, SteamStyle style, RandomSource rng) {
+        double strength = GeyserTiming.preplayStrength(age, duration);
         int beat = 20 + (int) Long.remainderUnsigned(key * 31, 14);
         int inBeat = age % beat;
         if (inBeat < 4 && dist < 96) {
-            emitColumn(level, x, y, z, cls, 1, dist, share * 0.18, false, style, rng);
+            emitColumn(level, x, y, z, cls, 1, dist, share * (0.10 + 0.16 * strength), false, style, rng);
             if (dist < 48) {
-                for (int i = count(3 * share, rng); i > 0; i--) {
+                for (int i = count((1 + 3 * strength) * share, rng); i > 0; i--) {
                     add(level, ParticleTypes.SPLASH, x + rng.nextGaussian() * 0.2, y, z + rng.nextGaussian() * 0.2,
-                            rng.nextGaussian() * 0.1, 0.2 + rng.nextDouble() * 0.2, rng.nextGaussian() * 0.1);
+                            rng.nextGaussian() * 0.1, 0.12 + strength * 0.12 + rng.nextDouble() * 0.16, rng.nextGaussian() * 0.1);
                 }
             }
         }
-        // Every few beats a spurt a few blocks high.
-        if (inBeat == 0 && (age / beat) % 3 == 2) {
-            int spurt = 2 + cls * 2;
-            emitColumn(level, x, y, z, cls, spurt, dist, share * 0.4, true, style, rng);
+        // Spurts become taller and more frequent towards the end of the warning.
+        int beatsPerSpurt = strength < 0.35 ? 5 : strength < 0.75 ? 4 : 3;
+        if (inBeat == 0 && (age / beat) % beatsPerSpurt == beatsPerSpurt - 1) {
+            int spurt = 1 + (int) Math.round((1 + cls * 2) * strength);
+            emitColumn(level, x, y, z, cls, spurt, dist, share * (0.18 + 0.22 * strength), true, style, rng);
         }
-        if (inBeat == 0 && dist < 48) play(level, x, y, z, ModSounds.GEYSER_PREPLAY.get(), 0.5f + 0.25f * cls, 0.9f - 0.1f * cls, rng);
+        if (inBeat == 0 && dist < 48) play(level, x, y, z, ModSounds.GEYSER_PREPLAY.get(),
+                (float) ((0.5 + 0.25 * cls) * (0.55 + 0.45 * strength)), 0.9f - 0.1f * cls, rng);
     }
 
     /**

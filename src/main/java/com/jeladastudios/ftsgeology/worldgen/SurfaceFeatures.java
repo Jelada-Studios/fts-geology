@@ -312,7 +312,7 @@ public final class SurfaceFeatures {
         int chamberH = GeyserConfig.CHAMBER_TARGET_HEIGHT.get();
         if (corePos.getY() + chamberH + 1 >= maxY) return false;        // must fit below the ceiling
         if (corePos.getY() <= level.getMinBuildHeight() + 1) return false; // no room beneath for the heat source
-        buildSystem(level, corePos, chamberH, magnitude, rng, allowPackedMud);
+        buildSystem(level, corePos, chamberH, magnitude, rng, allowPackedMud, false);
         return true;
     }
 
@@ -475,6 +475,12 @@ public final class SurfaceFeatures {
     }
 
     static void buildSystem(ServerLevel level, BlockPos core, int chamberH, int magnitude, RandomSource rng, boolean allowPackedMud) {
+        buildSystem(level, core, chamberH, magnitude, rng, allowPackedMud, true);
+    }
+
+    /** The same assembly for natural sites and commands; only the starting clock differs. */
+    private static void buildSystem(ServerLevel level, BlockPos core, int chamberH, int magnitude, RandomSource rng,
+                                    boolean allowPackedMud, boolean natural) {
         // A water basin over a heat bed, capped by rock; width and depth scale with magnitude.
         int rad = Mth.clamp(magnitude / 5, 1, 3);          // 1 -> 3x3, 3 -> 7x7
         // Mostly water with just a shallow air gap under the cap — a water reservoir, not an air
@@ -538,6 +544,7 @@ public final class SurfaceFeatures {
         if (coreBe != null && !tips.isEmpty()) {
             coreBe.setFumaroleTips(tips);
         }
+        if (coreBe != null) coreBe.initialiseCycle(natural);
     }
 
     /**
