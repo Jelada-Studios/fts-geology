@@ -126,8 +126,9 @@ vec2 ventAt(int i) {
     return i == 0 ? VentsA.xy : i == 1 ? VentsA.zw : i == 2 ? VentsB.xy : VentsB.zw;
 }
 
+// Seconds since vent i opened: twenty seconds after the main blast and twelve between them (CalderaScene.ventOpens).
 float ventAge(int i) {
-    return Clock.x - 2.0 - float(i) * 5.5;
+    return Clock.y - 20.0 - float(i) * 12.0;
 }
 
 // Each shape: positive inside, about the distance to its edge; size is how big it is there, for how deep its lobes go.

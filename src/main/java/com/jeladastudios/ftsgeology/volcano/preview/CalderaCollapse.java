@@ -29,7 +29,7 @@ public final class CalderaCollapse {
     /** How far the floor sinks in all, blocks, and in how many jolts. */
     public static final int DEPTH = 30, JOLTS = 3;
     /** Seconds after the blast the first jolt comes, and between jolts. */
-    public static final double FIRST = 360, GAP = 70;
+    public static final double FIRST = 60, GAP = 45;
     /** The ring fracture: the caldera's half-widths, blocks (the vents' ring, squashed north-south as it is). */
     public static final double RADIUS_X = CalderaScene.RING, RADIUS_Z = CalderaScene.RING * 0.7;
     /** How deep under a column's surface the ground is let down from, blocks. */
