@@ -47,8 +47,9 @@ import java.util.List;
  * <p>What stands between the viewer and a puff hides it ({@link ClientCalderaGround}): the line from the eye is tested
  * against the blocks round the viewer and the ground beyond, the coarse ground the server sent where no chunk is
  * loaded, so smoke behind a hill is hidden whatever draws the hill (Distant Horizons' far terrain is in no depth the
- * puffs are tested against). Each bomb is tested every other tick, each puff now and again ({@link #SIGHT_TESTS} a tick), and
- * a puff fades in and out over a few ticks as its line clears or closes.</p>
+ * puffs are tested against). Each bomb is tested every other tick (every fourth past {@link #NEAR_BOMB}), each puff now
+ * and again ({@link #SIGHT_TESTS} a tick), and a puff fades in and out over a few ticks as its line clears or closes. A
+ * bomb out of sight lays no trail.</p>
  *
  * <p>The puffs are this class's own, drawn after the level with the camera's own view, not handed to the particle
  * engine: renderers that cull particles by the chunks in sight (Embeddium) dropped trails hanging over chunks not in
@@ -69,7 +70,9 @@ final class ClientCalderaBombs {
     /** Bombs farther off than this leave no trail, blocks. */
     private static final double SIGHT = 9_000;
     /** Puffs whose line of sight is tested again in a tick, at most. */
-    private static final int SIGHT_TESTS = 600;
+    private static final int SIGHT_TESTS = 200;
+    /** Bombs nearer than this are tested every other tick, the farther ones every fourth, blocks. */
+    private static final double NEAR_BOMB = 1_000;
     /** How far a puff's sight moves to what was last found in a tick: over some five ticks. */
     private static final float FADE = 0.3f;
     /**
@@ -119,7 +122,7 @@ final class ClientCalderaBombs {
     }
 
     static void tick(ClientLevel level, CalderaPreviewPacket scene, double seconds, Vec3 eye) {
-        ClientCalderaGround.tick(eye, level.getGameTime());
+        ClientCalderaGround.tick(level, eye, level.getGameTime());
         for (int i = PUFFS.size() - 1; i >= 0; i--) {
             Puff p = PUFFS.get(i);
             if (++p.age >= p.life) {
@@ -145,7 +148,7 @@ final class ClientCalderaBombs {
             // The heads are tested with their bombs; a streak's puff lives too short to be worth it.
             if (p.life <= 2 || p.streak) continue;
             float size = Mth.lerp((float) Math.sqrt(Math.min(1f, (float) p.age / p.life)), p.from, p.to);
-            p.seen = ClientCalderaGround.sight(level, seed, eye, p.x, p.y + size * 0.35, p.z);
+            p.seen = ClientCalderaGround.sight(level, seed, eye, p.x, p.y + size * 0.35, p.z, size * 0.5);
         }
         if (seed != listSeed) {
             list = CalderaScene.bombs(seed, CalderaTimeline.IGNITION_TICK / 20.0);
@@ -188,7 +191,7 @@ final class ClientCalderaBombs {
                 LANDED.set(n);
                 double floor = landing(level, x, ground, z);
                 double far = Math.sqrt(eye.distanceToSqr(x, floor, z));
-                float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z);
+                float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z, size);
                 for (int k = 0; k < 6; k++) {
                     seen(add(x, floor + size * 0.4, z, rng, size * 1.4f, grown(size * 1.4f, size * 5f, far),
                             120 + rng.nextInt(60), 0.12f, 0.15), seen);
@@ -196,7 +199,7 @@ final class ClientCalderaBombs {
                 strike(level, x, floor, z, bomb.size(), far, eye, rng, seen, true);
                 continue;
             }
-            float seen = sightOf(listSight, n, level, scene, eye, x, y, z);
+            float seen = sightOf(listSight, n, level, scene, eye, x, y, z, size, distance);
             // Coming down near the viewer: its whistle, a couple of seconds before it strikes.
             if (!WHISTLED.get(n) && t > bomb.flight() - 2.5 && t > bomb.flight() * 0.5) {
                 double[] end = bomb.at(bomb.flight());
@@ -212,8 +215,9 @@ final class ClientCalderaBombs {
             // The bomb itself: a bright puff where it is, gone the next tick.
             Puff head = seen(add(x, y, z, rng, size * 1.6f, size * 1.2f, 2, 1f, 0), seen);
             if (head != null) head.vy = 0;
-            // Only the trails share out the tick's puffs, and leave room in the list for the strikes' rings.
-            if (budget <= 0 || PUFFS.size() - streaks >= TRAILS_MOST) continue;
+            // Only the trails share out the tick's puffs, and leave room in the list for the strikes' rings; a bomb
+            // behind a hill spends none of them.
+            if (seen <= 0.02f || budget <= 0 || PUFFS.size() - streaks >= TRAILS_MOST) continue;
             budget -= trail(bomb, t, step, ox, oy, oz, x, y, z, size, distance, rng, seen, budget);
         }
     }
@@ -244,7 +248,7 @@ final class ClientCalderaBombs {
                 SHOWER_LANDED.set(n);
                 if (distance > 5_000) continue;
                 double floor = ground;
-                float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z);
+                float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z, size);
                 if (seen <= 0.02f) continue;
                 if (smoky) {
                     double far = Math.sqrt(eye.distanceToSqr(x, floor, z));
@@ -264,7 +268,7 @@ final class ClientCalderaBombs {
                 }
                 continue;
             }
-            float seen = sightOf(showerSight, n, level, scene, eye, x, y, z);
+            float seen = sightOf(showerSight, n, level, scene, eye, x, y, z, size, distance);
             // The lump itself, glowing.
             Puff head = seen(add(x, y, z, rng, size * 1.4f, size * 1.0f, 2, 1f, 0), seen);
             if (head != null) head.vy = 0;
@@ -323,12 +327,16 @@ final class ClientCalderaBombs {
         return Math.min(to, Math.max(from * 1.2f, most));
     }
 
-    /** A bomb's sight this tick: tested anew every other tick, and faded towards from what it was. */
+    /**
+     * A bomb's sight this tick: tested anew every other tick (every fourth past {@link #NEAR_BOMB}, where it crosses
+     * the view slowly), and faded towards from what it was.
+     */
     private static float sightOf(float[] sights, int n, ClientLevel level, CalderaPreviewPacket scene, Vec3 eye,
-                                 double x, double y, double z) {
+                                 double x, double y, double z, float size, double distance) {
         float was = sights[n];
-        if (!Float.isNaN(was) && ((n + level.getGameTime()) & 1) != 0) return was;
-        float now = ClientCalderaGround.sight(level, scene.seed(), eye, x, y, z);
+        int every = distance < NEAR_BOMB ? 1 : 3;
+        if (!Float.isNaN(was) && ((n + level.getGameTime()) & every) != 0) return was;
+        float now = ClientCalderaGround.sight(level, scene.seed(), eye, x, y, z, size * 0.6);
         float seen = Float.isNaN(was) ? now : was + (now - was) * FADE;
         sights[n] = seen;
         return seen;
@@ -349,7 +357,8 @@ final class ClientCalderaBombs {
     }
 
     /**
-     * Where a bomb comes down in a loaded chunk, under the trees: the client keeps no heightmap without leaves, so the
+     * Where a bomb comes down in a loaded chunk, under the trees: the client is sent no heightmap without leaves (its
+     * chunks have one, never filled in, so it reads the bottom of the world), so the
      * leaves over the ground are stepped through.
      */
     private static double landing(ClientLevel level, double x, double ground, double z) {
@@ -450,7 +459,7 @@ final class ClientCalderaBombs {
             double y = groundAt(level, scene, x, z, oy);
             double distance = Math.sqrt(eye.distanceToSqr(x, y, z));
             float size = (float) Math.max(4, distance * 0.012) * (0.7f + rng.nextFloat() * 0.6f) * fade;
-            float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, y + size, z);
+            float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, y + size, z, size * 0.5);
             if (seen <= 0.02f) continue;
             Puff p = seen(add(x, y + size * 0.5, z, rng, size, grown(size, size * 3f, distance), 40 + rng.nextInt(30), 0f, 0),
                     seen);
