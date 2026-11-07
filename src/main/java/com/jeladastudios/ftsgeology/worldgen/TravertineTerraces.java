@@ -166,19 +166,21 @@ public final class TravertineTerraces {
         for (int px = cp.getMinBlockX(); px <= cp.getMaxBlockX(); px++) {
             for (int pz = cp.getMinBlockZ(); pz <= cp.getMaxBlockZ(); pz++) {
                 double d = Math.hypot(px - x, pz - z) / reach;
-                double edge = d + 0.35 * (SeedHash.rand01(SeedHash.hash(seed, px >> 2, pz >> 2, SALT + 7)) - 0.5);
-                if (edge > 0.85) continue;
+                // Its edge ragged at the rim only: inside, the hillside is white all over, as the real one is.
+                double edge = d + 0.2 * (SeedHash.rand01(SeedHash.hash(seed, px >> 2, pz >> 2, SALT + 7)) - 0.5) * d;
+                if (d > 0.95) continue;
                 int g = TerrainProbe.groundY(level, px, pz);
                 if (g == Integer.MIN_VALUE) continue;
-                BlockState top = level.getBlockState(m.set(px, g, pz));
-                if (!top.is(Blocks.GRASS_BLOCK) && !top.is(Blocks.DIRT) && !top.is(Blocks.PODZOL) && !top.is(Blocks.COARSE_DIRT)) continue;
-                // Trees and plants off it first.
+                // No tree stands on it: the hot water killed them, and they are long gone.
                 for (int y = g + 1; y < g + 30; y++) {
                     BlockState t = level.getBlockState(m.set(px, y, pz));
-                    if (t.isAir()) break;
+                    if (t.isAir()) continue;
                     if (!TerrainProbe.isTreePart(t) && !TerrainProbe.isVegetation(t)) break;
                     level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
                 }
+                if (edge > 0.85) continue;
+                BlockState top = level.getBlockState(m.set(px, g, pz));
+                if (!top.is(Blocks.GRASS_BLOCK) && !top.is(Blocks.DIRT) && !top.is(Blocks.PODZOL) && !top.is(Blocks.COARSE_DIRT)) continue;
                 boolean pale = SeedHash.rand01(SeedHash.hash(seed, px, pz, SALT + 8)) < 0.3;
                 level.setBlock(m.set(px, g, pz), pale ? white : old, FLAGS);
                 if (level.getBlockState(m.set(px, g - 1, pz)).is(Blocks.DIRT)) level.setBlock(m, old, FLAGS);
