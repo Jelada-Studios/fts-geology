@@ -92,7 +92,10 @@ public final class Meteorology {
      * {@link Atmosphere#temperatureAt}.
      *
      * <p>Under a caldera's ash veil it reads a few degrees colder, the sun kept off (a volcanic winter): on the
-     * thermometers and their forecasts only, so that the snow, the crops and the air's own water go on as they were.</p>
+     * thermometers and their forecasts only, so that the snow, the crops and the air's own water go on as they were.
+     * The reading and the forecast's coldest and warmest stay with each other; the rain and the snow do not follow
+     * them, so near freezing under the veil a terminal may warn of frost while it rains. The thermoelectric generator,
+     * which reads the air here too, sees its cold side colder by as much.</p>
      */
     private static double temperatureAt(ServerLevel level, BlockPos pos, long ahead, double rain) {
         double winter = com.jeladastudios.ftsgeology.volcano.preview.AshVeil.cooling(level, pos, ahead);

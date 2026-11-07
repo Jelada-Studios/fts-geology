@@ -109,4 +109,57 @@ class AshSkyTest {
         assertEquals(AshSky.COOLING, AshSky.cooling(3));
         assertTrue(AshSky.COOLING >= 2 && AshSky.COOLING <= 5);
     }
+
+    @Test
+    void aVeilIsItsArithmeticAtItsCalderaAndTime() {
+        AshSky.Veil v = new AshSky.Veil(1_000, -2_000, 5_000, 0.8f, THICK, THIN);
+        long now = 5_000 + 2L * AshSky.DAY;
+        assertEquals(0.8f * AshSky.veil(2.0 * AshSky.DAY, Math.hypot(3_000 - 1_000.5, 2_000 - 0.5), THICK, THIN),
+                v.at(3_000, 0, now), 1e-9);
+        assertFalse(v.over(now));
+        assertTrue(v.over(5_000 + THICK + THIN));
+        assertTrue(AshSky.Veil.NONE.over(now));
+        assertEquals(0, AshSky.Veil.NONE.at(0, 0, now));
+    }
+
+    @Test
+    void aNewEruptionUnderAThickVeilDoesNotClearTheSky() {
+        long blast = 0;
+        long now = blast + 5L * AshSky.DAY;
+        AshSky.Veil old = new AshSky.Veil(0, 0, blast, 1f, THICK, THIN);
+        double before = old.at(500, 500, now);
+        assertTrue(before > 0.3);
+        // The new one's main blast half a minute off: on its own it would leave the sky clear till then.
+        AshSky.Veil fresh = new AshSky.Veil(0, 0, now + 600, 1f, THICK, THIN);
+        assertEquals(0, fresh.at(500, 500, now));
+        AshSky.Veil kept = AshSky.kept(old, AshSky.Veil.NONE, 0.5, 0.5, now);
+        assertEquals(old, kept);
+        // The sky never drops below the old veil while the new one grows, and the new one takes over once thicker.
+        double last = before;
+        for (long t = now; t < now + 2L * AshSky.DAY; t += 200) {
+            double sky = AshSky.veils(fresh, kept, 500, 500, t);
+            assertTrue(sky >= kept.at(500, 500, t) - 1e-12);
+            assertTrue(sky >= fresh.at(500, 500, t) - 1e-12);
+            last = sky;
+        }
+        assertTrue(last > 0.95);
+    }
+
+    @Test
+    void theVeilKeptBehindIsTheThickerOneNotCleared() {
+        long now = 30L * AshSky.DAY;
+        AshSky.Veil cleared = new AshSky.Veil(0, 0, 0, 1f, THICK, THIN);
+        AshSky.Veil thin = new AshSky.Veil(0, 0, now - 10L * AshSky.DAY, 1f, THICK, THIN);
+        AshSky.Veil thick = new AshSky.Veil(0, 0, now - 2L * AshSky.DAY, 1f, THICK, THIN);
+        assertTrue(cleared.over(now));
+        assertEquals(AshSky.Veil.NONE, AshSky.kept(cleared, AshSky.Veil.NONE, 0, 0, now));
+        assertEquals(thin, AshSky.kept(cleared, thin, 0, 0, now));
+        assertEquals(thin, AshSky.kept(thin, cleared, 0, 0, now));
+        assertEquals(thick, AshSky.kept(thin, thick, 0, 0, now));
+        assertEquals(thick, AshSky.kept(thick, thin, 0, 0, now));
+        // A veil whose blast is still to come is kept only if nothing thicker hangs there.
+        AshSky.Veil coming = new AshSky.Veil(0, 0, now + 600, 1f, THICK, THIN);
+        assertEquals(thin, AshSky.kept(coming, thin, 0, 0, now));
+        assertEquals(coming, AshSky.kept(coming, AshSky.Veil.NONE, 0, 0, now));
+    }
 }

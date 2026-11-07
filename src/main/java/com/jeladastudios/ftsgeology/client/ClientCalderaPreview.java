@@ -177,6 +177,7 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("Seed").set((float) (scene.seed() & 0xFFFF) / 65536f);
         shader.safeGetUniform("Detail").set((float) Math.max(0, Math.min(1, (9_000 - distance) / 7_000)));
         shader.safeGetUniform("TerrainGlow").set((float) frame.terrainGlow());
+        shader.safeGetUniform("AshDark").set(ClientAshSky.darkness(partial));
         shader.safeGetUniform("Reach").set(units(Minecraft.getInstance().options.getEffectiveRenderDistance() * 16));
         shader.safeGetUniform("Linger").set((float) frame.columnLeft(), (float) frame.currentLeft());
         float daylight = setLight(shader, level, eye, partial);

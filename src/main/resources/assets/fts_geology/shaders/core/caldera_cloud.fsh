@@ -29,6 +29,7 @@ uniform float Seed;
 uniform float Detail;
 uniform float WaveSpeed;
 uniform float TerrainGlow;
+uniform float AshDark;  // how far the light map has already taken the daylight down under the ash (ClientAshSky)
 uniform vec3 SunDir;
 uniform vec3 SunColor;
 uniform vec3 SkyColor;
@@ -465,6 +466,8 @@ vec4 groundLight(vec3 offset) {
         vec2 under = at.xz + sunDir.xz * ((NEUTRAL - at.y) / sunDir.y) - Drift * 0.55;
         shade = 0.3 * (1.0 - smoothstep(Shape.w * 0.8, Shape.w, length(under))) * smoothstep(0.0, 0.6, Shape.w)
                 * (1.0 - nightness) * fade;
+        // The light map darkens the same ground under the ash already: only the shadow's outline is laid on it then.
+        shade *= 1.0 - 0.65 * clamp(AshDark, 0.0, 1.0);
     }
     // Neither the light nor the shadow reaches under a roof: a torch-lit room stays as it was.
     if (lit > 0.002 || shade > 0.002) {
