@@ -151,8 +151,8 @@ final class ClientCalderaBombs {
             p.seen = ClientCalderaGround.sight(level, seed, eye, p.x, p.y + size * 0.35, p.z, size * 0.5);
         }
         if (seed != listSeed) {
-            list = CalderaScene.bombs(seed, CalderaTimeline.IGNITION_TICK / 20.0);
-            shower = CalderaScene.shower(seed, CalderaTimeline.IGNITION_TICK / 20.0);
+            list = CalderaScene.bombs(seed, CalderaTimeline.IGNITION_TICK / 20.0, scene.ringScale(), scene.turn());
+            shower = CalderaScene.shower(seed, CalderaTimeline.IGNITION_TICK / 20.0, scene.ringScale(), scene.turn());
             listSeed = seed;
             LANDED.clear();
             WHISTLED.clear();

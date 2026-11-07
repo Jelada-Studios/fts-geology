@@ -31,9 +31,19 @@ public final class CalderaScene {
 
     /** A vent's place, {x, z} blocks from the main vent: round the ring, a little in and out, the ring squashed north-south. */
     public static double[] vent(long seed, int i) {
+        return vent(seed, i, 1, 0);
+    }
+
+    /**
+     * The same on a ring {@code scale} times the preview's own and turned by {@code turn} radians (Yellowstone's own
+     * caldera's: its long side along the caldera's, as {@code ReliefYellowstone}'s frame turns it).
+     */
+    public static double[] vent(long seed, int i, double scale, double turn) {
         double a = turn(seed) + i * 1.571 + 0.7 * (SeedHash.rand01(SeedHash.hash(seed, i, 1, 0x7E17L)) - 0.5);
-        double r = RING * (0.75 + 0.4 * SeedHash.rand01(SeedHash.hash(seed, i, 2, 0x7E17L)));
-        return new double[]{Math.cos(a) * r, Math.sin(a) * r * 0.7};
+        double r = RING * scale * (0.75 + 0.4 * SeedHash.rand01(SeedHash.hash(seed, i, 2, 0x7E17L)));
+        double u = Math.cos(a) * r, v = Math.sin(a) * r * 0.7;
+        double c = Math.cos(turn), n = Math.sin(turn);
+        return new double[]{u * c + v * n, -u * n + v * c};
     }
 
     private static double turn(long seed) {
@@ -69,10 +79,15 @@ public final class CalderaScene {
      * @param ignition seconds after the start of the main blast
      */
     public static List<Bomb> bombs(long seed, double ignition) {
+        return bombs(seed, ignition, 1, 0);
+    }
+
+    /** The same from the vents of a scaled, turned ring ({@link #vent(long, int, double, double)}). */
+    public static List<Bomb> bombs(long seed, double ignition, double scale, double turn) {
         List<Bomb> out = new ArrayList<>();
         long n = 0;
         for (int i = 0; i < VENTS; i++) {
-            double[] v = vent(seed, i);
+            double[] v = vent(seed, i, scale, turn);
             // A burst about every three seconds, as the shader's fire bursts in the vent's column.
             for (double t = ventOpens(i) + 1.5; t < ignition + 120; t += 2.86) {
                 int count = 1 + (int) (SeedHash.rand01(SeedHash.hash(seed, i, (int) (t * 10), 0xB0B1L)) * 2);
@@ -115,12 +130,17 @@ public final class CalderaScene {
      * @param ignition seconds after the start of the main blast
      */
     public static List<Bomb> shower(long seed, double ignition) {
+        return shower(seed, ignition, 1, 0);
+    }
+
+    /** The same from the vents of a scaled, turned ring. */
+    public static List<Bomb> shower(long seed, double ignition, double scale, double turn) {
         List<Bomb> out = new ArrayList<>();
         // Its own rolls: a shower bomb is never one of the real ones drawn twice.
         long s = SeedHash.hash(seed, 0, 0, 0x5B0E7A1L);
         long n = 0;
         for (int i = 0; i < VENTS; i++) {
-            double[] v = vent(seed, i);
+            double[] v = vent(seed, i, scale, turn);
             // The same bursts as the real ones from this vent, three to seven to each.
             for (double t = ventOpens(i) + 1.5; t < ignition + 120; t += 2.86) {
                 int count = 3 + (int) (SeedHash.rand01(SeedHash.hash(s, i, (int) (t * 10), 0xC0B1L)) * 5);

@@ -55,15 +55,17 @@ public final class CalderaAftermath {
     static final class Kept {
         final BlockPos origin;
         final long seed, start;
-        final float windX, windZ;
+        final float windX, windZ, scale, turn;
         final Long2ByteOpenHashMap done = new Long2ByteOpenHashMap();
 
-        Kept(BlockPos origin, long seed, long start, float windX, float windZ) {
+        Kept(BlockPos origin, long seed, long start, float windX, float windZ, float scale, float turn) {
             this.origin = origin;
             this.seed = seed;
             this.start = start;
             this.windX = windX;
             this.windZ = windZ;
+            this.scale = scale;
+            this.turn = turn;
         }
 
         boolean is(CalderaPreviewPacket p) {
@@ -79,7 +81,7 @@ public final class CalderaAftermath {
             for (Tag t : tag.getList("Eruptions", Tag.TAG_COMPOUND)) {
                 CompoundTag e = (CompoundTag) t;
                 Kept k = new Kept(BlockPos.of(e.getLong("Origin")), e.getLong("Seed"), e.getLong("Start"),
-                        e.getFloat("WindX"), e.getFloat("WindZ"));
+                        e.getFloat("WindX"), e.getFloat("WindZ"), e.contains("Scale") ? e.getFloat("Scale") : 1f, e.getFloat("Turn"));
                 long[] keys = e.getLongArray("Chunks");
                 byte[] parts = e.getByteArray("Parts");
                 for (int i = 0; i < Math.min(keys.length, parts.length); i++) k.done.put(keys[i], parts[i]);
@@ -98,6 +100,8 @@ public final class CalderaAftermath {
                 e.putLong("Start", k.start);
                 e.putFloat("WindX", k.windX);
                 e.putFloat("WindZ", k.windZ);
+                e.putFloat("Scale", k.scale);
+                e.putFloat("Turn", k.turn);
                 long[] keys = new long[k.done.size()];
                 byte[] parts = new byte[keys.length];
                 int i = 0;
@@ -123,7 +127,7 @@ public final class CalderaAftermath {
         if (!GeyserConfig.CALDERA_PREVIEW_IMPACTS.get() || !Level.OVERWORLD.equals(level.dimension())) return;
         Store s = store(level);
         s.kept.removeIf(k -> k.is(p));
-        s.kept.add(new Kept(p.origin(), p.seed(), p.startTick(), p.windX(), p.windZ()));
+        s.kept.add(new Kept(p.origin(), p.seed(), p.startTick(), p.windX(), p.windZ(), p.ringScale(), (float) p.turn()));
         while (s.kept.size() > KEPT) s.kept.remove(0);
         s.setDirty();
     }
@@ -156,13 +160,20 @@ public final class CalderaAftermath {
 
     /** The parts a chunk lies in reach of, for an eruption at {@code ox, oz}. */
     static int parts(int cx, int cz, double ox, double oz) {
+        return parts(cx, cz, ox, oz, 1, 0);
+    }
+
+    /** The same for an eruption whose ring is scaled and turned. */
+    static int parts(int cx, int cz, double ox, double oz, double scale, double turn) {
         // The chunk's nearest corner to the vent.
         double nx = Math.max(cx * 16 - ox, Math.min(0, cx * 16 + 15 - ox));
         double nz = Math.max(cz * 16 - oz, Math.min(0, cz * 16 + 15 - oz));
         int parts = 0;
         if (Math.hypot(nx, nz) <= CalderaShock.REACH) parts |= SHOCK;
         if (CalderaFallout.inCurrent(nx, nz, finalFront()) <= CalderaFallout.BEHIND) parts |= CURRENT;
-        if (CalderaCollapse.inRing(nx, nz) < 0.96) parts |= COLLAPSE;
+        // The ring the nearest corner falls in, or the middle of the chunk for a turned one.
+        double cmx = cx * 16 + 8 - ox, cmz = cz * 16 + 8 - oz;
+        if (Math.min(CalderaCollapse.inRing(nx, nz, scale, turn), CalderaCollapse.inRing(cmx, cmz, scale, turn) - 0.02) < 0.96) parts |= COLLAPSE;
         if (Math.hypot(nx, nz) <= ASH_REACH) parts |= ASH;
         return parts;
     }
@@ -189,7 +200,7 @@ public final class CalderaAftermath {
         long now = level.getGameTime();
         for (Kept k : s.kept) {
             if (now < k.start + CalderaTimeline.DURATION) continue;
-            int want = parts(cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5);
+            int want = parts(cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.scale, k.turn);
             if (want == 0 || (k.done.get(key(cx, cz)) & want) == want) continue;
             long key = key(cx, cz);
             if (QUEUED.add(key)) QUEUE.enqueue(key);
@@ -210,7 +221,7 @@ public final class CalderaAftermath {
         for (Kept k : s.kept) {
             if (now < k.start + CalderaTimeline.DURATION) continue;
             double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5;
-            int want = parts(cx, cz, ox, oz), had = k.done.get(key);
+            int want = parts(cx, cz, ox, oz, k.scale, k.turn), had = k.done.get(key);
             int todo = want & ~had;
             if (todo == 0) continue;
             apply(level, k, cx, cz, ox, oz, todo);
@@ -227,7 +238,7 @@ public final class CalderaAftermath {
             CalderaFallout.sweepAll(level, cx, cz, ox, oz, finalFront(), rng);
         }
         if ((todo & COLLAPSE) != 0) {
-            CalderaCollapse.sinkWhole(level, cx, cz, ox, oz, k.seed);
+            CalderaCollapse.sinkWhole(level, cx, cz, ox, oz, k.seed, k.scale, k.turn);
         }
         if ((todo & ASH) != 0 && GeyserConfig.VOLCANIC_ASHFALL.get()) {
             // The umbrella's middle carried downwind as it was while it rained ash, and its full reach.

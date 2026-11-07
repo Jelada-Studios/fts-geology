@@ -117,7 +117,8 @@ public final class YellowstoneUnrest {
     private static void erupt(ServerLevel level, ReliefYellowstone.Site site, State s) {
         s.erupted = true;
         s.setDirty();
-        BlockPos origin = CalderaPreview.begin(level, new BlockPos(site.x(), 0, site.z()), 0);
+        float[] ring = CalderaPreview.yellowstoneRing(site);
+        BlockPos origin = CalderaPreview.begin(level, new BlockPos(site.x(), 0, site.z()), 0, ring[0], ring[1]);
         tell(level, Component.translatable("message.fts_geology.yellowstone.erupting"));
         GeysersMod.LOGGER.info("Yellowstone erupts at {}", origin);
     }
