@@ -176,8 +176,9 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("Reach").set(units(Minecraft.getInstance().options.getEffectiveRenderDistance() * 16));
         shader.safeGetUniform("Linger").set((float) frame.columnLeft(), (float) frame.currentLeft());
         float daylight = setLight(shader, level, eye, partial);
-        double[] v0 = CalderaScene.vent(scene.seed(), 0), v1 = CalderaScene.vent(scene.seed(), 1);
-        double[] v2 = CalderaScene.vent(scene.seed(), 2), v3 = CalderaScene.vent(scene.seed(), 3);
+        double rs = scene.ringScale(), rt = scene.turn();
+        double[] v0 = CalderaScene.vent(scene.seed(), 0, rs, rt), v1 = CalderaScene.vent(scene.seed(), 1, rs, rt);
+        double[] v2 = CalderaScene.vent(scene.seed(), 2, rs, rt), v3 = CalderaScene.vent(scene.seed(), 3, rs, rt);
         shader.safeGetUniform("VentsA").set(units(v0[0]), units(v0[1]), units(v1[0]), units(v1[1]));
         shader.safeGetUniform("VentsB").set(units(v2[0]), units(v2[1]), units(v3[0]), units(v3[1]));
         shader.safeGetUniform("Pass").set(shaderPack ? 2 : sky ? 0 : 1);

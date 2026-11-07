@@ -53,7 +53,15 @@ public final class CalderaCollapse {
 
     /** Where a point stands in the caldera: under 1 inside its ring. */
     public static double inRing(double dx, double dz) {
-        return Math.sqrt(dx * dx / (RADIUS_X * RADIUS_X) + dz * dz / (RADIUS_Z * RADIUS_Z));
+        return inRing(dx, dz, 1, 0);
+    }
+
+    /** The same for a ring {@code scale} times the preview's own, turned by {@code turn} (CalderaScene.vent). */
+    public static double inRing(double dx, double dz, double scale, double turn) {
+        double c = Math.cos(turn), n = Math.sin(turn);
+        double u = dx * c - dz * n, v = dx * n + dz * c;
+        double ax = RADIUS_X * scale, az = RADIUS_Z * scale;
+        return Math.sqrt(u * u / (ax * ax) + v * v / (az * az));
     }
 
     /**
@@ -85,7 +93,7 @@ public final class CalderaCollapse {
                     // Any chunk the ring reaches into: its nearest corner to the vent inside the ring.
                     double nx = Math.max(cx * 16 - ox, Math.min(0, cx * 16 + 15 - ox));
                     double nz = Math.max(cz * 16 - oz, Math.min(0, cz * 16 + 15 - oz));
-                    if (inRing(nx, nz) >= 1) continue;
+                    if (inRing(nx, nz, scene.ringScale(), scene.turn()) >= 1) continue;
                     long key = (long) cx << 32 | (cz & 0xFFFFFFFFL);
                     if (state.done.get(key) >= state.jolt || !state.queued.add(key)) continue;
                     state.queue.enqueue(key);
@@ -100,9 +108,9 @@ public final class CalderaCollapse {
             return;
         }
         int had = state.done.get(key);
-        lower(level, cx, cz, ox, oz, had, state.jolt);
+        lower(level, cx, cz, ox, oz, had, state.jolt, scene.ringScale(), scene.turn());
         if (state.jolt == JOLTS) {
-            floor(level, cx, cz, ox, oz, scene.seed());
+            floor(level, cx, cz, ox, oz, scene.seed(), scene.ringScale(), scene.turn());
             CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.COLLAPSE);
         }
         state.done.put(key, state.jolt);
@@ -114,7 +122,7 @@ public final class CalderaCollapse {
      * lava standing in the vents the eruption came out of, along the ring (CalderaScene.vent). Not a lava lake over it
      * all: a caldera fills with the ash it threw out, its lava comes later and in places.
      */
-    private static void floor(ServerLevel level, int cx, int cz, double ox, double oz, long seed) {
+    private static void floor(ServerLevel level, int cx, int cz, double ox, double oz, long seed, double scale, double turn) {
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
         net.minecraft.util.RandomSource rng = level.getRandom();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
@@ -122,7 +130,7 @@ public final class CalderaCollapse {
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int x = cx * 16 + dx, z = cz * 16 + dz;
-                double ring = inRing(x + 0.5 - ox, z + 0.5 - oz);
+                double ring = inRing(x + 0.5 - ox, z + 0.5 - oz, scale, turn);
                 if (ring >= 0.96) continue;
                 int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
                 // Off with what stood on it: trees, plants, snow.
@@ -141,7 +149,7 @@ public final class CalderaCollapse {
                 // Lava in the vents along the ring.
                 double vent = Double.MAX_VALUE;
                 for (int i = 0; i < CalderaScene.VENTS; i++) {
-                    double[] v = CalderaScene.vent(seed, i);
+                    double[] v = CalderaScene.vent(seed, i, scale, turn);
                     vent = Math.min(vent, Math.hypot(x + 0.5 - ox - v[0], z + 0.5 - oz - v[1]));
                 }
                 double pool = 34 + 10 * Math.sin(Math.atan2(z - oz, x - ox) * 5 + seed);
@@ -161,20 +169,20 @@ public final class CalderaCollapse {
     }
 
     /** A whole chunk sunk and floored at once, as the collapse left it: for land loaded after the eruption. */
-    static void sinkWhole(ServerLevel level, int cx, int cz, double ox, double oz, long seed) {
-        lower(level, cx, cz, ox, oz, 0, JOLTS);
-        floor(level, cx, cz, ox, oz, seed);
+    static void sinkWhole(ServerLevel level, int cx, int cz, double ox, double oz, long seed, double scale, double turn) {
+        lower(level, cx, cz, ox, oz, 0, JOLTS, scale, turn);
+        floor(level, cx, cz, ox, oz, seed, scale, turn);
     }
 
     /** Lets each column of a chunk down from where {@code from} jolts had left it to where {@code to} put it. */
-    private static void lower(ServerLevel level, int cx, int cz, double ox, double oz, int from, int to) {
+    private static void lower(ServerLevel level, int cx, int cz, double ox, double oz, int from, int to, double scale, double turn) {
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos(), s = new BlockPos.MutableBlockPos();
         int floor = level.getMinBuildHeight() + 2;
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int x = cx * 16 + dx, z = cz * 16 + dz;
-                double ring = inRing(x + 0.5 - ox, z + 0.5 - oz);
+                double ring = inRing(x + 0.5 - ox, z + 0.5 - oz, scale, turn);
                 int k = sunk(ring, to) - sunk(ring, from);
                 if (k <= 0) continue;
                 int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);

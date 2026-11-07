@@ -51,7 +51,11 @@ public final class CalderaPreview {
                         ctx.getSource().sendFailure(Component.translatable("command.fts_geology.yellowstone.none"));
                         return 0;
                     }
-                    return start(ctx.getSource(), new BlockPos(site.x(), 0, site.z()), 0);
+                    BlockPos origin = begin(ctx.getSource().getLevel(), new BlockPos(site.x(), 0, site.z()), 0,
+                            yellowstoneRing(site)[0], yellowstoneRing(site)[1]);
+                    ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.start",
+                            origin.getX(), origin.getY(), origin.getZ()), false);
+                    return 1;
                 }))
                 .then(Commands.literal("status").executes(ctx -> {
                     ctx.getSource().sendSuccess(() -> YellowstoneUnrest.status(ctx.getSource().getLevel()), false);
@@ -66,6 +70,15 @@ public final class CalderaPreview {
                                     ctx.getSource().sendSuccess(() -> said, false);
                                     return 1;
                                 })));
+    }
+
+    /**
+     * Yellowstone's own ring for its eruption, {scale, turn}: the new caldera founders inside the old one, a little
+     * smaller than its wall (the preview's ring times this scale), turned as the caldera lies.
+     */
+    public static float[] yellowstoneRing(com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.Site site) {
+        return new float[]{(float) (0.9 * com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.HALF_LONG / CalderaScene.RING),
+                (float) site.turn()};
     }
 
     private static int where(CommandSourceStack source) {
@@ -95,6 +108,11 @@ public final class CalderaPreview {
      * there. For the commands and for Yellowstone's own eruption ({@link YellowstoneUnrest}).
      */
     public static BlockPos begin(ServerLevel level, BlockPos at, int seconds) {
+        return begin(level, at, seconds, 1f, Float.NaN);
+    }
+
+    /** The same with its ring scaled and turned (Yellowstone's own caldera: {@link #yellowstoneRing}). */
+    public static BlockPos begin(ServerLevel level, BlockPos at, int seconds, float ringScale, float ringTurn) {
         // On the ground under where it was asked for, loaded or not: a vent in the air leaves the cloud hanging there.
         int ground = level.hasChunkAt(at)
                 ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at.getX(), at.getZ())
@@ -105,7 +123,7 @@ public final class CalderaPreview {
         double[] wind = Atmosphere.wind(level, origin.getX(), origin.getZ());
         long seed = SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), 0xCA1DE7AL);
         CalderaPreviewPacket packet = new CalderaPreviewPacket(level.dimension().location(), origin, now, seed,
-                (float) wind[0], (float) wind[1], true);
+                (float) wind[0], (float) wind[1], true, ringScale, ringTurn);
         ACTIVE.put(level, packet);
         broadcast(level, packet);
         // The lie of the land round it, for the clients to hide its bombs behind hills (sent once worked out).
@@ -189,8 +207,8 @@ public final class CalderaPreview {
         CalderaShock.tick(level, scene);
         CalderaFallout.tick(level, scene);
         CalderaCollapse.tick(level, scene);
-        java.util.List<CalderaScene.Bomb> bombs = BOMBS.computeIfAbsent(scene.seed(),
-                s -> CalderaScene.bombs(s, CalderaTimeline.IGNITION_TICK / 20.0));
+        java.util.List<CalderaScene.Bomb> bombs = BOMBS.computeIfAbsent(scene,
+                s -> CalderaScene.bombs(s.seed(), CalderaTimeline.IGNITION_TICK / 20.0, s.ringScale(), s.turn()));
         java.util.BitSet struck = STRUCK.computeIfAbsent(scene, s -> new java.util.BitSet());
         double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
         for (int n = 0; n < bombs.size(); n++) {
@@ -221,7 +239,7 @@ public final class CalderaPreview {
         }
     }
 
-    private static final Map<Long, java.util.List<CalderaScene.Bomb>> BOMBS = new HashMap<>();
+    private static final Map<CalderaPreviewPacket, java.util.List<CalderaScene.Bomb>> BOMBS = new HashMap<>();
 
     /**
      * A bowl blown out of the ground, after HBM's {@code ShockwaveGenerator}: everything within a sphere's lower part,
