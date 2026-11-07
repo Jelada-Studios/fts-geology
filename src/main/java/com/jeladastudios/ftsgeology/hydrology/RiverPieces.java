@@ -2578,7 +2578,10 @@ final class RiverPieces {
             // Where the world lays the river's water out by design (Yellowstone's canyon and its falls), that is the
             // water, under whatever has come before it.
             double designed = ground.designedWater(x, z);
-            if (!Double.isNaN(designed)) target = designed;
+            if (!Double.isNaN(designed)) {
+                target = designed;
+                designedPoints.increment();
+            }
             // The banks: the lowest ground either side, just past where the cut wall stops. How wide the channel is
             // drawn depends on how fast the water falls, which is what is being worked out, so both the narrowest
             // and the widest it can be drawn are read.
@@ -2692,8 +2695,9 @@ final class RiverPieces {
         return pts;
     }
 
-    /** Lengths split at a designed fall. */
-    private final java.util.concurrent.atomic.LongAdder designedFalls = new java.util.concurrent.atomic.LongAdder();
+    /** Lengths split at a designed fall, and points laid at a designed water. */
+    final java.util.concurrent.atomic.LongAdder designedFalls = new java.util.concurrent.atomic.LongAdder(),
+            designedPoints = new java.util.concurrent.atomic.LongAdder();
 
     /**
      * Where along a length from a to b (0 to 1) a designed fall's lip lies: where the world's designed water there
