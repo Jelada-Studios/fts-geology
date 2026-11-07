@@ -405,9 +405,16 @@ public final class ClientCalderaPreview {
         float near = (float) Math.exp(-distance / 5_000);
         ClientShake.add(0.6f + 2.4f * near, 50 + (int) (40 * near), 1.6f);
         float loud = 0.45f + 0.55f * near;
-        level.playLocalSound(eye.x, eye.y, eye.z, ClientCalderaBombs.sound("nuclear_explosion",
+        // HBM's mini-nuke blast when that mod is there, its larger one under it; vanilla's, deepened, without it.
+        boolean hbm = ClientCalderaBombs.sound("mukeexplosion", null) != null;
+        level.playLocalSound(eye.x, eye.y, eye.z, ClientCalderaBombs.sound("mukeexplosion",
                 net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE), net.minecraft.sounds.SoundSource.WEATHER, loud,
-                ClientCalderaBombs.sound("nuclear_explosion", null) != null ? 0.8f : 0.5f, false);
+                hbm ? 0.85f : 0.5f, false);
+        if (hbm) {
+            level.playLocalSound(eye.x, eye.y, eye.z, ClientCalderaBombs.sound("nuclear_explosion",
+                    net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE), net.minecraft.sounds.SoundSource.WEATHER,
+                    loud * 0.8f, 0.8f, false);
+        }
         level.playLocalSound(eye.x, eye.y, eye.z, net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER,
                 net.minecraft.sounds.SoundSource.WEATHER, loud, 0.55f, false);
         level.playLocalSound(eye.x, eye.y, eye.z, com.jeladastudios.ftsgeology.registry.ModSounds.QUAKE_RUMBLE.get(),

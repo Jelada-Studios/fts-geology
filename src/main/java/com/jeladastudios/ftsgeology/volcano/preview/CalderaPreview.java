@@ -61,7 +61,11 @@ public final class CalderaPreview {
 
     private static int stop(CommandSourceStack source) {
         ServerLevel level = source.getLevel();
-        ACTIVE.remove(level);
+        CalderaPreviewPacket was = ACTIVE.remove(level);
+        if (was != null) {
+            STRUCK.remove(was);
+            CalderaShock.forget(was);
+        }
         broadcast(level, new CalderaPreviewPacket(level.dimension().location(), BlockPos.ZERO, 0, 0, 0, 0, false));
         source.sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.stop"), false);
         return 1;
@@ -112,8 +116,10 @@ public final class CalderaPreview {
         double seconds = (level.getGameTime() - scene.startTick()) / 20.0;
         if (seconds >= CalderaTimeline.DURATION / 20.0) {
             STRUCK.remove(scene);
+            CalderaShock.forget(scene);
             return;
         }
+        CalderaShock.tick(level, scene);
         java.util.List<CalderaScene.Bomb> bombs = BOMBS.computeIfAbsent(scene.seed(),
                 s -> CalderaScene.bombs(s, CalderaTimeline.IGNITION_TICK / 20.0));
         java.util.BitSet struck = STRUCK.computeIfAbsent(scene, s -> new java.util.BitSet());

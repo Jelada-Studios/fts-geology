@@ -33,6 +33,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue VENT_BREAKS_OBSTRUCTIONS;  // blast through deliberate caps
     public static final ForgeConfigSpec.BooleanValue ERUPTIONS_START_FIRES;     // default ON
     public static final ForgeConfigSpec.BooleanValue CALDERA_PREVIEW_IMPACTS;   // default ON
+    public static final ForgeConfigSpec.BooleanValue CALDERA_SHOCK_BREAKS_BUILDS; // default OFF
     public static final ForgeConfigSpec.DoubleValue VENT_FORCE_BREACH_PRESSURE; // P needed to blast a hard cap
     public static final ForgeConfigSpec.BooleanValue VENT_LAUNCHES_PLUGS;       // an eruption throws a thin plug out
 
@@ -629,6 +630,11 @@ public final class GeyserConfig {
                         "blows a crater some five to ten blocks across and sets what is round it alight. Off, the preview",
                         "changes nothing in the world.")
                 .define("calderaPreviewImpacts", true);
+        CALDERA_SHOCK_BREAKS_BUILDS = b
+                .comment("Let the pressure wave of /geology caldera_preview (with calderaPreviewImpacts on) strip what",
+                        "players built near it of glass, doors, fences and torches. Off, it strips only the land: trees,",
+                        "leaves, grass and plants.")
+                .define("calderaShockBreaksBuilds", false);
         b.pop();
 
         b.push("cycle");
