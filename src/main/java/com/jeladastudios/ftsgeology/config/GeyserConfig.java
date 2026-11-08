@@ -228,6 +228,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.IntValue STALL_REPORT_SECONDS;       // default 30, 0 = off
     public static final ForgeConfigSpec.BooleanValue UPDATE_NOTICE;
     public static final ForgeConfigSpec.BooleanValue OLDER_WORLD_NOTICE;
+    public static final ForgeConfigSpec.BooleanValue DH_STATS;
     public static final ForgeConfigSpec.BooleanValue DH_TERRAIN;
     public static final ForgeConfigSpec.BooleanValue REMOVED_MOD_BLOCKS;     // a removed mod's rock stays rock
     public static final ForgeConfigSpec.ConfigValue<java.util.List<? extends String>> REMOVED_MOD_BLOCK_RULES;
@@ -1306,6 +1307,8 @@ public final class GeyserConfig {
                         "version of the mod: what a new version changes in the terrain shows only in ground",
                         "generated from then on.")
                 .define("olderWorldNotice", true);
+        DH_STATS = b.comment("Log distant terrain work and request timings at most once every thirty seconds. Also compare sample columns.")
+                .define("distantHorizonsStats", false);
         DH_TERRAIN = b
                 .comment("With Distant Horizons installed, draw the far terrain of the mod's world types straight from",
                         "the plate model instead of generating chunks there: many times faster and lighter on memory,",

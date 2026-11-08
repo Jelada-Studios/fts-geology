@@ -66,6 +66,7 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
         for (int d = 0; d <= COARSEST; d++) BY_DETAIL[d] = new LongAdder();
     }
 
+    private final DhGenerationStats stats = new DhGenerationStats();
     private final IDhApiLevelWrapper wrapper;
     private final ServerLevel level;
     private final int minY, maxY;
@@ -109,7 +110,13 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
     public CompletableFuture<Void> generateLod(int chunkMinX, int chunkMinZ, int posX, int posZ, byte detail,
                                                IDhApiFullDataSource source, EDhApiDistantGeneratorMode mode,
                                                ExecutorService pool, Consumer<IDhApiFullDataSource> done) {
-        return CompletableFuture.runAsync(() -> {
+        boolean measured = DhGenerationStats.enabled();
+        long submitted = measured ? System.nanoTime() : 0;
+        if (measured) stats.requested(detail);
+        long count = (long) source.getWidthInDataColumns() * source.getWidthInDataColumns();
+        CompletableFuture<Void> task = CompletableFuture.runAsync(() -> {
+            if (measured) DhGenerationStats.enter(stats);
+            try {
             if (!RawGround.ready()) throw new IllegalStateException("the terrain is not wired yet");
             if (ASKED.size() > 200_000) ASKED.clear();
             if (!ASKED.add(((long) (chunkMinX & 0xFFFFFF) << 32) | ((long) (chunkMinZ & 0xFFFFFF) << 8) | (detail & 0xFF))) AGAIN.increment();
@@ -117,7 +124,11 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
             fill(chunkMinX * 16, chunkMinZ * 16, detail, source);
             // Never kept past this call: Distant Horizons reuses the object.
             done.accept(source);
+            } finally { if (measured) DhGenerationStats.leave(); }
         }, pool);
+        if (measured) task.whenComplete((unused, error) -> stats.finished(level.dimension().location().toString(), detail,
+                count, submitted, task.isCancelled(), error));
+        return task;
     }
 
     /** Fills every column of a data source whose north-west corner is at {@code x0, z0}. */
@@ -128,16 +139,37 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
         int step = 1 << detail;
         List<DhApiTerrainDataPoint> column = new ArrayList<>(8);
         MapTile tile = null;
+        RequestPalette<IDhApiBlockStateWrapper> blockPalette = new RequestPalette<>(this::block);
+        RequestPalette<IDhApiBiomeWrapper> biomePalette = new RequestPalette<>(this::biome);
+        java.util.function.Function<String, IDhApiBlockStateWrapper> resolveBlock = blockPalette::get;
+        java.util.function.Function<String, IDhApiBiomeWrapper> resolveBiome = biomePalette::get;
+        long measuredFill = DhGenerationStats.start(), mapNanos = 0;
+        List<DhApiTerrainDataPoint> reference = measuredFill == 0 ? null : new ArrayList<>(8);
         for (int i = 0; i < width; i++) {
             for (int j = 0; j < width; j++) {
                 int x = x0 + i * step + step / 2, z = z0 + j * step + step / 2;
-                if (tile == null || tile.tx != MapTile.tileOf(x) || tile.tz != MapTile.tileOf(z)) tile = map.tileAt(x, z);
+                if (tile == null || tile.tx != MapTile.tileOf(x) || tile.tz != MapTile.tileOf(z)) {
+                    long began = DhGenerationStats.start();
+                    tile = map.tileAt(x, z);
+                    if (began != 0) mapNanos += System.nanoTime() - began;
+                }
                 int k = tile.sampleAt(x, z);
                 double g = detail <= SMOOTH_DETAIL ? tile.groundAt(x, z) : tile.ground(k);
                 column.clear();
-                column(tile, k, g, column);
+                column(tile, k, g, column, resolveBlock, resolveBiome);
+                // Fixed local coordinates in every request exercise the uncached reference path.
+                if (reference != null && i % 32 == 0 && j % 32 == 0) {
+                    reference.clear();
+                    column(tile, k, g, reference, this::block, this::biome);
+                    if (!sameColumns(column, reference)) throw new IllegalStateException("DH column comparison failed at " + x + "," + z + " detail " + detail);
+                    DhGenerationStats.add(DhGenerationStats.Metric.COMPARED, 1);
+                }
                 source.setApiDataPointColumn(i, j, STEP, column);
             }
+        }
+        if (measuredFill != 0) {
+            DhGenerationStats.add(DhGenerationStats.Metric.MAP_NS, mapNanos);
+            DhGenerationStats.add(DhGenerationStats.Metric.FILL_NS, System.nanoTime() - measuredFill - mapNanos);
         }
         COLUMNS.add((long) width * width);
         NANOS.add(System.nanoTime() - t0);
@@ -146,26 +178,28 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
     }
 
     /** One column's blocks, bottom to top, as spans of Y relative to the bottom of the world. */
-    private void column(MapTile tile, int k, double g, List<DhApiTerrainDataPoint> out) {
+    private void column(MapTile tile, int k, double g, List<DhApiTerrainDataPoint> out,
+                        java.util.function.Function<String, IDhApiBlockStateWrapper> resolveBlock,
+                        java.util.function.Function<String, IDhApiBiomeWrapper> resolveBiome) {
         int top = clamp((int) Math.floor(g));
         float water = tile.water(k);
         boolean wet = !Float.isNaN(water) && water > top + 1;
-        IDhApiBiomeWrapper biome = biome(tile.biome(k));
+        IDhApiBiomeWrapper biome = resolveBiome.apply(tile.biome(k));
         String surface = tile.surface(k), soil = tile.soil(k);
         int y = minY;
-        y = span(out, y, top - TerrainMap.SOIL + 1, "minecraft:stone", biome, 0);
-        y = span(out, y, top, soil, biome, 0);
-        y = span(out, y, top + 1, surface, biome, 0);
+        y = span(out, y, top - TerrainMap.SOIL + 1, "minecraft:stone", biome, 0, resolveBlock);
+        y = span(out, y, top, soil, biome, 0, resolveBlock);
+        y = span(out, y, top + 1, surface, biome, 0, resolveBlock);
         if (wet) {
-            y = span(out, y, clamp((int) water), tile.liquid(k), biome, SKY);
+            y = span(out, y, clamp((int) water), tile.liquid(k), biome, SKY, resolveBlock);
         } else {
             String leaves = tile.cover(k);
             if (leaves != null) {
-                y = span(out, y, clamp(top + 1 + CANOPY_FROM), "minecraft:air", biome, SKY);
-                y = span(out, y, clamp(top + 1 + CANOPY_FROM + CANOPY_THICK), leaves, biome, SKY);
+                y = span(out, y, clamp(top + 1 + CANOPY_FROM), "minecraft:air", biome, SKY, resolveBlock);
+                y = span(out, y, clamp(top + 1 + CANOPY_FROM + CANOPY_THICK), leaves, biome, SKY, resolveBlock);
             }
         }
-        span(out, y, maxY, "minecraft:air", biome, SKY);
+        span(out, y, maxY, "minecraft:air", biome, SKY, resolveBlock);
     }
 
     /**
@@ -173,11 +207,23 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
      * open to the sky is given full sky light: left dark for Distant Horizons to light, the edges between areas it had
      * not yet lit came out as black stripes across the land.
      */
-    private int span(List<DhApiTerrainDataPoint> out, int from, int to, String block, IDhApiBiomeWrapper biome, int sky) {
+    private int span(List<DhApiTerrainDataPoint> out, int from, int to, String block, IDhApiBiomeWrapper biome, int sky, java.util.function.Function<String, IDhApiBlockStateWrapper> resolveBlock) {
         to = Math.min(to, maxY);
         if (to <= from) return from;
-        out.add(DhApiTerrainDataPoint.create((byte) 0, 0, sky, from - minY, to - minY, block(block), biome));
+        out.add(DhApiTerrainDataPoint.create((byte) 0, 0, sky, from - minY, to - minY, resolveBlock.apply(block), biome));
         return to;
+    }
+
+    private static boolean sameColumns(List<DhApiTerrainDataPoint> a, List<DhApiTerrainDataPoint> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            var x = a.get(i); var y = b.get(i);
+            if (x.detailLevel != y.detailLevel || x.bottomYBlockPos != y.bottomYBlockPos || x.topYBlockPos != y.topYBlockPos
+                    || x.skyLightLevel != y.skyLightLevel || x.blockLightLevel != y.blockLightLevel
+                    || !java.util.Objects.equals(x.blockStateWrapper, y.blockStateWrapper)
+                    || !java.util.Objects.equals(x.biomeWrapper, y.biomeWrapper)) return false;
+        }
+        return true;
     }
 
     private int clamp(int y) {
