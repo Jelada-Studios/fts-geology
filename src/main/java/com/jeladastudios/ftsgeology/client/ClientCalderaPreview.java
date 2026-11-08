@@ -177,6 +177,8 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("Shape").set(units(CalderaTimeline.COLUMN_HEIGHT * frame.rise()),
                 units(CalderaTimeline.FRONT_X * frame.front()), units(CalderaTimeline.FRONT_Z * frame.front()),
                 units(CalderaTimeline.UMBRELLA_RADIUS * frame.umbrella()));
+        // The current turned with its caldera, as the server sweeps it (CalderaFallout.inCurrent).
+        shader.safeGetUniform("CurrentTurn").set((float) Math.cos(scene.turn()), (float) Math.sin(scene.turn()));
         shader.safeGetUniform("Clock").set((float) frame.ageSeconds(), (float) frame.blastSeconds(),
                 (float) frame.flash(), (float) frame.fire());
         shader.safeGetUniform("Opacity").set((float) frame.opacity());
@@ -206,6 +208,13 @@ public final class ClientCalderaPreview {
                 (float) (scene.origin().getY() - level.getMinBuildHeight()),
                 (float) (maskZ - (scene.origin().getZ() + 0.5)));
         shader.safeGetUniform("MaskCell").set((float) MASK_CELL);
+        // And kilometres round the vent, coarsely, from the heights the server sent (CalderaGround): the current lies
+        // on the land out there too, not on a flat sheet at the vent's height that met rising ground in a hard line.
+        refreshCoarse(scene);
+        if (coarse != null) {
+            shader.setSampler("CoarseMask", coarse.getId());
+            shader.safeGetUniform("CoarseCell").set((float) COARSE_CELL);
+        }
         // Whatever framebuffer the pass found bound (a shader pack's own, or the main one) gets the result back.
         int framebuffer = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
         GL11.glGetIntegerv(GL11.GL_VIEWPORT, VIEWPORT);
@@ -275,7 +284,9 @@ public final class ClientCalderaPreview {
             shader.safeGetUniform("SunDir").set(-sx, -sy, 0.12f);
         }
         shader.safeGetUniform("SunColor").set(r, g, b);
-        Vec3 skyColour = level.getSkyColor(eye, partial);
+        // The sky's light before the ash took it: the shader darkens the cloud under its own umbrella itself, and the
+        // ashed sky here took it down a second time (the umbrella's underside near black without a shader pack).
+        Vec3 skyColour = ClientAshSky.unashed(level.getSkyColor(eye, partial));
         shader.safeGetUniform("SkyColor").set((float) skyColour.x + 0.015f, (float) skyColour.y + 0.015f,
                 (float) skyColour.z + 0.02f);
         return day;
@@ -378,6 +389,36 @@ public final class ClientCalderaPreview {
             maskRow = (maskRow + MASK_ROWS_PER_FRAME) % MASK_SIZE;
         }
         mask.upload();
+    }
+
+    /** The coarse mask: texels a side and blocks a texel, centred on the vent (some four kilometres each way). */
+    static final int COARSE_SIZE = 256, COARSE_CELL = 32;
+    private static DynamicTexture coarse;
+    private static int coarseVersion = -1;
+    private static long coarseSeed = Long.MIN_VALUE;
+
+    /** Fills the coarse mask from the server's squares of heights when new ones have come; the world floor where none. */
+    private static void refreshCoarse(CalderaPreviewPacket scene) {
+        int v = ClientCalderaGround.version();
+        if (coarse != null && v == coarseVersion && scene.seed() == coarseSeed) return;
+        if (coarse == null) coarse = new DynamicTexture(COARSE_SIZE, COARSE_SIZE, false);
+        com.mojang.blaze3d.platform.NativeImage image = coarse.getPixels();
+        if (image == null) return;
+        ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
+        if (level == null) return;
+        int floor = level.getMinBuildHeight();
+        double ox = scene.origin().getX() + 0.5, oz = scene.origin().getZ() + 0.5;
+        double half = COARSE_SIZE * COARSE_CELL / 2.0;
+        for (int r = 0; r < COARSE_SIZE; r++) {
+            for (int c = 0; c < COARSE_SIZE; c++) {
+                double h = ClientCalderaGround.heightAt(ox - half + (c + 0.5) * COARSE_CELL, oz - half + (r + 0.5) * COARSE_CELL);
+                int top = Double.isNaN(h) ? 0 : Math.max(1, (int) Math.round(h) - floor);
+                image.setPixelRGBA(c, r, 0xFF000000 | (top >> 8 & 0xFF) << 8 | top & 0xFF);
+            }
+        }
+        coarse.upload();
+        coarseVersion = v;
+        coarseSeed = scene.seed();
     }
 
     private static void readRows(ClientLevel level, int from, int rows) {
@@ -513,7 +554,10 @@ public final class ClientCalderaPreview {
         if (blend) {
             // Colour already multiplied by its opacity.
             RenderSystem.enableBlend();
-            RenderSystem.blendFunc(GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
+            // The picture's alpha left as it was: under a shader pack the frame's alpha is the pack's, read again by
+            // its later passes, and a cloud drawn into it must not change it.
+            RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+                    GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE);
         } else {
             RenderSystem.disableBlend();
         }

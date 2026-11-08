@@ -49,7 +49,8 @@
     "RiverFlowRenderMixin",
     "EmbeddiumRiverFlowMixin",
     "GasFurnaceSmokeMixin",
-    "ClientLevelAshSkyMixin"
+    "ClientLevelAshSkyMixin",
+    "LevelRendererAshCloudsMixin"
   ],
   "injectors": {
     "defaultRequire": 1

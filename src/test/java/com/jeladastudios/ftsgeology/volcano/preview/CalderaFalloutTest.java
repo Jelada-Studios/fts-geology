@@ -18,9 +18,14 @@ class CalderaFalloutTest {
 
     @Test
     void theCurrentIsTheEllipseTheShaderDraws() {
-        assertTrue(CalderaFallout.inCurrent(3_900, 0, 1) < 1);
-        assertTrue(CalderaFallout.inCurrent(0, 2_100, 1) > 1);
-        assertTrue(CalderaFallout.inCurrent(1_000, 0, 0.2) > 1);
+        assertTrue(CalderaFallout.inCurrent(5_400, 0, 1) < 1);
+        assertTrue(CalderaFallout.inCurrent(0, 3_100, 1) > 1);
+        // Turned with its caldera: its long way where the caldera's is.
+        double turn = Math.toRadians(90);
+        assertTrue(CalderaFallout.inCurrent(0, 5_400, 1, turn) < 1);
+        assertTrue(CalderaFallout.inCurrent(3_100, 0, 1, turn) > 1);
+        assertEquals(CalderaCollapse.inRing(300, 200, 1.2, turn) < 1, true);
+        assertTrue(CalderaFallout.inCurrent(1_200, 0, 0.2) > 1);
         assertEquals(Double.MAX_VALUE, CalderaFallout.inCurrent(0, 0, 0));
     }
 
@@ -36,5 +41,19 @@ class CalderaFalloutTest {
         assertEquals(0, out);
         assertTrue(CalderaCollapse.inRing(CalderaCollapse.RADIUS_X * 0.99, 0) < 1);
         assertTrue(CalderaCollapse.inRing(0, CalderaCollapse.RADIUS_Z * 1.01) > 1);
+    }
+
+    @Test
+    void theFloorGoesDownOnlyOnceTheCurrentHasRunOverTheRing() {
+        // Yellowstone's ring: the package's scale, turned 233 degrees.
+        for (double turn : new double[]{0, 1.0, Math.toRadians(233), Math.PI / 2}) {
+            double first = CalderaCollapse.firstJolt(1.2, turn);
+            double past = first - CalderaCollapse.AFTER_CURRENT;
+            assertTrue(CalderaCollapse.ringCovered(past * 20 + 1, 1.2, turn));
+            assertFalse(CalderaCollapse.ringCovered(past * 20 - 40, 1.2, turn));
+            // Well after the old minute: the current needs minutes to reach the ring.
+            assertTrue(first > 120, "first jolt " + first);
+            assertTrue(first < (CalderaTimeline.DURATION - CalderaTimeline.IGNITION_TICK) / 20.0 / 2, "first jolt " + first);
+        }
     }
 }

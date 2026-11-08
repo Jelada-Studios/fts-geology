@@ -36,8 +36,8 @@ class CalderaTimelineTest {
         assertTrue(spreading.umbrella() > 0);
         assertTrue(spreading.front() > 0);
         var full = CalderaTimeline.at(IGNITION + 7_000);
-        assertEquals(8_000, full.front() * CalderaTimeline.FRONT_X * 2, 1e-6);
-        assertEquals(4_000, full.front() * CalderaTimeline.FRONT_Z * 2, 1e-6);
+        assertEquals(11_000, full.front() * CalderaTimeline.FRONT_X * 2, 1e-6);
+        assertEquals(6_000, full.front() * CalderaTimeline.FRONT_Z * 2, 1e-6);
         assertTrue(full.umbrella() > 0.99);
     }
 

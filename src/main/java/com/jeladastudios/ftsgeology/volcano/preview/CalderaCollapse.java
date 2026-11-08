@@ -28,10 +28,17 @@ public final class CalderaCollapse {
 
     /** How far the floor sinks in all, blocks, and in how many jolts. */
     public static final int DEPTH = 30, JOLTS = 3;
-    /** Seconds after the blast the first jolt comes, and between jolts. */
-    public static final double FIRST = 60, GAP = 45;
+    /**
+     * Seconds between jolts; and the least wait after the current has gone past the whole ring before the first. The
+     * floor goes down once the current has run out over it, as a caldera's does in the climax of its eruption, not
+     * under meadow the current has not yet reached (see {@link #firstJolt}).
+     */
+    public static final double GAP = 45, AFTER_CURRENT = 10;
     /** The ring fracture: the caldera's half-widths, blocks (the vents' ring, squashed north-south as it is). */
     public static final double RADIUS_X = CalderaScene.RING, RADIUS_Z = CalderaScene.RING * 0.7;
+    /** How near a ring vent's middle its throat of lava runs down, and how far down at most, blocks. */
+    private static final double THROAT = 3.5;
+    private static final int THROAT_DEPTH = 52;
     /** How deep under a column's surface the ground is let down from, blocks. */
     private static final int ROOT = 48;
 
@@ -39,6 +46,7 @@ public final class CalderaCollapse {
 
     private static final class State {
         int jolt;
+        double first = -1;
         final LongArrayFIFOQueue queue = new LongArrayFIFOQueue();
         final LongSet queued = new LongOpenHashSet();
         /** How many jolts each chunk has had. */
@@ -49,6 +57,35 @@ public final class CalderaCollapse {
 
     static void forget(CalderaPreviewPacket scene) {
         STATES.remove(scene);
+    }
+
+    /**
+     * Seconds after the main blast of the first jolt, for a ring of this scale and turn: {@link #AFTER_CURRENT} after
+     * the current's settled ground ({@link CalderaFallout#BEHIND}) takes in the whole ring, its outer step included.
+     */
+    public static double firstJolt(double scale, double turn) {
+        double lo = 0, hi = (CalderaTimeline.DURATION - CalderaTimeline.IGNITION_TICK) / 20.0;
+        if (!ringCovered(hi * 20, scale, turn)) return hi;
+        for (int i = 0; i < 40; i++) {
+            double mid = 0.5 * (lo + hi);
+            if (ringCovered(mid * 20, scale, turn)) hi = mid; else lo = mid;
+        }
+        return hi + AFTER_CURRENT;
+    }
+
+    /** Whether, this many ticks after the blast, the current's settled ground takes in every point of the ring. */
+    static boolean ringCovered(double blastTicks, double scale, double turn) {
+        double front = CalderaTimeline.at(blastTicks + CalderaTimeline.IGNITION_TICK).front();
+        double c = Math.cos(turn), n = Math.sin(turn);
+        double ax = RADIUS_X * scale, az = RADIUS_Z * scale;
+        for (int i = 0; i < 72; i++) {
+            double a = i * Math.PI / 36;
+            double u = ax * Math.cos(a), v = az * Math.sin(a);
+            // Back from the ring's own frame (inRing) to the world's.
+            double dx = u * c + v * n, dz = -u * n + v * c;
+            if (CalderaFallout.inCurrent(dx, dz, front, turn) > CalderaFallout.BEHIND) return false;
+        }
+        return true;
     }
 
     /** Where a point stands in the caldera: under 1 inside its ring. */
@@ -85,9 +122,10 @@ public final class CalderaCollapse {
 
     static void tick(ServerLevel level, CalderaPreviewPacket scene) {
         double blast = (level.getGameTime() - scene.startTick() - CalderaTimeline.IGNITION_TICK) / 20.0;
-        if (blast < FIRST) return;
         State state = STATES.computeIfAbsent(scene, s -> new State());
-        int jolt = Math.min(JOLTS, 1 + (int) ((blast - FIRST) / GAP));
+        if (state.first < 0) state.first = firstJolt(scene.ringScale(), scene.turn());
+        if (blast < state.first) return;
+        int jolt = Math.min(JOLTS, 1 + (int) ((blast - state.first) / GAP));
         double ox = scene.origin().getX() + 0.5, oz = scene.origin().getZ() + 0.5;
         if (jolt > state.jolt) {
             state.jolt = jolt;
@@ -116,6 +154,9 @@ public final class CalderaCollapse {
         int had = Math.max(state.done.get(key), CalderaAftermath.jolts(level, scene, cx, cz));
         state.done.put(key, had);
         if (had >= state.jolt) return;
+        // A chunk come to after the current went by (or loaded while it ran elsewhere): burnt and bedded first.
+        CalderaFallout.catchUp(level, scene, cx, cz, ox, oz,
+                CalderaTimeline.at(level.getGameTime() - scene.startTick()).front());
         lower(level, cx, cz, ox, oz, had, state.jolt, scene.ringScale(), scene.turn());
         state.done.put(key, state.jolt);
         CalderaAftermath.jolted(level, scene, cx, cz, state.jolt);
@@ -164,6 +205,16 @@ public final class CalderaCollapse {
                 double pool = 34 + 10 * Math.sin(Math.atan2(z - oz, x - ox) * 5 + seed);
                 if (vent < pool) {
                     level.setBlock(m.set(x, y, z), Blocks.LAVA.defaultBlockState(), Block.UPDATE_CLIENTS);
+                    // At the vent's throat the lava goes on down: a pipe of it to the conduit the magma rose by
+                    // (ReliefMagma, under each of the ring's vents in Yellowstone's worlds), met within some fifty blocks.
+                    if (vent < THROAT) {
+                        for (int d = 1; d <= THROAT_DEPTH; d++) {
+                            BlockState s = level.getBlockState(m.set(x, y - d, z));
+                            if (s.is(Blocks.LAVA) || s.is(Blocks.BEDROCK) || built.contains(m.asLong())) break;
+                            level.setBlock(m, Blocks.LAVA.defaultBlockState(), Block.UPDATE_CLIENTS);
+                        }
+                        continue;
+                    }
                     level.setBlock(m.set(x, y - 1, z), Blocks.MAGMA_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS);
                     continue;
                 }

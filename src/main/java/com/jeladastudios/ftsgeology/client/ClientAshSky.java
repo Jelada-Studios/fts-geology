@@ -170,6 +170,14 @@ public final class ClientAshSky {
         return ashed;
     }
 
+    /**
+     * The sky's colour as it was before the ash, given the one the level has just answered (the call that answered it
+     * kept the raw colour, {@link #sky}): for light that must not be ashed twice.
+     */
+    public static Vec3 unashed(Vec3 ashed) {
+        return ashed.x == ashSkyR && ashed.y == ashSkyG && ashed.z == ashSkyB ? new Vec3(rawSkyR, rawSkyG, rawSkyB) : ashed;
+    }
+
     /** The clouds' colour under the ash: greyed and darkened with the sky over them. */
     public static Vec3 cloud(Vec3 colour, float partial) {
         float d = darkness(partial);
@@ -189,6 +197,9 @@ public final class ClientAshSky {
      * some halfway down; the thickest ash takes the daylight a little further, to some 0.45.
      */
     public static float skyDarken(float value, float partial) {
+        // Under a shader pack the pack lights the world itself (its own exposure works from the light map): the dimming
+        // after the level stands in for the lost daylight there, not a darker light map.
+        if (ShaderWater.packInUse()) return value;
         float d = darkness(partial);
         if (d <= 0.001f) return value;
         return 0.2f + (value - 0.2f) * (1f - 0.7f * d);
@@ -198,6 +209,25 @@ public final class ClientAshSky {
         float lum = (float) (colour.x * 0.3 + colour.y * 0.59 + colour.z * 0.11) * bright;
         return new Vec3(Mth.lerp(k, (float) colour.x, ASH_R * lum), Mth.lerp(k, (float) colour.y, ASH_G * lum),
                 Mth.lerp(k, (float) colour.z, ASH_B * lum));
+    }
+
+    /**
+     * Whether the game's own clouds are left out this frame (LevelRendererAshCloudsMixin), without a shader pack: under
+     * more than a little of the ash, and anywhere an eruption's cloud fills the sky round the eye (within its umbrella
+     * and some kilometres past it), where they stood in front of the column and the umbrella as dark blocks.
+     */
+    public static boolean hidesClouds(float partial) {
+        if (ShaderWater.packInUse()) return false;
+        if (darkness(partial) > 0.35f) return true;
+        CalderaPreviewPacket scene = ClientCalderaPreview.scene();
+        ClientLevel level = Minecraft.getInstance().level;
+        if (scene == null || level == null || !level.dimension().location().equals(scene.dimension())) return false;
+        double age = level.getGameTime() - scene.startTick();
+        if (age < 0 || age > com.jeladastudios.ftsgeology.volcano.preview.CalderaTimeline.DURATION) return false;
+        Vec3 eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        double reach = com.jeladastudios.ftsgeology.volcano.preview.CalderaTimeline.UMBRELLA_RADIUS
+                * com.jeladastudios.ftsgeology.volcano.preview.CalderaTimeline.at(age).umbrella() + 4_000;
+        return Math.hypot(eye.x - scene.origin().getX(), eye.z - scene.origin().getZ()) < reach;
     }
 
     // === Fog ==============================================================================
@@ -259,6 +289,8 @@ public final class ClientAshSky {
     @SubscribeEvent(receiveCanceled = true)
     public static void onFog(ViewportEvent.RenderFog event) {
         if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN || event.getType() != FogType.NONE) return;
+        // Not under a shader pack: it draws its own haze, and a nearer fog end only cut its far terrain short.
+        if (ShaderWater.packInUse()) return;
         float d = darkness((float) event.getPartialTick()) * exposure;
         if (d <= 0.01f) return;
         // A share of the game's own fog, not of what another fog left: two of them no longer multiply.
@@ -337,7 +369,8 @@ public final class ClientAshSky {
 
     private static void draw(ShaderInstance shader, GlStateManager.SourceFactor source, GlStateManager.DestFactor dest) {
         RenderSystem.enableBlend();
-        RenderSystem.blendFunc(source, dest);
+        // The colour only: the frame's alpha stays as it was (a shader pack's later passes read it).
+        RenderSystem.blendFuncSeparate(source, dest, GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE);
         RenderSystem.depthMask(false);
         RenderSystem.disableDepthTest();
         RenderSystem.disableCull();

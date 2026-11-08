@@ -15,6 +15,7 @@ in vec3 worldRay;
 in vec2 screenUV;
 uniform sampler2D SceneDepth;
 uniform sampler2D SurfaceMask;
+uniform sampler2D CoarseMask;  // the ground some four kilometres round the vent, coarsely, centred on it
 uniform sampler3D Noise;
 uniform mat4 InverseProjection;
 uniform mat4 ViewToWorld;
@@ -36,10 +37,12 @@ uniform vec3 SkyColor;
 uniform vec4 VentsA;     // the first two vents, x z each
 uniform vec4 VentsB;     // the other two
 uniform float Reach;     // how far the game draws its own terrain; past it (Distant Horizons) no depth is known
+uniform vec2 CurrentTurn; // the current's turn with its caldera: cos, sin (CalderaFallout.inCurrent)
 uniform vec2 Linger;     // how much of the column and of the ground current is left as the eruption wanes
 // The ground's top round the viewer, two bytes a texel: heights over the world floor, blocks.
 uniform vec3 MaskCorner; // the mask's north-west corner from the vent, blocks; y: the vent's height over the floor
 uniform float MaskCell;  // blocks a texel
+uniform float CoarseCell; // blocks a texel of the coarse mask
 uniform vec2 HalfSize;   // the ash's own picture, pixels; the scene's depth is read at the same texel the blit reads
 // The game's fog as it lay on the terrain this frame (or the last): its colour, and where it starts and ends, blocks.
 // CloudFogEnd 0: not known yet. Not named FogColor, FogStart, FogEnd: the game fills uniforms of those names itself at
@@ -102,15 +105,37 @@ float henyey(float cosine, float g) {
 
 // The ground over the vent near the viewer, from the mask; 0 (the vent's own level) where nothing is known, eased
 // to it near the mask's edge so the current shows no step there.
+float maskTop(sampler2D m, ivec2 c) {
+    vec4 t = texelFetch(m, c, 0);
+    return floor(t.r * 255.0 + 0.5) + 256.0 * floor(t.g * 255.0 + 0.5);
+}
+
+// The ground from the coarse mask, blended between its texels; -1 where it knows none.
+float coarseTop(vec2 blocks) {
+    ivec2 size = textureSize(CoarseMask, 0);
+    vec2 g = blocks / CoarseCell + vec2(size) * 0.5 - 0.5;
+    if (g.x < 0.0 || g.y < 0.0 || g.x > float(size.x) - 1.001 || g.y > float(size.y) - 1.001) return -1.0;
+    ivec2 i = ivec2(floor(g));
+    vec2 f = g - vec2(i);
+    float a = maskTop(CoarseMask, i), b = maskTop(CoarseMask, i + ivec2(1, 0));
+    float c = maskTop(CoarseMask, i + ivec2(0, 1)), d = maskTop(CoarseMask, i + ivec2(1, 1));
+    if (min(min(a, b), min(c, d)) < 1.0) return -1.0;
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
 float groundAt(vec2 xz) {
-    vec2 cell = (xz * 1000.0 - MaskCorner.xz) / MaskCell;
+    vec2 blocks = xz * 1000.0;
+    // Far out, the coarse ground (or none known: the vent's height).
+    float far = coarseTop(blocks);
+    float coarse = far < 0.0 ? 0.0 : clamp((far - MaskCorner.y) / 1000.0, -0.2, 0.5);
+    vec2 cell = (blocks - MaskCorner.xz) / MaskCell;
     ivec2 size = textureSize(SurfaceMask, 0);
-    if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= float(size.x) || cell.y >= float(size.y)) return 0.0;
-    vec4 t = texelFetch(SurfaceMask, ivec2(cell), 0);
-    float top = floor(t.r * 255.0 + 0.5) + 256.0 * floor(t.g * 255.0 + 0.5);
-    if (top < 1.0) return 0.0;
+    if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= float(size.x) || cell.y >= float(size.y)) return coarse;
+    float top = maskTop(SurfaceMask, ivec2(cell));
+    if (top < 1.0) return coarse;
     vec2 edge = min(cell, vec2(size) - cell);
-    return clamp((top - MaskCorner.y) / 1000.0, -0.2, 0.5) * smoothstep(0.0, 32.0, min(edge.x, edge.y));
+    // The near mask's own ground, eased into the coarse one towards its edge.
+    return mix(coarse, clamp((top - MaskCorner.y) / 1000.0, -0.2, 0.5), smoothstep(0.0, 32.0, min(edge.x, edge.y)));
 }
 
 // The noise cube read with its texels eased into each other (a smooth step across each texel instead of a straight
@@ -182,7 +207,9 @@ float surgeShape(vec3 p, float ground, out float e, out float size) {
     e = 10.0;
     size = 0.2;
     if (Shape.y <= 0.02 || Linger.y <= 0.02) return -10.0;
-    e = length(p.xz / Shape.yz);
+    // In the caldera's own frame: its long way along the caldera's, as the server's sweep reads it.
+    vec2 q = vec2(p.x * CurrentTurn.x - p.z * CurrentTurn.y, p.x * CurrentTurn.y + p.z * CurrentTurn.x);
+    e = length(q / Shape.yz);
     float h = p.y - ground;
     // Clouds lofting off the hot current behind its front: a round hump over each cell of cellular noise, so each
     // rises as a separate rounded thermal. (Read as plateaus of the billow noise they stood up as tall smooth-sided
