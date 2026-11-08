@@ -164,6 +164,7 @@ public final class CalderaPreview {
         CalderaShock.forget(scene);
         CalderaFallout.forget(scene);
         CalderaCollapse.forget(scene);
+        CalderaBoil.forget(scene);
     }
 
     /** Levels looked at for an eruption to take up again since they were loaded. */
@@ -238,6 +239,7 @@ public final class CalderaPreview {
         CalderaShock.tick(level, scene);
         CalderaFallout.tick(level, scene);
         CalderaCollapse.tick(level, scene);
+        CalderaBoil.tick(level, scene);
         java.util.List<CalderaScene.Bomb> bombs = BOMBS.computeIfAbsent(scene,
                 s -> CalderaScene.bombs(s.seed(), CalderaTimeline.IGNITION_TICK / 20.0, s.ringScale(), s.turn()));
         java.util.BitSet struck = STRUCK.computeIfAbsent(scene, s -> new java.util.BitSet());

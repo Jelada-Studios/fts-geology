@@ -102,11 +102,33 @@ public final class YellowstoneUnrest {
         // The swarm under one part of the caldera at a time: its middle and its basins in turn, each held for the
         // instruments a while after.
         int part = (int) Math.floorMod(now / (EVERY * 30), 5L);
-        int[] at = part == 0 ? new int[]{site.x(), site.z()} : basin(site, part - 1);
-        int y = level.getChunkSource().getGenerator().getBaseHeight(at[0], at[1],
-                net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, level, level.getChunkSource().randomState());
-        VolcanoUnrest.tick(level, new BlockPos(at[0], y, at[1]), 20, progress, true);
+        BlockPos[] points = points(level, site);
+        VolcanoUnrest.tick(level, points[part], 20, progress, true);
+        // The other four held restless all the while, so the hot water of every basin stirs, not the swarm's alone.
+        for (int k = 0; k < points.length; k++) {
+            if (k != part) VolcanoUnrest.hold(level, points[k], 20, progress, false);
+        }
+        YellowstoneSigns.tick(level, site, progress);
     }
+
+    /** The caldera's middle and its four basins' middles on the ground, worked out once for a site. */
+    private static BlockPos[] points(ServerLevel level, ReliefYellowstone.Site site) {
+        BlockPos[] p = POINTS;
+        if (p != null && pointsFor == site) return p;
+        p = new BlockPos[5];
+        for (int k = 0; k < 5; k++) {
+            int[] at = k == 0 ? new int[]{site.x(), site.z()} : basin(site, k - 1);
+            int y = level.getChunkSource().getGenerator().getBaseHeight(at[0], at[1],
+                    net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, level, level.getChunkSource().randomState());
+            p[k] = new BlockPos(at[0], y, at[1]);
+        }
+        POINTS = p;
+        pointsFor = site;
+        return p;
+    }
+
+    private static volatile BlockPos[] POINTS;
+    private static volatile ReliefYellowstone.Site pointsFor;
 
     /** A basin's middle, {x, z}: Upper, Midway, Lower, Norris. */
     private static int[] basin(ReliefYellowstone.Site site, int which) {
@@ -117,6 +139,7 @@ public final class YellowstoneUnrest {
     private static void erupt(ServerLevel level, ReliefYellowstone.Site site, State s) {
         s.erupted = true;
         s.setDirty();
+        YellowstoneSigns.reset();
         float[] ring = CalderaPreview.yellowstoneRing(site);
         BlockPos origin = CalderaPreview.begin(level, new BlockPos(site.x(), 0, site.z()), 0, ring[0], ring[1]);
         tell(level, Component.translatable("message.fts_geology.yellowstone.erupting"));
