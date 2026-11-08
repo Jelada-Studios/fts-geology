@@ -116,9 +116,9 @@ public final class VolcanoUnrest {
      * fading out towards the edge of that reach.
      */
     public static double near(Level level, BlockPos pos) {
-        if (RESTLESS.isEmpty()) return 0.0;
         long now = level.getGameTime();
-        double best = 0.0;
+        double best = level instanceof ServerLevel server
+                ? com.jeladastudios.ftsgeology.volcano.preview.YellowstoneUnrest.near(server, pos) : 0.0;
         for (Restless r : RESTLESS.values()) {
             if (!r.dimension().equals(level.dimension()) || r.until() < now) continue;
             double d = Math.hypot(pos.getX() - r.summit().getX(), pos.getZ() - r.summit().getZ());

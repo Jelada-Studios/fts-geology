@@ -29,8 +29,8 @@ import net.minecraft.world.level.block.state.BlockState;
  * the places along the ring where the vents will open, the ground is hot enough to melt through: small pools of lava,
  * spattering, throwing the odd clot of rock.
  *
- * <p>Only near players, on loaded ground, and seldom: a hollow every ten minutes at most, a crater every five, and each
- * of the four vents' spatter once laid. The spatter's pools are let down with the rest by the collapse.</p>
+ * <p>Only near players on loaded ground: a sign every two and a half minutes at first, then every minute.
+ * The ring vents retain their pools; brief local fissure spatter uses particles alone.</p>
  */
 @net.minecraftforge.fml.common.Mod.EventBusSubscriber(modid = GeysersMod.MODID)
 public final class YellowstoneSigns {
@@ -39,8 +39,6 @@ public final class YellowstoneSigns {
 
     /** From how far into the unrest each sign comes. */
     static final double SINK_FROM = 0.3, CRATER_FROM = 0.6, SPATTER_FROM = 0.85;
-    /** The fewest ticks between two hollows, and between two craters. */
-    private static final long SINK_GAP = 12_000, CRATER_GAP = 6_000;
     /** How near a player must be for a vent to spatter, blocks. */
     private static final int SPATTER_NEAR = 64;
     private static final int FLAGS = Block.UPDATE_ALL;
@@ -68,15 +66,49 @@ public final class YellowstoneSigns {
         if (lastSink > now) lastSink = Long.MIN_VALUE;
         if (lastCrater > now) lastCrater = Long.MIN_VALUE;
         RandomSource rng = level.getRandom();
-        if (progress >= SINK_FROM && now - lastSink >= SINK_GAP && rng.nextInt(30) == 0) {
-            int[] at = spotNear(level, site, rng, 24, 120, false);
-            if (at != null && sink(level, at[0], at[1], 4 + rng.nextInt(5), 1 + rng.nextInt(3))) lastSink = now;
+        long gap = YellowstoneGeyserRules.signGap(progress);
+        // Explicit sentinel checks avoid signed overflow on the first event.
+        if (progress >= SINK_FROM && (lastSink == Long.MIN_VALUE || now - lastSink >= gap)) {
+            int[] at = spotNear(level, site, rng, 10, 40, false);
+            if (at != null) {
+                boolean made = progress >= CRATER_FROM && rng.nextBoolean()
+                        ? crater(level, at[0], at[1], 4 + rng.nextInt(3))
+                        : sink(level, at[0], at[1], 3 + rng.nextInt(3), 1 + rng.nextInt(2));
+                if (made) lastSink = lastCrater = now;
+            }
         }
-        if (progress >= CRATER_FROM && now - lastCrater >= CRATER_GAP && rng.nextInt(30) == 0) {
-            int[] at = spotNear(level, site, rng, 32, 200, true);
-            if (at != null && crater(level, at[0], at[1], 6 + rng.nextInt(7))) lastCrater = now;
+        if (progress >= SPATTER_FROM) {
+            spatter(level, site, rng);
+            // Short-lived local spatter is visual: no lasting lava pool or lava update job.
+            if (now % 400 == 0) {
+                int[] at = spotNear(level, site, rng, 20, 60, false);
+                if (at != null && safe(level, at[0], at[1], 3)) {
+                    int g = TerrainProbe.groundY(level, at[0], at[1]);
+                    level.sendParticles(ParticleTypes.LAVA, at[0] + 0.5, g + 1.0, at[1] + 0.5, 20, 1.5, 0.3, 0.4, 0);
+                    level.sendParticles(ParticleTypes.LARGE_SMOKE, at[0] + 0.5, g + 1.0, at[1] + 0.5, 12, 1.5, 0.5, 0.4, 0.03);
+                    level.playSound(null, at[0], g, at[1], SoundEvents.LAVA_POP, SoundSource.BLOCKS, 3, 0.7f);
+                }
+            }
         }
-        if (progress >= SPATTER_FROM) spatter(level, site, rng);
+    }
+
+    /** Bounded loaded block-entity lists, never a vertical block scan or a chunk load. */
+    private static boolean safe(ServerLevel level, int x, int z, int reach) {
+        if (!areaLoaded(level, x, z, reach + 8)) return false;
+        for (int cx = (x - reach - 8) >> 4; cx <= (x + reach + 8) >> 4; cx++) {
+            for (int cz = (z - reach - 8) >> 4; cz <= (z + reach + 8) >> 4; cz++) {
+                var chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) return false;
+                for (var be : chunk.getBlockEntities().values()) {
+                    var at = be.getBlockPos();
+                    if (!YellowstoneGeyserRules.safeSpacing(Math.hypot(at.getX() - x, at.getZ() - z), reach)) return false;
+                }
+                for (long at : PlayerBuilt.inChunk(level, cx, cz)) {
+                    if (Math.abs(BlockPos.getX(at) - x) <= reach && Math.abs(BlockPos.getZ(at) - z) <= reach) return false;
+                }
+            }
+        }
+        return true;
     }
 
     /**
@@ -115,6 +147,7 @@ public final class YellowstoneSigns {
      * water, nothing with contents is moved.
      */
     static boolean sink(ServerLevel level, int x, int z, int r, int depth) {
+        if (!safe(level, x, z, r)) return false;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         BlockState[] column = new BlockState[6];
         int moved = 0;
@@ -131,7 +164,7 @@ public final class YellowstoneSigns {
                 // Every block the move writes over is checked, down to where the column's foot lands.
                 for (int k = 0; k < column.length + drop; k++) {
                     BlockState s = level.getBlockState(m.set(px, top + 2 - k, pz));
-                    if (s.hasBlockEntity() || s.is(Blocks.BEDROCK) || !s.getFluidState().isEmpty()
+                    if (s.hasBlockEntity() || s.is(Blocks.BEDROCK) || com.jeladastudios.ftsgeology.eruption.EruptionHandler.isPlayerPlaced(s) || !s.getFluidState().isEmpty()
                             || PlayerBuilt.contains(level, m) || (k < 2 && TerrainProbe.isTreePart(s))) {
                         ok = false;
                         break;
@@ -150,6 +183,8 @@ public final class YellowstoneSigns {
         if (moved == 0) return false;
         int g = TerrainProbe.groundY(level, x, z);
         level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, x + 0.5, g + 1.0, z + 0.5, 12, r * 0.4, 0.3, r * 0.4, 0.01);
+        level.sendParticles(ParticleTypes.CLOUD, x + 0.5, g + 1.5, z + 0.5, 35, r * 0.4, 1.0, r * 0.4, 0.04);
+        level.playSound(null, x + 0.5, g, z + 0.5, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 4, 0.7f);
         level.playSound(null, x + 0.5, g, z + 0.5, SoundEvents.GRAVEL_BREAK, SoundSource.BLOCKS, 2.0f, 0.5f);
         GeysersMod.LOGGER.info("Yellowstone: the ground sank at {} {} ({} columns)", x, z, moved);
         return true;
@@ -159,6 +194,7 @@ public final class YellowstoneSigns {
     static boolean crater(ServerLevel level, int x, int z, int r) {
         // Never where a player has built: the blast would take it with the ground.
         int reach = r * 2 + 2;
+        if (!safe(level, x, z, reach)) return false;
         for (int cx = (x - reach) >> 4; cx <= (x + reach) >> 4; cx++) {
             for (int cz = (z - reach) >> 4; cz <= (z + reach) >> 4; cz++) {
                 for (long p : PlayerBuilt.inChunk(level, cx, cz)) {
@@ -166,6 +202,7 @@ public final class YellowstoneSigns {
                 }
             }
         }
+        level.playSound(null, x + 0.5, TerrainProbe.groundY(level, x, z), z + 0.5, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 4, 0.7f);
         if (!ExplosionCraters.placeAt(level, x, z, r)) return false;
         int g = TerrainProbe.groundY(level, x, z);
         level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, x + 0.5, g + 2.0, z + 0.5, 1, 0, 0, 0, 0);
@@ -193,6 +230,7 @@ public final class YellowstoneSigns {
             BlockState here = level.getBlockState(new BlockPos(x, g, z));
             boolean already = here.is(Blocks.MAGMA_BLOCK) || here.is(Blocks.LAVA)
                     || !level.getBlockState(new BlockPos(x, g + 1, z)).getFluidState().isEmpty();
+            if (!safe(level, x, z, 3)) continue;
             if (LAID.add(at.asLong()) && !already) {
                 BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
                 for (int dx = -1; dx <= 1; dx++) {

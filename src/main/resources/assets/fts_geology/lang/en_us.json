@@ -1170,5 +1170,10 @@
   "command.fts_geology.surface.catchup.status": "Surface catch-up: %s; dimension %s; %s done, %s left, %s deferred. Queue limit reached: %s (0 = no).",
   "command.fts_geology.surface.catchup.running": "running",
   "command.fts_geology.surface.catchup.idle": "stopped",
-  "command.fts_geology.magma.kind.yellowstone": "Yellowstone reservoir"
+  "command.fts_geology.magma.kind.yellowstone": "Yellowstone reservoir",
+  "command.fts_geology.yellowstone.progress": "Yellowstone unrest: %s%%; eruption in %s minutes.",
+  "message.fts_geology.yellowstone.stage0": "The ground swells; the geysers stir.",
+  "message.fts_geology.yellowstone.stage1": "Steam bursts from the ground; the geysers hurry.",
+  "message.fts_geology.yellowstone.stage2": "The ground cracks; hot rock spatters.",
+  "message.fts_geology.yellowstone.stage3": "The caldera shakes; the eruption is close."
 }

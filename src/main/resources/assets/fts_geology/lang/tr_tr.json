@@ -1160,5 +1160,10 @@
   "command.fts_geology.surface.catchup.status": "Yüzey tamamlama: %s; boyut %s; %s tamamlandı, %s kaldı, %s ertelendi. Kuyruk sınırına ulaşıldı: %s (0 = hayır).",
   "command.fts_geology.surface.catchup.running": "çalışıyor",
   "command.fts_geology.surface.catchup.idle": "durdu",
-  "command.fts_geology.magma.kind.yellowstone": "Yellowstone magma rezervuarı"
+  "command.fts_geology.magma.kind.yellowstone": "Yellowstone magma rezervuarı",
+  "command.fts_geology.yellowstone.progress": "Yellowstone huzursuzluğu: %%%s; patlamaya %s dakika.",
+  "message.fts_geology.yellowstone.stage0": "Zemin kabarıyor; gayzerler hareketleniyor.",
+  "message.fts_geology.yellowstone.stage1": "Yerden buhar fışkırıyor; gayzerler sıklaşıyor.",
+  "message.fts_geology.yellowstone.stage2": "Zemin çatlıyor; kızgın kaya sıçrıyor.",
+  "message.fts_geology.yellowstone.stage3": "Kaldera sarsılıyor; patlama yaklaşıyor."
 }

@@ -76,6 +76,9 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     private int cooldownTimer = 0;           // loaded seconds remaining in COOLING
     /** Latest thermodynamic sample, reused by the cycle; sampled once per loaded second. */
     private double nearbyUnrest;
+    private double yellowstoneProgress = -1;
+    private int unrestStep = -1, pendingUnrestStep = -1;
+    private long unrestKickAt;
     /** Highest unrest already applied to this wait; saved so reloading never reapplies the full cut. */
     private double cooldownUnrest;
     /** Explicit provenance for new cores; absent on disk only for worlds made before the natural cycle clock. */
@@ -462,6 +465,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     private void advanceThermodynamics(ServerLevel level, BlockPos pos) {
         double heatGain = cachedHeatWeight * GeyserConfig.HEAT_PER_LAVA_NEIGHBOR.get() * 20.0; // per-second
         // Magma rising under a restless volcano nearby heats the ground water: the geyser goes off more often.
+        yellowstoneProgress = com.jeladastudios.ftsgeology.volcano.preview.YellowstoneUnrest.progressAt(level, pos);
         nearbyUnrest = GeyserUnrest.clamp(com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.near(level, pos));
         heatGain *= 1.0 + 2.0 * nearbyUnrest;
         double cooling = GeyserConfig.AMBIENT_COOLING_PER_TICK.get() * 20.0;
@@ -884,21 +888,47 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                     minimumPreplaySeconds());
         }
         cooldownUnrest = nearbyUnrest;
-        cooldownTimer = GeyserUnrest.cooldown(cooldownTimer, worldPosition.asLong(), cooldownUnrest);
+        cooldownTimer = yellowstoneProgress >= 0 ? yellowstoneQuiet(cooldownTimer)
+                : GeyserUnrest.cooldown(cooldownTimer, worldPosition.asLong(), cooldownUnrest);
         intervalFactor = 1.0 + (intervalFactor - 1.0) * 0.97;
         this.latentSteam = 0.0;
         this.pressure = 0.0;
     }
 
     /**
-     * Rising unrest can wake an already cooling geyser. Keep the natural first wait intact, as
-     * shaken() does, and consume no additional world dice at all when the ground is quiet.
+     * Yellowstone wakes cooling geysers in staggered steps, including their first natural wait.
+     * Elsewhere the existing volcanic response and quiet-world dice remain unchanged.
      */
     private void respondToUnrest(ServerLevel level) {
+        if (yellowstoneProgress >= 0) {
+            int step = (int) Math.floor(yellowstoneProgress * 20);
+            // A new manual window may start while this core still remembers the previous one.
+            if (step < unrestStep || pendingUnrestStep > step) unrestStep = pendingUnrestStep = -1;
+            if (step > unrestStep && pendingUnrestStep < 0) {
+                pendingUnrestStep = step;
+                unrestKickAt = level.getGameTime() + 20L * com.jeladastudios.ftsgeology.volcano.preview.YellowstoneGeyserRules.delay(worldPosition.asLong(), step);
+            }
+            if (pendingUnrestStep >= 0 && level.getGameTime() >= unrestKickAt) {
+                int baseline = (int) Math.min(Integer.MAX_VALUE / 2, Math.ceil(cooldownTimer / GeyserUnrest.waitFactor(cooldownUnrest)));
+                cooldownTimer = Math.min(cooldownTimer, yellowstoneQuiet(baseline));
+                cooldownUnrest = nearbyUnrest;
+                unrestStep = pendingUnrestStep;
+                pendingUnrestStep = -1;
+            }
+            return;
+        }
+        unrestStep = pendingUnrestStep = -1;
         if (naturalCycle && eruptionCount == 0 || nearbyUnrest <= cooldownUnrest) return;
         if (level.random.nextDouble() >= GeyserUnrest.cutChance(nearbyUnrest)) return;
         cooldownTimer = GeyserUnrest.remaining(cooldownTimer, worldPosition.asLong(), cooldownUnrest, nearbyUnrest);
         cooldownUnrest = nearbyUnrest;
+    }
+
+    /** Preserve the full preplay even if it alone exceeds the target interval. */
+    private int yellowstoneQuiet(int baseline) {
+        return com.jeladastudios.ftsgeology.volcano.preview.YellowstoneGeyserRules.quiet(baseline, worldPosition.asLong(),
+                yellowstoneProgress, com.jeladastudios.ftsgeology.volcano.preview.YellowstoneUnrest.oldFaithful(worldPosition),
+                minimumPreplaySeconds() + (eruptionTicks + 19) / 20 + rechargeSeconds);
     }
 
     /**
@@ -1065,6 +1095,9 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         tag.putInt("EruptionCount", eruptionCount);
         tag.putInt("CooldownTimer", cooldownTimer);
         tag.putDouble("CooldownUnrest", cooldownUnrest);
+        tag.putInt("UnrestStep", unrestStep);
+        tag.putInt("PendingUnrestStep", pendingUnrestStep);
+        tag.putLong("UnrestKickAt", unrestKickAt);
         // Keep an unknown old origin unknown if the chunk is saved before its first server tick.
         if (cycleOriginKnown) tag.putBoolean("NaturalCycle", naturalCycle);
         tag.putBoolean("Primed", primed);
@@ -1109,6 +1142,10 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         cooldownTimer = tag.getInt("CooldownTimer");
         cooldownUnrest = GeyserUnrest.clamp(tag.getDouble("CooldownUnrest"));
         nearbyUnrest = 0.0;
+        yellowstoneProgress = -1;
+        unrestStep = tag.contains("UnrestStep") ? tag.getInt("UnrestStep") : -1;
+        pendingUnrestStep = tag.contains("PendingUnrestStep") ? tag.getInt("PendingUnrestStep") : -1;
+        unrestKickAt = tag.getLong("UnrestKickAt");
         cycleOriginKnown = tag.contains("NaturalCycle");
         naturalCycle = tag.getBoolean("NaturalCycle");
         primed = tag.getBoolean("Primed");
