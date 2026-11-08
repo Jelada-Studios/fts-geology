@@ -15,6 +15,7 @@ import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraftforge.event.RegisterCommandsEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
@@ -40,6 +41,13 @@ public final class SurfaceCatchUp {
     private static final int TIMEOUT = 1200;
     private static final TicketType<Long> TICKET = TicketType.create("fts_surface_catchup", Long::compareTo, TIMEOUT);
     private static Job active;
+    private static int quietTicks, nextCheck;
+    private static Object chunkyApi;
+    private static java.lang.reflect.Method chunkyRunning;
+    private static final java.util.concurrent.ConcurrentLinkedQueue<String> completedWorlds = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private static final java.util.concurrent.atomic.AtomicReference<Throwable> callbackError = new java.util.concurrent.atomic.AtomicReference<>();
+    private static boolean chunkyFailed;
+    private static volatile Object callbackSession;
     private static int lastDone;
     private static int lastSkipped;
 
@@ -89,6 +97,9 @@ public final class SurfaceCatchUp {
     }
 
     private static int start(CommandSourceStack source) {
+        Store data = store(source.getLevel());
+        data.stopped = false;
+        data.setDirty();
         if (active == null && GeyserConfig.RETROGEN_ENABLED.get()) {
             active = new Job(source.getLevel());
             lastDone = lastSkipped = 0;
@@ -97,6 +108,9 @@ public final class SurfaceCatchUp {
     }
 
     private static int stop(CommandSourceStack source) {
+        Store data = store(active == null ? source.getLevel() : active.level);
+        data.stopped = true;
+        data.setDirty();
         finish();
         return status(source);
     }
@@ -109,12 +123,91 @@ public final class SurfaceCatchUp {
                 level.dimension().location(), active == null ? lastDone : active.done,
                 data.pending.size(), active == null ? lastSkipped : active.skipped,
                 data.overflow ? SurfaceQueue.LIMIT : 0), false);
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.surface.catchup.auto",
+                GeyserConfig.SURFACE_CATCHUP_AUTO.get(), chunkyApi != null,
+                Component.translatable("command.fts_geology.surface.catchup.reason." + reason(level).name().toLowerCase(java.util.Locale.ROOT))), false);
         return 1;
+    }
+
+    /** Bind only public API signatures; callbacks never read world state off the server thread. */
+    @SubscribeEvent
+    public static void started(ServerStartedEvent event) {
+        quietTicks = nextCheck = 0;
+        chunkyApi = null;
+        chunkyRunning = null;
+        chunkyFailed = false;
+        callbackError.set(null);
+        completedWorlds.clear();
+        Object session = new Object();
+        callbackSession = session;
+        try {
+            Class<?> provider = Class.forName("org.popcraft.chunky.ChunkyProvider");
+            Object chunky = provider.getMethod("get").invoke(null);
+            chunkyApi = chunky.getClass().getMethod("getApi").invoke(chunky);
+            Class<?> api = Class.forName("org.popcraft.chunky.api.ChunkyAPI");
+            chunkyRunning = api.getMethod("isRunning", String.class);
+            var world = Class.forName("org.popcraft.chunky.api.event.task.GenerationCompleteEvent").getMethod("world");
+            api.getMethod("onGenerationComplete", java.util.function.Consumer.class).invoke(chunkyApi,
+                    (java.util.function.Consumer<Object>) finished -> {
+                        if (callbackSession != session) return;
+                        try { completedWorlds.add((String) world.invoke(finished)); }
+                        catch (ReflectiveOperationException | LinkageError | RuntimeException e) { callbackError.compareAndSet(null, e); }
+                    });
+            GeysersMod.LOGGER.info("Surface catch-up: Chunky API found");
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+            disableChunky(e);
+        }
+    }
+
+    private static void disableChunky(Throwable e) {
+        if (!chunkyFailed) GeysersMod.LOGGER.info("Surface catch-up: without Chunky binding ({})", e.getClass().getSimpleName());
+        chunkyFailed = true;
+        chunkyApi = null;
+        chunkyRunning = null;
+    }
+
+    private static boolean chunkyBusy(net.minecraft.server.MinecraftServer server) {
+        if (chunkyApi == null) return false;
+        try {
+            for (ServerLevel level : server.getAllLevels()) {
+                String id = level.dimension().location().toString();
+                if ((boolean) chunkyRunning.invoke(chunkyApi, id)
+                        || (boolean) chunkyRunning.invoke(chunkyApi, level.dimension().location().getPath())) return true;
+            }
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) { disableChunky(e); }
+        return false;
+    }
+
+    private static SurfaceAuto.Reason reason(ServerLevel level) {
+        return SurfaceAuto.reason(GeyserConfig.SURFACE_CATCHUP_AUTO.get() && GeyserConfig.RETROGEN_ENABLED.get(),
+                store(level).pending.size(), active != null, quietTicks, chunkyBusy(level.getServer()), store(level).stopped);
+    }
+
+    private static void auto(net.minecraft.server.MinecraftServer server) {
+        Throwable failure = callbackError.getAndSet(null);
+        if (failure != null) disableChunky(failure);
+        quietTicks = server.getAverageTickTime() < 30 ? Math.min(600, quietTicks + 1) : 0;
+        boolean completed = !completedWorlds.isEmpty();
+        if (!completed && server.getTickCount() < nextCheck) return;
+        nextCheck = server.getTickCount() + 600;
+        java.util.Set<String> worlds = new java.util.HashSet<>();
+        for (String world; (world = completedWorlds.poll()) != null;) worlds.add(world);
+        for (ServerLevel level : server.getAllLevels()) {
+            if (completed && !worlds.contains(level.dimension().location().toString())
+                    && !worlds.contains(level.dimension().location().getPath())) continue;
+            if (reason(level) != SurfaceAuto.Reason.READY) continue;
+            active = new Job(level);
+            lastDone = lastSkipped = 0;
+            GeysersMod.LOGGER.info("surface catch-up: {} chunks, started by itself ({})", store(level).pending.size(), level.dimension().location());
+            break;
+        }
     }
 
     @SubscribeEvent
     public static void tick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || active == null) return;
+        if (event.phase != TickEvent.Phase.END) return;
+        auto(event.getServer());
+        if (active == null) return;
         Job job = active;
         int tick = event.getServer().getTickCount();
         if (job.held != null && nearPlayer(job.level, job.held)) job.release();
@@ -149,7 +242,10 @@ public final class SurfaceCatchUp {
             ServerLevel level = event.getServer().getLevel(q.dimension());
             if (level != null) remember(level, q);
         }
-        lastDone = lastSkipped = 0;
+        lastDone = lastSkipped = quietTicks = nextCheck = 0;
+        callbackSession = null;
+        chunkyApi = null;
+        completedWorlds.clear();
     }
 
     private static void finish() {
@@ -257,16 +353,18 @@ public final class SurfaceCatchUp {
 
     private static final class Store extends SavedData {
         final SurfaceQueue pending = new SurfaceQueue();
-        boolean overflow;
+        boolean overflow, stopped;
         static Store load(CompoundTag tag) {
             Store data = new Store();
             for (long key : tag.getLongArray("chunks")) data.pending.add(key);
             data.overflow = tag.getBoolean("overflow");
+            data.stopped = tag.getBoolean("stoppedByHand");
             return data;
         }
         @Override public CompoundTag save(CompoundTag tag) {
             tag.putLongArray("chunks", pending.snapshot());
             tag.putBoolean("overflow", overflow);
+            tag.putBoolean("stoppedByHand", stopped);
             return tag;
         }
     }

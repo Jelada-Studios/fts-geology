@@ -49,6 +49,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.IntValue RETROGEN_MIN_Y;      // deepest scan level
     public static final ForgeConfigSpec.IntValue CHAMBER_TARGET_HEIGHT;
     public static final ForgeConfigSpec.DoubleValue CHAMBER_SPAWN_CHANCE; // per candidate column
+    public static final ForgeConfigSpec.BooleanValue SURFACE_CATCHUP_AUTO;
     public static final ForgeConfigSpec.BooleanValue RETROGEN_ENABLED;
     public static final ForgeConfigSpec.IntValue RETROGEN_CHUNKS_PER_TICK;
     public static final ForgeConfigSpec.IntValue IGNITER_DELAY_TICKS;      // placed igniter -> geyser delay
@@ -381,6 +382,8 @@ public final class GeyserConfig {
                         "the chunk-load event forces neighbours to load and cascades. Queueing instead",
                         "keeps the work bounded and means nothing runs during world creation at all.")
                 .defineInRange("retrogenChunksPerTick", 16, 1, 256);
+        SURFACE_CATCHUP_AUTO = b.comment("Finish waiting surface work by itself after thirty quiet seconds, unless stopped by hand.")
+                .define("surfaceCatchupAuto", true);
         RETROGEN_ENABLED = b
                 .comment("Master switch for retroactive generation into existing chunks.")
                 .define("retrogenEnabled", true);
