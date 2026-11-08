@@ -158,7 +158,9 @@ public final class ClientAshSky {
     /** The sky's colour under the ash: drawn towards a brown-grey of its own brightness, darker the thicker. */
     public static Vec3 sky(Vec3 colour, float partial) {
         float d = darkness(partial);
-        Vec3 ashed = d <= 0.001f ? colour : toAsh(colour, Math.min(1f, d * 1.1f), 1.25f * (1 - 0.5f * d));
+        // Dark under the thick of it: a shader pack draws its whole sky, and its far terrain's fog, in this colour, and a
+        // half-bright brown-grey there turned the view one flat beige under the umbrella.
+        Vec3 ashed = d <= 0.001f ? colour : toAsh(colour, Math.min(1f, d * 1.1f), 1.25f * (1 - 0.72f * d));
         rawSkyR = colour.x;
         rawSkyG = colour.y;
         rawSkyB = colour.z;
@@ -212,7 +214,7 @@ public final class ClientAshSky {
         float d = darkness(partial);
         if (d <= 0.001f) return;
         Vec3 c = unashedFog(new Vec3(event.getRed(), event.getGreen(), event.getBlue()), event.getCamera(), partial);
-        c = toAsh(c, Math.min(1f, d * 1.05f), 1.25f * (1 - 0.5f * d));
+        c = toAsh(c, Math.min(1f, d * 1.05f), 1.25f * (1 - 0.72f * d));
         event.setRed((float) c.x);
         event.setGreen((float) c.y);
         event.setBlue((float) c.z);
@@ -252,16 +254,15 @@ public final class ClientAshSky {
      * Under thick ash the far view hazes in a little, by up to a quarter, over the terrain only, and only as far as the
      * eye is open to the sky: not in a cave or a closed room.
      */
-    // Seen though another of the mod's fogs has cancelled it (each scales the fog it finds), so none hides the rest.
+    // Seen though another of the mod's fogs has cancelled it (each asks for its own share of the game's fog, FogBase),
+    // so none hides the rest.
     @SubscribeEvent(receiveCanceled = true)
     public static void onFog(ViewportEvent.RenderFog event) {
         if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN || event.getType() != FogType.NONE) return;
         float d = darkness((float) event.getPartialTick()) * exposure;
         if (d <= 0.01f) return;
-        float k = 1f - 0.25f * d;
-        event.setFarPlaneDistance(event.getFarPlaneDistance() * k);
-        event.setNearPlaneDistance(event.getNearPlaneDistance() * k);
-        event.setCanceled(true);
+        // A share of the game's own fog, not of what another fog left: two of them no longer multiply.
+        FogBase.closeTo(event, 1f - 0.25f * d);
     }
 
     // === The sky over it ==================================================================
@@ -288,7 +289,10 @@ public final class ClientAshSky {
         ShaderInstance shader = CalderaCloudShader.ashSky();
         if (shader == null) return;
         if (pack) {
-            // Dimmed and browned a little, the more the thicker the ash: the pack's sun and sky with the rest.
+            // Dimmed and browned a little, the more the thicker the ash: the pack's sun and sky with the rest. Only as far
+            // as the eye is open to the sky: a cave or a cellar is lit by its own torches as before.
+            d *= exposure;
+            if (d <= 0.005f) return;
             float dim = 1f - 0.4f * d;
             shader.safeGetUniform("Pass").set(1);
             shader.safeGetUniform("AshColor").set(dim, dim * Mth.lerp(d, 1f, 0.94f), dim * Mth.lerp(d, 1f, 0.85f));

@@ -3,6 +3,7 @@ package com.jeladastudios.ftsgeology.client;
 import com.jeladastudios.ftsgeology.client.particle.GeothermalParticles;
 import com.jeladastudios.ftsgeology.network.CalderaPreviewPacket;
 import com.jeladastudios.ftsgeology.volcano.preview.CalderaScene;
+import com.jeladastudios.ftsgeology.volcano.preview.CalderaSight;
 import com.jeladastudios.ftsgeology.volcano.preview.CalderaTimeline;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -124,6 +125,7 @@ final class ClientCalderaBombs {
 
     static void tick(ClientLevel level, CalderaPreviewPacket scene, double seconds, Vec3 eye) {
         ClientCalderaGround.tick(level, eye, level.getGameTime());
+        cloudAt(scene, seconds);
         for (int i = PUFFS.size() - 1; i >= 0; i--) {
             Puff p = PUFFS.get(i);
             if (++p.age >= p.life) {
@@ -149,7 +151,8 @@ final class ClientCalderaBombs {
             // The heads are tested with their bombs; a streak's puff lives too short to be worth it.
             if (p.life <= 2 || p.streak) continue;
             float size = Mth.lerp((float) Math.sqrt(Math.min(1f, (float) p.age / p.life)), p.from, p.to);
-            p.seen = ClientCalderaGround.sight(level, seed, eye, p.x, p.y + size * 0.35, p.z, size * 0.5);
+            p.seen = ClientCalderaGround.sight(level, seed, eye, p.x, p.y + size * 0.35, p.z, size * 0.5)
+                    * cloud(eye, p.x, p.y + size * 0.35, p.z);
         }
         if (!scene.equals(listScene)) {
             list = CalderaScene.bombs(seed, CalderaTimeline.IGNITION_TICK / 20.0, scene.ringScale(), scene.turn());
@@ -192,7 +195,8 @@ final class ClientCalderaBombs {
                 LANDED.set(n);
                 double floor = landing(level, x, ground, z);
                 double far = Math.sqrt(eye.distanceToSqr(x, floor, z));
-                float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z, size);
+                float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z, size)
+                        * cloud(eye, x, floor + size, z);
                 for (int k = 0; k < 6; k++) {
                     seen(add(x, floor + size * 0.4, z, rng, size * 1.4f, grown(size * 1.4f, size * 5f, far),
                             120 + rng.nextInt(60), 0.12f, 0.15), seen);
@@ -249,7 +253,8 @@ final class ClientCalderaBombs {
                 SHOWER_LANDED.set(n);
                 if (distance > 5_000) continue;
                 double floor = ground;
-                float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z, size);
+                float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z, size)
+                        * cloud(eye, x, floor + size, z);
                 if (seen <= 0.02f) continue;
                 if (smoky) {
                     double far = Math.sqrt(eye.distanceToSqr(x, floor, z));
@@ -340,10 +345,37 @@ final class ClientCalderaBombs {
         float was = sights[n];
         int every = distance < NEAR_BOMB ? 1 : 3;
         if (!Float.isNaN(was) && ((n + level.getGameTime()) & every) != 0) return was;
-        float now = ClientCalderaGround.sight(level, scene.seed(), eye, x, y, z, size * 0.6);
+        float now = ClientCalderaGround.sight(level, scene.seed(), eye, x, y, z, size * 0.6) * cloud(eye, x, y, z);
         float seen = Float.isNaN(was) ? now : was + (now - was) * FADE;
         sights[n] = seen;
         return seen;
+    }
+
+    /** The cloud's shapes this tick, blocks from the main vent: its column's top, how much of it is left, the
+     * umbrella's radius, the wind's carry of the high cloud, the whole's opacity; and the vent. */
+    private static double cloudTop, cloudLinger, cloudUmbrella, cloudDriftX, cloudDriftZ, cloudOpacity;
+    private static double ventX, ventY, ventZ;
+
+    private static void cloudAt(CalderaPreviewPacket scene, double seconds) {
+        double ticks = seconds * 20;
+        CalderaTimeline.Frame frame = CalderaTimeline.at(ticks);
+        cloudTop = CalderaTimeline.COLUMN_HEIGHT * frame.rise();
+        cloudLinger = frame.columnLeft();
+        cloudUmbrella = CalderaTimeline.UMBRELLA_RADIUS * frame.umbrella();
+        double drift = Math.max(0, Math.min(ticks, 4_000));
+        cloudDriftX = scene.windX() * drift;
+        cloudDriftZ = scene.windZ() * drift;
+        cloudOpacity = frame.opacity();
+        ventX = scene.origin().getX() + 0.5;
+        ventY = scene.origin().getY();
+        ventZ = scene.origin().getZ() + 0.5;
+    }
+
+    /** How much of a point the eruption's own cloud leaves in sight: a bomb behind the column or over the umbrella is
+     * hidden in the ash, as the cloud is drawn opaque over it. */
+    private static float cloud(Vec3 eye, double x, double y, double z) {
+        return CalderaSight.throughCloud(eye.x - ventX, eye.y - ventY, eye.z - ventZ, x - ventX, y - ventY, z - ventZ,
+                cloudTop, cloudLinger, cloudUmbrella, cloudDriftX, cloudDriftZ, cloudOpacity);
     }
 
     private static Puff seen(Puff p, float seen) {
@@ -613,7 +645,7 @@ final class ClientCalderaBombs {
     static void dust(ClientLevel level, CalderaPreviewPacket scene, double blastSeconds, Vec3 eye) {
         if (blastSeconds <= 0) return;
         double ox = scene.origin().getX() + 0.5, oz = scene.origin().getZ() + 0.5;
-        double front = blastSeconds * CalderaTimeline.WAVE_BLOCKS_PER_SECOND;
+        double front = CalderaTimeline.waveFront(blastSeconds);
         waveRing(level, scene, front, eye);
         double here = Math.hypot(eye.x - ox, eye.z - oz);
         // From when the front is just short of the viewer till it is some way past.

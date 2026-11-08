@@ -151,7 +151,8 @@ public final class ClientWeather {
      * A downpour closes the view in: at the heaviest rain, by about a third, outdoors. Inside a cloud, on a mountain or
      * flying, the mist closes it to some twenty blocks; a ground fog to under thirty.
      */
-    // Seen though another of the mod's fogs has cancelled it (each scales the fog it finds), so none hides the rest.
+    // Seen though another of the mod's fogs has cancelled it (each asks for its own share of the game's fog, FogBase),
+    // so none hides the rest.
     @SubscribeEvent(receiveCanceled = true)
     public static void onFog(ViewportEvent.RenderFog event) {
         Minecraft mc = Minecraft.getInstance();
@@ -161,8 +162,9 @@ public final class ClientWeather {
         float ground = groundFog(mc.level, cam);
         float h = open < 0.3f ? 0f : smooth((intensity(mc.level) - 0.5f) / 0.5f);
         if (h <= 0 && mist <= 0 && ground <= 0) return;
-        float k = 1f - 0.35f * h;
-        float far = event.getFarPlaneDistance() * k, near = event.getNearPlaneDistance() * k;
+        // The downpour's share of the game's own fog (with the ash's, the nearer wins; they no longer multiply).
+        if (h > 0) FogBase.closeTo(event, 1f - 0.35f * h);
+        float far = event.getFarPlaneDistance(), near = event.getNearPlaneDistance();
         if (ground > 0) {
             far = Mth.lerp(ground, far, Math.min(far, 28f));
             near = Mth.lerp(ground, near, 0f);

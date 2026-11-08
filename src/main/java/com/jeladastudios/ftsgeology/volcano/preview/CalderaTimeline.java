@@ -18,6 +18,31 @@ public final class CalderaTimeline {
     public static final int DURATION = 36_000;
     // Dry air at 20 C (NASA NTRS 20160000818), at the relief scale of 10 metres per block.
     public static final double WAVE_BLOCKS_PER_SECOND = 343.0 / 10.0;
+    /**
+     * The blast's front leaves faster than sound and slows towards a steady speed, in step with the scene's shortened
+     * clock (its umbrella spreads at up to some 37 blocks a second, so a front at the plain speed of sound looked slow
+     * beside it): {@link #WAVE_START} blocks a second at first, {@link #WAVE_STEADY} after, the change over
+     * {@link #WAVE_EASE} seconds.
+     */
+    public static final double WAVE_START = 150, WAVE_STEADY = 60, WAVE_EASE = 10;
+
+    /** How far the pressure wave has run, blocks, this many seconds after the main blast (0 before it). */
+    public static double waveFront(double seconds) {
+        if (seconds <= 0) return 0;
+        return WAVE_STEADY * seconds + (WAVE_START - WAVE_STEADY) * WAVE_EASE * (1 - Math.exp(-seconds / WAVE_EASE));
+    }
+
+    /** The seconds after the main blast at which the wave reaches this many blocks out. */
+    public static double waveReaches(double blocks) {
+        if (blocks <= 0) return 0;
+        // waveFront rises steadily: halved to the answer.
+        double lo = 0, hi = blocks / WAVE_STEADY + 1;
+        for (int i = 0; i < 40; i++) {
+            double mid = 0.5 * (lo + hi);
+            if (waveFront(mid) < blocks) lo = mid; else hi = mid;
+        }
+        return hi;
+    }
     /** The vents along the ring open first; the main blast comes this many ticks in. */
     public static final int IGNITION_TICK = 600;
     public static final double COLUMN_HEIGHT = 4_000;

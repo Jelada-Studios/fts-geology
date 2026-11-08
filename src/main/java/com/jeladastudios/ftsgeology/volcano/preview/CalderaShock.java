@@ -37,7 +37,7 @@ import java.util.Map;
  * </ul>
  *
  * <p>Living things the front reaches are thrown outwards and hurt, the nearer the harder. Only loaded ground is touched,
- * a chunk at a time as the front reaches it, two chunks a tick at most; what players built is left alone unless
+ * a chunk at a time as the front reaches it, four chunks a tick at most; what players built is left alone unless
  * {@code calderaShockBreaksBuilds} says otherwise, and then it loses its glass, doors, fences and torches.</p>
  */
 public final class CalderaShock {
@@ -45,7 +45,7 @@ public final class CalderaShock {
     /** Zones' outer edges, blocks from the vent. */
     public static final double FELL = 900, STRIP = 1_600, REACH = 2_500;
     /** Chunks worked over in a tick, at most. */
-    private static final int CHUNKS_PER_TICK = 2;
+    private static final int CHUNKS_PER_TICK = 4;
     /** How far down from a column's top the wave reaches, blocks. */
     private static final int DEPTH = 40;
 
@@ -75,7 +75,7 @@ public final class CalderaShock {
     static void tick(ServerLevel level, CalderaPreviewPacket scene) {
         double blast = (level.getGameTime() - scene.startTick() - CalderaTimeline.IGNITION_TICK) / 20.0;
         if (blast <= 0) return;
-        double front = blast * CalderaTimeline.WAVE_BLOCKS_PER_SECOND;
+        double front = CalderaTimeline.waveFront(blast);
         State state = STATES.computeIfAbsent(scene, s -> new State());
         if (front > REACH + 64 && state.queue.isEmpty()) return;
         double ox = scene.origin().getX() + 0.5, oz = scene.origin().getZ() + 0.5;
