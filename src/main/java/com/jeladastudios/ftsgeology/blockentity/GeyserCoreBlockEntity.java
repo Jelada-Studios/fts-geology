@@ -750,8 +750,15 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         // No boring while the ground overhead is still moving; the bored column is left as it is.
         boolean bore = active
                 && !com.jeladastudios.ftsgeology.quake.QuakeQuiet.isQuiet(level, pos);
+        // Only the existing once-per-second trace checks covers. Preplay and residual steam may
+        // lift a loose lid, but keep passive tracing and all of the cycle's timing unchanged.
+        boolean weakPlay = !active && !drawnSilent && !GeothermalTurbineBlockEntity.capsVent(level, pos, ventMouthY)
+                && !com.jeladastudios.ftsgeology.quake.QuakeQuiet.isQuiet(level, pos)
+                && (steamLeft > 0 || phase == Phase.PRESSURIZING
+                && (naturalCycle || pressure >= GeyserConfig.PRESSURE_ERUPTION_THRESHOLD.get() * 0.5));
+        double plugStrength = bore ? 1.0 : weakPlay ? com.jeladastudios.ftsgeology.eruption.PlugRules.STEAM_FORCE : 0.0;
         BlockPos mouth = VentPathfinder.trace(level, pos, startY, ceilingY, pressure, bore,
-                com.jeladastudios.ftsgeology.eruption.GeyserClass.of(magnitude));
+                com.jeladastudios.ftsgeology.eruption.GeyserClass.of(magnitude), plugStrength);
         if (bore && (ventTopY == UNKNOWN_MOUTH_Y || mouth.getY() > ventTopY)) {
             ventTopY = mouth.getY(); // advance the frontier so next second resumes here
         }

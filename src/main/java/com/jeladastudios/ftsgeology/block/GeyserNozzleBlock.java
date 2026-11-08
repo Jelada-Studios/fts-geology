@@ -39,7 +39,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * on contact or when looking under a player for a water column. A turbine or well finds no usable reservoir here.
  *
  * <p>The one exception is a plugged lip: when something is set over the vent, the lip asks for a tick, and keeps
- * asking every two seconds while it stays covered, until its clock comes round to water; then the plug is thrown out
+ * asking every two seconds while it stays covered, until its clock comes round to preplay, water or steam; then the plug is thrown out
  * ({@link VentPlug}). An open lip asks for nothing.</p>
  */
 @EventBusSubscriber(modid = GeysersMod.MODID)
@@ -209,16 +209,37 @@ public class GeyserNozzleBlock extends Block {
         BlockPos[] plug = VentPlug.plugOver(level, pos);
         if (plug == null) return;                     // too thick, or nothing a vent can throw: it stays shut
         int cls = sizeClass(level, pos, this);
-        if (GeyserClock.at(pos.asLong(), cls, level.getGameTime())[0] == GeyserClock.WATER) {
-            VentPlug.launch(level, plug, cls);
+        double force = com.jeladastudios.ftsgeology.eruption.PlugRules.force(
+                GeyserClock.at(pos.asLong(), cls, level.getGameTime())[0]);
+        if (force > 0) {
+            VentPlug.launch(level, plug, cls, force);
         } else {
             level.scheduleTick(pos, this, PLUG_LOOK);
         }
     }
 
+    /**
+     * A gap does not relay neighbour updates down to the lip. Listen to the change itself and look
+     * at only the three cells directly below it, in the same already-loaded chunk. This also works
+     * for commands and pistons; open lips still have no periodic scan or scheduled tick.
+     */
+    @SubscribeEvent
+    public static void coverChanged(net.minecraftforge.event.level.BlockEvent.NeighborNotifyEvent event) {
+        if (!(event.getLevel() instanceof ServerLevel level) || !VentPlug.enabled()
+                || !event.getNotifiedSides().contains(Direction.DOWN) || !Loaded.at(level, event.getPos())) return;
+        for (int dy = 1; dy <= com.jeladastudios.ftsgeology.eruption.PlugRules.REACH; dy++) {
+            BlockPos lip = event.getPos().below(dy);
+            BlockState state = level.getBlockState(lip);
+            if (state.getBlock() instanceof GeyserNozzleBlock nozzle && state.getValue(PART) == Part.LIP
+                    && nozzle.covered(level, lip) && !level.getBlockTicks().hasScheduledTick(lip, nozzle)) {
+                level.scheduleTick(lip, nozzle, PLUG_LOOK);
+                break;
+            }
+        }
+    }
+
     /** Something other than more of the cone stands on the lip. */
     private boolean covered(Level level, BlockPos lip) {
-        BlockState over = level.getBlockState(lip.above());
-        return !over.isAir() && over.getFluidState().isEmpty() && !over.canBeReplaced() && !over.is(this);
+        return VentPlug.hasCover(level, lip);
     }
 }

@@ -38,7 +38,7 @@ public final class EruptionHandler {
 
 
     /** Ceiling on the upward velocity any geyser gives an entity per tick, so overlapping vents cannot launch it. */
-    private static final double MAX_UPDRAFT = 1.3;
+    private static final double MAX_UPDRAFT = PlugRules.MAX_LIVING_SPEED;
 
 
     // === Vent geometry ======================================================
@@ -143,9 +143,10 @@ public final class EruptionHandler {
      * standing over it -- not a vent that has broken into a cave on its way up.
      */
     public static boolean spoutsInOpen(ServerLevel level, BlockPos mouth) {
+        if (VentPlug.hasCover(level, mouth)) return false;
         BlockState above = level.getBlockState(mouth.above());
         if (!above.isAir() && !above.getFluidState().is(FluidTags.WATER)) return false;
-        return level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, mouth.getX(), mouth.getZ()) <= mouth.getY() + 3;
+        return level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, mouth.getX(), mouth.getZ()) <= mouth.getY() + 3;
     }
 
     public static void awardSpoutSeen(ServerLevel level, BlockPos mouth) {
@@ -188,7 +189,7 @@ public final class EruptionHandler {
         double sizeScale = 0.7 + magnitude / 20.0;
         int radius = Mth.clamp(magnitude / 3, 2, 8);
 
-        double launch = Math.min(GeyserConfig.ONSET_LAUNCH_VELOCITY.get() * sizeScale, MAX_UPDRAFT);
+        double launch = PlugRules.livingSpeed(magnitude, GeyserConfig.ONSET_LAUNCH_VELOCITY.get(), 1.0);
         AABB blastDome = new AABB(mouth).inflate(radius, radius + 2.0, radius);
         boolean open = SteamScald.enabled() && spoutsInOpen(level, mouth);
         for (Entity e : level.getEntities((Entity) null, blastDome, EruptionHandler::isScaldable)) {
