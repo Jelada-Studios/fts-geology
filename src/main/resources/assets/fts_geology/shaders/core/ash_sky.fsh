@@ -62,7 +62,7 @@ void main() {
         vec2 at = LayerOffset + ray.xz * t / LayerScale;
         float n = fbm(at);
         // A second, finer read: the billows' lumps on the deck, so it reads as cloud and not as a tinted sky.
-        float lump = fbm(at * 3.1 + vec2(17.3, 4.1));
+        float lump = fbm(at * 3.0 + vec2(17.3, 4.1));
         // Far off, towards the horizon, the sheet is lost in the haze under it.
         float near = exp(-t / 60000.0) * smoothstep(0.0, 0.10, abs(ray.y));
         // Thick, a broken overcast all over, a few rifts in it; thin, only its thicker streaks.

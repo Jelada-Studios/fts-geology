@@ -87,6 +87,27 @@ public final class CalderaFallout {
     }
 
     /**
+     * Whether any column of a chunk may lie where the current's wall touches ({@link #BURN}): the value at the chunk's
+     * middle less the most it changes over half a chunk's diagonal (as CalderaCollapse.reaches), right for a turned
+     * ellipse, where a chunk's nearest corner to the vent need not be its nearest point to the wall.
+     */
+    public static boolean reaches(int cx, int cz, double ox, double oz, double front, double turn) {
+        if (front <= 0) return false;
+        double mid = inCurrent(cx * 16 + 8 - ox, cz * 16 + 8 - oz, front, turn);
+        return mid - 11.4 / (CalderaTimeline.FRONT_Z * front) <= BURN;
+    }
+
+    /**
+     * The current as saved eruptions of the jars before round 229 had it: 4000 by 2000 blocks, not turned, its
+     * aftermath out to where its ash settled ({@link #BEHIND}). Their land is left as their own rules marked it.
+     */
+    public static boolean legacyReaches(double nx, double nz, double front) {
+        if (front <= 0) return false;
+        double ax = 4_000 * front, az = 2_000 * front;
+        return Math.sqrt(nx * nx / (ax * ax) + nz * nz / (az * az)) <= BEHIND;
+    }
+
+    /**
      * The same for a current turned by {@code turn} radians with its caldera (the scene's turn): its long way along the
      * caldera's long way, as the ring's (CalderaCollapse.inRing), the shader's current turned alike.
      */
@@ -133,10 +154,7 @@ public final class CalderaFallout {
             int pcx = player.blockPosition().getX() >> 4, pcz = player.blockPosition().getZ() >> 4;
             for (int cx = pcx - view; cx <= pcx + view; cx++) {
                 for (int cz = pcz - view; cz <= pcz + view; cz++) {
-                    // The chunk's nearest corner to the vent behind the wall.
-                    double nx = Math.max(cx * 16 - ox, Math.min(0, cx * 16 + 15 - ox));
-                    double nz = Math.max(cz * 16 - oz, Math.min(0, cz * 16 + 15 - oz));
-                    if (inCurrent(nx, nz, frame.front(), scene.turn()) > BURN) continue;
+                    if (!reaches(cx, cz, ox, oz, frame.front(), scene.turn())) continue;
                     long key = (long) cx << 32 | (cz & 0xFFFFFFFFL);
                     java.util.BitSet done = state.swept.get(key);
                     if (done != null && done.cardinality() == ALL) continue;
@@ -355,9 +373,13 @@ public final class CalderaFallout {
             if (takes(level, s, m, placed, pieces, razes)) {
                 // Only what stood as a block of wall or floor leaves rubble: not a torch, a pane or a carpet.
                 if (!s.isFlammable(level, m, net.minecraft.core.Direction.UP) && s.isCollisionShapeFullBlock(level, m)) rubble++;
-                // A chest's things spill as it goes (and lie in the ash); the rest is gone, burnt or broken.
-                if (s.hasBlockEntity()) level.destroyBlock(m, false);
+                // A container breaks with what is in it (a chest's spill, a shulker box drops whole, as a quake's do);
+                // the rest is gone, burnt or broken.
+                if (s.hasBlockEntity()) level.destroyBlock(m, true);
                 else level.setBlock(m, air, Block.UPDATE_CLIENTS);
+                // No longer a player's block: the collapse must let the column down, the quakes not take its rubble
+                // and ash for a building.
+                if (placed.contains(m.asLong())) PlayerBuilt.unmark(level, m);
                 RAZED.increment();
                 continue;
             }

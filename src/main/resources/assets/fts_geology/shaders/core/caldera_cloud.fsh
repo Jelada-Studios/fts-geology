@@ -15,7 +15,7 @@ in vec3 worldRay;
 in vec2 screenUV;
 uniform sampler2D SceneDepth;
 uniform sampler2D SurfaceMask;
-uniform sampler2D CoarseMask;  // the ground some four kilometres round the vent, coarsely, centred on it
+uniform sampler2D CoarseMask;  // the ground some six kilometres round the vent, coarsely, centred on it
 uniform sampler3D Noise;
 uniform mat4 InverseProjection;
 uniform mat4 ViewToWorld;
