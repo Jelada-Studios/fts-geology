@@ -1,6 +1,8 @@
 package com.jeladastudios.ftsgeology.worldgen.map;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
+import com.jeladastudios.ftsgeology.compat.dh.DhGenerationStats;
+import com.jeladastudios.ftsgeology.compat.dh.DhGenerationStats.Metric;
 import com.jeladastudios.ftsgeology.hydrology.RiverNetwork;
 import com.jeladastudios.ftsgeology.util.SeedHash;
 import com.jeladastudios.ftsgeology.worldgen.SnowCover;
@@ -96,18 +98,22 @@ public final class TerrainMap {
         long key = ((long) tx << 32) ^ (tz & 0xFFFFFFFFL);
         synchronized (recent) {
             MapTile t = recent.get(key);
-            if (t != null) return t;
+            if (t != null) { DhGenerationStats.add(Metric.RAM, 1); return t; }
         }
         CompletableFuture<MapTile> mine = new CompletableFuture<>();
         CompletableFuture<MapTile> theirs = pending.putIfAbsent(key, mine);
-        if (theirs != null) return theirs.join();
+        if (theirs != null) { DhGenerationStats.add(Metric.WAITED, 1); return theirs.join(); }
         try {
             MapTile t = store.read(tx, tz);
             if (t != null) {
                 READ.increment();
+                DhGenerationStats.add(Metric.DISK, 1);
             } else {
                 long t0 = System.nanoTime();
+                long measured = DhGenerationStats.start();
                 t = compute(tx, tz);
+                DhGenerationStats.elapsed(Metric.COMPUTE_NS, measured);
+                DhGenerationStats.add(Metric.COMPUTED, 1);
                 NANOS.add(System.nanoTime() - t0);
                 COMPUTED.increment();
                 store.write(t);

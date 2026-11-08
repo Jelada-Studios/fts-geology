@@ -1,6 +1,8 @@
 package com.jeladastudios.ftsgeology.worldgen.map;
 
 import java.io.*;
+import com.jeladastudios.ftsgeology.compat.dh.DhGenerationStats;
+import com.jeladastudios.ftsgeology.compat.dh.DhGenerationStats.Metric;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -57,7 +59,13 @@ final class MapStore implements Closeable {
         return Math.floorMod(tx, TILES) * TILES + Math.floorMod(tz, TILES);
     }
 
-    synchronized MapTile read(int tx, int tz) {
+    MapTile read(int tx, int tz) {
+        long began = DhGenerationStats.start();
+        try { synchronized (this) { return readLocked(tx, tz); } }
+        finally { DhGenerationStats.elapsed(Metric.READ_NS, began); }
+    }
+
+    private MapTile readLocked(int tx, int tz) {
         try {
             RandomAccessFile f = region(Math.floorDiv(tx, TILES), Math.floorDiv(tz, TILES), false);
             if (f == null) return null;
@@ -77,13 +85,21 @@ final class MapStore implements Closeable {
         }
     }
 
-    synchronized void write(MapTile t) {
+    void write(MapTile t) {
+        long began = DhGenerationStats.start();
+        try { synchronized (this) { writeLocked(t); } }
+        finally { DhGenerationStats.elapsed(Metric.WRITE_NS, began); }
+    }
+
+    private void writeLocked(MapTile t) {
         try {
+            long zip = DhGenerationStats.start();
             ByteArrayOutputStream bytes = new ByteArrayOutputStream(64 * 1024);
             try (DataOutputStream o = new DataOutputStream(new BufferedOutputStream(new DeflaterOutputStream(bytes)))) {
                 t.write(o);
             }
             byte[] b = bytes.toByteArray();
+            DhGenerationStats.elapsed(Metric.COMPRESS_NS, zip);
             RandomAccessFile f = region(Math.floorDiv(t.tx, TILES), Math.floorDiv(t.tz, TILES), true);
             if (f == null) return;
             long at = f.length();

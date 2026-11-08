@@ -48,7 +48,11 @@ public final class DhTerrain {
             if (!GeyserConfig.DH_TERRAIN.get() || !Level.OVERWORLD.equals(level.dimension()) || !GeologyWorld.isOwn(level)) {
                 return;
             }
-            DhApi.worldGenOverrides.registerWorldGeneratorOverride(wrapper, new GeologyLodGenerator(wrapper, level));
+            var result = DhApi.worldGenOverrides.registerWorldGeneratorOverride(wrapper, new GeologyLodGenerator(wrapper, level));
+            if (!result.success) {
+                GeysersMod.LOGGER.warn("Distant Horizons: generator registration failed for {}: {}", level.dimension().location(), result.message);
+                return;
+            }
             GeysersMod.LOGGER.info("Distant Horizons: far terrain of {} from the plate model", level.dimension().location());
         }
     }
