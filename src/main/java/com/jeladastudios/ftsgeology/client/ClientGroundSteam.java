@@ -43,7 +43,7 @@ public final class ClientGroundSteam {
             int x = player.getBlockX() + r.nextInt(2 * REACH + 1) - REACH, z = player.getBlockZ() + r.nextInt(2 * REACH + 1) - REACH;
             int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) - 1;
             at.set(x, y, z);
-            if (!hot(level.getBlockState(at))) continue;
+            if (!hot(level.getBlockState(at), at, level.getGameTime())) continue;
             // Only ground the rain falls on.
             if (!level.canSeeSky(at.above())) continue;
             double px = x + r.nextDouble(), pz = z + r.nextDouble(), py = y + 1.05;
@@ -56,11 +56,17 @@ public final class ClientGroundSteam {
         }
     }
 
-    /** Ground hot enough to boil the rain off it. */
-    private static boolean hot(BlockState s) {
-        return s.is(ModBlocks.SINTER.get()) || s.is(ModBlocks.SINTER_CRUST.get()) || s.is(ModBlocks.COOLING_LAVA_CRUST.get())
-                || s.is(ModBlocks.SINTER_SLAB.get()) || s.is(ModBlocks.GEYSER_NOZZLE.get())
-                || s.is(ModBlocks.STEAM_VENT.get()) || s.is(ModBlocks.MUD_POT.get()) || s.is(Blocks.MAGMA_BLOCK);
+    /** Sinter steams beside a known mouth only; other hot materials retain their rain behaviour. */
+    private static boolean hot(BlockState s, BlockPos at, long now) {
+        if (s.is(ModBlocks.SINTER.get()) || s.is(ModBlocks.SINTER_SLAB.get()) || s.is(ModBlocks.SINTER_CRUST.get())) {
+            return ClientGeysers.nearTrackedMouth(at, now);
+        }
+        if (s.is(ModBlocks.GEYSER_NOZZLE.get())) {
+            return s.getValue(com.jeladastudios.ftsgeology.block.GeyserNozzleBlock.PART)
+                    == com.jeladastudios.ftsgeology.block.GeyserNozzleBlock.Part.LIP;
+        }
+        return s.is(ModBlocks.COOLING_LAVA_CRUST.get()) || s.is(ModBlocks.STEAM_VENT.get())
+                || s.is(ModBlocks.MUD_POT.get()) || s.is(Blocks.MAGMA_BLOCK);
     }
 
     /** A new world: dry ground. */

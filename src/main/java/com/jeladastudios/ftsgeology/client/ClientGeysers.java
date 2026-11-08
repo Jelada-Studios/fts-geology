@@ -73,6 +73,28 @@ public final class ClientGeysers {
     }
 
     private static final Map<BlockPos, Beat> CORES = new HashMap<>();
+
+    /**
+     * Rain steam belongs beside a known mouth, not across its cone. Probe only the small position
+     * sets already maintained by this client, with a fixed number of lookups and no block reads.
+     * Expired core packets cannot leave a hot patch behind.
+     */
+    static boolean nearTrackedMouth(BlockPos ground, long now) {
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        int reach = GroundSteamRange.REACH;
+        for (int dx = -reach; dx <= reach; dx++) {
+            for (int dy = -reach; dy <= reach; dy++) {
+                for (int dz = -reach; dz <= reach; dz++) {
+                    if (!GroundSteamRange.near(dx, dy, dz)) continue;
+                    at.set(ground.getX() + dx, ground.getY() + dy, ground.getZ() + dz);
+                    if (LIPS.containsKey(at.asLong())) return true;
+                    Beat beat = CORES.get(at);
+                    if (beat != null && now <= beat.expires()) return true;
+                }
+            }
+        }
+        return false;
+    }
     private static final ArrayDeque<GeothermalParticles.Column> PUFFS = new ArrayDeque<>();
     private static final int PUFF_LIFE = 38;
 
@@ -460,7 +482,7 @@ public final class ClientGeysers {
                         z + rng.nextGaussian() * spread, 0.0, 0.0, 0.0);
             }
             for (int i = count(0.55 * share, rng); i > 0; i--) {
-                add(level, ParticleTypes.SPLASH, x + rng.nextGaussian() * (0.5 + cls), y, z + rng.nextGaussian() * (0.5 + cls),
+                add(level, ParticleTypes.SPLASH, x + rng.nextGaussian() * GroundSteamRange.splashSpread(cls), y, z + rng.nextGaussian() * GroundSteamRange.splashSpread(cls),
                         0.0, 0.1, 0.0);
             }
         }
