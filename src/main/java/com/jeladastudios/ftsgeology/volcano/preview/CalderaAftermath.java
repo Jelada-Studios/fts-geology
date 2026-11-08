@@ -37,8 +37,8 @@ import java.util.List;
 @Mod.EventBusSubscriber(modid = GeysersMod.MODID)
 public final class CalderaAftermath {
 
-    /** The parts: the pressure wave, the current, the floor's collapse, the ash fall. */
-    static final int SHOCK = 1, CURRENT = 2, COLLAPSE = 4, ASH = 8;
+    /** The parts: the pressure wave, the current, the floor's collapse, the ash fall; and the water boiled off (bit 6). */
+    static final int SHOCK = 1, CURRENT = 2, COLLAPSE = 4, ASH = 8, BOIL = 0x40;
     /**
      * Beside the parts, the collapse's jolts a chunk has had (0 to {@link CalderaCollapse#JOLTS}), in these bits: a chunk
      * let down partly while the eruption ran is let down only the rest of the way later, never twice.
@@ -191,6 +191,37 @@ public final class CalderaAftermath {
         store(level).setDirty();
     }
 
+    /**
+     * Whether a column lies where an eruption this world keeps has boiled the water off (CalderaBoil), its water gone
+     * by now: the river's repair leaves it dry. A few kept eruptions at most, so a handful of sums.
+     */
+    static boolean boiledAt(ServerLevel level, int x, int z) {
+        if (!Level.OVERWORLD.equals(level.dimension())) return false;
+        Store s = store(level);
+        if (s.kept.isEmpty()) return false;
+        long now = level.getGameTime();
+        for (Kept k : s.kept) {
+            if (now < k.start + CalderaTimeline.IGNITION_TICK + (long) (CalderaBoil.AFTER * 20)) continue;
+            double dx = x + 0.5 - (k.origin.getX() + 0.5), dz = z + 0.5 - (k.origin.getZ() + 0.5);
+            if (CalderaCollapse.inRing(dx, dz, k.scale, k.turn) < CalderaBoil.RING) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Whether an eruption this world keeps came from the caldera at {@code x, z} and is over (the magma field reads
+     * its upper reservoir as spent after one).
+     */
+    public static boolean eruptedFrom(ServerLevel level, int x, int z) {
+        if (!Level.OVERWORLD.equals(level.dimension())) return false;
+        long now = level.getGameTime();
+        for (Kept k : store(level).kept) {
+            if (k.origin.getX() == x && k.origin.getZ() == z && now >= k.start
+                    && now - k.start >= CalderaTimeline.DURATION) return true;
+        }
+        return false;
+    }
+
     /** As an eruption ends: the chunks its current had swept only partly, for the rest to be swept later. */
     static void handOver(ServerLevel level, CalderaPreviewPacket p,
                          it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<java.util.BitSet> partly) {
@@ -263,6 +294,7 @@ public final class CalderaAftermath {
         // The collapse wherever any column of the chunk may lie inside the ring (its outer step too).
         if (CalderaCollapse.reaches(cx, cz, ox, oz, scale, turn)) parts |= COLLAPSE;
         if (Math.hypot(nx, nz) <= ASH_REACH) parts |= ASH;
+        if (CalderaBoil.reaches(cx, cz, ox, oz, scale, turn)) parts |= BOIL;
         return parts;
     }
 
@@ -344,6 +376,8 @@ public final class CalderaAftermath {
         if ((todo & COLLAPSE) != 0) {
             CalderaCollapse.sinkWhole(level, cx, cz, ox, oz, k.seed, k.scale, k.turn, jolts);
         }
+        // After the collapse, which carries the water down with the ground, and before the ash, laid on the dry bed.
+        if ((todo & BOIL) != 0) CalderaBoil.boil(level, cx, cz, ox, oz, k.scale, k.turn, false);
         if ((todo & ASH) != 0 && GeyserConfig.VOLCANIC_ASHFALL.get()) {
             // The umbrella's middle carried downwind as it was while it rained ash, and its full reach.
             double drift = 4_000;

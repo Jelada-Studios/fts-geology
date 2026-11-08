@@ -323,8 +323,17 @@ public final class RiverRepair {
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         // The rivers here in their dry season (read once for the chunk).
         boolean seasonLow = SeasonalRivers.low(level, cp.getMiddleBlockX(), cp.getMiddleBlockZ());
+        // Round a caldera that has erupted, the water was boiled off: none is laid there again.
+        boolean boiledNear = com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.boiled(level, cp.getMiddleBlockX(),
+                cp.getMiddleBlockZ()) || com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.boiled(level,
+                cp.getMinBlockX(), cp.getMinBlockZ()) || com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.boiled(level,
+                cp.getMaxBlockX(), cp.getMaxBlockZ()) || com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.boiled(level,
+                cp.getMinBlockX(), cp.getMaxBlockZ()) || com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.boiled(level,
+                cp.getMaxBlockX(), cp.getMinBlockZ());
         for (int lx = 0; lx < 16; lx++) {
             for (int lz = 0; lz < 16; lz++) {
+                if (boiledNear && com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.boiled(level,
+                        cp.getMinBlockX() + lx, cp.getMinBlockZ() + lz)) continue;
                 int w = plan.waterAt(lx, lz);
                 int r = plan.reclaim()[Plan.index(lx, lz)];
                 if (r != Integer.MIN_VALUE) {
