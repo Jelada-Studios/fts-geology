@@ -69,7 +69,18 @@ public final class ClientConfigScreen extends Screen {
         y = toggle(ClientConfig.RIVER_DEBRIS, "riverDebris", x, y, w, h) + gap + 8;
         y = toggle(ClientConfig.STORM_CLOUDS, "stormClouds", x, y, w, h) + gap;
         y = toggle(ClientConfig.SHADER_OVERCAST, "shaderOvercast", x, y, w, h) + gap + 8;
-        y = toggle(ClientConfig.ERUPTION_CLOUDS, "eruptionClouds", x, y, w, h) + gap + 8;
+        y = toggle(ClientConfig.ERUPTION_CLOUDS, "eruptionClouds", x, y, w, h) + gap;
+        String qualityKey = PREFIX + "eruptionCloudQuality";
+        addRenderableWidget(CycleButton.<ClientConfig.CloudQuality>builder(quality ->
+                        Component.translatable(qualityKey + "." + quality.name().toLowerCase(Locale.ROOT)))
+                .withValues(ClientConfig.CloudQuality.values())
+                .withInitialValue(ClientConfig.ERUPTION_CLOUD_QUALITY.get())
+                .withTooltip(quality -> Tooltip.create(Component.translatable(qualityKey + ".tooltip")))
+                .create(x, y, w, h, Component.translatable(qualityKey), (button, quality) -> {
+                    ClientConfig.ERUPTION_CLOUD_QUALITY.set(quality);
+                    ClientConfig.SPEC.save();
+                }));
+        y += gap + 8;
         int bottom = Math.max(y, height - 28);
         addRenderableWidget(Button.builder(Component.translatable(PREFIX + "geysers"),
                         b -> minecraft.setScreen(new ClientConfigScreen(this, true)))

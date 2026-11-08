@@ -1,9 +1,11 @@
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
+import com.jeladastudios.ftsgeology.config.ClientConfig;
 import com.jeladastudios.ftsgeology.network.CalderaPreviewPacket;
 import com.jeladastudios.ftsgeology.volcano.preview.CalderaScene;
 import com.jeladastudios.ftsgeology.volcano.preview.CalderaTimeline;
+import com.jeladastudios.ftsgeology.volcano.preview.CloudFlow;
 import com.jeladastudios.ftsgeology.volcano.preview.CloudNoise;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
@@ -47,24 +49,56 @@ import java.util.concurrent.CompletableFuture;
  * pass is not ours to use, and the late pass draws the whole, stopped at the terrain's depth.</p>
  *
  * <p>The shape is carved from a repeating cube of cellular noise ({@link CloudNoise}), made once off the render thread
- * and kept on the graphics card as a 3D texture. Light comes from the game's own sun or moon, through the cloud.</p>
+ * and kept on the graphics card as a 3D texture, with a small cube of finer billows for the lobes' edges. Light comes
+ * from the game's own sun or moon, through the cloud. How finely it is all drawn is the player's
+ * {@link ClientConfig#ERUPTION_CLOUD_QUALITY}.</p>
  */
 @EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
 public final class ClientCalderaPreview {
     private static final double BLOCKS_PER_UNIT = 1_000;
     private static final Matrix4f INVERSE_PROJECTION = new Matrix4f();
     private static final Matrix4f VIEW_TO_WORLD = new Matrix4f();
-    /** The texture unit the noise cube is bound to, clear of the samplers the shader instance binds itself. */
-    private static final int NOISE_UNIT = 6;
+    /** The texture units the noise cubes are bound to, clear of the samplers the shader instance binds itself. */
+    private static final int NOISE_UNIT = 6, DETAIL_UNIT = 7;
     private static CalderaPreviewPacket active;
     private static TextureTarget depthCopy;
-    /** Pixels across the ash's own picture at most. */
-    private static final int MAX_WIDTH = 1_000;
-    /** The half-size picture of the ash. */
+    /** The ash's own picture, at the share of the screen's size its quality sets (half of it at MEDIUM). */
     private static TextureTarget half;
     private static final int[] VIEWPORT = new int[4];
-    private static CompletableFuture<byte[]> noiseMaking;
-    private static int noiseTexture;
+    private static CompletableFuture<byte[][]> noiseMaking;
+    private static int noiseTexture, detailTexture;
+
+    /**
+     * What each of the player's qualities ({@link ClientConfig.CloudQuality}) sets: the most of the screen's size the
+     * ash's picture takes and the most pixels across it may have; how long the march's steps are, against MEDIUM's;
+     * how many steps the light of the front samples takes to the sun; how far off (units of 1000 blocks) the smallest
+     * lobes and the finest billows are drawn; which level of the noise cube the lobes are read from (1: the cube at
+     * half its size, the 64 texels of old); the most steps of the march, and how many halvings find a surface.
+     *
+     * <p>MEDIUM is what the preview always drew: half the screen up to 1000 pixels across, the same steps and light,
+     * the lobes from the cube's half-size level (the 64 texels the cube used to have). It halves to a surface three
+     * times and not four (the surface then to within a block or two near the eye), which pays for most of the second
+     * reads the moving lobes take.</p>
+     */
+    private record Quality(double share, int maxWidth, float stride, int lightSteps, float nearDetail, int shapeLevel,
+                           int steps, int halvings) {}
+
+    private static final Quality LOW = new Quality(0.5, 640, 1.3f, 2, 2.5f, 1, 96, 2);
+    private static final Quality MEDIUM = new Quality(0.5, 1_000, 1.0f, 3, 4.0f, 1, 128, 3);
+    private static final Quality HIGH = new Quality(0.75, 1_600, 0.8f, 3, 9.0f, 0, 160, 4);
+    private static final Quality ULTRA = new Quality(1.0, Integer.MAX_VALUE, 0.65f, 4, 13.0f, 0, 192, 5);
+
+    /** The uniforms of the lobes' clocks, a layer each (CloudFlow). */
+    private static final String[] FLOWS = {"FlowBig", "FlowMid", "FlowSmall", "FlowFine"};
+
+    private static Quality quality() {
+        return switch (ClientConfig.ERUPTION_CLOUD_QUALITY.get()) {
+            case LOW -> LOW;
+            case HIGH -> HIGH;
+            case ULTRA -> ULTRA;
+            default -> MEDIUM;
+        };
+    }
 
     private ClientCalderaPreview() {}
 
@@ -198,6 +232,15 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("CloudFogColor").set(FOG[0], FOG[1], FOG[2]);
         shader.safeGetUniform("CloudFogStart").set(FOG[3]);
         shader.safeGetUniform("CloudFogEnd").set(FOG[4]);
+        Quality quality = quality();
+        shader.safeGetUniform("Quality").set(quality.stride(), quality.lightSteps(), quality.nearDetail(),
+                quality.shapeLevel());
+        shader.safeGetUniform("QualitySteps").set((float) quality.steps(), (float) quality.halvings());
+        // The lobes' clocks (CloudFlow), from the scene's own seconds.
+        for (int k = 0; k < FLOWS.length; k++) {
+            float[] c = CloudFlow.clock(frame.ageSeconds(), k);
+            shader.safeGetUniform(FLOWS[k]).set(c[0], c[1], c[2], c[3]);
+        }
 
         // The ground's top round the viewer, read once a frame: where the ground current runs, and where the light
         // of the blast falls on the open ground and not into caves.
@@ -228,7 +271,7 @@ public final class ClientCalderaPreview {
         }
         shader.setSampler("SceneDepth", depth);
         try {
-            drawHalf(shader, main);
+            drawHalf(shader, main, quality);
         } finally {
             GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
             GlStateManager._viewport(VIEWPORT[0], VIEWPORT[1], VIEWPORT[2], VIEWPORT[3]);
@@ -297,38 +340,52 @@ public final class ClientCalderaPreview {
         return t * t * (3 - 2 * t);
     }
 
-    /** The noise cube on the graphics card: made off the render thread the first time, uploaded once it is ready. */
+    /**
+     * The noise cubes on the graphics card: made off the render thread the first time, uploaded once they are ready,
+     * each with its smaller levels (mipmaps) so the fine billows far off are read already blended, and do not sparkle
+     * as the eye or the cloud moves.
+     */
     private static boolean noiseReady() {
         if (noiseTexture != 0) return true;
-        if (noiseMaking == null) noiseMaking = CompletableFuture.supplyAsync(() -> CloudNoise.build(0x5EEDCA1DL));
+        if (noiseMaking == null) {
+            noiseMaking = CompletableFuture.supplyAsync(() -> new byte[][]{CloudNoise.build(0x5EEDCA1DL),
+                    CloudNoise.buildDetail(0x5EEDCA1DL)});
+        }
         if (!noiseMaking.isDone()) return false;
-        byte[] cube = noiseMaking.join();
-        int n = CloudNoise.SIZE;
+        byte[][] cubes = noiseMaking.join();
+        // Whatever the last image upload left in the unpack state would skew the cubes.
+        GlStateManager._pixelStore(GL11.GL_UNPACK_ROW_LENGTH, 0);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
+        GL11.glPixelStorei(GL12.GL_UNPACK_IMAGE_HEIGHT, 0);
+        GL11.glPixelStorei(GL12.GL_UNPACK_SKIP_IMAGES, 0);
+        detailTexture = upload(cubes[1], CloudNoise.DETAIL_SIZE, GL30.GL_R8, GL11.GL_RED, 1);
+        noiseTexture = upload(cubes[0], CloudNoise.SIZE, GL11.GL_RGBA8, GL11.GL_RGBA, 4);
+        GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, 4);
+        noiseMaking = null;
+        return true;
+    }
+
+    /** One repeating cube as a 3D texture, filtered between texels and between its levels. */
+    private static int upload(byte[] cube, int n, int internal, int format, int alignment) {
         ByteBuffer buffer = MemoryUtil.memAlloc(cube.length);
         try {
             buffer.put(cube).flip();
-            // Whatever the last image upload left in the unpack state would skew the cube.
-            GlStateManager._pixelStore(GL11.GL_UNPACK_ROW_LENGTH, 0);
-            GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
-            GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
-            GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, 4);
-            GL11.glPixelStorei(GL12.GL_UNPACK_IMAGE_HEIGHT, 0);
-            GL11.glPixelStorei(GL12.GL_UNPACK_SKIP_IMAGES, 0);
+            GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, alignment);
             int id = GL11.glGenTextures();
             GL11.glBindTexture(GL12.GL_TEXTURE_3D, id);
-            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
             GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
             GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
             GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
             GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL12.GL_TEXTURE_WRAP_R, GL11.GL_REPEAT);
-            GL12.glTexImage3D(GL12.GL_TEXTURE_3D, 0, GL11.GL_RGBA8, n, n, n, 0, GL11.GL_RGBA,
-                    GL11.GL_UNSIGNED_BYTE, buffer);
+            GL12.glTexImage3D(GL12.GL_TEXTURE_3D, 0, internal, n, n, n, 0, format, GL11.GL_UNSIGNED_BYTE, buffer);
+            GL30.glGenerateMipmap(GL12.GL_TEXTURE_3D);
             GL11.glBindTexture(GL12.GL_TEXTURE_3D, 0);
-            noiseTexture = id;
+            return id;
         } finally {
             MemoryUtil.memFree(buffer);
         }
-        return true;
     }
 
     /** Copy before sampling so the draw never reads the depth attachment it is drawing into. */
@@ -445,12 +502,13 @@ public final class ClientCalderaPreview {
     }
 
     /**
-     * The ash is marched at half the screen's width and height, a quarter of the pixels, into its own target, colour
-     * already multiplied by opacity; then laid over the scene, smoothed back up.
+     * The ash is marched at a share of the screen's width and height (half of each, a quarter of the pixels, at MEDIUM)
+     * into its own target, colour already multiplied by opacity; then laid over the scene, smoothed back up.
      */
-    private static void drawHalf(ShaderInstance shader, RenderTarget main) {
-        // Half the screen, and never wider than MAX_WIDTH: on a large screen the cost would grow with it.
-        double scale = Math.min(0.5, MAX_WIDTH / (double) main.width);
+    private static void drawHalf(ShaderInstance shader, RenderTarget main, Quality quality) {
+        // The quality's share of the screen, and never wider than its most pixels: on a large screen the cost would
+        // grow with it.
+        double scale = Math.min(quality.share(), quality.maxWidth() / (double) main.width);
         int w = Math.max(1, (int) Math.round(main.width * scale)), h = Math.max(1, (int) Math.round(main.height * scale));
         if (half == null || half.width != w || half.height != h) {
             if (half != null) half.destroyBuffers();
@@ -506,17 +564,23 @@ public final class ClientCalderaPreview {
     /** The fog's colour, start and end (blocks); an end of 0 until it is first read. */
     private static final float[] FOG = {0.7f, 0.8f, 1.0f, 0, 0};
 
-    /** The noise cube is not one of the shader instance's samplers: bound and pointed at by hand. */
+    /** The noise cubes are not among the shader instance's samplers: bound and pointed at by hand. */
     private static void bindNoise(ShaderInstance shader) {
         GlStateManager._activeTexture(GL13.GL_TEXTURE0 + NOISE_UNIT);
         GL11.glBindTexture(GL12.GL_TEXTURE_3D, noiseTexture);
+        GlStateManager._activeTexture(GL13.GL_TEXTURE0 + DETAIL_UNIT);
+        GL11.glBindTexture(GL12.GL_TEXTURE_3D, detailTexture);
         GlStateManager._activeTexture(GL13.GL_TEXTURE0);
         ProgramManager.glUseProgram(shader.getId());
         int at = GL20.glGetUniformLocation(shader.getId(), "Noise");
         if (at >= 0) GL20.glUniform1i(at, NOISE_UNIT);
+        at = GL20.glGetUniformLocation(shader.getId(), "DetailNoise");
+        if (at >= 0) GL20.glUniform1i(at, DETAIL_UNIT);
     }
 
     private static void unbindNoise() {
+        GlStateManager._activeTexture(GL13.GL_TEXTURE0 + DETAIL_UNIT);
+        GL11.glBindTexture(GL12.GL_TEXTURE_3D, 0);
         GlStateManager._activeTexture(GL13.GL_TEXTURE0 + NOISE_UNIT);
         GL11.glBindTexture(GL12.GL_TEXTURE_3D, 0);
         GlStateManager._activeTexture(GL13.GL_TEXTURE0);
