@@ -4,6 +4,7 @@ import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.eruption.GeyserClass;
 import com.jeladastudios.ftsgeology.eruption.GeyserTiming;
+import com.jeladastudios.ftsgeology.eruption.GeyserUnrest;
 import com.jeladastudios.ftsgeology.eruption.SteamScald;
 import com.jeladastudios.ftsgeology.network.GeyserPacket;
 import com.jeladastudios.ftsgeology.eruption.VentPathfinder;
@@ -73,6 +74,10 @@ public class GeyserCoreBlockEntity extends BlockEntity {
 
     private int eruptionCount = 0;
     private int cooldownTimer = 0;           // loaded seconds remaining in COOLING
+    /** Latest thermodynamic sample, reused by the cycle; sampled once per loaded second. */
+    private double nearbyUnrest;
+    /** Highest unrest already applied to this wait; saved so reloading never reapplies the full cut. */
+    private double cooldownUnrest;
     /** Explicit provenance for new cores; absent on disk only for worlds made before the natural cycle clock. */
     private boolean naturalCycle;
     private boolean cycleOriginKnown = true;
@@ -457,7 +462,8 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     private void advanceThermodynamics(ServerLevel level, BlockPos pos) {
         double heatGain = cachedHeatWeight * GeyserConfig.HEAT_PER_LAVA_NEIGHBOR.get() * 20.0; // per-second
         // Magma rising under a restless volcano nearby heats the ground water: the geyser goes off more often.
-        heatGain *= 1.0 + 2.0 * com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.near(level, pos);
+        nearbyUnrest = GeyserUnrest.clamp(com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.near(level, pos));
+        heatGain *= 1.0 + 2.0 * nearbyUnrest;
         double cooling = GeyserConfig.AMBIENT_COOLING_PER_TICK.get() * 20.0;
 
         // Cold surface water flooding in during recharge is a strong heat sink.
@@ -518,6 +524,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
 
         switch (phase) {
             case COOLING -> {
+                respondToUnrest(level);
                 // Residual steam while it's still warm — a dormant vent keeps wisping, no water.
                 if (temperatureC > boiling * 0.4 && steamLeft == 0) {
                     EruptionHandler.emitSteamWisps(level, mouth, 0.25f);
@@ -682,6 +689,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
             eruptionTargetTicks = Math.max(20, (int) Math.round(eruptionTargetTicks
                     * GeyserTiming.eruptionShare(worldPosition.asLong(), eruptionCount)));
         }
+        eruptionTargetTicks = GeyserUnrest.waterTicks(eruptionTargetTicks, worldPosition.asLong(), nearbyUnrest);
         // Only blow the lid if the vent is actually capped — if the roof is already open, there's
         // nothing to break, so don't fire a pointless explosion.
         BlockState above = level.getBlockState(mouth.above());
@@ -875,9 +883,22 @@ public class GeyserCoreBlockEntity extends BlockEntity {
             cooldownTimer = GeyserTiming.quietSeconds(cooldownTimer, eruptionTicks, rechargeSeconds,
                     minimumPreplaySeconds());
         }
+        cooldownUnrest = nearbyUnrest;
+        cooldownTimer = GeyserUnrest.cooldown(cooldownTimer, worldPosition.asLong(), cooldownUnrest);
         intervalFactor = 1.0 + (intervalFactor - 1.0) * 0.97;
         this.latentSteam = 0.0;
         this.pressure = 0.0;
+    }
+
+    /**
+     * Rising unrest can wake an already cooling geyser. Keep the natural first wait intact, as
+     * shaken() does, and consume no additional world dice at all when the ground is quiet.
+     */
+    private void respondToUnrest(ServerLevel level) {
+        if (naturalCycle && eruptionCount == 0 || nearbyUnrest <= cooldownUnrest) return;
+        if (level.random.nextDouble() >= GeyserUnrest.cutChance(nearbyUnrest)) return;
+        cooldownTimer = GeyserUnrest.remaining(cooldownTimer, worldPosition.asLong(), cooldownUnrest, nearbyUnrest);
+        cooldownUnrest = nearbyUnrest;
     }
 
     /**
@@ -1043,6 +1064,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         tag.putInt("Phase", phase.ordinal());
         tag.putInt("EruptionCount", eruptionCount);
         tag.putInt("CooldownTimer", cooldownTimer);
+        tag.putDouble("CooldownUnrest", cooldownUnrest);
         // Keep an unknown old origin unknown if the chunk is saved before its first server tick.
         if (cycleOriginKnown) tag.putBoolean("NaturalCycle", naturalCycle);
         tag.putBoolean("Primed", primed);
@@ -1085,6 +1107,8 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         phase = Phase.values()[Math.floorMod(tag.getInt("Phase"), Phase.values().length)];
         eruptionCount = tag.getInt("EruptionCount");
         cooldownTimer = tag.getInt("CooldownTimer");
+        cooldownUnrest = GeyserUnrest.clamp(tag.getDouble("CooldownUnrest"));
+        nearbyUnrest = 0.0;
         cycleOriginKnown = tag.contains("NaturalCycle");
         naturalCycle = tag.getBoolean("NaturalCycle");
         primed = tag.getBoolean("Primed");
