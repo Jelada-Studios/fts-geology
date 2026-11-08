@@ -445,19 +445,6 @@ float skyOpen(vec3 at) {
     return smoothstep(-3.5, -1.5, blocks.y + MaskCorner.y - top);
 }
 
-// How far a point lies over the ground's top in the mask (blocks, negative under it); 0 where nothing is known.
-float buried(vec3 at) {
-    vec3 blocks = at * 1000.0;
-    vec2 cell = (blocks.xz - MaskCorner.xz - 0.5) / MaskCell;
-    ivec2 size = textureSize(SurfaceMask, 0);
-    if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= float(size.x - 1) || cell.y >= float(size.y - 1)) return 0.0;
-    ivec2 c = ivec2(floor(cell));
-    vec2 f = cell - floor(cell);
-    float t00 = maskTop(c), t10 = maskTop(c + ivec2(1, 0)), t01 = maskTop(c + ivec2(0, 1)), t11 = maskTop(c + ivec2(1, 1));
-    if (min(min(t00, t10), min(t01, t11)) < 1.0) return 0.0;
-    return blocks.y + MaskCorner.y - mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
-}
-
 // What the eruption does to the terrain seen at offset from the eye: the flash and, after dark, the fire light it;
 // by day the umbrella's shadow darkens it. Returned as a colour and the share of it laid over the terrain.
 // Every term is a function of the terrain's place in the world alone (its distance from the vent, the sun's way through
@@ -519,10 +506,6 @@ void main() {
         fragColor = vec4(light.rgb * light.a, light.a) * Opacity;
         return;
     }
-    // An eye well under the ground (a cave, a cellar) sees none of it where the depth cannot say so: under a shader
-    // pack the depth read here need not be the terrain's. The game's own late pass has the walls' depth. Well under:
-    // the mask's top counts leaves and roofs, and under a tree or in a house the eruption is still seen.
-    if (Pass == 2 && buried(Eye) < -12.0) discard;
     if (Pass != 0) {
         // The depth texel under this pixel's middle, found the same way the blit finds it for this texel, so the blit
         // can tell which of the ash's texels saw the same surface as the screen's pixel.

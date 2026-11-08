@@ -154,6 +154,11 @@ public final class ClientCalderaPreview {
         if (distance > CalderaTimeline.SIGHT) return;
         ShaderInstance shader = CalderaCloudShader.shader();
         if (shader == null) return;
+        // An eye shut away from the sky (a cave, a cellar, a closed room) sees none of it where the depth cannot say so:
+        // under a shader pack the depth read here need not be the terrain's, and the ash was drawn over the walls. By the
+        // sky's light where the eye is, not the ground's top: under trees or at a window the eruption is still seen.
+        if (shaderPack && level.getBrightness(net.minecraft.world.level.LightLayer.SKY,
+                net.minecraft.core.BlockPos.containing(eye)) == 0) return;
 
         // Forge's late hook can carry a different pose stack from the sky pass. Build the
         // sky basis from the camera and use the projection's focal lengths for both passes.
