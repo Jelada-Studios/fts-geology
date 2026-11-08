@@ -40,12 +40,16 @@ public final class YellowstoneUnrest {
 
     /** The world's record: when it erupts (game time; 0 not yet set), whether the players were told, whether it has. */
     static final class State extends SavedData {
-        long eruptAt;
+        long eruptAt, manualFrom, manualLength;
+        int stages;
         boolean told, erupted;
 
         static State load(CompoundTag tag) {
             State s = new State();
             s.eruptAt = tag.getLong("EruptAt");
+            s.manualFrom = tag.getLong("ManualFrom");
+            s.manualLength = tag.getLong("ManualLength");
+            s.stages = tag.getInt("Stages");
             s.told = tag.getBoolean("Told");
             s.erupted = tag.getBoolean("Erupted");
             return s;
@@ -54,6 +58,9 @@ public final class YellowstoneUnrest {
         @Override
         public CompoundTag save(CompoundTag tag) {
             tag.putLong("EruptAt", eruptAt);
+            tag.putLong("ManualFrom", manualFrom);
+            tag.putLong("ManualLength", manualLength);
+            tag.putInt("Stages", stages);
             tag.putBoolean("Told", told);
             tag.putBoolean("Erupted", erupted);
             return tag;
@@ -87,13 +94,14 @@ public final class YellowstoneUnrest {
             s.setDirty();
             GeysersMod.LOGGER.info("Yellowstone will erupt in {} days (game time {})", Math.round(days * 10) / 10.0, s.eruptAt);
         }
-        long from = s.eruptAt - unrestTicks();
+        long from = s.manualLength > 0 ? s.manualFrom : s.eruptAt - unrestTicks();
         if (now < from) return;
         if (now >= s.eruptAt) {
             erupt(level, site, s);
             return;
         }
-        double progress = (now - from) / (double) Math.max(1, unrestTicks());
+        double progress = YellowstoneGeyserRules.progress(now, from, s.eruptAt);
+        stages(level, site, s, progress);
         if (!s.told) {
             s.told = true;
             s.setDirty();
@@ -109,6 +117,43 @@ public final class YellowstoneUnrest {
             if (k != part) VolcanoUnrest.hold(level, points[k], 20, progress, false);
         }
         YellowstoneSigns.tick(level, site, progress);
+    }
+
+    /** Local progress for loaded geysers, negative when no unrest reaches this place. */
+    public static double progressAt(ServerLevel level, BlockPos pos) {
+        if (!Level.OVERWORLD.equals(level.dimension()) || !GeyserConfig.YELLOWSTONE_ERUPTIONS.get()) return -1;
+        if (ReliefYellowstone.site() == null || ReliefYellowstone.swellAt(pos.getX(), pos.getZ()) <= 0) return -1;
+        State s = state(level);
+        long from = s.manualLength > 0 ? s.manualFrom : s.eruptAt - unrestTicks();
+        long now = level.getGameTime();
+        if (s.erupted || s.eruptAt == 0 || now < from || now >= s.eruptAt) return -1;
+        return YellowstoneGeyserRules.progress(now, from, s.eruptAt);
+    }
+
+    public static double near(ServerLevel level, BlockPos pos) {
+        double progress = progressAt(level, pos);
+        return progress < 0 ? 0 : (0.35 + 0.65 * progress) * ReliefYellowstone.swellAt(pos.getX(), pos.getZ());
+    }
+
+    public static boolean oldFaithful(BlockPos pos) {
+        int[] at = ReliefYellowstone.spot(ReliefYellowstone.OLD_FAITHFUL);
+        return at != null && pos.getX() == at[0] && pos.getZ() == at[1];
+    }
+
+    private static void stages(ServerLevel level, ReliefYellowstone.Site site, State s, double progress) {
+        double[] thresholds = {0.3, 0.6, 0.85, 0.95};
+        for (int i = 0; i < thresholds.length; i++) {
+            int bit = 1 << i;
+            if (progress < thresholds[i] || (s.stages & bit) != 0) continue;
+            s.stages |= bit;
+            s.setDirty();
+            Component message = Component.translatable("message.fts_geology.yellowstone.stage" + i);
+            for (ServerPlayer player : level.players()) {
+                if (Math.hypot(player.getX() - site.x(), player.getZ() - site.z()) > 6000) continue;
+                player.displayClientMessage(message, true);
+                if (GeyserConfig.QUAKE_CHAT.get()) player.sendSystemMessage(message);
+            }
+        }
     }
 
     /** The caldera's middle and its four basins' middles on the ground, worked out once for a site. */
@@ -157,13 +202,15 @@ public final class YellowstoneUnrest {
         State s = state(level);
         if (s.erupted) return Component.translatable("command.fts_geology.yellowstone.done");
         if (s.eruptAt == 0) return Component.translatable("command.fts_geology.yellowstone.unset");
-        long now = level.getGameTime(), from = s.eruptAt - unrestTicks();
+        long now = level.getGameTime();
+        long from = s.manualLength > 0 ? s.manualFrom : s.eruptAt - unrestTicks();
         if (now < from) {
             return Component.translatable("command.fts_geology.yellowstone.next",
                     String.format(java.util.Locale.ROOT, "%.1f", (from - now) / (double) DAY),
                     String.format(java.util.Locale.ROOT, "%.1f", (s.eruptAt - now) / (double) DAY));
         }
-        return Component.translatable("command.fts_geology.yellowstone.restless", Math.max(1, (s.eruptAt - now + 1_199) / 1_200));
+        return Component.translatable("command.fts_geology.yellowstone.progress",
+                (int) Math.round(100 * YellowstoneGeyserRules.progress(now, from, s.eruptAt)), Math.max(1, (s.eruptAt - now + 1_199) / 1_200));
     }
 
     /**
@@ -175,8 +222,11 @@ public final class YellowstoneUnrest {
         State s = state(level);
         s.erupted = false;
         s.told = false;
-        // The unrest's length is the config's; the eruption comes when asked, so the unrest is read as already under way.
-        s.eruptAt = level.getGameTime() + minutes * 1_200L;
+        s.manualFrom = level.getGameTime();
+        s.manualLength = minutes * 1_200L;
+        s.eruptAt = s.manualFrom + s.manualLength;
+        s.stages = 0;
+        YellowstoneSigns.reset();
         s.setDirty();
         return Component.translatable("command.fts_geology.yellowstone.hurried", minutes);
     }
