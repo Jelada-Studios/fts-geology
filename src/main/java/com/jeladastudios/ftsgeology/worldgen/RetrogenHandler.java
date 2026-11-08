@@ -243,7 +243,7 @@ public final class RetrogenHandler {
                 ServerLevel level = event.getServer().getLevel(q.dimension());
                 if (level == null) continue;
                 LevelChunk chunk = level.getChunkSource().getChunkNow(q.pos().x, q.pos().z);
-                if (chunk == null) continue;
+                if (chunk == null) { SurfaceCatchUp.remember(level, q); continue; }
 
                 // Ground a quake is still moving: held until it is still, since a chunk gets one
                 // surface pass ever.
@@ -282,6 +282,12 @@ public final class RetrogenHandler {
                     // A retrofit gets the deep pass only: nothing that could put a second geyser or
                     // volcano next to one that is already there.
                     if (!q.deepOnly() && !PROCESSED.contains(key)) {
+                        if (SurfaceCatchUp.manages(level, q.pos())) {
+                            DEEP_CURRENT.add(key);
+                            deferred.add(new QueuedChunk(q.dimension(), q.pos(), false));
+                            finished = false;
+                            continue;
+                        }
                         // Springs and geysers read and write past the chunk, which would load an unloaded
                         // neighbour on this thread. Held until the ground around it is in, and the large volcanoes'
                         // cells round it: worked out here they would stand on the server thread's blunt ground; and
@@ -307,7 +313,10 @@ public final class RetrogenHandler {
                     GeysersMod.LOGGER.warn("Geology retrogen failed for chunk {}: {}", q.pos(), e.toString());
                 } finally {
                     if (finished) {
-                        if (!q.deepOnly()) PROCESSED.add(key);
+                        if (!q.deepOnly()) {
+                            PROCESSED.add(key);
+                            SurfaceCatchUp.completed(level, q.pos());
+                        }
                         DEEP_CURRENT.add(key);
                     }
                     chunk.setUnsaved(true);
@@ -357,6 +366,7 @@ public final class RetrogenHandler {
             ServerLevel level = server.getLevel(q.dimension());
             ChunkPos cp = q.pos();
             if (level == null || level.getChunkSource().getChunkNow(cp.x, cp.z) == null) {
+                if (level != null) SurfaceCatchUp.remember(level, q);
                 it.remove();
             } else if (areaLoaded(level, cp.x - SURFACE_REACH, cp.z - SURFACE_REACH, cp.x + SURFACE_REACH, cp.z + SURFACE_REACH)
                     && com.jeladastudios.ftsgeology.volcano.VolcanoField.readyAround(level, cp.getMiddleBlockX(), cp.getMiddleBlockZ(), VOLCANO_REACH)
@@ -382,7 +392,10 @@ public final class RetrogenHandler {
             ServerLevel level = server.getLevel(q.dimension());
             // Not loaded any more: drop it. It queues itself again the moment it comes back, and
             // cycling it forever is what let the backlog grow without bound.
-            if (level == null || level.getChunkSource().getChunkNow(q.pos().x, q.pos().z) == null) continue;
+            if (level == null || level.getChunkSource().getChunkNow(q.pos().x, q.pos().z) == null) {
+                if (level != null) SurfaceCatchUp.remember(level, q);
+                continue;
+            }
 
             double d = distanceToNearestPlayer(level, q.pos());
             // The first valid candidate is taken unconditionally: with nobody online every distance

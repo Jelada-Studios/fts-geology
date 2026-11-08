@@ -1150,5 +1150,8 @@
   "screen.fts_geology.client_config.shaderOvercast.tooltip": "Shader paketi açıkken, bulunduğun yerde gerçekten yağmur yağıyorsa gökyüzü tamamen kapalı olur.",
   "subtitles.fts_geology.caldera_blast": "Patlamanın gürlemesi",
   "subtitles.fts_geology.caldera_bomb_whistle": "Volkan bombası ıslığı",
-  "subtitles.fts_geology.caldera_bomb": "Volkan bombası düşüyor"
+  "subtitles.fts_geology.caldera_bomb": "Volkan bombası düşüyor",
+  "command.fts_geology.surface.catchup.status": "Yüzey tamamlama: %s; boyut %s; %s tamamlandı, %s kaldı, %s ertelendi. Kuyruk sınırına ulaşıldı: %s (0 = hayır).",
+  "command.fts_geology.surface.catchup.running": "çalışıyor",
+  "command.fts_geology.surface.catchup.idle": "durdu"
 }
