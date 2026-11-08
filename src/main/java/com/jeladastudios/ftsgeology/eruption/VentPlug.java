@@ -24,16 +24,16 @@ import net.minecraft.world.phys.Vec3;
  * sideways as well as up. Nothing slows its sideways run but the air, so a thrown block never comes back down the
  * column it left: it lands a few blocks off, on the cone or the flat, and the vent stays open.</p>
  *
- * <p>Not thrown: bedrock and anything that cannot be broken, a turbine (which is meant to sit on the vent), a block
- * with contents (a chest), the halves of a door or a bed, and a plug thicker than {@link #MOST} blocks, which is rock,
- * not a plug: a vent bores through that as before.</p>
+ * <p>Rock, the geyser's own blocks, bedrock, unbreakable blocks, blocks with contents and multipart
+ * blocks are never thrown. Neither is a cover thicker than {@link #MOST}; the existing water-phase
+ * boring rules still decide what the vent may drill through.</p>
  */
 public final class VentPlug {
 
     private VentPlug() {}
 
     /** The thickest plug thrown out whole, blocks. */
-    public static final int MOST = 6;
+    public static final int MOST = PlugRules.MOST;
 
     /** Upward speed of a thrown block, blocks a tick, for the smallest class; each class over it adds {@link #UP_PER_CLASS}. */
     static final double UP = 0.85, UP_PER_CLASS = 0.25, UP_SPREAD = 0.3;
@@ -42,30 +42,52 @@ public final class VentPlug {
     static final double SIDE = 0.12, SIDE_SPREAD = 0.12;
 
     /**
-     * The plug over {@code below}: the solid cells from the one over it up to the first open one, if there are at most
-     * {@link #MOST} of them and every one can be thrown. Null when there is nothing to throw.
+     * A cover within three cells of the mouth, including leaves and a cover separated by air or
+     * water. The entire bounded column is validated first, so a chest or rock above a loose block
+     * cannot be lost as part of a partial throw.
      */
     public static BlockPos[] plugOver(ServerLevel level, BlockPos below) {
-        BlockPos[] cells = new BlockPos[MOST];
-        int n = 0;
-        BlockPos p = below.above();
-        while (n <= MOST) {
-            BlockState s = level.getBlockState(p);
-            // Grass, snow and the like over the hole are no plug: the water goes through them.
-            if (s.isAir() || !s.getFluidState().isEmpty() || s.canBeReplaced()) break;
-            if (n == MOST || !throwable(level, p, s)) return null;
-            cells[n++] = p;
-            p = p.above();
+        int[] offsets = PlugRules.column(dy -> {
+            BlockPos p = below.above(dy);
+            if (level.isOutsideBuildHeight(p)) return PlugRules.EMPTY;
+            BlockState state = level.getBlockState(p);
+            return PlugRules.kind(state.isAir(), state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock,
+                    !throwable(level, p, state));
+        });
+        if (offsets.length == 0) return null;
+        BlockPos[] cells = new BlockPos[offsets.length];
+        for (int i = 0; i < offsets.length; i++) cells[i] = below.above(offsets[i]);
+        return cells;
+    }
+
+    /** Cover is a block, not a heightmap category; waterlogged leaves are still leaves. */
+    public static boolean hasCover(net.minecraft.world.level.Level level, BlockPos mouth) {
+        for (int dy = 1; dy <= PlugRules.REACH; dy++) {
+            BlockState state = level.getBlockState(mouth.above(dy));
+            if (!state.isAir() && !(state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock)) return true;
         }
-        if (n == 0) return null;
-        return java.util.Arrays.copyOf(cells, n);
+        return false;
     }
 
     /** Whether this block may be thrown out of a vent. */
     static boolean throwable(ServerLevel level, BlockPos p, BlockState s) {
-        if (s.is(Blocks.BEDROCK) || s.getDestroySpeed(level, p) < 0) return false;
-        if (s.hasBlockEntity()) return false;
-        if (s.is(ModBlocks.GEOTHERMAL_TURBINE.get())) return false;
+        if (s.is(Blocks.BEDROCK) || s.getDestroySpeed(level, p) < 0 || s.hasBlockEntity()) return false;
+        if (s.is(ModBlocks.GEOTHERMAL_TURBINE.get()) || s.is(ModBlocks.GEYSER_CORE.get())
+                || s.is(ModBlocks.GEYSER_CHAMBER.get()) || s.is(ModBlocks.GEYSER_IGNITER.get())
+                || s.is(ModBlocks.GEYSER_NOZZLE.get()) || s.is(ModBlocks.SINTER.get())
+                || s.is(ModBlocks.SINTER_SLAB.get()) || s.is(ModBlocks.SINTER_CRUST.get())
+                || s.is(ModBlocks.TRAVERTINE_RIM.get()) || s.is(ModBlocks.STEAM_VENT.get())) return false;
+        if (s.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD)
+                || s.is(net.minecraft.tags.BlockTags.BASE_STONE_NETHER)
+                || s.is(net.minecraftforge.common.Tags.Blocks.STONE)
+                || s.is(net.minecraftforge.common.Tags.Blocks.COBBLESTONE)
+                || s.is(net.minecraftforge.common.Tags.Blocks.SANDSTONE)
+                || s.is(net.minecraftforge.common.Tags.Blocks.ORES)
+                || s.is(Blocks.CALCITE) || s.is(Blocks.TUFF) || s.is(Blocks.OBSIDIAN)
+                || s.is(Blocks.CRYING_OBSIDIAN) || s.is(Blocks.MAGMA_BLOCK) || s.is(ModBlocks.TRAVERTINE.get())
+                || com.jeladastudios.ftsgeology.worldgen.OreBodyBlocks.is(s)) return false;
+        var id = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(s.getBlock());
+        if (EruptionHandler.modOreByName(id.getNamespace(), id.getPath())) return false;
         return !s.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF) && !s.hasProperty(BlockStateProperties.BED_PART);
     }
 
@@ -76,8 +98,19 @@ public final class VentPlug {
      * @return the first open cell over where the plug was
      */
     public static BlockPos launch(ServerLevel level, BlockPos[] plug, int size) {
-        RandomSource rng = level.getRandom();
+        return launch(level, plug, size, 1.0);
+    }
+
+    /** A weak steam throw uses the same cover rules and never adds a second damage source. */
+    public static BlockPos launch(ServerLevel level, BlockPos[] plug, int size, double strength) {
         BlockPos top = plug[plug.length - 1].above();
+        if (!enabled() || strength <= 0) return top;
+        strength = Math.min(1.0, strength);
+        for (BlockPos p : plug) {
+            if (!throwable(level, p, level.getBlockState(p))) return top;
+        }
+        liftRiders(level, plug, size, strength);
+        RandomSource rng = level.getRandom();
         double x = top.getX() + 0.5, z = top.getZ() + 0.5;
         for (int i = plug.length - 1; i >= 0; i--) {
             BlockPos p = plug[i];
@@ -86,17 +119,40 @@ public final class VentPlug {
             // From the open air over the plug, stacked as they stood, so none starts inside the throat.
             block.setPos(x, top.getY() + 0.05 + (plug.length - 1 - i) * 1.05, z);
             double angle = rng.nextDouble() * Mth.TWO_PI;
-            double side = SIDE + rng.nextDouble() * SIDE_SPREAD;
-            double up = UP + UP_PER_CLASS * Mth.clamp(size, 0, 2) + rng.nextDouble() * UP_SPREAD;
+            double side = (SIDE + rng.nextDouble() * SIDE_SPREAD) * strength;
+            double up = (UP + UP_PER_CLASS * Mth.clamp(size, 0, 2) + rng.nextDouble() * UP_SPREAD) * strength;
             block.setDeltaMovement(new Vec3(Math.cos(angle) * side, up, Math.sin(angle) * side));
             block.time = 1;              // already falling: it drops back as an item if it cannot land as a block
             block.hurtMarked = true;
         }
         level.playSound(null, x, top.getY(), z, SoundEvents.GENERIC_EXPLODE, SoundSource.BLOCKS,
-                0.5f + 0.15f * plug.length, 1.2f + rng.nextFloat() * 0.2f);
+                (float) ((0.5 + 0.15 * plug.length) * strength), 1.2f + rng.nextFloat() * 0.2f);
         level.sendParticles(ParticleTypes.CLOUD, x, top.getY() + 0.2, z, 10 + 4 * plug.length, 0.35, 0.4, 0.35, 0.08);
         level.sendParticles(ParticleTypes.CAMPFIRE_COSY_SMOKE, x, top.getY() + 0.1, z, 6, 0.3, 0.2, 0.3, 0.04);
         return top;
+    }
+
+    /** Lift feet that rested on any thrown cell, including slabs and a lower cell beside a gap. */
+    private static void liftRiders(ServerLevel level, BlockPos[] plug, int size, double strength) {
+        BlockPos bottom = plug[0], top = plug[plug.length - 1];
+        var box = new net.minecraft.world.phys.AABB(bottom.getX(), bottom.getY(), bottom.getZ(),
+                top.getX() + 1, top.getY() + 1.2, top.getZ() + 1);
+        int magnitude = size <= 0 ? 5 : size == 1 ? 8 : 13;
+        double speed = PlugRules.livingSpeed(magnitude, GeyserConfig.ONSET_LAUNCH_VELOCITY.get(), strength);
+        for (var rider : level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, box,
+                entity -> entity.isAlive() && !entity.isSpectator())) {
+            for (BlockPos p : plug) {
+                var shape = level.getBlockState(p).getCollisionShape(level, p);
+                if (shape.isEmpty()) continue;
+                double surface = p.getY() + shape.max(net.minecraft.core.Direction.Axis.Y);
+                if (Math.abs(rider.getY() - surface) > 0.2) continue;
+                Vec3 v = rider.getDeltaMovement();
+                rider.setDeltaMovement(v.x, Math.min(PlugRules.MAX_LIVING_SPEED, Math.max(v.y, speed)), v.z);
+                rider.hurtMarked = true;
+                rider.fallDistance = 0;
+                break;
+            }
+        }
     }
 
     /** Whether erupting geysers throw their plugs (server setting). */

@@ -61,7 +61,13 @@ public final class VentPathfinder {
      */
     public static BlockPos trace(ServerLevel level, BlockPos core, int startY, int ceilingY,
                                  double pressure, boolean active, int throwSize) {
-        boolean throwing = active && throwSize >= 0 && VentPlug.enabled();
+        return trace(level, core, startY, ceilingY, pressure, active, throwSize, active ? 1.0 : 0.0);
+    }
+
+    /** Steam may lift a loose cover without acquiring the water phase's permission to bore rock. */
+    public static BlockPos trace(ServerLevel level, BlockPos core, int startY, int ceilingY,
+                                 double pressure, boolean active, int throwSize, double plugStrength) {
+        boolean throwing = throwSize >= 0 && plugStrength > 0 && VentPlug.enabled();
         int x = core.getX(), z = core.getZ();
         BlockPos pos = new BlockPos(x, Math.min(startY, ceilingY), z);
         // A block set into the frontier the vent last reached (a plug laid on its water) is not the way out: the trace
@@ -88,6 +94,18 @@ public final class VentPathfinder {
                 continue;
             }
 
+            // Test the cover before rerouting around it, including leaves and gaps.
+            if (throwing) {
+                BlockPos[] plug = VentPlug.plugOver(level, pos);
+                if (plug != null) {
+                    BlockPos open = VentPlug.launch(level, plug, throwSize, plugStrength);
+                    rise += open.getY() - pos.getY();
+                    pos = open;
+                    throwing = false; // one complete plug per trace, including a passive steam trace
+                    continue;
+                }
+            }
+
             // Prefer an EXISTING opening (a gap the player left) before breaking anything —
             // the water/steam finds the hole in the roof instead of smashing fresh stone.
             BlockPos opening = openingNear(level, pos);
@@ -98,16 +116,6 @@ public final class VentPathfinder {
             }
 
             if (!active) break;                  // passive: mouth is here, at the blockage
-            // A thin plug under open air flies out whole, whatever it is made of.
-            if (throwing) {
-                BlockPos[] plug = VentPlug.plugOver(level, pos);
-                if (plug != null) {
-                    BlockPos open = VentPlug.launch(level, plug, throwSize);
-                    rise += open.getY() - pos.getY();
-                    pos = open;
-                    continue;
-                }
-            }
             if (breaches >= MAX_BREACH_PER_TRACE) break; // gradual: only so much per second
 
             BlockState s = level.getBlockState(above);
@@ -130,7 +138,7 @@ public final class VentPathfinder {
         // At the opening: a plug set over the hole, above where the vent stops climbing, flies out too.
         if (throwing && pos.getY() >= ceilingY) {
             BlockPos[] plug = VentPlug.plugOver(level, pos);
-            if (plug != null) VentPlug.launch(level, plug, throwSize);
+            if (plug != null) VentPlug.launch(level, plug, throwSize, plugStrength);
         }
         return pos;
     }
