@@ -61,6 +61,8 @@ public final class CalderaAftermath {
         final BlockPos origin;
         final long seed, start;
         final float windX, windZ, scale, turn;
+        /** Made with the larger, turned current of round 229; false for an eruption saved by an older jar. */
+        boolean turnedCurrent = true;
         final Long2ByteOpenHashMap done = new Long2ByteOpenHashMap();
         /**
          * Chunks the current had swept only some columns of when the eruption ended, with those columns: the rest is
@@ -92,6 +94,7 @@ public final class CalderaAftermath {
                 CompoundTag e = (CompoundTag) t;
                 Kept k = new Kept(BlockPos.of(e.getLong("Origin")), e.getLong("Seed"), e.getLong("Start"),
                         e.getFloat("WindX"), e.getFloat("WindZ"), e.contains("Scale") ? e.getFloat("Scale") : 1f, e.getFloat("Turn"));
+                k.turnedCurrent = e.getBoolean("Current2");
                 long[] keys = e.getLongArray("Chunks");
                 byte[] parts = e.getByteArray("Parts");
                 for (int i = 0; i < Math.min(keys.length, parts.length); i++) k.done.put(keys[i], parts[i]);
@@ -113,6 +116,7 @@ public final class CalderaAftermath {
                 e.putFloat("WindZ", k.windZ);
                 e.putFloat("Scale", k.scale);
                 e.putFloat("Turn", k.turn);
+                e.putBoolean("Current2", k.turnedCurrent);
                 long[] keys = new long[k.done.size()];
                 byte[] parts = new byte[keys.length];
                 int i = 0;
@@ -314,13 +318,19 @@ public final class CalderaAftermath {
 
     /** The same for an eruption whose ring is scaled and turned. */
     static int parts(int cx, int cz, double ox, double oz, double scale, double turn) {
+        return parts(cx, cz, ox, oz, scale, turn, true);
+    }
+
+    /** The same, with an eruption saved by an older jar ({@code turned} false) kept to its own current. */
+    static int parts(int cx, int cz, double ox, double oz, double scale, double turn, boolean turned) {
         // The chunk's nearest corner to the vent.
         double nx = Math.max(cx * 16 - ox, Math.min(0, cx * 16 + 15 - ox));
         double nz = Math.max(cz * 16 - oz, Math.min(0, cz * 16 + 15 - oz));
         int parts = 0;
         if (Math.hypot(nx, nz) <= CalderaShock.REACH) parts |= SHOCK;
         // Out to where its wall touched: the edge it burnt and did not bury is the current's too.
-        if (CalderaFallout.inCurrent(nx, nz, finalFront(), turn) <= CalderaFallout.BURN) parts |= CURRENT;
+        if (turned ? CalderaFallout.reaches(cx, cz, ox, oz, finalFront(), turn)
+                : CalderaFallout.legacyReaches(nx, nz, finalFront())) parts |= CURRENT;
         // The collapse wherever any column of the chunk may lie inside the ring (its outer step too).
         if (CalderaCollapse.reaches(cx, cz, ox, oz, scale, turn)) parts |= COLLAPSE;
         if (Math.hypot(nx, nz) <= ASH_REACH) parts |= ASH;
@@ -350,7 +360,7 @@ public final class CalderaAftermath {
         long now = level.getGameTime();
         for (Kept k : s.kept) {
             if (now < k.start + CalderaTimeline.DURATION) continue;
-            int want = parts(cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.scale, k.turn);
+            int want = parts(cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.scale, k.turn, k.turnedCurrent);
             if (want == 0 || (k.done.get(key(cx, cz)) & want) == want) continue;
             long key = key(cx, cz);
             if (QUEUED.add(key)) QUEUE.enqueue(key);
@@ -379,7 +389,7 @@ public final class CalderaAftermath {
         for (Kept k : s.kept) {
             if (now < k.start + CalderaTimeline.DURATION) continue;
             double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5;
-            int want = parts(cx, cz, ox, oz, k.scale, k.turn), had = k.done.get(key);
+            int want = parts(cx, cz, ox, oz, k.scale, k.turn, k.turnedCurrent), had = k.done.get(key);
             int todo = want & ~had;
             if (todo == 0) continue;
             apply(level, k, cx, cz, ox, oz, todo, joltsOf(had));

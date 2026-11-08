@@ -95,6 +95,10 @@ public final class YellowstoneSigns {
     /** Bounded loaded block-entity lists, never a vertical block scan or a chunk load. */
     private static boolean safe(ServerLevel level, int x, int z, int reach) {
         if (!areaLoaded(level, x, z, reach + 8)) return false;
+        // Not under anyone: a player (or a villager, a horse) standing within its reach.
+        if (!level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, new net.minecraft.world.phys.AABB(
+                x - reach - 2, level.getMinBuildHeight(), z - reach - 2, x + reach + 3, level.getMaxBuildHeight(),
+                z + reach + 3)).isEmpty()) return false;
         for (int cx = (x - reach - 8) >> 4; cx <= (x + reach + 8) >> 4; cx++) {
             for (int cz = (z - reach - 8) >> 4; cz <= (z + reach + 8) >> 4; cz++) {
                 var chunk = level.getChunkSource().getChunkNow(cx, cz);

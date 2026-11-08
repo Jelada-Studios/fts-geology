@@ -49,6 +49,12 @@ public final class SurfaceCatchUp {
     private static boolean chunkyFailed;
     private static volatile Object callbackSession;
     private static int lastDone;
+    /**
+     * Levels an automatic run went through without finishing a chunk, with how many it left: not started by itself
+     * again till that count changes (chunks at a pre-generation's edge wait on neighbours that may never come).
+     */
+    private static final Map<net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>, Integer> STUCK = new java.util.HashMap<>();
+    private static boolean autoStarted;
     private static int lastSkipped;
 
     private static Store store(ServerLevel level) {
@@ -97,9 +103,13 @@ public final class SurfaceCatchUp {
     }
 
     private static int start(CommandSourceStack source) {
-        Store data = store(source.getLevel());
-        data.stopped = false;
-        data.setDirty();
+        for (ServerLevel l : source.getServer().getAllLevels()) {
+            Store d = store(l);
+            d.stopped = false;
+            d.setDirty();
+        }
+        STUCK.clear();
+        autoStarted = false;
         if (active == null && GeyserConfig.RETROGEN_ENABLED.get()) {
             active = new Job(source.getLevel());
             lastDone = lastSkipped = 0;
@@ -108,9 +118,11 @@ public final class SurfaceCatchUp {
     }
 
     private static int stop(CommandSourceStack source) {
-        Store data = store(active == null ? source.getLevel() : active.level);
-        data.stopped = true;
-        data.setDirty();
+        for (ServerLevel l : source.getServer().getAllLevels()) {
+            Store d = store(l);
+            d.stopped = true;
+            d.setDirty();
+        }
         finish();
         return status(source);
     }
@@ -139,6 +151,8 @@ public final class SurfaceCatchUp {
         callbackError.set(null);
         completedWorlds.clear();
         Object session = new Object();
+        STUCK.clear();
+        autoStarted = false;
         callbackSession = session;
         try {
             Class<?> provider = Class.forName("org.popcraft.chunky.ChunkyProvider");
@@ -196,7 +210,10 @@ public final class SurfaceCatchUp {
             if (completed && !worlds.contains(level.dimension().location().toString())
                     && !worlds.contains(level.dimension().location().getPath())) continue;
             if (reason(level) != SurfaceAuto.Reason.READY) continue;
+            Integer stuck = STUCK.get(level.dimension());
+            if (stuck != null && stuck == store(level).pending.size()) continue;
             active = new Job(level);
+            autoStarted = true;
             lastDone = lastSkipped = 0;
             GeysersMod.LOGGER.info("surface catch-up: {} chunks, started by itself ({})", store(level).pending.size(), level.dimension().location());
             break;
@@ -246,12 +263,17 @@ public final class SurfaceCatchUp {
         callbackSession = null;
         chunkyApi = null;
         completedWorlds.clear();
+        STUCK.clear();
+        autoStarted = false;
     }
 
     private static void finish() {
         if (active == null) return;
         active.release();
         active.report();
+        if (autoStarted && active.done == 0) STUCK.put(active.level.dimension(), active.data.pending.size());
+        else STUCK.remove(active.level.dimension());
+        autoStarted = false;
         lastDone = active.done;
         lastSkipped = active.skipped;
         active = null;

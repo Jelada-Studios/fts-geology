@@ -315,6 +315,7 @@ public final class CalderaPreview {
                         continue;
                     }
                     com.jeladastudios.ftsgeology.quake.Collapse.down(level, m.immutable(), s, dx * push, dz * push);
+                    if (own.contains(m.asLong())) com.jeladastudios.ftsgeology.quake.PlayerBuilt.unmark(level, m);
                 }
             }
         }

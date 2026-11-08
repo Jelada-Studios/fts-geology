@@ -23,6 +23,11 @@ public final class YellowstoneGeyserRules {
         return (int) Math.round(p <= 0.6 ? normal + (360 - normal) * p / 0.6
                 : 360 + (end - 360) * (p - 0.6) / 0.4);
     }
+    /** How much the unrest at this progress divides a wait by (the cut quiet makes, before its own floors). */
+    public static double divisor(double progress) {
+        return 1 + 4 * (0.35 + 0.65 * Math.max(0, Math.min(1, progress)));
+    }
+
     public static int quiet(int normalQuiet, long pos, double progress, boolean oldFaithful, int occupied) {
         if (progress < 0) return normalQuiet;
         if (oldFaithful) return Math.min(normalQuiet,

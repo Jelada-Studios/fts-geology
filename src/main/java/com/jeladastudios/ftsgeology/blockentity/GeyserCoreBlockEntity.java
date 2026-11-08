@@ -79,6 +79,8 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     private double yellowstoneProgress = -1;
     private int unrestStep = -1, pendingUnrestStep = -1;
     private long unrestKickAt;
+    /** What the wait now running was divided by when it was cut: undone exactly at the next step. NaN: not known. */
+    private double cooldownDivisor = Double.NaN;
     /** Highest unrest already applied to this wait; saved so reloading never reapplies the full cut. */
     private double cooldownUnrest;
     /** Explicit provenance for new cores; absent on disk only for worlds made before the natural cycle clock. */
@@ -890,6 +892,9 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         cooldownUnrest = nearbyUnrest;
         cooldownTimer = yellowstoneProgress >= 0 ? yellowstoneQuiet(cooldownTimer)
                 : GeyserUnrest.cooldown(cooldownTimer, worldPosition.asLong(), cooldownUnrest);
+        cooldownDivisor = yellowstoneProgress >= 0
+                ? com.jeladastudios.ftsgeology.volcano.preview.YellowstoneGeyserRules.divisor(yellowstoneProgress)
+                : 1.0 / GeyserUnrest.waitFactor(cooldownUnrest);
         intervalFactor = 1.0 + (intervalFactor - 1.0) * 0.97;
         this.latentSteam = 0.0;
         this.pressure = 0.0;
@@ -909,8 +914,14 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                 unrestKickAt = level.getGameTime() + 20L * com.jeladastudios.ftsgeology.volcano.preview.YellowstoneGeyserRules.delay(worldPosition.asLong(), step);
             }
             if (pendingUnrestStep >= 0 && level.getGameTime() >= unrestKickAt) {
-                int baseline = (int) Math.min(Integer.MAX_VALUE / 2, Math.ceil(cooldownTimer / GeyserUnrest.waitFactor(cooldownUnrest)));
-                cooldownTimer = Math.min(cooldownTimer, yellowstoneQuiet(baseline));
+                // The wait as it would be with no unrest: the cut it was given undone, by what that cut divided it by.
+                double undo = Double.isNaN(cooldownDivisor) ? 1.0 / GeyserUnrest.waitFactor(cooldownUnrest) : cooldownDivisor;
+                int baseline = (int) Math.min(Integer.MAX_VALUE / 2, Math.ceil(cooldownTimer * undo));
+                int cut = yellowstoneQuiet(baseline);
+                if (cut < cooldownTimer) {
+                    cooldownTimer = cut;
+                    cooldownDivisor = com.jeladastudios.ftsgeology.volcano.preview.YellowstoneGeyserRules.divisor(yellowstoneProgress);
+                }
                 cooldownUnrest = nearbyUnrest;
                 unrestStep = pendingUnrestStep;
                 pendingUnrestStep = -1;
@@ -1098,6 +1109,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         tag.putInt("UnrestStep", unrestStep);
         tag.putInt("PendingUnrestStep", pendingUnrestStep);
         tag.putLong("UnrestKickAt", unrestKickAt);
+        if (!Double.isNaN(cooldownDivisor)) tag.putDouble("CooldownDivisor", cooldownDivisor);
         // Keep an unknown old origin unknown if the chunk is saved before its first server tick.
         if (cycleOriginKnown) tag.putBoolean("NaturalCycle", naturalCycle);
         tag.putBoolean("Primed", primed);
@@ -1146,6 +1158,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         unrestStep = tag.contains("UnrestStep") ? tag.getInt("UnrestStep") : -1;
         pendingUnrestStep = tag.contains("PendingUnrestStep") ? tag.getInt("PendingUnrestStep") : -1;
         unrestKickAt = tag.getLong("UnrestKickAt");
+        cooldownDivisor = tag.contains("CooldownDivisor") ? tag.getDouble("CooldownDivisor") : Double.NaN;
         cycleOriginKnown = tag.contains("NaturalCycle");
         naturalCycle = tag.getBoolean("NaturalCycle");
         primed = tag.getBoolean("Primed");

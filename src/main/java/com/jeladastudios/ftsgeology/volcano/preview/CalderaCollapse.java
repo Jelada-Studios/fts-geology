@@ -208,9 +208,15 @@ public final class CalderaCollapse {
                     // At the vent's throat the lava goes on down: a pipe of it to the conduit the magma rose by
                     // (ReliefMagma, under each of the ring's vents in Yellowstone's worlds), met within some fifty blocks.
                     if (vent < THROAT) {
-                        for (int d = 1; d <= THROAT_DEPTH; d++) {
+                        boolean own = false;
+                        for (int d = 1; d <= THROAT_DEPTH && !own; d++) own = built.contains(BlockPos.asLong(x, y - d, z));
+                        // Down through solid rock only: it stops at a cave or a room (open space), at anything with
+                        // contents, in a box an addon keeps from the quakes, and never where a player has built under it.
+                        for (int d = 1; d <= THROAT_DEPTH && !own; d++) {
                             BlockState s = level.getBlockState(m.set(x, y - d, z));
-                            if (s.is(Blocks.LAVA) || s.is(Blocks.BEDROCK) || built.contains(m.asLong())) break;
+                            if (s.is(Blocks.LAVA) || s.is(Blocks.BEDROCK) || s.isAir() || s.hasBlockEntity()
+                                    || !s.getFluidState().isEmpty()
+                                    || com.jeladastudios.ftsgeology.quake.QuakeShelters.covers(level, m)) break;
                             level.setBlock(m, Blocks.LAVA.defaultBlockState(), Block.UPDATE_CLIENTS);
                         }
                         continue;
@@ -251,7 +257,10 @@ public final class CalderaCollapse {
                 int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
                 int root = Math.max(floor, top - ROOT);
                 boolean player = false;
-                for (int y = root; y <= top && !player; y++) player = built.contains(BlockPos.asLong(x, y, z));
+                // A player's block, if one is still there (a razed one's mark may linger till its chunk is saved).
+                for (int y = root; y <= top && !player; y++) {
+                    player = built.contains(BlockPos.asLong(x, y, z)) && !level.getBlockState(s.set(x, y, z)).isAir();
+                }
                 if (player) continue;
                 for (int y = root; y <= top; y++) {
                     BlockState above = level.getBlockState(s.set(x, y + k, z));

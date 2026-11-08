@@ -208,7 +208,7 @@ public final class ClientCalderaPreview {
                 (float) (scene.origin().getY() - level.getMinBuildHeight()),
                 (float) (maskZ - (scene.origin().getZ() + 0.5)));
         shader.safeGetUniform("MaskCell").set((float) MASK_CELL);
-        // And kilometres round the vent, coarsely, from the heights the server sent (CalderaGround): the current lies
+        // And six kilometres round the vent, coarsely, from the heights the server sent (CalderaGround): the current lies
         // on the land out there too, not on a flat sheet at the vent's height that met rising ground in a hard line.
         refreshCoarse(scene);
         if (coarse != null) {
@@ -391,8 +391,11 @@ public final class ClientCalderaPreview {
         mask.upload();
     }
 
-    /** The coarse mask: texels a side and blocks a texel, centred on the vent (some four kilometres each way). */
-    static final int COARSE_SIZE = 256, COARSE_CELL = 32;
+    /**
+     * The coarse mask: texels a side and blocks a texel, centred on the vent: some six kilometres each way, past the
+     * current's rim at its fullest (5500 along the caldera, turned any way).
+     */
+    static final int COARSE_SIZE = 256, COARSE_CELL = 48;
     private static DynamicTexture coarse;
     private static int coarseVersion = -1;
     private static long coarseSeed = Long.MIN_VALUE;
