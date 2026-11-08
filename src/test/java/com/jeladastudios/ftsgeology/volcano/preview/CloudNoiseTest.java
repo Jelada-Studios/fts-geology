@@ -52,4 +52,38 @@ class CloudNoiseTest {
         }
         for (int c = 0; c < 4; c++) assertTrue(high[c] - low[c] > 120, "channel " + c + ": " + low[c] + ".." + high[c]);
     }
+
+    /** The cube's tables give the very values the hashing noises give, so the 128-texel cube keeps the 64's shapes. */
+    @Test
+    void tablesGiveTheHashedValues() {
+        for (int k = 0; k < 200; k++) {
+            double u = k * 0.01371 % 1, v = k * 0.0713 % 1, w = k * 0.04193 % 1;
+            double[] a = CloudNoise.texel(9, u, v, w);
+            double billows = 0.45 * CloudNoise.perlinFbm(20, u, v, w, 4, 3) + 0.55 * (0.625 * CloudNoise.worley(9, u, v, w, 4)
+                    + 0.25 * CloudNoise.worley(10, u, v, w, 8) + 0.125 * CloudNoise.worley(11, u, v, w, 16));
+            double puffs = 0.625 * CloudNoise.worley(12, u, v, w, 8) + 0.25 * CloudNoise.worley(13, u, v, w, 16)
+                    + 0.125 * CloudNoise.worley(14, u, v, w, 32);
+            assertEquals(billows, a[0], 1e-12);
+            assertEquals(puffs, a[1], 1e-12);
+            assertEquals(CloudNoise.worley(9, u, v, w, 4), a[2], 1e-12);
+            assertEquals(CloudNoise.perlinFbm(32, u, v, w, 8, 2), a[3], 1e-12);
+        }
+    }
+
+    @Test
+    void detailCubeRepeatsAndUsesTheRange() {
+        byte[] cube = CloudNoise.buildDetail(5);
+        int n = CloudNoise.DETAIL_SIZE;
+        assertEquals(n * n * n, cube.length);
+        int low = 255, high = 0;
+        for (byte b : cube) {
+            low = Math.min(low, b & 0xFF);
+            high = Math.max(high, b & 0xFF);
+        }
+        assertTrue(high - low > 150, low + ".." + high);
+        for (int k = 0; k < 30; k++) {
+            double u = k * 0.0137 % 1, v = k * 0.071 % 1, w = k * 0.0419 % 1;
+            assertEquals(CloudNoise.detail(5, u, v, w), CloudNoise.detail(5, u + 1, v - 1, w + 2), 1e-9);
+        }
+    }
 }

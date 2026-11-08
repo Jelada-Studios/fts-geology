@@ -19,6 +19,7 @@ public final class ClientConfig {
     public static final ForgeConfigSpec.BooleanValue RIVER_FOAM_SHEET;
     public static final ForgeConfigSpec.BooleanValue RIVER_DEBRIS;
     public static final ForgeConfigSpec.BooleanValue ERUPTION_CLOUDS;
+    public static final ForgeConfigSpec.EnumValue<CloudQuality> ERUPTION_CLOUD_QUALITY;
     public static final ForgeConfigSpec.IntValue SOUND_STREAMS;
     public static final ForgeConfigSpec.DoubleValue GEYSER_STEAM_DENSITY;
     public static final ForgeConfigSpec.IntValue GEYSER_STEAM_MAX_PARTICLES;
@@ -27,6 +28,9 @@ public final class ClientConfig {
     public static final ForgeConfigSpec.DoubleValue GEYSER_STEAM_WIND_DRIFT;
 
     public enum SteamShaderMode { AUTO, VANILLA, CUSTOM }
+
+    /** How finely the caldera preview's cloud is drawn: its picture's size, its steps and its finest billows. */
+    public enum CloudQuality { LOW, MEDIUM, HIGH, ULTRA }
 
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
@@ -63,6 +67,14 @@ public final class ClientConfig {
                 .comment("The cloud spreading off the top of an explosive eruption's column, seen from a long way off, and the",
                         "lightning in it. Big and few: turn it off if an eruption on the horizon costs you frames.")
                 .define("eruptionClouds", true);
+        ERUPTION_CLOUD_QUALITY = b
+                .comment("How finely the great caldera eruption's ash cloud is drawn. LOW: a smaller picture of it (at most",
+                        "640 pixels across), longer steps and less shade, for a slow graphics card. MEDIUM: half the",
+                        "screen's size up to 1000 pixels across, as it always was. HIGH: three quarters of the screen up to",
+                        "1600 pixels, shorter steps, sharper lobes, and the finest billows on them to some nine kilometres",
+                        "off; some two and a half times MEDIUM. ULTRA:",
+                        "the screen's own size, the shortest steps and the most shade; costs four to five times MEDIUM.")
+                .defineEnum("eruptionCloudQuality", CloudQuality.MEDIUM);
         b.pop();
         b.push("geysers");
         GEYSER_STEAM_DENSITY = b

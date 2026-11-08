@@ -10,6 +10,11 @@
 //  - the pressure wave's condensation: flat grey discs at a few heights and a ring of dust on the ground, running out
 //    at the speed of sound.
 // Light comes from the game's sun (or moon), through the cloud, and from the sky all round.
+// The lobes move with the ash: up and a little out along the columns, out from the middle through the umbrella, out
+// over the ground in the current. Each layer of lobes is read twice from the noise, carried along that flow by two
+// clocks half a cycle apart, and the two are faded into each other, each reset to a new place in the noise while it is
+// unseen: so the lobes roll, swell and sink as they go instead of sliding over the cloud as one printed sheet, and
+// nothing is carried from one frame to the next.
 
 in vec3 worldRay;
 in vec2 screenUV;
@@ -17,6 +22,7 @@ uniform sampler2D SceneDepth;
 uniform sampler2D SurfaceMask;
 uniform sampler2D CoarseMask;  // the ground some six kilometres round the vent, coarsely, centred on it
 uniform sampler3D Noise;
+uniform sampler3D DetailNoise;   // the finest billows, for the lobes' edges (CloudNoise.buildDetail)
 uniform mat4 InverseProjection;
 uniform mat4 ViewToWorld;
 uniform int Pass;       // 0: the sky pass, whole; 1: after the level, only over terrain; 2: after the level, whole;
@@ -28,6 +34,12 @@ uniform vec4 Clock;     // seconds since the start, seconds since the main blast
 uniform float Opacity;
 uniform float Seed;
 uniform float Detail;
+uniform vec2 RayScale;   // the tangents of half the view's width and height
+// The player's quality (ClientCalderaPreview.Quality): the steps' length against MEDIUM's, the light's steps for the
+// front samples, how far off (units) the smallest lobes and finest billows are drawn, the cube's level for the lobes;
+// and the most steps of the march, and the halvings that find a surface.
+uniform vec4 Quality;
+uniform vec2 QualitySteps;
 uniform float WaveFront;   // how far the pressure wave has run (CalderaTimeline.waveFront)
 uniform float TerrainGlow;
 uniform float AshDark;  // how far the light map has already taken the daylight down under the ash (ClientAshSky)
@@ -75,6 +87,52 @@ float umbrellaUnder;
 // Left by the last density: how far out on its lobes the point sits, 1 on a lobe's crown, about 0.4 deep in the crease
 // between lobes, where less of the sky reaches it.
 float lobeOpen;
+
+// The flow's clocks, one a layer of lobes (CloudFlow, worked out once a frame): the weight of the first of the layer's
+// two reads (0 or 1 for most of the cycle, between them only while one fades into the other, so most of the time a
+// layer is read once); how far, seconds, each read has been carried along the flow; and the first read's cycle count,
+// for where in the noise each read lies this cycle (a new place each time it starts again unseen). Uniforms and not
+// worked out here: kept for the whole march, sixteen values a pixel took room the march needed, and it ran slower.
+uniform vec4 FlowBig;
+uniform vec4 FlowMid;
+uniform vec4 FlowSmall;
+uniform vec4 FlowFine;
+// The middle of each layer's values, which a fade between two reads keeps (CloudNoise's own means): the big and the
+// middle lobes as domes (dome of the blue, width 0.7), the small puffs (green), the swirl (alpha), the detail cube.
+const float LOBE_MEAN = 0.55;
+const float PUFF_MEAN = 0.48;
+const float SWIRL_MEAN = 0.5;
+const float DETAIL_MEAN = 0.478;
+// Texels a side of the noise cube's first level (CloudNoise.SIZE).
+const float CUBE = 128.0;
+// How wide a pixel is, units, where the march's sample lies: for the levels the fine layers are read at.
+float footprint;
+// The flow where the march's sample lies, worked out once for it and used by its steps to the sun and its halvings
+// too: the flow changes over kilometres, those steps lie within a few hundred blocks.
+vec3 flowNow;
+
+vec4 flowClock(int k) {
+    return k == 0 ? FlowBig : k == 1 ? FlowMid : k == 2 ? FlowSmall : FlowFine;
+}
+
+// Where in the noise a read lies in its cycle n (the first read's cycles even, the second's odd).
+vec3 flowJump(int k, float n) {
+    return fract(vec3(0.6180, 0.4142, 0.7321) * n + float(k) * 0.29 + Seed);
+}
+
+// Where in the cube layer k's first read (which 0) or second (1) lies, q carried by move a second: the second's cycle
+// count is one on from the first's once the first has run half its cycle.
+vec3 flowPlace(int k, vec4 c, vec3 q, vec3 move, int which) {
+    if (which == 0) return q - move * c.y + flowJump(k, 2.0 * c.w);
+    return q - move * c.z + flowJump(k, 2.0 * (c.w + step(0.0, c.y)) + 1.0);
+}
+
+// Two reads faded into each other, the spread of their values kept: a plain blend of two unrelated patterns is
+// flatter than either at the middle of the fade, and the lobes shrank there and swelled back each cycle.
+float crossfade(float a, float b, float w, float mean) {
+    float v = 1.0 - w;
+    return mean + (w * (a - mean) + v * (b - mean)) * inversesqrt(w * w + v * v);
+}
 
 float hash31(vec3 p) {
     p = fract(p * 0.1031);
@@ -139,12 +197,55 @@ float groundAt(vec2 xz) {
 }
 
 // The noise cube read with its texels eased into each other (a smooth step across each texel instead of a straight
-// line), so the big lobes, many blocks to a texel, come out round rather than cut into flat faces.
-vec4 smoothNoise(vec3 q) {
-    vec3 x = q * 64.0 + 0.5;
+// line), so the big lobes, many blocks to a texel, come out round rather than cut into flat faces. From the quality's
+// level of the cube; read at a level named, as every read of the cubes is: inside the march the screen's own measure
+// of how far apart neighbouring pixels read is not to be had.
+vec4 smoothNoise(vec3 q, float level) {
+    float size = CUBE * exp2(-level);
+    vec3 x = q * size + 0.5;
     vec3 i = floor(x), f = fract(x);
     f = f * f * (3.0 - 2.0 * f);
-    return texture(Noise, (i + f - 0.5) / 64.0);
+    return textureLod(Noise, (i + f - 0.5) / size, level);
+}
+
+// The level of the cube the lobes are read from: the quality's (Quality.w), and for the light's steps at least the
+// cube at half its size, which holds the same lobes a little softened and is read with less of the card's memory.
+float lobeLevel(int quality) {
+    return quality <= 0 ? max(Quality.w, 1.0) : Quality.w;
+}
+
+// The level of a cube to read so that a texel is about a pixel wide: frequency is the cube's repeats a unit, texels
+// its size. Far off, the small layers are read already blended, not picked out a texel here and there.
+float levelFor(float frequency, float texels) {
+    return max(log2(max(footprint * frequency * texels, 1.0)), 0.0);
+}
+
+// One layer of round lobes (the cube's blue as domes), carried along the flow: q is where in the cube the point lies,
+// move how far in the cube the flow carries it in a second. While one read alone is seen, it alone is read.
+float flowLobes(int k, vec3 q, vec3 move, float level) {
+    vec4 c = flowClock(k);
+    if (c.x >= 1.0) return dome(smoothNoise(flowPlace(k, c, q, move, 0), level).b, 0.7);
+    float b = dome(smoothNoise(flowPlace(k, c, q, move, 1), level).b, 0.7);
+    if (c.x <= 0.0) return b;
+    return crossfade(dome(smoothNoise(flowPlace(k, c, q, move, 0), level).b, 0.7), b, c.x, LOBE_MEAN);
+}
+
+// The cube's small puffs (green) or its swirl (alpha, channel 3), carried along the flow, at a level of the cube.
+float flowChannel(int k, vec3 q, vec3 move, float level, int channel, float mean) {
+    vec4 c = flowClock(k);
+    vec4 n = textureLod(Noise, flowPlace(k, c, q, move, c.x >= 1.0 ? 0 : 1), level);
+    float b = channel == 3 ? n.a : n.g;
+    if (c.x >= 1.0 || c.x <= 0.0) return b;
+    n = textureLod(Noise, flowPlace(k, c, q, move, 0), level);
+    return crossfade(channel == 3 ? n.a : n.g, b, c.x, mean);
+}
+
+// The detail cube's billows, carried along the flow.
+float flowDetail(int k, vec3 q, vec3 move, float level) {
+    vec4 c = flowClock(k);
+    float b = textureLod(DetailNoise, flowPlace(k, c, q, move, c.x >= 1.0 ? 0 : 1), level).r;
+    if (c.x >= 1.0 || c.x <= 0.0) return b;
+    return crossfade(textureLod(DetailNoise, flowPlace(k, c, q, move, 0), level).r, b, c.x, DETAIL_MEAN);
 }
 
 // The vents along the ring, from the client (CalderaScene), so its bombs fly out of the same places.
@@ -215,7 +316,7 @@ float surgeShape(vec3 p, float ground, out float e, out float size) {
     // rises as a separate rounded thermal. (Read as plateaus of the billow noise they stood up as tall smooth-sided
     // tents near the eye.) The same read gives the front its own heads, taller and lower along it: a front of one
     // height all round stood up near the eye as one smooth wall.
-    vec4 n = smoothNoise(vec3(p.x * 0.45, Seed + 0.5, p.z * 0.45));
+    vec4 n = smoothNoise(vec3(p.x * 0.45, Seed + 0.5, p.z * 0.45), Quality.w);
     float loft = dome(n.b, 0.75);
     float wall = 0.06 + 0.20 * smoothstep(0.55, 0.97, e) * (0.45 + 0.9 * smoothstep(0.2, 0.7, n.g))
             + 0.08 * sat(Shape.y / 2.0);
@@ -254,56 +355,93 @@ float shapeAt(vec3 p, out float e, out float lowWeight, out float ground, out fl
     return max(high, low);
 }
 
+// The way the ash moves at p, units a second, from what p is a part of (the shares the last shapeAt left): up the
+// columns and a little out from the main one's axis, so its lobes climb and roll outward; out from the umbrella's middle,
+// fastest near the column and slower as it spreads, a sheet thinning as it widens; out from the vent along the ground in
+// the current, lifting a little. Slower before the main blast, while only the ring's vents and the opening column run.
+vec3 flowAt(vec3 p, float lowWeight) {
+    float pace = 0.4 + 0.6 * smoothstep(-2.0, 6.0, Clock.y);
+    float k = clamp(p.y, 0.0, max(Shape.x, 0.0)) / 4.0;
+    vec2 off = p.xz - Drift * k * k * 0.5;
+    float r = length(off);
+    vec2 out1 = off / max(r, 0.03);
+    // Out from the main column's axis only, not from the ring's vents: their own columns just climb.
+    float outward = 0.010 * smoothstep(0.05, 0.3, r) * (1.0 - shapeVent);
+    vec3 column = vec3(out1.x * outward, 0.030, out1.y * outward);
+    vec2 um = p.xz - Drift * 0.55;
+    float ru = length(um);
+    vec2 out2 = um / max(ru, 0.03);
+    float spread = 0.028 * sqrt(0.8 / max(ru, 0.8)) * smoothstep(0.1, 0.5, ru);
+    vec3 umbrella = vec3(out2.x * spread, 0.004, out2.y * spread);
+    vec2 out3 = p.xz / max(length(p.xz), 0.05);
+    vec3 current = vec3(out3.x * 0.016, 0.003, out3.y * 0.016);
+    return mix(mix(column, umbrella, shapeUmbrella), current, lowWeight) * pace;
+}
+
 // How far out the lobes can push a surface of this size.
 float lobeReach(float size) {
     return 0.55 * min(0.6, size * 0.8) + 0.65 * min(0.25, size * 0.8) + 0.06;
 }
 
 // The ash's density at p: the shape's surface pushed out into rounded lobes on lobes (cellular noise at three
-// sizes, each as deep as the shape is big there), a crisp edge. Quality 0: the shape and its two big layers of lobes
-// (for the light); 1: and the fire; 2: and the smallest lobes, near the eye.
+// sizes, each as deep as the shape is big there), a crisp edge. Quality -1: the shape and its big lobes only (for the
+// light's long last step, where the middle lobes are lost in the bulk); 0: and the middle lobes (for the light's
+// short steps); 1: and the fire; 2: and the smallest lobes, near the eye.
 float density(vec3 p, float sd, float size, float e, float lowWeight, float ground, int quality, out float fire,
               out float shell) {
     fire = 0.0;
     lobeOpen = 1.0;
     shell = sd + lobeReach(size);
     if (sd < -lobeReach(size)) return 0.0;
-    // The lobes ride up the columns and out along the ground; each layer at its own pace, the small faster than the
-    // big, so the small lobes roll up over the big ones as in a churning column instead of the whole sliding as one.
-    float age = max(Clock.y, Clock.x * 0.4);
-    vec2 outward = p.xz / max(length(p.xz), 0.05);
-    vec3 way = mix(vec3(0.0, 0.030, 0.0), vec3(outward.x, 0.0, outward.y) * 0.010, lowWeight) * age;
-    vec3 q = p - way;
-    vec3 qBig = p - way * 0.8;
-    vec3 qMid = p - way * 1.35;
+    // The lobes ride the flow; each layer at its own pace, the small faster than the big, so the small lobes roll up
+    // over the big ones as in a churning column instead of the whole sliding as one.
+    vec3 flow = flowNow;
     // The ground current is a few hundred blocks thick, not kilometres: its lobes come
     // smaller (more to a kilometre), or its front stood up near the eye as one smooth dome the height of a
     // hill.
     float fine = 1.0 + 0.8 * lowWeight;
-    float bigCell = smoothNoise(qBig * (0.42 * fine) + vec3(Seed, 0.0, Seed * 0.7)).b;
-    float big = dome(bigCell, 0.7);
-    float mid = dome(smoothNoise(TURN * (qMid * fine) + vec3(0.37, Seed, 0.11)).b, 0.7);
+    float level = lobeLevel(quality);
+    float big = flowLobes(0, p * (0.42 * fine) + vec3(Seed, 0.0, Seed * 0.7), flow * (0.8 * 0.42 * fine), level);
+    float mid = quality < 0 ? LOBE_MEAN
+            : flowLobes(1, TURN * (p * fine) + vec3(0.37, Seed, 0.11), TURN * (flow * (1.35 * fine)), level);
     // The middle lobes swell and sink back, at a phase that runs out from each big lobe's middle: the surface
     // boils, new lobes pushing up where the last ones sank. No extra read of the noise.
-    float swell = 1.0 + 0.18 * sin(Clock.x * 0.21 + bigCell * 8.0 + Seed * 6.283);
+    float swell = 1.0 + 0.18 * sin(Clock.x * 0.21 + big * 8.0 + Seed * 6.283);
     float s = sd + min(0.6, size * 0.8) * (1.0 - 0.4 * lowWeight) * (big - 0.4) + min(0.25, size * 0.8) * (mid - 0.4) * swell;
     // In the crease where lobes meet the sky is half shut out; on a crown it is all there.
     lobeOpen = (0.5 + 0.5 * mid) * (0.72 + 0.28 * big);
+    float ramp = 0.05 + 0.05 * size;
     if (quality >= 2) {
-        float small = texture(Noise, (p - way * 1.7) * 1.25 + vec3(0.71, 0.23, Seed)).g;
-        s += 0.9 * min(0.1, size * 0.8) * (small - 0.5);
-        // Close by, the smallest billows too.
-        float least = texture(Noise, (p - way * 2.2) * 3.6 + vec3(0.29, Seed, 0.83)).g;
-        s += 0.8 * min(0.035, size * 0.5) * (least - 0.5);
-        lobeOpen *= 0.86 + 0.28 * small;
+        // Only near the surface: deeper in, or further out, than the small lobes and billows can reach, they change
+        // nothing that is seen, and are not read.
+        float smallDepth = 0.9 * min(0.1, size * 0.8);
+        float leastDepth = 0.8 * min(0.035, size * 0.5);
+        float edge = 0.5 * smallDepth + 0.55 * leastDepth;
+        if (s > -edge && s < ramp + edge) {
+            float small = flowChannel(2, p * 1.25 + vec3(0.71, 0.23, Seed), flow * (1.7 * 1.25),
+                    max(levelFor(1.25, CUBE), level), 1, PUFF_MEAN);
+            s += smallDepth * (small - 0.5);
+            // Close by, the finest billows too, from their own small cube: they round the lobes' edges into heads.
+            float leastEdge = 0.55 * leastDepth;
+            if (s > -leastEdge && s < ramp + leastEdge) {
+                float least = flowDetail(3, p * 7.2 + vec3(0.29, Seed, 0.83), flow * (2.2 * 7.2),
+                        levelFor(7.2, float(textureSize(DetailNoise, 0).x)));
+                s += leastDepth * (least - 0.5);
+            }
+            lobeOpen *= 0.86 + 0.28 * small;
+        }
     }
     lobeOpen = min(lobeOpen, 1.0);
     shell = s;
-    float d = smoothstep(0.0, 0.05 + 0.05 * size, s);
-    if (quality == 0 || d <= 0.0) return d;
+    float d = smoothstep(0.0, ramp, s);
+    if (quality <= 0 || d <= 0.0) return d;
 
-    float swirl = texture(Noise, q * 0.8 + vec3(0.5, Seed, 0.2)).a;
-    float pocket = smoothstep(0.5, 0.8, swirl);
+    // Where the fire shows through: only low down, where there is fire to show.
+    float pocket = 0.0;
+    if (p.y < 1.1) {
+        float swirl = flowChannel(1, p * 0.8 + vec3(0.5, Seed, 0.2), flow * 0.8, level, 3, SWIRL_MEAN);
+        pocket = smoothstep(0.5, 0.8, swirl);
+    }
     float h = max(p.y - ground, 0.0);
     float foot = exp(-max(p.y, 0.0) / 0.15) * (1.0 - lowWeight);
     // At the current's front, not out past it.
@@ -374,14 +512,14 @@ vec2 underUmbrella(vec3 p) {
 float sunDepth(vec3 p, int steps, float own) {
     float depth = 0.0;
     float along = 0.0;
-    float s = steps == 3 ? 0.035 : steps == 2 ? 0.06 : 0.2;
-    float grow = steps == 3 ? 3.4 : 7.0;
+    float s = steps >= 4 ? 0.03 : steps == 3 ? 0.035 : steps == 2 ? 0.06 : 0.2;
+    float grow = steps >= 4 ? 2.8 : steps == 3 ? 3.4 : 7.0;
     for (int k = 0; k < steps; k++) {
         vec3 at = p + sunDir * (along + s * 0.5);
         along += s;
         float e, low, ground, size, fire, shell;
         float sd = shapeAt(at, e, low, ground, size);
-        density(at, sd, size, e, low, ground, 0, fire, shell);
+        density(at, sd, size, e, low, ground, k == steps - 1 ? -1 : 0, fire, shell);
         float over = k == steps - 1 ? shell : shell - max(own, 0.0);
         depth += smoothstep(0.0, 0.08, over) * s;
         s *= grow;
@@ -431,7 +569,7 @@ void waveLayer(int k, vec3 ray, float far, vec3 lit) {
         float behind = rw - length(x.xz);
         float band = exp(-behind * behind / (w * w)) + (behind > 0.0 ? 0.35 * exp(-behind / (3.0 * w)) : 0.0);
         float across = k == 3 ? 1.0 - sat(x.y / th) : 1.0 - pow(sat(abs(x.y - level) / th), 2.0);
-        float patches = smoothstep(0.25, 0.75, texture(Noise, vec3(x.xz * 1.1, 0.2 * float(k) + Seed)).r);
+        float patches = smoothstep(0.25, 0.75, textureLod(Noise, vec3(x.xz * 1.1, 0.2 * float(k) + Seed), 0.0).r);
         depth += band * across * mix(0.2, 1.0, patches);
     }
     depth *= (tb - ta) / 6.0 * (k == 3 ? 10.0 : 16.0);
@@ -521,6 +659,8 @@ float gameFog(float at) {
 void main() {
     sunDir = normalize(SunDir);
     nightness = 1.0 - sat(dot(SunColor, vec3(0.33)) * 1.6);
+    flowNow = vec3(0.0);
+    footprint = 0.0;
     vec3 ray = normalize(worldRay);
     float far = 60.0;
     if (Pass == 3) {
@@ -585,7 +725,10 @@ void main() {
     float transmittance = 1.0;
     float t = enter;
     float outside = enter;   // the last distance found empty, or -1 once inside
-    for (int i = 0; i < 128 && t < leave; i++) {
+    int steps = int(QualitySteps.x + 0.5);
+    int halvings = int(QualitySteps.y + 0.5);
+    int frontLight = int(Quality.y + 0.5);
+    for (int i = 0; i < steps && t < leave; i++) {
         vec3 p = Eye + ray * t;
         float e, lowWeight, groundY, size;
         float sd = shapeAt(p, e, lowWeight, groundY, size);
@@ -597,7 +740,7 @@ void main() {
             continue;
         }
         // Fine close by, where a slice of a dense cloud would show as a flat sheet; coarser far off.
-        float stride = clamp(0.002 + t * 0.0055, 0.004, 0.07) * mix(1.6, 1.0, Detail);
+        float stride = clamp(0.002 + t * 0.0055, 0.004, 0.07) * mix(1.6, 1.0, Detail) * Quality.x;
         // The last step stops at what the ray meets: a sample past a wall a few blocks off (a cave's, a room's) drew
         // the ash outside on the wall, over everything above the horizon.
         float seg = min(stride, leave - t);
@@ -619,7 +762,12 @@ void main() {
             }
         }
         float fire, shell;
-        int quality = at < 4.0 ? 2 : 1;
+        // The smallest lobes and finest billows near enough to show, and only while the eye still sees through to
+        // the sample: deeper in they would change a shade hidden under the samples in front of it.
+        int quality = at < Quality.z && transmittance > 0.35 ? 2 : 1;
+        flowNow = flowAt(p, lowWeight);
+        // The angle a pixel of the ash's picture spans, about, times the distance.
+        footprint = at * 2.0 * RayScale.y / max(HalfSize.y, 1.0);
         float d = density(p, sd, size, e, lowWeight, groundY, quality, fire, shell);
         if (d <= 0.0) {
             // In the lobes' reach but outside them: on by about the distance to their surface.
@@ -631,7 +779,7 @@ void main() {
             // Just in from outside: the surface lies between the last empty sample and this one. Found by halving, so
             // an opaque cloud's edge is where it is and not where a step happened to land (which drew it in rings).
             float lo = outside, hi = at;
-            for (int b = 0; b < 4; b++) {
+            for (int b = 0; b < halvings; b++) {
                 float mid = 0.5 * (lo + hi);
                 vec3 q = Eye + ray * mid;
                 float e2, w2, g2, s2, f2, sh2;
@@ -656,7 +804,7 @@ void main() {
             float umbrellaShare = shapeUmbrella, ventShare = shapeVent, under = umbrellaUnder;
             // The front samples, the ones the eye sees, step to the sun three times (two inside a lobe's size);
             // the deeper ones, mostly hidden already, fewer.
-            float depth = sunDepth(p, transmittance > 0.6 ? 3 : transmittance > 0.3 ? 2 : 1, shell);
+            float depth = sunDepth(p, transmittance > 0.6 ? frontLight : transmittance > 0.3 ? 2 : 1, shell);
             vec2 shaded = underUmbrella(p);
             // The light through the ash keeps its own, softer extinction: thick enough to shade, not to blacken. A
             // crease loses a little of the sun's light too, the share scattered on into it from the lobes round it.
