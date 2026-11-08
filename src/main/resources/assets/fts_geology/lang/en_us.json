@@ -199,6 +199,12 @@
   "command.fts_geology.suitability.reason.transform": "  Strike-slip fault: no volcanism, but the fault conducts hot water upward.",
   "command.fts_geology.suitability.reason.interior": "  Stable plate interior: geothermally quiet.",
   "command.fts_geology.suitability.reason.unknown": "  Unknown setting.",
+  "command.fts_geology.magma.none": "No mapped magma body under %s, %s.",
+  "command.fts_geology.magma.failed": "Could not read the magma field at %s, %s.",
+  "command.fts_geology.magma.kind.plume": "Mantle plume",
+  "command.fts_geology.magma.kind.volcano": "Volcano",
+  "command.fts_geology.magma.body": "%s centred at %s, %s | roof to floor: %s to %s below ground | melt %s%% | %s °C | %s km³ | overpressure %s MPa | centre %s blocks away (%s)",
+  "command.fts_geology.magma.swarm": "Swarm comparison (1–6 km): legacy %s m/block gives %s–%s blocks, instrument scale %s m/block gives %s–%s blocks.",
   "command.fts_geology.suitability.reason.hotspot_basin": "  Mantle hotspot, inside a geyser basin: the densest thermal ground there is (Yellowstone's Upper Basin, Iceland's Haukadalur).",
   "command.fts_geology.suitability.reason.hotspot": "  Mantle hotspot: a plume burning through the plate. Geysers here cluster into basins - keep walking to find one.",
   "command.fts_geology.suitability.reason.hotspot_trail": "  Hotspot trail: a plume's old track, the way the plate is set to move. A cone or a hot spring is a little likelier here.",
@@ -1163,5 +1169,6 @@
   "subtitles.fts_geology.caldera_bomb": "Volcanic bomb strikes",
   "command.fts_geology.surface.catchup.status": "Surface catch-up: %s; dimension %s; %s done, %s left, %s deferred. Queue limit reached: %s (0 = no).",
   "command.fts_geology.surface.catchup.running": "running",
-  "command.fts_geology.surface.catchup.idle": "stopped"
+  "command.fts_geology.surface.catchup.idle": "stopped",
+  "command.fts_geology.magma.kind.yellowstone": "Yellowstone reservoir"
 }
