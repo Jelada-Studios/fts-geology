@@ -546,8 +546,8 @@ public final class RiverNetwork {
         // the nearest one. Weight falls as the fourth power of the distance, so along a lone river the nearest length
         // is all that counts; where two meet, the two blend across the junction instead of swapping there.
         double weight = 0, half = 0, water = 0, bed = 0, head = 0, cut = 0, fx = 0, fz = 0;
-        // WIDE_JOINS: the widest length whose own width takes this column in.
-        double cover = 0;
+        // WIDE_JOINS: how far past the nearest edge of any length's own width this column stands (negative inside).
+        double excess = Double.MAX_VALUE;
         double nearestWater = Double.NaN;
         boolean found = false;
         int bx0 = Math.floorDiv(x - (int) reach, BLOCK), bx1 = Math.floorDiv(x + (int) reach, BLOCK);
@@ -569,7 +569,7 @@ public final class RiverNetwork {
                     double dx = p.x + ax * t - x, dz = p.z + az * t - z;
                     double d2 = dx * dx + dz * dz;
                     if (d2 >= reach2) continue;
-                    if (!p.lake() && d2 <= p.halfWidth * p.halfWidth) cover = Math.max(cover, p.halfWidth);
+                    if (!p.lake()) excess = Math.min(excess, Math.sqrt(d2) - p.halfWidth);
                     if (d2 < bestD2) {
                         bestD2 = d2;
                         bestLake = p.lake();
@@ -609,10 +609,14 @@ public final class RiverNetwork {
             }
         }
         double hw = half / weight;
-        // A column inside a length's own width is in a channel at least that wide: at a junction the narrow river's
-        // last length no longer takes the wide one's width down to a waist (WIDE_JOINS).
-        if (cover > hw && !bestLake && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
-                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.WIDE_JOINS)) hw = cover;
+        // A column inside a length's own width is in the channel, and past it the bank rises from that edge: at a
+        // junction the narrow river's last length no longer takes the wide one's width down to a waist (WIDE_JOINS).
+        // The width is made so the distance past it is never more than past the nearest length's own edge, which
+        // changes smoothly: no step in the bank where one length's width takes over from another.
+        if (excess < Double.MAX_VALUE && !bestLake && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.WIDE_JOINS)) {
+            hw = Math.max(hw, Math.sqrt(bestD2) - Math.max(0.0, excess));
+        }
         return new At(Math.sqrt(bestD2), hw, w, b, head / weight, bestLake,
                 cut / weight, fx / weight, fz / weight, bestSunk);
     }

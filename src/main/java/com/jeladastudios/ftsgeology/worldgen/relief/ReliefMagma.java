@@ -25,10 +25,15 @@ public final class ReliefMagma {
 
     /** One conduit: its foot in the lens, its head under its place, how it wanders, how wide, and its sills. */
     record Conduit(double bx, double bz, double tx, double tz, double ax, double az, double lx, double lz, double px,
-                   double pz, double radius, int stop, double[] sills, long seed, int minX, int maxX, int minZ, int maxZ) {}
+                   double pz, double radius, int stop, double head, double[] sills, long seed, int minX, int maxX,
+                   int minZ, int maxZ) {}
 
-    /** The height the conduits start from (inside the lens) and the nominal height they reach their places at. */
-    private static final double FOOT = -54, HEAD = 150;
+    /**
+     * The height the conduits' way starts from (inside the lens) and the lowest they reach down to (the lens's floor:
+     * where the lens is thin the conduit still meets it). Each reaches under its place at its own head, the height it
+     * stops at under the caldera's floor.
+     */
+    private static final double FOOT = -54, FOOT_LOW = -59;
     /** How deep under a column's ground a conduit stops: at least, and the most more. */
     private static final int STOP_LEAST = 26, STOP_MORE = 14;
     /** How far a sill reaches out from its conduit, blocks, at the most, and how thick it is. */
@@ -94,6 +99,9 @@ public final class ReliefMagma {
             double lx = 22 + 22 * r01(cs, 3), lz = 22 + 22 * r01(cs, 4);
             double px = Math.PI * 2 * r01(cs, 5), pz = Math.PI * 2 * r01(cs, 6);
             int stop = STOP_LEAST + (int) Math.floor(STOP_MORE * r01(cs, 7));
+            // Under its place by the height it stops at under the caldera's floor (the floor near it, lower in its
+            // valleys: the head is reached a little under where the conduit is cut off at the latest).
+            double head = Math.max(FOOT + 60, ReliefYellowstone.floorY(s) - stop - 20);
             int count = 1 + (r01(cs, 8) < 0.5 ? 1 : 0);
             double[] sills = new double[count * 3];
             for (int k = 0; k < count; k++) {
@@ -104,22 +112,23 @@ public final class ReliefMagma {
             double wander = ax + az + 2 + SILL_REACH + h[2] + 2;
             int minX = (int) Math.floor(Math.min(bx, h[0]) - wander), maxX = (int) Math.ceil(Math.max(bx, h[0]) + wander);
             int minZ = (int) Math.floor(Math.min(bz, h[1]) - wander), maxZ = (int) Math.ceil(Math.max(bz, h[1]) + wander);
-            out[i] = new Conduit(bx, bz, h[0], h[1], ax, az, lx, lz, px, pz, h[2], stop, sills, cs, minX, maxX, minZ, maxZ);
+            out[i] = new Conduit(bx, bz, h[0], h[1], ax, az, lx, lz, px, pz, h[2], stop, head, sills, cs, minX, maxX,
+                    minZ, maxZ);
         }
         return out;
     }
 
-    /** How far up its way a height is, 0 at the foot to 1 at the nominal head. */
-    static double along(double y) {
-        double t = Math.max(0, Math.min(1, (y - FOOT) / (HEAD - FOOT)));
+    /** How far up its way a height is, 0 at the foot to 1 at its head (straight up under its place over that). */
+    static double along(Conduit c, double y) {
+        double t = Math.max(0, Math.min(1, (y - FOOT) / (c.head() - FOOT)));
         return t * t * (3 - 2 * t);
     }
 
     /** The conduit's middle at a height, {x, z}: from its foot to under its place, wandering on two slow waves. */
     static double[] middle(Conduit c, double y) {
-        double t = along(y);
+        double t = along(c, y);
         // The waves die out at the foot (in the lens) and stay on to its head.
-        double sway = Math.min(1, (y - FOOT) / 40.0);
+        double sway = Math.max(0, Math.min(1, (y - FOOT) / 40.0));
         double x = c.bx() + (c.tx() - c.bx()) * t
                 + sway * (c.ax() * Math.sin(y / c.lx() + c.px()) + 0.4 * c.ax() * Math.sin(y / (c.lx() * 0.37) + 2 * c.pz()));
         double z = c.bz() + (c.tz() - c.bz()) * t
@@ -129,7 +138,7 @@ public final class ReliefMagma {
 
     /** The conduit's half-width at a height: narrower as it climbs, its edge ragged. */
     static double width(Conduit c, double y) {
-        return c.radius() * (1 - 0.4 * along(y)) * (0.9 + 0.15 * Math.sin(y * 0.31 + c.px()));
+        return c.radius() * (1 - 0.4 * along(c, y)) * (0.9 + 0.15 * Math.sin(y * 0.31 + c.px()));
     }
 
     /**
@@ -138,7 +147,7 @@ public final class ReliefMagma {
      */
     static BlockState at(Conduit[] near, int x, int y, int z, int top) {
         for (Conduit c : near) {
-            if (y > top - c.stop() || y < FOOT) continue;
+            if (y > top - c.stop() || y < FOOT_LOW) continue;
             double[] m = middle(c, y);
             double dx = x + 0.5 - m[0], dz = z + 0.5 - m[1];
             double d2 = dx * dx + dz * dz;
