@@ -77,6 +77,11 @@ public final class VentPlug {
                 || s.is(ModBlocks.GEYSER_NOZZLE.get()) || s.is(ModBlocks.SINTER.get())
                 || s.is(ModBlocks.SINTER_SLAB.get()) || s.is(ModBlocks.SINTER_CRUST.get())
                 || s.is(ModBlocks.TRAVERTINE_RIM.get()) || s.is(ModBlocks.STEAM_VENT.get())) return false;
+        // Rock is the ground's own and stays where it is, unless a player laid it there to stop the vent: a cobble
+        // or obsidian lid is thrown like any other plug (the plug test of round 222 relied on it).
+        if (com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, p)) {
+            return !s.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF) && !s.hasProperty(BlockStateProperties.BED_PART);
+        }
         if (s.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD)
                 || s.is(net.minecraft.tags.BlockTags.BASE_STONE_NETHER)
                 || s.is(net.minecraftforge.common.Tags.Blocks.STONE)
