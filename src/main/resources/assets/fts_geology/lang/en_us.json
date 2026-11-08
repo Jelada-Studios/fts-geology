@@ -1175,5 +1175,13 @@
   "message.fts_geology.yellowstone.stage0": "The ground swells; the geysers stir.",
   "message.fts_geology.yellowstone.stage1": "Steam bursts from the ground; the geysers hurry.",
   "message.fts_geology.yellowstone.stage2": "The ground cracks; hot rock spatters.",
-  "message.fts_geology.yellowstone.stage3": "The caldera shakes; the eruption is close."
+  "message.fts_geology.yellowstone.stage3": "The caldera shakes; the eruption is close.",
+  "command.fts_geology.surface.catchup.auto": "Auto: %s; Chunky found: %s; automatic start: %s",
+  "command.fts_geology.surface.catchup.reason.off": "disabled",
+  "command.fts_geology.surface.catchup.reason.stopped": "stopped by hand",
+  "command.fts_geology.surface.catchup.reason.busy": "another job running",
+  "command.fts_geology.surface.catchup.reason.empty": "no waiting chunks",
+  "command.fts_geology.surface.catchup.reason.chunky": "Chunky running",
+  "command.fts_geology.surface.catchup.reason.quiet": "waiting for 30 quiet seconds",
+  "command.fts_geology.surface.catchup.reason.ready": "ready"
 }
