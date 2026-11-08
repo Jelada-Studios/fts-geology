@@ -203,6 +203,12 @@ public final class ReliefYellowstone {
         if (l == null) return Double.NaN;
         Site s = site;
         if (s == null) return Double.NaN; // cleared as the server closed
+        // Far off the river's line, past anything its wander (55 blocks each way at most) could bring in: none, without
+        // the noise. The river network asks this of every river column within the site's reach.
+        double[] raw = nearRiver(l[0], l[1]);
+        if (raw[0] > CANYON_HALF + 8 + 80 || raw[1] < TO_WALL - 60 - 80 || raw[1] > TO_WALL + LOWER_AT + 220 + 80) {
+            return Double.NaN;
+        }
         double[] near = riverAt(Relief.seed(), l[0], l[1], bx, bz);
         if (near[1] < TO_WALL - 60 || near[1] > TO_WALL + LOWER_AT + 220 || near[0] > CANYON_HALF + 8) return Double.NaN;
         double floor = s.level() + SWELL_RISE - FLOOR_DROP;
