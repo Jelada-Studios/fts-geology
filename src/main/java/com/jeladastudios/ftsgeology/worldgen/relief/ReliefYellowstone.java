@@ -319,7 +319,11 @@ public final class ReliefYellowstone {
         return Math.max(canyon, shore);
     }
 
-    /** The ring: 1 at the caldera's wall, its line wandering a little. */
+    /** The caldera floor's nominal height at a site, blocks (before its flows, domes and the cutting). */
+    static double floorY(Site s) {
+        return ReliefGround.SEA + (s.level() + SWELL_RISE - FLOOR_DROP) / ReliefGround.METRES_PER_BLOCK;
+    }
+
     /**
      * The top of the magma under the caldera at a column, blocks, or {@link Integer#MIN_VALUE} where there is none: a
      * lens on the world's floor under the middle four fifths of the ring, a few blocks thick at its edge and some
@@ -353,6 +357,7 @@ public final class ReliefYellowstone {
         return net.minecraft.world.level.block.Blocks.BLACKSTONE.defaultBlockState();
     }
 
+    /** The ring: 1 at the caldera's wall, its line wandering a little. */
     static double ring(double u, double v) {
         double e = Math.sqrt(u * u / (HALF_LONG * HALF_LONG) + v * v / (HALF_ACROSS * HALF_ACROSS));
         double a = Math.atan2(v / HALF_ACROSS, u / HALF_LONG);
