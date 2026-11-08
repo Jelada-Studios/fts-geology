@@ -13,7 +13,7 @@ class CalderaShockTest {
         assertEquals(0, CalderaShock.strength(CalderaShock.REACH), 1e-9);
         assertEquals(0, CalderaShock.strength(CalderaShock.REACH * 2), 1e-9);
         assertTrue(CalderaShock.strength(CalderaShock.FELL) > CalderaShock.strength(CalderaShock.STRIP));
-        // The wave reaches the edge of its damage within a couple of minutes of the blast.
-        assertTrue(CalderaShock.REACH / CalderaTimeline.WAVE_BLOCKS_PER_SECOND < 120);
+        // The wave reaches the edge of its damage within half a minute of the blast.
+        assertTrue(CalderaTimeline.waveReaches(CalderaShock.REACH) < 30);
     }
 }

@@ -11,6 +11,23 @@ class CalderaSightTest {
     private static final CalderaSight.Ground RIDGE = (x, z) -> 70 + 130 * Math.max(0, 1 - Math.abs(x - 1_050) / 250);
 
     @Test
+    void theCloudHidesWhatIsBehindItsColumnAndOverItsUmbrella() {
+        // The eye 3 km south at the ground; a full column 4 km high, an umbrella 5 km across.
+        double top = 4_000, umbrella = 5_000;
+        // Behind the column, low: hidden.
+        assertTrue(CalderaSight.throughCloud(0, 0, 3_000, 0, 800, -1_500, top, 1, umbrella, 0, 0, 1) < 0.1f);
+        // In front of the column, between it and the eye: seen.
+        assertEquals(1f, CalderaSight.throughCloud(0, 0, 3_000, 0, 400, 1_200, top, 1, umbrella, 0, 0, 1), 1e-6);
+        // Off to the side: seen.
+        assertEquals(1f, CalderaSight.throughCloud(0, 0, 3_000, 2_000, 600, -500, top, 1, umbrella, 0, 0, 1), 1e-6);
+        // Over the umbrella, seen from under it: hidden.
+        assertTrue(CalderaSight.throughCloud(0, 0, 3_000, 500, 3_600, 0, top, 1, umbrella, 0, 0, 1) < 0.1f);
+        // No cloud yet, or none left: everything in sight.
+        assertEquals(1f, CalderaSight.throughCloud(0, 0, 3_000, 0, 800, -1_500, top, 1, umbrella, 0, 0, 0), 1e-6);
+        assertEquals(1f, CalderaSight.throughCloud(0, 0, 3_000, 0, 800, -1_500, 0, 1, 0, 0, 0, 1), 1e-6);
+    }
+
+    @Test
     void ridgeHidesWhatIsLowBehindIt() {
         // The eye on the ground at 0; a puff low over the ground beyond the ridge, and one high over it.
         assertEquals(0f, CalderaSight.visibility(RIDGE, 260, 0, 72, 0, 2_500, 100, 0, 16));

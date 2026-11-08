@@ -27,7 +27,7 @@ uniform vec4 Clock;     // seconds since the start, seconds since the main blast
 uniform float Opacity;
 uniform float Seed;
 uniform float Detail;
-uniform float WaveSpeed;
+uniform float WaveFront;   // how far the pressure wave has run (CalderaTimeline.waveFront)
 uniform float TerrainGlow;
 uniform float AshDark;  // how far the light map has already taken the daylight down under the ash (ClientAshSky)
 uniform vec3 SunDir;
@@ -371,7 +371,7 @@ void waveLayer(int k, vec3 ray, float far, vec3 lit) {
     float age = Clock.y;
     float life = k == 3 ? 80.0 : 55.0;
     if (age <= 0.2 || age >= life) return;
-    float rw = WaveSpeed * age;
+    float rw = WaveFront;
     float w = 0.05 + 0.08 * rw;
     float level = k == 0 ? 0.32 : k == 1 ? 1.0 : k == 2 ? 1.85 : 0.0;
     float th = k == 3 ? 0.035 + 0.04 * exp(-age / 20.0) : 0.03 + 0.012 * float(k);
@@ -445,6 +445,19 @@ float skyOpen(vec3 at) {
     return smoothstep(-3.5, -1.5, blocks.y + MaskCorner.y - top);
 }
 
+// How far a point lies over the ground's top in the mask (blocks, negative under it); 0 where nothing is known.
+float buried(vec3 at) {
+    vec3 blocks = at * 1000.0;
+    vec2 cell = (blocks.xz - MaskCorner.xz - 0.5) / MaskCell;
+    ivec2 size = textureSize(SurfaceMask, 0);
+    if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= float(size.x - 1) || cell.y >= float(size.y - 1)) return 0.0;
+    ivec2 c = ivec2(floor(cell));
+    vec2 f = cell - floor(cell);
+    float t00 = maskTop(c), t10 = maskTop(c + ivec2(1, 0)), t01 = maskTop(c + ivec2(0, 1)), t11 = maskTop(c + ivec2(1, 1));
+    if (min(min(t00, t10), min(t01, t11)) < 1.0) return 0.0;
+    return blocks.y + MaskCorner.y - mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
+}
+
 // What the eruption does to the terrain seen at offset from the eye: the flash and, after dark, the fire light it;
 // by day the umbrella's shadow darkens it. Returned as a colour and the share of it laid over the terrain.
 // Every term is a function of the terrain's place in the world alone (its distance from the vent, the sun's way through
@@ -485,8 +498,10 @@ vec4 groundLight(vec3 offset) {
 // mod's fog) lies over the cloud too, as it lies over the terrain.
 float gameFog(float at) {
     if (CloudFogEnd <= 0.0) return 0.0;
-    float thick = 1.0 - smoothstep(0.55, 0.9, CloudFogEnd / max(Reach * 1000.0, 1.0));
-    return thick * smoothstep(CloudFogStart, max(CloudFogEnd, CloudFogStart + 1.0), at * 1000.0);
+    // Only a fog well inside the render distance counts (a mist, water, blindness): the ash's own haze over the
+    // terrain, a quarter or so short of it, must not wash the cloud out to one flat colour. Never the whole of it.
+    float thick = 1.0 - smoothstep(0.2, 0.35, CloudFogEnd / max(Reach * 1000.0, 1.0));
+    return 0.85 * thick * smoothstep(CloudFogStart, max(CloudFogEnd, CloudFogStart + 1.0), at * 1000.0);
 }
 
 void main() {
@@ -504,6 +519,10 @@ void main() {
         fragColor = vec4(light.rgb * light.a, light.a) * Opacity;
         return;
     }
+    // An eye well under the ground (a cave, a cellar) sees none of it where the depth cannot say so: under a shader
+    // pack the depth read here need not be the terrain's. The game's own late pass has the walls' depth. Well under:
+    // the mask's top counts leaves and roofs, and under a tree or in a house the eruption is still seen.
+    if (Pass == 2 && buried(Eye) < -12.0) discard;
     if (Pass != 0) {
         // The depth texel under this pixel's middle, found the same way the blit finds it for this texel, so the blit
         // can tell which of the ash's texels saw the same surface as the screen's pixel.
@@ -569,8 +588,18 @@ void main() {
         }
         // Fine close by, where a slice of a dense cloud would show as a flat sheet; coarser far off.
         float stride = clamp(0.002 + t * 0.0055, 0.004, 0.07) * mix(1.6, 1.0, Detail);
-        float at = t + stride * jitter;
+        // The last step stops at what the ray meets: a sample past a wall a few blocks off (a cave's, a room's) drew
+        // the ash outside on the wall, over everything above the horizon.
+        float seg = min(stride, leave - t);
+        float at = t + seg * jitter;
         p = Eye + ray * at;
+        // Nothing under the ground: in a cave the rays reach no ash through the rock, and under a pack, whose depth
+        // need not be the terrain's, the ground current does not spread over the hills it runs behind.
+        if (skyOpen(p) < 0.5) {
+            outside = at;
+            t += stride;
+            continue;
+        }
         sd = shapeAt(p, e, lowWeight, groundY, size);
         for (int k = 0; k < 4; k++) {
             if (waveA[k] > 0.0 && waveT[k] <= at) {
@@ -645,7 +674,7 @@ void main() {
             // cloud greys as the far terrain does, warm at sunset, dark in rain), and under a fog closing in it is
             // lost in that fog as the terrain is.
             c = mix(c, haze, max(1.0 - exp(-at * 0.06), gameFog(at)));
-            float alpha = 1.0 - exp(-d * SIGMA * stride);
+            float alpha = 1.0 - exp(-d * SIGMA * seg);
             colour += c * alpha * transmittance;
             transmittance *= 1.0 - alpha;
             if (transmittance < 0.02) break;

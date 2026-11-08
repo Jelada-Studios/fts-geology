@@ -147,7 +147,7 @@
       ]
     },
     {
-      "name": "WaveSpeed",
+      "name": "WaveFront",
       "type": "float",
       "count": 1,
       "values": [

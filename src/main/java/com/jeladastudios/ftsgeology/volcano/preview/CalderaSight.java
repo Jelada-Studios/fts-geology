@@ -27,6 +27,62 @@ public final class CalderaSight {
 
     private CalderaSight() {}
 
+    /** Places read along a line through the cloud ({@link #throughCloud}). */
+    private static final int CLOUD_SAMPLES = 16;
+
+    /**
+     * How much of a point the eruption's own cloud leaves in sight, 0 to 1: its main column and its umbrella, the shapes
+     * the cloud shader draws (caldera_cloud.fsh, columnShape and umbrellaShape, without their lobes), which are opaque
+     * where they are thick. A bomb behind the column or over the umbrella is hidden; one in front of it, or that has
+     * just left it on the near side, is not. The line is read from the eye to a little short of the point, so a bomb in
+     * the column's skin is still seen leaving it. Positions are blocks from the main vent, at its height.
+     *
+     * @param top the column's top, blocks (0 before it rises)
+     * @param linger how much of the column is left as it wanes, 0 to 1
+     * @param umbrella the umbrella's radius, blocks (0 before it spreads)
+     * @param driftX the wind's carry of the high cloud, blocks
+     * @param opacity the whole cloud's opacity, 0 to 1
+     */
+    public static float throughCloud(double ex, double ey, double ez, double px, double py, double pz,
+                                     double top, double linger, double umbrella, double driftX, double driftZ,
+                                     double opacity) {
+        if (opacity <= 0) return 1;
+        final double unit = 1_000;
+        double covered = 0;
+        for (int k = 0; k < CLOUD_SAMPLES; k++) {
+            double f = (k + 0.5) / CLOUD_SAMPLES * 0.93;
+            double x = (ex + (px - ex) * f) / unit, y = (ey + (py - ey) * f) / unit, z = (ez + (pz - ez) * f) / unit;
+            double inside = Math.max(column(x, y, z, top / unit, linger, driftX / unit, driftZ / unit),
+                    umbrella(x, y, z, umbrella / unit, driftX / unit, driftZ / unit));
+            // A soft edge some 40 blocks deep, so a trail slipping behind the column fades rather than winks out.
+            covered = Math.max(covered, Math.min(1, Math.max(0, inside / 0.04)));
+            if (covered >= 1) break;
+        }
+        return (float) (1 - 0.95 * covered * Math.min(1, opacity));
+    }
+
+    /** How far inside the main column a point is, units (negative outside). */
+    static double column(double x, double y, double z, double top, double linger, double driftX, double driftZ) {
+        if (top <= 0 || linger <= 0) return -10;
+        double yc = Math.max(0, Math.min(top, y));
+        double k = yc / 4.0;
+        double cx = driftX * k * k * 0.5, cz = driftZ * k * k * 0.5;
+        double r = (0.30 + 0.15 * yc) * linger;
+        double dy = (y - yc) * 1.15;
+        return r - Math.sqrt((x - cx) * (x - cx) + dy * dy + (z - cz) * (z - cz));
+    }
+
+    /** How far inside the umbrella a point is, units (negative outside). */
+    static double umbrella(double x, double y, double z, double u, double driftX, double driftZ) {
+        if (u <= 0.02) return -10;
+        double mx = x - driftX * 0.55, mz = z - driftZ * 0.55;
+        double rho = Math.sqrt(mx * mx + mz * mz);
+        double e = rho / u;
+        double th = 0.16 + 0.30 * Math.sqrt(Math.max(0, 1 - e * e)) * Math.min(1, u * 1.5);
+        double mid = 2.7 + 0.15 * (1 - Math.min(e, 1));
+        return Math.min(th - Math.abs(y - mid), (u - rho) * 0.7);
+    }
+
     /** The ground's top at a column, blocks, as a heightmap has it; NaN where it is not known. */
     @FunctionalInterface
     public interface Ground {

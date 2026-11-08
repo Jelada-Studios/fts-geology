@@ -165,7 +165,7 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("InverseProjection").set(INVERSE_PROJECTION);
         shader.safeGetUniform("ViewToWorld").set(VIEW_TO_WORLD);
         shader.safeGetUniform("RayScale").set(1 / projection.m00(), 1 / projection.m11());
-        shader.safeGetUniform("WaveSpeed").set(units(CalderaTimeline.WAVE_BLOCKS_PER_SECOND));
+        shader.safeGetUniform("WaveFront").set(units(CalderaTimeline.waveFront(frame.blastSeconds())));
         shader.safeGetUniform("Eye").set(units(x), units(y), units(z));
         double drift = Math.max(0, Math.min(age, 4_000));
         shader.safeGetUniform("Drift").set(units(scene.windX() * drift), units(scene.windZ() * drift));
@@ -477,7 +477,7 @@ public final class ClientCalderaPreview {
     private static long waveHeard = Long.MIN_VALUE;
 
     /**
-     * The pressure wave reaching the viewer, at the speed of sound from the main vent: the view shakes, more the
+     * The pressure wave reaching the viewer, as fast as its front runs from the main vent: the view shakes, more the
      * nearer, and a deep boom with a roll of thunder and the ground's rumble. Once a scene; not when the scene was
      * started past that moment.
      */
@@ -486,7 +486,7 @@ public final class ClientCalderaPreview {
         if (waveHeard == key) return;
         double distance = Math.sqrt(eye.distanceToSqr(scene.origin().getX() + 0.5, scene.origin().getY(),
                 scene.origin().getZ() + 0.5));
-        double late = frame.blastSeconds() - distance / CalderaTimeline.WAVE_BLOCKS_PER_SECOND;
+        double late = frame.blastSeconds() - CalderaTimeline.waveReaches(distance);
         if (late < 0) return;
         waveHeard = key;
         if (late > 4) return;

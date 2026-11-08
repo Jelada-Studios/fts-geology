@@ -58,6 +58,25 @@ class CalderaTimelineTest {
     }
 
     @Test
+    void pressureFrontSlowsFromItsStart() {
+        assertEquals(0, CalderaTimeline.waveFront(-3), 1e-9);
+        assertEquals(1168.9, CalderaTimeline.waveFront(10), 0.1);
+        assertEquals(1978.2, CalderaTimeline.waveFront(20), 0.1);
+        // Faster than sound at the scale throughout, and slowing.
+        double before = 0, step = Double.MAX_VALUE;
+        for (int s = 1; s <= 120; s++) {
+            double now = CalderaTimeline.waveFront(s);
+            assertTrue(now - before > CalderaTimeline.WAVE_BLOCKS_PER_SECOND);
+            assertTrue(now - before <= step + 1e-9);
+            step = now - before;
+            before = now;
+        }
+        for (double d : new double[]{1, 900, 2_500, 12_000}) {
+            assertEquals(d, CalderaTimeline.waveFront(CalderaTimeline.waveReaches(d)), 0.01);
+        }
+    }
+
+    @Test
     void fireAndGlowLastButWeaken() {
         var early = CalderaTimeline.at(IGNITION + 100);
         var late = CalderaTimeline.at(IGNITION + 7_000);
