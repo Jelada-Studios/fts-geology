@@ -359,6 +359,9 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         private final int[] top;
         private final com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.Column[] columns =
                 new com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.Column[256];
+        /** Each column's top of the magma under Yellowstone's caldera (ReliefYellowstone.magmaTop), read once. */
+        private final int[] magma = new int[256];
+        private final boolean yellowstone = ReliefYellowstone.enabled();
 
         Deep(RandomState random, BlockState stone, int minX, int minZ, int[] top) {
             bedrock = random.getOrCreateRandomFactory(net.minecraft.resources.ResourceLocation.withDefaultNamespace("bedrock_floor"));
@@ -369,16 +372,22 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
             this.minX = minX;
             this.minZ = minZ;
             this.top = top;
+            java.util.Arrays.fill(magma, Integer.MAX_VALUE);
         }
 
         /** Whether anything but plain stone can lie deep in the chunk. */
         boolean rock() {
-            return lithology;
+            return lithology || yellowstone;
         }
 
         BlockState at(int k, int y, com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.Cursor cur) {
             int x = minX + (k >> 4), z = minZ + (k & 15);
             if (y < -59 && (y <= -64 || bedrock.at(x, y, z).nextFloat() < (-59 - y) / 5.0)) return BEDROCK;
+            // The magma under Yellowstone's caldera, on the world's floor.
+            if (yellowstone && y < -40) {
+                if (magma[k] == Integer.MAX_VALUE) magma[k] = ReliefYellowstone.magmaTop(x, z);
+                if (y <= magma[k]) return ReliefYellowstone.magmaAt(x, y, z);
+            }
             if (lithology) {
                 var c = columns[k];
                 if (c == null) {

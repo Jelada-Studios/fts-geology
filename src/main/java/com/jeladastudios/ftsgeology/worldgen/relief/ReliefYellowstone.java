@@ -314,6 +314,39 @@ public final class ReliefYellowstone {
     }
 
     /** The ring: 1 at the caldera's wall, its line wandering a little. */
+    /**
+     * The top of the magma under the caldera at a column, blocks, or {@link Integer#MIN_VALUE} where there is none: a
+     * lens on the world's floor under the middle four fifths of the ring, a few blocks thick at its edge and some
+     * fourteen in its middle, its top uneven. The real reservoir lies five kilometres and more down, far under any floor
+     * this world has; this is its sign where a miner can reach it.
+     */
+    public static int magmaTop(int x, int z) {
+        double[] l = local(x, z);
+        if (l == null || l[2] >= MAGMA_EXTENT) return Integer.MIN_VALUE;
+        double inner = ReliefGround.smooth((MAGMA_EXTENT - l[2]) / MAGMA_EXTENT);
+        double thick = 3 + 11 * inner + 3 * Simplex.fbm(Relief.seed() ^ 0x3A63AL, x, z, 24, 2, 0.5);
+        if (thick < 1) return Integer.MIN_VALUE;
+        return MAGMA_FLOOR + (int) Math.round(thick);
+    }
+
+    /** How far out under the ring the magma lens reaches, as a share of the ring; and the height it lies on. */
+    private static final double MAGMA_EXTENT = 0.8;
+    private static final int MAGMA_FLOOR = -60;
+
+    /**
+     * What the magma lens is at a block under its top: mostly magma blocks, with basalt and blackstone where it has
+     * crusted, and pockets of lava, a few blocks across, where it is still molten.
+     */
+    public static net.minecraft.world.level.block.state.BlockState magmaAt(int x, int y, int z) {
+        long h = com.jeladastudios.ftsgeology.util.SeedHash.hash(Relief.seed() ^ 0x3A63BL, x >> 1, z >> 1, y >> 1);
+        double r = com.jeladastudios.ftsgeology.util.SeedHash.rand01(h);
+        double pocket = Simplex.fbm(Relief.seed() ^ 0x3A63CL, x + y * 3.7, z - y * 2.3, 6, 1, 0.5);
+        if (pocket > 0.45) return net.minecraft.world.level.block.Blocks.LAVA.defaultBlockState();
+        if (r < 0.62) return net.minecraft.world.level.block.Blocks.MAGMA_BLOCK.defaultBlockState();
+        if (r < 0.84) return net.minecraft.world.level.block.Blocks.BASALT.defaultBlockState();
+        return net.minecraft.world.level.block.Blocks.BLACKSTONE.defaultBlockState();
+    }
+
     static double ring(double u, double v) {
         double e = Math.sqrt(u * u / (HALF_LONG * HALF_LONG) + v * v / (HALF_ACROSS * HALF_ACROSS));
         double a = Math.atan2(v / HALF_ACROSS, u / HALF_LONG);

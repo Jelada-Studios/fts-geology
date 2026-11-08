@@ -2645,6 +2645,8 @@ final class RiverPieces {
             if (fall < POOL_FALL * h) continue;
             if (q < n && qw[q] - qw[q + 1] > fall * 0.5) continue;
             double dig = Math.min(POOL_DIG * fall, shapes ? POOL_DIG_SHAPED : POOL_DIG_MAX * h);
+            // Under a designed fall (Yellowstone's), a plunge pool half as deep as the fall is high.
+            if (!Double.isNaN(ground.designedWater(qx[q], qz[q]))) dig = Math.min(DESIGNED_POOL * fall, DESIGNED_POOL_MAX);
             pools.increment();
             for (int k = q; k <= Math.min(n, q + POOL_RUN - 1); k++) {
                 wide[k] = poolWide();
@@ -2670,21 +2672,20 @@ final class RiverPieces {
             double bedS = qw[q] - depth - deeper[q], bedE = qw[q + 1] - depth - deeper[q + 1];
             double cutS = gorge(qg[q], qw[q], bedS, hw), cutE = gorge(qg[q + 1], qw[q + 1], bedE, hw);
             if (cutS > 0) gorges.increment();
-            // A designed fall inside this length: the water held level to the lip and dropped in one block there, so it
-            // comes down as a fall and not as a slope of water the length long.
+            // A designed fall inside this length: the water held level to the lip and dropped there at once, so it comes
+            // down as a fall and not as a slope of water the length long. Two lengths meeting at the lip, the upper at
+            // the upper water, the lower at the lower: a length between them falling across a block was the nearest to
+            // the columns beside the lip, which took a level part way down from it, a step of water hung beside the fall.
             double lip = fallAt(qx[q], qz[q], qx[q + 1], qz[q + 1], qw[q], qw[q + 1]);
             if (!Double.isNaN(lip)) {
-                double ux = qx[q + 1] - qx[q], uz = qz[q + 1] - qz[q], ul = Math.max(1e-6, Math.hypot(ux, uz));
-                double a = Math.max(0, lip - 0.5 / ul), b = Math.min(1, lip + 0.5 / ul);
-                float ax = (float) (qx[q] + ux * a), az = (float) (qz[q] + uz * a);
-                float bx = (float) (qx[q] + ux * b), bz = (float) (qz[q] + uz * b);
+                double ux = qx[q + 1] - qx[q], uz = qz[q + 1] - qz[q];
+                float ax = (float) (qx[q] + ux * lip), az = (float) (qz[q] + uz * lip);
                 float hwf = (float) hw, head = (float) (lenIn + step * q);
                 pts.add(new RiverNetwork.Point((float) qx[q], (float) qz[q], ax, az, (float) qw[q], (float) qw[q],
                         (float) bedS, (float) bedS, hwf, head, (float) cutS, (float) cutS, kind, (byte) 0, Long.MIN_VALUE));
-                pts.add(new RiverNetwork.Point(ax, az, bx, bz, (float) qw[q], (float) qw[q + 1],
-                        (float) bedS, (float) bedE, hwf, (float) (head + step * a), (float) cutS, (float) cutE, kind, (byte) 0, Long.MIN_VALUE));
-                pts.add(new RiverNetwork.Point(bx, bz, (float) qx[q + 1], (float) qz[q + 1], (float) qw[q + 1], (float) qw[q + 1],
-                        (float) bedE, (float) bedE, hwf, (float) (head + step * b), (float) cutE, (float) cutE, kind, (byte) 0, Long.MIN_VALUE));
+                pts.add(new RiverNetwork.Point(ax, az, (float) qx[q + 1], (float) qz[q + 1], (float) qw[q + 1],
+                        (float) qw[q + 1], (float) bedE, (float) bedE, hwf, (float) (head + step * lip), (float) cutE,
+                        (float) cutE, kind, (byte) 0, Long.MIN_VALUE));
                 designedFalls.increment();
                 continue;
             }
@@ -2720,6 +2721,8 @@ final class RiverPieces {
 
     /** The least drop over one length that is laid as a fall at its lip rather than as a slope, blocks. */
     private static final double DESIGNED_FALL = 2.0;
+    /** A designed fall's plunge pool: this share of the fall deep, at most this many blocks. */
+    private static final double DESIGNED_POOL = 0.5, DESIGNED_POOL_MAX = 6.0;
 
     /** The lengths laid, marked with the node whose river they carry. */
     private static List<RiverNetwork.Point> tag(List<RiverNetwork.Point> pts, long node) {

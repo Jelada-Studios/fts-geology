@@ -129,65 +129,6 @@ public final class TravertineTerraces {
         return build(level, x, z, SeedHash.hash(level.getSeed(), x, z, SALT + 2), true, java.util.List.of());
     }
 
-    /**
-     * Yellowstone's Mammoth terraces: a hillside of them round {@code x, z}, out to {@code reach} blocks. Each chunk of it
-     * lays its own share from its own surface pass, as the natural stairs do -- one stair at its own site, on any rock,
-     * sharing the slope with its neighbours' -- and whitens its own columns with old dry travertine; so nothing is
-     * written further out than a stair of its own would be.
-     */
-    public static boolean mammothChunk(ServerLevel level, ChunkPos cp, int x, int z, int reach) {
-        double off = Math.hypot(cp.getMiddleBlockX() - x, cp.getMiddleBlockZ() - z);
-        if (off > reach + 8) return false;
-        long seed = level.getSeed();
-        int[] s = site(seed, cp.x, cp.z);
-        java.util.List<int[]> others = new java.util.ArrayList<>();
-        // A stair every third chunk each way: one a chunk, or one every other, they shared the slope out so finely
-        // that none had room.
-        boolean mine = Math.floorMod(cp.x, 3) == 0 && Math.floorMod(cp.z, 3) == 0;
-        for (int cx = cp.x - 6; cx <= cp.x + 6; cx++) {
-            for (int cz = cp.z - 6; cz <= cp.z + 6; cz++) {
-                if (cx == cp.x && cz == cp.z || Math.floorMod(cx, 3) != 0 || Math.floorMod(cz, 3) != 0) continue;
-                if (Math.hypot(cx * 16 + 8 - x, cz * 16 + 8 - z) <= reach) others.add(site(seed, cx, cz));
-            }
-        }
-        boolean built = mine && off <= reach && build(level, s[0], s[1], SeedHash.hash(seed, s[0], s[1], SALT + 2), true, others);
-        whiten(level, cp, x, z, reach + 8);
-        return built;
-    }
-
-    /**
-     * The dry old travertine between the live stairs, in one chunk: the hillside white and grey, thinning out at its
-     * edge, where grass and trees stood. The stairs themselves are left as they are.
-     */
-    private static void whiten(ServerLevel level, ChunkPos cp, int x, int z, int reach) {
-        BlockState old = ModBlocks.TRAVERTINE.get().defaultBlockState(), white = Blocks.CALCITE.defaultBlockState();
-        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        long seed = level.getSeed();
-        for (int px = cp.getMinBlockX(); px <= cp.getMaxBlockX(); px++) {
-            for (int pz = cp.getMinBlockZ(); pz <= cp.getMaxBlockZ(); pz++) {
-                double d = Math.hypot(px - x, pz - z) / reach;
-                // Its edge ragged at the rim only: inside, the hillside is white all over, as the real one is.
-                double edge = d + 0.2 * (SeedHash.rand01(SeedHash.hash(seed, px >> 2, pz >> 2, SALT + 7)) - 0.5) * d;
-                if (d > 0.95) continue;
-                int g = TerrainProbe.groundY(level, px, pz);
-                if (g == Integer.MIN_VALUE) continue;
-                // No tree stands on it: the hot water killed them, and they are long gone.
-                for (int y = g + 1; y < g + 30; y++) {
-                    BlockState t = level.getBlockState(m.set(px, y, pz));
-                    if (t.isAir()) continue;
-                    if (!TerrainProbe.isTreePart(t) && !TerrainProbe.isVegetation(t)) break;
-                    level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
-                }
-                if (edge > 0.85) continue;
-                BlockState top = level.getBlockState(m.set(px, g, pz));
-                if (!top.is(Blocks.GRASS_BLOCK) && !top.is(Blocks.DIRT) && !top.is(Blocks.PODZOL) && !top.is(Blocks.COARSE_DIRT)) continue;
-                boolean pale = SeedHash.rand01(SeedHash.hash(seed, px, pz, SALT + 8)) < 0.3;
-                level.setBlock(m.set(px, g, pz), pale ? white : old, FLAGS);
-                if (level.getBlockState(m.set(px, g - 1, pz)).is(Blocks.DIRT)) level.setBlock(m, old, FLAGS);
-            }
-        }
-    }
-
     /** Limestone or marble for the site's first rock, and a fall of one in eight off it. */
     static boolean fits(ServerLevel level, int x, int z, java.util.List<int[]> others) {
         int g = TerrainProbe.groundY(level, x, z);
@@ -228,7 +169,7 @@ public final class TravertineTerraces {
     }
 
     /** What a column may not be built on or cut: a build, a block entity, the floor of the world, ice, a geothermal feature. */
-    private static boolean untouchable(BlockState s) {
+    static boolean untouchable(BlockState s) {
         return s.hasBlockEntity() || EruptionHandler.isPlayerPlaced(s) || s.is(Blocks.BEDROCK) || s.is(BlockTags.ICE)
                 || s.is(ModBlocks.HOT_SPRING.get()) || s.is(ModBlocks.GEYSER_NOZZLE.get()) || s.is(ModBlocks.STEAM_VENT.get())
                 || s.is(ModBlocks.MUD_POT.get()) || s.is(ModBlocks.TRAVERTINE_RIM.get());
