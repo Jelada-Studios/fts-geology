@@ -319,7 +319,8 @@ public final class CalderaAftermath {
         double nz = Math.max(cz * 16 - oz, Math.min(0, cz * 16 + 15 - oz));
         int parts = 0;
         if (Math.hypot(nx, nz) <= CalderaShock.REACH) parts |= SHOCK;
-        if (CalderaFallout.inCurrent(nx, nz, finalFront()) <= CalderaFallout.BEHIND) parts |= CURRENT;
+        // Out to where its wall touched: the edge it burnt and did not bury is the current's too.
+        if (CalderaFallout.inCurrent(nx, nz, finalFront(), turn) <= CalderaFallout.BURN) parts |= CURRENT;
         // The collapse wherever any column of the chunk may lie inside the ring (its outer step too).
         if (CalderaCollapse.reaches(cx, cz, ox, oz, scale, turn)) parts |= COLLAPSE;
         if (Math.hypot(nx, nz) <= ASH_REACH) parts |= ASH;
@@ -400,7 +401,7 @@ public final class CalderaAftermath {
         if ((todo & SHOCK) != 0) CalderaShock.sweep(level, cx, cz, ox, oz);
         if ((todo & CURRENT) != 0) {
             java.util.BitSet swept = k.partly != null ? k.partly.remove(key(cx, cz)) : null;
-            CalderaFallout.sweepRest(level, cx, cz, ox, oz, finalFront(), swept, rng);
+            CalderaFallout.sweepRest(level, cx, cz, ox, oz, finalFront(), k.turn, swept, rng);
         }
         if ((todo & COLLAPSE) != 0) {
             CalderaCollapse.sinkWhole(level, cx, cz, ox, oz, k.seed, k.scale, k.turn, jolts);

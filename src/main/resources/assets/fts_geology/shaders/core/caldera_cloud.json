@@ -10,6 +10,9 @@
     },
     {
       "name": "SurfaceMask"
+    },
+    {
+      "name": "CoarseMask"
     }
   ],
   "uniforms": [
@@ -236,6 +239,15 @@
       ]
     },
     {
+      "name": "CurrentTurn",
+      "type": "float",
+      "count": 2,
+      "values": [
+        1,
+        0
+      ]
+    },
+    {
       "name": "Linger",
       "type": "float",
       "count": 2,
@@ -285,6 +297,14 @@
       "count": 1,
       "values": [
         0
+      ]
+    },
+    {
+      "name": "CoarseCell",
+      "type": "float",
+      "count": 1,
+      "values": [
+        32.0
       ]
     }
   ]

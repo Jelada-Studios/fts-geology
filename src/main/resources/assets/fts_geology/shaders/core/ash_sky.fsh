@@ -61,14 +61,20 @@ void main() {
         float t = min(above / ray.y, 400000.0);
         vec2 at = LayerOffset + ray.xz * t / LayerScale;
         float n = fbm(at);
+        // A second, finer read: the billows' lumps on the deck, so it reads as cloud and not as a tinted sky.
+        float lump = fbm(at * 3.1 + vec2(17.3, 4.1));
         // Far off, towards the horizon, the sheet is lost in the haze under it.
         float near = exp(-t / 60000.0) * smoothstep(0.0, 0.10, abs(ray.y));
-        // Thick, an overcast all over with darker and paler patches; thin, only its thicker streaks.
-        float cover = smoothstep(0.62 - 0.62 * Layer, 0.85 - 0.3 * Layer, n);
+        // Thick, a broken overcast all over, a few rifts in it; thin, only its thicker streaks.
+        float body = n * 0.75 + lump * 0.25;
+        float cover = smoothstep(0.55 - 0.45 * Layer, 0.78 - 0.25 * Layer, body);
         float seen = cover * near * min(1.0, Layer * 1.6);
-        vec3 sheet = AshColor * mix(0.72, 1.18, n);
-        colour = mix(colour, sheet, seen * 0.9);
-        alpha = max(alpha, seen * 0.85);
+        // Lit from over it: the thick of each lump paler, its thin edges and the rifts' walls dark; the ash's brown
+        // in it. Against the darkened sky behind it the deck stands out as a ceiling of ash.
+        float relief = smoothstep(0.35, 0.9, lump) - 0.5 * (1.0 - cover);
+        vec3 sheet = AshColor * mix(0.62, 1.55, clamp(0.5 * n + 0.6 * relief, 0.0, 1.0));
+        colour = mix(colour * 0.82, sheet, seen * 0.95);
+        alpha = max(alpha, seen * 0.92);
     }
     fragColor = vec4(colour, alpha);
 }

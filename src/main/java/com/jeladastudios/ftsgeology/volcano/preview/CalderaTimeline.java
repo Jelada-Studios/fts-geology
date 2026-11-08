@@ -46,8 +46,9 @@ public final class CalderaTimeline {
     /** The vents along the ring open first; the main blast comes this many ticks in. */
     public static final int IGNITION_TICK = 600;
     public static final double COLUMN_HEIGHT = 4_000;
-    public static final double FRONT_X = 4_000;
-    public static final double FRONT_Z = 2_000;
+    /** The current's half-widths at its fullest, along the caldera's long way and across it (turned with it). */
+    public static final double FRONT_X = 5_500;
+    public static final double FRONT_Z = 3_000;
     public static final double UMBRELLA_RADIUS = 7_000;
     public static final double SIGHT = 12_000;
 

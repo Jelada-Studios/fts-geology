@@ -211,10 +211,11 @@ final class ClientCalderaBombs {
                 double landing = Math.sqrt(eye.distanceToSqr(ox + end[0], oy, oz + end[2]));
                 if (landing < 350) {
                     WHISTLED.set(n);
-                    // Lower the bigger the bomb.
+                    // Lower the bigger the bomb. The sound itself is pitched down (the game plays nothing under half its
+                    // pitch), so the range here stays above that floor and is heard whole.
                     level.playLocalSound(x, y, z, com.jeladastudios.ftsgeology.registry.ModSounds.CALDERA_BOMB_WHISTLE.get(),
                             net.minecraft.sounds.SoundSource.WEATHER, 4.0f,
-                            0.62f - 0.14f * (float) bomb.size() + rng.nextFloat() * 0.06f, false);
+                            0.82f - 0.3f * (float) Math.min(1, bomb.size()) + rng.nextFloat() * 0.08f, false);
                 }
             }
             // The bomb itself: a bright puff where it is, gone the next tick.

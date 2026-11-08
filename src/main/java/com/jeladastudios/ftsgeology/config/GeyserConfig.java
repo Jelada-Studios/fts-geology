@@ -34,6 +34,7 @@ public final class GeyserConfig {
     public static final ModConfigSpec.BooleanValue ERUPTIONS_START_FIRES;     // default ON
     public static final ModConfigSpec.BooleanValue CALDERA_PREVIEW_IMPACTS;   // default ON
     public static final ModConfigSpec.BooleanValue CALDERA_SHOCK_BREAKS_BUILDS; // default OFF
+    public static final ModConfigSpec.EnumValue<com.jeladastudios.ftsgeology.volcano.preview.CalderaFallout.Razes> CALDERA_CURRENT_RAZES; // default ALL
     public static final ModConfigSpec.BooleanValue YELLOWSTONE_ERUPTIONS;       // test jars ON; the release OFF
     public static final ModConfigSpec.DoubleValue YELLOWSTONE_ERUPTION_DAYS_MIN;
     public static final ModConfigSpec.DoubleValue YELLOWSTONE_ERUPTION_DAYS_MAX;
@@ -642,6 +643,14 @@ public final class GeyserConfig {
                         "players built near it of glass, doors, fences and torches. Off, it strips only the land: trees,",
                         "leaves, grass and plants.")
                 .define("calderaShockBreaksBuilds", false);
+        CALDERA_CURRENT_RAZES = b
+                .comment("What the pyroclastic current of a caldera's eruption (Yellowstone's, or /geology caldera_preview",
+                        "with calderaPreviewImpacts on) does to what was built in its way. ALL: everything burns and is",
+                        "knocked down to rubble, players' builds too (what is in chests spills out). STRUCTURES: villages",
+                        "and other structures of the world, not what players placed. NONE: it burns and buries the land",
+                        "only, and what players built shelters what is under it. A box an addon has asked the quakes to",
+                        "leave alone is always left.")
+                .defineEnum("calderaCurrentRazes", com.jeladastudios.ftsgeology.volcano.preview.CalderaFallout.Razes.ALL);
         YELLOWSTONE_ERUPTIONS = b
                 .comment("Let Yellowstone (relief worlds made since 0.12) erupt by itself, once in a world: days of",
                         "earthquake swarms under the caldera, then the super-eruption, which strips and buries the land",

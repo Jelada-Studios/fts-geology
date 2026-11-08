@@ -266,6 +266,8 @@ public final class CalderaPreview {
             // A fist-sized bomb a pit two or three blocks across; the biggest a crater up to twenty.
             BlockPos landing = new BlockPos(column.getX(), ground, column.getZ());
             if (bomb.size() > 0.6) carve(level, landing, (int) Math.round(3 + 7 * bomb.size()));
+            // On a building: what it hits and what stands round it comes down, what burns catches fire.
+            wreck(level, landing, bomb.size(), ox, oz);
             float power = (float) (1.4 + 3.0 * Math.min(bomb.size(), 0.6) / 0.6);
             level.explode(null, column.getX() + 0.5, ground + 0.5, column.getZ() + 0.5, power, true,
                     net.minecraft.world.level.Level.ExplosionInteraction.BLOCK);
@@ -273,6 +275,49 @@ public final class CalderaPreview {
     }
 
     private static final Map<CalderaPreviewPacket, java.util.List<CalderaScene.Bomb>> BOMBS = new HashMap<>();
+
+    /**
+     * A bomb come down on or beside something built: a block of hot rock up to a few metres across, falling at hundreds
+     * of kilometres an hour, goes through a roof and the floors under it. What was built within some three to eight
+     * blocks of where it struck (the bigger the bomb, the further) comes down, pushed out from it, and what burns of it
+     * catches fire: walls, roofs and floors alike, as calderaCurrentRazes allows (players' builds with ALL).
+     */
+    private static void wreck(ServerLevel level, BlockPos landing, double size, double ox, double oz) {
+        CalderaFallout.Razes razes = CalderaFallout.razes();
+        if (razes == CalderaFallout.Razes.NONE) return;
+        int radius = (int) Math.round(3 + 5 * Math.min(1, size));
+        net.minecraft.util.RandomSource rng = level.getRandom();
+        boolean fires = com.jeladastudios.ftsgeology.config.GeyserConfig.ERUPTIONS_START_FIRES.get();
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        java.util.Map<Long, it.unimi.dsi.fastutil.longs.LongSet> placed = new java.util.HashMap<>();
+        java.util.Map<Long, java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox>> pieces = new java.util.HashMap<>();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
+                double r = Math.sqrt(dx * dx + dz * dz);
+                if (r > radius) continue;
+                int x = landing.getX() + dx, z = landing.getZ() + dz;
+                if (!level.hasChunk(x >> 4, z >> 4)) continue;
+                long key = net.minecraft.world.level.ChunkPos.asLong(x >> 4, z >> 4);
+                var own = placed.computeIfAbsent(key, k -> com.jeladastudios.ftsgeology.quake.PlayerBuilt.inChunk(level, x >> 4, z >> 4));
+                var boxes = pieces.computeIfAbsent(key, k -> com.jeladastudios.ftsgeology.quake.ShakingDamage.structureBoxes(
+                        level, level.getChunk(x >> 4, z >> 4), level.getMinBuildHeight()));
+                int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+                // Down through the floors to the radius under where it struck (a roof's bomb takes the walls with it),
+                // less towards the edge.
+                int bottom = landing.getY() - radius + (int) Math.round(r * 0.5);
+                double push = 1.0 / Math.max(1, r);
+                for (int y = top; y >= bottom && y > level.getMinBuildHeight(); y--) {
+                    net.minecraft.world.level.block.state.BlockState s = level.getBlockState(m.set(x, y, z));
+                    if (s.isAir() || !CalderaFallout.takes(level, s, m, own, boxes, razes)) continue;
+                    if (fires && s.isFlammable(level, m, net.minecraft.core.Direction.UP) && rng.nextFloat() < 0.35f) {
+                        level.setBlock(m, net.minecraft.world.level.block.Blocks.FIRE.defaultBlockState(), 3);
+                        continue;
+                    }
+                    com.jeladastudios.ftsgeology.quake.Collapse.down(level, m.immutable(), s, dx * push, dz * push);
+                }
+            }
+        }
+    }
 
     /**
      * A bowl blown out of the ground, after HBM's {@code ShockwaveGenerator}: everything within a sphere's lower part,

@@ -42,6 +42,20 @@ public final class ClientCalderaGround {
     private static long seed = Long.MIN_VALUE;
     /** The near square and the far one, each null till it comes. */
     private static CalderaSight.Grid near, far;
+    /** Counts the squares come in, so what is drawn from them is made again when one does. */
+    private static int version;
+
+    static int version() {
+        return version;
+    }
+
+    /** The ground's height the squares give here, the near one first; NaN where neither knows it. */
+    static double heightAt(double x, double z) {
+        CalderaSight.Grid n = near, f = far;
+        double h = n == null ? Double.NaN : n.at(x, z);
+        if (Double.isNaN(h) && f != null) h = f.at(x, z);
+        return h;
+    }
     /** The highest either square knows, or Integer.MIN_VALUE. */
     private static int highest = Integer.MIN_VALUE;
 
@@ -72,6 +86,7 @@ public final class ClientCalderaGround {
                 packet.heights());
         if (packet.layer() == 0) near = g;
         else far = g;
+        version++;
         highest = Math.max(near == null ? Integer.MIN_VALUE : near.highest(),
                 far == null ? Integer.MIN_VALUE : far.highest());
     }
