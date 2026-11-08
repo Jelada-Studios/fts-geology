@@ -157,6 +157,15 @@ public final class YellowstoneSigns {
 
     /** A hydrothermal explosion: a crater blown in a geyser basin, with the steam and the bang. */
     static boolean crater(ServerLevel level, int x, int z, int r) {
+        // Never where a player has built: the blast would take it with the ground.
+        int reach = r * 2 + 2;
+        for (int cx = (x - reach) >> 4; cx <= (x + reach) >> 4; cx++) {
+            for (int cz = (z - reach) >> 4; cz <= (z + reach) >> 4; cz++) {
+                for (long p : PlayerBuilt.inChunk(level, cx, cz)) {
+                    if (Math.abs(BlockPos.getX(p) - x) <= reach && Math.abs(BlockPos.getZ(p) - z) <= reach) return false;
+                }
+            }
+        }
         if (!ExplosionCraters.placeAt(level, x, z, r)) return false;
         int g = TerrainProbe.groundY(level, x, z);
         level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, x + 0.5, g + 2.0, z + 0.5, 1, 0, 0, 0, 0);

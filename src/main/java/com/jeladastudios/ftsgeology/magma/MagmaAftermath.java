@@ -6,16 +6,13 @@ import net.minecraft.server.level.ServerLevel;
 
 /**
  * Whether Yellowstone's caldera has erupted, from the aftermath record the eruption keeps with the world
- * ({@link CalderaAftermath#eruptedFrom}). The record belongs to the server thread: asked from elsewhere (the magma
- * command works on a background executor), the short read is handed to it.
+ * ({@link CalderaAftermath#eruptedFrom}), which can be read from the magma command's background thread without waiting
+ * on the server's.
  */
 final class MagmaAftermath {
     private MagmaAftermath() {}
 
     static boolean finishedAt(ServerLevel level, int x, int z) {
-        if (!level.getServer().isSameThread()) {
-            return level.getServer().submit(() -> finishedAt(level, x, z)).join();
-        }
         return CalderaAftermath.eruptedFrom(level, x, z);
     }
 

@@ -97,6 +97,7 @@ public final class CalderaAftermath {
                 for (int i = 0; i < Math.min(keys.length, parts.length); i++) k.done.put(keys[i], parts[i]);
                 s.kept.add(k);
             }
+            publish(s);
             return s;
         }
 
@@ -139,6 +140,7 @@ public final class CalderaAftermath {
         s.kept.removeIf(k -> k.is(p));
         s.kept.add(new Kept(p.origin(), p.seed(), p.startTick(), p.windX(), p.windZ(), p.ringScale(), (float) p.turn()));
         while (s.kept.size() > KEPT) s.kept.remove(0);
+        publish(s);
         s.setDirty();
     }
 
@@ -209,15 +211,39 @@ public final class CalderaAftermath {
     }
 
     /**
+     * The kept eruptions' places and starts ({x, z, start} in turn), for readers off the server's thread: written on it
+     * whenever the record changes, read without waiting on it.
+     */
+    private static volatile long[] ERUPTED = new long[0];
+
+    private static void publish(Store s) {
+        long[] e = new long[s.kept.size() * 3];
+        for (int i = 0; i < s.kept.size(); i++) {
+            Kept k = s.kept.get(i);
+            e[i * 3] = k.origin.getX();
+            e[i * 3 + 1] = k.origin.getZ();
+            e[i * 3 + 2] = k.start;
+        }
+        ERUPTED = e;
+    }
+
+    @SubscribeEvent
+    public static void onServerStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+        ERUPTED = new long[0];
+    }
+
+    /**
      * Whether an eruption this world keeps came from the caldera at {@code x, z} and is over (the magma field reads
-     * its upper reservoir as spent after one).
+     * its upper reservoir as spent after one). Safe from any thread: it reads what the server's thread last wrote.
      */
     public static boolean eruptedFrom(ServerLevel level, int x, int z) {
         if (!Level.OVERWORLD.equals(level.dimension())) return false;
+        // The record is loaded with the level's data: asked on the server's thread, make sure it is.
+        if (level.getServer().isSameThread()) store(level);
         long now = level.getGameTime();
-        for (Kept k : store(level).kept) {
-            if (k.origin.getX() == x && k.origin.getZ() == z && now >= k.start
-                    && now - k.start >= CalderaTimeline.DURATION) return true;
+        long[] e = ERUPTED;
+        for (int i = 0; i + 2 < e.length; i += 3) {
+            if (e[i] == x && e[i + 1] == z && now >= e[i + 2] && now - e[i + 2] >= CalderaTimeline.DURATION) return true;
         }
         return false;
     }
@@ -271,7 +297,10 @@ public final class CalderaAftermath {
     static void forget(ServerLevel level, CalderaPreviewPacket p) {
         if (!Level.OVERWORLD.equals(level.dimension())) return;
         Store s = store(level);
-        if (s.kept.removeIf(k -> k.is(p))) s.setDirty();
+        if (s.kept.removeIf(k -> k.is(p))) {
+            s.setDirty();
+            publish(s);
+        }
     }
 
     private static long key(int cx, int cz) {
