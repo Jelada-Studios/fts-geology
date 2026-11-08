@@ -546,6 +546,7 @@ public final class RiverNetwork {
         // the nearest one. Weight falls as the fourth power of the distance, so along a lone river the nearest length
         // is all that counts; where two meet, the two blend across the junction instead of swapping there.
         double weight = 0, half = 0, water = 0, bed = 0, head = 0, cut = 0, fx = 0, fz = 0;
+        double nearestWater = Double.NaN;
         boolean found = false;
         int bx0 = Math.floorDiv(x - (int) reach, BLOCK), bx1 = Math.floorDiv(x + (int) reach, BLOCK);
         int bz0 = Math.floorDiv(z - (int) reach, BLOCK), bz1 = Math.floorDiv(z + (int) reach, BLOCK);
@@ -570,6 +571,7 @@ public final class RiverNetwork {
                         bestD2 = d2;
                         bestLake = p.lake();
                         bestSunk = p.sunk();
+                        nearestWater = p.water + (p.waterEnd - p.water) * t;
                     }
                     found = true;
                     double w = 1.0 / ((d2 + 1.0) * (d2 + 1.0));
@@ -589,7 +591,21 @@ public final class RiverNetwork {
             }
         }
         if (!found) return NOTHING;
-        return new At(Math.sqrt(bestD2), half / weight, water / weight, bed / weight, head / weight, bestLake,
+        double w = water / weight, b = bed / weight;
+        // Where the world lays the water out by design (Yellowstone's canyon), the water is the design's, sharp at a
+        // fall's lip: the mean of the lengths within reach drew each fall out over some twenty blocks either side, a
+        // slope of water in steps. The bed and the banks go up or down with it, as deep under it as they were.
+        DrainageLattice.Ground g = ground;
+        if (!bestLake && g != null) {
+            double designed = g.designedWater(x, z);
+            if (!Double.isNaN(designed) && !Double.isNaN(nearestWater)) {
+                // Never over what the nearest length was laid at: where its banks held it lower, it stays there.
+                double sharp = Math.min(designed, nearestWater);
+                b += sharp - w;
+                w = sharp;
+            }
+        }
+        return new At(Math.sqrt(bestD2), half / weight, w, b, head / weight, bestLake,
                 cut / weight, fx / weight, fz / weight, bestSunk);
     }
 

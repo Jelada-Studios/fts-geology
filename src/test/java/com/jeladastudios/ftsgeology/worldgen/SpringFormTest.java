@@ -175,4 +175,25 @@ class SpringFormTest {
         assertEquals(2, GeyserPlatform.sizeClass(13));
         assertEquals(2, GeyserPlatform.sizeClass(20));
     }
+
+    @Test
+    void poolsHaveTheirOwnShareOfColour() {
+        int[] kinds = new int[4];
+        int n = 4_000;
+        for (int k = 0; k < n; k++) {
+            SpringForm.Mats m = SpringForm.Mats.of(12345L, k * 37, -k * 53, 0.8);
+            kinds[m.kind()]++;
+            for (int i = 1; i < m.edges().length; i++) assertTrue(m.edges()[i] > m.edges()[i - 1]);
+            assertTrue(m.edges()[4] <= 21.5 * 0.8 + 1e-9);
+            assertTrue(m.first() >= 1 && m.first() + m.count() <= 5);
+            if (m.kind() == SpringForm.Mats.NONE) assertEquals(-1, m.index(5));
+            assertEquals(m.kind() == SpringForm.Mats.NONE ? -1 : 0, m.index(0.5));
+            // The same pool, the same colours.
+            assertEquals(m.kind(), SpringForm.Mats.of(12345L, k * 37, -k * 53, 0.8).kind());
+        }
+        assertEquals(0.20, kinds[0] / (double) n, 0.03);
+        assertEquals(0.30, kinds[1] / (double) n, 0.03);
+        assertEquals(0.35, kinds[2] / (double) n, 0.03);
+        assertEquals(0.15, kinds[3] / (double) n, 0.03);
+    }
 }

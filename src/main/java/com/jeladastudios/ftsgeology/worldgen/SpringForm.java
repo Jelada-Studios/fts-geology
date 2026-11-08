@@ -749,6 +749,9 @@ public final class SpringForm {
         int apron = apronReach(stage);
         double halo = 2 + stage;
         boolean caldera = com.jeladastudios.ftsgeology.tectonics.ThermalBiomes.isCaldera(level, x, z);
+        // Since YELLOWSTONE each pool has its own share of colour (Mats); before, every one the same.
+        Mats mats = Mats.on(level) ? Mats.of(level.getSeed(), x, z, scale) : null;
+        long edgeSalt = level.getSeed() ^ 0x227EDCEL;
         for (int i = 0; i < nat.length; i++) {
             if (g.in[i] || g.rim[i]) continue;
             double d = g.out[i] / 3.0;
@@ -758,9 +761,17 @@ public final class SpringForm {
             double half = SECTOR + 10.0 * Math.sin(3 * ang + phase);
             // A plain pool (travertine since RINGED_POOLS) has its apron and halo all round, no colours.
             boolean along = off <= half && !plain;
+            if (mats != null) {
+                // The edges of the colours wander with the ground's own noise, not with a wave round the pool.
+                double wander = com.jeladastudios.ftsgeology.worldgen.relief.Simplex.fbm(edgeSalt, cx, cz, 7, 2, 0.5);
+                d *= 1 + 0.22 * wander;
+                along = !plain && mats.kind() != Mats.NONE
+                        && (mats.kind() == Mats.FULL || off <= mats.half() + 14 * wander);
+            }
             Block b;
             if (along) {
-                b = band(d, scale);
+                int index = mats != null ? mats.index(d) : bandIndex(d, scale);
+                b = index < 0 ? null : colour(index);
                 if (b == null) continue;
             } else {
                 if (d <= Math.max(bare, apron)) {
@@ -781,7 +792,9 @@ public final class SpringForm {
             if (EruptionHandler.isPlayerPlaced(s)) continue;
             if (touchesWater(level, p)) continue;
             // A block over the water line is a stain, not a mat: the film of water the mats live in does not run uphill.
-            if (top == w + 1) b = stain(b, dep);
+            // Since YELLOWSTONE the rock is stained its mat's colour, as round a ringed pool: the white crust between
+            // the colours broke every band into dashes.
+            if (top == w + 1) b = mats != null ? ringStain(b) : stain(b, dep);
             TerrainProbe.clearVegetation(level, cx, top, cz, 2);
             level.setBlock(p, com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.translate(level, p, b.defaultBlockState()), FLAGS);
         }
@@ -796,6 +809,8 @@ public final class SpringForm {
         if (trav || stage < 3 || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RINGED_POOLS)) return false;
         if (stage >= HotSpringShape.GIANT_STAGE) return true;
+        // Since YELLOWSTONE a pool's own profile says (Mats): only those coloured all round are ringed.
+        if (Mats.on(level)) return Mats.of(level.getSeed(), x, z, BAND_SCALE[stage - 1]).kind() == Mats.FULL;
         double share = GeothermalBasin.onFloor(level, x, z) ? RINGED_SHARE_BASIN : RINGED_SHARE;
         return ringRoll(level.getSeed(), x, z) < share;
     }
@@ -858,11 +873,18 @@ public final class SpringForm {
             double ang = Math.atan2(cz - z, cx - x);
             double off = Mth.wrapDegrees(Math.toDegrees(ang - bearing)) * Mth.DEG_TO_RAD;
             double finger = 0;
+            // Since YELLOWSTONE a finger is never narrower than a block and a half (thinner, it broke into dots), and
+            // the rings' widths wander with the ground's noise instead of a fine wave round the pool (a sawtooth).
+            boolean late = Mats.on(level);
+            double fingerHalf = late ? Math.max(FINGER_HALF, 1.5 / Math.max(d, 1.0)) : FINGER_HALF;
             for (double f : fingers) {
                 double from = Math.abs(Mth.wrapDegrees(Math.toDegrees(ang - f))) * Mth.DEG_TO_RAD;
-                if (from < FINGER_HALF) finger = Math.max(finger, 1 - from / FINGER_HALF);
+                if (from < fingerHalf) finger = Math.max(finger, 1 - from / fingerHalf);
             }
-            double wobble = 1 + 0.18 * Math.sin(5 * ang + ph1) + 0.10 * Math.sin(11 * ang + ph2);
+            double wobble = late
+                    ? 1 + 0.18 * Math.sin(5 * ang + ph1) + 0.12 * com.jeladastudios.ftsgeology.worldgen.relief.Simplex.fbm(
+                            level.getSeed() ^ 0x227EDCFL, cx, cz, 6, 2, 0.5)
+                    : 1 + 0.18 * Math.sin(5 * ang + ph1) + 0.10 * Math.sin(11 * ang + ph2);
             double stretch = ringStretch(off, wobble, finger);
             int band = ringIndex(d, scale, stretch);
             // Green ends the bands only down the overflow and its fingers; round the far side brown is the last.
@@ -892,6 +914,67 @@ public final class SpringForm {
             if (top > w) b = ringStain(b);
             TerrainProbe.clearVegetation(level, cx, top, cz, 2);
             level.setBlock(p, com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.translate(level, p, b.defaultBlockState()), FLAGS);
+        }
+    }
+
+    /**
+     * A pool's own share of colour (since YELLOWSTONE): every pool had the same bands, as wide, over the same sector,
+     * which drew a basin as rows of one stamp. Now a fifth have none at all (the water too hot, or the run-off gone into
+     * the ground), some under a third only one or two bands, about a third a sector of their own width, and the rest are
+     * coloured all round; each band's width its own. Drawn from the seed and the vent alone, so a pool keeps it through
+     * every stage and rebuild.
+     *
+     * @param kind  {@link #NONE}, {@link #FEW}, {@link #SECTOR} or {@link #FULL}
+     * @param first the first coloured band, 1 yellow to 4 green ({@link #FEW}; 1 otherwise)
+     * @param count how many bands are coloured from {@code first}
+     * @param half  half the angle the colours run out over, degrees
+     * @param edges where each band ends, blocks out from the water, bare to green, this stage's scale in them
+     */
+    record Mats(int kind, int first, int count, double half, double[] edges) {
+        static final int NONE = 0, FEW = 1, SECTOR = 2, FULL = 3;
+        /** The shares of the kinds, in order: none, few, sector; the rest all round. */
+        static final double SHARE_NONE = 0.20, SHARE_FEW = 0.30, SHARE_SECTOR = 0.35;
+
+        static boolean on(ServerLevel level) {
+            return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                    com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.YELLOWSTONE);
+        }
+
+        static Mats of(long seed, int x, int z, double scale) {
+            long h = com.jeladastudios.ftsgeology.util.SeedHash.hash(seed ^ 0x227A7EL, x, z, 0x2271L);
+            double r = roll(h, 0);
+            int kind = r < SHARE_NONE ? NONE : r < SHARE_NONE + SHARE_FEW ? FEW
+                    : r < SHARE_NONE + SHARE_FEW + SHARE_SECTOR ? SECTOR : FULL;
+            int first = kind == FEW ? 1 + (int) (roll(h, 1) * 3) : 1;
+            int count = kind == FEW ? 1 + (int) (roll(h, 2) * 2) : 4;
+            double half = kind == FULL ? 180 : 25 + 65 * roll(h, 3);
+            double[] edges = new double[BAND_EDGES.length];
+            edges[0] = BAND_EDGES[0];
+            for (int i = 1; i < edges.length; i++) {
+                edges[i] = edges[i - 1] + (BAND_EDGES[i] - BAND_EDGES[i - 1]) * (0.6 + 0.8 * roll(h, 4 + i));
+            }
+            // Never out past the stage's longest bands: the grid round the pool reaches that far and no further.
+            double fit = Math.min(1.0, BAND_EDGES[BAND_EDGES.length - 1] / edges[edges.length - 1]);
+            for (int i = 0; i < edges.length; i++) edges[i] *= scale * (i == 0 ? 1.0 : fit);
+            return new Mats(kind, first, Math.min(count, 5 - first), half, edges);
+        }
+
+        /** A roll of the pool's hash, 0 to 1, one for each use. */
+        private static double roll(long h, int k) {
+            return com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.hash(h, k, 0, 0x2272L));
+        }
+
+        /** The colour a distance out from the water takes, 0 bare to 4 green; -1 past the last coloured band. */
+        int index(double d) {
+            if (kind == NONE) return -1;
+            if (d <= Math.max(1.2, edges[0])) return 0;
+            for (int i = 1; i < edges.length; i++) {
+                if (d <= edges[i]) {
+                    if (i < first) return 0;                 // still too hot for this pool's first colour: bare crust
+                    return i < first + count ? i : -1;
+                }
+            }
+            return -1;
         }
     }
 
@@ -996,19 +1079,27 @@ public final class SpringForm {
         if (last == Integer.MIN_VALUE || last > w + 1) return;
         int hx = (int) Math.round(Math.cos(bearing)), hz = (int) Math.round(Math.sin(bearing));
         if (hx == 0 && hz == 0) hx = 1;
+        boolean late = Mats.on(level);
+        Mats mats = late ? Mats.of(level.getSeed(), x, z, scale) : null;
         int cx = lipX, cz = lipZ;
         Set<Long> walked = new HashSet<>();
         int width = 2;
         for (int step = 0; step < STREAK; step++) {
             if (!walked.add(BlockPos.asLong(cx, 0, cz))) return;
             if (Math.max(Math.abs(cx - x), Math.abs(cz - z)) > RUN_BOUND) return;
-            Block b = plain ? dep.getBlock() : streakBlock(step, scale);
+            boolean bare = plain || (late && mats.kind() == Mats.NONE);
+            Block b = bare ? dep.getBlock() : streakBlock(step, scale);
             if (b == ModBlocks.SINTER.get()) b = dep.getBlock();
             for (int dx = -width; dx <= width; dx++) {
                 for (int dz = -width; dz <= width; dz++) {
                     if (dx * dx + dz * dz > width * width + width) continue;
-                    if ((dx != 0 || dz != 0) && dice.nextInt(3) == 0) continue;
                     int px = cx + dx, pz = cz + dz;
+                    // A gap in the streak: since YELLOWSTONE where the ground's noise is low, in patches; before, one
+                    // side cell in three at random, which drew it dotted.
+                    if (dx != 0 || dz != 0) {
+                        if (late ? com.jeladastudios.ftsgeology.worldgen.relief.Simplex.fbm(level.getSeed() ^ 0x2275EAL,
+                                px, pz, 4, 1, 0.5) < -0.35 : dice.nextInt(3) == 0) continue;
+                    }
                     if (Math.max(Math.abs(px - x), Math.abs(pz - z)) > RUN_BOUND) continue;
                     if (g.inside(px, pz) && (g.in[g.at(px, pz)] || g.rim[g.at(px, pz)])) continue;
                     int top = TerrainProbe.groundY(level, px, pz);

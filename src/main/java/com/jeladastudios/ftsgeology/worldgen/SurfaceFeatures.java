@@ -416,9 +416,6 @@ public final class SurfaceFeatures {
         if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.reserved(x, z, 10)) return;
         HotSpringSites.placeHotSpringAt(level, x, z, rng.nextFloat() < 0.2f ? 3 : 2);
     }
-    /** How far round its spot Mammoth's terraces cover the hillside, blocks. */
-    static final int MAMMOTH_REACH = 75;
-
     /**
      * Yellowstone's named places, each built where its spot falls in this chunk: Old Faithful (the largest cored
      * geyser), Grand Prismatic (a giant pool) and Mammoth's travertine terraces.
@@ -431,7 +428,7 @@ public final class SurfaceFeatures {
             if (at == null) continue;
             // Mammoth's hillside is laid a chunk at a time, by every chunk it covers.
             if (which == com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.MAMMOTH) {
-                TravertineTerraces.mammothChunk(level, cp, at[0], at[1], MAMMOTH_REACH);
+                MammothTerraces.chunk(level, cp, at[0], at[1]);
                 continue;
             }
             // Grand Prismatic's fan of mats, likewise a chunk at a time round it.
