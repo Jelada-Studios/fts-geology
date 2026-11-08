@@ -1,0 +1,273 @@
+package com.jeladastudios.ftsgeology.worldgen;
+
+import com.jeladastudios.ftsgeology.GeysersMod;
+import com.jeladastudios.ftsgeology.config.GeyserConfig;
+import com.jeladastudios.ftsgeology.util.TickBudget;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.ChunkStatus;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * Finishes surface work that a pre-generator unloaded before its neighbours were ready. One window
+ * for the whole server keeps the cost independent of dimension count. Reads use Minecraft's own IO
+ * worker, never a new thread, and are polled rather than joined before completion.
+ *
+ * <p>A region ticket also requests lower statuses outside its FULL square. Every chunk throughout
+ * that propagation halo is therefore checked for a saved FULL status before adding a ticket. An
+ * incomplete border is retained for a later run. No request is made to generate missing ground.</p>
+ */
+@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+public final class SurfaceCatchUp {
+    private SurfaceCatchUp() {}
+    private static final int REACH = RetrogenHandler.SURFACE_REACH;
+    private static final int CHECK_REACH = REACH + ChunkStatus.maxDistance() + 1;
+    private static final int TIMEOUT = 1200;
+    private static final TicketType<Long> TICKET = TicketType.create("fts_surface_catchup", Long::compareTo, TIMEOUT);
+    private static Job active;
+    private static int lastDone;
+    private static int lastSkipped;
+
+    private static Store store(ServerLevel level) {
+        return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_surface_catchup");
+    }
+
+    /** Records only unfinished surfaces; a full queue leaves the usual visit-time fallback intact. */
+    static void remember(ServerLevel level, RetrogenHandler.QueuedChunk q) {
+        long key = q.pos().toLong();
+        if (q.deepOnly() || RetrogenHandler.PROCESSED.contains(level.dimension().location() + "@" + key)) return;
+        Store data = store(level);
+        if (data.pending.add(key)) data.setDirty();
+        else if (!data.pending.contains(key) && !data.overflow) {
+            data.overflow = true;
+            data.setDirty();
+            GeysersMod.LOGGER.warn("Surface catch-up queue full in {}; further chunks wait for a visit", level.dimension().location());
+        }
+    }
+
+    static void completed(ServerLevel level, ChunkPos pos) {
+        Store data = store(level);
+        if (data.pending.remove(pos.toLong())) data.setDirty();
+    }
+
+    private static boolean nearPlayer(ServerLevel level, ChunkPos pos) {
+        int distance = level.getServer().getPlayerList().getSimulationDistance();
+        for (var player : level.players()) {
+            ChunkPos at = player.chunkPosition();
+            if (Math.abs((long) at.x - pos.x) <= distance && Math.abs((long) at.z - pos.z) <= distance) return true;
+        }
+        return false;
+    }
+
+    /** Ticket-loaded background chunks must not start extra surface passes through the normal queue. */
+    static boolean manages(ServerLevel level, ChunkPos pos) {
+        return active != null && active.level == level && !nearPlayer(level, pos);
+    }
+
+    @SubscribeEvent
+    public static void commands(RegisterCommandsEvent event) {
+        event.getDispatcher().register(Commands.literal("geology").then(Commands.literal("surface")
+                .requires(source -> source.hasPermission(2)).then(Commands.literal("catchup")
+                        .executes(context -> start(context.getSource()))
+                        .then(Commands.literal("status").executes(context -> status(context.getSource())))
+                        .then(Commands.literal("stop").executes(context -> stop(context.getSource()))))));
+    }
+
+    private static int start(CommandSourceStack source) {
+        if (active == null && GeyserConfig.RETROGEN_ENABLED.get()) {
+            active = new Job(source.getLevel());
+            lastDone = lastSkipped = 0;
+        }
+        return status(source);
+    }
+
+    private static int stop(CommandSourceStack source) {
+        finish();
+        return status(source);
+    }
+
+    private static int status(CommandSourceStack source) {
+        ServerLevel level = active == null ? source.getLevel() : active.level;
+        Store data = store(level);
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.surface.catchup.status",
+                Component.translatable("command.fts_geology.surface.catchup." + (active == null ? "idle" : "running")),
+                level.dimension().location(), active == null ? lastDone : active.done,
+                data.pending.size(), active == null ? lastSkipped : active.skipped,
+                data.overflow ? SurfaceQueue.LIMIT : 0), false);
+        return 1;
+    }
+
+    @SubscribeEvent
+    public static void tick(TickEvent.ServerTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || active == null) return;
+        Job job = active;
+        int tick = event.getServer().getTickCount();
+        if (job.held != null && nearPlayer(job.level, job.held)) job.release();
+        // Release on timeout or player arrival even without headroom. A paused job holds no ticket.
+        if (!GeyserConfig.RETROGEN_ENABLED.get()) { finish(); return; }
+        if (job.target != null && (tick - job.started >= (job.target.equals(job.held) ? TIMEOUT - 20 : 6000) || nearPlayer(job.level, job.target))) {
+            job.skip();
+        }
+        if (event.getServer().getAverageTickTime() > 35.0F) { job.release(); return; }
+        TickBudget.open(tick);
+        long slice = TickBudget.slice(0.15);
+        if (slice <= 0) return;
+        long deadline = System.nanoTime() + slice;
+        try {
+            com.jeladastudios.ftsgeology.hydrology.RiverNetwork.mayWait(() -> job.step(deadline, tick));
+        } catch (Exception e) {
+            GeysersMod.LOGGER.warn("Surface catch-up stopped: {}", e.toString());
+            finish();
+        }
+        if (active != null && tick % 200 == 0) job.report();
+    }
+
+    @SubscribeEvent
+    public static void stopping(ServerStoppingEvent event) {
+        finish();
+        // Save in-memory waits too, before the server flushes its dimension data on shutdown.
+        for (var q : RetrogenHandler.QUEUE) {
+            ServerLevel level = event.getServer().getLevel(q.dimension());
+            if (level != null) remember(level, q);
+        }
+        for (var q : RetrogenHandler.WAITING) {
+            ServerLevel level = event.getServer().getLevel(q.dimension());
+            if (level != null) remember(level, q);
+        }
+        lastDone = lastSkipped = 0;
+    }
+
+    private static void finish() {
+        if (active == null) return;
+        active.release();
+        active.report();
+        lastDone = active.done;
+        lastSkipped = active.skipped;
+        active = null;
+    }
+
+    private static final class Job {
+        final ServerLevel level;
+        final Store data;
+        final long began = System.nanoTime();
+        // Neighbouring row windows reuse disk checks. The cache is bounded even for very large runs.
+        final Map<Long, Boolean> full = new LinkedHashMap<>(8192, 0.75F, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<Long, Boolean> entry) { return size() > 8192; }
+        };
+        Long cursor;
+        ChunkPos target;
+        ChunkPos held;
+        int started, checked, done, skipped;
+        CompletableFuture<Optional<CompoundTag>> reading;
+
+        Job(ServerLevel level) { this.level = level; data = store(level); }
+
+        void release() {
+            if (held != null) {
+                level.getChunkSource().removeRegionTicket(TICKET, held, REACH, held.toLong());
+                held = null;
+            }
+        }
+
+        void skip() { skipped++; release(); target = null; reading = null; }
+
+        void step(long deadline, int tick) {
+            if (target == null) {
+                Long next = data.pending.after(cursor);
+                if (next == null) { finish(); return; }
+                cursor = next;
+                target = new ChunkPos(next);
+                started = tick;
+                checked = 0;
+                if (nearPlayer(level, target)) { skip(); return; }
+            }
+            int width = CHECK_REACH * 2 + 1;
+            // At most eight IO submissions per tick, with only one outstanding read.
+            for (int scans = 0, reads = 0; checked < width * width && scans < 256 && reads < 8
+                    && System.nanoTime() < deadline; scans++) {
+                ChunkPos pos = new ChunkPos(target.x + checked % width - CHECK_REACH,
+                        target.z + checked / width - CHECK_REACH);
+                Boolean present = full.get(pos.toLong());
+                if (present == null) {
+                    if (reading == null) {
+                        reading = level.getChunkSource().chunkMap.read(pos);
+                        reads++;
+                    }
+                    if (!reading.isDone()) return;
+                    Optional<CompoundTag> tag = reading.join();
+                    reading = null;
+                    present = tag.isPresent() && "minecraft:full".equals(tag.get().getString("Status"));
+                    if (present) full.put(pos.toLong(), true);
+                }
+                if (!present) { skip(); return; }
+                checked++;
+            }
+            if (checked < width * width || System.nanoTime() >= deadline) return;
+            if (held == null || !held.equals(target)) {
+                // Add before dropping the previous window, retaining their shared loaded chunks.
+                level.getChunkSource().addRegionTicket(TICKET, target, REACH, target.toLong());
+                release();
+                held = target;
+                started = tick;
+            }
+            if (!RetrogenHandler.areaLoaded(level, target.x - REACH, target.z - REACH, target.x + REACH, target.z + REACH)) return;
+            var chunk = level.getChunkSource().getChunkNow(target.x, target.z);
+            String key = RetrogenHandler.keyOf(level, chunk);
+            if (!RetrogenHandler.PROCESSED.contains(key)) {
+                // Deep work belongs to the normal incremental queue, which still runs under our window.
+                if (!RetrogenHandler.DEEP_CURRENT.contains(key)) return;
+                if (com.jeladastudios.ftsgeology.quake.QuakeQuiet.isQuiet(level, target.getMiddleBlockX(), target.getMiddleBlockZ())) return;
+                if (!com.jeladastudios.ftsgeology.volcano.VolcanoField.readyAround(level,
+                        target.getMiddleBlockX(), target.getMiddleBlockZ(), REACH * 16 + 16)
+                        || !com.jeladastudios.ftsgeology.hydrology.WaterTable.groundReady(level,
+                        target.getMiddleBlockX(), target.getMiddleBlockZ())) return;
+                if (System.nanoTime() >= deadline) return;
+                // The existing surface pass is indivisible. Never start a second one in this tick.
+                SurfaceFeatures.generateInChunk(level, chunk);
+                RetrogenHandler.PROCESSED.add(key);
+                chunk.setUnsaved(true);
+            }
+            completed(level, target);
+            done++;
+            target = null;
+        }
+
+        void report() {
+            double seconds = Math.max(0.001, (System.nanoTime() - began) / 1.0e9);
+            GeysersMod.LOGGER.info("Surface catch-up {}: {} done, {} left, {} deferred, {} chunks/s",
+                    level.dimension().location(), done, data.pending.size(), skipped,
+                    String.format(java.util.Locale.ROOT, "%.2f", done / seconds));
+        }
+    }
+
+    private static final class Store extends SavedData {
+        final SurfaceQueue pending = new SurfaceQueue();
+        boolean overflow;
+        static Store load(CompoundTag tag) {
+            Store data = new Store();
+            for (long key : tag.getLongArray("chunks")) data.pending.add(key);
+            data.overflow = tag.getBoolean("overflow");
+            return data;
+        }
+        @Override public CompoundTag save(CompoundTag tag) {
+            tag.putLongArray("chunks", pending.snapshot());
+            tag.putBoolean("overflow", overflow);
+            return tag;
+        }
+    }
+}
