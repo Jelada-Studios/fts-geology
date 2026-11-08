@@ -8,7 +8,11 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
+import com.jeladastudios.ftsgeology.magma.MagmaBody;
+import com.jeladastudios.ftsgeology.magma.MagmaField;
 import com.jeladastudios.ftsgeology.quake.Earthquake;
+import com.jeladastudios.ftsgeology.tectonics.DepthScale;
+import net.minecraft.Util;
 import com.jeladastudios.ftsgeology.tectonics.FaultType;
 import com.jeladastudios.ftsgeology.tectonics.PlateSample;
 import com.jeladastudios.ftsgeology.tectonics.TectonicMap;
@@ -28,6 +32,7 @@ import com.jeladastudios.ftsgeology.worldgen.HotSpringSites;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.bus.api.SubscribeEvent;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 import static com.jeladastudios.ftsgeology.command.InspectCommands.*;
 import static com.jeladastudios.ftsgeology.command.FindCommands.*;
 
@@ -65,6 +70,16 @@ public final class TectonicCommands {
                         .then(com.jeladastudios.ftsgeology.volcano.preview.AshVeil.command())
                         .then(Commands.literal("suitability").executes(InspectCommands::suitability))
                         .then(Commands.literal("column").executes(InspectCommands::column))
+                        .then(Commands.literal("magma")
+                                .executes(ctx -> {
+                                    BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+                                    return magma(ctx.getSource(), at.getX(), at.getZ());
+                                })
+                                .then(Commands.argument("x", IntegerArgumentType.integer(-30_000_000, 30_000_000))
+                                        .then(Commands.argument("z", IntegerArgumentType.integer(-30_000_000, 30_000_000))
+                                                .executes(ctx -> magma(ctx.getSource(),
+                                                        IntegerArgumentType.getInteger(ctx, "x"),
+                                                        IntegerArgumentType.getInteger(ctx, "z"))))))
                         .then(Commands.literal("soil").executes(InspectCommands::soil))
                         .then(BuiltCommands.node())
                         .then(Commands.literal("slope").executes(ctx -> {
@@ -705,6 +720,41 @@ public final class TectonicCommands {
 
     /** /geology water weather dry|wet &lt;days&gt; [chunkRadius]: what a drought or a wet spell does to the ground round here. */
     /** A quake too small to break the ground, here, at a depth in kilometres or (below 0) its own. */
+    /** Like the volcano search, resolve cold map cells on the existing worker pool. */
+    private static int magma(CommandSourceStack source, int x, int z) {
+        ServerLevel level = source.getLevel();
+        CompletableFuture.supplyAsync(() -> MagmaField.under(level, x, z), Util.backgroundExecutor())
+                .whenCompleteAsync((reading, failure) -> {
+                    if (failure != null) {
+                        GeysersMod.LOGGER.warn("Magma reading failed at {}, {}", x, z, failure);
+                        source.sendFailure(Component.translatable("command.fts_geology.magma.failed", x, z));
+                        return;
+                    }
+                    if (reading.isEmpty()) {
+                        source.sendSuccess(() -> Component.translatable("command.fts_geology.magma.none", x, z), false);
+                        return;
+                    }
+                    MagmaBody body = reading.get();
+                    Component kind = Component.translatable("command.fts_geology.magma.kind."
+                            + body.kind().name().toLowerCase(Locale.ROOT));
+                    double distance = Math.hypot((double) body.centreX() - x, (double) body.centreZ() - z);
+                    source.sendSuccess(() -> Component.translatable("command.fts_geology.magma.body", kind,
+                            body.centreX(), body.centreZ(), DepthScale.format(body.topM()), DepthScale.format(body.bottomM()),
+                            dec(body.meltFraction() * 100, 1), dec(body.temperatureC(), 0), dec(body.volumeKm3(), 2),
+                            dec(body.overpressureMPa(), 2), dec(distance, 0),
+                            DepthScale.format(distance * DepthScale.metresPerBlockHorizontal())), false);
+                    // VolcanoUnrest and FissureEruptions start their swarm depth rolls at 1-6 km.
+                    // Compare the old offset before it is rounded and clamped to the world's bottom.
+                    double oldScale = DepthScale.metresPerBlock();
+                    double readingScale = MagmaField.depthMetres(1, 0);
+                    source.sendSuccess(() -> Component.translatable("command.fts_geology.magma.swarm",
+                            dec(oldScale, 1), dec(1_000 / oldScale, 1), dec(6_000 / oldScale, 1),
+                            dec(readingScale, 1), dec(1_000 / readingScale, 1), dec(6_000 / readingScale, 1))
+                            .withStyle(ChatFormatting.GRAY), false);
+                }, level.getServer());
+        return 1;
+    }
+
     private static int tremor(com.mojang.brigadier.context.CommandContext<CommandSourceStack> ctx, double depthKm) {
         ServerLevel level = ctx.getSource().getLevel();
         BlockPos at = BlockPos.containing(ctx.getSource().getPosition());

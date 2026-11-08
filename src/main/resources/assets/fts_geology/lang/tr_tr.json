@@ -197,6 +197,12 @@
   "command.fts_geology.suitability.reason.transform": "  Doğrultu atımlı fay: volkanizma yok, ancak fay sıcak suyu yukarı iletir.",
   "command.fts_geology.suitability.reason.interior": "  Kararlı levha içi: jeotermal açıdan sakin.",
   "command.fts_geology.suitability.reason.unknown": "  Bilinmeyen ortam.",
+  "command.fts_geology.magma.none": "%s, %s altında haritalanmış magma gövdesi yok.",
+  "command.fts_geology.magma.failed": "%s, %s noktasında magma alanı okunamadı.",
+  "command.fts_geology.magma.kind.plume": "Manto plümü",
+  "command.fts_geology.magma.kind.volcano": "Volkan",
+  "command.fts_geology.magma.body": "%s, merkez %s, %s | yüzeyden tavan ve taban: %s–%s | erime %% %s | %s °C | %s km³ | fazla basınç %s MPa | merkez %s blok uzakta (%s)",
+  "command.fts_geology.magma.swarm": "Deprem sürüsü karşılaştırması (1–6 km): eski ölçek %s m/blok, %s–%s blok. Alet ölçeği %s m/blok, %s–%s blok.",
   "command.fts_geology.suitability.reason.hotspot_basin": "  Manto sıcak noktası, gayzer havzası içinde: var olan en yoğun termal zemin (Yellowstone Yukarı Havzası, İzlanda Haukadalur).",
   "command.fts_geology.suitability.reason.hotspot": "  Manto sıcak noktası: levhayı delip geçen bir tüy (plüm). Buradaki gayzerler havzalar halinde kümelenir - birini bulmak için yürümeye devam edin.",
   "command.fts_geology.suitability.reason.hotspot_trail": "  Sıcak nokta izi: plümün levhanın hareket yönündeki eski izi. Burada volkan konisi ya da sıcak su kaynağı biraz daha olasıdır.",
@@ -1153,5 +1159,6 @@
   "subtitles.fts_geology.caldera_bomb": "Volkan bombası düşüyor",
   "command.fts_geology.surface.catchup.status": "Yüzey tamamlama: %s; boyut %s; %s tamamlandı, %s kaldı, %s ertelendi. Kuyruk sınırına ulaşıldı: %s (0 = hayır).",
   "command.fts_geology.surface.catchup.running": "çalışıyor",
-  "command.fts_geology.surface.catchup.idle": "durdu"
+  "command.fts_geology.surface.catchup.idle": "durdu",
+  "command.fts_geology.magma.kind.yellowstone": "Yellowstone magma rezervuarı"
 }

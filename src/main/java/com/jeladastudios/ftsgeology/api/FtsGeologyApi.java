@@ -52,7 +52,28 @@ public final class FtsGeologyApi {
     /** This API's version: raised when something is added, never when something is taken away. Ask {@code >= 3}. */
     public static final int VERSION = 6;
 
+    /** Version of the additive magma reading API, independent of the existing API version constant. */
+    public static final int MAGMA_FIELD_VERSION = 1;
+
     // === The server ==========================================================
+
+    /**
+     * Static magma reservoirs centred within the horizontal radius in blocks, nearest first.
+     * Volcano readings on the server tick use sites already resolved by the volcano map.
+     */
+    public static java.util.List<com.jeladastudios.ftsgeology.magma.MagmaBody> magmaBodiesNear(
+            ServerLevel level, int x, int z, int radiusBlocks) {
+        return com.jeladastudios.ftsgeology.magma.MagmaField.bodiesNear(level, x, z, radiusBlocks);
+    }
+
+    /**
+     * The strongest magma reservoir covering this column, if any. Depths are metres below local
+     * ground. As with the volcano map, a site still being resolved can be absent on the server tick.
+     */
+    public static java.util.Optional<com.jeladastudios.ftsgeology.magma.MagmaBody> magmaUnder(
+            ServerLevel level, int x, int z) {
+        return com.jeladastudios.ftsgeology.magma.MagmaField.under(level, x, z);
+    }
 
     /** Whether a level is built by the mod's own terrain (its normal or tall world type, or the default it sets). */
     public static boolean isGeologyWorld(ServerLevel level) {
