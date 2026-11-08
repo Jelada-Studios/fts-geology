@@ -539,6 +539,21 @@ public final class WorldgenRevision {
      * geyser basins laid out as on the real map at about a third of its size (ReliefYellowstone).
      */
     public static final int YELLOWSTONE = 59;
+    /**
+     * A river whose way runs through a ridge deeper than the gorge allowance was left dammed: the channel uncut across
+     * it, the water ending at a face of rock and going on behind it. Its way is a crossing the drainage chose, as an
+     * antecedent river keeps its course through a rising range, so now it cuts its gorge all the way down (up to three
+     * times the old allowance); its walls step up as before and stand as a cliff where they leave the reach
+     * (RiverPieces.gorge).
+     */
+    public static final int THROUGH_GORGES = 59;
+    /**
+     * Where a river came into another, the width there was the mean of the lengths round it, weighted by nearness: the
+     * narrow river's last length, reaching into the wide one, took the wide one's width down at the junction, and its
+     * channel narrowed there to a waist, a belt pulled in across it. Now a column inside any length's own width is in
+     * a channel at least that wide (RiverNetwork.at).
+     */
+    public static final int WIDE_JOINS = 59;
     /** What a world made now gets. */
     public static final int CURRENT = 59;
     /**

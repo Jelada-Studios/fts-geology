@@ -363,6 +363,8 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         /** Each column's top of the magma under Yellowstone's caldera (ReliefYellowstone.magmaTop), read once. */
         private final int[] magma = new int[256];
         private final boolean yellowstone;
+        /** The magma conduits that reach this chunk (ReliefMagma), nearly always none. */
+        private final ReliefMagma.Conduit[] conduits;
 
         Deep(RandomState random, BlockState stone, int minX, int minZ, int[] top) {
             bedrock = random.getOrCreateRandomFactory(new net.minecraft.resources.ResourceLocation("bedrock_floor"));
@@ -377,11 +379,12 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
             // Only a chunk that may lie over the magma under Yellowstone's caldera asks after it.
             double[] l = ReliefYellowstone.enabled() ? ReliefYellowstone.local(minX + 8, minZ + 8) : null;
             this.yellowstone = l != null && l[2] < 0.9;
+            this.conduits = l != null && l[2] < 1.6 ? ReliefMagma.near(minX, minZ) : new ReliefMagma.Conduit[0];
         }
 
         /** Whether anything but plain stone can lie deep in the chunk. */
         boolean rock() {
-            return lithology || yellowstone;
+            return lithology || yellowstone || conduits.length > 0;
         }
 
         BlockState at(int k, int y, com.jeladastudios.ftsgeology.worldgen.lithology.Lithology.Cursor cur) {
@@ -391,6 +394,11 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
             if (yellowstone && y < -40) {
                 if (magma[k] == Integer.MAX_VALUE) magma[k] = ReliefYellowstone.magmaTop(x, z);
                 if (y <= magma[k]) return ReliefYellowstone.magmaAt(x, y, z);
+            }
+            // And where it rises from it, in winding conduits towards the basins and the ring's vents.
+            if (conduits.length > 0) {
+                BlockState c = ReliefMagma.at(conduits, x, y, z, top[k]);
+                if (c != null) return c;
             }
             if (lithology) {
                 var c = columns[k];

@@ -159,6 +159,8 @@ final class RiverPieces {
     private final double h;
     /** Rivers shallower and of a steadier width (RIVER_SHAPES, round 165): only in worlds made since. */
     private final boolean shapes;
+    /** THROUGH_GORGES: a river cuts through a ridge deeper than the old gorge allowance. */
+    private final boolean throughGorges;
     /** A river held up only by water that is held up itself (JOIN_BACKWATER): see {@link #heldBelow}. */
     private final boolean heldOnly;
     /** A river swung round to come into the river it joins at an angle (ENTRY_ANGLES): see {@link #steer}. */
@@ -214,6 +216,8 @@ final class RiverPieces {
         this.h = horizontal;
         this.shapes = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIVER_SHAPES);
+        this.throughGorges = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.THROUGH_GORGES);
         this.heldOnly = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.JOIN_BACKWATER);
         this.entries = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
@@ -2770,6 +2774,9 @@ final class RiverPieces {
         double need = groundHere - bed + 1.0;
         double reach = Math.max(HALF_GROWN * POOL_WIDE * h, SINK_HALF * lat.cell) + RiverNetwork.CAVE_REACH * h + 4.0 * h;
         double allowed = Math.min(CUT_MAX * h, WALL * (reach - 3.0 - hw));
+        // THROUGH_GORGES: the way runs through here, so the river cuts through; only a gorge past three times the old
+        // allowance is still too deep to be a river's.
+        if (throughGorges && need > allowed) allowed = Math.max(allowed, Math.min(need, 3.0 * CUT_MAX * h));
         if (need > allowed) dams.increment();
         return Math.max(0.0, Math.min(need, allowed));
     }
