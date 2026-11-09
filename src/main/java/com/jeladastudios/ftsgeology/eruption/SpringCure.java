@@ -108,12 +108,29 @@ public final class SpringCure {
         p.addEffect(new MobEffectInstance(effect, ticks, 0, true, false, true));
     }
 
-    /** The kind of water a player stands in, by the first floor under the water round them. */
+    /**
+     * The kind of water a player stands in, by the pool's floor under the water in the nine columns round them: the
+     * kind most of them show, a plain floor (stone, sand) counting for none. The spring's own bed is not floor; a player
+     * standing right over it reads the floor round it.
+     */
     static Water water(ServerLevel level, BlockPos at) {
-        BlockPos.MutableBlockPos m = at.mutable();
+        int[] votes = new int[Water.values().length];
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) votes[floor(level, at.offset(dx, 0, dz)).ordinal()]++;
+        }
+        Water best = Water.PLAIN;
+        for (Water w : Water.values()) {
+            if (w != Water.PLAIN && votes[w.ordinal()] > (best == Water.PLAIN ? 0 : votes[best.ordinal()])) best = w;
+        }
+        return best;
+    }
+
+    /** The first floor under the water in one column. */
+    private static Water floor(ServerLevel level, BlockPos top) {
+        BlockPos.MutableBlockPos m = top.mutable();
         for (int i = 0; i < 14 && m.getY() > level.getMinBuildHeight(); i++, m.move(0, -1, 0)) {
             BlockState s = level.getBlockState(m);
-            if (!s.getFluidState().isEmpty() || s.isAir()) continue;
+            if (!s.getFluidState().isEmpty() || s.isAir() || s.is(ModBlocks.HOT_SPRING.get())) continue;
             return kind(s);
         }
         return Water.PLAIN;
