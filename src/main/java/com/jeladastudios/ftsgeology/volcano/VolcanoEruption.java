@@ -137,6 +137,7 @@ public final class VolcanoEruption {
             if (field && layers + 1 >= FIELD_LOST_LAYERS) {
                 net.minecraft.world.level.block.FarmBlock.turnToDirt(null, below, level, at.below());
             }
+            AshFall.fell(level, at.getX(), at.getZ());
             AshLoad.layered(level, at, layers + 1);
             return true;
         }
@@ -146,6 +147,7 @@ public final class VolcanoEruption {
         // Over a plant the block must hear of it, or the top half of a tall one stays in the air.
         if (here.isAir()) layDown(level, at, TfcCompat.translate(level, at, ash));
         else level.setBlock(at, TfcCompat.translate(level, at, ash), 2);
+        AshFall.fell(level, at.getX(), at.getZ());
         AshLoad.layered(level, at, 1);
         return true;
     }

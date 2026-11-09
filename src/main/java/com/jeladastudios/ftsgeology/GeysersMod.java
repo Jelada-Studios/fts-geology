@@ -100,6 +100,9 @@ public class GeysersMod {
 
         // Crops ripen faster on the alluvial plain biome (game bus event).
         MinecraftForge.EVENT_BUS.addListener(com.jeladastudios.ftsgeology.hydrology.AlluvialSoil::grow);
+        // And on volcanic soil; a handful of ash feeds a crop (game bus events).
+        MinecraftForge.EVENT_BUS.addListener(com.jeladastudios.ftsgeology.hydrology.VolcanicSoil::grow);
+        MinecraftForge.EVENT_BUS.addListener(com.jeladastudios.ftsgeology.volcano.AshFertiliser::use);
 
         // RetrogenHandler registers itself through @EventBusSubscriber.
         MinecraftForge.EVENT_BUS.register(this);

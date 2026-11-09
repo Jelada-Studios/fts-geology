@@ -1498,6 +1498,7 @@ public final class FissureEruptions {
                     if (!level.getBlockState(p).isAir() || !ash.canSurvive(level, p)) continue;
                     level.setBlock(p, ash.setValue(com.jeladastudios.ftsgeology.block.VolcanicAshBlock.LAYERS, 1 + (int) (2 * unit(h, 5))),
                             Block.UPDATE_ALL);
+                    AshFall.fell(level, x, z);
                 }
             }
         }

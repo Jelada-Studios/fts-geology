@@ -81,6 +81,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.DoubleValue TRAVERTINE_TERRACE_CHANCE; // per fitting chunk, new worlds
     public static final ForgeConfigSpec.DoubleValue EXPLOSION_CRATER_CHANCE;   // per 64-block cell of basin, new worlds
     public static final ForgeConfigSpec.BooleanValue HOT_SPRING_REGEN;       // grant regeneration while soaking
+    public static final ForgeConfigSpec.BooleanValue HOT_SPRING_CURE;        // a long soak gives a five-minute cure
 
     // --- Volcanoes ----------------------------------------------------------
     public static final ForgeConfigSpec.IntValue VOLCANO_DORMANT_MIN_TICKS; // quiet time between eruptions
@@ -293,6 +294,8 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.DoubleValue TALUS_GREENING;       // share of low scree grown over
     public static final ForgeConfigSpec.DoubleValue LEDGE_GREENING;       // share of a wet cliff's ledges green
     public static final ForgeConfigSpec.DoubleValue ALLUVIAL_CROP_GROWTH; // how much faster crops ripen on a floodplain
+    public static final ForgeConfigSpec.DoubleValue VOLCANIC_CROP_GROWTH; // how much faster crops ripen on volcanic soil
+    public static final ForgeConfigSpec.DoubleValue ASH_FERTILISER_CHANCE; // chance a handful of ash feeds a crop
 
     // --- Instruments ---------------------------------------------------------
     public static final ForgeConfigSpec.IntValue SEISMOGRAPH_RANGE;   // blocks a station can hear
@@ -440,6 +443,12 @@ public final class GeyserConfig {
                         "you from freezing, and its hidden lava heat source reads as warm to Tough As",
                         "Nails (so it raises your body temperature there with no hard dependency).")
                 .define("hotSpringRegen", true);
+        HOT_SPRING_CURE = b
+                .comment("A player who soaks in a hot spring for half a minute takes the waters: five minutes of rest,",
+                        "Regeneration for the first two and Health Boost for all five, and poison, nausea and weakness",
+                        "washed off. The water's own kind adds to it: a sinter pool Absorption, a travertine pool Haste, a",
+                        "mud pool Resistance, an acid sulphur pool washes off wither and hunger too. Once a game day.")
+                .define("hotSpringCure", true);
         TRAVERTINE_TERRACE_CHANCE = b
                 .comment("Chance of a warm spring with a stair of travertine terraces (Pamukkale) in a chunk of new land whose",
                         "first rock is limestone or marble and which slopes at least one in eight. Worlds made before 0.12 never",
@@ -1745,6 +1754,17 @@ public final class GeyserConfig {
                         "alluvial plain biome, flood or no flood. 1 grows them as anywhere else.",
                         "Bone meal is not changed.")
                 .defineInRange("alluvialCropGrowth", 1.5D, 1.0D, 4.0D);
+        VOLCANIC_CROP_GROWTH = b
+                .comment("How many times as fast crops on tilled soil ripen on volcanic soil: on and round a large volcano,",
+                        "in the volcanic highland and geothermal basin biomes, on Yellowstone's caldera, and wherever an",
+                        "eruption's ash fell once the ash is two days old (fresh ash smothers a field: crops grow half as",
+                        "often). Warm ground over a geyser basin adds a quarter; never more than 3 times in all.",
+                        "1 grows them as anywhere else. Bone meal is not changed.")
+                .defineInRange("volcanicCropGrowth", 2.0D, 1.0D, 3.0D);
+        ASH_FERTILISER_CHANCE = b
+                .comment("Volcanic ash used on a crop or a sapling is a weak fertiliser: the chance each handful",
+                        "grows it as bone meal would. The ash is used up either way. 0 turns it off.")
+                .defineInRange("ashFertiliserChance", 0.5D, 0.0D, 1.0D);
         b.pop();
 
         SPEC = b.build();

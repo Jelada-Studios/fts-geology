@@ -78,6 +78,10 @@ public class HotSpringBlockEntity extends BlockEntity {
                 if (GeyserConfig.HOT_SPRING_REGEN.get()) {
                     e.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 60, 0, true, false));
                 }
+                // Half a minute's soak takes the waters: a five-minute cure, once a game day.
+                if (e instanceof net.minecraft.world.entity.player.Player player) {
+                    com.jeladastudios.ftsgeology.eruption.SpringCure.soak(server, player);
+                }
             }
             // Not while the ground is moving: this writes air and water over an 8-block box, which fights
             // the deformation and the blocks settling out of it. Every five seconds: snow melts no faster than
