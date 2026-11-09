@@ -32,19 +32,14 @@ public final class AlluvialSoil {
     private static final ResourceKey<Biome> ALLUVIAL_PLAIN =
             ResourceKey.create(Registries.BIOME, new ResourceLocation(GeysersMod.MODID, "alluvial_plain"));
 
-    public static void grow(BlockEvent.CropGrowEvent.Pre e) {
-        if (e.getResult() != Event.Result.DEFAULT || !(e.getLevel() instanceof ServerLevel level)) return;
+    /**
+     * Times as fast a crop on tilled soil grows here for the plain: {@code alluvialCropGrowth} on the alluvial plain, 1
+     * elsewhere. The growth itself is let through by the one listener for rich soils, VolcanicSoil.grow, so that a
+     * field on both soils takes the richer one and fresh ash smothers a field on either.
+     */
+    static double rate(ServerLevel level, BlockPos pos) {
         double m = GeyserConfig.ALLUVIAL_CROP_GROWTH.get();
-        if (m <= 1.0) return;
-        Block block = e.getState().getBlock();
-        if (!(block instanceof CropBlock) && !(block instanceof StemBlock)) return;
-        BlockPos pos = e.getPos();
-        if (!(level.getBlockState(pos.below()).getBlock() instanceof FarmBlock)) return;
-        if (!level.getBiome(pos).is(ALLUVIAL_PLAIN)) return;
-        // The tick grows the crop by the game's own roll, one in (25 / speed) + 1; letting it grow besides with the
-        // chance q makes the two together m times that roll, whatever the field round it.
-        double q = extraChance(m, roll(block, level, pos));
-        if (level.getRandom().nextDouble() < q) e.setResult(Event.Result.ALLOW);
+        return m > 1.0 && level.getBiome(pos).is(ALLUVIAL_PLAIN) ? m : 1.0;
     }
 
     /** The game's own chance that a crop's random tick grows it here: one in (25 / speed) + 1. */

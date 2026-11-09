@@ -26,7 +26,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * </ul>
  * Once a game day ({@link #AGAIN} ticks after the last); a soak before that is told when it can be had again. The
  * soak counts the seconds a player stays in a spring's water without leaving it for more than {@link #OUT} ticks; the
- * count and the last cure ride with the player (Forge's persistent data). Called once a second by every spring bed with
+ * count and the last cure ride with the player (Forge's persistent data, the part kept through death). Called once a second by every spring bed with
  * the player in its pool: two beds under one pool count the second once.
  */
 public final class SpringCure {
@@ -52,7 +52,10 @@ public final class SpringCure {
     public static void soak(ServerLevel level, Player player) {
         if (!GeyserConfig.HOT_SPRING_CURE.get() || player.isSpectator()) return;
         long now = level.getGameTime();
-        CompoundTag d = player.getPersistentData();
+        // Under the part of Forge's player data that is kept through death and the way back from the End.
+        CompoundTag root = player.getPersistentData();
+        CompoundTag d = root.getCompound(Player.PERSISTED_NBT_TAG);
+        root.put(Player.PERSISTED_NBT_TAG, d);
         long at = d.contains(SOAKED_AT) ? d.getLong(SOAKED_AT) : Long.MIN_VALUE;
         if (at == now) return; // another bed under the same pool counted this second
         int soaked = soaked(now, at, d.getInt(SOAKED));
@@ -105,7 +108,7 @@ public final class SpringCure {
 
     private static void effect(Player p, MobEffect effect, int ticks) {
         // Ambient, as a beacon's: faint swirls, and the icon shown.
-        p.addEffect(new MobEffectInstance(effect, ticks, 0, true, false, true));
+        p.addEffect(new MobEffectInstance(effect, ticks, 0, true, true, true));
     }
 
     /**
