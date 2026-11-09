@@ -76,10 +76,53 @@ public final class YellowstoneUnrest {
         return Math.round(GeyserConfig.YELLOWSTONE_UNREST_DAYS.get() * DAY);
     }
 
+    /** The unrest's window last given to the block geysers' clocks and sent to the players. */
+    private static com.jeladastudios.ftsgeology.eruption.GeyserClock.Window sent;
+
+    /**
+     * The unrest's window for the block geysers' clocks (GeyserClock): from its start to the eruption, kept after the
+     * eruption so the geysers keep the lead they gained; none where the world has no Yellowstone or it is not to erupt.
+     */
+    static com.jeladastudios.ftsgeology.eruption.GeyserClock.Window window(ServerLevel level) {
+        if (!GeyserConfig.YELLOWSTONE_ERUPTIONS.get()) return null;
+        ReliefYellowstone.Site site = ReliefYellowstone.site();
+        if (site == null) return null;
+        State s = state(level);
+        if (s.eruptAt == 0) return null;
+        long from = s.manualLength > 0 ? s.manualFrom : s.eruptAt - unrestTicks();
+        return new com.jeladastudios.ftsgeology.eruption.GeyserClock.Window(from, s.eruptAt, site.x(), site.z(),
+                (float) site.turn());
+    }
+
+    /** The window given to this side's geyser clocks, and to every player when it has changed. */
+    private static void sync(ServerLevel level) {
+        var w = window(level);
+        com.jeladastudios.ftsgeology.eruption.GeyserClock.window(w);
+        if (java.util.Objects.equals(w, sent)) return;
+        sent = w;
+        com.jeladastudios.ftsgeology.network.ModNetwork.CHANNEL.send(net.minecraftforge.network.PacketDistributor.ALL.noArg(),
+                com.jeladastudios.ftsgeology.network.GeyserUnrestPacket.of(w));
+    }
+
+    /** A player joining is given the window at once (the geysers' clocks keep time with it). */
+    @SubscribeEvent
+    public static void onJoin(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) return;
+        com.jeladastudios.ftsgeology.network.ModNetwork.CHANNEL.send(net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> player),
+                com.jeladastudios.ftsgeology.network.GeyserUnrestPacket.of(com.jeladastudios.ftsgeology.eruption.GeyserClock.window()));
+    }
+
+    @SubscribeEvent
+    public static void onStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+        com.jeladastudios.ftsgeology.eruption.GeyserClock.window(null);
+        sent = null;
+    }
+
     @SubscribeEvent
     public static void onLevelTick(TickEvent.LevelTickEvent event) {
         if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
         if (!Level.OVERWORLD.equals(level.dimension()) || level.getGameTime() % EVERY != 0) return;
+        sync(level);
         if (!GeyserConfig.YELLOWSTONE_ERUPTIONS.get()) return;
         ReliefYellowstone.Site site = ReliefYellowstone.site();
         if (site == null) return;

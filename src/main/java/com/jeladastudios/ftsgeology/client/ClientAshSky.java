@@ -97,6 +97,8 @@ public final class ClientAshSky {
         exposure = 1f;
         snap = true;
         com.jeladastudios.ftsgeology.compat.dh.DhAshFog.veil(0);
+        // Yellowstone's unrest as the block geysers' clocks had it from the server left; the next server sends its own.
+        com.jeladastudios.ftsgeology.eruption.GeyserClock.window(null);
     }
 
     /** How thick the ash is overhead this frame, 0 to 1. */

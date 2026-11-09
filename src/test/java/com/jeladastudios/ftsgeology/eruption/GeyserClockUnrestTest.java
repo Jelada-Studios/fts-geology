@@ -1,0 +1,77 @@
+package com.jeladastudios.ftsgeology.eruption;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The block geysers' clocks under Yellowstone's unrest (round 230): faster, without a jump. */
+class GeyserClockUnrestTest {
+
+    private static final GeyserClock.Window W = new GeyserClock.Window(10_000, 58_000, 7875, 9055, 4.07f);
+
+    private static long key(int x, int z) {
+        // As BlockPos.asLong: x in the top 26 bits, z in the next 26, y in the low 12.
+        return ((long) (x & 0x3FFFFFF) << 38) | ((long) (z & 0x3FFFFFF) << 12) | 64;
+    }
+
+    @AfterEach
+    void clear() {
+        GeyserClock.window(null);
+    }
+
+    @Test
+    void noLeadBeforeTheWindowOrFarOff() {
+        long onIt = key(7875, 9055), farOff = key(7875 + 4000, 9055);
+        assertEquals(9_000, GeyserClock.clock(onIt, 9_000, W));
+        assertEquals(30_000, GeyserClock.clock(farOff, 30_000, W));
+        assertEquals(30_000, GeyserClock.clock(onIt, 30_000, null));
+        assertEquals(0.0, GeyserClock.share(4000, 0, 4.07), 1e-9);
+        assertEquals(1.0, GeyserClock.share(0, 0, 4.07), 1e-9);
+    }
+
+    @Test
+    void runsFasterAndFasterWithoutAJump() {
+        long onIt = key(7875, 9055);
+        long last = GeyserClock.clock(onIt, W.from() - 1, W);
+        for (long t = W.from(); t <= W.end() + 2_000; t++) {
+            long now = GeyserClock.clock(onIt, t, W);
+            long step = now - last;
+            // Never back, never more than the end's rate (and a tick of rounding).
+            assertTrue(step >= 0 && step <= (long) Math.ceil(GeyserClock.UNREST_RATE) + 1, "step " + step + " at " + t);
+            last = now;
+        }
+        // At the end it has gained half the window times the extra rate, and keeps that after.
+        long length = W.end() - W.from();
+        long lead = GeyserClock.clock(onIt, W.end(), W) - W.end();
+        assertEquals((GeyserClock.UNREST_RATE - 1) * length / 2.0, lead, 2.0);
+        assertEquals(lead, GeyserClock.clock(onIt, W.end() + 50_000, W) - (W.end() + 50_000));
+    }
+
+    @Test
+    void cyclesComeOftenerNearTheEnd() {
+        int cls = GeyserClass.SMALL;
+        long from = W.end() - (W.end() - W.from()) / 4;
+        // Water phases started in the window's last quarter by twenty geysers on the caldera, with and without it.
+        int with = 0, without = 0;
+        for (int i = 0; i < 20; i++) {
+            long k = key(7875 + 37 * i, 9055 - 23 * i);
+            GeyserClock.window(W);
+            with += starts(k, cls, from, W.end());
+            GeyserClock.window(null);
+            without += starts(k, cls, from, W.end());
+        }
+        assertTrue(with > 1.6 * without, with + " vs " + without);
+    }
+
+    private static int starts(long key, int cls, long from, long to) {
+        int n = 0, before = GeyserClock.at(key, cls, from - 1)[0];
+        for (long t = from; t < to; t++) {
+            int stage = GeyserClock.at(key, cls, t)[0];
+            if (stage == GeyserClock.WATER && before != GeyserClock.WATER) n++;
+            before = stage;
+        }
+        return n;
+    }
+}
