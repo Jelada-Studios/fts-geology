@@ -1178,6 +1178,8 @@
   "screen.fts_geology.client_config.eruptionCloudQuality.medium": "Medium",
   "screen.fts_geology.client_config.eruptionCloudQuality.high": "High",
   "screen.fts_geology.client_config.eruptionCloudQuality.ultra": "Ultra",
+  "screen.fts_geology.client_config.eruptionCloudBudget": "Ash cloud budget: %s",
+  "screen.fts_geology.client_config.eruptionCloudBudget.tooltip": "The most of the graphics card's time a frame the caldera's ash cloud may take. Over it the cloud is drawn smaller and softer, down to half size; well under it, back up. 0: always the quality's own size.",
   "screen.fts_geology.client_config.riverDebris": "Leaves and twigs on the rivers",
   "screen.fts_geology.client_config.riverDebris.tooltip": "Leaves and bits of twig drifting down the rivers, more under trees and in wind and rain. Turn them off if the rivers cost you frames.",
   "screen.fts_geology.client_config.stormClouds": "Storm clouds",

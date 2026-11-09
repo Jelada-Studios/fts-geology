@@ -1,0 +1,120 @@
+package com.jeladastudios.ftsgeology.client;
+
+import org.lwjgl.opengl.GL;
+import org.lwjgl.opengl.GL15;
+import org.lwjgl.opengl.GL33;
+
+/**
+ * The caldera eruption's ash cloud kept to a share of the frame (ClientConfig.eruptionCloudBudget): the graphics card's
+ * own time for the cloud's marches is read back with timer queries a few frames late (never waited for), and when it
+ * runs over the budget the cloud's picture is drawn smaller, down to half its quality's size; when it runs well under,
+ * it grows back. The picture is laid over the screen smoothed either way, so a smaller one is softer, not blocky.
+ *
+ * <p>Measured in round 234: the march's cost grows with the cloud's share of the view, from well under a millisecond
+ * with the eruption on the horizon to several with the column filling it, so a fixed size either wastes the far views or
+ * stutters at the near ones. Off (0) or without timer queries (OpenGL 3.3), the quality's own size is kept.</p>
+ */
+public final class CloudBudget {
+
+    private CloudBudget() {}
+
+    /** The smallest share of the quality's own size the picture is drawn at. */
+    public static final double LEAST = 0.5;
+    /** Steps the scale moves in, so the picture is not made anew for every small change. */
+    static final double STEP = 0.05;
+
+    /** Queries per pass, each read back that many frames later. */
+    private static final int RING = 4;
+    private static final int[][] QUERIES = new int[2][RING];
+    private static boolean made, supported, checked;
+    private static int frame;
+    private static final boolean[][] USED = new boolean[2][RING];
+
+    private static double scale = 1;
+    /** The cloud's time on the card read back since the last look, milliseconds, and the frames that went by. */
+    private static double pending;
+    private static int frames;
+    private static long lastMove;
+
+    /** The share of the quality's size to draw the picture at now, 0.5 to 1. */
+    public static double scale() {
+        return budget() > 0 && supported() ? scale : 1;
+    }
+
+    private static double budget() {
+        return com.jeladastudios.ftsgeology.config.ClientConfig.ERUPTION_CLOUD_BUDGET.get();
+    }
+
+    private static boolean supported() {
+        if (!checked) {
+            checked = true;
+            var caps = GL.getCapabilities();
+            supported = caps.OpenGL33 || caps.GL_ARB_timer_query;
+        }
+        return supported;
+    }
+
+    /** Opens the timing of one pass's march (0 the sky pass, 1 the late one). */
+    public static void begin(int pass) {
+        if (budget() <= 0 || !supported()) return;
+        if (!made) {
+            GL15.glGenQueries(QUERIES[0]);
+            GL15.glGenQueries(QUERIES[1]);
+            made = true;
+        }
+        int slot = frame % RING;
+        // The query in this slot was opened RING frames ago: its time is read first, if the card has it by now.
+        if (USED[pass][slot]) {
+            int q = QUERIES[pass][slot];
+            if (GL15.glGetQueryObjecti(q, GL15.GL_QUERY_RESULT_AVAILABLE) != 0) {
+                pending += GL33.glGetQueryObjecti64(q, GL15.GL_QUERY_RESULT) / 1.0e6;
+            }
+            USED[pass][slot] = false;
+        }
+        GL15.glBeginQuery(GL33.GL_TIME_ELAPSED, QUERIES[pass][slot]);
+        USED[pass][slot] = true;
+    }
+
+    /** Closes the timing opened by {@link #begin}. */
+    public static void end(int pass) {
+        if (budget() <= 0 || !supported() || !made) return;
+        GL15.glEndQuery(GL33.GL_TIME_ELAPSED);
+    }
+
+    /**
+     * One frame done: the next frame's queries go in the next slots, and twice a second the scale is looked at from the
+     * cloud's average time a frame since the last look (both passes together).
+     */
+    public static void frameDone() {
+        if (budget() <= 0 || !supported()) return;
+        frame++;
+        frames++;
+        long now = System.currentTimeMillis();
+        if (now - lastMove < 500) return;
+        lastMove = now;
+        if (frames > 0 && pending > 0) scale = next(scale, pending / frames, budget());
+        pending = 0;
+        frames = 0;
+    }
+
+    /** Forgets the timings, for a new scene or world. */
+    public static void reset() {
+        scale = 1;
+        pending = 0;
+        frames = 0;
+    }
+
+    /**
+     * The next scale from the last one and the cloud's time a frame against the budget (milliseconds): over it, down by
+     * about the square root of how far over (the cost goes with the pixels, the square of the scale); well under it, up a
+     * step; between, kept. Never under {@link #LEAST} nor over 1, and in steps of {@link #STEP}.
+     */
+    public static double next(double scale, double ms, double budget) {
+        if (budget <= 0 || ms < 0) return scale;
+        double want = scale;
+        if (ms > budget * 1.1) want = scale * Math.sqrt(budget / ms);
+        else if (ms < budget * 0.6) want = scale + STEP;
+        want = Math.max(LEAST, Math.min(1, want));
+        return Math.round(want / STEP) * STEP;
+    }
+}

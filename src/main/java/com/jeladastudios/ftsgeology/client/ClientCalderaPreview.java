@@ -114,6 +114,7 @@ public final class ClientCalderaPreview {
 
     public static void receive(CalderaPreviewPacket packet) {
         active = packet.active() ? packet : null;
+        CloudBudget.reset();
         if (active == null) {
             releaseDepth();
             ClientCalderaBombs.clear();
@@ -281,7 +282,9 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("DhDepthParams").set(dh != null ? 1f : 0f, dh != null ? dh[1] : 0f, dh != null ? dh[2] : 1f,
                 dh != null ? dh[3] : 0f);
         try {
+            CloudBudget.begin(afterLevel ? 1 : 0);
             drawHalf(shader, main, quality);
+            CloudBudget.end(afterLevel ? 1 : 0);
         } finally {
             GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
             GlStateManager._viewport(VIEWPORT[0], VIEWPORT[1], VIEWPORT[2], VIEWPORT[3]);
@@ -313,6 +316,7 @@ public final class ClientCalderaPreview {
         // The bombs, in front of the ash and behind the terrain; and the pressure wave's arrival. Once a frame, in the
         // late pass.
         if (afterLevel) {
+            CloudBudget.frameDone();
             waveArrives(level, eye, scene, frame);
             ClientCalderaBombs.render(event.getCamera(), event.getProjectionMatrix(), partial, daylight);
         }
@@ -522,7 +526,7 @@ public final class ClientCalderaPreview {
     private static void drawHalf(ShaderInstance shader, RenderTarget main, Quality quality) {
         // The quality's share of the screen, and never wider than its most pixels: on a large screen the cost would
         // grow with it.
-        double scale = Math.min(quality.share(), quality.maxWidth() / (double) main.width);
+        double scale = Math.min(quality.share(), quality.maxWidth() / (double) main.width) * CloudBudget.scale();
         int w = Math.max(1, (int) Math.round(main.width * scale)), h = Math.max(1, (int) Math.round(main.height * scale));
         if (half == null || half.width != w || half.height != h) {
             if (half != null) half.destroyBuffers();

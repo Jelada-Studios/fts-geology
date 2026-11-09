@@ -82,6 +82,11 @@ public final class ClientConfigScreen extends Screen {
                     ClientConfig.ERUPTION_CLOUD_QUALITY.set(quality);
                     ClientConfig.SPEC.save();
                 }));
+        y += gap;
+        slider("eruptionCloudBudget", x, y, w, ClientConfig.ERUPTION_CLOUD_BUDGET.get(), 20, " ms", v -> {
+            ClientConfig.ERUPTION_CLOUD_BUDGET.set(v);
+            ClientConfig.SPEC.save();
+        });
         y += gap + 8;
         int bottom = Math.max(y, height - 28);
         addRenderableWidget(Button.builder(Component.translatable(PREFIX + "geysers"),
