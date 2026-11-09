@@ -8,10 +8,14 @@
 // ridge seen against the sky, or the caldera's rim against the cloud, a pixel on the rim takes the ash of the texels
 // that saw the rim, and a pixel of sky the ash of those that saw the sky. A plain upscale blends the two across the
 // edge, which drew a pale or dark seam (a halo) along every edge. In the sky pass no depth is known yet: a plain
-// upscale.
+// upscale. Where the game drew no terrain, Distant Horizons' far terrain is read from its own depth (DhDepthParams.x
+// 1): the late pass lays the ash over that terrain too, and with the game's depth alone every far ridge's edge was
+// blended with the sky beside it, a pale line along it where the terrain showed through the ash.
 in vec2 screenUV;
 uniform sampler2D Cloud;
 uniform sampler2D SceneDepth;
+uniform sampler2D DhDepth;
+uniform vec4 DhDepthParams;    // on, its near and far planes in blocks, 1 if its depth is reversed (near 1, far 0)
 uniform mat4 InverseProjection;
 uniform vec2 HalfSize;
 uniform int DepthAware;
@@ -24,6 +28,18 @@ float viewDistance(vec2 uv, float depth) {
     return length(view.xyz / view.w);
 }
 
+// The same for the surface seen at uv: the game's terrain, else Distant Horizons' (as the cloud pass reads it), else sky.
+float surfaceDistance(vec2 uv, float depth) {
+    if (depth < 0.999999 || DhDepthParams.x < 0.5) return viewDistance(uv, depth);
+    float dh = texelFetch(DhDepth, ivec2(uv * vec2(textureSize(DhDepth, 0))), 0).r;
+    if (DhDepthParams.w > 0.5 ? dh <= 0.000001 : dh >= 0.999999) return 1.0e7;
+    float n = DhDepthParams.y, f = DhDepthParams.z;
+    float ahead = DhDepthParams.w > 0.5 ? n * f / (n + dh * (f - n)) : n * f / (f - dh * (f - n));
+    vec4 view = InverseProjection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
+    vec3 way = view.xyz / view.w;
+    return length(way) * ahead / max(-way.z, 1e-4);
+}
+
 void main() {
     ivec2 size = ivec2(HalfSize);
     if (DepthAware == 0 || size.x < 2 || size.y < 2) {
@@ -33,7 +49,7 @@ void main() {
         return;
     }
     vec2 depthSize = vec2(textureSize(SceneDepth, 0));
-    float here = viewDistance(screenUV, texelFetch(SceneDepth, ivec2(screenUV * depthSize), 0).r);
+    float here = surfaceDistance(screenUV, texelFetch(SceneDepth, ivec2(screenUV * depthSize), 0).r);
     // The ash texels round this pixel, and how far into the square between them it lies.
     vec2 at = screenUV * HalfSize - 0.5;
     vec2 corner = floor(at);
@@ -48,7 +64,7 @@ void main() {
         ivec2 o = ivec2(k & 1, k >> 1);
         ivec2 texel = clamp(ivec2(corner) + o, ivec2(0), size - 1);
         vec2 middle = vec2(texel) + 0.5;
-        float there = viewDistance(middle / HalfSize, texelFetch(SceneDepth, ivec2(middle * ratio), 0).r);
+        float there = surfaceDistance(middle / HalfSize, texelFetch(SceneDepth, ivec2(middle * ratio), 0).r);
         float gap = abs(there - here) / max(min(there, here), 0.05);
         vec4 c = texelFetch(Cloud, texel, 0);
         float plain = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);

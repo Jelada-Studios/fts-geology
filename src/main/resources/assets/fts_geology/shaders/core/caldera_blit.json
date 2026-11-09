@@ -10,6 +10,9 @@
     },
     {
       "name": "SceneDepth"
+    },
+    {
+      "name": "DhDepth"
     }
   ],
   "uniforms": [
@@ -50,6 +53,17 @@
       "type": "int",
       "count": 1,
       "values": [
+        0
+      ]
+    },
+    {
+      "name": "DhDepthParams",
+      "type": "float",
+      "count": 4,
+      "values": [
+        0,
+        0,
+        1,
         0
       ]
     }
