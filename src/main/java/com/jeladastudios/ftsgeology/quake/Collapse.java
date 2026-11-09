@@ -140,8 +140,19 @@ public final class Collapse {
     /** Whether a block is part of a building: placed by a player, a structure's other than its ground, or worked. */
     public static boolean built(net.minecraft.world.level.BlockGetter level, BlockState s, BlockPos p, LongSet placed,
                          List<BoundingBox> pieces) {
+        return built(level, s, p, placed, pieces, true);
+    }
+
+    /**
+     * As {@link #built(net.minecraft.world.level.BlockGetter, BlockState, BlockPos, LongSet, List)}; with
+     * {@code shelters} false a box an addon asked the quakes to leave alone (QuakeShelters) is a building like any
+     * other. The boxes are the quakes' promise (FtsGeologyApi.protectFromQuakes), not a volcano's: a pyroclastic
+     * current or the ash on a roof takes a lookout tower as it takes a village.
+     */
+    public static boolean built(net.minecraft.world.level.BlockGetter level, BlockState s, BlockPos p, LongSet placed,
+                         List<BoundingBox> pieces, boolean shelters) {
         // A box an addon has asked the quakes to leave alone (QuakeShelters) is no building to bring down.
-        if (level instanceof net.minecraft.world.level.Level lv && QuakeShelters.covers(lv, p)) return false;
+        if (shelters && level instanceof net.minecraft.world.level.Level lv && QuakeShelters.covers(lv, p)) return false;
         if (s.isAir() || !s.getFluidState().isEmpty() && s.getBlock() == Blocks.WATER) return false;
         if (QuakePlanner.machinery(s)) return false;
         if (placed.contains(p.asLong())) return true;
@@ -171,7 +182,12 @@ public final class Collapse {
 
     /** One block comes down: falling, or broken where it stands. */
     public static void down(ServerLevel level, BlockPos p, BlockState s, double pushX, double pushZ) {
-        if (s.isAir() || QuakePlanner.machinery(s) || QuakeShelters.covers(level, p)) return;
+        down(level, p, s, pushX, pushZ, true);
+    }
+
+    /** As {@link #down(ServerLevel, BlockPos, BlockState, double, double)}; with {@code shelters} false inside a quake shelter too. */
+    public static void down(ServerLevel level, BlockPos p, BlockState s, double pushX, double pushZ, boolean shelters) {
+        if (s.isAir() || QuakePlanner.machinery(s) || shelters && QuakeShelters.covers(level, p)) return;
         if (level.getServer().getTickCount() != tick) {
             tick = level.getServer().getTickCount();
             shownThisTick = 0;

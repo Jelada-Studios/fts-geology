@@ -64,7 +64,7 @@ public final class AshLoad {
         if (layers < holds || !overRoom(level, roof)) return;
         LongSet placed = PlayerBuilt.inChunk(level, roof.getX() >> 4, roof.getZ() >> 4);
         List<BoundingBox> pieces = ShakingDamage.structureBoxes(level, level.getChunkAt(roof), level.getMinBuildHeight());
-        if (!Collapse.built(level, r, roof, placed, pieces)) return;
+        if (!Collapse.built(level, r, roof, placed, pieces, false)) return;
         giveWay(level, roof, layers, wet, placed, pieces);
     }
 
@@ -111,7 +111,7 @@ public final class AshLoad {
                 if ((q.getX() >> 4) != (first.getX() >> 4) || (q.getZ() >> 4) != (first.getZ() >> 4)) continue;
                 BlockState s = level.getBlockState(q);
                 if (s.isAir() || !level.getBlockState(q.above()).is(ModBlocks.VOLCANIC_ASH.get())) continue;
-                if (!overRoom(level, q) || !Collapse.built(level, s, q, placed, pieces)) continue;
+                if (!overRoom(level, q) || !Collapse.built(level, s, q, placed, pieces, false)) continue;
                 queue.add(q);
             }
         }

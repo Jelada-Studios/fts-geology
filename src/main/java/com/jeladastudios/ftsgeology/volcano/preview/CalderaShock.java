@@ -148,7 +148,7 @@ public final class CalderaShock {
                         if (rng.nextFloat() < gone) level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
                         continue;
                     }
-                    if (TerrainProbe.isTreePart(state)) {
+                    if (TerrainProbe.isTreePart(state) && !com.jeladastudios.ftsgeology.quake.ShakingDamage.stripped(state)) {
                         // Near the blast the trees go down, trunk and all.
                         if (d < FELL && rng.nextFloat() < 0.8f) level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
                         continue;

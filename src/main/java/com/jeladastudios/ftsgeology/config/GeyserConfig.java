@@ -33,6 +33,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue VENT_BREAKS_OBSTRUCTIONS;  // blast through deliberate caps
     public static final ForgeConfigSpec.BooleanValue ERUPTIONS_START_FIRES;     // default ON
     public static final ForgeConfigSpec.BooleanValue CALDERA_PREVIEW_IMPACTS;   // default ON
+    public static final ForgeConfigSpec.BooleanValue CALDERA_BOMB_SCARS;        // default ON
     public static final ForgeConfigSpec.BooleanValue CALDERA_SHOCK_BREAKS_BUILDS; // default OFF
     public static final ForgeConfigSpec.EnumValue<com.jeladastudios.ftsgeology.volcano.preview.CalderaFallout.Razes> CALDERA_CURRENT_RAZES; // default ALL
     public static final ForgeConfigSpec.BooleanValue YELLOWSTONE_ERUPTIONS;       // test jars ON; the release OFF
@@ -647,10 +648,16 @@ public final class GeyserConfig {
                         "properly, such as Burnt.")
                 .define("eruptionsStartFires", true);
         CALDERA_PREVIEW_IMPACTS = b
-                .comment("Let the volcanic bombs of /geology caldera_preview strike the ground where it is loaded: each",
-                        "blows a crater some five to ten blocks across and sets what is round it alight. Off, the preview",
-                        "changes nothing in the world.")
+                .comment("Let the caldera eruption change the world where it is loaded: its pressure wave, its pyroclastic",
+                        "current and its ash, the caldera's collapse, and its volcanic bombs, which bring down what they hit",
+                        "and hurt and throw what stands near. Off, the eruption changes nothing in the world.")
                 .define("calderaPreviewImpacts", true);
+        CALDERA_BOMB_SCARS = b
+                .comment("Let each volcanic bomb of the caldera eruption (with calderaPreviewImpacts on) leave its scar where",
+                        "it strikes: a crater three to ten blocks across its radius with a low rim, the ground round it",
+                        "scorched, and the bomb itself in the middle, a rough ball of rock up to three blocks round whose skin",
+                        "still glows and cools to basalt in time. The craters stay. Off, the bombs leave the ground as it was.")
+                .define("calderaBombScars", true);
         CALDERA_SHOCK_BREAKS_BUILDS = b
                 .comment("Let the pressure wave of /geology caldera_preview (with calderaPreviewImpacts on) strip what",
                         "players built near it of glass, doors, fences and torches. Off, it strips only the land: trees,",
