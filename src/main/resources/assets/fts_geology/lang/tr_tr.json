@@ -1148,6 +1148,8 @@
   "screen.fts_geology.client_config.eruptionCloudQuality.medium": "Orta",
   "screen.fts_geology.client_config.eruptionCloudQuality.high": "Yüksek",
   "screen.fts_geology.client_config.eruptionCloudQuality.ultra": "Ultra",
+  "screen.fts_geology.client_config.eruptionCloudBudget": "Kül bulutu bütçesi: %s",
+  "screen.fts_geology.client_config.eruptionCloudBudget.tooltip": "Kaldera kül bulutunun bir karede ekran kartından en çok ne kadar süre alabileceği. Aşınca bulut daha küçük ve yumuşak çizilir, en çok yarı boyuta kadar; epey altında kalınca geri büyür. 0: hep kalitenin kendi boyu.",
   "screen.fts_geology.client_config.geysers": "Gayzer buharı",
   "screen.fts_geology.client_config.geyserSteamDensity": "Buhar yoğunluğu: %s",
   "screen.fts_geology.client_config.geyserSteamDensity.tooltip": "Gayzerlerin çizdiği buhar miktarı. Normal yoğunluk %100.",

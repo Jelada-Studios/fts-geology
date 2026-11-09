@@ -20,6 +20,7 @@ public final class ClientConfig {
     public static final ModConfigSpec.BooleanValue RIVER_DEBRIS;
     public static final ModConfigSpec.BooleanValue ERUPTION_CLOUDS;
     public static final ModConfigSpec.EnumValue<CloudQuality> ERUPTION_CLOUD_QUALITY;
+    public static final ModConfigSpec.IntValue ERUPTION_CLOUD_BUDGET;
     public static final ModConfigSpec.IntValue SOUND_STREAMS;
     public static final ModConfigSpec.DoubleValue GEYSER_STEAM_DENSITY;
     public static final ModConfigSpec.IntValue GEYSER_STEAM_MAX_PARTICLES;
@@ -76,6 +77,12 @@ public final class ClientConfig {
                         "off; some one and a half times MEDIUM. ULTRA:",
                         "the screen's own size, the shortest steps and the most shade; costs four to five times MEDIUM.")
                 .defineEnum("eruptionCloudQuality", CloudQuality.MEDIUM);
+        ERUPTION_CLOUD_BUDGET = b
+                .comment("The most milliseconds of the graphics card's time a frame the caldera eruption's ash cloud may take.",
+                        "Over it, the cloud is drawn at a smaller size, down to half its quality's, softer but cheaper; well",
+                        "under it, back up. About a third of a frame at 60 frames a second is 6. 0 keeps the quality's size",
+                        "always. Needs OpenGL 3.3 timer queries; without them the quality's size is kept.")
+                .defineInRange("eruptionCloudBudget", 6, 0, 20);
         b.pop();
         b.push("geysers");
         GEYSER_STEAM_DENSITY = b
