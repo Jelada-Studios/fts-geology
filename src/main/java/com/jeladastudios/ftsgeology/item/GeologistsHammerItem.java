@@ -111,6 +111,12 @@ public class GeologistsHammerItem extends Item {
                 }
                 player.getCooldowns().addCooldown(this, 30);
             }
+            // Soil: how fast crops grow on it, a volcano's ash or a floodplain's silt (VolcanicSoil).
+            if (RockTypes.classify(struck) == RockTypes.Rock.SOIL) {
+                Component soil = com.jeladastudios.ftsgeology.hydrology.VolcanicSoil.reading(server, pos,
+                        struck.getBlock() instanceof net.minecraft.world.level.block.FarmBlock);
+                if (soil != null) player.sendSystemMessage(soil);
+            }
             com.jeladastudios.ftsgeology.advancement.GeologyTrigger.award(player, "hammer_rock");
         }
 

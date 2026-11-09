@@ -17,7 +17,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
-import java.util.function.BooleanSupplier;
 
 /**
  * The three geothermal particles, and the behaviour that is the whole reason they exist.
@@ -171,28 +170,21 @@ public final class GeothermalParticles {
     };
 
     /**
-     * A puff moves fast at the mouth and slows as it reaches the height the geyser reports. The
-     * wind peels part of the steam away higher up, while an upright core still reaches the top.
-     * Four frames break up the same shape as it ages.
+     * A puff moves fast at the mouth and slows as it reaches the height the geyser reports. Every puff of a column
+     * follows the same pillar: straight up through its lower half, the upper half bent gently with the wind
+     * ({@link SteamShear}), and it ends at the top. Four frames break up the same shape as it ages.
      */
-    public record Tail(double vx, double vz, BooleanSupplier claim) {}
-
     public static final class Column extends TextureSheetParticle {
         private static final Vector3f RIGHT = new Vector3f(), UP = new Vector3f();
         private final double startX, startY, startZ, height, driftX, driftZ, windX, windZ;
         private final float size, wobble;
-        /** One draw per rising puff. A negative value keeps the short ground wisps on their original curve. */
-        private final float peelHeight;
         private final int variant, light;
         private final boolean vanillaPass, shaderLighting;
-        private final Tail tail;
         private long expiresAt;
-        private boolean trailing;
-        private float tailSize, tailGrowth;
 
         public Column(ClientLevel level, double x, double y, double z, double height,
                       double driftX, double driftZ, double windX, double windZ, float size, int life, int light,
-                      boolean vanillaPass, boolean shaderLighting, Tail tail) {
+                      boolean vanillaPass, boolean shaderLighting) {
             super(level, x, y, z);
             this.startX = x;
             this.startY = y;
@@ -205,11 +197,9 @@ public final class GeothermalParticles {
             this.size = size;
             this.wobble = random.nextFloat() * Mth.TWO_PI;
             this.variant = random.nextInt(6);
-            this.peelHeight = height >= 1 ? SteamShear.peelHeight(random.nextFloat()) : -1;
             this.light = light;
             this.vanillaPass = vanillaPass;
             this.shaderLighting = shaderLighting;
-            this.tail = tail;
             this.lifetime = life;
             this.expiresAt = level.getGameTime() + life + 2;
             this.hasPhysics = false;
@@ -228,35 +218,18 @@ public final class GeothermalParticles {
             yo = y;
             zo = z;
             if (age >= lifetime) {
-                if (trailing || tail == null || peelHeight >= 1 || !tail.claim().getAsBoolean()) {
-                    remove();
-                    return;
-                }
-                // The last column frame hands off in place. This still occupies one budget slot.
-                trailing = true;
-                age = 0;
-                lifetime = 60 + random.nextInt(61);
-                expiresAt = level.getGameTime() + lifetime + 2;
-                tailSize = quadSize;
-                tailGrowth = 1.3f + random.nextFloat() * 0.5f;
-            }
-            float t = ++age / (float) lifetime;
-            if (trailing) {
-                setPos(x + tail.vx(), y + 0.02, z + tail.vz());
-                updateAppearance(t);
+                remove();
                 return;
             }
+            float t = ++age / (float) lifetime;
             double rise = t * (2.0 - t);
-            // Each puff leaves at its own height. Core puffs keep the same rise and small eddy wobble.
-            double lean = SteamShear.leanAt(rise, peelHeight);
-            // A peeled puff gives up a little of its updraft as the wind takes it, the more the stronger the wind; in
-            // calm air it rises as the core does. Every puff, core or peeled, keeps its own billow out from the column.
-            double lift = peelHeight < 0 ? rise : rise - 0.08 * lean * windShare();
-            double spread = rise;
+            // The pillar bends with the wind in its upper half only, every puff alike; each keeps its own billow out
+            // from the column and a small eddy wobble.
+            double lean = SteamShear.leanAt(rise);
             double eddy = t * 0.22;
-            setPos(startX + driftX * spread + windX * lean + Mth.sin(wobble + t * 7) * eddy,
-                    startY + height * lift,
-                    startZ + driftZ * spread + windZ * lean + Mth.cos(wobble + t * 7) * eddy);
+            setPos(startX + driftX * rise + windX * lean + Mth.sin(wobble + t * 7) * eddy,
+                    startY + height * rise,
+                    startZ + driftZ * rise + windZ * lean + Mth.cos(wobble + t * 7) * eddy);
             updateAppearance(t);
         }
 
@@ -269,17 +242,12 @@ public final class GeothermalParticles {
             float endSize = Math.max(0.5f, 0.59f * size);
             quadSize = t < 0.75f ? Mth.lerp(t / 0.75f, 0.18f, 0.83f) * size
                     : Mth.lerp((t - 0.75f) * 4, 0.83f * size, endSize);
-            if (!trailing) {
-                quadSize *= (float) (1 + 0.30 * windShare() * SteamShear.peelProgress(t * (2.0 - t), peelHeight));
-            }
-            if (trailing) {
-                quadSize = t < 0.7f ? Mth.lerp(t / 0.7f, tailSize, tailSize * tailGrowth)
-                        : Mth.lerp((t - 0.7f) / 0.3f, tailSize * tailGrowth, tailSize * 0.5f);
-            }
-            float ageShade = trailing ? 0.7f + t * 0.3f : t;
+            // Where the wind bends it the steam spreads a little.
+            quadSize *= (float) (1 + 0.20 * windShare() * SteamShear.leanAt(t * (2.0 - t)));
+            float ageShade = t;
             rCol = gCol = bCol = 1.0f - (shaderLighting ? 0.08f : 0.21f) * ageShade;
             alpha = Math.max(0.5f, shaderLighting ? 1.0f - 0.16f * ageShade : 0.95f - 0.45f * ageShade);
-            int frame = trailing ? Math.min(3, 1 + (int) (t * 3)) : Math.min(3, (int) (t * 4));
+            int frame = Math.min(3, (int) (t * 4));
             setSprite(mistSprites.get(1 + variant * 4 + frame, 24));
         }
 

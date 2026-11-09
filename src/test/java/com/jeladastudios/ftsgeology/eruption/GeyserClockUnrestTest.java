@@ -63,11 +63,37 @@ class GeyserClockUnrestTest {
         for (int i = 0; i < 20; i++) {
             long k = key(7875 + 37 * i, 9055 - 23 * i);
             GeyserClock.window(W);
-            with += starts(k, cls, from, W.end());
+            with += starts(k, cls, from, W.end() - GeyserClock.FINALE);
             GeyserClock.window(null);
-            without += starts(k, cls, from, W.end());
+            without += starts(k, cls, from, W.end() - GeyserClock.FINALE);
         }
         assertTrue(with > 1.6 * without, with + " vs " + without);
+    }
+
+    @Test
+    void theLastTwoMinutesPlayWithoutAStopOnTheCalderaOnly() {
+        long onIt = key(7875, 9055), farOff = key(7875 + 4000, 9055);
+        GeyserClock.window(W);
+        for (long t = W.end() - GeyserClock.FINALE; t < W.end(); t++) {
+            assertEquals(GeyserClock.WATER, GeyserClock.at(onIt, GeyserClass.SMALL, t)[0], "at " + t);
+            assertEquals(GeyserClock.WATER, GeyserClock.at(onIt, GeyserClass.MEDIUM, t)[0], "at " + t);
+        }
+        assertEquals(GeyserClock.FINALE, GeyserClock.finaleLeft(W, 7875.5, 9055.5, W.end() - GeyserClock.FINALE));
+        assertEquals(1, GeyserClock.finaleLeft(W, 7875.5, 9055.5, W.end() - 1));
+        assertEquals(-1, GeyserClock.finaleLeft(W, 7875.5, 9055.5, W.end() - GeyserClock.FINALE - 1));
+        assertEquals(-1, GeyserClock.finaleLeft(W, 7875.5, 9055.5, W.end()));
+        assertEquals(-1, GeyserClock.finaleLeft(W, 7875.5 + 4000, 9055.5, W.end() - 100));
+        assertEquals(-1, GeyserClock.finaleLeft(null, 7875.5, 9055.5, W.end() - 100));
+        // Off the caldera the clock runs on as it did.
+        boolean quietSeen = false;
+        for (long t = W.end() - GeyserClock.FINALE; t < W.end(); t++) {
+            quietSeen |= GeyserClock.at(farOff, GeyserClass.SMALL, t)[0] != GeyserClock.WATER;
+        }
+        assertTrue(quietSeen);
+        // A window shorter than two minutes plays from its start.
+        GeyserClock.Window shortOne = new GeyserClock.Window(100_000, 101_000, 7875, 9055, 4.07f);
+        assertEquals(-1, GeyserClock.finaleLeft(shortOne, 7875.5, 9055.5, 99_999));
+        assertEquals(1_000, GeyserClock.finaleLeft(shortOne, 7875.5, 9055.5, 100_000));
     }
 
     private static int starts(long key, int cls, long from, long to) {

@@ -201,6 +201,37 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
     public static final String FIELD_PENDING = "FieldPending";
     private boolean fieldPending;
 
+    /**
+     * How far from the middle the mountain and its apron reach, blocks, for the soil round it (VolcanicSoil); 0 for a
+     * core planted before it was kept, whose reach is then judged from its shape.
+     */
+    private int soilReach;
+    /** Whether this core's soil has been looked for on record since it loaded; not saved. */
+    private boolean soilFiled;
+
+    public void setSoilReach(int reach) {
+        this.soilReach = Math.max(0, reach);
+        setChanged();
+    }
+
+    /**
+     * Puts a small or middling volcano's soil on record once a load, for a core that was planted before the record
+     * was kept. A large volcano's core keeps no shape (its place is the field's) and is passed over.
+     */
+    private void fileSoil(ServerLevel level) {
+        soilFiled = true;
+        if (type == null || originalBase == null || size == com.jeladastudios.ftsgeology.volcano.VolcanoSize.LARGE) return;
+        if (com.jeladastudios.ftsgeology.volcano.VolcanoSoils.known(level, originalBase.getX(), originalBase.getZ())) return;
+        int reach = soilReach;
+        if (reach <= 0) {
+            // The cone at some two blocks out to every block up, the foot a fifth past it and the apron near half again.
+            int height = originalSummitY == Integer.MIN_VALUE ? 12 : Math.max(4, originalSummitY - originalBase.getY());
+            reach = Mth.clamp((int) Math.round((craterR + 2.0 * height) * 1.21 * 1.45) + 7, 16, 200);
+        }
+        com.jeladastudios.ftsgeology.volcano.VolcanoSoils.add(level, originalBase.getX(), originalBase.getZ(), reach,
+                com.jeladastudios.ftsgeology.volcano.VolcanoSoils.FADE);
+    }
+
     /** Called by the builder as the core is planted. */
     public void setShape(com.jeladastudios.ftsgeology.volcano.VolcanoType t,
                          com.jeladastudios.ftsgeology.volcano.VolcanoSize s, BlockPos base, int summitY) {
@@ -465,6 +496,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         if ((be.phase != Phase.DORMANT || be.restless) && server.getGameTime() % 40L == 0L) be.broadcastEruption(server, summit);
 
         if (server.getGameTime() % 20L != 0L) return; // the cycle ticks once a second
+        if (!be.soilFiled) be.fileSoil(server);
 
         switch (be.phase) {
             case DORMANT -> {
@@ -685,6 +717,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         if (originalBase != null) tag.putLong("OriginalBase", originalBase.asLong());
         tag.putInt("OriginalSummitY", originalSummitY);
         tag.putString("Size", size.name());
+        if (soilReach > 0) tag.putInt("SoilReach", soilReach);
         if (fieldPending) tag.putBoolean(FIELD_PENDING, true);
     }
 
@@ -720,6 +753,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         originalBase = tag.contains("OriginalBase") ? BlockPos.of(tag.getLong("OriginalBase")) : null;
         originalSummitY = tag.contains("OriginalSummitY")
                 ? tag.getInt("OriginalSummitY") : Integer.MIN_VALUE;
+        soilReach = tag.getInt("SoilReach");
         // Every core saved before sizes existed was a small one.
         size = com.jeladastudios.ftsgeology.volcano.VolcanoSize.SMALL;
         if (tag.contains("Size")) {

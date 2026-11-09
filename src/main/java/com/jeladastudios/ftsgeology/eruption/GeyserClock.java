@@ -23,6 +23,22 @@ public final class GeyserClock {
 
     /** How many times faster than the game's a geyser's clock runs at the very end of the unrest, on the caldera. */
     public static final double UNREST_RATE = 2.5;
+    /**
+     * The last ticks before the eruption, two minutes, in which every geyser on the caldera plays without a stop, the
+     * cored ones (GeyserCoreBlockEntity) and the block ones alike.
+     */
+    public static final int FINALE = 2400;
+    /** The share of the unrest ({@link #share}) a place needs to be on the caldera for the finale. */
+    public static final double FINALE_SHARE = 0.5;
+
+    /**
+     * Ticks left of the finale at this place and game time, the stretch it plays without a stop; -1 outside it: no
+     * window, before its last two minutes, from the eruption on, or off the caldera.
+     */
+    public static long finaleLeft(Window w, double x, double z, long gameTime) {
+        if (w == null || gameTime >= w.end() || gameTime < Math.max(w.from(), w.end() - FINALE)) return -1;
+        return share(x - w.x(), z - w.z(), w.turn()) >= FINALE_SHARE ? w.end() - gameTime : -1;
+    }
 
     /**
      * Yellowstone's unrest as the geysers' clocks need it: its first and last tick (the eruption), and where its
@@ -111,7 +127,11 @@ public final class GeyserClock {
      * @return {stage, ticks into the stage, ticks the stage lasts}
      */
     public static int[] at(long key, int cls, long gameTime) {
-        gameTime = clock(key, gameTime, window);
+        Window unrest = window;
+        // The finale: water from the start of the last two minutes until the eruption, without a break.
+        long finale = finaleLeft(unrest, (int) (key >> 38) + 0.5, (int) (key << 26 >> 38) + 0.5, gameTime);
+        if (finale >= 0) return new int[]{WATER, (int) (FINALE - finale), FINALE};
+        gameTime = clock(key, gameTime, unrest);
         int p = period(key, cls);
         int r = preplayTicks(key), w = waterTicks(key, cls), s = GeyserClass.steamTicks(w);
         int t = cycleTick(key, gameTime, p);

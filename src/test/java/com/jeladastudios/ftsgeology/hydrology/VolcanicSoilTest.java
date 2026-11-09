@@ -27,6 +27,15 @@ class VolcanicSoilTest {
     }
 
     @Test
+    void theHammerNeverPromisesMore() {
+        assertEquals("2.0", VolcanicSoil.times(2.0));
+        assertEquals("2.5", VolcanicSoil.times(2.5));
+        assertEquals("1.7", VolcanicSoil.times(1.7999));
+        assertEquals("3.0", VolcanicSoil.times(3.0));
+        assertEquals("1.5", VolcanicSoil.times(1.5));
+    }
+
+    @Test
     void extraRollMakesTheRate() {
         // The game's roll p and the extra q together grow a crop m times as often as p alone: p + (1 - p) q = m p.
         for (double p : new double[]{1.0 / 26, 1.0 / 9, 1.0 / 3}) {

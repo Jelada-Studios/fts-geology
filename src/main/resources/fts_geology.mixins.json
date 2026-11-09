@@ -50,7 +50,8 @@
     "EmbeddiumRiverFlowMixin",
     "GasFurnaceSmokeMixin",
     "ClientLevelAshSkyMixin",
-    "LevelRendererAshCloudsMixin"
+    "LevelRendererAshCloudsMixin",
+    "CreateWorldReliefMixin"
   ],
   "injectors": {
     "defaultRequire": 1

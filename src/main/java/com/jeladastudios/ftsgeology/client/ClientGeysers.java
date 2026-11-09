@@ -12,7 +12,6 @@ import com.jeladastudios.ftsgeology.network.GeyserPacket;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.registry.ModSounds;
 import com.jeladastudios.ftsgeology.weather.LocalWeather;
-import com.jeladastudios.ftsgeology.util.SeedHash;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import net.minecraft.client.Minecraft;
@@ -101,9 +100,6 @@ public final class ClientGeysers {
     /** Weather and settings common to all geysers this tick. */
     private record SteamStyle(double density, int cap, boolean reduce, boolean shaderLighting, boolean vanillaPass,
                               float rain, boolean night, double windX, double windZ, double driftScale) {}
-    private static final Long2IntOpenHashMap TAILS_THIS_TICK = new Long2IntOpenHashMap();
-    private static final int TAILS_PER_GEYSER_PER_TICK = 2;
-    private static long tailTick = Long.MIN_VALUE;
     /** Lips of block geysers in the loaded chunks, packed position to class. */
     private static final Long2IntOpenHashMap LIPS = new Long2IntOpenHashMap();
     /** A first sight of a lip never starts its water halfway through; this client waits for the next quiet. */
@@ -170,8 +166,6 @@ public final class ClientGeysers {
         LIP_WAIT_UNTIL.clear();
         lipScanCursor = LIP_SCAN_SIDE * LIP_SCAN_SIDE;
         nextLipScan = Long.MIN_VALUE;
-        TAILS_THIS_TICK.clear();
-        tailTick = Long.MIN_VALUE;
         while (!PUFFS.isEmpty()) PUFFS.removeFirst().remove();
         gathered = level;
     }
@@ -434,7 +428,7 @@ public final class ClientGeysers {
         if (dist > 48 || PUFFS.size() >= style.cap()
                 || rng.nextDouble() >= 0.12 * share * style.density() * (style.reduce() ? 0.78 : 1.0)) return;
         int light = LevelRenderer.getLightColor(level, BlockPos.containing(x, y, z));
-        puff(level, x, y + 0.1, z, 0.75, 0.06, 0, 0, 0, puffSize(dist, rng), PUFF_LIFE, light, style, null);
+        puff(level, x, y + 0.1, z, 0.75, 0.06, 0, 0, 0, puffSize(dist, rng), PUFF_LIFE, light, style);
     }
 
     /**
@@ -527,7 +521,6 @@ public final class ClientGeysers {
         double lean = SteamShear.windOffset(height, wind, style.driftScale());
         double leanX = wind > 0 ? lean * style.windX() / wind : 0;
         double leanZ = wind > 0 ? lean * style.windZ() / wind : 0;
-        GeothermalParticles.Tail tail = height >= 8 && style.driftScale() > 0 ? tail(level, mouth.asLong(), style, wind) : null;
         for (int i = 0; i < emit; i++) {
             float angle = rng.nextFloat() * Mth.TWO_PI;
             double dx = Mth.cos(angle), dz = Mth.sin(angle);
@@ -535,7 +528,7 @@ public final class ClientGeysers {
             double spread = (0.55 + 0.19 * cls) * (0.45 + rng.nextDouble());
             puff(level, x + dx * start, y, z + dz * start, height * (0.91 + 0.09 * rng.nextDouble()),
                     dx * spread, dz * spread, leanX, leanZ, puffSize(dist, rng),
-                    life - 4 + rng.nextInt(9), light, style, tail != null && rng.nextInt(3) == 0 ? tail : null);
+                    life - 4 + rng.nextInt(9), light, style);
         }
     }
 
@@ -554,36 +547,18 @@ public final class ClientGeysers {
         int light = LevelRenderer.getLightColor(level, new BlockPos(bx, ground, bz));
         puff(level, px, ground + 0.10, pz, 0.18, dx * 1.25, dz * 1.25,
                 style.windX() * 0.05 * style.driftScale(), style.windZ() * 0.05 * style.driftScale(),
-                puffSize(dist, rng), 26, light, style, null);
+                puffSize(dist, rng), 26, light, style);
     }
 
     private static void puff(ClientLevel level, double x, double y, double z, double height,
                              double driftX, double driftZ, double windX, double windZ, float size, int life, int light,
-                             SteamStyle style, GeothermalParticles.Tail tail) {
+                             SteamStyle style) {
         GeothermalParticles.Column puff = new GeothermalParticles.Column(level, x, y, z, height,
                 driftX, driftZ, windX, windZ, size, life, style.shaderLighting() ? LightTexture.FULL_BRIGHT : light,
-                style.vanillaPass(), style.shaderLighting(), tail);
+                style.vanillaPass(), style.shaderLighting());
         PUFFS.addLast(puff);
         Minecraft.getInstance().particleEngine.add(puff);
         if (LOG) logMade++;
-    }
-
-    /** A position chooses a stable direction in calm air. The handoff limit is applied at the top. */
-    private static GeothermalParticles.Tail tail(ClientLevel level, long key, SteamStyle style, double wind) {
-        double angle = wind >= 0.1 ? Math.atan2(style.windZ(), style.windX())
-                : SeedHash.rand01(SeedHash.mix(key)) * Mth.TWO_PI;
-        double speed = (wind >= 0.1 ? Mth.clamp(wind * 0.012, 0.04, 0.12) : 0.02) * style.driftScale();
-        return new GeothermalParticles.Tail(Math.cos(angle) * speed, Math.sin(angle) * speed, () -> {
-            long now = level.getGameTime();
-            if (tailTick != now) {
-                TAILS_THIS_TICK.clear();
-                tailTick = now;
-            }
-            int count = TAILS_THIS_TICK.get(key);
-            if (count >= TAILS_PER_GEYSER_PER_TICK) return false;
-            TAILS_THIS_TICK.put(key, count + 1);
-            return true;
-        });
     }
 
     private static void play(ClientLevel level, double x, double y, double z, SoundEvent sound, float volume, float pitch, RandomSource rng) {
