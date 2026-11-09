@@ -20,6 +20,8 @@ in vec3 worldRay;
 in vec2 screenUV;
 uniform sampler2D SceneDepth;
 uniform sampler2D SurfaceMask;
+uniform sampler2D DhDepth;     // Distant Horizons' far terrain's depth (late pass without a pack), when DhDepthParams.x is 1
+uniform vec4 DhDepthParams;    // on, its near and far planes in blocks, 1 if its depth is reversed (near 1, far 0)
 uniform sampler2D CoarseMask;  // the ground some six kilometres round the vent, coarsely, centred on it
 uniform sampler3D Noise;
 uniform sampler3D DetailNoise;   // the finest billows, for the lobes' edges (CloudNoise.buildDetail)
@@ -585,6 +587,17 @@ vec3 pointAtDepth(float depth) {
     return (ViewToWorld * vec4(view.xyz / view.w, 0.0)).xyz * 0.001;
 }
 
+// The same for Distant Horizons' depth, drawn with its own near and far planes (DhDepthParams): the distance straight
+// ahead from its depth (which runs with one over the distance, near 0 and far 1, or the other way reversed), then along
+// this pixel's way.
+vec3 pointAtDhDepth(float depth) {
+    float n = DhDepthParams.y, f = DhDepthParams.z;
+    float ahead = DhDepthParams.w > 0.5 ? n * f / (n + depth * (f - n)) : n * f / (f - depth * (f - n));
+    vec4 view = InverseProjection * vec4(screenUV * 2.0 - 1.0, 1.0, 1.0);
+    vec3 way = view.xyz / view.w;
+    return (ViewToWorld * vec4(way * (ahead / max(-way.z, 1e-4)), 0.0)).xyz * 0.001;
+}
+
 // The ground's top in one texel of the mask, blocks over the world floor; 0 where nothing is known.
 float maskTop(ivec2 c) {
     vec4 t = texelFetch(SurfaceMask, c, 0);
@@ -681,7 +694,13 @@ void main() {
         if (depth < 0.999999) {
             far = length(pointAtDepth(depth));
         } else if (Pass == 1) {
-            discard;    // the sky pass drew it
+            // Sky to the game, but Distant Horizons may have drawn its far terrain there, over the sky pass's ash: the ash
+            // in front of that terrain is laid again here, out to it.
+            float dh = DhDepthParams.x > 0.5 ? texelFetch(DhDepth, ivec2(screenUV * vec2(textureSize(DhDepth, 0))), 0).r
+                    : 1.0 - DhDepthParams.w;
+            // Its far end (1, or 0 reversed): sky, which the sky pass drew.
+            if (DhDepthParams.w > 0.5 ? dh <= 0.000001 : dh >= 0.999999) discard;
+            far = length(pointAtDhDepth(dh));
         }
     }
 

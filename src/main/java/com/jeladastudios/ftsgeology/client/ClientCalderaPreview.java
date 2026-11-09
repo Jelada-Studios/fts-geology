@@ -270,6 +270,11 @@ public final class ClientCalderaPreview {
             depth = mask.getId();   // unread in the sky pass; any 2D texture will do
         }
         shader.setSampler("SceneDepth", depth);
+        // Distant Horizons' far terrain, not in the game's depth: the late pass lays the ash in front of it too.
+        float[] dh = afterLevel && !shaderPack ? com.jeladastudios.ftsgeology.compat.dh.DhDepth.now() : null;
+        shader.setSampler("DhDepth", dh != null ? (int) dh[0] : depth);
+        shader.safeGetUniform("DhDepthParams").set(dh != null ? 1f : 0f, dh != null ? dh[1] : 0f, dh != null ? dh[2] : 1f,
+                dh != null ? dh[3] : 0f);
         try {
             drawHalf(shader, main, quality);
         } finally {
@@ -618,6 +623,7 @@ public final class ClientCalderaPreview {
     }
 
     private static void quad(ShaderInstance shader, boolean blend) {
+        CalderaCloudShader.settleBlend();
         if (blend) {
             // Colour already multiplied by its opacity.
             RenderSystem.enableBlend();

@@ -68,6 +68,21 @@ final class ClientCalderaBombs {
     private static final int TRAILS_MOST = 4_800;
     /** The shower's streaks: at most this many puffs at once, and this many new ones a tick. */
     private static final int STREAKS_MOST = 2_000, STREAKS_PER_TICK = 220;
+    /**
+     * The share of the puffs above the cloud's quality allows (ClientConfig.ERUPTION_CLOUD_QUALITY), less under a shader
+     * pack: every puff is a see-through sprite drawn over the others, and in the main blast, the sky full of trails, they
+     * cost a pack a third of its frame rate.
+     */
+    static float share() {
+        float q = switch (com.jeladastudios.ftsgeology.config.ClientConfig.ERUPTION_CLOUD_QUALITY.get()) {
+            case LOW -> 0.35f;
+            case MEDIUM -> 0.6f;
+            case HIGH -> 0.85f;
+            case ULTRA -> 1f;
+        };
+        return ShaderWater.packInUse() ? q * 0.7f : q;
+    }
+
     /** Bombs farther off than this leave no trail, blocks. */
     private static final double SIGHT = 9_000;
     /** Puffs whose line of sight is tested again in a tick, at most. */
@@ -174,7 +189,8 @@ final class ClientCalderaBombs {
     /** The real bombs: the ones the server has strike the ground, each with its trail, its whistle and its bang. */
     private static void real(ClientLevel level, CalderaPreviewPacket scene, double seconds, Vec3 eye, RandomSource rng) {
         double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
-        int budget = PER_TICK;
+        float share = share();
+        int budget = (int) (PER_TICK * share), trailsMost = (int) (TRAILS_MOST * share);
         double step = 0.05;
         // Round the list from a different bomb each tick, so the trails' share of puffs goes to all of them in turn.
         int first = list.isEmpty() ? 0 : (int) (level.getGameTime() % list.size());
@@ -223,7 +239,7 @@ final class ClientCalderaBombs {
             if (head != null) head.vy = 0;
             // Only the trails share out the tick's puffs, and leave room in the list for the strikes' rings; a bomb
             // behind a hill spends none of them.
-            if (seen <= 0.02f || budget <= 0 || PUFFS.size() - streaks >= TRAILS_MOST) continue;
+            if (seen <= 0.02f || budget <= 0 || PUFFS.size() - streaks >= trailsMost) continue;
             budget -= trail(bomb, t, step, ox, oy, oz, x, y, z, size, distance, rng, seen, budget);
         }
     }
@@ -234,7 +250,9 @@ final class ClientCalderaBombs {
      */
     private static void shower(ClientLevel level, CalderaPreviewPacket scene, double seconds, Vec3 eye, RandomSource rng) {
         double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
-        int smokyBudget = SMOKY_PER_TICK, streakBudget = STREAKS_PER_TICK;
+        float share = share();
+        int smokyBudget = (int) (SMOKY_PER_TICK * share), streakBudget = (int) (STREAKS_PER_TICK * share);
+        int trailsMost = (int) (TRAILS_MOST * share), streaksMost = (int) (STREAKS_MOST * share);
         double step = 0.05;
         int first = shower.isEmpty() ? 0 : (int) (level.getGameTime() % shower.size());
         for (int i = 0; i < shower.size(); i++) {
@@ -284,12 +302,12 @@ final class ClientCalderaBombs {
             if (head != null) head.vy = 0;
             if (seen <= 0.02f) continue;
             if (smoky) {
-                if (smokyBudget <= 0 || PUFFS.size() - streaks >= TRAILS_MOST) continue;
+                if (smokyBudget <= 0 || PUFFS.size() - streaks >= trailsMost) continue;
                 smokyBudget -= trail(bomb, t, step, ox, oy, oz, x, y, z, size, distance, rng, seen, smokyBudget);
                 continue;
             }
             // A short streak: a puff or a few along the tick's way, still glowing, gone within a second.
-            if (streakBudget <= 0 || streaks >= STREAKS_MOST) continue;
+            if (streakBudget <= 0 || streaks >= streaksMost) continue;
             double[] before = bomb.at(Math.max(0, t - step));
             double bx0 = ox + before[0], by0 = oy + before[1], bz0 = oz + before[2];
             double run = Math.sqrt((x - bx0) * (x - bx0) + (y - by0) * (y - by0) + (z - bz0) * (z - bz0));
@@ -621,6 +639,8 @@ final class ClientCalderaBombs {
         RenderSystem.applyModelViewMatrix();
         RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
         RenderSystem.setShaderTexture(0, TextureAtlas.LOCATION_PARTICLES);
+        // The blending set here kept through the shader's own (CalderaCloudShader.settleBlend).
+        CalderaCloudShader.settleBlend();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.enableDepthTest();
