@@ -52,6 +52,7 @@ public final class ModNetwork {
         r.playToClient(CalderaPreviewPacket.TYPE, CalderaPreviewPacket.STREAM_CODEC, CalderaPreviewPacket::handle);
         r.playToClient(CalderaGroundPacket.TYPE, CalderaGroundPacket.STREAM_CODEC, CalderaGroundPacket::handle);
         r.playToClient(AshVeilPacket.TYPE, AshVeilPacket.STREAM_CODEC, AshVeilPacket::handle);
+        r.playToClient(GeyserUnrestPacket.TYPE, GeyserUnrestPacket.STREAM_CODEC, GeyserUnrestPacket::handle);
     }
 
     /** How far away an eruption is still worth drawing: a column hundreds of blocks tall, with a cloud off its top. */
