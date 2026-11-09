@@ -17,6 +17,9 @@ import net.neoforged.fml.ModList;
  * <p>A caldera's ash overhead ({@link #veil}: its umbrella cloud while the scene runs, and the veil it leaves for weeks
  * after) only hazes the far terrain, at half the thickness: its far fog is thickened by it, and the game's own fog is
  * left off.</p>
+ *
+ * <p>Its own clouds, drawn far out over its terrain as blocks, are turned off where the game's are left out under a
+ * caldera's ash (ClientAshSky.hidesClouds): they stood as dark blocks all over the eruption's umbrella.</p>
  */
 public final class DhAshFog {
 
@@ -25,6 +28,8 @@ public final class DhAshFog {
     private static Boolean present;
     /** Whether the fog is being held on, and the thickness last handed over. */
     private static boolean holding, vanilla;
+    /** Whether its clouds are being held off. */
+    private static boolean cloudsOff;
     private static float given = -1f;
     /** How thick a caldera's ash overhead is, umbrella or veil, 0 to 1, as last told (ClientAshSky). */
     private static volatile double veil;
@@ -52,6 +57,14 @@ public final class DhAshFog {
         static void update(double ash, double veil) {
             IDhApiConfig configs = DhApi.Delayed.configs;
             if (configs == null) return;
+            // Its clouds off while the game's are left out under the ash, the player's own setting back after.
+            boolean hide = com.jeladastudios.ftsgeology.client.ClientAshSky.hidesClouds(0f);
+            if (hide != cloudsOff) {
+                var clouds = configs.graphics().genericRendering().cloudRenderingEnabled();
+                if (hide) set(clouds, Boolean.FALSE);
+                else clouds.clearValue();
+                cloudsOff = hide;
+            }
             IDhApiFogConfig fog = configs.graphics().fog();
             // The veil hazes the far terrain half as much as ash in the air round the viewer would.
             double haze = Math.max(ash, 0.5 * veil);

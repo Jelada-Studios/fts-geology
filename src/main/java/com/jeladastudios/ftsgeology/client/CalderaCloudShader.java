@@ -23,6 +23,20 @@ public final class CalderaCloudShader {
 
     private CalderaCloudShader() {}
 
+    /** The blending a shader with no blend of its own (as all of these) asks for when it is applied: none. */
+    private static final com.mojang.blaze3d.shaders.BlendMode OPAQUE = new com.mojang.blaze3d.shaders.BlendMode();
+
+    /**
+     * Made the game's last applied blending, before a quad of these shaders is drawn with blending set by hand. A
+     * shader applies its own blending only when it differs from the last one applied; under a shader pack that last one
+     * may be one of the pack's see-through programs, and the quad's own (none) then switched the blending off after it
+     * had been set: the ash's dimming over the frame (a multiply) filled the whole picture with its flat beige instead.
+     * Call it before setting the blending.
+     */
+    public static void settleBlend() {
+        OPAQUE.apply();
+    }
+
     @SubscribeEvent
     public static void register(RegisterShadersEvent event) throws IOException {
         event.registerShader(new ShaderInstance(event.getResourceProvider(),

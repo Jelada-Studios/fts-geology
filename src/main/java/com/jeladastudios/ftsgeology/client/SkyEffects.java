@@ -70,6 +70,9 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
     public boolean renderClouds(ClientLevel level, int ticks, float partial, com.mojang.blaze3d.vertex.PoseStack pose,
                                 double camX, double camY, double camZ, org.joml.Matrix4f modelView,
                                 org.joml.Matrix4f projection) {
+        // None where a caldera's ash fills the sky, as vanilla's are left out there (ClientAshSky.hidesClouds): drawn
+        // over the eruption's cloud they stood as dark blocks in front of its umbrella. Handled, so nothing else draws.
+        if (ClientAshSky.hidesClouds(partial)) return true;
         if (!com.jeladastudios.ftsgeology.config.ClientConfig.STORM_CLOUDS.get() || !ClientSky.ready()) return false;
         // Handed the bare stack, as vanilla is: the camera's turn goes on it first.
         pose.pushPose();

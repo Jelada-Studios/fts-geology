@@ -368,6 +368,7 @@ public final class ClientAshSky {
     }
 
     private static void draw(ShaderInstance shader, GlStateManager.SourceFactor source, GlStateManager.DestFactor dest) {
+        CalderaCloudShader.settleBlend();
         RenderSystem.enableBlend();
         // The colour only: the frame's alpha stays as it was (a shader pack's later passes read it).
         RenderSystem.blendFuncSeparate(source, dest, GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE);
