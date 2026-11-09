@@ -7,6 +7,7 @@ import com.jeladastudios.ftsgeology.quake.PlayerBuilt;
 import com.jeladastudios.ftsgeology.quake.QuakePlanner;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.volcano.VolcanoEruption;
+import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -15,6 +16,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.saveddata.SavedData;
@@ -37,9 +39,11 @@ import java.util.Map;
  * that strikes lava is lost in it.</p>
  *
  * <p>The work is queued and done a little each tick ({@link #WRITES_PER_TICK} blocks at most), so a heavy fall on
- * the ground round a player never stalls the server. What the crater takes leaves what players built, block
- * entities, machinery and bedrock alone; what was built is brought down before by the bomb's own blow
- * (CalderaPreview.wreck). The scars stay: each is kept (bomb_scars) for the ground to heal one day.</p>
+ * the ground round a player never stalls the server, and only chunks loaded and whole are touched, never one still
+ * loading. The crater is cut from each column's own ground under its trees, and blows the trees in it away. It leaves
+ * what players built, block entities, machinery and bedrock alone, and what the world built as calderaCurrentRazes
+ * says; what may go is brought down before by the bomb's own blow (CalderaPreview.wreck). The ball sets no rock into a
+ * room under a standing roof. The scars stay: each is kept (bomb_scars) for the ground to heal one day.</p>
  */
 public final class BombScar {
 
@@ -147,7 +151,7 @@ public final class BombScar {
             if (budget <= 0) return;
             if (!job.ballDone) {
                 job.ballDone = true;
-                budget -= ball(level, job, m);
+                budget -= ball(level, job, razes, m);
             }
             jobs.poll();
         }
@@ -158,10 +162,19 @@ public final class BombScar {
         JOBS.remove(level);
     }
 
-    /** Whether the crater may take this block: not what players built, a block entity, machinery or bedrock. */
-    private static boolean takes(ServerLevel level, BlockState s, BlockPos p, LongSet own) {
-        return !s.isAir() && !s.hasBlockEntity() && s.getDestroySpeed(level, p) >= 0 && !s.is(Blocks.BEDROCK)
-                && !QuakePlanner.machinery(s) && !own.contains(p.asLong());
+    /**
+     * Whether the crater may take this block: not a block entity, machinery or bedrock; not what a player built; and
+     * not what the world built (a village's walls, a lookout tower) unless calderaCurrentRazes lets the eruption take
+     * it, as the bomb's own blow does (CalderaPreview.wreck).
+     */
+    private static boolean takes(ServerLevel level, Job job, BlockState s, BlockPos p, LongSet own,
+                                 CalderaFallout.Razes razes) {
+        if (s.isAir() || s.hasBlockEntity() || s.getDestroySpeed(level, p) < 0 || s.is(Blocks.BEDROCK)
+                || QuakePlanner.machinery(s) || own.contains(p.asLong())) return false;
+        List<BoundingBox> boxes = boxes(level, job, p.getX(), p.getZ());
+        if (boxes == null) return false;
+        return !com.jeladastudios.ftsgeology.quake.Collapse.built(level, s, p, own, boxes, false)
+                || CalderaFallout.takes(level, s, p, own, boxes, razes);
     }
 
     private static LongSet own(ServerLevel level, Job job, int x, int z) {
@@ -169,79 +182,122 @@ public final class BombScar {
         return job.placed.computeIfAbsent(key, k -> PlayerBuilt.inChunk(level, x >> 4, z >> 4));
     }
 
+    /** The structures' boxes in a column's chunk; null where the chunk is not loaded (it is never waited for). */
+    private static List<BoundingBox> boxes(ServerLevel level, Job job, int x, int z) {
+        LevelChunk chunk = loaded(level, x, z);
+        if (chunk == null) return null;
+        long key = net.minecraft.world.level.ChunkPos.asLong(x >> 4, z >> 4);
+        return job.pieces.computeIfAbsent(key, k -> com.jeladastudios.ftsgeology.quake.ShakingDamage
+                .structureBoxes(level, chunk, level.getMinBuildHeight()));
+    }
+
+    /**
+     * The chunk a column lies in when it is loaded and whole, else null. Not hasChunk: a chunk with a ticket that is
+     * still loading or being made counts as there for it, and reading it would stall the server until it is ready.
+     */
+    private static LevelChunk loaded(ServerLevel level, int x, int z) {
+        return level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+    }
+
+    /**
+     * The ground a column stands on: its top block under any tree, leaves, plants and snow on it (the heightmap that
+     * skips leaves still stops at a trunk). In water, the bed.
+     */
+    private static int ground(ServerLevel level, LevelChunk chunk, int x, int z, boolean wet, BlockPos.MutableBlockPos m) {
+        Heightmap.Types type = wet ? Heightmap.Types.OCEAN_FLOOR : Heightmap.Types.MOTION_BLOCKING_NO_LEAVES;
+        int y = chunk.getHeight(type, x & 15, z & 15);
+        int floor = Math.max(level.getMinBuildHeight(), y - 48);
+        for (; y > floor; y--) {
+            BlockState s = chunk.getBlockState(m.set(x, y, z));
+            if (s.isAir() || TerrainProbe.isTreePart(s) || s.getFluidState().isEmpty() && s.canBeReplaced()) continue;
+            return y;
+        }
+        return chunk.getHeight(type, x & 15, z & 15);
+    }
+
     /** One column's share: the crater's bowl, the rim, the scorch. Returns the blocks it changed. */
     private static int column(ServerLevel level, Job job, int dx, int dz, boolean fires, CalderaFallout.Razes razes,
                               RandomSource rng, BlockPos.MutableBlockPos m) {
         int x = job.landing.getX() + dx, z = job.landing.getZ() + dz;
-        if (!level.hasChunk(x >> 4, z >> 4)) return 1;
+        LevelChunk chunk = loaded(level, x, z);
+        if (chunk == null) return 1;
         Shape sh = job.shape;
         double r = Math.sqrt(dx * dx + dz * dz);
         LongSet own = own(level, job, x, z);
-        int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
-        BlockState topState = level.getBlockState(m.set(x, top, z));
-        boolean lava = topState.getFluidState().is(net.minecraft.tags.FluidTags.LAVA);
-        if (lava) return 1;
+        int top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15);
+        BlockState topState = chunk.getBlockState(m.set(x, top, z));
+        if (topState.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) return 1;
         boolean wet = topState.getFluidState().is(net.minecraft.tags.FluidTags.WATER);
         int writes = 1;
+        int ground = ground(level, chunk, x, z, wet, m);
         if (r < sh.crater()) {
-            int ground = (wet ? level.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z)
-                    : level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z)) - 1;
             // In water the pit is half as deep and fills with the water itself.
             double floor = sh.floorAt(r) * (wet ? 0.5 : 1) + 0.75 * noise(job.seed, dx, 0, dz);
             int lowest = ground - (int) Math.floor(floor) + 1;
-            int highest = wet ? ground : ground + sh.crater() / 3;
+            // On land the blast clears the air over the bowl too: a tree standing in it goes, trunk and crown.
+            int highest = wet ? ground : Math.max(ground + sh.crater() / 3, top);
             BlockState fill = wet ? Blocks.WATER.defaultBlockState() : Blocks.AIR.defaultBlockState();
             for (int y = lowest; y <= highest; y++) {
                 BlockState s = level.getBlockState(m.set(x, y, z));
-                if (!s.getFluidState().isEmpty() || !takes(level, s, m, own)) continue;
+                if (!s.getFluidState().isEmpty()) continue;
+                if (y > ground + sh.crater() / 3 && !TerrainProbe.isTreePart(s) && !s.canBeReplaced()) continue;
+                if (!takes(level, job, s, m, own, razes)) continue;
                 level.setBlock(m, fill, Block.UPDATE_CLIENTS);
                 writes++;
             }
         } else if (!wet && r <= sh.crater() * 1.25 + 0.5) {
-            // The rim: what the bomb threw out, a block of it or a few layers of ash on the ground round the crater.
-            int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
-            BlockState under = level.getBlockState(m.set(x, ground - 1, z));
-            if (under.isCollisionShapeFullBlock(level, m) && level.getBlockState(m.set(x, ground, z)).canBeReplaced()) {
+            // The rim: what the bomb threw out, a block of it or a few layers of ash on the open ground round the crater.
+            BlockState under = level.getBlockState(m.set(x, ground, z));
+            boolean bare = ground + 1 >= chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15);
+            List<BoundingBox> boxes = boxes(level, job, x, z);
+            if (bare && boxes != null && under.isCollisionShapeFullBlock(level, m)
+                    && !com.jeladastudios.ftsgeology.quake.Collapse.built(level, under, m, own, boxes, false)
+                    && level.getBlockState(m.set(x, ground + 1, z)).canBeReplaced()) {
                 double pick = noise(job.seed, dx, 7, dz);
                 if (pick < -0.2) level.setBlock(m, Blocks.COARSE_DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
                 else if (pick < 0.15) level.setBlock(m, Blocks.GRAVEL.defaultBlockState(), Block.UPDATE_CLIENTS);
-                else VolcanoEruption.layAsh(level, x, ground - 1, z, 1 + (int) ((pick + 1) * 1.5));
+                else VolcanoEruption.layAsh(level, x, ground, z, 1 + (int) ((pick + 1) * 1.5));
                 writes++;
             }
         }
         if (!wet && rng.nextDouble() < sh.scorchAt(r)) {
-            long key = net.minecraft.world.level.ChunkPos.asLong(x >> 4, z >> 4);
-            List<BoundingBox> boxes = job.pieces.computeIfAbsent(key, k -> com.jeladastudios.ftsgeology.quake.ShakingDamage
-                    .structureBoxes(level, level.getChunk(x >> 4, z >> 4), level.getMinBuildHeight()));
-            CalderaFallout.burn(level, x, z, own, boxes, razes, fires, rng, m);
-            writes += 2;
+            List<BoundingBox> boxes = boxes(level, job, x, z);
+            if (boxes != null) {
+                CalderaFallout.burn(level, x, z, own, boxes, razes, fires, rng, m);
+                writes += 2;
+            }
         }
         return writes;
     }
 
     /** The bomb itself, half sunk in the deepest of its crater's floor. Returns the blocks it set. */
-    private static int ball(ServerLevel level, Job job, BlockPos.MutableBlockPos m) {
+    private static int ball(ServerLevel level, Job job, CalderaFallout.Razes razes, BlockPos.MutableBlockPos m) {
         int x = job.landing.getX(), z = job.landing.getZ();
-        if (!level.hasChunk(x >> 4, z >> 4)) return 1;
-        BlockState topState = level.getBlockState(m.set(x, level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1, z));
+        LevelChunk chunk = loaded(level, x, z);
+        if (chunk == null) return 1;
+        int top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15);
+        BlockState topState = chunk.getBlockState(m.set(x, top, z));
         if (topState.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) return 1;
         boolean wet = topState.getFluidState().is(net.minecraft.tags.FluidTags.WATER);
-        int floor = (wet ? level.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z)
-                : level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z)) - 1;
+        int floor = ground(level, chunk, x, z, wet, m);
         int c = job.shape.core();
         // Its middle a block over the floor: a small one sits on it, a big one is sunk in it to about half its height.
         int cy = floor + 1;
         BlockState crust = ModBlocks.COOLING_LAVA_CRUST.get().defaultBlockState().setValue(CoolingCrustBlock.AGES, true);
         int writes = 0;
         for (int dx = -c - 1; dx <= c + 1; dx++) {
-            for (int dy = -c - 1; dy <= c + 1; dy++) {
-                for (int dz = -c - 1; dz <= c + 1; dz++) {
+            for (int dz = -c - 1; dz <= c + 1; dz++) {
+                LevelChunk at = loaded(level, x + dx, z + dz);
+                if (at == null) continue;
+                // Only where the column is open to the sky over the ball: never into a room under a roof that stood.
+                int open = at.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (x + dx) & 15, (z + dz) & 15);
+                LongSet own = own(level, job, x + dx, z + dz);
+                for (int dy = -c - 1; dy <= c + 1; dy++) {
                     if (!inBall(c, dx, dy, dz, job.seed)) continue;
                     m.set(x + dx, cy + dy, z + dz);
-                    if (!level.hasChunkAt(m)) continue;
                     BlockState s = level.getBlockState(m);
-                    boolean open = s.isAir() || s.canBeReplaced() || s.getFluidState().is(net.minecraft.tags.FluidTags.WATER);
-                    if (!open && !takes(level, s, m, own(level, job, m.getX(), m.getZ()))) continue;
+                    boolean empty = s.isAir() || s.canBeReplaced() || s.getFluidState().is(net.minecraft.tags.FluidTags.WATER);
+                    if (empty ? m.getY() < open - 1 && !wet : !takes(level, job, s, m, own, razes)) continue;
                     BlockState rock;
                     if (skin(c, dx, dy, dz)) rock = crust;
                     else rock = TfcCompat.translate(level, m, noise(job.seed, dx, dy + 31, dz) < -0.55
