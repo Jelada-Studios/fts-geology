@@ -1143,7 +1143,7 @@
   "screen.fts_geology.client_config.eruptionClouds": "Patlama bulutu ve şimşekler",
   "screen.fts_geology.client_config.eruptionClouds.tooltip": "Patlayıcı volkanın sütununun tepesinden yayılan, çok uzaktan görünen bulut ve içindeki şimşekler. Ufuktaki bir patlama kare hızını düşürüyorsa kapat.",
   "screen.fts_geology.client_config.eruptionCloudQuality": "Kaldera kül bulutu kalitesi",
-  "screen.fts_geology.client_config.eruptionCloudQuality.tooltip": "Büyük kaldera patlamasının kül bulutunun ne kadar ince çizildiği. Orta olağan ayardır; Yüksek ve Ultra daha keskin ve ince kabarcıklı çizer, daha çok kare hızı harcar (Yüksek Orta'nın iki buçuk katı, Ultra dört beş katı kadar).",
+  "screen.fts_geology.client_config.eruptionCloudQuality.tooltip": "Büyük kaldera patlamasının kül bulutunun ne kadar ince çizildiği. Orta olağan ayardır; Yüksek ve Ultra daha keskin ve ince kabarcıklı çizer, daha çok kare hızı harcar (Yüksek Orta'nın bir buçuk katı, Ultra dört beş katı kadar).",
   "screen.fts_geology.client_config.eruptionCloudQuality.low": "Düşük",
   "screen.fts_geology.client_config.eruptionCloudQuality.medium": "Orta",
   "screen.fts_geology.client_config.eruptionCloudQuality.high": "Yüksek",

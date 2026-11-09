@@ -79,13 +79,18 @@ public final class ClientCalderaPreview {
      * the lobes from the cube's half-size level (the 64 texels the cube used to have). It halves to a surface three
      * times and not four (the surface then to within a block or two near the eye), which pays for most of the second
      * reads the moving lobes take.</p>
+     *
+     * <p>HIGH is MEDIUM's lobes from the cube's full size, sharper surfaces and the smallest lobes to six kilometres, at
+     * three fifths of the screen up to 1280 pixels and steps a tenth shorter: about one and a half times MEDIUM's cost on
+     * the graphics card (measured with timer queries, round 234). It was three quarters of the screen up to 1600 pixels,
+     * steps a fifth shorter and the lobes to nine kilometres: some two and a half times, for a change hardly seen.</p>
      */
     private record Quality(double share, int maxWidth, float stride, int lightSteps, float nearDetail, int shapeLevel,
                            int steps, int halvings) {}
 
     private static final Quality LOW = new Quality(0.5, 640, 1.3f, 2, 2.5f, 1, 96, 2);
     private static final Quality MEDIUM = new Quality(0.5, 1_000, 1.0f, 3, 4.0f, 1, 128, 3);
-    private static final Quality HIGH = new Quality(0.75, 1_600, 0.8f, 3, 9.0f, 0, 160, 4);
+    private static final Quality HIGH = new Quality(0.6, 1_280, 0.9f, 3, 6.0f, 0, 144, 4);
     private static final Quality ULTRA = new Quality(1.0, Integer.MAX_VALUE, 0.65f, 4, 13.0f, 0, 192, 5);
 
     /** The uniforms of the lobes' clocks, a layer each (CloudFlow). */
