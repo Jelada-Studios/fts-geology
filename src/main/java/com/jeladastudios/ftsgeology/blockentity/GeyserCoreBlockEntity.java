@@ -528,6 +528,20 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         // The steam phase after the water runs on its own clock, whatever the chamber does meanwhile.
         if (phase != Phase.ERUPTING && steamLeft > 0) steamLeft = Math.max(0, steamLeft - 20);
 
+        // Yellowstone's last two minutes (GeyserClock.FINALE): a natural geyser on the caldera goes off at once, from
+        // wherever it was in its cycle, and plays without a stop until the eruption. One the wells have drawn down or a
+        // turbine caps is left as it is.
+        long finale = emergent || capped || drawnSilent ? -1
+                : com.jeladastudios.ftsgeology.eruption.GeyserClock.finaleLeft(
+                        com.jeladastudios.ftsgeology.eruption.GeyserClock.window(), pos.getX() + 0.5, pos.getZ() + 0.5,
+                        level.getGameTime());
+        if (finale >= 0) {
+            temperatureC = Math.max(temperatureC, boiling + 1.0);
+            if (phase != Phase.ERUPTING) beginEruption(level, pos, mouth);
+            // The water plays on to the eruption and a little past this second's look.
+            eruptionTargetTicks = (int) Math.min(Integer.MAX_VALUE / 4, Math.max(eruptionTargetTicks, spoutTicks + finale + 40));
+        }
+
         switch (phase) {
             case COOLING -> {
                 respondToUnrest(level);

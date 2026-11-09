@@ -26,6 +26,7 @@ public final class ClientConfig {
     public static final ModConfigSpec.BooleanValue GEYSER_STEAM_SHADER_REDUCTION;
     public static final ModConfigSpec.EnumValue<SteamShaderMode> GEYSER_STEAM_SHADER_MODE;
     public static final ModConfigSpec.DoubleValue GEYSER_STEAM_WIND_DRIFT;
+    public static final ModConfigSpec.BooleanValue RELIEF_BY_DEFAULT;
 
     public enum SteamShaderMode { AUTO, VANILLA, CUSTOM }
 
@@ -90,7 +91,7 @@ public final class ClientConfig {
                 .comment("Steam particle pass: AUTO uses vanilla under shaders and custom otherwise.")
                 .defineEnum("geyserSteamShaderMode", SteamShaderMode.AUTO);
         GEYSER_STEAM_WIND_DRIFT = b
-                .comment("Scale the lean and trailing drift of geyser steam. Zero disables both.")
+                .comment("Scale how far the wind bends the upper half of a geyser's steam column (at most four blocks at 1). Zero keeps it upright.")
                 .defineInRange("geyserSteamWindDrift", 1.0, 0.0, 2.0);
         b.pop();
         b.push("sound");
@@ -100,6 +101,14 @@ public final class ClientConfig {
                         "wind's -- is not heard at all. Taken from the plain sounds, of which there are some 240. 8 is vanilla.",
                         "Takes effect when the sound engine starts (on launch, or F3+T).")
                 .defineInRange("soundStreams", 16, 8, 32);
+        b.pop();
+        b.push("worlds");
+        RELIEF_BY_DEFAULT = b
+                .comment("A new world starts as FT's Geology (Relief) on the Create World screen, in place of vanilla's Default.",
+                        "The other world types stay in the list. Left as vanilla's when another terrain mod is loaded",
+                        "(Tectonic, Terralith, TerraFirmaCraft), whose own terrain the player came for. Worlds already made",
+                        "keep their type.")
+                .define("reliefByDefault", true);
         b.pop();
         SPEC = b.build();
     }

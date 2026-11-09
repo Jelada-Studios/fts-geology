@@ -365,6 +365,9 @@ public final class VolcanoSummit {
             // or a rebuild would stack a new cone on the ruins. A large volcano records none.
             if (c.size != VolcanoSize.LARGE) {
                 core.setShape(c.type, c.size, new BlockPos(c.x, c.baseY, c.z), c.summitY);
+                // Its soil, for the farms round it (VolcanicSoil): the mountain and its apron.
+                core.setSoilReach(c.apronReach);
+                VolcanoSoils.add(level, c.x, c.z, c.apronReach, VolcanoSoils.FADE);
             }
         }
         setRock(level, c.vent, Blocks.LAVA.defaultBlockState());
