@@ -301,6 +301,10 @@ public final class ClientCalderaPreview {
         if (blit == null) return;
         blit.setSampler("Cloud", half.getColorTextureId());
         blit.setSampler("SceneDepth", depth);
+        // Distant Horizons' far terrain too, so the ash keeps to its edges as it keeps to the game's own.
+        blit.setSampler("DhDepth", dh != null ? (int) dh[0] : depth);
+        blit.safeGetUniform("DhDepthParams").set(dh != null ? 1f : 0f, dh != null ? dh[1] : 0f, dh != null ? dh[2] : 1f,
+                dh != null ? dh[3] : 0f);
         blit.safeGetUniform("InverseProjection").set(INVERSE_PROJECTION);
         blit.safeGetUniform("HalfSize").set((float) half.width, (float) half.height);
         // The depth-aware upsample only in the game's own late pass: under a shader pack the ash's edges stay as they were.
