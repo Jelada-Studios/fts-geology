@@ -107,7 +107,8 @@ public final class ClientConfig {
                 .comment("A new world starts as FT's Geology (Relief) on the Create World screen, in place of vanilla's Default.",
                         "The other world types stay in the list. Left as vanilla's when another terrain mod is loaded",
                         "(Tectonic, Terralith, TerraFirmaCraft), whose own terrain the player came for. Worlds already made",
-                        "keep their type.")
+                        "keep their type. A new dedicated server starts with it too, unless its server.properties names",
+                        "another level-type.")
                 .define("reliefByDefault", true);
         b.pop();
         SPEC = b.build();

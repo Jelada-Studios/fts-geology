@@ -52,6 +52,9 @@
     "LevelRendererAshCloudsMixin",
     "CreateWorldReliefMixin"
   ],
+  "server": [
+    "ServerReliefDefaultMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }
