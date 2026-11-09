@@ -71,9 +71,9 @@ public final class ClientConfig {
         ERUPTION_CLOUD_QUALITY = b
                 .comment("How finely the great caldera eruption's ash cloud is drawn. LOW: a smaller picture of it (at most",
                         "640 pixels across), longer steps and less shade, for a slow graphics card. MEDIUM: half the",
-                        "screen's size up to 1000 pixels across, as it always was. HIGH: three quarters of the screen up to",
-                        "1600 pixels, shorter steps, sharper lobes, and the finest billows on them to some nine kilometres",
-                        "off; some two and a half times MEDIUM. ULTRA:",
+                        "screen's size up to 1000 pixels across, as it always was. HIGH: three fifths of the screen up to",
+                        "1280 pixels, shorter steps, sharper lobes, and the finest billows on them to some six kilometres",
+                        "off; some one and a half times MEDIUM. ULTRA:",
                         "the screen's own size, the shortest steps and the most shade; costs four to five times MEDIUM.")
                 .defineEnum("eruptionCloudQuality", CloudQuality.MEDIUM);
         b.pop();
