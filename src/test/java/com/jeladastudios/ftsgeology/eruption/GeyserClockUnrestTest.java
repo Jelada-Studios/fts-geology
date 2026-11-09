@@ -29,6 +29,11 @@ class GeyserClockUnrestTest {
         assertEquals(30_000, GeyserClock.clock(onIt, 30_000, null));
         assertEquals(0.0, GeyserClock.share(4000, 0, 4.07), 1e-9);
         assertEquals(1.0, GeyserClock.share(0, 0, 4.07), 1e-9);
+        // A basin 880 blocks along the caldera's long axis, laid out as ReliefYellowstone.world lays it: all of it.
+        double c = Math.cos(4.07), s = Math.sin(4.07), u = -880, v = -60;
+        assertEquals(1.0, GeyserClock.share(u * c + v * s, -u * s + v * c, 4.07), 1e-9);
+        // The same distance across the short axis is off the caldera.
+        assertTrue(GeyserClock.share(1100 * s, 1100 * c, 4.07) < 0.5);
     }
 
     @Test

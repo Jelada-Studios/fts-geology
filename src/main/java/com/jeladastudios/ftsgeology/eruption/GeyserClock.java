@@ -47,7 +47,8 @@ public final class GeyserClock {
      */
     public static double share(double dx, double dz, double turn) {
         double c = Math.cos(turn), s = Math.sin(turn);
-        double along = dx * c + dz * s, across = -dx * s + dz * c;
+        // In the caldera's own frame, as ReliefYellowstone.world lays it out.
+        double along = dx * c - dz * s, across = dx * s + dz * c;
         double e = Math.sqrt(along * along / (1200.0 * 1200.0) + across * across / (800.0 * 800.0));
         double k = Math.max(0, Math.min(1, (1.5 - e) / 0.5));
         return k * k * (3 - 2 * k);
