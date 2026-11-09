@@ -822,7 +822,7 @@ public final class ShakingDamage {
     }
 
     /** Stripped logs and wood: worked timber, never a tree's. */
-    static boolean stripped(BlockState s) {
+    public static boolean stripped(BlockState s) {
         return net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(s.getBlock()).getPath().startsWith("stripped_");
     }
 

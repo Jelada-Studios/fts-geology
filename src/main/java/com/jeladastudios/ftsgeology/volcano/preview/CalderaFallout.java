@@ -287,8 +287,8 @@ public final class CalderaFallout {
 
     /**
      * Whether the current takes this block as something built: a structure's or worked stone and timber with
-     * STRUCTURES and ALL, a player's only with ALL. Never inside a box an addon asked the quakes to leave alone
-     * (QuakeShelters, in Collapse.built), nor machinery.
+     * STRUCTURES and ALL, a player's only with ALL; inside a box an addon asked the quakes to leave alone
+     * (QuakeShelters) too, which binds the quakes only. Never machinery.
      */
     static boolean takes(ServerLevel level, BlockState s, BlockPos p, LongSet placed,
                                  java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces, Razes razes) {
@@ -298,7 +298,7 @@ public final class CalderaFallout {
         // Fire the wall set, and plants and the like (what a block can be put in place of): the land's, not a building,
         // unless a player placed it.
         if (s.is(Blocks.FIRE) || (!own && s.canBeReplaced())) return false;
-        return com.jeladastudios.ftsgeology.quake.Collapse.built(level, s, p, own ? placed : EMPTY, pieces);
+        return com.jeladastudios.ftsgeology.quake.Collapse.built(level, s, p, own ? placed : EMPTY, pieces, false);
     }
 
     /** A player's block the current does not take: it shelters what is under it, as before. */
@@ -310,7 +310,7 @@ public final class CalderaFallout {
      * The wall's touch on a column, top to ground: what grows on it set alight (or gone, with eruptionsStartFires off),
      * and what was built of anything that burns set alight where it lies open to the air.
      */
-    private static void burn(ServerLevel level, int x, int z, LongSet placed,
+    static void burn(ServerLevel level, int x, int z, LongSet placed,
                              java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces, Razes razes,
                              boolean fires, RandomSource rng, BlockPos.MutableBlockPos m) {
         BlockState fire = Blocks.FIRE.defaultBlockState(), air = Blocks.AIR.defaultBlockState();
@@ -361,7 +361,7 @@ public final class CalderaFallout {
                              RandomSource rng, BlockPos.MutableBlockPos m) {
         BlockState air = Blocks.AIR.defaultBlockState();
         int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
-        int ground = Integer.MIN_VALUE, rubble = 0;
+        int ground = Integer.MIN_VALUE, rubble = 0, timber = 0;
         for (int y = top; y > top - COLUMN_DEPTH && y > level.getMinBuildHeight(); y--) {
             BlockState s = level.getBlockState(m.set(x, y, z));
             if (s.isAir()) continue;
@@ -372,7 +372,10 @@ public final class CalderaFallout {
             }
             if (takes(level, s, m, placed, pieces, razes)) {
                 // Only what stood as a block of wall or floor leaves rubble: not a torch, a pane or a carpet.
-                if (!s.isFlammable(level, m, net.minecraft.core.Direction.UP) && s.isCollisionShapeFullBlock(level, m)) rubble++;
+                if (s.isCollisionShapeFullBlock(level, m)) {
+                    if (s.isFlammable(level, m, net.minecraft.core.Direction.UP)) timber++;
+                    else rubble++;
+                }
                 // A container breaks with what is in it (a chest's spill, a shulker box drops whole, as a quake's do);
                 // the rest is gone, burnt or broken.
                 if (s.hasBlockEntity()) level.destroyBlock(m, true);
@@ -421,8 +424,16 @@ public final class CalderaFallout {
             }
         }
         double d = Math.hypot(x - ox, z - oz);
-        int layers = 1 + (int) Math.round(4 * Math.exp(-d / 1_500)) + (rng.nextInt(3) == 0 ? 1 : 0);
+        int layers = 1 + (int) Math.round(4 * Math.exp(-d / 1_500)) + (rng.nextInt(3) == 0 ? 1 : 0) + charred(timber);
         VolcanoEruption.layAsh(level, x, ground, z, layers);
+    }
+
+    /**
+     * Layers of charred timber and ash a razed column keeps over its ash bed: one for every four full blocks of wood
+     * that burnt there, three at most. A timber house or a lookout tower leaves a low black heap, not bare ground.
+     */
+    static int charred(int timber) {
+        return Math.min(3, Math.max(0, timber) / 4);
     }
 
     /** Blocks of what was built the current has taken, for the log. */

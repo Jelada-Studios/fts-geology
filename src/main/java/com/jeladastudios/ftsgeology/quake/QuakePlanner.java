@@ -1460,7 +1460,7 @@ public final class QuakePlanner {
      * The mod's own working parts: cores, chambers, igniters and spring sources. Protected outright,
      * even when quakes may break builds, because half a geyser is a broken world, not a damaged one.
      */
-    static boolean machinery(BlockState s) {
+    public static boolean machinery(BlockState s) {
         return s.is(ModBlocks.GEYSER_CORE.get())
                 || s.is(ModBlocks.GEYSER_CHAMBER.get())
                 || s.is(ModBlocks.GEYSER_IGNITER.get())

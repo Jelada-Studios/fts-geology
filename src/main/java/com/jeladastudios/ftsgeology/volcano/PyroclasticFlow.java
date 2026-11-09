@@ -545,7 +545,7 @@ public final class PyroclasticFlow {
                 continue;
             }
             Built b = builtIn(level, f, x >> 4, z >> 4);
-            if (Collapse.built(level, s, m, b.placed(), b.pieces())) {
+            if (Collapse.built(level, s, m, b.placed(), b.pieces(), false)) {
                 if (s.getSoundType() == SoundType.GLASS) {
                     level.destroyBlock(m, false);
                     f.glass++;

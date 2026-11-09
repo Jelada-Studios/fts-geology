@@ -205,9 +205,11 @@ public final class CalderaPreview {
     private static final Map<CalderaPreviewPacket, java.util.BitSet> STRUCK = new HashMap<>();
 
     /**
-     * The bombs striking the ground (calderaPreviewImpacts): where a bomb's arc meets the ground in a loaded chunk, an
-     * explosion that blows a crater five to ten blocks across and sets fire round it, with its own sound. The same arcs
-     * the clients draw (CalderaScene), so the crater opens where the trail ends. Unloaded ground is left alone.
+     * The bombs striking the ground (calderaPreviewImpacts): where a bomb's arc meets the ground in a loaded chunk, the
+     * blow (what was built round it comes down), a bang that hurts and throws what stands near but breaks no block, and
+     * the bomb's scar (BombScar, calderaBombScars): a crater three to ten blocks across its radius, the ground round it
+     * scorched, the bomb itself half sunk in the middle. The same arcs the clients draw (CalderaScene), so the crater
+     * opens where the trail ends. Unloaded ground is left alone.
      */
     @SubscribeEvent
     public static void onLevelTick(net.minecraftforge.event.TickEvent.LevelTickEvent event) {
@@ -224,6 +226,8 @@ public final class CalderaPreview {
                         (level.getGameTime() - scene.startTick()) / 20);
             }
         }
+        // Craters still being dug, after the scene too.
+        BombScar.tick(level);
         if (scene == null) return;
         double seconds = (level.getGameTime() - scene.startTick()) / 20.0;
         // Over: what was kept for it is let go, impacts or none; the ground still loaded is given what it did not get.
@@ -263,14 +267,17 @@ public final class CalderaPreview {
                     column.getX(), column.getZ());
             if (oy + at[1] > ground && t <= bomb.flight()) continue;
             struck.set(n);
-            // A fist-sized bomb a pit two or three blocks across; the biggest a crater up to twenty.
             BlockPos landing = new BlockPos(column.getX(), ground, column.getZ());
-            if (bomb.size() > 0.6) carve(level, landing, (int) Math.round(3 + 7 * bomb.size()));
             // On a building: what it hits and what stands round it comes down, what burns catches fire.
             wreck(level, landing, bomb.size(), ox, oz);
+            // The bang, the blow on what stands near and the sound; the ground is the scar's to shape, not the blast's,
+            // which threw what it broke about as items and minded neither what players built nor calderaCurrentRazes.
             float power = (float) (1.4 + 3.0 * Math.min(bomb.size(), 0.6) / 0.6);
-            level.explode(null, column.getX() + 0.5, ground + 0.5, column.getZ() + 0.5, power, true,
-                    net.minecraft.world.level.Level.ExplosionInteraction.BLOCK);
+            level.explode(null, column.getX() + 0.5, ground + 0.5, column.getZ() + 0.5, power, false,
+                    net.minecraft.world.level.Level.ExplosionInteraction.NONE);
+            // A fist-sized bomb a pit a few blocks across with a single glowing block in it; the biggest a crater twenty
+            // across with a ball of rock three blocks round.
+            BombScar.land(level, landing.below(), bomb.size());
         }
     }
 
@@ -313,35 +320,8 @@ public final class CalderaPreview {
                         level.setBlock(m, net.minecraft.world.level.block.Blocks.FIRE.defaultBlockState(), 3);
                         continue;
                     }
-                    com.jeladastudios.ftsgeology.quake.Collapse.down(level, m.immutable(), s, dx * push, dz * push);
+                    com.jeladastudios.ftsgeology.quake.Collapse.down(level, m.immutable(), s, dx * push, dz * push, false);
                     if (own.contains(m.asLong())) com.jeladastudios.ftsgeology.quake.PlayerBuilt.unmark(level, m);
-                }
-            }
-        }
-    }
-
-    /**
-     * A bowl blown out of the ground, after HBM's {@code ShockwaveGenerator}: everything within a sphere's lower part,
-     * deepest at the middle and shelving to the rim, with a ragged edge. Leaves bedrock and what players built.
-     */
-    private static void carve(ServerLevel level, BlockPos centre, int radius) {
-        net.minecraft.util.RandomSource rng = level.getRandom();
-        double depth = radius * 0.6;
-        it.unimi.dsi.fastutil.longs.LongSet built = com.jeladastudios.ftsgeology.quake.PlayerBuilt.inChunk(
-                level, centre.getX() >> 4, centre.getZ() >> 4);
-        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (int dx = -radius; dx <= radius; dx++) {
-            for (int dz = -radius; dz <= radius; dz++) {
-                double r = Math.sqrt(dx * dx + dz * dz);
-                if (r > radius) continue;
-                double floor = depth * Math.cos(r / radius * Math.PI / 2) + (rng.nextDouble() - 0.5) * 1.5;
-                for (int dy = (int) Math.ceil(-floor); dy <= radius / 2; dy++) {
-                    m.set(centre.getX() + dx, centre.getY() + dy, centre.getZ() + dz);
-                    if (!level.hasChunkAt(m)) break;
-                    net.minecraft.world.level.block.state.BlockState s = level.getBlockState(m);
-                    if (s.isAir() || s.is(net.minecraft.world.level.block.Blocks.BEDROCK) || s.getDestroySpeed(level, m) < 0
-                            || built.contains(m.asLong())) continue;
-                    level.setBlock(m, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
                 }
             }
         }
@@ -352,6 +332,7 @@ public final class CalderaPreview {
         if (event.getLevel() instanceof ServerLevel level) {
             ACTIVE.remove(level);
             CHECKED.remove(level);
+            BombScar.forget(level);
         }
     }
 }
