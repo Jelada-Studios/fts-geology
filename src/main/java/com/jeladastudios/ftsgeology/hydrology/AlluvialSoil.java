@@ -41,9 +41,18 @@ public final class AlluvialSoil {
         if (!level.getBiome(pos).is(ALLUVIAL_PLAIN)) return;
         // The tick grows the crop by the game's own roll, one in (25 / speed) + 1; letting it grow besides with the
         // chance q makes the two together m times that roll, whatever the field round it.
-        double p = 1.0 / ((int) (25.0F / Speed.of(e.getState(), level, pos)) + 1);
-        double q = Math.min(1.0, (m - 1.0) * p / (1.0 - p));
+        double q = extraChance(m, roll(e.getState(), level, pos));
         if (level.getRandom().nextDouble() < q) e.setResult(net.neoforged.neoforge.event.level.block.CropGrowEvent.Pre.Result.GROW);
+    }
+
+    /** The game's own chance that a crop's random tick grows it here: one in (25 / speed) + 1. */
+    static double roll(net.minecraft.world.level.block.state.BlockState state, BlockGetter level, BlockPos pos) {
+        return 1.0 / ((int) (25.0F / Speed.of(state, level, pos)) + 1);
+    }
+
+    /** See {@link CropRate#extraChance}. */
+    static double extraChance(double m, double p) {
+        return CropRate.extraChance(m, p);
     }
 
     /** Reaches the game's own reckoning of how well a crop grows where it stands. Never made. */

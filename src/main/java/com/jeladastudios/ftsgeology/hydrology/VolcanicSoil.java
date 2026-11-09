@@ -1,0 +1,117 @@
+package com.jeladastudios.ftsgeology.hydrology;
+
+import com.jeladastudios.ftsgeology.GeysersMod;
+import com.jeladastudios.ftsgeology.config.GeyserConfig;
+import com.jeladastudios.ftsgeology.volcano.AshFall;
+import com.jeladastudios.ftsgeology.volcano.VolcanoField;
+import com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.block.StemBlock;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.eventbus.api.Event;
+
+/**
+ * Crops grow faster on volcanic soil.
+ *
+ * <p>Weathered ash makes some of the richest soil there is: it holds water and brings potash and phosphate up with
+ * it, and people farm the slopes of Vesuvius, Etna and the volcanoes of Java for it, danger and all. Here a crop or a
+ * melon or pumpkin stem on tilled soil grows {@code volcanicCropGrowth} times as often (twice, as set out of the box)
+ * on and round a large volcano, in the volcanic highland and geothermal basin biomes, on Yellowstone's caldera, and
+ * on any chunk an eruption's ash fell on (volcano.AshFall) once that ash is {@link #FRESH} ticks old. Ash fresher than
+ * that smothers a field: a crop grows only {@link #SMOTHERED} as often. Warm ground over a geyser basin adds a quarter
+ * ({@link #WARM}); never more than {@link #MOST} times in all, whatever adds up.</p>
+ *
+ * <p>The reward grows with the danger: the richest ground is the volcano's own, and the soil from ash lies where the
+ * last eruption reached. A dry field still dries (SoilWater, which runs after this and may refuse the growth).</p>
+ */
+public final class VolcanicSoil {
+
+    private VolcanicSoil() {}
+
+    /** Most times as fast a crop grows here, all told. */
+    public static final double MOST = 3.0;
+    /** Warm ground's share on top: a quarter more. */
+    static final double WARM = 1.25;
+    /** Ash this young, ticks, still smothers a field: two game days. */
+    static final long FRESH = 48_000L;
+    /** How often a crop under fresh ash still grows. */
+    static final double SMOTHERED = 0.5;
+    /** Blocks past a large volcano's apron over which its soil turns ordinary. */
+    static final double FADE = 192.0;
+    /** Yellowstone's caldera wall is ring 1; its soil runs out to this ring. */
+    static final double CALDERA_OUT = 1.5;
+
+    /** The biomes, made when first asked for (the game's registries are not there in a unit test). */
+    private static final class Biomes {
+        static final ResourceKey<Biome> VOLCANIC_HIGHLAND =
+                ResourceKey.create(Registries.BIOME, new ResourceLocation(GeysersMod.MODID, "volcanic_highland"));
+        static final ResourceKey<Biome> GEOTHERMAL_BASIN =
+                ResourceKey.create(Registries.BIOME, new ResourceLocation(GeysersMod.MODID, "geothermal_basin"));
+    }
+
+    public static void grow(BlockEvent.CropGrowEvent.Pre e) {
+        if (e.getResult() != Event.Result.DEFAULT || !(e.getLevel() instanceof ServerLevel level)) return;
+        double base = GeyserConfig.VOLCANIC_CROP_GROWTH.get();
+        if (base <= 1.0 || level.dimension() != Level.OVERWORLD) return;
+        Block block = e.getState().getBlock();
+        if (!(block instanceof CropBlock) && !(block instanceof StemBlock)) return;
+        BlockPos pos = e.getPos();
+        if (!(level.getBlockState(pos.below()).getBlock() instanceof FarmBlock)) return;
+
+        long fell = AshFall.lastFall(level, pos.getX() >> 4, pos.getZ() >> 4);
+        boolean ashed = fell != AshFall.NEVER;
+        if (ashed && level.getGameTime() - fell < FRESH) {
+            if (level.getRandom().nextDouble() >= SMOTHERED) e.setResult(Event.Result.DENY);
+            return;
+        }
+        Holder<Biome> biome = level.getBiome(pos);
+        boolean basin = biome.is(Biomes.GEOTHERMAL_BASIN);
+        // The large volcanoes only once their cell is worked out: asked before, it would be worked out here, on the
+        // server's thread (it is queued instead, and the field grows as anywhere else meanwhile).
+        boolean cells = GeyserConfig.LARGE_VOLCANOES.get() && VolcanoField.readyAround(level, pos.getX(), pos.getZ(), 0);
+        double share = ashed || basin || biome.is(Biomes.VOLCANIC_HIGHLAND) ? 1.0 : landShare(level, pos.getX(), pos.getZ(), cells);
+        if (share <= 0) return;
+        boolean warm = basin || ReliefYellowstone.thermal(pos.getX(), pos.getZ()) > 0.3
+                || cells && VolcanoField.onCalderaFloor(level, pos.getX(), pos.getZ());
+        double q = CropRate.extraChance(multiplier(base, share, warm), AlluvialSoil.roll(block, level, pos));
+        if (level.getRandom().nextDouble() < q) e.setResult(Event.Result.ALLOW);
+    }
+
+    /**
+     * How much of the soil here is a volcano's, 0 to 1: all of it on a large volcano and its apron, fading over
+     * {@link #FADE} blocks past it; all of it inside Yellowstone's caldera wall, fading out to {@link #CALDERA_OUT}.
+     * A volcano cell not worked out yet reads as none (and is queued), so the server's thread never waits on it.
+     */
+    static double landShare(ServerLevel level, int x, int z, boolean cells) {
+        double share = 0;
+        double[] l = ReliefYellowstone.local(x, z);
+        if (l != null) share = Mth.clamp((CALDERA_OUT - l[2]) / (CALDERA_OUT - 1.0), 0.0, 1.0);
+        if (share < 1 && cells) {
+            share = Math.max(share, fade(VolcanoField.largeMargin(level, x, z)));
+        }
+        return share;
+    }
+
+    /** A volcano's share at {@code margin} blocks outside its apron: 1 on it, 0 from {@link #FADE} out. */
+    static double fade(double margin) {
+        return Mth.clamp(1.0 - margin / FADE, 0.0, 1.0);
+    }
+
+    /** Times as fast a crop grows: the set rate by the volcano's share of the soil, a quarter more warm, at most 3. */
+    static double multiplier(double base, double share, boolean warm) {
+        double m = 1.0 + (base - 1.0) * Mth.clamp(share, 0.0, 1.0);
+        if (warm) m *= WARM;
+        return Math.min(MOST, m);
+    }
+}

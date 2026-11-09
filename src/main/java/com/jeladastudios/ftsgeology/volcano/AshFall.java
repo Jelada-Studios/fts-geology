@@ -1,0 +1,85 @@
+package com.jeladastudios.ftsgeology.volcano;
+
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.saveddata.SavedData;
+
+/**
+ * Where an eruption's ash has fallen, and when it last fell: one game time a chunk, kept with the world. The farming
+ * on volcanic soil reads it (hydrology.VolcanicSoil): a field under fresh ash is smothered for a while, and once the
+ * ash has weathered into the soil the field grows as on a volcano's own slopes, as the farms round Vesuvius and Etna
+ * and on Java do on the ash of old eruptions.
+ *
+ * <p>Only the eruptions' own fall is written (VolcanoEruption's layer of ash, a fissure's tuff ring), never ash a
+ * player lays by hand. One entry a chunk the ash reached, so a great eruption over the loaded country writes a few
+ * thousand; the store keeps at most {@link #MOST} and forgets the oldest past that.</p>
+ */
+public final class AshFall {
+
+    private AshFall() {}
+
+    /** No ash has fallen on the chunk. */
+    public static final long NEVER = Long.MIN_VALUE;
+    /** Most chunks kept. */
+    static final int MOST = 400_000;
+
+    /** Ash fell at this block now. Server thread; anything else is ignored. */
+    public static void fell(ServerLevel level, int x, int z) {
+        if (!level.getServer().isSameThread()) return;
+        Store s = store(level);
+        long key = ChunkPos.asLong(x >> 4, z >> 4);
+        long now = level.getGameTime();
+        long was = s.at.put(key, now);
+        if (was != now) {
+            if (s.at.size() > MOST) s.trim();
+            s.setDirty();
+        }
+    }
+
+    /** When ash last fell on a chunk, game time; {@link #NEVER} if it never has. */
+    public static long lastFall(ServerLevel level, int cx, int cz) {
+        return store(level).at.get(ChunkPos.asLong(cx, cz));
+    }
+
+    private static Store store(ServerLevel level) {
+        return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_ash_fall");
+    }
+
+    static final class Store extends SavedData {
+        final Long2LongOpenHashMap at = new Long2LongOpenHashMap();
+
+        Store() {
+            at.defaultReturnValue(NEVER);
+        }
+
+        /** Forgets the oldest quarter. */
+        void trim() {
+            long[] times = at.values().toLongArray();
+            java.util.Arrays.sort(times);
+            long cut = times[times.length / 4];
+            at.long2LongEntrySet().removeIf(e -> e.getLongValue() <= cut);
+        }
+
+        static Store load(CompoundTag tag) {
+            Store s = new Store();
+            long[] keys = tag.getLongArray("Chunks"), times = tag.getLongArray("Times");
+            for (int i = 0; i < Math.min(keys.length, times.length); i++) s.at.put(keys[i], times[i]);
+            return s;
+        }
+
+        @Override
+        public CompoundTag save(CompoundTag tag) {
+            long[] keys = new long[at.size()], times = new long[at.size()];
+            int i = 0;
+            for (Long2LongOpenHashMap.Entry e : at.long2LongEntrySet()) {
+                keys[i] = e.getLongKey();
+                times[i++] = e.getLongValue();
+            }
+            tag.putLongArray("Chunks", keys);
+            tag.putLongArray("Times", times);
+            return tag;
+        }
+    }
+}
