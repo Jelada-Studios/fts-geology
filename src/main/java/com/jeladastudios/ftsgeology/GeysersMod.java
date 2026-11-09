@@ -98,9 +98,8 @@ public class GeysersMod {
         // Above the snow line only the animals of the high snow are born (game bus event).
         NeoForge.EVENT_BUS.addListener(com.jeladastudios.ftsgeology.worldgen.SnowLineSpawns::check);
 
-        // Crops ripen faster on the alluvial plain biome (game bus event).
-        NeoForge.EVENT_BUS.addListener(com.jeladastudios.ftsgeology.hydrology.AlluvialSoil::grow);
-        // And on volcanic soil; a handful of ash feeds a crop (game bus events).
+        // Crops ripen faster on the alluvial plain biome and on volcanic soil, one listener for both; a handful of ash
+        // feeds a crop (game bus events).
         NeoForge.EVENT_BUS.addListener(com.jeladastudios.ftsgeology.hydrology.VolcanicSoil::grow);
         NeoForge.EVENT_BUS.addListener(com.jeladastudios.ftsgeology.volcano.AshFertiliser::use);
 

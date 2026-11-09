@@ -75,7 +75,9 @@ public class HotSpringBlockEntity extends BlockEntity {
             for (LivingEntity e : server.getEntitiesOfClass(LivingEntity.class, area,
                     le -> le.isAlive() && le.isInWater())) {
                 e.setTicksFrozen(0); // never freeze while soaking
-                if (GeyserConfig.HOT_SPRING_REGEN.get()) {
+                // Not over a longer one (a cure's): the short one would take its icon and swirls away.
+                MobEffectInstance had = e.getEffect(MobEffects.REGENERATION);
+                if (GeyserConfig.HOT_SPRING_REGEN.get() && (had == null || had.getDuration() <= 60)) {
                     e.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 60, 0, true, false));
                 }
                 // Half a minute's soak takes the waters: a five-minute cure, once a game day.

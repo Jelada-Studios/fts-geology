@@ -7,29 +7,31 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.saveddata.SavedData;
 
 /**
- * Where an eruption's ash has fallen, and when it last fell: one game time a chunk, kept with the world. The farming
- * on volcanic soil reads it (hydrology.VolcanicSoil): a field under fresh ash is smothered for a while, and once the
+ * Where an eruption's ash has fallen, and when it last fell: one game time to each square of {@link #CELL} blocks, kept
+ * with the world. The farming on volcanic soil reads it (hydrology.VolcanicSoil): a field under fresh ash is smothered for a while, and once the
  * ash has weathered into the soil the field grows as on a volcano's own slopes, as the farms round Vesuvius and Etna
  * and on Java do on the ash of old eruptions.
  *
  * <p>Only the eruptions' own fall is written (VolcanoEruption's layer of ash, a fissure's tuff ring), never ash a
- * player lays by hand. One entry a chunk the ash reached, so a great eruption over the loaded country writes a few
- * thousand; the store keeps at most {@link #MOST} and forgets the oldest past that.</p>
+ * player lays by hand. One entry a square the ash reached: Yellowstone's whole umbrella, seven kilometres across, is
+ * about ten thousand. The store keeps at most {@link #MOST} and forgets the oldest quarter past that.</p>
  */
 public final class AshFall {
 
     private AshFall() {}
 
-    /** No ash has fallen on the chunk. */
+    /** No ash has fallen here. */
     public static final long NEVER = Long.MIN_VALUE;
-    /** Most chunks kept. */
-    static final int MOST = 400_000;
+    /** Side of the squares the fall is kept by, blocks: four chunks. */
+    static final int CELL = 64;
+    /** Most squares kept. */
+    static final int MOST = 100_000;
 
     /** Ash fell at this block now. Server thread; anything else is ignored. */
     public static void fell(ServerLevel level, int x, int z) {
         if (!level.getServer().isSameThread()) return;
         Store s = store(level);
-        long key = ChunkPos.asLong(x >> 4, z >> 4);
+        long key = ChunkPos.asLong(Math.floorDiv(x, CELL), Math.floorDiv(z, CELL));
         long now = level.getGameTime();
         long was = s.at.put(key, now);
         if (was != now) {
@@ -38,9 +40,9 @@ public final class AshFall {
         }
     }
 
-    /** When ash last fell on a chunk, game time; {@link #NEVER} if it never has. */
-    public static long lastFall(ServerLevel level, int cx, int cz) {
-        return store(level).at.get(ChunkPos.asLong(cx, cz));
+    /** When ash last fell round this block, game time; {@link #NEVER} if it never has. */
+    public static long lastFall(ServerLevel level, int x, int z) {
+        return store(level).at.get(ChunkPos.asLong(Math.floorDiv(x, CELL), Math.floorDiv(z, CELL)));
     }
 
     private static Store store(ServerLevel level) {
@@ -64,7 +66,7 @@ public final class AshFall {
 
         static Store load(CompoundTag tag) {
             Store s = new Store();
-            long[] keys = tag.getLongArray("Chunks"), times = tag.getLongArray("Times");
+            long[] keys = tag.getLongArray("Cells"), times = tag.getLongArray("Times");
             for (int i = 0; i < Math.min(keys.length, times.length); i++) s.at.put(keys[i], times[i]);
             return s;
         }
@@ -77,7 +79,7 @@ public final class AshFall {
                 keys[i] = e.getLongKey();
                 times[i++] = e.getLongValue();
             }
-            tag.putLongArray("Chunks", keys);
+            tag.putLongArray("Cells", keys);
             tag.putLongArray("Times", times);
             return tag;
         }

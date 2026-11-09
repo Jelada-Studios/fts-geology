@@ -28,7 +28,7 @@ import net.minecraftforge.eventbus.api.Event;
  * it, and people farm the slopes of Vesuvius, Etna and the volcanoes of Java for it, danger and all. Here a crop or a
  * melon or pumpkin stem on tilled soil grows {@code volcanicCropGrowth} times as often (twice, as set out of the box)
  * on and round a large volcano, in the volcanic highland and geothermal basin biomes, on Yellowstone's caldera, and
- * on any chunk an eruption's ash fell on (volcano.AshFall) once that ash is {@link #FRESH} ticks old. Ash fresher than
+ * wherever an eruption's ash fell (volcano.AshFall, by 64-block squares) once that ash is {@link #FRESH} ticks old. Ash fresher than
  * that smothers a field: a crop grows only {@link #SMOTHERED} as often. Warm ground over a geyser basin adds a quarter
  * ({@link #WARM}); never more than {@link #MOST} times in all, whatever adds up.</p>
  *
@@ -60,32 +60,45 @@ public final class VolcanicSoil {
                 ResourceKey.create(Registries.BIOME, new ResourceLocation(GeysersMod.MODID, "geothermal_basin"));
     }
 
+    /**
+     * The one listener for the rich soils, this and the floodplain's (AlluvialSoil): fresh ash smothers a field on
+     * either, and a field on both grows by the richer.
+     */
     public static void grow(BlockEvent.CropGrowEvent.Pre e) {
         if (e.getResult() != Event.Result.DEFAULT || !(e.getLevel() instanceof ServerLevel level)) return;
-        double base = GeyserConfig.VOLCANIC_CROP_GROWTH.get();
-        if (base <= 1.0 || level.dimension() != Level.OVERWORLD) return;
         Block block = e.getState().getBlock();
         if (!(block instanceof CropBlock) && !(block instanceof StemBlock)) return;
         BlockPos pos = e.getPos();
         if (!(level.getBlockState(pos.below()).getBlock() instanceof FarmBlock)) return;
 
-        long fell = AshFall.lastFall(level, pos.getX() >> 4, pos.getZ() >> 4);
+        long fell = AshFall.lastFall(level, pos.getX(), pos.getZ());
         boolean ashed = fell != AshFall.NEVER;
         if (ashed && level.getGameTime() - fell < FRESH) {
             if (level.getRandom().nextDouble() >= SMOTHERED) e.setResult(Event.Result.DENY);
             return;
         }
+        // The tick grows the crop by the game's own roll, one in (25 / speed) + 1; letting it grow besides with the
+        // chance q makes the two together m times that roll, whatever the field round it.
+        double m = Math.max(AlluvialSoil.rate(level, pos), volcanic(level, pos, ashed));
+        if (m <= 1.0) return;
+        double q = CropRate.extraChance(m, AlluvialSoil.roll(block, level, pos));
+        if (level.getRandom().nextDouble() < q) e.setResult(Event.Result.ALLOW);
+    }
+
+    /** Times as fast a crop grows here for the volcano's soil, 1 off it. */
+    private static double volcanic(ServerLevel level, BlockPos pos, boolean ashed) {
+        double base = GeyserConfig.VOLCANIC_CROP_GROWTH.get();
+        if (base <= 1.0 || level.dimension() != Level.OVERWORLD) return 1.0;
         Holder<Biome> biome = level.getBiome(pos);
         boolean basin = biome.is(Biomes.GEOTHERMAL_BASIN);
         // The large volcanoes only once their cell is worked out: asked before, it would be worked out here, on the
         // server's thread (it is queued instead, and the field grows as anywhere else meanwhile).
         boolean cells = GeyserConfig.LARGE_VOLCANOES.get() && VolcanoField.readyAround(level, pos.getX(), pos.getZ(), 0);
         double share = ashed || basin || biome.is(Biomes.VOLCANIC_HIGHLAND) ? 1.0 : landShare(level, pos.getX(), pos.getZ(), cells);
-        if (share <= 0) return;
+        if (share <= 0) return 1.0;
         boolean warm = basin || ReliefYellowstone.thermal(pos.getX(), pos.getZ()) > 0.3
                 || cells && VolcanoField.onCalderaFloor(level, pos.getX(), pos.getZ());
-        double q = CropRate.extraChance(multiplier(base, share, warm), AlluvialSoil.roll(block, level, pos));
-        if (level.getRandom().nextDouble() < q) e.setResult(Event.Result.ALLOW);
+        return multiplier(base, share, warm);
     }
 
     /**

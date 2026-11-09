@@ -19,6 +19,8 @@ import net.minecraftforge.event.entity.player.PlayerInteractEvent;
  * under a volcano are rich. A weak fertiliser, not bone meal: each handful grows the plant as bone meal would only
  * {@code ashFertiliserChance} of the time (half, out of the box), and is used up either way. Grass, flowers and
  * everything else bone meal works on are left out: ash does not make a meadow bloom. Sneaking lays the ash as ever.
+ * Refused where bone meal would be: adventure mode, a spectator, a protected claim, a mod that turns bone meal down
+ * (BonemealEvent).
  */
 public final class AshFertiliser {
 
@@ -26,17 +28,28 @@ public final class AshFertiliser {
 
     public static void use(PlayerInteractEvent.RightClickBlock e) {
         ItemStack stack = e.getItemStack();
-        if (!stack.is(ModItems.VOLCANIC_ASH.get()) || e.getEntity().isShiftKeyDown()) return;
+        net.minecraft.world.entity.player.Player player = e.getEntity();
+        if (!stack.is(ModItems.VOLCANIC_ASH.get()) || player.isShiftKeyDown() || player.isSpectator()) return;
         double chance = GeyserConfig.ASH_FERTILISER_CHANCE.get();
         if (chance <= 0) return;
         BlockPos pos = e.getPos();
         BlockState state = e.getLevel().getBlockState(pos);
         if (!feeds(state) || !(state.getBlock() instanceof BonemealableBlock grows)
                 || !grows.isValidBonemealTarget(e.getLevel(), pos, state, e.getLevel().isClientSide)) return;
+        // Where the player may not use an item (adventure mode, a protected claim) the ash does nothing, as bone meal.
+        if (e.getFace() == null || !player.mayUseItemAt(pos, e.getFace(), stack)) return;
         e.setCanceled(true);
         e.setCancellationResult(InteractionResult.sidedSuccess(e.getLevel().isClientSide));
         if (!(e.getLevel() instanceof ServerLevel level)) return;
-        if (!e.getEntity().getAbilities().instabuild) stack.shrink(1);
+        // Other mods have their say as over bone meal (BonemealEvent): -1 refuses it, 1 means one of them handled it
+        // and took the item.
+        int hook = net.minecraftforge.event.ForgeEventFactory.onApplyBonemeal(player, level, pos, state, stack);
+        if (hook < 0) return;
+        if (hook > 0) {
+            level.levelEvent(1505, pos, 0);
+            return;
+        }
+        if (!player.getAbilities().instabuild) stack.shrink(1);
         if (level.getRandom().nextDouble() < chance && grows.isBonemealSuccess(level, level.getRandom(), pos, state)) {
             grows.performBonemeal(level, level.getRandom(), pos, state);
         }
