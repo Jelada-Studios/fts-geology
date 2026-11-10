@@ -737,6 +737,7 @@
   "probe.fts_geology.soil": "Topraktaki kullanılabilir su: %%%s %s; yeraltı suyu %s blok aşağıda (olağanı %s)",
   "death.attack.fts_geology.pyroclastic_flow": "%1$s piroklastik akıntıya yakalandı",
   "death.attack.fts_geology.pyroclastic_flow.player": "%1$s, %2$s ile dövüşürken piroklastik akıntıya yakalandı",
+  "entity.fts_geology.ash_cast": "Kül Kalıbı",
   "death.attack.fts_geology.volcanic_gas": "%1$s volkanik gazda boğuldu",
   "death.attack.fts_geology.volcanic_gas.player": "%1$s, %2$s ile dövüşürken volkanik gazda boğuldu",
   "block.fts_geology.barometer": "Barometre",

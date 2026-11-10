@@ -72,4 +72,31 @@ class BombScarTest {
         assertEquals(3, CalderaFallout.charred(40));
         assertEquals(0, CalderaFallout.charred(-5));
     }
+
+    @Test
+    void scarsHealInStages() {
+        assertEquals(0, BombScar.stageDue(3, 4));
+        assertEquals(1, BombScar.stageDue(4, 4));
+        assertEquals(1, BombScar.stageDue(15, 4));
+        assertEquals(2, BombScar.stageDue(16, 4));
+        assertEquals(3, BombScar.stageDue(40, 4));
+        // Off: never.
+        assertEquals(0, BombScar.stageDue(10_000, 0));
+    }
+
+    @Test
+    void theRingIsReadBackFromTheCrater() {
+        for (double s = 0; s <= 1.0001; s += 0.05) {
+            BombScar.Shape sh = BombScar.Shape.of(s);
+            assertEquals(sh.burn(), BombScar.burnFor(sh.crater()), 1, "size " + s);
+        }
+    }
+
+    @Test
+    void theCraterHealsLaterThanMostOfTheRing() {
+        assertEquals(2, BombScar.stageOf(0, 6, 0.1));
+        assertEquals(2, BombScar.stageOf(7, 6, 0.1));
+        assertEquals(1, BombScar.stageOf(9, 6, 0.1));
+        assertEquals(2, BombScar.stageOf(9, 6, 0.9));
+    }
 }

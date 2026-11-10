@@ -588,6 +588,7 @@ public final class PyroclasticFlow {
         float amount = (float) Math.min(10.0, 4.0 + Math.sqrt(head));
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box, LivingEntity::isAlive)) {
             if (e instanceof Player p && (p.isCreative() || p.isSpectator())) continue;
+            AshCasts.caught(e);
             if (e.hurt(source, amount)) {
                 e.setSecondsOnFire(8);
                 e.push(f.hx * 0.25, 0.08, f.hz * 0.25);

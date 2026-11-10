@@ -43,7 +43,9 @@ import java.util.Map;
  * loading. The crater is cut from each column's own ground under its trees, and blows the trees in it away. It leaves
  * what players built, block entities, machinery and bedrock alone, and what the world built as calderaCurrentRazes
  * says; what may go is brought down before by the bomb's own blow (CalderaPreview.wreck). The ball sets no rock into a
- * room under a standing roof. The scars stay: each is kept (bomb_scars) for the ground to heal one day.</p>
+ * room under a standing roof. Each scar is kept (bomb_scars), and in time the ground heals
+ * (calderaBombScarHealDays): the scorched ring grows grass again first, in patches; the crater's floor and rim later;
+ * last, grass and ferns come up in it. The hollow and the ball stay, as a real bomb crater's do for centuries.</p>
  */
 public final class BombScar {
 
@@ -130,11 +132,12 @@ public final class BombScar {
         long seed = landing.asLong() * 0x2545F4914F6CDD1DL ^ level.getGameTime();
         Shape shape = Shape.of(size);
         JOBS.computeIfAbsent(level, k -> new ArrayDeque<>()).add(new Job(landing, shape, seed));
-        Store.of(level).add(landing, shape);
+        Store.of(level).add(landing, shape, level.getGameTime() / DAY);
     }
 
     /** Works the queued craters, a few each tick. */
     public static void tick(ServerLevel level) {
+        heal(level);
         ArrayDeque<Job> jobs = JOBS.get(level);
         if (jobs == null || jobs.isEmpty()) return;
         int budget = WRITES_PER_TICK;
@@ -155,6 +158,153 @@ public final class BombScar {
             }
             jobs.poll();
         }
+    }
+
+    /** Ticks in an in-game day: the scars' ages are counted in the level's own game time, which /time set leaves alone. */
+    static final long DAY = 24000L;
+    /** Ticks between looks at the scars for healing. */
+    static final int HEAL_EVERY = 100;
+    /** Scars looked at in one pass, in turn round the whole list. */
+    static final int HEAL_LOOKS = 16;
+    /** The most columns the healing reads in one pass. */
+    static final int HEAL_COLUMNS = 1200;
+
+    /**
+     * The healing stage a scar this many days old is due for, with heal days d: 0 none yet, 1 the scorched ring
+     * greens in patches (after d days), 2 the rest of the ring with the crater's floor and rim (4d), 3 grass and ferns
+     * in it (10d). 0 always when d is 0 or less: the scars never heal.
+     */
+    public static int stageDue(long ageDays, int d) {
+        if (d <= 0 || ageDays < d) return 0;
+        if (ageDays < 4L * d) return 1;
+        if (ageDays < 10L * d) return 2;
+        return 3;
+    }
+
+    /** The scorched ring's radius round a crater this wide: {@link Shape#of}'s, read back from the crater alone. */
+    public static int burnFor(int crater) {
+        double s = Math.max(0, Math.min(1, (crater - 2) / 8.0));
+        return (int) Math.round(crater + 2 + 4 * s);
+    }
+
+    /**
+     * The stage a column of a scar heals at: in the crater and on its rim (r within 1.25 craters) the second; in the
+     * ring most columns the first and the rest the second, by the column's own noise pick (0 to 1), so the green comes
+     * back in patches and not as a neat ring.
+     */
+    public static int stageOf(double r, int crater, double pick) {
+        if (r < crater * 1.25 + 0.5) return 2;
+        return pick < 0.7 ? 1 : 2;
+    }
+
+    /** A few scars a pass, each whose ground is loaded and whose next stage is due, healed a stage on. */
+    private static void heal(ServerLevel level) {
+        int days = GeyserConfig.CALDERA_BOMB_SCAR_HEAL_DAYS.get();
+        if (days <= 0 || level.getGameTime() % HEAL_EVERY != 0) return;
+        Store store = Store.of(level);
+        if (store.scars.isEmpty()) return;
+        long today = level.getGameTime() / DAY;
+        int budget = HEAL_COLUMNS;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int i = 0, looks = Math.min(HEAL_LOOKS, store.scars.size()); i < looks && budget > 0; i++) {
+            int[] sc = store.next();
+            if (sc[5] == Store.UNKNOWN) {
+                // Kept before its day was: counted from today.
+                sc[5] = (int) today;
+                store.setDirty();
+            }
+            int due = stageDue(today - sc[5], days);
+            if (due <= sc[6]) continue;
+            int burn = burnFor(sc[3]);
+            if (!allLoaded(level, sc[0], sc[2], burn)) continue;
+            budget -= healScar(level, sc, burn, due, m);
+            sc[6] = due;
+            store.setDirty();
+        }
+    }
+
+    /** Whether every chunk a scar of this ring reaches is loaded and whole: a scar heals all at once or not yet. */
+    private static boolean allLoaded(ServerLevel level, int x, int z, int burn) {
+        for (int cx = (x - burn) >> 4; cx <= (x + burn) >> 4; cx++) {
+            for (int cz = (z - burn) >> 4; cz <= (z + burn) >> 4; cz++) {
+                if (level.getChunkSource().getChunkNow(cx, cz) == null) return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * One scar's columns up to a stage: the scorched coarse dirt and bare dirt open to the sky grow grass again where
+     * the biome has rain; at the last stage a little grass and a fern or two on it. Rock, gravel, ash (it weathers away
+     * on its own first), what players put there and what is under a roof stay. Returns the columns read.
+     */
+    private static int healScar(ServerLevel level, int[] sc, int burn, int stage, BlockPos.MutableBlockPos m) {
+        int cx = sc[0], cz = sc[2], crater = sc[3];
+        long seed = BlockPos.asLong(cx, sc[1], cz) * 0x9E3779B97F4A7C15L;
+        Map<Long, LongSet> own = new HashMap<>();
+        int read = 0;
+        for (int dx = -burn; dx <= burn; dx++) {
+            for (int dz = -burn; dz <= burn; dz++) {
+                if (dx * dx + dz * dz > burn * burn) continue;
+                read++;
+                if (stage < stageOf(Math.sqrt(dx * dx + dz * dz), crater, (noise(seed, dx, 3, dz) + 1) / 2)) continue;
+                int x = cx + dx, z = cz + dz;
+                LevelChunk chunk = loaded(level, x, z);
+                if (chunk == null) continue;
+                LongSet placed = own.computeIfAbsent(net.minecraft.world.level.ChunkPos.asLong(x >> 4, z >> 4),
+                        k -> PlayerBuilt.inChunk(level, x >> 4, z >> 4));
+                // A chunk's own heightmap gives the top block itself (the level's gives the air over it).
+                int y = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15);
+                BlockState s = chunk.getBlockState(m.set(x, y, z));
+                if (placed.contains(m.asLong())) continue;
+                BlockPos above = m.above();
+                if (!level.getBlockState(above).isAir()) continue;
+                if (level.getBrightness(net.minecraft.world.level.LightLayer.SKY, above) < 8
+                        || !level.getBiome(above).value().hasPrecipitation()) continue;
+                if (s.is(Blocks.COARSE_DIRT) || s.is(Blocks.DIRT)) {
+                    s = TfcCompat.translate(level, m, Blocks.GRASS_BLOCK.defaultBlockState());
+                    level.setBlock(m, s, Block.UPDATE_CLIENTS);
+                }
+                if (stage >= 3 && s.is(Blocks.GRASS_BLOCK)) {
+                    double plant = (noise(seed, dx, 5, dz) + 1) / 2;
+                    if (plant < 0.15) {
+                        level.setBlock(above, (plant < 0.12 ? Blocks.GRASS : Blocks.FERN).defaultBlockState(),
+                                Block.UPDATE_CLIENTS);
+                    }
+                }
+            }
+        }
+        return read;
+    }
+
+    /**
+     * {@code /geology bombscars}: how many scars this level keeps and how far they have healed; {@code age <days>} makes
+     * them all that many days older, to see the healing without waiting for it.
+     */
+    public static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> command() {
+        return net.minecraft.commands.Commands.literal("bombscars")
+                .executes(ctx -> {
+                    Store store = Store.of(ctx.getSource().getLevel());
+                    int[] stages = new int[4];
+                    for (int[] sc : store.scars) stages[Math.max(0, Math.min(3, sc[6]))]++;
+                    ctx.getSource().sendSuccess(() -> net.minecraft.network.chat.Component.literal(String.format(
+                            java.util.Locale.ROOT, "%d bomb scars: %d scorched, %d ring healed, %d floor healed, %d grown over",
+                            store.scars.size(), stages[0], stages[1], stages[2], stages[3])), false);
+                    return store.scars.size();
+                })
+                .then(net.minecraft.commands.Commands.literal("age").requires(s -> s.hasPermission(2))
+                        .then(net.minecraft.commands.Commands.argument("days",
+                                        com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 3650))
+                                .executes(ctx -> {
+                                    int days = com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "days");
+                                    Store store = Store.of(ctx.getSource().getLevel());
+                                    long today = ctx.getSource().getLevel().getGameTime() / DAY;
+                                    for (int[] sc : store.scars) sc[5] = (int) ((sc[5] == Store.UNKNOWN ? today : sc[5]) - days);
+                                    store.setDirty();
+                                    ctx.getSource().sendSuccess(() -> net.minecraft.network.chat.Component.literal(
+                                            store.scars.size() + " bomb scars made " + days + " days older"), true);
+                                    return store.scars.size();
+                                })));
     }
 
     /** Clears what is queued, for a level that goes. */
@@ -310,40 +460,66 @@ public final class BombScar {
         return Math.max(1, writes);
     }
 
-    /** The scars, kept with the world: where bombs struck and how big, for the ground to heal one day. */
+    /**
+     * The scars, kept with the world: where bombs struck, how big, the day they struck and how far they have healed
+     * ({x, y, z, crater, core, day, stage}), for the ground to heal and for whatever else reads them one day.
+     */
     static final class Store extends SavedData {
         /** The most scars kept; the oldest go first. */
         static final int MOST = 4096;
-        final ArrayDeque<int[]> scars = new ArrayDeque<>();
+        /** The ints kept for each scar. */
+        static final int WIDTH = 7;
+        /** The day of a scar kept before days were (round 234's form); a day itself may be below zero. */
+        static final int UNKNOWN = Integer.MIN_VALUE;
+        final java.util.ArrayList<int[]> scars = new java.util.ArrayList<>();
+        /** The next scar the healing looks at. */
+        private int cursor;
 
         static Store of(ServerLevel level) {
             return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_bomb_scars");
         }
 
-        void add(BlockPos p, Shape shape) {
-            if (scars.size() >= MOST) scars.poll();
-            scars.add(new int[]{p.getX(), p.getY(), p.getZ(), shape.crater(), shape.core()});
+        void add(BlockPos p, Shape shape, long day) {
+            if (scars.size() >= MOST) {
+                scars.remove(0);
+                if (cursor > 0) cursor--;
+            }
+            scars.add(new int[]{p.getX(), p.getY(), p.getZ(), shape.crater(), shape.core(), (int) day, 0});
             setDirty();
+        }
+
+        /** The scars in turn, round and round. */
+        int[] next() {
+            if (cursor >= scars.size()) cursor = 0;
+            return scars.get(cursor++);
         }
 
         static Store load(CompoundTag tag) {
             Store s = new Store();
-            int[] all = tag.getIntArray("Scars");
-            for (int i = 0; i + 4 < all.length; i += 5) {
-                s.scars.add(new int[]{all[i], all[i + 1], all[i + 2], all[i + 3], all[i + 4]});
+            if (tag.contains("Scars2")) {
+                int[] all = tag.getIntArray("Scars2");
+                for (int i = 0; i + WIDTH - 1 < all.length; i += WIDTH) {
+                    s.scars.add(java.util.Arrays.copyOfRange(all, i, i + WIDTH));
+                }
+            } else {
+                // Round 234's form, five ints and no day: their days are counted from the first look.
+                int[] all = tag.getIntArray("Scars");
+                for (int i = 0; i + 4 < all.length; i += 5) {
+                    s.scars.add(new int[]{all[i], all[i + 1], all[i + 2], all[i + 3], all[i + 4], UNKNOWN, 0});
+                }
             }
             return s;
         }
 
         @Override
         public CompoundTag save(CompoundTag tag) {
-            int[] all = new int[scars.size() * 5];
+            int[] all = new int[scars.size() * WIDTH];
             int i = 0;
-            for (int[] s : scars) {
-                System.arraycopy(s, 0, all, i, 5);
-                i += 5;
+            for (int[] sc : scars) {
+                System.arraycopy(sc, 0, all, i, WIDTH);
+                i += WIDTH;
             }
-            tag.putIntArray("Scars", all);
+            tag.putIntArray("Scars2", all);
             return tag;
         }
     }

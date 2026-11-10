@@ -86,6 +86,8 @@ public final class ClientSetup {
                 SpinningPartRenderer.fan());
         event.registerBlockEntityRenderer(com.jeladastudios.ftsgeology.gas.registry.GasBlockEntities.GAS_ENGINE.get(),
                 SpinningPartRenderer.flywheel());
+        // What a pyroclastic current leaves of the dead: their shapes in ash.
+        event.registerEntityRenderer(com.jeladastudios.ftsgeology.registry.ModEntities.ASH_CAST.get(), AshCastRenderer::new);
     }
 
     @SubscribeEvent

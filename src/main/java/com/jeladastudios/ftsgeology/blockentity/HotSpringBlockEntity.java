@@ -85,9 +85,15 @@ public class HotSpringBlockEntity extends BlockEntity {
                     com.jeladastudios.ftsgeology.eruption.SpringCure.soak(server, player);
                 }
             }
+            // Raw food dropped in the pool cooks.
+            com.jeladastudios.ftsgeology.eruption.SpringCooking.tick(server, area);
             // Not while the ground is moving: this writes air and water over an 8-block box, which fights
             // the deformation and the blocks settling out of it. Every five seconds: snow melts no faster than
             // that, and looking over the box every second was most of what a spring cost the server.
+            if (time % 100L == 0L) {
+                com.jeladastudios.ftsgeology.hydrology.WinterGreenhouse.bed(server, pos);
+                com.jeladastudios.ftsgeology.hydrology.WinterGreenhouse.tend(server, pos);
+            }
             if (time % 100L == 0L && !com.jeladastudios.ftsgeology.quake.QuakeQuiet.isQuiet(server, pos)) {
                 thawAround(server, over > 0 ? top.below() : pos, r);
             }

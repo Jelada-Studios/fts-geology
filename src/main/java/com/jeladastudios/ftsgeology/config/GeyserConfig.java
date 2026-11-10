@@ -34,6 +34,11 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue ERUPTIONS_START_FIRES;     // default ON
     public static final ForgeConfigSpec.BooleanValue CALDERA_PREVIEW_IMPACTS;   // default ON
     public static final ForgeConfigSpec.BooleanValue CALDERA_BOMB_SCARS;        // default ON
+    public static final ForgeConfigSpec.IntValue CALDERA_BOMB_SCAR_HEAL_DAYS;   // default 4; 0 = the scars never heal
+    public static final ForgeConfigSpec.BooleanValue ASH_CASTS;                 // default ON
+    public static final ForgeConfigSpec.BooleanValue HOT_SPRING_GREENHOUSE;     // default ON
+    public static final ForgeConfigSpec.BooleanValue HOT_SPRING_COOKING;        // default ON
+    public static final ForgeConfigSpec.BooleanValue ASH_CASTS_OF_PLAYERS;      // default ON
     public static final ForgeConfigSpec.BooleanValue CALDERA_SHOCK_BREAKS_BUILDS; // default OFF
     public static final ForgeConfigSpec.EnumValue<com.jeladastudios.ftsgeology.volcano.preview.CalderaFallout.Razes> CALDERA_CURRENT_RAZES; // default ALL
     public static final ForgeConfigSpec.BooleanValue YELLOWSTONE_ERUPTIONS;       // test jars ON; the release OFF
@@ -444,6 +449,15 @@ public final class GeyserConfig {
                         "you from freezing, and its hidden lava heat source reads as warm to Tough As",
                         "Nails (so it raises your body temperature there with no hard dependency).")
                 .define("hotSpringRegen", true);
+        HOT_SPRING_GREENHOUSE = b
+                .comment("A crop within 8 blocks of a hot spring, or on a geyser basin's warm ground, grows through Serene",
+                        "Seasons' winter, as Iceland's geothermal greenhouses do. Only on a watered field. Nothing without",
+                        "Serene Seasons.")
+                .define("hotSpringGreenhouse", true);
+        HOT_SPRING_COOKING = b
+                .comment("Raw food dropped into a hot spring cooks in half a minute, as eggs are boiled in Japan's onsen:",
+                        "whatever a furnace would cook into something to eat comes out cooked, the whole stack at once.")
+                .define("hotSpringCooking", true);
         HOT_SPRING_CURE = b
                 .comment("A player who soaks in a hot spring for half a minute takes the waters: five minutes of rest,",
                         "Regeneration for the first two and Health Boost for all five, and poison, nausea and weakness",
@@ -658,6 +672,20 @@ public final class GeyserConfig {
                         "scorched, and the bomb itself in the middle, a rough ball of rock up to three blocks round whose skin",
                         "still glows and cools to basalt in time. The craters stay. Off, the bombs leave the ground as it was.")
                 .define("calderaBombScars", true);
+        CALDERA_BOMB_SCAR_HEAL_DAYS = b
+                .comment("In-game days before a bomb scar starts to heal (calderaBombScars): the scorched ring grows grass",
+                        "again after this many days, the crater's floor and rim after four times as many, and grass and ferns",
+                        "come up in it after ten times as many. The crater's hollow and the ball of rock in it stay, as a real",
+                        "bomb crater does. Only scars in loaded ground heal, a few at a time. 0 keeps them scorched for good.")
+                .defineInRange("calderaBombScarHealDays", 4, 0, 365);
+        ASH_CASTS = b
+                .comment("Leave whatever a pyroclastic current kills (a volcano's or the caldera eruption's) where it fell as a",
+                        "cast of grey ash in its own shape, as at Pompeii: villagers, animals, monsters. Casts do not move,",
+                        "despawn or burn, and crumble to ash when struck. At most 200 a minute in a dimension.")
+                .define("ashCasts", true);
+        ASH_CASTS_OF_PLAYERS = b
+                .comment("With ashCasts on, a player the current kills leaves a cast too (their items drop as usual).")
+                .define("ashCastsOfPlayers", true);
         CALDERA_SHOCK_BREAKS_BUILDS = b
                 .comment("Let the pressure wave of /geology caldera_preview (with calderaPreviewImpacts on) strip what",
                         "players built near it of glass, doors, fences and torches. Off, it strips only the land: trees,",

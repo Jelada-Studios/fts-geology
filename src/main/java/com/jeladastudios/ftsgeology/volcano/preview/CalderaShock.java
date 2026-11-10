@@ -118,7 +118,11 @@ public final class CalderaShock {
                 e.setDeltaMovement(e.getDeltaMovement().add(out.x * push, 0.25 + 0.6 * s, out.z * push));
                 e.hurtMarked = true;
                 float damage = (float) (30 * s * s * s);
-                if (damage >= 0.5f) e.hurt(e.damageSources().explosion(null, null), damage);
+                if (damage >= 0.5f) {
+                    // Thrown down by the blast, a body is the current's to bury: an ash cast if it dies of it.
+                    com.jeladastudios.ftsgeology.volcano.AshCasts.caught(e);
+                    e.hurt(e.damageSources().explosion(null, null), damage);
+                }
             }
         }
     }

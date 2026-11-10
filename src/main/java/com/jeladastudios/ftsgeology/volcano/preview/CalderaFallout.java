@@ -163,13 +163,19 @@ public final class CalderaFallout {
             }
             // Whoever is inside it now.
             if (frame.currentLeft() <= 0) continue;
+            net.minecraft.world.damagesource.DamageSource current = new net.minecraft.world.damagesource.DamageSource(
+                    level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.DAMAGE_TYPE)
+                            .getHolderOrThrow(com.jeladastudios.ftsgeology.volcano.PyroclasticFlow.DAMAGE));
             for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(view * 16))) {
                 if (inCurrent(e.getX() - ox, e.getZ() - oz, frame.front(), scene.turn()) > BURN) continue;
                 int g = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, e.getBlockX(), e.getBlockZ());
                 if (e.getY() > g + CURRENT_HEIGHT * frame.currentLeft()) continue;
+                // It runs over the ground: what is in a cave under it is out of its way.
+                if (e.getY() < g - 4) continue;
                 // Six hundred degrees of ash and gas: nothing caught in it lives.
                 e.setSecondsOnFire(15);
-                if (level.getGameTime() % 5 == 0) e.hurt(e.damageSources().inFire(), 10f);
+                com.jeladastudios.ftsgeology.volcano.AshCasts.caught(e);
+                if (level.getGameTime() % 5 == 0) e.hurt(current, 10f);
             }
         }
         // A few chunks in turn: each its columns now behind the wall; one not finished goes round again.

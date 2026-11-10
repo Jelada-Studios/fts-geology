@@ -1,0 +1,158 @@
+package com.jeladastudios.ftsgeology.hydrology;
+
+import com.jeladastudios.ftsgeology.GeysersMod;
+import com.jeladastudios.ftsgeology.config.GeyserConfig;
+import com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.block.StemBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.eventbus.api.Event;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Fields kept by a hot spring's warmth through the winter (hotSpringGreenhouse), as Iceland's greenhouses are kept by
+ * its geothermal water and Hveragerdi grows bananas for it: a crop within {@link #REACH} blocks of a hot spring's bed,
+ * or on the warm ground of a geyser basin or Yellowstone's thermal areas, grows when Serene Seasons' winter would
+ * stop it. (Snow does not lie on tilled soil or crops in any case, and the spring's own thaw clears its pool's edge.)
+ *
+ * <p>Two ways, as the season may stop a crop either way: where it refuses a crop's growth by the game's event, the
+ * refusal is taken back for a warm crop ({@link #grow}); and from late autumn to the end of winter each bed tends the
+ * fields round it itself ({@link #tend}), every five seconds a share of its ground as the game's own random ticks
+ * would, growing a crop there as often as it grows in summer. The beds tell this where they are as they tick, so a
+ * crop's growth asks a map, never the blocks round it. Without Serene Seasons there is no winter to keep off, and this
+ * changes nothing.</p>
+ */
+public final class WinterGreenhouse {
+
+    private WinterGreenhouse() {}
+
+    /** How far round a hot spring's bed its warmth keeps a field, blocks across. */
+    public static final int REACH = 8;
+    /**
+     * How far under a field a bed may lie and still warm it, blocks (the bed is the pool's floor, a funnel's foot
+     * deep under its water, and the warmth rises); a field over it may be at most {@link #ABOVE} under it.
+     */
+    public static final int BELOW = 16, ABOVE = 4;
+    /** A bed not heard from in this long, ticks, is taken as gone (unloaded, cooled, dug out). */
+    static final long STALE = 600;
+
+    private static final ResourceKey<Biome> GEOTHERMAL_BASIN =
+            ResourceKey.create(Registries.BIOME, new ResourceLocation(GeysersMod.MODID, "geothermal_basin"));
+
+    /** Beds heard from lately, by level and chunk: packed position to the game time it last ticked. */
+    private static final Map<ServerLevel, Map<Long, Map<Long, Long>>> BEDS = new java.util.WeakHashMap<>();
+
+    /** A hot spring's bed is here and warm now (HotSpringBlockEntity, every five seconds). */
+    public static void bed(ServerLevel level, BlockPos pos) {
+        BEDS.computeIfAbsent(level, k -> new HashMap<>())
+                .computeIfAbsent(net.minecraft.world.level.ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4), k -> new HashMap<>())
+                .put(pos.asLong(), level.getGameTime());
+    }
+
+    /** Whether a warm bed lies within {@link #REACH} of a place. */
+    public static boolean nearBed(ServerLevel level, BlockPos pos) {
+        Map<Long, Map<Long, Long>> chunks = BEDS.get(level);
+        if (chunks == null) return false;
+        long now = level.getGameTime();
+        for (int cx = (pos.getX() - REACH) >> 4; cx <= (pos.getX() + REACH) >> 4; cx++) {
+            for (int cz = (pos.getZ() - REACH) >> 4; cz <= (pos.getZ() + REACH) >> 4; cz++) {
+                Map<Long, Long> beds = chunks.get(net.minecraft.world.level.ChunkPos.asLong(cx, cz));
+                if (beds == null) continue;
+                var it = beds.entrySet().iterator();
+                while (it.hasNext()) {
+                    var e = it.next();
+                    if (now - e.getValue() > STALE || now < e.getValue()) {
+                        it.remove();
+                        continue;
+                    }
+                    if (within(BlockPos.of(e.getKey()), pos)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Whether a bed's warmth reaches a place: {@link #REACH} blocks across each way, the bed under it or a little over. */
+    static boolean within(BlockPos bed, BlockPos at) {
+        int dy = at.getY() - bed.getY();
+        return Math.abs(bed.getX() - at.getX()) <= REACH && Math.abs(bed.getZ() - at.getZ()) <= REACH
+                && dy <= BELOW && dy >= -ABOVE;
+    }
+
+    /** Whether a place is warm enough to keep a field through the winter. */
+    public static boolean warm(ServerLevel level, BlockPos pos) {
+        if (nearBed(level, pos)) return true;
+        if (level.getBiome(pos).is(GEOTHERMAL_BASIN)) return true;
+        return ReliefYellowstone.thermal(pos.getX(), pos.getZ()) > 0.3;
+    }
+
+    /** The part of the year, from the start of early spring (Serene Seasons' phase), whose fields a bed tends. */
+    static final double FROM = 0.66;
+
+    /** Whether a season's phase (0 to 1 from early spring) is the cold end of the year a bed keeps its fields through. */
+    public static boolean cold(double phase) {
+        return phase >= FROM && phase < 1.0;
+    }
+
+    /** The columns round a bed looked at in a pass of {@code ticks}, to match the game's random ticks at that speed. */
+    static int columns(int randomTickSpeed, int ticks) {
+        int area = (2 * REACH + 1) * (2 * REACH + 1);
+        return (int) Math.min(area, Math.round(area * (double) randomTickSpeed * ticks / 4096.0));
+    }
+
+    /**
+     * A bed's fields through the cold end of the year (HotSpringBlockEntity, every five seconds): its share of the
+     * columns round it as the game's random ticks would pick them, and a crop on a watered field in daylight in them
+     * grown a stage by the game's own roll for it.
+     */
+    public static void tend(ServerLevel level, BlockPos bed) {
+        if (!GeyserConfig.HOT_SPRING_GREENHOUSE.get() || !com.jeladastudios.ftsgeology.compat.SereneSeasons.active()) return;
+        if (!cold(com.jeladastudios.ftsgeology.compat.SereneSeasons.phase(level))) return;
+        if (com.jeladastudios.ftsgeology.compat.SereneSeasons.tropical(level.getBiome(bed))) return;
+        int n = columns(level.getGameRules().getInt(net.minecraft.world.level.GameRules.RULE_RANDOMTICKING), 100);
+        net.minecraft.util.RandomSource rng = level.getRandom();
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int i = 0; i < n; i++) {
+            int x = bed.getX() + rng.nextInt(2 * REACH + 1) - REACH, z = bed.getZ() + rng.nextInt(2 * REACH + 1) - REACH;
+            var chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+            if (chunk == null) continue;
+            int y = chunk.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x & 15, z & 15);
+            BlockState s = chunk.getBlockState(m.set(x, y, z));
+            if (!(s.getBlock() instanceof CropBlock crop) || crop.isMaxAge(s) || !within(bed, m)) continue;
+            BlockState field = chunk.getBlockState(m.set(x, y - 1, z));
+            if (!(field.getBlock() instanceof FarmBlock) || field.getValue(FarmBlock.MOISTURE) == 0) continue;
+            m.set(x, y, z);
+            if (level.getRawBrightness(m, 0) < 9) continue;
+            if (rng.nextDouble() < AlluvialSoil.roll(crop, level, m)) {
+                level.setBlock(m, crop.getStateForAge(crop.getAge(s) + 1), Block.UPDATE_CLIENTS);
+            }
+        }
+    }
+
+    /**
+     * Last of the crop listeners: where the season (Serene Seasons) has just refused a crop its growth and the ground
+     * is warm, the refusal is taken back, and the crop grows by the game's own roll as in summer.
+     */
+    public static void grow(BlockEvent.CropGrowEvent.Pre e) {
+        if (e.getResult() != Event.Result.DENY || !GeyserConfig.HOT_SPRING_GREENHOUSE.get()) return;
+        if (!(e.getLevel() instanceof ServerLevel level) || !com.jeladastudios.ftsgeology.compat.SereneSeasons.active()) return;
+        Block block = e.getState().getBlock();
+        if (!(block instanceof CropBlock) && !(block instanceof StemBlock)) return;
+        // Only a watered field, and not on salt: SoilWater refuses a dry or salted one itself, which is not taken back.
+        BlockState field = level.getBlockState(e.getPos().below());
+        if (!(field.getBlock() instanceof FarmBlock) || field.getValue(FarmBlock.MOISTURE) < 7) return;
+        if (SoilWater.saltAt(level, e.getPos().getX(), e.getPos().getZ()) > 0) return;
+        if (warm(level, e.getPos())) e.setResult(Event.Result.DEFAULT);
+    }
+}
