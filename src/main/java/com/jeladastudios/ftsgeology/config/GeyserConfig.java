@@ -36,6 +36,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue CALDERA_BOMB_SCARS;        // default ON
     public static final ForgeConfigSpec.BooleanValue CALDERA_FAR_VILLAGES;        // default true
     public static final ForgeConfigSpec.BooleanValue CALDERA_RUINS;               // default true
+    public static final ForgeConfigSpec.DoubleValue CALDERA_BACKGROUND_WORK;      // default 1.5 ms a tick; 0 = off
     public static final ForgeConfigSpec.DoubleValue CALDERA_BOMB_AMOUNT;          // default 2; 1 = the eruption's own
     public static final ForgeConfigSpec.IntValue CALDERA_BOMB_SCAR_HEAL_DAYS;   // default 4; 0 = the scars never heal
     public static final ForgeConfigSpec.BooleanValue ASH_CASTS;                 // default ON
@@ -674,6 +675,12 @@ public final class GeyserConfig {
                         "scorched, and the bomb itself in the middle, a rough ball of rock up to three blocks round whose skin",
                         "still glows and cools to basalt in time. The craters stay. Off, the bombs leave the ground as it was.")
                 .define("calderaBombScars", true);
+        CALDERA_BACKGROUND_WORK = b
+                .comment("Milliseconds a server tick may spend, on average, finishing the caldera while no player is there: once its",
+                        "floor has gone down, the chunks of its ring nobody has loaded are taken in turn, rim first, and given what",
+                        "the eruption did to them, so a player coming back finds it whole (Distant Horizons' far view too). Only land",
+                        "already made and saved is touched; nothing is generated. 0 leaves it to when a player goes there.")
+                .defineInRange("calderaBackgroundWork", 1.5, 0.0, 20.0);
         CALDERA_RUINS = b
                 .comment("What the caldera's current razes leaves the foot of its stone walls standing, nought to three blocks",
                         "high and broken, as Pompeii's walls stand; timber and roofs are gone. Off, nothing built is left standing.")
