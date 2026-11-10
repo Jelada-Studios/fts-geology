@@ -84,6 +84,14 @@ public final class CalderaScene {
 
     /** The same from the vents of a scaled, turned ring ({@link #vent(long, int, double, double)}). */
     public static List<Bomb> bombs(long seed, double ignition, double scale, double turn) {
+        return bombs(seed, ignition, scale, turn, 1);
+    }
+
+    /**
+     * The same, {@code amount} times as many (calderaBombAmount): 1 the eruption's own, 2 twice as many from each vent's
+     * bursts, in the main blast and after. The first of them are the same bombs as at 1, more come after them.
+     */
+    public static List<Bomb> bombs(long seed, double ignition, double scale, double turn, double amount) {
         List<Bomb> out = new ArrayList<>();
         long n = 0;
         for (int i = 0; i < VENTS; i++) {
@@ -91,17 +99,19 @@ public final class CalderaScene {
             // A burst about every three seconds, as the shader's fire bursts in the vent's column.
             for (double t = ventOpens(i) + 1.5; t < ignition + 120; t += 2.86) {
                 int count = 1 + (int) (SeedHash.rand01(SeedHash.hash(seed, i, (int) (t * 10), 0xB0B1L)) * 2);
+                count = times(count, amount, SeedHash.hash(seed, i, (int) (t * 10), 0xB0B5L));
                 for (int k = 0; k < count; k++) out.add(thrown(seed, n++, t, v[0], v[1], 12, 40, 70, 150, 0.15, 0.55));
             }
         }
-        for (int k = 0; k < 70; k++) {
+        int main = times(70, amount, seed), after = times(90, amount, ~seed);
+        for (int k = 0; k < main; k++) {
             double t = ignition + 25 * Math.pow(SeedHash.rand01(SeedHash.hash(seed, k, 3, 0xB0B2L)), 1.6);
             double a = SeedHash.rand01(SeedHash.hash(seed, k, 4, 0xB0B2L)) * Math.PI * 2;
             double r = 300 * Math.sqrt(SeedHash.rand01(SeedHash.hash(seed, k, 5, 0xB0B2L)));
             out.add(flung(seed, n++, t, Math.cos(a) * r, Math.sin(a) * r, 1.0, 0.35, 1.0));
         }
         // And on, fewer, while the column stands: about one a second for the next four minutes.
-        for (int k = 0; k < 90; k++) {
+        for (int k = 0; k < after; k++) {
             double t = ignition + 25 + 240 * SeedHash.rand01(SeedHash.hash(seed, k, 6, 0xB0B4L));
             double a = SeedHash.rand01(SeedHash.hash(seed, k, 7, 0xB0B4L)) * Math.PI * 2;
             double r = 300 * Math.sqrt(SeedHash.rand01(SeedHash.hash(seed, k, 8, 0xB0B4L)));
@@ -135,6 +145,11 @@ public final class CalderaScene {
 
     /** The same from the vents of a scaled, turned ring. */
     public static List<Bomb> shower(long seed, double ignition, double scale, double turn) {
+        return shower(seed, ignition, scale, turn, 1);
+    }
+
+    /** The same, {@code amount} times as many, as {@link #bombs(long, double, double, double, double)}. */
+    public static List<Bomb> shower(long seed, double ignition, double scale, double turn, double amount) {
         List<Bomb> out = new ArrayList<>();
         // Its own rolls: a shower bomb is never one of the real ones drawn twice.
         long s = SeedHash.hash(seed, 0, 0, 0x5B0E7A1L);
@@ -144,6 +159,7 @@ public final class CalderaScene {
             // The same bursts as the real ones from this vent, three to seven to each.
             for (double t = ventOpens(i) + 1.5; t < ignition + 120; t += 2.86) {
                 int count = 3 + (int) (SeedHash.rand01(SeedHash.hash(s, i, (int) (t * 10), 0xC0B1L)) * 5);
+                count = times(count, amount, SeedHash.hash(s, i, (int) (t * 10), 0xC0B5L));
                 for (int k = 0; k < count; k++) {
                     // Spread a little over the burst's second, not all in the one tick.
                     double at = t + 0.8 * SeedHash.rand01(SeedHash.hash(s, (int) n, 11, 0xC0B3L));
@@ -151,19 +167,31 @@ public final class CalderaScene {
                 }
             }
         }
-        for (int k = 0; k < 320; k++) {
+        int spray = times(320, amount, s), later = times(300, amount, ~s);
+        for (int k = 0; k < spray; k++) {
             double t = ignition + 28 * Math.pow(SeedHash.rand01(SeedHash.hash(s, k, 3, 0xC0B2L)), 1.6);
             double a = SeedHash.rand01(SeedHash.hash(s, k, 4, 0xC0B2L)) * Math.PI * 2;
             double r = 320 * Math.sqrt(SeedHash.rand01(SeedHash.hash(s, k, 5, 0xC0B2L)));
             out.add(sprayed(s, n++, t, Math.cos(a) * r, Math.sin(a) * r, 0.55, 1.05));
         }
-        for (int k = 0; k < 300; k++) {
+        for (int k = 0; k < later; k++) {
             double t = ignition + 25 + 240 * SeedHash.rand01(SeedHash.hash(s, k, 6, 0xC0B4L));
             double a = SeedHash.rand01(SeedHash.hash(s, k, 7, 0xC0B4L)) * Math.PI * 2;
             double r = 300 * Math.sqrt(SeedHash.rand01(SeedHash.hash(s, k, 8, 0xC0B4L)));
             out.add(sprayed(s, n++, t, Math.cos(a) * r, Math.sin(a) * r, 0.45, 0.9));
         }
         return out;
+    }
+
+    /**
+     * {@code n} times {@code amount}, rounded up or down by a roll from {@code hash} as the fraction says, so that on
+     * the whole it comes to that many; exactly {@code n} at an amount of 1.
+     */
+    static int times(int n, double amount, long hash) {
+        if (amount == 1) return n;
+        double want = Math.max(0, n * amount);
+        int whole = (int) want;
+        return whole + (SeedHash.rand01(SeedHash.hash(hash, n, whole, 0xA70BL)) < want - whole ? 1 : 0);
     }
 
     /**

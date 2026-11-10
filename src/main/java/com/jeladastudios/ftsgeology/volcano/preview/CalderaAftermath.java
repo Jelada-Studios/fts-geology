@@ -6,7 +6,6 @@ import com.jeladastudios.ftsgeology.network.CalderaPreviewPacket;
 import com.jeladastudios.ftsgeology.volcano.VolcanoEruption;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -51,8 +50,10 @@ public final class CalderaAftermath {
     /** Eruptions kept with a world, the oldest let go past that. */
     private static final int KEPT = 4;
 
-    private static final LongArrayFIFOQueue QUEUE = new LongArrayFIFOQueue();
+    /** Chunks waiting their turn; the one nearest a player goes first, so the ground a player comes to is done first. */
     private static final LongOpenHashSet QUEUED = new LongOpenHashSet();
+    /** How often a chunk has been put back to wait for its creatures: past a few seconds' worth it goes on without. */
+    private static final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap WAITS = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
 
     private CalderaAftermath() {}
 
@@ -294,7 +295,8 @@ public final class CalderaAftermath {
         }
         if (found == null) return null;
         return new CalderaPreviewPacket(level.dimension().location(), found.origin, found.start, found.seed,
-                found.windX, found.windZ, true, found.scale, found.turn);
+                found.windX, found.windZ, true, found.scale, found.turn,
+                GeyserConfig.CALDERA_BOMB_AMOUNT.get().floatValue());
     }
 
     /** {@code /geology caldera_preview stop}: an eruption stopped by hand leaves no aftermath on land loaded later. */
@@ -363,27 +365,59 @@ public final class CalderaAftermath {
             int want = parts(cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.scale, k.turn, k.turnedCurrent);
             if (want == 0 || (k.done.get(key(cx, cz)) & want) == want) continue;
             long key = key(cx, cz);
-            if (QUEUED.add(key)) QUEUE.enqueue(key);
+            QUEUED.add(key);
             return;
         }
+    }
+
+    /** The waiting chunk nearest any player (or the first one, with none on), taken out of the queue. */
+    private static long nearest(ServerLevel level) {
+        java.util.List<net.minecraft.server.level.ServerPlayer> players = level.players();
+        long best = 0;
+        double bestD = Double.MAX_VALUE;
+        boolean any = false;
+        for (it.unimi.dsi.fastutil.longs.LongIterator it = QUEUED.iterator(); it.hasNext(); ) {
+            long key = it.nextLong();
+            int cx = (int) (key >> 32), cz = (int) key;
+            double d = players.isEmpty() ? 0 : Double.MAX_VALUE;
+            for (net.minecraft.server.level.ServerPlayer p : players) {
+                double dx = cx * 16 + 8 - p.getX(), dz = cz * 16 + 8 - p.getZ();
+                d = Math.min(d, dx * dx + dz * dz);
+            }
+            if (!any || d < bestD) {
+                best = key;
+                bestD = d;
+                any = true;
+                if (d == 0) break;
+            }
+        }
+        QUEUED.remove(best);
+        return best;
     }
 
     @SubscribeEvent
     public static void onLevelTick(TickEvent.LevelTickEvent event) {
         if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
-        if (!Level.OVERWORLD.equals(level.dimension()) || QUEUE.isEmpty()) return;
+        if (!Level.OVERWORLD.equals(level.dimension()) || QUEUED.isEmpty()) return;
         // Paced by its own cost: a chunk sunk thirty blocks and buried takes tens of milliseconds, so after each the
-        // next waits a tick for every five it took, and none comes while the server is behind.
+        // next waits a tick for every five it took; while the server is behind, a tick for every one. It never stops
+        // for a slow server: a heavy pack's server is behind all the time, and its villages would stand for good.
         if (rest > 0) {
             rest--;
             return;
         }
-        if (level.getServer().getAverageTickTime() > PACE_MSPT) return;
         long began = System.nanoTime();
-        long key = QUEUE.dequeueLong();
-        QUEUED.remove(key);
+        long key = nearest(level);
         int cx = (int) (key >> 32), cz = (int) key;
         if (!level.hasChunk(cx, cz)) return;
+        // Its creatures are read in a little after its ground: the current's dead are waited for (at the back of the
+        // queue, so the rest go on meanwhile).
+        if (!level.areEntitiesLoaded(net.minecraft.world.level.ChunkPos.asLong(cx, cz)) && WAITS.addTo(key, 1) < 200) {
+            QUEUED.add(key);
+            rest = 1;
+            return;
+        }
+        WAITS.remove(key);
         Store s = store(level);
         long now = level.getGameTime();
         for (Kept k : s.kept) {
@@ -398,7 +432,9 @@ public final class CalderaAftermath {
             k.done.put(key, (byte) now2);
             s.setDirty();
         }
-        rest = (int) Math.min(40, (System.nanoTime() - began) / 5_000_000L);
+        long took = System.nanoTime() - began;
+        boolean behind = level.getServer().getAverageTickTime() > PACE_MSPT;
+        rest = (int) Math.min(behind ? 100 : 40, took / (behind ? 1_000_000L : 5_000_000L));
     }
 
     /** Ticks still to wait before the next chunk, and the server's average tick past which none is done, ms. */

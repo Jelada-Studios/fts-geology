@@ -123,7 +123,8 @@ public final class CalderaPreview {
         double[] wind = Atmosphere.wind(level, origin.getX(), origin.getZ());
         long seed = SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), 0xCA1DE7AL);
         CalderaPreviewPacket packet = new CalderaPreviewPacket(level.dimension().location(), origin, now, seed,
-                (float) wind[0], (float) wind[1], true, ringScale, ringTurn);
+                (float) wind[0], (float) wind[1], true, ringScale, ringTurn,
+                com.jeladastudios.ftsgeology.config.GeyserConfig.CALDERA_BOMB_AMOUNT.get().floatValue());
         CalderaPreviewPacket old = ACTIVE.put(level, packet);
         if (old != null) {
             // One cut off by this one is let go as a stopped one is: no aftermath, nothing to take up again.
@@ -245,7 +246,8 @@ public final class CalderaPreview {
         CalderaCollapse.tick(level, scene);
         CalderaBoil.tick(level, scene);
         java.util.List<CalderaScene.Bomb> bombs = BOMBS.computeIfAbsent(scene,
-                s -> CalderaScene.bombs(s.seed(), CalderaTimeline.IGNITION_TICK / 20.0, s.ringScale(), s.turn()));
+                s -> CalderaScene.bombs(s.seed(), CalderaTimeline.IGNITION_TICK / 20.0, s.ringScale(), s.turn(),
+                        s.bombAmount()));
         java.util.BitSet struck = STRUCK.computeIfAbsent(scene, s -> new java.util.BitSet());
         double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
         for (int n = 0; n < bombs.size(); n++) {

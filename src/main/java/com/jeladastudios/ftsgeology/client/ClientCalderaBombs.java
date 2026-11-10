@@ -170,8 +170,10 @@ final class ClientCalderaBombs {
                     * cloud(eye, p.x, p.y + size * 0.35, p.z);
         }
         if (!scene.equals(listScene)) {
-            list = CalderaScene.bombs(seed, CalderaTimeline.IGNITION_TICK / 20.0, scene.ringScale(), scene.turn());
-            shower = CalderaScene.shower(seed, CalderaTimeline.IGNITION_TICK / 20.0, scene.ringScale(), scene.turn());
+            list = CalderaScene.bombs(seed, CalderaTimeline.IGNITION_TICK / 20.0, scene.ringScale(), scene.turn(),
+                    scene.bombAmount());
+            shower = CalderaScene.shower(seed, CalderaTimeline.IGNITION_TICK / 20.0, scene.ringScale(), scene.turn(),
+                    scene.bombAmount());
             listScene = scene;
             LANDED.clear();
             WHISTLED.clear();

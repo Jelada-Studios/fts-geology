@@ -149,7 +149,8 @@ public final class CalderaFallout {
         // The current: chunks round the players its front has reached. Once it has settled, the chunks a player comes
         // to behind it are still swept as it left them (with nobody in it to burn).
         if (frame.front() <= 0) return;
-        int view = Math.min(12, level.getServer().getPlayerList().getViewDistance());
+        // The whole view round each player, so what is seen burning burns; its living things only nearer.
+        int view = Math.min(32, level.getServer().getPlayerList().getViewDistance());
         for (ServerPlayer player : level.players()) {
             int pcx = player.blockPosition().getX() >> 4, pcz = player.blockPosition().getZ() >> 4;
             for (int cx = pcx - view; cx <= pcx + view; cx++) {
@@ -166,7 +167,7 @@ public final class CalderaFallout {
             net.minecraft.world.damagesource.DamageSource current = new net.minecraft.world.damagesource.DamageSource(
                     level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.DAMAGE_TYPE)
                             .getHolderOrThrow(com.jeladastudios.ftsgeology.volcano.PyroclasticFlow.DAMAGE));
-            for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(view * 16))) {
+            for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(Math.min(12, view) * 16))) {
                 if (inCurrent(e.getX() - ox, e.getZ() - oz, frame.front(), scene.turn()) > BURN) continue;
                 int g = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, e.getBlockX(), e.getBlockZ());
                 if (e.getY() > g + CURRENT_HEIGHT * frame.currentLeft()) continue;
@@ -188,8 +189,15 @@ public final class CalderaFallout {
                 state.queued.remove(key);
                 continue;
             }
+            // What was living there when the wall came is dead, out past the players' near round too, or come to after
+            // the current had settled: its creatures are waited for, as they are read in a little after the ground.
+            if (!level.areEntitiesLoaded(key(cx, cz))) {
+                state.queue.enqueue(key);
+                continue;
+            }
             java.util.BitSet done = state.swept.computeIfAbsent(key, k -> new java.util.BitSet(ALL));
             sweep(level, cx, cz, ox, oz, frame.front(), scene.turn(), done, rng);
+            slay(level, cx, cz, ox, oz, frame.front(), scene.turn());
             if (done.cardinality() == ALL) CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.CURRENT);
             if (done.cardinality() < ALL && inCurrent(cx * 16 + 8 - ox, cz * 16 + 8 - oz, frame.front(), scene.turn()) < 1.6) {
                 state.queue.enqueue(key);
@@ -214,6 +222,41 @@ public final class CalderaFallout {
         if (done.cardinality() == ALL) CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.CURRENT);
     }
 
+    private static long key(int cx, int cz) {
+        return net.minecraft.world.level.ChunkPos.asLong(cx, cz);
+    }
+
+    /**
+     * The creatures of a chunk the current went over while it was not loaded: they were there when it came, and nothing
+     * caught in it lives. Those on the ground under it die of it now, as they would have then, and leave their casts
+     * (AshCasts); what is down a cave under it, and players, who were not there, are left. Returns how many died.
+     */
+    static int slay(ServerLevel level, int cx, int cz, double ox, double oz, double front, double turn) {
+        net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(cx * 16, level.getMinBuildHeight(), cz * 16,
+                cx * 16 + 16, level.getMaxBuildHeight(), cz * 16 + 16);
+        java.util.List<LivingEntity> caught = new java.util.ArrayList<>();
+        for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box)) {
+            if (!e.isAlive() || e instanceof net.minecraft.world.entity.player.Player
+                    || e instanceof net.minecraft.world.entity.decoration.ArmorStand) continue;
+            if (inCurrent(e.getX() - ox, e.getZ() - oz, front, turn) > BURN) continue;
+            int g = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, e.getBlockX(), e.getBlockZ());
+            if (e.getY() > g + CURRENT_HEIGHT || e.getY() < g - 4) continue;
+            caught.add(e);
+        }
+        if (caught.isEmpty()) return 0;
+        net.minecraft.world.damagesource.DamageSource current = new net.minecraft.world.damagesource.DamageSource(
+                level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.DAMAGE_TYPE)
+                        .getHolderOrThrow(com.jeladastudios.ftsgeology.volcano.PyroclasticFlow.DAMAGE));
+        int died = 0;
+        for (LivingEntity e : caught) {
+            com.jeladastudios.ftsgeology.volcano.AshCasts.caught(e);
+            e.invulnerableTime = 0;
+            e.hurt(current, Math.max(1000f, e.getMaxHealth() * 4));
+            if (!e.isAlive()) died++;
+        }
+        return died;
+    }
+
     /** A whole chunk as the current left it at its fullest reach: for land loaded after the eruption (CalderaAftermath). */
     static void sweepAll(ServerLevel level, int cx, int cz, double ox, double oz, double front, double turn, RandomSource rng) {
         sweepRest(level, cx, cz, ox, oz, front, turn, null, rng);
@@ -223,6 +266,7 @@ public final class CalderaFallout {
     static void sweepRest(ServerLevel level, int cx, int cz, double ox, double oz, double front, double turn,
                           java.util.BitSet swept, RandomSource rng) {
         sweep(level, cx, cz, ox, oz, front, turn, swept != null ? swept : new java.util.BitSet(ALL), rng);
+        slay(level, cx, cz, ox, oz, front, turn);
     }
 
     /** As the eruption ends: the chunks the current had swept only some columns of, with those columns. */

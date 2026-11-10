@@ -143,6 +143,10 @@ public final class VolcanoEruption {
         }
         // Ash falls through a tuft of grass, or a crop, and buries it; it does not stack on top of it.
         if (!here.isAir() && !com.jeladastudios.ftsgeology.worldgen.TerrainProbe.isVegetation(here)) return false;
+        // A trodden path is buried as the game itself buries one under a block: it goes back to dirt, the ash on it.
+        if (below.is(Blocks.DIRT_PATH)) {
+            level.setBlock(at.below(), TfcCompat.translate(level, at.below(), Blocks.DIRT.defaultBlockState()), 2);
+        }
         if (!ash.canSurvive(level, at)) return false;
         // Over a plant the block must hear of it, or the top half of a tall one stays in the air.
         if (here.isAir()) layDown(level, at, TfcCompat.translate(level, at, ash));
