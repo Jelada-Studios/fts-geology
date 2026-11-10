@@ -225,7 +225,8 @@ public final class CalderaAftermath {
         if (s.kept.isEmpty()) return false;
         long now = level.getGameTime();
         for (Kept k : s.kept) {
-            if (now < k.start + CalderaTimeline.IGNITION_TICK + (long) (CalderaBoil.AFTER * 20)) continue;
+            // From the main blast: before the water is boiled off, nothing is to lay it again there.
+            if (now < k.start + CalderaTimeline.IGNITION_TICK) continue;
             double dx = x + 0.5 - (k.origin.getX() + 0.5), dz = z + 0.5 - (k.origin.getZ() + 0.5);
             if (CalderaCollapse.inRing(dx, dz, k.scale, k.turn) < CalderaBoil.RING) return true;
         }

@@ -89,8 +89,10 @@ public class AshCastRenderer extends EntityRenderer<AshCast> {
         EntityRenderer<Entity> drawer = (EntityRenderer<Entity>) entityRenderDispatcher.getRenderer(body);
         if (drawer == null) return;
         VertexConsumer ash = buffers.getBuffer(RenderType.entityCutoutNoCull(ASH));
-        // Ash has no shine: an enchantment's glint, drawn over the same faces again, is left out.
-        MultiBufferSource ashen = type -> type.toString().contains("glint") ? NONE : new Ashen(ash);
+        // Ash has no shine: an enchantment's glint, drawn over the same faces again, is left out. Each kind of layer is
+        // asked about once, not by its name on every call.
+        Ashen into = new Ashen(ash);
+        MultiBufferSource ashen = type -> GLINT.computeIfAbsent(type, t -> t.toString().contains("glint")) ? NONE : into;
         // Drawn on a stack of its own, a copy of where the cast stands: a body that fails part way leaves the game's own
         // stack as it was, and is not drawn again.
         PoseStack own = new PoseStack();
@@ -106,6 +108,9 @@ public class AshCastRenderer extends EntityRenderer<AshCast> {
             drawing = null;
         }
     }
+
+    /** Which kinds of layer are an enchantment's glint, by the layer itself. */
+    private static final java.util.Map<RenderType, Boolean> GLINT = new java.util.IdentityHashMap<>();
 
     /** The body being drawn now, whose name tag (a player's) is not drawn over the cast. */
     private static Entity drawing;

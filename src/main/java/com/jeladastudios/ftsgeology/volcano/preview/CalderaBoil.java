@@ -132,6 +132,11 @@ public final class CalderaBoil {
                     BlockState s = level.getBlockState(m.set(x, y, z));
                     if (s.isAir()) continue;
                     if (built.contains(m.asLong())) break;
+                    if (deposit(s) && !built.contains(m.asLong()) && level.getBlockState(m.below()).isAir()
+                            && level.getBlockState(m.below(2)).isAir()) {
+                        level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
+                        continue;
+                    }
                     BlockState dry = dried(s);
                     if (dry == null) {
                         // Solid ground: the bed. Under it no water is reached from here.
@@ -194,5 +199,19 @@ public final class CalderaBoil {
      */
     public static boolean boiled(ServerLevel level, int x, int z) {
         return CalderaAftermath.boiledAt(level, x, z);
+    }
+
+    /** Hot spring and geyser deposits, which a geyser builds over its mouth and a spring round its pool. */
+    public static boolean deposit(BlockState s) {
+        return s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.SINTER.get())
+                || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.SINTER_SLAB.get())
+                || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.SINTER_CRUST.get())
+                || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.GEYSER_NOZZLE.get())
+                || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.TRAVERTINE.get())
+                || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.TRAVERTINE_RIM.get())
+                || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.MICROBIAL_MAT_ORANGE.get())
+                || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.MICROBIAL_MAT_YELLOW.get())
+                || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.MICROBIAL_MAT_BROWN.get())
+                || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.MICROBIAL_MAT_GREEN.get());
     }
 }

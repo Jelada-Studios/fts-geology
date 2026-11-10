@@ -54,6 +54,30 @@ public final class AshCasts {
         return caughtAt > 0 && now >= caughtAt && now - caughtAt <= LINGER;
     }
 
+    /**
+     * Whether a creature some way under the top of its column is under the earth (a cave, a cellar cut in rock),
+     * where the current's ash and heat do not reach, as against indoors under a roof, where they do: Pompeii's and
+     * Herculaneum's dead lay in their houses. Under the earth when natural rock or soil lies over its head below the
+     * top {@code top}, or when the top is far above it; indoors when only what was built lies over it.
+     */
+    public static boolean underGround(net.minecraft.world.level.Level level, LivingEntity e, int top) {
+        int from = net.minecraft.util.Mth.floor(e.getEyeY()) + 1;
+        if (top - from > 24) return true;
+        net.minecraft.core.BlockPos.MutableBlockPos m = new net.minecraft.core.BlockPos.MutableBlockPos();
+        for (int y = from; y < top; y++) {
+            if (earth(level.getBlockState(m.set(e.getBlockX(), y, e.getBlockZ())))) return true;
+        }
+        return false;
+    }
+
+    /** Natural rock and soil: not what villages are built of (planks, cobble, bricks), nor snow, leaves or ash. */
+    private static boolean earth(net.minecraft.world.level.block.state.BlockState s) {
+        return s.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD) || s.is(net.minecraft.tags.BlockTags.DIRT)
+                || s.is(com.jeladastudios.ftsgeology.hydrology.SoilBlocks.NATURAL_GROUND)
+                || s.is(net.minecraft.tags.BlockTags.SAND) || s.is(net.minecraftforge.common.Tags.Blocks.GRAVEL)
+                || s.is(net.minecraft.world.level.block.Blocks.CLAY) || s.is(net.minecraft.world.level.block.Blocks.MUD);
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onDeath(LivingDeathEvent event) {
         if (event.isCanceled()) return;
@@ -68,7 +92,7 @@ public final class AshCasts {
         // Only on the ground the ash buries: not in a cave or a cellar under it.
         int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                 dead.getBlockX(), dead.getBlockZ());
-        if (dead.getY() < ground - 4) return;
+        if (dead.getY() < ground - 4 && underGround(level, dead, ground)) return;
         boolean person = player || dead instanceof net.minecraft.world.entity.npc.AbstractVillager
                 || dead.hasCustomName() || dead instanceof net.minecraft.world.entity.TamableAnimal t && t.isTame();
         if (level.getEntitiesOfClass(AshCast.class, dead.getBoundingBox().inflate(CROWD_REACH)).size() >= CROWD) return;

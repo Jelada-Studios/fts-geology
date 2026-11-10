@@ -247,9 +247,27 @@ public final class CalderaCollapse {
         floor(level, cx, cz, ox, oz, seed, scale, turn);
     }
 
+    /**
+     * One block of a column moved down: written into the chunk itself (light and heightmaps kept as the game keeps
+     * them) and told to the players, without the game's round of notices to the block's neighbours and the world's
+     * points of interest, which cost the collapse half its time. A block with contents or that villagers keep track of
+     * (a bed, a work station) goes the game's whole way.
+     */
+    private static void move(ServerLevel level, net.minecraft.world.level.chunk.LevelChunk chunk, BlockPos.MutableBlockPos at,
+                             BlockState here, BlockState to) {
+        if (here.hasBlockEntity() || to.hasBlockEntity()
+                || net.minecraft.world.entity.ai.village.poi.PoiTypes.forState(here).isPresent()
+                || net.minecraft.world.entity.ai.village.poi.PoiTypes.forState(to).isPresent()) {
+            level.setBlock(at, to, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+            return;
+        }
+        if (chunk.setBlockState(at, to, true) != null) level.getChunkSource().blockChanged(at);
+    }
+
     /** Lets each column of a chunk down from where {@code from} jolts had left it to where {@code to} put it. */
     private static void lower(ServerLevel level, int cx, int cz, double ox, double oz, int from, int to, double scale, double turn) {
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
+        net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunk(cx, cz);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos(), s = new BlockPos.MutableBlockPos();
         int floor = level.getMinBuildHeight() + 2;
         for (int dx = 0; dx < 16; dx++) {
@@ -270,7 +288,7 @@ public final class CalderaCollapse {
                     BlockState above = level.getBlockState(s.set(x, y + k, z));
                     BlockState here = level.getBlockState(m.set(x, y, z));
                     if (here == above || here.is(Blocks.BEDROCK)) continue;
-                    level.setBlock(m, above, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                    move(level, chunk, m, here, above);
                 }
             }
         }
