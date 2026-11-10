@@ -117,11 +117,37 @@ public final class CalderaCollapse {
 
     /**
      * How far the ground at {@code ring} (see {@link #inRing}) has sunk after {@code jolts} jolts: the floor all the
-     * way, the scarp at the ring in steps of a third, two thirds and a seventh of it.
+     * way, the rim going down to it in one slope over the outer sixth of the ring, steepest half way (round 238: it was
+     * three steps of ten blocks, sheer).
      */
     public static int sunk(double ring, int jolts) {
-        double share = ring < 0.88 ? 1 : ring < 0.92 ? 0.67 : ring < 0.96 ? 0.33 : ring < 1 ? 0.14 : 0;
+        return sunk(ring, jolts, 0);
+    }
+
+    /** The same, the rim's line shifted in and out a little by the place ({@link #rough}, -1 to 1), so it does not run as a drawn line. */
+    static int sunk(double ring, int jolts, double rough) {
+        double t = Math.max(0, Math.min(1, (ring - RIM_FROM) / (1 - RIM_FROM) + 0.07 * rough));
+        double share = 1 - t * t * (3 - 2 * t);
+        if (ring >= 1) share = 0;
         return (int) Math.round(DEPTH * share * Math.min(jolts, JOLTS) / JOLTS);
+    }
+
+    /** Where in the ring the rim starts going down. */
+    private static final double RIM_FROM = 0.84;
+
+    /** A smooth value noise over the ground, -1 to 1, some twenty blocks across a swell: the rim's line wanders. */
+    static double rough(int x, int z) {
+        final int cell = 20;
+        int cx = Math.floorDiv(x, cell), cz = Math.floorDiv(z, cell);
+        double fx = (x - cx * cell) / (double) cell, fz = (z - cz * cell) / (double) cell;
+        fx = fx * fx * (3 - 2 * fx);
+        fz = fz * fz * (3 - 2 * fz);
+        double a = corner(cx, cz), b = corner(cx + 1, cz), c = corner(cx, cz + 1), d = corner(cx + 1, cz + 1);
+        return (a + (b - a) * fx) * (1 - fz) + (c + (d - c) * fx) * fz;
+    }
+
+    private static double corner(int cx, int cz) {
+        return 2 * com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.hash(0xCA1DE7L, cx, cz, 0x51DEL)) - 1;
     }
 
     static void tick(ServerLevel level, CalderaPreviewPacket scene) {
@@ -274,7 +300,8 @@ public final class CalderaCollapse {
             for (int dz = 0; dz < 16; dz++) {
                 int x = cx * 16 + dx, z = cz * 16 + dz;
                 double ring = inRing(x + 0.5 - ox, z + 0.5 - oz, scale, turn);
-                int k = sunk(ring, to) - sunk(ring, from);
+                double rough = rough(x, z);
+                int k = sunk(ring, to, rough) - sunk(ring, from, rough);
                 if (k <= 0) continue;
                 int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
                 int root = Math.max(floor, top - ROOT);
