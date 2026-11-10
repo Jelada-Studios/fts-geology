@@ -63,6 +63,10 @@ public final class CalderaFallout {
         final LongSet queued = new LongOpenHashSet();
         /** The game tick each queued chunk was last looked at, so one waiting on the front does not hold up the rest. */
         final it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap seen = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
+        /** Chunks the current is done with for this scene (swept whole, or all it will get): not queued again. */
+        final LongSet finished = new LongOpenHashSet();
+        /** Chunks whose creatures it has killed: once a scene, so what wanders onto the burnt ground later lives. */
+        final LongSet slain = new LongOpenHashSet();
         /** Times a chunk has been put back to wait for its creatures to be read in. */
         final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap waits = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
         /** Chunks of far villages held loaded for the current (CalderaVillages): swept before the players' own. */
@@ -90,6 +94,10 @@ public final class CalderaFallout {
 
     static void forget(CalderaPreviewPacket scene) {
         STATES.remove(scene);
+    }
+
+    static void forgetAll() {
+        STATES.clear();
     }
 
     /**
@@ -181,7 +189,7 @@ public final class CalderaFallout {
                     if (!reaches(cx, cz, ox, oz, frame.front(), scene.turn())) continue;
                     long key = (long) cx << 32 | (cz & 0xFFFFFFFFL);
                     java.util.BitSet done = state.swept.get(key);
-                    if (done != null && done.cardinality() == ALL) continue;
+                    if (done != null && done.cardinality() == ALL || state.finished.contains(key)) continue;
                     state.queued.add(key);
                 }
             }
@@ -214,8 +222,16 @@ public final class CalderaFallout {
             state.seen.put(key, now);
             int cx = (int) (key >> 32), cz = (int) key;
             // Not loaded, or (kept with the world) swept whole before a restart.
-            if (!level.hasChunk(cx, cz) || CalderaAftermath.has(level, scene, cx, cz, CalderaAftermath.CURRENT)) {
+            if (CalderaAftermath.has(level, scene, cx, cz, CalderaAftermath.CURRENT)) {
+                state.finished.add(key);
                 drop(state, key);
+                continue;
+            }
+            // Not loaded now: put by until a player brings it back (its look-in time kept, so it waits its turn).
+            if (!level.hasChunk(cx, cz)) {
+                state.queued.remove(key);
+                state.adopted.remove(key);
+                state.waits.remove(key);
                 continue;
             }
             // What was living there when the wall came is dead, out past the players' near round too, or come to after
@@ -227,12 +243,16 @@ public final class CalderaFallout {
             java.util.BitSet done = state.swept.computeIfAbsent(key, k -> new java.util.BitSet(ALL));
             int had = done.cardinality();
             sweep(level, cx, cz, ox, oz, frame.front(), scene.turn(), done, rng);
-            slay(level, cx, cz, ox, oz, frame.front(), scene.turn());
+            if (state.slain.add(key)) slay(level, cx, cz, ox, oz, frame.front(), scene.turn());
             if (done.cardinality() == ALL) CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.CURRENT);
             // A far village's chunk is held loaded ahead of the front for this: it waits for it however far off it is.
             boolean more = done.cardinality() < ALL && (growing || done.cardinality() > had)
                     && (state.adopted.contains(key) || inCurrent(cx * 16 + 8 - ox, cz * 16 + 8 - oz, frame.front(), scene.turn()) < 1.6);
-            if (!more) drop(state, key);
+            if (!more) {
+                // At its full reach, all it will get: the edge it only touched is the aftermath's.
+                if (!growing || done.cardinality() == ALL) state.finished.add(key);
+                drop(state, key);
+            }
         }
     }
 
@@ -295,7 +315,7 @@ public final class CalderaFallout {
         long key = queueKey(chunk);
         State state = STATES.computeIfAbsent(scene, s -> new State());
         java.util.BitSet done = state.swept.get(key);
-        if (done != null && done.cardinality() == ALL) return;
+        if (done != null && done.cardinality() == ALL || state.finished.contains(key)) return;
         state.adopted.add(key);
         state.queued.add(key);
     }
@@ -403,7 +423,10 @@ public final class CalderaFallout {
             if (!e.isAlive()) {
                 died++;
                 // In a chunk held loaded but not ticking its creatures (a far village's) a body never finishes dying.
-                if (!level.isPositionEntityTicking(e.blockPosition())) e.remove(net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+                if (!level.isPositionEntityTicking(e.blockPosition())
+                        || !level.shouldTickBlocksAt(net.minecraft.world.level.ChunkPos.asLong(e.blockPosition()))) {
+                    e.remove(net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+                }
             }
         }
         return died;

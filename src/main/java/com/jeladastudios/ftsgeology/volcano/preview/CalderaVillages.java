@@ -49,17 +49,23 @@ public final class CalderaVillages {
     private static final int SCANS = 8, TICKETS_PER_TICK = 6;
     /** Villages held loaded at once. */
     private static final int HELD = 2;
-    /** Ticks a village is held after it is done, for Distant Horizons to read it, and how often its tickets are renewed. */
-    private static final int AFTER = 200, RENEW = 200;
+    /**
+     * Ticks a village is held after it is done, for Distant Horizons to read it; how often its tickets are renewed (by
+     * the game's clock, well inside their 400-tick life); and the longest it may take to load before it is given up.
+     */
+    private static final int AFTER = 200, RENEW = 100, LOAD_AT_MOST = 1200;
+    /** Each village's tickets its own: two villages holding the same chunk do not take it from each other. */
+    private static long serials;
     /** How far ahead of the front a village is loaded, as a share of the current's size. */
     private static final double AHEAD = 0.03;
-    /** The status of a chunk saved whole: only such land is held loaded, so none is ever generated for this. */
-    private static final String FULL = "minecraft:full";
 
     private enum Stage { CHECKING, WAITING, LOADING, HELD, LETTING_GO, DONE }
 
     private static final class Village {
         final String id;
+        final long serial = ++serials;
+        /** The chunk its start is kept in, held too so the game can tell its pieces; 0 once it cannot be. */
+        long start;
         final LongOpenHashSet chunks = new LongOpenHashSet();
         /** Where each of its chunks lies in the current at its full reach (its middle). */
         final it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap at = new it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap();
@@ -92,6 +98,15 @@ public final class CalderaVillages {
     }
 
     private static final Map<CalderaPreviewPacket, State> STATES = new HashMap<>();
+
+    static void forgetAll() {
+        STATES.clear();
+    }
+
+    /** Whether a saved chunk's status is the whole one: only such land is held loaded, so none is ever generated. */
+    private static boolean whole(String status) {
+        return net.minecraft.world.level.chunk.ChunkStatus.byName(status) == net.minecraft.world.level.chunk.ChunkStatus.FULL;
+    }
 
     /** A scene let go: every chunk still held is let go too. */
     static void forget(ServerLevel level, CalderaPreviewPacket scene) {
@@ -134,6 +149,8 @@ public final class CalderaVillages {
         int held = 0, tickets = level.getServer().getAverageTickTime() > 40 ? (now % 5 == 0 ? 1 : 0) : TICKETS_PER_TICK;
         for (Village v : state.villages) if (v.stage == Stage.LOADING || v.stage == Stage.HELD) held++;
         for (Village v : state.villages) {
+            // Tickets kept alive by the game's clock, however long a stage takes.
+            if (now % RENEW == 0 && !v.ticketed.isEmpty()) renew(level, v);
             switch (v.stage) {
                 case WAITING -> {
                     // Ahead of the front, a village or two at a time.
@@ -147,9 +164,16 @@ public final class CalderaVillages {
                     for (long key : v.hold) {
                         if (tickets <= 0) break;
                         if (v.ticketed.contains(key)) continue;
-                        level.getChunkSource().addRegionTicket(TICKET, new ChunkPos(key), 0, key);
+                        level.getChunkSource().addRegionTicket(TICKET, new ChunkPos(key), 0, v.serial);
                         v.ticketed.add(key);
                         tickets--;
+                    }
+                    // A server too slow to load it before the front is past: given up, its slot for the next.
+                    if (now - v.since > LOAD_AT_MOST) {
+                        release(level, v);
+                        v.stage = Stage.DONE;
+                        state.dropped++;
+                        continue;
                     }
                     if (v.ticketed.size() == v.hold.size() && loaded(level, v)) {
                         for (long key : v.chunks) CalderaFallout.adopt(scene, key);
@@ -158,7 +182,6 @@ public final class CalderaVillages {
                     }
                 }
                 case HELD -> {
-                    renew(level, v, now);
                     // Done once the front is past all of it and the current has nothing left to do there: a chunk it
                     // buries is waited for until it is swept; one at its burnt edge only is not held for the rest of
                     // the half hour.
@@ -251,7 +274,7 @@ public final class CalderaVillages {
             if (askers == null) return;
             for (Village v : askers) {
                 v.answered++;
-                if (!FULL.equals(status)) whole(v, key);
+                if (!whole(status)) unsound(v, key);
                 if (v.answered == v.asked && v.stage == Stage.CHECKING) {
                     if (v.chunks.isEmpty()) {
                         v.stage = Stage.DONE;
@@ -264,7 +287,7 @@ public final class CalderaVillages {
             }
             return;
         }
-        if (!(tag instanceof CompoundTag c) || !FULL.equals(status)) return;
+        if (!(tag instanceof CompoundTag c) || !whole(status)) return;
         CompoundTag starts = c.getCompound("structures").getCompound("starts");
         var structures = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.STRUCTURE);
         for (String name : starts.getAllKeys()) {
@@ -275,6 +298,7 @@ public final class CalderaVillages {
             if (s == null || !structures.wrapAsHolder(s).is(StructureTags.VILLAGE)) continue;
             if (!state.seenStarts.add(key)) continue;
             Village v = new Village(name);
+            v.start = key;
             ListTag children = start.getList("Children", Tag.TAG_COMPOUND);
             for (int i = 0; i < children.size(); i++) {
                 int[] bb = children.getCompound(i).getIntArray("BB");
@@ -296,11 +320,7 @@ public final class CalderaVillages {
                 v.at.put(ck, e);
             }
             if (v.chunks.isEmpty()) continue;
-            for (long ck : v.chunks) {
-                for (int dx = -1; dx <= 1; dx++) {
-                    for (int dz = -1; dz <= 1; dz++) v.hold.add(ChunkPos.asLong(ChunkPos.getX(ck) + dx, ChunkPos.getZ(ck) + dz));
-                }
-            }
+            rebuildHold(v);
             for (long ck : v.hold) {
                 v.asked++;
                 state.askedBy.computeIfAbsent(ck, k -> new ArrayList<>()).add(v);
@@ -310,15 +330,31 @@ public final class CalderaVillages {
         }
     }
 
-    /** A chunk of a village's ring not saved whole: the village chunks next to it are left to the aftermath. */
-    private static void whole(Village v, long key) {
+    /**
+     * A chunk of a village's ring not saved whole: the village chunks next to it are left to the aftermath, and the
+     * start chunk too if it lies next to it.
+     */
+    private static void unsound(Village v, long key) {
         int x = ChunkPos.getX(key), z = ChunkPos.getZ(key);
         for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) v.chunks.remove(ChunkPos.asLong(x + dx, z + dz));
+            for (int dz = -1; dz <= 1; dz++) {
+                long near = ChunkPos.asLong(x + dx, z + dz);
+                v.chunks.remove(near);
+                if (near == v.start) v.start = 0;
+            }
         }
-        // What is held is then only what the rest needs.
+        rebuildHold(v);
+    }
+
+    /**
+     * What a village holds loaded: its chunks in the current's way with the ring round each, and its start chunk with
+     * its ring, so the game can tell the village's pieces in each chunk swept.
+     */
+    private static void rebuildHold(Village v) {
         v.hold.clear();
-        for (long ck : v.chunks) {
+        LongArrayList centres = new LongArrayList(v.chunks);
+        if (v.start != 0 && !v.chunks.isEmpty()) centres.add(v.start);
+        for (long ck : centres) {
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) v.hold.add(ChunkPos.asLong(ChunkPos.getX(ck) + dx, ChunkPos.getZ(ck) + dz));
             }
@@ -332,13 +368,12 @@ public final class CalderaVillages {
         return true;
     }
 
-    private static void renew(ServerLevel level, Village v, long now) {
-        if ((now - v.since) % RENEW != 0) return;
-        for (long key : v.ticketed) level.getChunkSource().addRegionTicket(TICKET, new ChunkPos(key), 0, key);
+    private static void renew(ServerLevel level, Village v) {
+        for (long key : v.ticketed) level.getChunkSource().addRegionTicket(TICKET, new ChunkPos(key), 0, v.serial);
     }
 
     private static void release(ServerLevel level, Village v) {
-        for (long key : v.ticketed) level.getChunkSource().removeRegionTicket(TICKET, new ChunkPos(key), 0, key);
+        for (long key : v.ticketed) level.getChunkSource().removeRegionTicket(TICKET, new ChunkPos(key), 0, v.serial);
         v.ticketed.clear();
     }
 

@@ -60,6 +60,10 @@ public final class CalderaBoil {
         STATES.remove(scene);
     }
 
+    static void forgetAll() {
+        STATES.clear();
+    }
+
     /** Whether any column of a chunk may lie within the boiled ring, as {@link CalderaCollapse#reaches} for its own. */
     static boolean reaches(int cx, int cz, double ox, double oz, double scale, double turn) {
         double mid = CalderaCollapse.inRing(cx * 16 + 8 - ox, cz * 16 + 8 - oz, scale, turn);
