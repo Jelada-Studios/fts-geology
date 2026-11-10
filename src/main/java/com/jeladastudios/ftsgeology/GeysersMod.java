@@ -36,6 +36,7 @@ public class GeysersMod {
         com.jeladastudios.ftsgeology.registry.ModFluids.FLUID_TYPES.register(modBus);
         com.jeladastudios.ftsgeology.registry.ModFluids.FLUIDS.register(modBus);
         ModBlockEntities.BLOCK_ENTITIES.register(modBus);
+        com.jeladastudios.ftsgeology.registry.ModEntities.ENTITY_TYPES.register(modBus);
         com.jeladastudios.ftsgeology.registry.ModSounds.SOUNDS.register(modBus);
         com.jeladastudios.ftsgeology.registry.ModParticles.PARTICLES.register(modBus);
         com.jeladastudios.ftsgeology.registry.ModFeatures.FEATURES.register(modBus);
@@ -101,6 +102,9 @@ public class GeysersMod {
         // Crops ripen faster on the alluvial plain biome and on volcanic soil, one listener for both; a handful of ash
         // feeds a crop (game bus events).
         NeoForge.EVENT_BUS.addListener(com.jeladastudios.ftsgeology.hydrology.VolcanicSoil::grow);
+        // Last of all, after the seasons have had their say: a hot spring's field grows through the winter.
+        NeoForge.EVENT_BUS.addListener(net.neoforged.bus.api.EventPriority.LOWEST,
+                com.jeladastudios.ftsgeology.hydrology.WinterGreenhouse::grow);
         NeoForge.EVENT_BUS.addListener(com.jeladastudios.ftsgeology.volcano.AshFertiliser::use);
 
         // RetrogenHandler registers itself through @EventBusSubscriber.

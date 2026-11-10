@@ -745,6 +745,7 @@
   "probe.fts_geology.soil": "Soil water plants can use: %s%% %s; groundwater %s blocks down (usually %s)",
   "death.attack.fts_geology.pyroclastic_flow": "%1$s was engulfed by a pyroclastic flow",
   "death.attack.fts_geology.pyroclastic_flow.player": "%1$s was engulfed by a pyroclastic flow while fighting %2$s",
+  "entity.fts_geology.ash_cast": "Ash Cast",
   "death.attack.fts_geology.volcanic_gas": "%1$s suffocated in volcanic gas",
   "death.attack.fts_geology.volcanic_gas.player": "%1$s suffocated in volcanic gas while fighting %2$s",
   "block.fts_geology.barometer": "Barometer",
