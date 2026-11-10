@@ -59,6 +59,10 @@ public final class CalderaCollapse {
         STATES.remove(scene);
     }
 
+    static void forgetAll() {
+        STATES.clear();
+    }
+
     /**
      * Seconds after the main blast of the first jolt, for a ring of this scale and turn: {@link #AFTER_CURRENT} after
      * the current's settled ground ({@link CalderaFallout#BEHIND_236}) takes in the whole ring, its outer step included.

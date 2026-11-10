@@ -180,6 +180,20 @@ public final class CalderaPreview {
     }
 
     /** What was held in memory for a scene, let go. */
+    /** A world closed (single player: the next one opened in the same game): nothing of its eruptions is kept. */
+    @SubscribeEvent
+    public static void onServerStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+        ACTIVE.clear();
+        CHECKED.clear();
+        STRUCK.clear();
+        BOMBS.clear();
+        CalderaShock.forgetAll();
+        CalderaFallout.forgetAll();
+        CalderaCollapse.forgetAll();
+        CalderaBoil.forgetAll();
+        CalderaVillages.forgetAll();
+    }
+
     private static void let(CalderaPreviewPacket scene) {
         STRUCK.remove(scene);
         BOMBS.remove(scene);
@@ -357,7 +371,12 @@ public final class CalderaPreview {
     @SubscribeEvent
     public static void onUnload(LevelEvent.Unload event) {
         if (event.getLevel() instanceof ServerLevel level) {
-            ACTIVE.remove(level);
+            // What was kept for its scene goes with it; its tickets go with the level.
+            CalderaPreviewPacket was = ACTIVE.remove(level);
+            if (was != null) {
+                CalderaVillages.forget(null, was);
+                let(was);
+            }
             CHECKED.remove(level);
             BombScar.forget(level);
         }
