@@ -25,6 +25,7 @@ import java.util.UUID;
  * the volcanic ash's grain in a pale grey and no hurt flush. Its outer layers (a villager's clothes, a player's jacket)
  * come out as a thicker coat of ash. No new texture: the ash block's own.
  */
+@net.minecraftforge.fml.common.Mod.EventBusSubscriber(modid = GeysersMod.MODID, value = net.minecraftforge.api.distmarker.Dist.CLIENT)
 public class AshCastRenderer extends EntityRenderer<AshCast> {
 
     private static final ResourceLocation ASH = new ResourceLocation(GeysersMod.MODID, "textures/block/volcanic_ash.png");
@@ -88,19 +89,45 @@ public class AshCastRenderer extends EntityRenderer<AshCast> {
         EntityRenderer<Entity> drawer = (EntityRenderer<Entity>) entityRenderDispatcher.getRenderer(body);
         if (drawer == null) return;
         VertexConsumer ash = buffers.getBuffer(RenderType.entityCutoutNoCull(ASH));
-        MultiBufferSource ashen = type -> new Ashen(ash);
+        // Ash has no shine: an enchantment's glint, drawn over the same faces again, is left out.
+        MultiBufferSource ashen = type -> type.toString().contains("glint") ? NONE : new Ashen(ash);
         // Drawn on a stack of its own, a copy of where the cast stands: a body that fails part way leaves the game's own
         // stack as it was, and is not drawn again.
         PoseStack own = new PoseStack();
         own.last().pose().set(pose.last().pose());
         own.last().normal().set(pose.last().normal());
+        drawing = body;
         try {
             drawer.render(body, turn, 1.0f, own, ashen, light);
         } catch (RuntimeException | LinkageError e) {
             GeysersMod.LOGGER.warn("ash cast of {} not drawn: {}", cast.kind(), e.toString());
             cast.clientBody = Boolean.FALSE;
+        } finally {
+            drawing = null;
         }
     }
+
+    /** The body being drawn now, whose name tag (a player's) is not drawn over the cast. */
+    private static Entity drawing;
+
+    /** A cast's body has no name over it: a dead player's would come out as a slab of ash. */
+    @net.minecraftforge.eventbus.api.SubscribeEvent
+    public static void noName(net.minecraftforge.client.event.RenderNameTagEvent event) {
+        if (drawing != null && event.getEntity() == drawing) event.setResult(net.minecraftforge.eventbus.api.Event.Result.DENY);
+    }
+
+    /** Takes what is drawn into it and draws nothing. */
+    private static final VertexConsumer NONE = new VertexConsumer() {
+        public VertexConsumer vertex(double x, double y, double z) { return this; }
+        public VertexConsumer color(int r, int g, int b, int a) { return this; }
+        public VertexConsumer uv(float u, float v) { return this; }
+        public VertexConsumer overlayCoords(int u, int v) { return this; }
+        public VertexConsumer uv2(int u, int v) { return this; }
+        public VertexConsumer normal(float x, float y, float z) { return this; }
+        public void endVertex() {}
+        public void defaultColor(int r, int g, int b, int a) {}
+        public void unsetDefaultColor() {}
+    };
 
     @Override
     protected boolean shouldShowName(AshCast cast) {

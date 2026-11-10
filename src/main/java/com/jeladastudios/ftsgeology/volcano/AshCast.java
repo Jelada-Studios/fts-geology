@@ -163,6 +163,8 @@ public class AshCast extends Entity {
     @Override
     public boolean hurt(DamageSource source, float amount) {
         if (isInvulnerableTo(source) || source.is(DamageTypeTags.IS_FIRE)) return false;
+        // Nor the eruption's own blasts and bombs, which have no one behind them; a player's TNT does.
+        if (source.is(DamageTypeTags.IS_EXPLOSION) && source.getEntity() == null) return false;
         if (level() instanceof ServerLevel level && !isRemoved()) {
             var ash = ModBlocks.VOLCANIC_ASH.get().defaultBlockState();
             level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, ash), getX(), getY() + getBbHeight() / 2, getZ(),

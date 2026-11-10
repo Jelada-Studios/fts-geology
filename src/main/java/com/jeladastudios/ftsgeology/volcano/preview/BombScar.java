@@ -217,9 +217,14 @@ public final class BombScar {
             if (due <= sc[6]) continue;
             int burn = burnFor(sc[3]);
             if (!allLoaded(level, sc[0], sc[2], burn)) continue;
-            budget -= healScar(level, sc, burn, due, m);
-            sc[6] = due;
-            store.setDirty();
+            int[] covered = {0};
+            budget -= healScar(level, sc, burn, due, m, covered);
+            // A stage before the last is done whatever lay covered (the next one goes over the same ground again); the
+            // last waits for ground under snow or ash and is tried again on later passes until it is bare.
+            if (due < 3 || covered[0] == 0) {
+                sc[6] = due;
+                store.setDirty();
+            }
         }
     }
 
@@ -238,7 +243,7 @@ public final class BombScar {
      * the biome has rain; at the last stage a little grass and a fern or two on it. Rock, gravel, ash (it weathers away
      * on its own first), what players put there and what is under a roof stay. Returns the columns read.
      */
-    private static int healScar(ServerLevel level, int[] sc, int burn, int stage, BlockPos.MutableBlockPos m) {
+    private static int healScar(ServerLevel level, int[] sc, int burn, int stage, BlockPos.MutableBlockPos m, int[] covered) {
         int cx = sc[0], cz = sc[2], crater = sc[3];
         long seed = BlockPos.asLong(cx, sc[1], cz) * 0x9E3779B97F4A7C15L;
         Map<Long, LongSet> own = new HashMap<>();
@@ -258,7 +263,14 @@ public final class BombScar {
                 BlockState s = chunk.getBlockState(m.set(x, y, z));
                 if (placed.contains(m.asLong())) continue;
                 BlockPos above = m.above();
-                if (!level.getBlockState(above).isAir()) continue;
+                BlockState over = level.getBlockState(above);
+                // Under a layer of snow or ash: not yet, and the stage waits for it.
+                if (over.is(Blocks.SNOW) || over.is(ModBlocks.VOLCANIC_ASH.get())
+                        || s.is(ModBlocks.VOLCANIC_ASH.get())) {
+                    covered[0]++;
+                    continue;
+                }
+                if (!over.isAir()) continue;
                 if (level.getBrightness(net.minecraft.world.level.LightLayer.SKY, above) < 8
                         || !level.getBiome(above).value().hasPrecipitation()) continue;
                 if (s.is(Blocks.COARSE_DIRT) || s.is(Blocks.DIRT)) {
@@ -520,6 +532,14 @@ public final class BombScar {
                 i += WIDTH;
             }
             tag.putIntArray("Scars2", all);
+            // Round 234's form too, for a jar from before the days were kept.
+            int[] old = new int[scars.size() * 5];
+            int k = 0;
+            for (int[] sc : scars) {
+                System.arraycopy(sc, 0, old, k, 5);
+                k += 5;
+            }
+            tag.putIntArray("Scars", old);
             return tag;
         }
     }

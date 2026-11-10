@@ -68,7 +68,7 @@ public final class AshCasts {
         // Only on the ground the ash buries: not in a cave or a cellar under it.
         int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                 dead.getBlockX(), dead.getBlockZ());
-        if (dead.getY() < ground - 3) return;
+        if (dead.getY() < ground - 4) return;
         boolean person = player || dead instanceof net.minecraft.world.entity.npc.AbstractVillager
                 || dead.hasCustomName() || dead instanceof net.minecraft.world.entity.TamableAnimal t && t.isTame();
         if (level.getEntitiesOfClass(AshCast.class, dead.getBoundingBox().inflate(CROWD_REACH)).size() >= CROWD) return;
