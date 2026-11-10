@@ -81,7 +81,8 @@ public final class CalderaShock {
         double ox = scene.origin().getX() + 0.5, oz = scene.origin().getZ() + 0.5;
 
         // The chunks round the players the front has now reached.
-        int view = Math.min(12, level.getServer().getPlayerList().getViewDistance());
+        // The whole view round each player, so what is seen burning burns; its living things only nearer.
+        int view = Math.min(32, level.getServer().getPlayerList().getViewDistance());
         for (ServerPlayer player : level.players()) {
             int pcx = player.blockPosition().getX() >> 4, pcz = player.blockPosition().getZ() >> 4;
             for (int cx = pcx - view; cx <= pcx + view; cx++) {
@@ -108,7 +109,7 @@ public final class CalderaShock {
         if (from >= REACH) return;
         double outer = Math.min(front, REACH);
         for (ServerPlayer player : level.players()) {
-            AABB near = player.getBoundingBox().inflate(view * 16);
+            AABB near = player.getBoundingBox().inflate(Math.min(12, view) * 16);
             for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, near)) {
                 double d = Math.hypot(e.getX() - ox, e.getZ() - oz);
                 if (d <= from || d > outer) continue;

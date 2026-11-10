@@ -15,12 +15,19 @@ import java.util.function.Supplier;
  * east-west; Yellowstone's its own caldera's size and lie.
  */
 public record CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, long startTick, long seed,
-                                   float windX, float windZ, boolean active, float ringScale, float ringTurn) {
+                                   float windX, float windZ, boolean active, float ringScale, float ringTurn,
+                                   float bombAmount) {
 
     /** The preview's own ring. */
     public CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, long startTick, long seed,
                                 float windX, float windZ, boolean active) {
-        this(dimension, origin, startTick, seed, windX, windZ, active, 1f, Float.NaN);
+        this(dimension, origin, startTick, seed, windX, windZ, active, 1f, Float.NaN, 1f);
+    }
+
+    /** With the eruption's own number of bombs. */
+    public CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, long startTick, long seed,
+                                float windX, float windZ, boolean active, float ringScale, float ringTurn) {
+        this(dimension, origin, startTick, seed, windX, windZ, active, ringScale, ringTurn, 1f);
     }
 
     /** How the ring lies, radians (0 for the preview's own). */
@@ -38,11 +45,12 @@ public record CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, 
         buf.writeBoolean(packet.active);
         buf.writeFloat(packet.ringScale);
         buf.writeFloat(packet.ringTurn);
+        buf.writeFloat(packet.bombAmount);
     }
 
     public static CalderaPreviewPacket decode(FriendlyByteBuf buf) {
         return new CalderaPreviewPacket(buf.readResourceLocation(), buf.readBlockPos(), buf.readLong(),
-                buf.readLong(), buf.readFloat(), buf.readFloat(), buf.readBoolean(), buf.readFloat(), buf.readFloat());
+                buf.readLong(), buf.readFloat(), buf.readFloat(), buf.readBoolean(), buf.readFloat(), buf.readFloat(), buf.readFloat());
     }
 
     public static void handle(CalderaPreviewPacket packet, Supplier<NetworkEvent.Context> context) {

@@ -34,6 +34,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue ERUPTIONS_START_FIRES;     // default ON
     public static final ForgeConfigSpec.BooleanValue CALDERA_PREVIEW_IMPACTS;   // default ON
     public static final ForgeConfigSpec.BooleanValue CALDERA_BOMB_SCARS;        // default ON
+    public static final ForgeConfigSpec.DoubleValue CALDERA_BOMB_AMOUNT;          // default 2; 1 = the eruption's own
     public static final ForgeConfigSpec.IntValue CALDERA_BOMB_SCAR_HEAL_DAYS;   // default 4; 0 = the scars never heal
     public static final ForgeConfigSpec.BooleanValue ASH_CASTS;                 // default ON
     public static final ForgeConfigSpec.BooleanValue HOT_SPRING_GREENHOUSE;     // default ON
@@ -671,6 +672,13 @@ public final class GeyserConfig {
                         "scorched, and the bomb itself in the middle, a rough ball of rock up to three blocks round whose skin",
                         "still glows and cools to basalt in time. The craters stay. Off, the bombs leave the ground as it was.")
                 .define("calderaBombScars", true);
+        CALDERA_BOMB_AMOUNT = b
+                .comment("How many volcanic bombs the caldera's eruption throws, as a share of its own (1): 2 twice as many",
+                        "(some 670 that strike, and about 2400 more only to look at), up to 8. A real great eruption",
+                        "throws far more than any of these. Each that strikes loaded ground leaves a crater (calderaBombScars)",
+                        "and each is drawn by every client near it: more bombs cost the server more block writes as they land",
+                        "and the clients more frames near the vents. 0 throws none.")
+                .defineInRange("calderaBombAmount", 2.0, 0.0, 8.0);
         CALDERA_BOMB_SCAR_HEAL_DAYS = b
                 .comment("In-game days before a bomb scar starts to heal (calderaBombScars): the scorched ring grows grass",
                         "again after this many days, the crater's floor and rim after four times as many, and grass and ferns",
