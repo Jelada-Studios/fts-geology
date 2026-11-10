@@ -501,7 +501,10 @@ public final class CalderaFallout {
                 ? java.util.List.of()
                 : com.jeladastudios.ftsgeology.quake.ShakingDamage.structureBoxes(level, level.getChunk(cx, cz),
                         level.getMinBuildHeight());
-        boolean fires = GeyserConfig.ERUPTIONS_START_FIRES.get();
+        // Fire only where the land round it is loaded and ticking: a fire placed is looked round by the game and by other
+        // mods (one in a large pack reads blocks some way off as each is lit), and a block read in land not loaded makes
+        // the server load it there and then, a tick held up for seconds on a heavy pack. Elsewhere it burns without flames.
+        boolean fires = GeyserConfig.ERUPTIONS_START_FIRES.get() && fireSafe(level, cx, cz);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
@@ -531,6 +534,17 @@ public final class CalderaFallout {
             }
         }
         return later;
+    }
+
+    /** Whether a chunk ticks and the eight round it are loaded: fire may be set in it. */
+    static boolean fireSafe(ServerLevel level, int cx, int cz) {
+        if (!level.shouldTickBlocksAt(net.minecraft.world.level.ChunkPos.asLong(cx, cz))) return false;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (!level.hasChunk(cx + dx, cz + dz)) return false;
+            }
+        }
+        return true;
     }
 
     /** What the current takes of what was built (calderaCurrentRazes). */

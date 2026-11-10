@@ -357,7 +357,8 @@ public final class CalderaPreview {
                 for (int y = top; y >= bottom && y > level.getMinBuildHeight(); y--) {
                     net.minecraft.world.level.block.state.BlockState s = level.getBlockState(m.set(x, y, z));
                     if (s.isAir() || !CalderaFallout.takes(level, s, m, own, boxes, razes)) continue;
-                    if (fires && s.isFlammable(level, m, net.minecraft.core.Direction.UP) && rng.nextFloat() < 0.35f) {
+                    if (fires && s.isFlammable(level, m, net.minecraft.core.Direction.UP) && rng.nextFloat() < 0.35f
+                            && CalderaFallout.fireSafe(level, x >> 4, z >> 4)) {
                         level.setBlock(m, net.minecraft.world.level.block.Blocks.FIRE.defaultBlockState(), 3);
                         continue;
                     }
