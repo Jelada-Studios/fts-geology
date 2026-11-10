@@ -57,6 +57,13 @@ public final class CalderaPreview {
                             origin.getX(), origin.getY(), origin.getZ()), false);
                     return 1;
                 }))
+                // Where the player stands in the eruption's current: burnt, razed, or out of its way, and how far done.
+                .then(Commands.literal("here").executes(ctx -> {
+                    ServerLevel level = ctx.getSource().getServer().overworld();
+                    var at = ctx.getSource().getPosition();
+                    ctx.getSource().sendSuccess(() -> CalderaFallout.here(level, ACTIVE.get(level), at.x, at.z), false);
+                    return 1;
+                }))
                 .then(Commands.literal("status").executes(ctx -> {
                     ctx.getSource().sendSuccess(() -> YellowstoneUnrest.status(ctx.getSource().getServer().overworld()), false);
                     return 1;
@@ -128,8 +135,17 @@ public final class CalderaPreview {
         CalderaPreviewPacket old = ACTIVE.put(level, packet);
         if (old != null) {
             // One cut off by this one is let go as a stopped one is: no aftermath, nothing to take up again.
-            if (level.getGameTime() - old.startTick() < CalderaTimeline.DURATION) CalderaAftermath.forget(level, old);
+            if (level.getGameTime() - old.startTick() < CalderaTimeline.DURATION) {
+                CalderaAftermath.forget(level, old);
+                tell(level, Component.translatable("message.fts_geology.caldera.cut"));
+            }
+            CalderaVillages.forget(level, old);
             let(old);
+        }
+        // What changes where, so a village seen from far off under the cloud is not taken for one it missed.
+        if (com.jeladastudios.ftsgeology.config.GeyserConfig.CALDERA_PREVIEW_IMPACTS.get()) {
+            int blocks = Math.min(32, level.getServer().getPlayerList().getViewDistance()) * 16;
+            tell(level, Component.translatable("message.fts_geology.caldera.reach", blocks));
         }
         broadcast(level, packet);
         // The lie of the land round it, for the clients to hide its bombs behind hills (sent once worked out).
@@ -141,6 +157,10 @@ public final class CalderaPreview {
         return origin;
     }
 
+    private static void tell(ServerLevel level, Component message) {
+        for (net.minecraft.server.level.ServerPlayer p : level.players()) p.sendSystemMessage(message);
+    }
+
     private static int stop(CommandSourceStack source) {
         ServerLevel level = source.getLevel();
         // Yellowstone's runs in the overworld: stopped from wherever the command is given, if none runs here.
@@ -149,6 +169,7 @@ public final class CalderaPreview {
         if (was != null) {
             // Only one still going: an eruption that has run its course keeps its aftermath.
             if (level.getGameTime() - was.startTick() < CalderaTimeline.DURATION) CalderaAftermath.forget(level, was);
+            CalderaVillages.forget(level, was);
             let(was);
         }
         CalderaGround.forget(level);
@@ -235,6 +256,9 @@ public final class CalderaPreview {
         if (seconds >= CalderaTimeline.DURATION / 20.0) {
             CalderaGround.forget(level);
             CalderaAftermath.handOver(level, scene, CalderaFallout.partly(scene));
+            GeysersMod.LOGGER.info("Caldera eruption at {} over: {}; {}", scene.origin(), CalderaFallout.summary(scene),
+                    CalderaVillages.summary(scene));
+            CalderaVillages.forget(level, scene);
             let(scene);
             ACTIVE.remove(level);
             CalderaAftermath.considerLoaded(level);
@@ -245,6 +269,7 @@ public final class CalderaPreview {
         CalderaFallout.tick(level, scene);
         CalderaCollapse.tick(level, scene);
         CalderaBoil.tick(level, scene);
+        CalderaVillages.tick(level, scene);
         java.util.List<CalderaScene.Bomb> bombs = BOMBS.computeIfAbsent(scene,
                 s -> CalderaScene.bombs(s.seed(), CalderaTimeline.IGNITION_TICK / 20.0, s.ringScale(), s.turn(),
                         s.bombAmount()));

@@ -61,7 +61,7 @@ public final class CalderaCollapse {
 
     /**
      * Seconds after the main blast of the first jolt, for a ring of this scale and turn: {@link #AFTER_CURRENT} after
-     * the current's settled ground ({@link CalderaFallout#BEHIND}) takes in the whole ring, its outer step included.
+     * the current's settled ground ({@link CalderaFallout#BEHIND_236}) takes in the whole ring, its outer step included.
      */
     public static double firstJolt(double scale, double turn) {
         double lo = 0, hi = (CalderaTimeline.DURATION - CalderaTimeline.IGNITION_TICK) / 20.0;
@@ -83,7 +83,7 @@ public final class CalderaCollapse {
             double u = ax * Math.cos(a), v = az * Math.sin(a);
             // Back from the ring's own frame (inRing) to the world's.
             double dx = u * c + v * n, dz = -u * n + v * c;
-            if (CalderaFallout.inCurrent(dx, dz, front, turn) > CalderaFallout.BEHIND) return false;
+            if (CalderaFallout.inCurrent(dx, dz, front, turn) > CalderaFallout.BEHIND_236) return false;
         }
         return true;
     }
