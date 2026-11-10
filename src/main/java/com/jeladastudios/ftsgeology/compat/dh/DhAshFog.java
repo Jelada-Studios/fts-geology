@@ -44,7 +44,8 @@ public final class DhAshFog {
         if (present == null) present = ModList.get().isLoaded("distanthorizons");
         if (!present) return;
         try {
-            Hooks.update(ash, veil);
+            if (com.jeladastudios.ftsgeology.client.AshDebug.off(64)) Hooks.update(0, 0);
+            else Hooks.update(ash, veil);
         } catch (Throwable t) {
             // An API that has moved on: the sky still greys, and the fog goes on being Distant Horizons' own.
             present = false;

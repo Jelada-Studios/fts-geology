@@ -165,7 +165,7 @@ public final class ClientCalderaPreview {
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
         CalderaPreviewPacket scene = active;
-        if (scene == null) return;
+        if (scene == null || AshDebug.off(16)) return;
         boolean sky = event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY;
         boolean afterLevel = event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL;
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) keepFog();
@@ -318,7 +318,7 @@ public final class ClientCalderaPreview {
         if (afterLevel) {
             CloudBudget.frameDone();
             waveArrives(level, eye, scene, frame);
-            ClientCalderaBombs.render(event.getCamera(), event.getProjectionMatrix(), partial, daylight);
+            if (!AshDebug.off(32)) ClientCalderaBombs.render(event.getCamera(), event.getProjectionMatrix(), partial, daylight);
         }
     }
 
