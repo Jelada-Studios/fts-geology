@@ -57,7 +57,7 @@ public final class AshCasts {
     /**
      * Whether a creature some way under the top of its column is under the earth (a cave, a cellar cut in rock),
      * where the current's ash and heat do not reach, as against indoors under a roof, where they do: Pompeii's and
-     * Herculaneum's dead lay in their houses. Under the earth when natural rock or soil lies over its head below the
+     * Herculaneum's dead lay in their houses. Under the earth (or water) when natural rock, soil or water lies over its head below the
      * top {@code top}, or when the top is far above it; indoors when only what was built lies over it.
      */
     public static boolean underGround(net.minecraft.world.level.Level level, LivingEntity e, int top) {
@@ -65,7 +65,8 @@ public final class AshCasts {
         if (top - from > 24) return true;
         net.minecraft.core.BlockPos.MutableBlockPos m = new net.minecraft.core.BlockPos.MutableBlockPos();
         for (int y = from; y < top; y++) {
-            if (earth(level.getBlockState(m.set(e.getBlockX(), y, e.getBlockZ())))) return true;
+            net.minecraft.world.level.block.state.BlockState s = level.getBlockState(m.set(e.getBlockX(), y, e.getBlockZ()));
+            if (earth(s) || !s.getFluidState().isEmpty()) return true;
         }
         return false;
     }

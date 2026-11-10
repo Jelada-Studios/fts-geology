@@ -391,12 +391,20 @@ public final class CalderaAftermath {
     /** The waiting chunk nearest any player (or the first one, with none on), taken out of the queue. */
     private static long nearest(ServerLevel level) {
         java.util.List<net.minecraft.server.level.ServerPlayer> players = level.players();
-        long best = 0;
+        long best = Long.MIN_VALUE;
         double bestD = Double.MAX_VALUE;
         boolean any = false;
         for (it.unimi.dsi.fastutil.longs.LongIterator it = QUEUED.iterator(); it.hasNext(); ) {
             long key = it.nextLong();
             int cx = (int) (key >> 32), cz = (int) key;
+            // Not loaded now: it is looked at again when it loads. Its ring not all loaded (a chunk at the edge of what
+            // is held): what is written at its edge would read the next one, not loaded, and make the server load it
+            // there and then; it waits.
+            if (!level.hasChunk(cx, cz)) {
+                it.remove();
+                continue;
+            }
+            if (!Back.ringLoaded(level, cx, cz)) continue;
             double d = players.isEmpty() ? 0 : Double.MAX_VALUE;
             for (net.minecraft.server.level.ServerPlayer p : players) {
                 double dx = cx * 16 + 8 - p.getX(), dz = cz * 16 + 8 - p.getZ();
@@ -409,7 +417,7 @@ public final class CalderaAftermath {
                 if (d == 0) break;
             }
         }
-        QUEUED.remove(best);
+        if (any) QUEUED.remove(best);
         return best;
     }
 
@@ -428,6 +436,7 @@ public final class CalderaAftermath {
         }
         long began = System.nanoTime();
         long key = nearest(level);
+        if (key == Long.MIN_VALUE) return;
         int cx = (int) (key >> 32), cz = (int) key;
         if (!level.hasChunk(cx, cz)) return;
         // Its creatures are read in a little after its ground: the current's dead are waited for (at the back of the
@@ -460,7 +469,7 @@ public final class CalderaAftermath {
     // === The caldera finished while no one is there =====================================================================
 
     /**
-     * The caldera finished in the background (calderaBackgroundWork): once its floor has gone down, the chunks of its
+     * The caldera finished in the background (calderaBackgroundWork): once the eruption is over, the chunks of its
      * ring a player has not loaded are taken in turn, its rim first, and given what the eruption did to them (its
      * current, its floor's collapse, its boiling, its ash), so that a player coming back from afar finds it whole, and
      * Distant Horizons' far view shows it so. Only land already made and saved whole, each chunk with the ring round
@@ -475,9 +484,8 @@ public final class CalderaAftermath {
         long now = level.getGameTime();
         // The eruption begun last whose floor is down.
         Kept k = s.kept.get(s.kept.size() - 1);
-        double settled = CalderaTimeline.IGNITION_TICK
-                + 20 * (CalderaCollapse.firstJolt(k.scale, k.turn) + (CalderaCollapse.JOLTS - 1) * CalderaCollapse.GAP + 20);
-        if (now < k.start + settled) return;
+        // Once the scene is over, as for land loaded later: while it runs, its own work goes on round the players.
+        if (now < k.start + CalderaTimeline.DURATION) return;
         Back b = BACK.get(level);
         if (b == null || b.k != k) {
             if (b != null) b.letGo(level);
@@ -505,8 +513,6 @@ public final class CalderaAftermath {
         final it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap held = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
         /** Saved chunks asked about at once (most of a far ring was never made: those answer at once). */
         static final int ASKS = 32;
-        /** How many of the held chunks' tickets cover each chunk: those loaded only by them are not a player's. */
-        final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap ours = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
 
         Back(Kept k) {
             this.k = k;
@@ -577,6 +583,12 @@ public final class CalderaAftermath {
                 tickets(level, key, true);
                 holding++;
             }
+            // The tickets of what still waits to be done kept alive (they last 400 ticks; a slow load may take longer).
+            if (now % 200 == 0) {
+                for (var e : held.long2LongEntrySet()) {
+                    if (e.getLongValue() >= 0) renew(level, e.getLongKey());
+                }
+            }
             if (rest > now) return;
             // One held chunk, all loaded round it, done.
             for (var e : held.long2LongEntrySet()) {
@@ -633,6 +645,15 @@ public final class CalderaAftermath {
             s.setDirty();
         }
 
+        private void renew(ServerLevel level, long key) {
+            int cx = net.minecraft.world.level.ChunkPos.getX(key), cz = net.minecraft.world.level.ChunkPos.getZ(key);
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    level.getChunkSource().addRegionTicket(BACK_TICKET, new net.minecraft.world.level.ChunkPos(cx + dx, cz + dz), 0, key);
+                }
+            }
+        }
+
         /** Whether a player is within view of a chunk. */
         private static boolean seen(ServerLevel level, int cx, int cz) {
             int view = level.getServer().getPlayerList().getViewDistance() + 1;
@@ -643,7 +664,7 @@ public final class CalderaAftermath {
             return false;
         }
 
-        private static boolean ringLoaded(ServerLevel level, int cx, int cz) {
+        static boolean ringLoaded(ServerLevel level, int cx, int cz) {
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
                     if (level.getChunkSource().getChunkNow(cx + dx, cz + dz) == null) return false;
@@ -657,13 +678,8 @@ public final class CalderaAftermath {
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
                     net.minecraft.world.level.ChunkPos p = new net.minecraft.world.level.ChunkPos(cx + dx, cz + dz);
-                    if (add) {
-                        level.getChunkSource().addRegionTicket(BACK_TICKET, p, 0, key);
-                        ours.addTo(p.toLong(), 1);
-                    } else {
-                        level.getChunkSource().removeRegionTicket(BACK_TICKET, p, 0, key);
-                        if (ours.addTo(p.toLong(), -1) <= 1) ours.remove(p.toLong());
-                    }
+                    if (add) level.getChunkSource().addRegionTicket(BACK_TICKET, p, 0, key);
+                    else level.getChunkSource().removeRegionTicket(BACK_TICKET, p, 0, key);
                 }
             }
         }

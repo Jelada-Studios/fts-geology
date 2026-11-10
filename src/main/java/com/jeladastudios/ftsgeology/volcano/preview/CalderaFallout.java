@@ -677,8 +677,17 @@ public final class CalderaFallout {
                 level.setBlock(m, air, Block.UPDATE_CLIENTS);
                 continue;
             }
-            // At the edge the trees stand, burnt; the ground under them is read on down.
-            if (edge && TerrainProbe.isTreePart(s)) continue;
+            // At the edge the trees stand, burnt, the ground under them read on down; a log that stands on what was
+            // razed (a house's post or beam) goes with it.
+            if (edge && TerrainProbe.isTreePart(s)) {
+                BlockPos.MutableBlockPos u = new BlockPos.MutableBlockPos(x, y - 1, z);
+                BlockState under = level.getBlockState(u);
+                while (TerrainProbe.isTreePart(under) && u.getY() > level.getMinBuildHeight()) under = level.getBlockState(u.move(0, -1, 0));
+                boolean stands = under.getFluidState().isEmpty() && com.jeladastudios.ftsgeology.quake.ShakingDamage.ground(under)
+                        || keep != Integer.MIN_VALUE && u.getY() <= keep;
+                if (!stands) level.setBlock(m, air, Block.UPDATE_CLIENTS);
+                continue;
+            }
             if (TerrainProbe.isTreePart(s)) {
                 BlockState below = level.getBlockState(m.below());
                 // A stump stands on the ground itself: a log on planks or a wall's stone is a building's post.
