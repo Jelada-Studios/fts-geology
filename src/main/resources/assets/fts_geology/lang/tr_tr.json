@@ -108,6 +108,7 @@
   "block.fts_geology.microbial_mat_green": "Yeşil Mikrobiyal Örtü",
   "command.fts_geology.yellowstone.where": "Yellowstone: kalderanın ortası %s, %s; buradan %s blok.",
   "command.fts_geology.yellowstone.none": "Bu dünyada Yellowstone yok (yalnız bu sürümle açılan relief dünyalarında).",
+  "command.fts_geology.ashdebug": "Kapatılan patlama katmanları: %s (1 kül göğü geçişi, 2 gök rengi, 4 bulut rengi ve yıldızlar, 8 sis, 16 patlama bulutu ve akıntı, 32 bombalar, 64 Distant Horizons sisi, 128 oyunun bulutları kalır). 0 hepsini geri açar.",
   "command.fts_geology.yellowstone.here": "Patlamanın akıntısı burada: şimdi %s, tam yayıldığında %s (1,00'a kadar yakar, 0,90'a kadar yıkar): %s. Bu chunk: 256 sütunun %s'i yandı, %s'i küle gömüldü; bekleyen %s chunk var.",
   "command.fts_geology.yellowstone.here.razed": "yerle bir ve küle gömülü",
   "command.fts_geology.yellowstone.here.burnt": "yalnız kenarı, yanık",

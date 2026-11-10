@@ -159,7 +159,7 @@ public final class ClientAshSky {
 
     /** The sky's colour under the ash: drawn towards a brown-grey of its own brightness, darker the thicker. */
     public static Vec3 sky(Vec3 colour, float partial) {
-        float d = darkness(partial);
+        float d = AshDebug.off(2) ? 0 : darkness(partial);
         // Dark under the thick of it: a shader pack draws its whole sky, and its far terrain's fog, in this colour, and a
         // half-bright brown-grey there turned the view one flat beige under the umbrella.
         Vec3 ashed = d <= 0.001f ? colour : toAsh(colour, Math.min(1f, d * 1.1f), 1.25f * (1 - 0.72f * d));
@@ -182,14 +182,14 @@ public final class ClientAshSky {
 
     /** The clouds' colour under the ash: greyed and darkened with the sky over them. */
     public static Vec3 cloud(Vec3 colour, float partial) {
-        float d = darkness(partial);
+        float d = AshDebug.off(4) ? 0 : darkness(partial);
         if (d <= 0.001f) return colour;
         return toAsh(colour, d * 0.9f, 1.1f * (1 - 0.55f * d));
     }
 
     /** The stars behind the ash: gone a little before the sky is quite dark. */
     public static float stars(float brightness, float partial) {
-        float d = darkness(partial);
+        float d = AshDebug.off(4) ? 0 : darkness(partial);
         if (d <= 0.001f) return brightness;
         return brightness * Math.max(0f, 1f - d * 1.3f);
     }
@@ -219,7 +219,7 @@ public final class ClientAshSky {
      * and some kilometres past it), where they stood in front of the column and the umbrella as dark blocks.
      */
     public static boolean hidesClouds(float partial) {
-        if (ShaderWater.packInUse()) return false;
+        if (ShaderWater.packInUse() || AshDebug.off(128)) return false;
         if (darkness(partial) > 0.35f) return true;
         CalderaPreviewPacket scene = ClientCalderaPreview.scene();
         ClientLevel level = Minecraft.getInstance().level;
@@ -241,7 +241,7 @@ public final class ClientAshSky {
      */
     @SubscribeEvent
     public static void onFogColour(ViewportEvent.ComputeFogColor event) {
-        if (event.getCamera().getFluidInCamera() != FogType.NONE) return;
+        if (event.getCamera().getFluidInCamera() != FogType.NONE || AshDebug.off(8)) return;
         float partial = (float) event.getPartialTick();
         float d = darkness(partial);
         if (d <= 0.001f) return;
@@ -290,7 +290,7 @@ public final class ClientAshSky {
     // so none hides the rest.
     @SubscribeEvent(receiveCanceled = true)
     public static void onFog(ViewportEvent.RenderFog event) {
-        if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN || event.getType() != FogType.NONE) return;
+        if (event.getMode() != FogRenderer.FogMode.FOG_TERRAIN || event.getType() != FogType.NONE || AshDebug.off(8)) return;
         // Not under a shader pack: it draws its own haze, and a nearer fog end only cut its far terrain short.
         if (ShaderWater.packInUse()) return;
         float d = darkness((float) event.getPartialTick()) * exposure;
@@ -310,7 +310,7 @@ public final class ClientAshSky {
     public static void render(RenderLevelStageEvent event) {
         boolean sky = event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY;
         boolean afterLevel = event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL;
-        if (!sky && !afterLevel) return;
+        if (!sky && !afterLevel || AshDebug.off(1)) return;
         boolean pack = ShaderWater.packInUse();
         if (sky == pack) return;
         float partial = event.getPartialTick();
