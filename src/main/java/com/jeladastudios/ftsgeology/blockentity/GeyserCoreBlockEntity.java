@@ -205,6 +205,16 @@ public class GeyserCoreBlockEntity extends BlockEntity {
             return;
         }
 
+        // In the ground an eruption has boiled off and let down: the geyser is dead. Its plumbing still knows the
+        // old ground's height, and would wall a chimney of sinter in the air over the new floor and spout water
+        // from it: it stops, and once takes down what it had built over the old mouth.
+        if (!be.emergent && server.getGameTime() % 20L == 0L
+                && com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.boiled(server, pos.getX(), pos.getZ())) {
+            be.quench(server, pos);
+            return;
+        }
+        if (be.quenched) return;
+
         // Per-tick work: only the eruption jet needs sub-second resolution. It uses the mouth
         // cached by the once-per-second resolve so we don't re-trace/breach every tick.
         if (be.phase == Phase.ERUPTING) {
@@ -724,6 +734,48 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         invalidateChamberCache(); // breach opens new cells; re-survey next tick
     }
 
+    /** Set once an eruption's boiling has killed the geyser (saved): it does nothing more. */
+    private boolean quenched;
+
+    /** The geyser killed by an eruption: what it was doing stopped, and its chimney left in the air taken down. */
+    private void quench(ServerLevel level, BlockPos pos) {
+        if (phase == Phase.ERUPTING) endEruption(level, pos, cachedMouth(level, pos));
+        if (quenched) return;
+        quenched = true;
+        setChanged();
+        if (ventMouthY == UNKNOWN_MOUTH_Y) return;
+        // Down the mouth's column from over the old mouth to the first ground that is neither deposit nor water.
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        int floor = Integer.MIN_VALUE;
+        for (int y = ventMouthY + 2; y > ventMouthY - 64 && y > level.getMinBuildHeight(); y--) {
+            if (!level.hasChunkAt(m.set(pos.getX(), y, pos.getZ()))) return;
+            BlockState s = level.getBlockState(m);
+            if (s.isAir() || !s.getFluidState().isEmpty()
+                    || com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.deposit(s)) continue;
+            floor = y;
+            break;
+        }
+        // Only a chimney over a gap: on ground still under it, the rim is the ground's own.
+        if (floor == Integer.MIN_VALUE || floor >= ventMouthY - 6) return;
+        int took = 0;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (dx != 0 && dz != 0) continue;
+                for (int y = ventMouthY + 2; y > floor; y--) {
+                    m.set(pos.getX() + dx, y, pos.getZ() + dz);
+                    if (!level.hasChunkAt(m)) continue;
+                    BlockState s = level.getBlockState(m);
+                    if (EruptionHandler.isPlayerPlaced(s)) continue;
+                    if (com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.deposit(s) || s.getFluidState().is(net.minecraft.tags.FluidTags.WATER)) {
+                        level.setBlock(m, Blocks.AIR.defaultBlockState(), 2);
+                        took++;
+                    }
+                }
+            }
+        }
+        if (took > 0) com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info("Geyser at {} quenched by an eruption: {} blocks of its chimney over the old ground taken down", pos, took);
+    }
+
     private void endEruption(ServerLevel level, BlockPos pos, BlockPos mouth) {
         phase = Phase.RECHARGING;
         rechargeSeconds = 0;
@@ -1112,6 +1164,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     protected void saveAdditional(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
         tag.putDouble("Temperature", temperatureC);
+        if (quenched) tag.putBoolean("Quenched", true);
         tag.putDouble("WaterVolume", waterVolume);
         tag.putDouble("RoomVolume", roomVolume);
         tag.putDouble("Pressure", pressure);
@@ -1159,6 +1212,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     protected void loadAdditional(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         temperatureC = tag.getDouble("Temperature");
+        quenched = tag.getBoolean("Quenched");
         waterVolume = tag.getDouble("WaterVolume");
         roomVolume = Math.max(1.0, tag.getDouble("RoomVolume"));
         pressure = tag.getDouble("Pressure");

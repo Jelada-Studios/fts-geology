@@ -35,6 +35,7 @@ public final class GeyserConfig {
     public static final ModConfigSpec.BooleanValue CALDERA_PREVIEW_IMPACTS;   // default ON
     public static final ModConfigSpec.BooleanValue CALDERA_BOMB_SCARS;        // default ON
     public static final ModConfigSpec.BooleanValue CALDERA_FAR_VILLAGES;        // default true
+    public static final ModConfigSpec.BooleanValue CALDERA_RUINS;               // default true
     public static final ModConfigSpec.DoubleValue CALDERA_BOMB_AMOUNT;          // default 2; 1 = the eruption's own
     public static final ModConfigSpec.IntValue CALDERA_BOMB_SCAR_HEAL_DAYS;   // default 4; 0 = the scars never heal
     public static final ModConfigSpec.BooleanValue ASH_CASTS;                 // default ON
@@ -673,6 +674,10 @@ public final class GeyserConfig {
                         "scorched, and the bomb itself in the middle, a rough ball of rock up to three blocks round whose skin",
                         "still glows and cools to basalt in time. The craters stay. Off, the bombs leave the ground as it was.")
                 .define("calderaBombScars", true);
+        CALDERA_RUINS = b
+                .comment("What the caldera's current razes leaves the foot of its stone walls standing, nought to three blocks",
+                        "high and broken, as Pompeii's walls stand; timber and roofs are gone. Off, nothing built is left standing.")
+                .define("calderaRuins", true);
         CALDERA_FAR_VILLAGES = b
                 .comment("Villages in the way of the caldera's current that no player is near (seen from kilometres off, as with",
                         "Distant Horizons) are loaded a few chunks at a time as it comes, burnt and razed, their creatures killed,",
