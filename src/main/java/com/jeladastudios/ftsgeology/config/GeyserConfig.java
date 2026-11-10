@@ -450,9 +450,8 @@ public final class GeyserConfig {
                         "Nails (so it raises your body temperature there with no hard dependency).")
                 .define("hotSpringRegen", true);
         HOT_SPRING_GREENHOUSE = b
-                .comment("A crop within 8 blocks of a hot spring, or on a geyser basin's warm ground, grows through Serene",
-                        "Seasons' winter, as Iceland's geothermal greenhouses do. Only on a watered field. Nothing without",
-                        "Serene Seasons.")
+                .comment("A crop on a watered field within 8 blocks of a hot spring grows through Serene Seasons' winter, as",
+                        "Iceland's geothermal greenhouses do. Nothing without Serene Seasons.")
                 .define("hotSpringGreenhouse", true);
         HOT_SPRING_COOKING = b
                 .comment("Raw food dropped into a hot spring cooks in half a minute, as eggs are boiled in Japan's onsen:",

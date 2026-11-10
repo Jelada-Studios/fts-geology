@@ -54,7 +54,16 @@ public final class SpringCooking {
             }
             data.remove(SIMMER);
             data.remove(SEEN);
+            int total = done.getCount() * raw.getCount();
             item.setItem(servings(done, raw.getCount()));
+            // Past a full stack, the rest comes out beside it.
+            for (int left = total - item.getItem().getCount(); left > 0; ) {
+                int n = Math.min(left, done.getMaxStackSize());
+                net.minecraft.world.entity.item.ItemEntity more = new net.minecraft.world.entity.item.ItemEntity(level,
+                        item.getX(), item.getY(), item.getZ(), done.copyWithCount(n));
+                level.addFreshEntity(more);
+                left -= n;
+            }
             level.sendParticles(ParticleTypes.CLOUD, item.getX(), item.getY() + 0.4, item.getZ(), 6, 0.2, 0.1, 0.2, 0.02);
             level.playSound(null, item.getX(), item.getY(), item.getZ(), SoundEvents.BUBBLE_COLUMN_BUBBLE_POP, SoundSource.BLOCKS, 0.8f, 0.9f);
         }
