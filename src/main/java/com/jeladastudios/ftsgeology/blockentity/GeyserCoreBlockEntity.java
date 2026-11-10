@@ -734,29 +734,44 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         invalidateChamberCache(); // breach opens new cells; re-survey next tick
     }
 
-    /** Set once an eruption's boiling has killed the geyser (saved): it does nothing more. */
-    private boolean quenched;
+    /** Set once an eruption's boiling has killed the geyser (saved): it does nothing more; and once its chimney is down. */
+    private boolean quenched, cleared;
 
     /** The geyser killed by an eruption: what it was doing stopped, and its chimney left in the air taken down. */
     private void quench(ServerLevel level, BlockPos pos) {
         if (phase == Phase.ERUPTING) endEruption(level, pos, cachedMouth(level, pos));
-        if (quenched) return;
-        quenched = true;
-        setChanged();
-        if (ventMouthY == UNKNOWN_MOUTH_Y) return;
-        // Down the mouth's column from over the old mouth to the first ground that is neither deposit nor water.
+        if (!quenched) {
+            quenched = true;
+            setChanged();
+        }
+        if (cleared || ventMouthY == UNKNOWN_MOUTH_Y) return;
+        // Down the mouth's column from over the old mouth to the first ground that is neither deposit nor water, and
+        // whether open air lies on the way: a chimney left over the floor that went down from under it. A geyser
+        // still on its ground has its pipe full of water down from the mouth, and is left as it is until then.
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        int floor = Integer.MIN_VALUE;
+        int floor = Integer.MIN_VALUE, open = 0, gap = 0;
         for (int y = ventMouthY + 2; y > ventMouthY - 64 && y > level.getMinBuildHeight(); y--) {
             if (!level.hasChunkAt(m.set(pos.getX(), y, pos.getZ()))) return;
             BlockState s = level.getBlockState(m);
-            if (s.isAir() || !s.getFluidState().isEmpty()
-                    || com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.deposit(s)) continue;
+            if (s.isAir()) {
+                gap = Math.max(gap, ++open);
+                continue;
+            }
+            open = 0;
+            if (!s.getFluidState().isEmpty() || com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.deposit(s)) continue;
             floor = y;
             break;
         }
-        // Only a chimney over a gap: on ground still under it, the rim is the ground's own.
-        if (floor == Integer.MIN_VALUE || floor >= ventMouthY - 6) return;
+        if (floor == Integer.MIN_VALUE || floor >= ventMouthY - 6 || gap < 3) return;
+        // And the ground round it gone down too: a pipe emptied of its water is a gap with rock round it.
+        int open4 = 0;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            m.set(pos.getX() + 2 * d.getStepX(), ventMouthY - 8, pos.getZ() + 2 * d.getStepZ());
+            if (level.hasChunkAt(m) && level.getBlockState(m).isAir()) open4++;
+        }
+        if (open4 < 3) return;
+        cleared = true;
+        setChanged();
         int took = 0;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
@@ -1165,6 +1180,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         super.saveAdditional(tag, registries);
         tag.putDouble("Temperature", temperatureC);
         if (quenched) tag.putBoolean("Quenched", true);
+        if (cleared) tag.putBoolean("Cleared", true);
         tag.putDouble("WaterVolume", waterVolume);
         tag.putDouble("RoomVolume", roomVolume);
         tag.putDouble("Pressure", pressure);
@@ -1213,6 +1229,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         super.loadAdditional(tag, registries);
         temperatureC = tag.getDouble("Temperature");
         quenched = tag.getBoolean("Quenched");
+        cleared = tag.getBoolean("Cleared");
         waterVolume = tag.getDouble("WaterVolume");
         roomVolume = Math.max(1.0, tag.getDouble("RoomVolume"));
         pressure = tag.getDouble("Pressure");
