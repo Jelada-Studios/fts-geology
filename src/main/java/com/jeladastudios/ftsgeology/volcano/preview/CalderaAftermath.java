@@ -416,7 +416,9 @@ public final class CalderaAftermath {
     @SubscribeEvent
     public static void onLevelTick(TickEvent.LevelTickEvent event) {
         if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
-        if (!Level.OVERWORLD.equals(level.dimension()) || QUEUED.isEmpty()) return;
+        if (!Level.OVERWORLD.equals(level.dimension())) return;
+        background(level);
+        if (QUEUED.isEmpty()) return;
         // Paced by its own cost: a chunk sunk thirty blocks and buried takes tens of milliseconds, so after each the
         // next waits a tick for every five it took; while the server is behind, a tick for every one. It never stops
         // for a slow server: a heavy pack's server is behind all the time, and its villages would stand for good.
@@ -453,6 +455,242 @@ public final class CalderaAftermath {
         long took = System.nanoTime() - began;
         boolean behind = level.getServer().getAverageTickTime() > PACE_MSPT;
         rest = (int) Math.min(behind ? 100 : 40, took / (behind ? 1_000_000L : 5_000_000L));
+    }
+
+    // === The caldera finished while no one is there =====================================================================
+
+    /**
+     * The caldera finished in the background (calderaBackgroundWork): once its floor has gone down, the chunks of its
+     * ring a player has not loaded are taken in turn, its rim first, and given what the eruption did to them (its
+     * current, its floor's collapse, its boiling, its ash), so that a player coming back from afar finds it whole, and
+     * Distant Horizons' far view shows it so. Only land already made and saved whole, each chunk with the ring round
+     * it, is held loaded for this (a chunk's own status asked of its saved form first, off the server thread), so no
+     * land is ever made for it; three chunks at a time, paced by what each took, a millisecond or two a tick.
+     */
+    private static void background(ServerLevel level) {
+        double budget = GeyserConfig.CALDERA_BACKGROUND_WORK.get();
+        if (budget <= 0) return;
+        Store s = store(level);
+        if (s.kept.isEmpty()) return;
+        long now = level.getGameTime();
+        // The eruption begun last whose floor is down.
+        Kept k = s.kept.get(s.kept.size() - 1);
+        double settled = CalderaTimeline.IGNITION_TICK
+                + 20 * (CalderaCollapse.firstJolt(k.scale, k.turn) + (CalderaCollapse.JOLTS - 1) * CalderaCollapse.GAP + 20);
+        if (now < k.start + settled) return;
+        Back b = BACK.get(level);
+        if (b == null || b.k != k) {
+            if (b != null) b.letGo(level);
+            b = new Back(k);
+            BACK.put(level, b);
+        }
+        if (b.order == null) b.order(level);
+        b.tick(level, budget, now);
+    }
+
+    private static final java.util.Map<ServerLevel, Back> BACK = new java.util.WeakHashMap<>();
+    private static final net.minecraft.server.level.TicketType<Long> BACK_TICKET =
+            net.minecraft.server.level.TicketType.create("fts_geology_caldera_back", Long::compareTo, 400);
+
+    /** The background work on one eruption: the chunks to do in order, what is known of their saved form, those held. */
+    private static final class Back {
+        final Kept k;
+        it.unimi.dsi.fastutil.longs.LongArrayList order;
+        int next, inFlight, done;
+        long rest;
+        /** A saved chunk's status as found: 1 asked, 2 saved whole, 3 not (or not saved at all). */
+        final Long2ByteOpenHashMap status = new Long2ByteOpenHashMap();
+        final java.util.concurrent.ConcurrentLinkedQueue<long[]> answers = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        /** Chunks being done: the tick their tickets went out (or, done, the tick they are let go), by chunk. */
+        final it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap held = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
+        /** Saved chunks asked about at once (most of a far ring was never made: those answer at once). */
+        static final int ASKS = 32;
+        /** How many of the held chunks' tickets cover each chunk: those loaded only by them are not a player's. */
+        final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap ours = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+
+        Back(Kept k) {
+            this.k = k;
+        }
+
+        /** The ring's chunks, rim first: what is seen from afar and walked into first. */
+        void order(ServerLevel level) {
+            double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5;
+            double reach = CalderaCollapse.RADIUS_X * k.scale + 32;
+            int c0x = (int) Math.floor((ox - reach) / 16), c1x = (int) Math.floor((ox + reach) / 16);
+            int c0z = (int) Math.floor((oz - reach) / 16), c1z = (int) Math.floor((oz + reach) / 16);
+            java.util.List<double[]> all = new ArrayList<>();
+            for (int cx = c0x; cx <= c1x; cx++) {
+                for (int cz = c0z; cz <= c1z; cz++) {
+                    if (!CalderaCollapse.reaches(cx, cz, ox, oz, k.scale, k.turn)) continue;
+                    all.add(new double[]{CalderaCollapse.inRing(cx * 16 + 8 - ox, cz * 16 + 8 - oz, k.scale, k.turn), cx, cz});
+                }
+            }
+            all.sort((p, q) -> Double.compare(q[0], p[0]));
+            order = new it.unimi.dsi.fastutil.longs.LongArrayList(all.size());
+            for (double[] p : all) order.add(net.minecraft.world.level.ChunkPos.asLong((int) p[1], (int) p[2]));
+            GeysersMod.LOGGER.info("Caldera eruption at {}: {} chunks of its ring to finish while no one is there", k.origin, order.size());
+        }
+
+        void tick(ServerLevel level, double budget, long now) {
+            // What the saved land said.
+            for (long[] a; (a = answers.poll()) != null; ) {
+                inFlight--;
+                status.put(a[0], (byte) (a[1] == 1 ? 2 : 3));
+            }
+            // Chunks done and read by now: let go.
+            for (var it = held.long2LongEntrySet().iterator(); it.hasNext(); ) {
+                var e = it.next();
+                if (e.getLongValue() < 0 && now >= -e.getLongValue()) {
+                    tickets(level, e.getLongKey(), false);
+                    it.remove();
+                }
+            }
+            // Questions out for the next chunks in turn and their rings, a few at a time.
+            int look = next;
+            while (inFlight < ASKS && look < order.size() && look < next + 512) {
+                long key = order.getLong(look++);
+                int cx = net.minecraft.world.level.ChunkPos.getX(key), cz = net.minecraft.world.level.ChunkPos.getZ(key);
+                for (int dx = -1; dx <= 1 && inFlight < ASKS; dx++) {
+                    for (int dz = -1; dz <= 1 && inFlight < ASKS; dz++) {
+                        long n = net.minecraft.world.level.ChunkPos.asLong(cx + dx, cz + dz);
+                        if (status.get(n) != 0) continue;
+                        status.put(n, (byte) 1);
+                        ask(level, n);
+                    }
+                }
+            }
+            // The next chunks to hold: in order, past those that need nothing or cannot be held.
+            int holding = 0;
+            for (long v : held.values()) if (v >= 0) holding++;
+            if (now % 6000 == 0 && next < order.size()) {
+                GeysersMod.LOGGER.info("Caldera eruption at {}: ring chunks looked at {} of {}, finished in the background {}",
+                        k.origin, next, order.size(), done);
+            }
+            while (holding < 3 && next < order.size()) {
+                long key = order.getLong(next);
+                int cx = net.minecraft.world.level.ChunkPos.getX(key), cz = net.minecraft.world.level.ChunkPos.getZ(key);
+                int verdict = verdict(level, key, cx, cz);
+                if (verdict == 0) break;           // its ring not all known yet: wait
+                next++;
+                if (verdict < 0) continue;         // nothing to do, loaded by a player, or not saved whole
+                held.put(key, now);
+                tickets(level, key, true);
+                holding++;
+            }
+            if (rest > now) return;
+            // One held chunk, all loaded round it, done.
+            for (var e : held.long2LongEntrySet()) {
+                if (e.getLongValue() < 0) continue;
+                long key = e.getLongKey();
+                int cx = net.minecraft.world.level.ChunkPos.getX(key), cz = net.minecraft.world.level.ChunkPos.getZ(key);
+                // Taking too long (a slow disk, a server behind): given up, the aftermath does it when a player comes.
+                if (now - e.getLongValue() > 1200) {
+                    e.setValue(-now);
+                    continue;
+                }
+                if (!ringLoaded(level, cx, cz) || !level.areEntitiesLoaded(key)) continue;
+                long began = System.nanoTime();
+                finish(level, cx, cz);
+                long took = System.nanoTime() - began;
+                net.minecraft.world.level.chunk.LevelChunk c = level.getChunkSource().getChunkNow(cx, cz);
+                if (c != null) com.jeladastudios.ftsgeology.compat.dh.DhChunkRefresh.refresh(level, c);
+                e.setValue(-(now + 100));
+                done++;
+                rest = now + (long) Math.ceil(took / (budget * 1_000_000.0));
+                if (done % 100 == 0) GeysersMod.LOGGER.info("Caldera eruption at {}: {} of {} ring chunks finished in the background", k.origin, done, order.size());
+                break;
+            }
+        }
+
+        /** 1 to hold a chunk, -1 to pass it by, 0 to wait for its ring's status. */
+        private int verdict(ServerLevel level, long key, int cx, int cz) {
+            int had = k.done.get(key(cx, cz));
+            double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5;
+            int want = parts(cx, cz, ox, oz, k.scale, k.turn, k.turnedCurrent);
+            // In a player's view the eruption's own live work does it; anything else, loaded or not, is done here.
+            if ((want & ~had) == 0 || seen(level, cx, cz)) return -1;
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    byte st = status.get(net.minecraft.world.level.ChunkPos.asLong(cx + dx, cz + dz));
+                    if (st == 0 || st == 1) return 0;
+                    if (st == 3) return -1;
+                }
+            }
+            return 1;
+        }
+
+        private void finish(ServerLevel level, int cx, int cz) {
+            Store s = store(level);
+            long key = key(cx, cz);
+            double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5;
+            int want = parts(cx, cz, ox, oz, k.scale, k.turn, k.turnedCurrent), had = k.done.get(key);
+            int todo = want & ~had;
+            if (todo == 0) return;
+            apply(level, k, cx, cz, ox, oz, todo, joltsOf(had));
+            int now2 = had | todo;
+            if ((todo & COLLAPSE) != 0) now2 = (now2 & ~JOLT_MASK) | (CalderaCollapse.JOLTS << JOLT_SHIFT);
+            k.done.put(key, (byte) now2);
+            s.setDirty();
+        }
+
+        /** Whether a player is within view of a chunk. */
+        private static boolean seen(ServerLevel level, int cx, int cz) {
+            int view = level.getServer().getPlayerList().getViewDistance() + 1;
+            for (net.minecraft.server.level.ServerPlayer p : level.players()) {
+                int px = p.blockPosition().getX() >> 4, pz = p.blockPosition().getZ() >> 4;
+                if (Math.abs(px - cx) <= view && Math.abs(pz - cz) <= view) return true;
+            }
+            return false;
+        }
+
+        private static boolean ringLoaded(ServerLevel level, int cx, int cz) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (level.getChunkSource().getChunkNow(cx + dx, cz + dz) == null) return false;
+                }
+            }
+            return true;
+        }
+
+        private void tickets(ServerLevel level, long key, boolean add) {
+            int cx = net.minecraft.world.level.ChunkPos.getX(key), cz = net.minecraft.world.level.ChunkPos.getZ(key);
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    net.minecraft.world.level.ChunkPos p = new net.minecraft.world.level.ChunkPos(cx + dx, cz + dz);
+                    if (add) {
+                        level.getChunkSource().addRegionTicket(BACK_TICKET, p, 0, key);
+                        ours.addTo(p.toLong(), 1);
+                    } else {
+                        level.getChunkSource().removeRegionTicket(BACK_TICKET, p, 0, key);
+                        if (ours.addTo(p.toLong(), -1) <= 1) ours.remove(p.toLong());
+                    }
+                }
+            }
+        }
+
+        private void ask(ServerLevel level, long key) {
+            net.minecraft.nbt.visitors.CollectFields fields = new net.minecraft.nbt.visitors.CollectFields(
+                    new net.minecraft.nbt.visitors.FieldSelector(net.minecraft.nbt.StringTag.TYPE, "Status"));
+            inFlight++;
+            try {
+                level.getChunkSource().chunkMap.chunkScanner().scanChunk(new net.minecraft.world.level.ChunkPos(key), fields)
+                        .whenComplete((v, t) -> {
+                            boolean whole = false;
+                            if (t == null && fields.getResult() instanceof CompoundTag c) {
+                                whole = net.minecraft.world.level.chunk.ChunkStatus.byName(c.getString("Status"))
+                                        == net.minecraft.world.level.chunk.ChunkStatus.FULL;
+                            }
+                            answers.add(new long[]{key, whole ? 1 : 0});
+                        });
+            } catch (RuntimeException e) {
+                answers.add(new long[]{key, 0});
+            }
+        }
+
+        void letGo(ServerLevel level) {
+            for (long key : held.keySet()) tickets(level, key, false);
+            held.clear();
+        }
     }
 
     /** Ticks still to wait before the next chunk, and the server's average tick past which none is done, ms. */
