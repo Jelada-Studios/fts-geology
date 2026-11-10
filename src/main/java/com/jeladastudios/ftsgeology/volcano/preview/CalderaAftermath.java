@@ -171,6 +171,23 @@ public final class CalderaAftermath {
         return null;
     }
 
+    /**
+     * The eruption begun last, kept with the world, for {@code /geology yellowstone here}: {origin x, origin z, turn,
+     * start tick, the parts the chunk at x, z has had}; null if none is kept.
+     */
+    static double[] last(ServerLevel level, int x, int z) {
+        if (!Level.OVERWORLD.equals(level.dimension())) return null;
+        List<Kept> all = store(level).kept;
+        if (all.isEmpty()) return null;
+        Kept k = all.get(all.size() - 1);
+        return new double[]{k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.turn, k.start, k.done.get(key(x >> 4, z >> 4))};
+    }
+
+    /** Chunks waiting in the aftermath's queue. */
+    static int waiting() {
+        return QUEUED.size();
+    }
+
     /** Whether a chunk has had a part, live or here. */
     static boolean has(ServerLevel level, CalderaPreviewPacket p, int cx, int cz, int part) {
         Kept k = kept(level, p);

@@ -5,7 +5,6 @@ import com.jeladastudios.ftsgeology.network.CalderaPreviewPacket;
 import com.jeladastudios.ftsgeology.quake.PlayerBuilt;
 import com.jeladastudios.ftsgeology.volcano.VolcanoEruption;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
-import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
@@ -39,8 +38,16 @@ public final class CalderaFallout {
 
     /** Columns an ash sample looks at round each player each tick, and how far from the player. */
     private static final int ASH_SAMPLES = 30, ASH_RANGE = 160;
-    /** Chunks the current is swept over in a tick, at most. */
-    private static final int CHUNKS_PER_TICK = 2;
+    /**
+     * Chunks the current is swept over in a tick, at most, and the time it may take of a tick, nanoseconds: at a view of
+     * twenty-four chunks some two thousand lie under it, and two a tick took a minute to go round them.
+     */
+    private static final int CHUNKS_PER_TICK = 12;
+    private static final long SWEEP_BUDGET = 3_000_000L;
+    /** A chunk looked at waits this many ticks before its next turn, and is put back this many times at most for its creatures. */
+    private static final int REVISIT = 40, MOST_WAITS = 200;
+    /** Ash samples a chunk takes while it runs before it counts as ashed: fewer, and the aftermath beds it all later. */
+    private static final int ASHED_SAMPLES = 24;
     /** The current's height over the ground, blocks: inside it nothing lives. */
     private static final double CURRENT_HEIGHT = 220;
 
@@ -52,17 +59,30 @@ public final class CalderaFallout {
          */
         final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<java.util.BitSet> swept =
                 new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
-        /** Chunks the current is over and not yet all swept, worked round in turn. */
-        final LongArrayFIFOQueue queue = new LongArrayFIFOQueue();
+        /** Chunks the current is over and not yet all swept: the one nearest a player goes first (see {@link #next}). */
         final LongSet queued = new LongOpenHashSet();
+        /** The game tick each queued chunk was last looked at, so one waiting on the front does not hold up the rest. */
+        final it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap seen = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
+        /** Times a chunk has been put back to wait for its creatures to be read in. */
+        final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap waits = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+        /** Chunks of far villages held loaded for the current (CalderaVillages): swept before the players' own. */
+        final LongSet adopted = new LongOpenHashSet();
+        /** Ash samples laid in each chunk while it ran: only a chunk fairly covered counts as ashed for the aftermath. */
+        final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap ashed = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
     }
 
     /**
-     * How far inside the current's ellipse the ground burns, and how far it is bedded in ash. It burns where the wall
-     * the clients see touches it (its rim slopes off from about 0.82 of the way out to the ellipse), and the ash
-     * settles some way behind, once the wall has gone by: the cloud first, the fire with it, the ash after.
+     * How far inside the current's ellipse the ground burns, and how far it is bedded in ash. It burns out to the
+     * ellipse, where the wall the clients see thins away (its rim slopes off from about 0.82 of the way out to a
+     * little past it); nine tenths of the way out what was built is down and the ground bedded in ash, once the wall
+     * has gone by: the cloud first, the fire with it, the ash after.
      */
-    public static final double BURN = 0.97, BEHIND = 0.75;
+    public static final double BURN = 1.0, BEHIND = 0.9;
+    /**
+     * Where the ground was bedded before round 237 moved the edge out to the wall: still the line for eruptions saved
+     * by older jars, and the one the collapse waits on (CalderaCollapse.firstJolt), whose timing it keeps.
+     */
+    public static final double BEHIND_236 = 0.75;
     /** Bits of a chunk's swept set: its 256 columns burnt, then its 256 columns bedded in ash. */
     private static final int ALL = 512, ASHED = 256;
 
@@ -99,12 +119,12 @@ public final class CalderaFallout {
 
     /**
      * The current as saved eruptions of the jars before round 229 had it: 4000 by 2000 blocks, not turned, its
-     * aftermath out to where its ash settled ({@link #BEHIND}). Their land is left as their own rules marked it.
+     * aftermath out to where its ash settled ({@link #BEHIND_236}). Their land is left as their own rules marked it.
      */
     public static boolean legacyReaches(double nx, double nz, double front) {
         if (front <= 0) return false;
         double ax = 4_000 * front, az = 2_000 * front;
-        return Math.sqrt(nx * nx / (ax * ax) + nz * nz / (az * az)) <= BEHIND;
+        return Math.sqrt(nx * nx / (ax * ax) + nz * nz / (az * az)) <= BEHIND_236;
     }
 
     /**
@@ -141,7 +161,10 @@ public final class CalderaFallout {
                     int g = TerrainProbe.groundY(level, x, z);
                     if (g == Integer.MIN_VALUE) continue;
                     VolcanoEruption.layAsh(level, x, g, z, 1);
-                    CalderaAftermath.mark(level, scene, x >> 4, z >> 4, CalderaAftermath.ASH);
+                    long ck = key(x >> 4, z >> 4);
+                    if (state.ashed.addTo(ck, 1) + 1 == ASHED_SAMPLES) {
+                        CalderaAftermath.mark(level, scene, x >> 4, z >> 4, CalderaAftermath.ASH);
+                    }
                 }
             }
         }
@@ -159,7 +182,7 @@ public final class CalderaFallout {
                     long key = (long) cx << 32 | (cz & 0xFFFFFFFFL);
                     java.util.BitSet done = state.swept.get(key);
                     if (done != null && done.cardinality() == ALL) continue;
-                    if (state.queued.add(key)) state.queue.enqueue(key);
+                    state.queued.add(key);
                 }
             }
             // Whoever is inside it now.
@@ -179,32 +202,148 @@ public final class CalderaFallout {
                 if (level.getGameTime() % 5 == 0) e.hurt(current, 10f);
             }
         }
-        // A few chunks in turn: each its columns now behind the wall; one not finished goes round again.
-        int turns = Math.min(state.queue.size(), CHUNKS_PER_TICK);
-        for (int n = 0; n < turns; n++) {
-            long key = state.queue.dequeueLong();
+        // Chunks in turn, the nearest a player first, to a time budget: each its columns now behind the wall. One not
+        // finished goes round again while the front still grows over it; once it is at its full reach and a turn has
+        // added nothing, what is left of it (the edge the wall touched) is the aftermath's.
+        long began = System.nanoTime(), now = level.getGameTime();
+        boolean growing = frame.front() < 1;
+        for (int n = 0; n < CHUNKS_PER_TICK && !state.queued.isEmpty(); n++) {
+            if (n > 0 && System.nanoTime() - began > SWEEP_BUDGET) break;
+            long key = next(state, level.players(), now);
+            if (key == Long.MIN_VALUE) break;
+            state.seen.put(key, now);
             int cx = (int) (key >> 32), cz = (int) key;
             // Not loaded, or (kept with the world) swept whole before a restart.
             if (!level.hasChunk(cx, cz) || CalderaAftermath.has(level, scene, cx, cz, CalderaAftermath.CURRENT)) {
-                state.queued.remove(key);
+                drop(state, key);
                 continue;
             }
             // What was living there when the wall came is dead, out past the players' near round too, or come to after
             // the current had settled: its creatures are waited for, as they are read in a little after the ground.
-            if (!level.areEntitiesLoaded(key(cx, cz))) {
-                state.queue.enqueue(key);
+            if (!level.areEntitiesLoaded(key(cx, cz)) && state.waits.addTo(key, 1) < MOST_WAITS) {
+                state.seen.put(key, now - REVISIT + 5);
                 continue;
             }
             java.util.BitSet done = state.swept.computeIfAbsent(key, k -> new java.util.BitSet(ALL));
+            int had = done.cardinality();
             sweep(level, cx, cz, ox, oz, frame.front(), scene.turn(), done, rng);
             slay(level, cx, cz, ox, oz, frame.front(), scene.turn());
             if (done.cardinality() == ALL) CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.CURRENT);
-            if (done.cardinality() < ALL && inCurrent(cx * 16 + 8 - ox, cz * 16 + 8 - oz, frame.front(), scene.turn()) < 1.6) {
-                state.queue.enqueue(key);
-            } else {
-                state.queued.remove(key);
+            // A far village's chunk is held loaded ahead of the front for this: it waits for it however far off it is.
+            boolean more = done.cardinality() < ALL && (growing || done.cardinality() > had)
+                    && (state.adopted.contains(key) || inCurrent(cx * 16 + 8 - ox, cz * 16 + 8 - oz, frame.front(), scene.turn()) < 1.6);
+            if (!more) drop(state, key);
+        }
+    }
+
+    /**
+     * {@code /geology yellowstone here}: where a place lies in the current of the eruption running now (or the last
+     * one kept), how far it has burnt and been bedded there, and how much is still waiting.
+     */
+    static net.minecraft.network.chat.Component here(ServerLevel level, CalderaPreviewPacket scene, double x, double z) {
+        double ox, oz, turn, front;
+        int burnt, bedded, waiting;
+        if (scene != null) {
+            ox = scene.origin().getX() + 0.5;
+            oz = scene.origin().getZ() + 0.5;
+            turn = scene.turn();
+            front = CalderaTimeline.at(level.getGameTime() - scene.startTick()).front();
+            State state = STATES.get(scene);
+            java.util.BitSet done = state == null ? null
+                    : state.swept.get(queueKey(key((int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4)));
+            burnt = done == null ? 0 : done.get(0, ASHED).cardinality();
+            bedded = done == null ? 0 : done.get(ASHED, ALL).cardinality();
+            waiting = state == null ? 0 : state.queued.size();
+            if (CalderaAftermath.has(level, scene, (int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4, CalderaAftermath.CURRENT)) {
+                burnt = bedded = 256;
+            }
+        } else {
+            double[] last = CalderaAftermath.last(level, (int) Math.floor(x), (int) Math.floor(z));
+            if (last == null) return net.minecraft.network.chat.Component.translatable("command.fts_geology.yellowstone.here.none");
+            ox = last[0];
+            oz = last[1];
+            turn = last[2];
+            front = CalderaTimeline.at(CalderaTimeline.DURATION).front();
+            boolean swept = ((int) last[4] & CalderaAftermath.CURRENT) != 0;
+            burnt = bedded = swept ? 256 : 0;
+            waiting = CalderaAftermath.waiting();
+        }
+        double now = inCurrent(x - ox, z - oz, front, turn), full = inCurrent(x - ox, z - oz, 1, turn);
+        String band = full <= BEHIND ? "razed" : full <= BURN ? "burnt" : "out";
+        return net.minecraft.network.chat.Component.translatable("command.fts_geology.yellowstone.here",
+                String.format(java.util.Locale.ROOT, "%.2f", Math.min(now, 99)), String.format(java.util.Locale.ROOT, "%.2f", full),
+                net.minecraft.network.chat.Component.translatable("command.fts_geology.yellowstone.here." + band),
+                burnt, bedded, waiting);
+    }
+
+    /** What the current did over a scene, for the log as it ends: built blocks taken, chunks swept whole and partly. */
+    static String summary(CalderaPreviewPacket scene) {
+        State state = STATES.get(scene);
+        int whole = 0, partly = 0;
+        if (state != null) {
+            for (java.util.BitSet b : state.swept.values()) {
+                if (b.cardinality() == ALL) whole++;
+                else partly++;
             }
         }
+        return String.format(java.util.Locale.ROOT, "%d built blocks razed, %d chunks swept whole, %d partly",
+                RAZED.sumThenReset(), whole, partly);
+    }
+
+    /** A far village's chunk, now loaded, handed to the current to sweep as it comes (CalderaVillages). */
+    static void adopt(CalderaPreviewPacket scene, long chunk) {
+        long key = queueKey(chunk);
+        State state = STATES.computeIfAbsent(scene, s -> new State());
+        java.util.BitSet done = state.swept.get(key);
+        if (done != null && done.cardinality() == ALL) return;
+        state.adopted.add(key);
+        state.queued.add(key);
+    }
+
+    /** Whether the current still has a chunk to sweep. */
+    static boolean pending(CalderaPreviewPacket scene, long chunk) {
+        State state = STATES.get(scene);
+        return state != null && state.queued.contains(queueKey(chunk));
+    }
+
+    /** How many of a chunk's columns are bedded in ash (0 to 256), for a far village's release. */
+    static int bedded(CalderaPreviewPacket scene, long chunk) {
+        State state = STATES.get(scene);
+        java.util.BitSet done = state == null ? null : state.swept.get(queueKey(chunk));
+        return done == null ? 0 : done.get(ASHED, ALL).cardinality();
+    }
+
+    private static void drop(State state, long key) {
+        state.adopted.remove(key);
+        state.queued.remove(key);
+        state.seen.remove(key);
+        state.waits.remove(key);
+    }
+
+    /**
+     * The queued chunk to sweep next: of those not looked at in the last {@link #REVISIT} ticks, the one nearest any
+     * player (the first found, with none on); {@code Long.MIN_VALUE} if every one was looked at lately.
+     */
+    private static long next(State state, java.util.List<ServerPlayer> players, long now) {
+        long best = Long.MIN_VALUE;
+        double bestD = Double.MAX_VALUE;
+        for (it.unimi.dsi.fastutil.longs.LongIterator it = state.queued.iterator(); it.hasNext(); ) {
+            long key = it.nextLong();
+            if (now - state.seen.getOrDefault(key, Long.MIN_VALUE / 2) < REVISIT) continue;
+            int cx = (int) (key >> 32), cz = (int) key;
+            // A far village's chunk is held loaded only for this: it goes first.
+            double d = players.isEmpty() || state.adopted.contains(key) ? 0 : Double.MAX_VALUE;
+            for (ServerPlayer p : players) {
+                if (d == 0) break;
+                double dx = cx * 16 + 8 - p.getX(), dz = cz * 16 + 8 - p.getZ();
+                d = Math.min(d, dx * dx + dz * dz);
+            }
+            if (d < bestD) {
+                best = key;
+                bestD = d;
+            }
+        }
+        return best;
     }
 
     /**
@@ -224,6 +363,15 @@ public final class CalderaFallout {
 
     private static long key(int cx, int cz) {
         return net.minecraft.world.level.ChunkPos.asLong(cx, cz);
+    }
+
+    /**
+     * The current's own key for a chunk given as the game's ({@link net.minecraft.world.level.ChunkPos#asLong}): its
+     * queue and swept columns are kept by x in the high half, the game's by z.
+     */
+    static long queueKey(long chunk) {
+        int cx = net.minecraft.world.level.ChunkPos.getX(chunk), cz = net.minecraft.world.level.ChunkPos.getZ(chunk);
+        return (long) cx << 32 | (cz & 0xFFFFFFFFL);
     }
 
     /**
@@ -252,7 +400,11 @@ public final class CalderaFallout {
             com.jeladastudios.ftsgeology.volcano.AshCasts.caught(e);
             e.invulnerableTime = 0;
             e.hurt(current, Math.max(1000f, e.getMaxHealth() * 4));
-            if (!e.isAlive()) died++;
+            if (!e.isAlive()) {
+                died++;
+                // In a chunk held loaded but not ticking its creatures (a far village's) a body never finishes dying.
+                if (!level.isPositionEntityTicking(e.blockPosition())) e.remove(net.minecraft.world.entity.Entity.RemovalReason.KILLED);
+            }
         }
         return died;
     }
@@ -442,7 +594,9 @@ public final class CalderaFallout {
             }
             if (TerrainProbe.isTreePart(s)) {
                 BlockState below = level.getBlockState(m.below());
-                boolean base = !below.isAir() && !TerrainProbe.isTreePart(below) && below.getFluidState().isEmpty();
+                // A stump stands on the ground itself: a log on planks or a wall's stone is a building's post.
+                boolean base = !TerrainProbe.isTreePart(below) && below.getFluidState().isEmpty()
+                        && com.jeladastudios.ftsgeology.quake.ShakingDamage.ground(below);
                 if (base && rng.nextFloat() < 0.12f) {
                     ground = y;
                     break;

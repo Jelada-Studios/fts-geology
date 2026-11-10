@@ -34,6 +34,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue ERUPTIONS_START_FIRES;     // default ON
     public static final ForgeConfigSpec.BooleanValue CALDERA_PREVIEW_IMPACTS;   // default ON
     public static final ForgeConfigSpec.BooleanValue CALDERA_BOMB_SCARS;        // default ON
+    public static final ForgeConfigSpec.BooleanValue CALDERA_FAR_VILLAGES;        // default true
     public static final ForgeConfigSpec.DoubleValue CALDERA_BOMB_AMOUNT;          // default 2; 1 = the eruption's own
     public static final ForgeConfigSpec.IntValue CALDERA_BOMB_SCAR_HEAL_DAYS;   // default 4; 0 = the scars never heal
     public static final ForgeConfigSpec.BooleanValue ASH_CASTS;                 // default ON
@@ -672,6 +673,13 @@ public final class GeyserConfig {
                         "scorched, and the bomb itself in the middle, a rough ball of rock up to three blocks round whose skin",
                         "still glows and cools to basalt in time. The craters stay. Off, the bombs leave the ground as it was.")
                 .define("calderaBombScars", true);
+        CALDERA_FAR_VILLAGES = b
+                .comment("Villages in the way of the caldera's current that no player is near (seen from kilometres off, as with",
+                        "Distant Horizons) are loaded a few chunks at a time as it comes, burnt and razed, their creatures killed,",
+                        "and let go again, so they are seen destroyed from afar. Only land already made and saved is touched; nothing",
+                        "is generated. Costs the server some half a second a village, spread over a minute. Off, they change only",
+                        "when a player goes there.")
+                .define("calderaFarVillages", true);
         CALDERA_BOMB_AMOUNT = b
                 .comment("How many volcanic bombs the caldera's eruption throws, as a share of its own (1): 2 twice as many",
                         "(some 670 that strike, and about 2400 more only to look at), up to 8. A real great eruption",
