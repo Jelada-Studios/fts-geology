@@ -184,7 +184,14 @@ public class SpringSourceBlockEntity extends BlockEntity {
         if (!GeyserConfig.SPRING_RENEWAL_ENABLED.get()) return;
         if ((server.getGameTime() + pos.hashCode()) % CHECK_INTERVAL != 0) return;
         // A spring in the ground an eruption boiled off and let down: dry for good, not refilled at its old level.
-        if (com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.boiled(server, be.siteX(), be.siteZ())) return;
+        if (com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.boiled(server, be.siteX(), be.siteZ())) {
+            // Kept with it: when the eruption is no more kept with the world, it does not wake at its old level.
+            if (!be.dormant) {
+                be.dormant = true;
+                be.setChanged();
+            }
+            return;
+        }
         // Never rebuild into ground a quake is still moving.
         if (QuakeQuiet.isQuiet(server, be.siteX(), be.siteZ())) return;
         // Nor while the ground round the pool is still being settled: the zone is let go at its deadline with the quake's

@@ -213,6 +213,10 @@ public class GeyserCoreBlockEntity extends BlockEntity {
             be.quench(server, pos);
             return;
         }
+        if (be.quenched && !be.cleared && server.getGameTime() % 20L == 0L) {
+            be.quenched = false;
+            be.setChanged();
+        }
         if (be.quenched) return;
 
         // Per-tick work: only the eruption jet needs sub-second resolution. It uses the mouth
@@ -742,7 +746,10 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         if (phase == Phase.ERUPTING) endEruption(level, pos, cachedMouth(level, pos));
         if (!quenched) {
             quenched = true;
+            steamLeft = 0;
             setChanged();
+            // Its spout and steam stop on the screens near too.
+            tellClients(level, cachedMouth(level, pos), true);
         }
         if (cleared || ventMouthY == UNKNOWN_MOUTH_Y) return;
         // Down the mouth's column from over the old mouth to the first ground that is neither deposit nor water, and
