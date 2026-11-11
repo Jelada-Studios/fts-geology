@@ -79,10 +79,22 @@ public final class ClientEruptions {
         if (level == null) return;
         Active was = ACTIVE.get(p.summit());
         // A new steam blast of a waking volcano: drawn as it is told (the first heard only counts them).
-        if (was != null && p.phase() == 3 && p.blasts() > was.state().blasts()) VolcanoSigns.blast(level, p);
+        if (was != null && (p.phase() == 3 || p.phase() == 1) && p.blasts() > was.state().blasts()) {
+            Minecraft mc = Minecraft.getInstance();
+            VolcanoSigns.blast(level, p, particleSetting(mc), Math.min(DRAW_RANGE, mc.gameRenderer.getDepthFar()));
+        }
         if (p.phase() == 0) ACTIVE.remove(p.summit());
         // The core stops beating when its chunk falls out of the range blocks tick in: the eruption it told of goes on.
         else ACTIVE.put(p.summit(), new Active(p, level.getGameTime() + Math.max(GRACE_TICKS, p.left()), level.getGameTime()));
+    }
+
+    /** The player's particle setting as a share of the full show. */
+    static double particleSetting(Minecraft mc) {
+        return switch (mc.options.particles().get()) {
+            case ALL -> 1.0;
+            case DECREASED -> 0.45;
+            case MINIMAL -> 0.15;
+        };
     }
 
     public static void flow(com.jeladastudios.ftsgeology.network.FlowPacket p) {
@@ -120,11 +132,7 @@ public final class ClientEruptions {
         long now = level.getGameTime();
         ACTIVE.values().removeIf(a -> now > a.expires());
         FLOWS.values().removeIf(v -> now > v.expires);
-        double setting = switch (mc.options.particles().get()) {
-            case ALL -> 1.0;
-            case DECREASED -> 0.45;
-            case MINIMAL -> 0.15;
-        };
+        double setting = particleSetting(mc);
         Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
         // Past the far plane nothing is drawn, whatever the fog does.
         double drawn = Math.min(DRAW_RANGE, mc.gameRenderer.getDepthFar());
@@ -267,12 +275,22 @@ public final class ClientEruptions {
                             0.3, 0.2, rng, wx * 0.02, 0.2, wz * 0.02);
                 }
             }
-            VolcanoSigns.ashPuffs(level, p, sx, sy, sz, lod, rng);
+            VolcanoSigns.ashPuffs(level, p, sx, sy, sz, lod, setting, rng);
             return;
         }
         if (p.phase() == 1) {
-            // Rumbling: a dark throat and no column yet.
-            spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 3 * lod, sx, sy + 1.5, sz, 0.8, 0.5, rng, wx * 0.02, 0.10, wz * 0.02);
+            // Rumbling: a dark throat and no column yet, the waking's last signs at their height (never less than its
+            // last restless second): fumaroles hard at it (quiet before a Plinian eruption), ash puffing.
+            spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 3.6 * lod, sx, sy + 1.5, sz, 1.8, 0.5, rng, wx * 0.02, 0.14, wz * 0.02);
+            if (dist < 256) {
+                double surge = p.plinian() ? 0.3 : 4;
+                for (long f : p.fumaroles()) {
+                    BlockPos v = BlockPos.of(f);
+                    spawn(level, ModParticles.VENT_SMOKE.get(), 1.2 * surge * lod, v.getX() + 0.5, v.getY() + 2.2, v.getZ() + 0.5,
+                            0.3, 0.2, rng, wx * 0.02, 0.2, wz * 0.02);
+                }
+            }
+            VolcanoSigns.ashPuffs(level, p, sx, sy, sz, lod, setting, rng);
             return;
         }
 

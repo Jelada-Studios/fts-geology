@@ -172,6 +172,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
      * the moment it would have erupted, the eruption's scene begins instead and its summit is blown off.
      */
     private boolean plinian;
+    /** This waking has had its Plinian draw (saved): a reload or a hold half way through does not draw it again. */
+    private boolean plinianDrawn;
     /** How far its waking has gone (0 to 1) and how many steam blasts it has thrown, for its signs (not saved). */
     private float unrest;
     private int blasts;
@@ -464,7 +466,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 new com.jeladastudios.ftsgeology.network.EruptionPacket(summit, code, magnitude,
                         (float) wind[0], (float) wind[1], GeyserConfig.VOLCANIC_ASHFALL.get(), fumaroles,
                         eruptionTicks, phase == Phase.ERUPTING ? Math.max(0, timer) : 0, explosive(level, summit),
-                        restless && phase == Phase.DORMANT ? unrest : 0, plinian, blasts));
+                        phase == Phase.RUMBLING ? 1f : restless && phase == Phase.DORMANT ? unrest : 0, plinian, blasts));
     }
 
     /** How far a live volcano's deep rumble is heard, blocks. */
@@ -525,12 +527,22 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 if (quake != 0L && quake > be.rebuiltFor) be.rebuildAfterQuake(server, pos, quake);
                 be.refillAfterQuake(server, pos);
                 be.sweepMissedGround(server, summit);
-                if (!hasLava(server, pos)) return; // dead until it has lava again
+                if (!hasLava(server, pos)) {
+                    // Dead until it has lava again: a waking stops where it was, and its signs with it.
+                    if (be.restless) {
+                        be.restless = false;
+                        be.unrest = 0;
+                        com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.settle(summit);
+                        be.broadcastEruption(server, summit);
+                    }
+                    return;
+                }
                 // Eruptions switched off, or held back for a lesson: it sleeps on with its lazy smoke, its clock
                 // stopped, no swarm and no quake to wake it. Its crater still breathes gas, which volcanicGas governs.
                 if (!GeyserConfig.VOLCANO_ERUPTIONS.get() || com.jeladastudios.ftsgeology.quake.NaturalHazards.held()) {
                     if (be.restless) {
                         be.restless = false;
+                        be.unrest = 0;
                         com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.settle(summit);
                         be.broadcastEruption(server, summit);
                     }
@@ -552,16 +564,20 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                     if (!be.restless) {
                         be.restless = true;
                         // Drawn once a waking: one already drawn (kept with the core) is not drawn again on a reload.
-                        if (!be.plinian) {
+                        if (!be.plinian && !be.plinianDrawn) {
+                            be.plinianDrawn = true;
                             be.plinian = be.plinianDue(server, summit);
-                            // Its waking drawn out to its own length, from the start.
-                            if (be.plinian) {
+                            // Its waking drawn out to its own length, from the start (a waking taken up late, as an old
+                            // world's, keeps its own end).
+                            if (be.plinian && be.timer > window - 40) {
                                 be.timer = Math.max(be.timer, plinianUnrestTicks());
                                 unrest = 0;
                             }
+                            be.setChanged();
                         }
                         com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano at {} is restless: a swarm under it, eruption in about {} s",
                                 pos, be.timer / 20);
+                        be.unrest = (float) unrest;
                         be.broadcastEruption(server, summit);
                     }
                     com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.tick(server, summit, be.magnitude, unrest, true);
@@ -593,6 +609,11 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 be.idleSmoke(server, summit, 1.0f, true); // building: heavier smoke from pool + all vents
                 com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.tick(server, summit, be.magnitude, 1.0, true);
                 com.jeladastudios.ftsgeology.volcano.VolcanicGas.seep(server, summit, be.craterR, be.magnitude, be.surfaceVents);
+                // Its steam blasts go on to the end, as often as at the waking's last.
+                if (server.random.nextDouble() < 0.048 * (be.plinian ? 2.5 : 1) * (be.explosive(server, summit) ? 1 : 0.4)) {
+                    be.blasts++;
+                    be.broadcastEruption(server, summit);
+                }
                 be.timer -= 20;
                 if (be.timer <= 0 && be.plinian) {
                     be.plinian = false;
@@ -603,6 +624,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                         be.phase = Phase.DORMANT;
                         be.timer = Math.max(1, dormantRoll(server) * 3);
                         be.restless = false;
+                        be.plinianDrawn = false;
+                        be.unrest = 0;
                         com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.settle(summit);
                         be.broadcastEruption(server, summit);
                         return;
@@ -674,6 +697,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                             com.jeladastudios.ftsgeology.volcano.AshLoad.summary());
                     com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.settle(summit);
                     be.restless = false;
+                    be.plinianDrawn = false;
+                    be.unrest = 0;
                     be.phase = Phase.DORMANT;
                     be.timer = be.sealed ? sealedRoll(server) : dormantRoll(server);
                     be.broadcastEruption(server, summit);   // tells the client it is over
@@ -770,6 +795,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         if (soilReach > 0) tag.putInt("SoilReach", soilReach);
         if (fieldPending) tag.putBoolean(FIELD_PENDING, true);
         if (plinian) tag.putBoolean("Plinian", true);
+        if (plinianDrawn) tag.putBoolean("PlinianDrawn", true);
     }
 
     @Override
@@ -816,6 +842,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         }
         fieldPending = tag.getBoolean(FIELD_PENDING);
         plinian = tag.getBoolean("Plinian");
+        plinianDrawn = tag.getBoolean("PlinianDrawn");
     }
 
     /**
