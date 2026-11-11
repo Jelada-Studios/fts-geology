@@ -323,7 +323,7 @@ public final class CalderaAftermath {
         if (found == null) return null;
         return new CalderaPreviewPacket(level.dimension().location(), found.origin, found.start, found.seed,
                 found.windX, found.windZ, true, found.scale, found.turn,
-                GeyserConfig.CALDERA_BOMB_AMOUNT.get().floatValue());
+                GeyserConfig.CALDERA_BOMB_AMOUNT.get().floatValue(), BombMarks.of(level));
     }
 
     /** {@code /geology caldera_preview stop}: an eruption stopped by hand leaves no aftermath on land loaded later. */

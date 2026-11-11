@@ -7,16 +7,38 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 
+import java.util.List;
 import java.util.function.Supplier;
 
 /**
  * A visual-only eruption snapshot. Stop packets use the same dimension and no live scene. {@code ringScale} and
  * {@code ringTurn} lay its ring fracture: 1 and no turn (NaN) the preview's own, as wide as CalderaScene.RING and lying
- * east-west; Yellowstone's its own caldera's size and lie.
+ * east-west; Yellowstone's its own caldera's size and lie. {@code marks} are the bombs marked by hand
+ * ({@code /geology bombs mark}), each thrown from the nearest open vent to come down at its place at its moment.
  */
 public record CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, long startTick, long seed,
                                    float windX, float windZ, boolean active, float ringScale, float ringTurn,
-                                   float bombAmount) {
+                                   float bombAmount, List<Mark> marks) {
+
+    /** The most marked bombs one eruption is sent. */
+    public static final int MAX_MARKS = 64;
+
+    /**
+     * A bomb marked by hand: where it comes down (the block over the ground there, x y z), how big it is (0 to 1, as
+     * the eruption's own) and when, seconds after the main blast.
+     */
+    public record Mark(int x, int y, int z, float size, float seconds) {}
+
+    public CalderaPreviewPacket {
+        marks = marks == null ? List.of() : List.copyOf(marks.subList(0, Math.min(MAX_MARKS, marks.size())));
+    }
+
+    /** With no bombs marked by hand. */
+    public CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, long startTick, long seed,
+                                float windX, float windZ, boolean active, float ringScale, float ringTurn,
+                                float bombAmount) {
+        this(dimension, origin, startTick, seed, windX, windZ, active, ringScale, ringTurn, bombAmount, List.of());
+    }
 
     /** The preview's own ring. */
     public CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, long startTick, long seed,
@@ -46,11 +68,28 @@ public record CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, 
         buf.writeFloat(packet.ringScale);
         buf.writeFloat(packet.ringTurn);
         buf.writeFloat(packet.bombAmount);
+        buf.writeVarInt(packet.marks.size());
+        for (Mark m : packet.marks) {
+            buf.writeInt(m.x());
+            buf.writeInt(m.y());
+            buf.writeInt(m.z());
+            buf.writeFloat(m.size());
+            buf.writeFloat(m.seconds());
+        }
     }
 
     public static CalderaPreviewPacket decode(FriendlyByteBuf buf) {
-        return new CalderaPreviewPacket(buf.readResourceLocation(), buf.readBlockPos(), buf.readLong(),
-                buf.readLong(), buf.readFloat(), buf.readFloat(), buf.readBoolean(), buf.readFloat(), buf.readFloat(), buf.readFloat());
+        ResourceLocation dimension = buf.readResourceLocation();
+        BlockPos origin = buf.readBlockPos();
+        long startTick = buf.readLong(), seed = buf.readLong();
+        float windX = buf.readFloat(), windZ = buf.readFloat();
+        boolean active = buf.readBoolean();
+        float ringScale = buf.readFloat(), ringTurn = buf.readFloat(), bombAmount = buf.readFloat();
+        int n = Math.min(MAX_MARKS, buf.readVarInt());
+        java.util.ArrayList<Mark> marks = new java.util.ArrayList<>(n);
+        for (int i = 0; i < n; i++) marks.add(new Mark(buf.readInt(), buf.readInt(), buf.readInt(), buf.readFloat(), buf.readFloat()));
+        return new CalderaPreviewPacket(dimension, origin, startTick, seed, windX, windZ, active, ringScale, ringTurn,
+                bombAmount, marks);
     }
 
     public static void handle(CalderaPreviewPacket packet, Supplier<NetworkEvent.Context> context) {
