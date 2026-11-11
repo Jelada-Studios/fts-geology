@@ -54,6 +54,9 @@ public final class SummitBlast {
         long seed, at;
         final LongSet done = new LongOpenHashSet();
         boolean complete;
+        /** The chunk being cut and the next row of it (not saved: a row cut again only reads what is already down). */
+        long cursorKey = Long.MIN_VALUE;
+        int cursorRow;
     }
 
     /** The new top of a column {@code dx, dz} blocks from the summit, or Integer.MAX_VALUE where nothing is cut. */
@@ -118,10 +121,19 @@ public final class SummitBlast {
     /** Whether no summit in the level has been planned to blow for {@code ticks} (the gap between Plinian eruptions). */
     public static boolean gapPassed(ServerLevel level, long ticks) {
         long now = level.getGameTime();
-        for (Blown b : Store.of(level).all) {
+        Store s = Store.of(level);
+        if (s.reserved != Long.MIN_VALUE && now - s.reserved < ticks) return false;
+        for (Blown b : s.all) {
             if (now - b.at < ticks) return false;
         }
         return true;
+    }
+
+    /** A Plinian eruption drawn now (a volcano waking for one): the gap to the next is counted from here. */
+    public static void reserve(ServerLevel level) {
+        Store s = Store.of(level);
+        s.reserved = level.getGameTime();
+        s.setDirty();
     }
 
     /** Whether a summit within a crater's width of x, z has been blown (or is to be): it is not raised again. */
@@ -163,7 +175,13 @@ public final class SummitBlast {
                     left = true;
                     if (System.nanoTime() - began > BUDGET) return;
                     if (!level.hasChunk(cx, cz) || !CalderaAftermath.ringLoaded(level, cx, cz)) continue;
-                    cutChunk(level, b, cx, cz);
+                    // A row of the chunk at a time, to the tick's budget: one chunk cut whole held a tick up.
+                    if (b.cursorKey != key) {
+                        b.cursorKey = key;
+                        b.cursorRow = 0;
+                    }
+                    if (!cutChunk(level, b, cx, cz, began)) return;
+                    b.cursorKey = Long.MIN_VALUE;
                     b.done.add(key);
                     s.setDirty();
                 }
@@ -182,21 +200,33 @@ public final class SummitBlast {
         return Math.hypot(nx - b.x, nz - b.z) <= REACH;
     }
 
-    /** Cuts a chunk's columns down to the new summit's surface. */
-    private static void cutChunk(ServerLevel level, Blown b, int cx, int cz) {
+    /**
+     * Cuts a chunk's columns down to the new summit's surface, from the row its cursor is at, a row at a time to the
+     * tick's budget from {@code began}.
+     *
+     * @return whether the whole chunk is cut
+     */
+    private static boolean cutChunk(ServerLevel level, Blown b, int cx, int cz, long began) {
         LongSet built = com.jeladastudios.ftsgeology.quake.PlayerBuilt.inChunk(level, cx, cz);
         net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunk(cx, cz);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         BlockState air = Blocks.AIR.defaultBlockState(), tuff = Blocks.TUFF.defaultBlockState();
-        for (int dx = 0; dx < 16; dx++) {
+        for (int dx = b.cursorRow; dx < 16; dx++) {
+            if (dx > b.cursorRow && System.nanoTime() - began > BUDGET) {
+                b.cursorRow = dx;
+                return false;
+            }
             for (int dz = 0; dz < 16; dz++) {
                 int x = cx * 16 + dx, z = cz * 16 + dz;
                 int g = cut(b.top, b.depth, b.seed, x, z, x - b.x, z - b.z);
                 if (g == Integer.MAX_VALUE) continue;
                 int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+                // The summit's middle: a volcano's core left under the new floor keeps only what the cut left of its
+                // crater and vents.
+                if (x == b.x && z == b.z) fixCoreBelow(level, b, g);
                 if (top <= g) continue;
                 boolean player = false;
-                for (int y = g + 1; y <= top && !player; y++) player = built.contains(BlockPos.asLong(x, y, z));
+                for (int y = g; y <= top && !player; y++) player = built.contains(BlockPos.asLong(x, y, z));
                 if (player) continue;
                 BlockPos core = null;
                 for (int y = top; y > g; y--) {
@@ -210,22 +240,74 @@ public final class SummitBlast {
                     }
                     set(level, chunk, m, air);
                 }
-                if (core != null) moveCore(level, core, new BlockPos(x, g - 1, z));
+                if (core != null) moveCore(level, b, core, new BlockPos(x, g - 1, z));
                 // The new ground: tuff, the vent glowing in the middle of the bowl.
                 BlockState floor = level.getBlockState(m.set(x, g, z));
-                if (!floor.isAir() && floor.getFluidState().isEmpty() && !floor.is(Blocks.BEDROCK)) {
+                if (!floor.isAir() && floor.getFluidState().isEmpty() && !floor.is(Blocks.BEDROCK) && !floor.hasBlockEntity()) {
                     double r = Math.hypot(x - b.x, z - b.z);
                     set(level, chunk, m, r < 5 ? Blocks.MAGMA_BLOCK.defaultBlockState() : tuff);
                 }
             }
         }
+        return true;
     }
 
-    /** A volcano's core moved, with all it keeps, to {@code to}; lava over it for its vent. */
-    private static void moveCore(ServerLevel level, BlockPos from, BlockPos to) {
+    /** A volcano's core in the summit's middle under the new floor (not in the cut's way): its cells put right. */
+    private static void fixCoreBelow(ServerLevel level, Blown b, int g) {
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int y = g; y > g - 96 && y > level.getMinBuildHeight(); y--) {
+            var be = level.getBlockEntity(m.set(b.x, y, b.z));
+            if (be instanceof com.jeladastudios.ftsgeology.blockentity.VolcanoCoreBlockEntity) {
+                CompoundTag kept = be.saveWithoutMetadata();
+                if (keepCut(b, kept, null)) {
+                    be.load(kept);
+                    be.setChanged();
+                }
+                return;
+            }
+        }
+    }
+
+    /**
+     * A core's record of its crater lake, vents, fumaroles and seal, cut to what the blast left: cells now in the air
+     * over the new ground dropped (an eruption laid lava back on them, hanging over the bowl), the new vent
+     * ({@code vent}, if moved) its lake.
+     *
+     * @return whether anything changed
+     */
+    static boolean keepCut(Blown b, CompoundTag tag, BlockPos vent) {
+        boolean changed = false;
+        for (String key : new String[]{"MoltenCells", "SurfaceVents", "Fumaroles", "SealCells"}) {
+            long[] cells = tag.getLongArray(key);
+            it.unimi.dsi.fastutil.longs.LongArrayList kept = new it.unimi.dsi.fastutil.longs.LongArrayList();
+            for (long c : cells) {
+                BlockPos p = BlockPos.of(c);
+                int g = cut(b.top, b.depth, b.seed, p.getX(), p.getZ(), p.getX() - b.x, p.getZ() - b.z);
+                if (g == Integer.MAX_VALUE || p.getY() <= g) kept.add(c);
+            }
+            if (key.equals("MoltenCells") && vent != null) kept.add(vent.asLong());
+            if (kept.size() != cells.length || vent != null && key.equals("MoltenCells")) {
+                tag.putLongArray(key, kept.toLongArray());
+                changed = true;
+            }
+        }
+        // A seal with nothing left to seal: the crater open.
+        if (tag.getBoolean("Sealed") && tag.getLongArray("SealCells").length == 0) {
+            tag.putBoolean("Sealed", false);
+            changed = true;
+        }
+        return changed;
+    }
+
+    /**
+     * A volcano's core moved, with all it keeps, to {@code to}; lava over it for its vent, its crater and vents cut to
+     * what is left ({@link #keepCut}).
+     */
+    private static void moveCore(ServerLevel level, Blown b, BlockPos from, BlockPos to) {
         var be = level.getBlockEntity(from);
         if (be == null) return;
         CompoundTag kept = be.saveWithoutMetadata();
+        keepCut(b, kept, to.above());
         BlockState state = level.getBlockState(from);
         level.removeBlockEntity(from);
         level.setBlock(from, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
@@ -252,6 +334,8 @@ public final class SummitBlast {
 
     static final class Store extends SavedData {
         final List<Blown> all = new ArrayList<>();
+        /** When a Plinian eruption was last drawn (a volcano waking for one), game tick; MIN_VALUE none. */
+        long reserved = Long.MIN_VALUE;
 
         static Store of(ServerLevel level) {
             return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_blown_summits");
@@ -272,6 +356,7 @@ public final class SummitBlast {
                 for (long k : c.getLongArray("Done")) b.done.add(k);
                 s.all.add(b);
             }
+            if (tag.contains("Reserved")) s.reserved = tag.getLong("Reserved");
             return s;
         }
 
@@ -292,6 +377,7 @@ public final class SummitBlast {
                 list.add(c);
             }
             tag.put("Summits", list);
+            if (reserved != Long.MIN_VALUE) tag.putLong("Reserved", reserved);
             return tag;
         }
     }

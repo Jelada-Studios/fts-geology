@@ -540,7 +540,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                     unrest = 1.0 - be.timer / (double) window;
                     if (!be.restless) {
                         be.restless = true;
-                        be.plinian = be.plinianDue(server, summit);
+                        // Drawn once a waking: one already drawn (kept with the core) is not drawn again on a reload.
+                        if (!be.plinian) be.plinian = be.plinianDue(server, summit);
                         com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano at {} is restless: a swarm under it, eruption in about {} s",
                                 pos, be.timer / 20);
                         be.broadcastEruption(server, summit);
@@ -566,17 +567,20 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 be.idleSmoke(server, summit, 1.0f, true); // building: heavier smoke from pool + all vents
                 com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.tick(server, summit, be.magnitude, 1.0, true);
                 com.jeladastudios.ftsgeology.volcano.VolcanicGas.seep(server, summit, be.craterR, be.magnitude, be.surfaceVents);
-                if ((be.timer -= 20) <= 0 && be.plinian) {
-                    // The great eruption instead of its usual one: the scene, its summit blown off; then a long sleep.
+                be.timer -= 20;
+                if (be.timer <= 0 && be.plinian) {
                     be.plinian = false;
-                    be.phase = Phase.DORMANT;
-                    be.timer = Math.max(1, dormantRoll(server) * 3);
-                    be.restless = false;
-                    com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.settle(summit);
-                    com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.plinianNatural(server, summit);
                     be.setChanged();
-                    be.broadcastEruption(server, summit);
-                    return;
+                    // The great eruption instead of its usual one: the scene, its summit blown off; then a long sleep.
+                    // Not while another eruption's scene runs: then its usual one.
+                    if (com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.plinianNatural(server, summit)) {
+                        be.phase = Phase.DORMANT;
+                        be.timer = Math.max(1, dormantRoll(server) * 3);
+                        be.restless = false;
+                        com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.settle(summit);
+                        be.broadcastEruption(server, summit);
+                        return;
+                    }
                 }
                 if (be.timer <= 0) {
                     be.phase = Phase.ERUPTING;
@@ -800,6 +804,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         long gap = (long) (GeyserConfig.STRATO_PLINIAN_GAP_DAYS.get() * 24_000);
         if (!com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.gapPassed(level, gap)) return false;
         if (level.random.nextDouble() >= chance) return false;
+        // Its gap counted from now: another volcano waking in the next minutes does not draw one too.
+        com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.reserve(level);
         com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano at {} wakes for a Plinian eruption", summit);
         net.minecraft.network.chat.Component told = net.minecraft.network.chat.Component.translatable(
                 "message.fts_geology.plinian.coming", summit.getX(), summit.getZ()).withStyle(net.minecraft.ChatFormatting.GOLD);
