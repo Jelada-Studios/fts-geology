@@ -40,7 +40,16 @@ public final class SeismicNetwork {
                         FaultType type, double magnitude, double depthMetres, long gameTime, boolean volcanic, boolean blast) {}
 
     private static final List<Event> LOG = new ArrayList<>();
-    private static long nextId = 1L;
+    /**
+     * The next event's id: counted on from the clock at the server's start, so a session's ids are all higher than any
+     * before it. A station keeps the last id it worked through with the world; counted from 1 each session, a station
+     * read nothing after a restart until the new ids passed its old one.
+     */
+    private static long nextId = firstId();
+
+    private static long firstId() {
+        return System.currentTimeMillis() * 1_000L;
+    }
 
     /** Files an earthquake. Called from the quake itself, once, on the server thread. */
     public static synchronized void record(ServerLevel level, BlockPos at, FaultType type,
@@ -87,6 +96,6 @@ public final class SeismicNetwork {
 
     public static synchronized void clear() {
         LOG.clear();
-        nextId = 1L;
+        nextId = Math.max(nextId, firstId());
     }
 }

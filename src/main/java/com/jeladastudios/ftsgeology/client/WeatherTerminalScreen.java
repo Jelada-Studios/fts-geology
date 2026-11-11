@@ -41,6 +41,11 @@ public class WeatherTerminalScreen extends Screen {
     private int tab, left, top, ticks, scroll;
     private net.minecraft.client.gui.components.EditBox nameBox;
     private net.minecraft.client.gui.components.Button back;
+    /**
+     * Whether the page of stations lists the seismographs in the order they picked up the newest earthquake (the first
+     * first) rather than the nearest first. Kept while the game runs: moving between stations opens a new screen.
+     */
+    private static boolean byArrival;
 
     private WeatherTerminalScreen(BlockPos pos, CompoundTag data, int tab) {
         super(Component.translatable("gui.fts_geology.terminal.title"));
@@ -76,7 +81,45 @@ public class WeatherTerminalScreen extends Screen {
         back = via == null ? null : addRenderableWidget(net.minecraft.client.gui.components.Button.builder(
                 Component.translatable("gui.fts_geology.station.back"), b -> StationUi.open(via, via))
                 .bounds(left + 12, by - 1, font.width(Component.translatable("gui.fts_geology.station.back")) + 12, 14).build());
+        // The order of the list: the nearest first, or the newest quake's first arrival first.
+        int ow = Math.max(font.width(Component.translatable("gui.fts_geology.station.order.arrival")),
+                font.width(Component.translatable("gui.fts_geology.station.order.distance"))) + 12;
+        addRenderableWidget(net.minecraft.client.gui.components.Button.builder(orderLabel(), b -> {
+            byArrival = !byArrival;
+            scroll = 0;
+            b.setMessage(orderLabel());
+        }).bounds(orderX(ow), by - 1, ow, 14).build());
         showWidgets();
+    }
+
+    /** Where the order button goes: at the right, clear of the name box's Save button where there is one. */
+    private int orderX(int ow) {
+        int x = left + W - 12 - ow;
+        if (nameBox != null) {
+            int saveEnd = nameBox.getX() + nameBox.getWidth() + 4
+                    + font.width(Component.translatable("gui.fts_geology.station.save")) + 12;
+            x = Math.max(x, saveEnd + 4);
+        }
+        return x;
+    }
+
+    private static Component orderLabel() {
+        return Component.translatable(byArrival ? "gui.fts_geology.station.order.arrival" : "gui.fts_geology.station.order.distance");
+    }
+
+    /**
+     * The stations as the list shows them: as the server sent them, the nearest first; or, ordered by arrival, the
+     * seismographs that picked up the newest quake first, in the order its P wave reached them, then the rest.
+     */
+    private java.util.List<CompoundTag> rowsInOrder() {
+        ListTag list = data.getList("Stations", Tag.TAG_COMPOUND);
+        java.util.List<CompoundTag> out = new java.util.ArrayList<>(list.size());
+        for (int i = 0; i < list.size(); i++) out.add(list.getCompound(i));
+        if (byArrival) {
+            // A stable sort: the unranked keep their nearest-first order after the ranked.
+            out.sort(java.util.Comparator.comparingInt(c -> c.contains("Rank") ? c.getInt("Rank") : Integer.MAX_VALUE));
+        }
+        return out;
     }
 
     /** The name box and the way back are on the page of stations only. */
@@ -210,32 +253,42 @@ public class WeatherTerminalScreen extends Screen {
      * opens one. Under them, the box to rename this station, or the way back from afar.
      */
     private void stations(GuiGraphics g, int x, int y, int w, int h, int mx, int my) {
-        ListTag list = data.getList("Stations", Tag.TAG_COMPOUND);
+        java.util.List<CompoundTag> list = rowsInOrder();
         BlockPos from = StationUi.terminal(pos, data);
         int lw = w / 2 + 30, rows = listRows();
         if (list.isEmpty()) {
             g.drawString(font, Component.translatable("gui.fts_geology.station.none"), x + 6, y + 6, DIM, false);
         }
         for (int i = 0; i < rows && scroll + i < list.size(); i++) {
-            CompoundTag c = list.getCompound(scroll + i);
+            CompoundTag c = list.get(scroll + i);
             BlockPos p = new BlockPos(c.getInt("X"), c.getInt("Y"), c.getInt("Z"));
             int ry = y + 4 + i * ROW;
             boolean here = p.equals(pos), hover = mx >= x + 2 && mx < x + lw && my >= ry - 1 && my < ry + ROW - 1;
+            int rank = c.contains("Rank") ? c.getInt("Rank") : 0;
+            // The first to pick up the newest quake: a gold band under its row.
+            if (rank == 1) g.fill(x + 2, ry - 1, x + lw, ry + ROW - 1, 0xFF4A3F1E);
             if (here || hover) g.fill(x + 2, ry - 1, x + lw, ry + ROW - 1, here ? 0xFF2B4652 : 0xFF243844);
             boolean seismo = "SEISMOGRAPH".equals(c.getString("Kind"));
             g.drawString(font, seismo ? "S" : "M", x + 5, ry + 1, seismo ? WARN : PRESSURE, false);
             String kindKey = seismo ? "gui.fts_geology.station.seismograph" : "gui.fts_geology.station.terminal";
             String name = StationUi.name(c, kindKey, p).getString();
+            // Its place in the order the newest quake came in: the first, or how long after it.
+            if (rank > 0) name = rank + ". " + name;
             int dx = p.getX() - from.getX(), dz = p.getZ() - from.getZ();
             int far = (int) Math.round(Math.sqrt((double) dx * dx + (double) dz * dz));
             String where = p.equals(from) ? Component.translatable("gui.fts_geology.station.this").getString()
                     : far + " " + Component.translatable("prospect.fts_geology.dir."
                     + com.jeladastudios.ftsgeology.instrument.Prospecting.bearingOf(dx, dz)).getString();
+            if (byArrival && rank > 0) {
+                where = rank == 1 ? Component.translatable("gui.fts_geology.station.first").getString()
+                        : Component.translatable("gui.fts_geology.station.lag", String.format(java.util.Locale.ROOT, "%.1f",
+                        com.jeladastudios.ftsgeology.instrument.ArrivalOrder.lagSeconds(c.getLong("Lag"), 0))).getString();
+            }
             long age = c.getLong("Age");
             boolean live = c.getBoolean("Live");
             int whereW = font.width(where);
-            g.drawString(font, font.plainSubstrByWidth(name, lw - 30 - whereW), x + 14, ry + 1, TEXT, false);
-            g.drawString(font, where, x + lw - 12 - whereW, ry + 1, DIM, false);
+            g.drawString(font, font.plainSubstrByWidth(name, lw - 30 - whereW), x + 14, ry + 1, rank == 1 ? SUN : TEXT, false);
+            g.drawString(font, where, x + lw - 12 - whereW, ry + 1, rank == 1 ? SUN : DIM, false);
             g.fill(x + lw - 7, ry + 3, x + lw - 3, ry + 7, live ? GOOD : age < 0 ? FAINT : 0xFF8C7A3A);
         }
         if (list.size() > rows) {
@@ -249,22 +302,24 @@ public class WeatherTerminalScreen extends Screen {
         frame(g, mx0, my0, size, size, FAINT);
         int half = size / 2;
         double reach = 64;
-        for (int i = 0; i < list.size(); i++) {
-            CompoundTag c = list.getCompound(i);
+        for (CompoundTag c : list) {
             reach = Math.max(reach, Math.hypot(c.getInt("X") - from.getX(), c.getInt("Z") - from.getZ()) * 1.1);
         }
         g.fill(mx0 + half, my0 + 3, mx0 + half + 1, my0 + size - 3, 0xFF22333D);
         g.fill(mx0 + 3, my0 + half, mx0 + size - 3, my0 + half + 1, 0xFF22333D);
         g.drawString(font, "N", mx0 + half - 2, my0 + 2, FAINT, false);
         Component hoverName = null;
-        for (int i = 0; i < list.size(); i++) {
-            CompoundTag c = list.getCompound(i);
+        for (CompoundTag c : list) {
             int px = mx0 + half + (int) Math.round((c.getInt("X") - from.getX()) / reach * (half - 4));
             int pz = my0 + half + (int) Math.round((c.getInt("Z") - from.getZ()) / reach * (half - 4));
             boolean seismo = "SEISMOGRAPH".equals(c.getString("Kind"));
             BlockPos p = new BlockPos(c.getInt("X"), c.getInt("Y"), c.getInt("Z"));
+            int rank = c.contains("Rank") ? c.getInt("Rank") : 0;
+            // The first to pick up the newest quake ringed in gold, the next few numbered.
+            if (rank == 1) frame(g, px - 4, pz - 4, 9, 9, SUN);
             if (p.equals(pos)) g.fill(px - 3, pz - 3, px + 4, pz + 4, TEXT);
             g.fill(px - 2, pz - 2, px + 3, pz + 3, seismo ? WARN : PRESSURE);
+            if (rank > 1 && rank <= 5) g.drawString(font, Integer.toString(rank), px + 4, pz - 3, SUN, false);
             if (Math.abs(mx - px) <= 3 && Math.abs(my - pz) <= 3) {
                 hoverName = StationUi.name(c, seismo ? "gui.fts_geology.station.seismograph" : "gui.fts_geology.station.terminal", p);
             }
@@ -277,13 +332,14 @@ public class WeatherTerminalScreen extends Screen {
 
     /** The station under the mouse in the list or on the map, or null. */
     private BlockPos stationAt(double mx, double my) {
+        java.util.List<CompoundTag> rowsShown = rowsInOrder();
         ListTag list = data.getList("Stations", Tag.TAG_COMPOUND);
         int x = left + 8, y = top + 40, w = W - 16, h = H - 48;
         int lw = w / 2 + 30, rows = listRows();
-        for (int i = 0; i < rows && scroll + i < list.size(); i++) {
+        for (int i = 0; i < rows && scroll + i < rowsShown.size(); i++) {
             int ry = y + 4 + i * ROW;
             if (mx >= x + 2 && mx < x + lw && my >= ry - 1 && my < ry + ROW - 1) {
-                CompoundTag c = list.getCompound(scroll + i);
+                CompoundTag c = rowsShown.get(scroll + i);
                 return new BlockPos(c.getInt("X"), c.getInt("Y"), c.getInt("Z"));
             }
         }
