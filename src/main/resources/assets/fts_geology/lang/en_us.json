@@ -1071,6 +1071,8 @@
   "gui.fts_geology.station.order.arrival": "By arrival",
   "gui.fts_geology.station.first": "first",
   "gui.fts_geology.station.lag": "+%s s",
+  "gui.fts_geology.station.quake": "Last quake M%s, %s ago",
+  "gui.fts_geology.station.read_by": "read by %s stations",
   "gui.fts_geology.station.live": "live",
   "gui.fts_geology.station.never": "not read yet",
   "gui.fts_geology.station.ago": "read %s ago",
