@@ -57,6 +57,15 @@ public final class CalderaSight {
     public record Current(double frontX, double frontZ, double left, double turnCos, double turnSin, Ground ground) {}
 
     /**
+     * The main column's own look, units (EruptionProfile): its radius at the vent, its jet's top (0 none), and how far
+     * under the origin its vent stands now.
+     */
+    public record Column(double base, double jet, double drop) {
+        /** The caldera's: a column BASE wide at the origin, no jet. */
+        public static final Column CALDERA = new Column(0.30, 0, 0);
+    }
+
+    /**
      * As {@link #throughCloud(double, double, double, double, double, double, double, double, double, double, double,
      * double)}, the ground current's cloud too ({@code current}, none if null): a bomb seen from inside the current, or
      * through it, is hidden in its ash as the cloud is drawn over it.
@@ -74,12 +83,20 @@ public final class CalderaSight {
     public static float throughCloud(double ex, double ey, double ez, double px, double py, double pz,
                                      double top, double linger, double umbrella, double driftX, double driftZ,
                                      double opacity, Current current, double unit) {
+        return throughCloud(ex, ey, ez, px, py, pz, top, linger, umbrella, driftX, driftZ, opacity, current, unit,
+                Column.CALDERA);
+    }
+
+    /** The same with the column's own look ({@code shape}). */
+    public static float throughCloud(double ex, double ey, double ez, double px, double py, double pz,
+                                     double top, double linger, double umbrella, double driftX, double driftZ,
+                                     double opacity, Current current, double unit, Column shape) {
         if (opacity <= 0) return 1;
         double covered = 0;
         for (int k = 0; k < CLOUD_SAMPLES; k++) {
             double f = (k + 0.5) / CLOUD_SAMPLES * 0.93;
             double x = (ex + (px - ex) * f) / unit, y = (ey + (py - ey) * f) / unit, z = (ez + (pz - ez) * f) / unit;
-            double inside = Math.max(column(x, y, z, top / unit, linger, driftX / unit, driftZ / unit),
+            double inside = Math.max(column(x, y, z, top / unit, linger, driftX / unit, driftZ / unit, shape),
                     umbrella(x, y, z, umbrella / unit, driftX / unit, driftZ / unit));
             if (current != null) inside = Math.max(inside, surge(x, y, z, current, unit));
             // A soft edge some 40 blocks deep, so a trail slipping behind the column fades rather than winks out.
@@ -91,13 +108,22 @@ public final class CalderaSight {
 
     /** How far inside the main column a point is, units (negative outside). */
     static double column(double x, double y, double z, double top, double linger, double driftX, double driftZ) {
+        return column(x, y, z, top, linger, driftX, driftZ, Column.CALDERA);
+    }
+
+    /** The same for a column of its own look (caldera_cloud.fsh's columnShape, without its head). */
+    static double column(double x, double y, double z, double top, double linger, double driftX, double driftZ,
+                         Column shape) {
         if (top <= 0 || linger <= 0) return -10;
-        double yc = Math.max(0, Math.min(top, y));
-        double k = yc / 4.0;
+        double yc = Math.max(-shape.drop(), Math.min(top, y));
+        double k = Math.max(yc, 0) / 4.0;
         double cx = driftX * k * k * 0.5, cz = driftZ * k * k * 0.5;
-        double r = (0.30 + 0.15 * yc) * linger;
+        double h = yc + shape.drop();
+        double jet = shape.jet() > 0 ? shape.base() * 0.6 * Math.min(h, shape.jet()) / shape.jet() : 0;
+        double r = (shape.base() + jet + 0.15 * Math.max(h - shape.jet(), 0)) * linger;
         double dy = (y - yc) * 1.15;
-        return r - Math.sqrt((x - cx) * (x - cx) + dy * dy + (z - cz) * (z - cz));
+        double d = r - Math.sqrt((x - cx) * (x - cx) + dy * dy + (z - cz) * (z - cz));
+        return shape.jet() > 0 ? Math.min(d, y + shape.drop()) : d;
     }
 
     /**
@@ -109,14 +135,14 @@ public final class CalderaSight {
         if (fx <= 0.02 || c.left() <= 0.02 || y > 800 / unit) return -10;
         double qx = x * c.turnCos() - z * c.turnSin(), qz = x * c.turnSin() + z * c.turnCos();
         double e = Math.sqrt((qx / fx) * (qx / fx) + (qz / fz) * (qz / fz));
-        if (e >= 1.06) return -10;
+        if (e >= 1.0) return -10;
         double g = c.ground() == null ? Double.NaN : c.ground().at(x * unit, z * unit);
         g = Double.isNaN(g) ? 0 : Math.max(-200 / unit, Math.min(500 / unit, g / unit));
         double wall = 0.06 + 0.20 * step(0.55, 0.97, e) * 1.03 + 0.08 * Math.min(1, fx / 2);
         double lofting = 0.55 * 0.33 * step(0.25, 0.7, e) * (1 - step(0.8, 0.97, e)) * Math.min(1, fx / 1.5);
-        wall *= c.left() * step(1.06, 0.82, e);
+        wall *= c.left() * step(1.0, 0.78, e);
         lofting *= c.left();
-        return Math.min(wall + lofting - (y - g), (1 - e) * Math.min(fx, fz) + 0.02);
+        return Math.min(wall + lofting - (y - g), (1 - e) * Math.min(fx, fz) - 0.02);
     }
 
     /** GLSL's smoothstep, edges either way round. */

@@ -63,7 +63,7 @@ final class LiveEruption {
             s.scene = new CalderaPreviewPacket(new net.minecraft.resources.ResourceLocation(tag.getString("Dimension")),
                     BlockPos.of(tag.getLong("Origin")), tag.getLong("Start"), tag.getLong("Seed"), tag.getFloat("WindX"),
                     tag.getFloat("WindZ"), true, tag.getFloat("RingScale"), tag.getFloat("RingTurn"), tag.getFloat("Bombs"),
-                    marks(tag), kind);
+                    marks(tag), kind, tag.getInt("VentDrop"));
             return s;
         }
 
@@ -91,6 +91,7 @@ final class LiveEruption {
             tag.putFloat("RingTurn", scene.ringTurn());
             tag.putFloat("Bombs", scene.bombAmount());
             tag.putString("Kind", scene.kind().name());
+            tag.putInt("VentDrop", scene.ventDrop());
             net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
             for (CalderaPreviewPacket.Mark m : scene.marks()) {
                 CompoundTag e = new CompoundTag();

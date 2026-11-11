@@ -19,7 +19,7 @@ import java.util.function.Supplier;
 public record CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, long startTick, long seed,
                                    float windX, float windZ, boolean active, float ringScale, float ringTurn,
                                    float bombAmount, List<Mark> marks,
-                                   com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.Kind kind) {
+                                   com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.Kind kind, int ventDrop) {
 
     /** The most marked bombs one eruption is sent. */
     public static final int MAX_MARKS = 64;
@@ -33,6 +33,24 @@ public record CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, 
     public CalderaPreviewPacket {
         marks = marks == null ? List.of() : List.copyOf(marks.subList(0, Math.min(MAX_MARKS, marks.size())));
         if (kind == null) kind = com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.Kind.CALDERA;
+    }
+
+    /** Its vent where it stands all through (no summit blown from under it). */
+    public CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, long startTick, long seed,
+                                float windX, float windZ, boolean active, float ringScale, float ringTurn,
+                                float bombAmount, List<Mark> marks,
+                                com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.Kind kind) {
+        this(dimension, origin, startTick, seed, windX, windZ, active, ringScale, ringTurn, bombAmount, marks, kind, 0);
+    }
+
+    /**
+     * How far under its origin the vent stands at {@code blastSeconds} after the main blast, blocks: none before it,
+     * {@link #ventDrop} once the summit is blown from round it (SummitBlast), eased down over the blast's first seconds.
+     */
+    public double ventDropAt(double blastSeconds) {
+        if (ventDrop <= 0 || blastSeconds <= 0) return 0;
+        double t = Math.min(1, blastSeconds / 3.0);
+        return ventDrop * t * t * (3 - 2 * t);
     }
 
     /** A caldera-forming eruption's (Yellowstone's, the preview's). */
@@ -83,6 +101,7 @@ public record CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, 
         buf.writeFloat(packet.ringTurn);
         buf.writeFloat(packet.bombAmount);
         buf.writeEnum(packet.kind);
+        buf.writeVarInt(packet.ventDrop);
         buf.writeVarInt(packet.marks.size());
         for (Mark m : packet.marks) {
             buf.writeInt(m.x());
@@ -101,11 +120,12 @@ public record CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, 
         boolean active = buf.readBoolean();
         float ringScale = buf.readFloat(), ringTurn = buf.readFloat(), bombAmount = buf.readFloat();
         var kind = buf.readEnum(com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.Kind.class);
+        int ventDrop = buf.readVarInt();
         int n = Math.min(MAX_MARKS, buf.readVarInt());
         java.util.ArrayList<Mark> marks = new java.util.ArrayList<>(n);
         for (int i = 0; i < n; i++) marks.add(new Mark(buf.readInt(), buf.readInt(), buf.readInt(), buf.readFloat(), buf.readFloat()));
         return new CalderaPreviewPacket(dimension, origin, startTick, seed, windX, windZ, active, ringScale, ringTurn,
-                bombAmount, marks, kind);
+                bombAmount, marks, kind, ventDrop);
     }
 
     public static void handle(CalderaPreviewPacket packet, Supplier<NetworkEvent.Context> context) {

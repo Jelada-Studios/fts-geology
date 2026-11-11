@@ -136,8 +136,7 @@ public final class CalderaScene {
         double ignition = p.ignitionSeconds();
         List<Bomb> out = p.ringVents()
                 ? bombs(scene.seed(), ignition, scene.ringScale(), scene.turn(), scene.bombAmount())
-                : carried(bombs(scene.seed(), CalderaTimeline.IGNITION_TICK / 20.0, 1, 0, scene.bombAmount()), p,
-                        scene.seed());
+                : plinian(scene.seed(), ignition, scene.bombAmount(), false);
         for (var m : scene.marks()) {
             if (!markInScene(p, m)) continue;
             out.add(aimed(m.x() - scene.origin().getX(), m.y() - scene.origin().getY(), m.z() - scene.origin().getZ(),
@@ -235,8 +234,70 @@ public final class CalderaScene {
         if (p.ringVents()) {
             return shower(scene.seed(), p.ignitionSeconds(), scene.ringScale(), scene.turn(), scene.bombAmount());
         }
-        return carried(shower(scene.seed(), CalderaTimeline.IGNITION_TICK / 20.0, 1, 0, scene.bombAmount()), p,
-                ~scene.seed());
+        return plinian(scene.seed(), p.ignitionSeconds(), scene.bombAmount(), true);
+    }
+
+    /**
+     * A Plinian eruption's bombs, its own (not the caldera's carried over): a stratovolcano's summit vent throws for as
+     * long as its column stands, not in one burst. Three stages, from the main blast at {@code ignition} seconds:
+     * <ul>
+     *   <li>the opening blast, its first fifteen seconds: the plug of the vent and the dome over it torn apart, some
+     *   250 bombs, big ones among them, steep and far, 150 to 900 blocks out;</li>
+     *   <li>the column, from then for some six minutes, waning: blocks of the conduit's wall and clots of the magma
+     *   thrown out of the jet's foot, two a second at first, a third of one at the end, mostly 50 to 400 blocks out,
+     *   300 in all;</li>
+     *   <li>its collapses, as the column falls back into the currents running down the mountain: five bursts of 20
+     *   between half a minute and two and a half minutes in, lower and wider, 200 to 700 blocks out.</li>
+     * </ul>
+     * {@code shower}: the bombs for the eye only (as {@link #shower}), three and a half times as many, of the shower's
+     * sizes. {@code amount} times as many of each (plinianBombAmount). Thrown from the vent (0, 0); a summit's bombs
+     * fall on past its height (EruptionProfile.fallMore).
+     */
+    static List<Bomb> plinian(long seed, double ignition, double amount, boolean shower) {
+        List<Bomb> out = new ArrayList<>();
+        long s = shower ? SeedHash.hash(seed, 0, 0, 0x91A1A5L) : SeedHash.hash(seed, 0, 0, 0x91A1A7L);
+        double many = shower ? 3.5 : 1;
+        long n = 0;
+        // The opening blast.
+        int opening = times((int) Math.round(250 * many), amount, s);
+        for (int k = 0; k < opening; k++, n++) {
+            double t = ignition + 15 * Math.pow(roll(s, n, 1), 1.8);
+            out.add(thrownTo(s, n, t, 150 + 750 * Math.pow(roll(s, n, 2), 1.4), 52, 76,
+                    shower ? showerSize(roll(s, n, 3)) : 0.3 + 0.7 * roll(s, n, 3)));
+        }
+        // The column, waning: its times spread as its rate falls (more of them early).
+        int column = times((int) Math.round(300 * many), amount, ~s);
+        for (int k = 0; k < column; k++, n++) {
+            double t = ignition + 15 + 345 * (1 - Math.sqrt(1 - roll(s, n, 1)));
+            out.add(thrownTo(s, n, t, 50 + 350 * Math.pow(roll(s, n, 2), 1.6), 55, 80,
+                    shower ? showerSize(roll(s, n, 3)) : 0.15 + 0.45 * roll(s, n, 3)));
+        }
+        // The collapses.
+        int each = times((int) Math.round(20 * many), amount, s ^ 0x5EL);
+        for (int pulse = 0; pulse < 5; pulse++) {
+            double at = ignition + 30 + 30 * pulse + 6 * roll(s, pulse, 4);
+            for (int k = 0; k < each; k++, n++) {
+                double t = at + 4 * roll(s, n, 1);
+                out.add(thrownTo(s, n, t, 200 + 500 * roll(s, n, 2), 38, 55,
+                        shower ? showerSize(roll(s, n, 3)) : 0.3 + 0.5 * roll(s, n, 3)));
+            }
+        }
+        return out;
+    }
+
+    private static double roll(long s, long n, int k) {
+        return SeedHash.rand01(SeedHash.hash(s, (int) n, k, 0x91A1A9L));
+    }
+
+    /**
+     * A bomb thrown at {@code t} from the vent to land {@code range} blocks off (at the vent's height) in a direction of
+     * its own, {@code low} to {@code high} degrees up.
+     */
+    private static Bomb thrownTo(long s, long n, double t, double range, double low, double high, double size) {
+        double a = roll(s, n, 5) * Math.PI * 2;
+        double tan = Math.tan(Math.toRadians(low + (high - low) * roll(s, n, 6)));
+        double side = Math.sqrt(range * GRAVITY / (2 * tan)), up = side * tan;
+        return new Bomb(t, 0, 0, Math.cos(a) * side, up, Math.sin(a) * side, size);
     }
 
     /**

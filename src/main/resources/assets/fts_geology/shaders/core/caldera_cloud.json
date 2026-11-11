@@ -400,6 +400,54 @@
       "values": [
         0.0
       ]
+    },
+    {
+      "name": "VentDrop",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "name": "ColumnBase",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0.3
+      ]
+    },
+    {
+      "name": "JetTop",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0.0
+      ]
+    },
+    {
+      "name": "LobeScale",
+      "type": "float",
+      "count": 1,
+      "values": [
+        1.0
+      ]
+    },
+    {
+      "name": "GlowSlack",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0.3
+      ]
+    },
+    {
+      "name": "GroundLow",
+      "type": "float",
+      "count": 1,
+      "values": [
+        -0.2
+      ]
     }
   ]
 }

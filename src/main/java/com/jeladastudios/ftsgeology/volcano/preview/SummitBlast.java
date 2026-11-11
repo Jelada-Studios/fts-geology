@@ -96,7 +96,7 @@ public final class SummitBlast {
         b.z = z;
         b.top = top;
         b.seed = seed;
-        b.depth = DEPTH + (int) Math.floor(SeedHash.rand01(SeedHash.hash(seed, 0, 0, 0x5B1A58L)) * (MORE + 1));
+        b.depth = depthOf(seed);
         b.at = at;
         s.all.add(b);
         s.setDirty();
@@ -134,6 +134,16 @@ public final class SummitBlast {
         Store s = Store.of(level);
         s.reserved = level.getGameTime();
         s.setDirty();
+    }
+
+    /** How far under its old top a summit's new rim lies, blocks, for the eruption's seed. */
+    public static int depthOf(long seed) {
+        return DEPTH + (int) Math.floor(SeedHash.rand01(SeedHash.hash(seed, 0, 0, 0x5B1A58L)) * (MORE + 1));
+    }
+
+    /** The new crater's floor in the middle of the bowl, under a summit whose old top was {@code top}. */
+    public static int bowlFloor(int top, long seed, int x, int z) {
+        return cut(top, depthOf(seed), seed, x, z, 0, 0);
     }
 
     /** Whether a summit within a crater's width of x, z has been blown (or is to be): it is not raised again. */

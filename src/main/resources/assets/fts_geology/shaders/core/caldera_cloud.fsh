@@ -54,7 +54,19 @@ uniform float Reach;     // how far the game draws its own terrain; past it (Dis
 uniform vec2 CurrentTurn; // the current's turn with its caldera: cos, sin (CalderaFallout.inCurrent)
 uniform vec2 Linger;
 uniform float UnitBlocks;  // blocks to a unit: 1000 for the caldera, fewer for a smaller eruption (EruptionProfile)
-uniform float VentDelay;   // seconds more before the ring's vents open: none for a caldera, never for a Plinian eruption     // how much of the column and of the ground current is left as the eruption wanes
+uniform float VentDelay;   // seconds more before the ring's vents open: none for a caldera, never for a Plinian eruption
+// The main column's own look (EruptionProfile): how far under the origin its vent stands now (units; a Plinian summit
+// blown from round it in the main blast), its radius at the vent (units), how high its narrow gas-thrust jet climbs
+// before it widens as a convecting column (units; 0 for none: the caldera's), how much finer its billows are in the
+// unit than the caldera's, and how far past the terrain the vent's glow may lie and still show (units).
+uniform float VentDrop;
+uniform float ColumnBase;
+uniform float JetTop;
+uniform float LobeScale;
+uniform float GlowSlack;
+// The lowest the ground under the cloud is taken to lie, units under the vent: the caldera's 200 blocks; a summit's
+// down to the lowest land the coarse mask knows round it, so its current runs down the mountain to the valleys.
+uniform float GroundLow;     // how much of the column and of the ground current is left as the eruption wanes
 // The ground's top round the viewer, two bytes a texel: heights over the world floor, blocks.
 uniform vec3 MaskCorner; // the mask's north-west corner from the vent, blocks; y: the vent's height over the floor
 uniform float MaskCell;  // blocks a texel
@@ -189,15 +201,20 @@ float groundAt(vec2 xz) {
     vec2 blocks = xz * UnitBlocks;
     // Far out, the coarse ground (or none known: the vent's height).
     float far = coarseTop(blocks);
-    float coarse = far < 0.0 ? 0.0 : clamp((far - MaskCorner.y) / UnitBlocks, -200.0 / UnitBlocks, 500.0 / UnitBlocks);
+    // None known: the vent's level for the caldera; for a summit's eruption the low land round it, not the summit's.
+    float coarse = far < 0.0 ? (UnitBlocks > 999.0 ? 0.0 : GroundLow)
+            : clamp((far - MaskCorner.y) / UnitBlocks, GroundLow, 500.0 / UnitBlocks);
     vec2 cell = (blocks - MaskCorner.xz) / MaskCell;
     ivec2 size = textureSize(SurfaceMask, 0);
     if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= float(size.x) || cell.y >= float(size.y)) return coarse;
     float top = maskTop(SurfaceMask, ivec2(cell));
     if (top < 1.0) return coarse;
+    // The ground itself, under any canopy of leaves (the mask's blue: how far the leaves stand over it), so the current
+    // runs over the forest floor and through the trees, not on their crowns.
+    top -= floor(texelFetch(SurfaceMask, ivec2(cell), 0).b * 255.0 + 0.5);
     vec2 edge = min(cell, vec2(size) - cell);
     // The near mask's own ground, eased into the coarse one towards its edge.
-    return mix(coarse, clamp((top - MaskCorner.y) / UnitBlocks, -200.0 / UnitBlocks, 500.0 / UnitBlocks),
+    return mix(coarse, clamp((top - MaskCorner.y) / UnitBlocks, GroundLow, 500.0 / UnitBlocks),
             smoothstep(0.0, 32.0, min(edge.x, edge.y)));
 }
 
@@ -281,14 +298,22 @@ float columnShape(vec3 p, out float size) {
     size = 0.3;
     float top = Shape.x;
     if (top <= 0.0) return -10.0;
-    float yc = clamp(p.y, 0.0, top);
-    float k = yc / 4.0;
+    // From the vent, wherever it stands now (down in a blown summit's bowl), to the top.
+    float yc = clamp(p.y, -VentDrop, top);
+    float k = max(yc, 0.0) / 4.0;
     vec2 c = Drift * k * k * 0.5;
     // A wide head while it climbs, gone into the umbrella once that spreads.
     float head = (1.0 - smoothstep(0.2, 1.2, Shape.w)) * smoothstep(top - 1.0, top, yc) * 0.5;
-    float r = (BASE + 0.15 * yc) * (1.0 + head) * Linger.x;
+    // Over the vent: a narrow jet first, if it has one, widening by three fifths up to its top; then the convecting
+    // column widening steadily (the caldera's: no jet, BASE + 0.15 a unit up).
+    float h = yc + VentDrop;
+    float jet = JetTop > 0.0 ? ColumnBase * 0.6 * min(h, JetTop) / JetTop : 0.0;
+    float r = (ColumnBase + jet + 0.15 * max(h - JetTop, 0.0)) * (1.0 + head) * Linger.x;
     size = r;
-    return r - length(vec3(p.x - c.x, (p.y - yc) * 1.15, p.z - c.y));
+    float d = r - length(vec3(p.x - c.x, (p.y - yc) * 1.15, p.z - c.y));
+    // A jet stands on its crater's floor: flat there, not a round cap hanging under the vent.
+    if (JetTop > 0.0) d = min(d, p.y + VentDrop);
+    return d;
 }
 
 float umbrellaShape(vec3 p, out float size) {
@@ -326,12 +351,13 @@ float surgeShape(vec3 p, float ground, out float e, out float size) {
     float wall = 0.06 + 0.20 * smoothstep(0.55, 0.97, e) * (0.45 + 0.9 * smoothstep(0.2, 0.7, n.g))
             + 0.08 * sat(Shape.y / 2.0);
     float lofting = 0.55 * loft * smoothstep(0.25, 0.7, e) * (1.0 - smoothstep(0.8, 0.97, e)) * sat(Shape.y / 1.5);
-    // Sloping down to nothing at the rim, not a cliff.
-    float rim = smoothstep(1.06, 0.82, e);
+    // Sloping down to nothing at the rim, not a cliff; ended, lobes and all, where the server's current ends
+    // (CalderaFallout.inCurrent, BURN 1): drawn past it, a village it never reached stood under its rim's sheet.
+    float rim = smoothstep(1.0, 0.78, e);
     wall *= Linger.y * rim;
     lofting *= Linger.y;
     size = wall + lofting * 0.5;
-    return min(wall + lofting - h, (1.0 - e) * min(Shape.y, Shape.z) + 0.02);
+    return min(wall + lofting - h, (1.0 - e) * min(Shape.y, Shape.z) - 0.02);
 }
 
 float dust;     // kept for the albedo below; the wave raises no dust in the volume
@@ -385,7 +411,7 @@ vec3 flowAt(vec3 p, float lowWeight) {
 
 // How far out the lobes can push a surface of this size.
 float lobeReach(float size) {
-    return 0.55 * min(0.6, size * 0.8) + 0.65 * min(0.25, size * 0.8) + 0.06;
+    return 0.55 * min(0.6 / LobeScale, size * 0.8) + 0.65 * min(0.25 / LobeScale, size * 0.8) + 0.06 / LobeScale;
 }
 
 // The ash's density at p: the shape's surface pushed out into rounded lobes on lobes (cellular noise at three
@@ -406,31 +432,34 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
     // hill.
     float fine = 1.0 + 0.8 * lowWeight;
     float level = lobeLevel(quality);
-    float big = flowLobes(0, p * (0.42 * fine) + vec3(Seed, 0.0, Seed * 0.7), flow * (0.8 * 0.42 * fine), level);
+    // A smaller eruption's billows finer in the unit (LobeScale), as near as they are seen.
+    float lobe = fine * LobeScale;
+    float big = flowLobes(0, p * (0.42 * lobe) + vec3(Seed, 0.0, Seed * 0.7), flow * (0.8 * 0.42 * lobe), level);
     float mid = quality < 0 ? LOBE_MEAN
-            : flowLobes(1, TURN * (p * fine) + vec3(0.37, Seed, 0.11), TURN * (flow * (1.35 * fine)), level);
+            : flowLobes(1, TURN * (p * lobe) + vec3(0.37, Seed, 0.11), TURN * (flow * (1.35 * lobe)), level);
     // The middle lobes swell and sink back, at a phase that runs out from each big lobe's middle: the surface
     // boils, new lobes pushing up where the last ones sank. No extra read of the noise.
     float swell = 1.0 + 0.18 * sin(Clock.x * 0.21 + big * 8.0 + Seed * 6.283);
-    float s = sd + min(0.6, size * 0.8) * (1.0 - 0.4 * lowWeight) * (big - 0.4) + min(0.25, size * 0.8) * (mid - 0.4) * swell;
+    float s = sd + min(0.6 / LobeScale, size * 0.8) * (1.0 - 0.4 * lowWeight) * (big - 0.4)
+            + min(0.25 / LobeScale, size * 0.8) * (mid - 0.4) * swell;
     // In the crease where lobes meet the sky is half shut out; on a crown it is all there.
     lobeOpen = (0.5 + 0.5 * mid) * (0.72 + 0.28 * big);
     float ramp = 0.05 + 0.05 * size;
     if (quality >= 2) {
         // Only near the surface: deeper in, or further out, than the small lobes and billows can reach, they change
         // nothing that is seen, and are not read.
-        float smallDepth = 0.9 * min(0.1, size * 0.8);
-        float leastDepth = 0.8 * min(0.035, size * 0.5);
+        float smallDepth = 0.9 * min(0.1 / LobeScale, size * 0.8);
+        float leastDepth = 0.8 * min(0.035 / LobeScale, size * 0.5);
         float edge = 0.5 * smallDepth + 0.55 * leastDepth;
         if (s > -edge && s < ramp + edge) {
-            float small = flowChannel(2, p * 1.25 + vec3(0.71, 0.23, Seed), flow * (1.7 * 1.25),
-                    max(levelFor(1.25, CUBE), level), 1, PUFF_MEAN);
+            float small = flowChannel(2, p * (1.25 * LobeScale) + vec3(0.71, 0.23, Seed), flow * (1.7 * 1.25 * LobeScale),
+                    max(levelFor(1.25 * LobeScale, CUBE), level), 1, PUFF_MEAN);
             s += smallDepth * (small - 0.5);
             // Close by, the finest billows too, from their own small cube: they round the lobes' edges into heads.
             float leastEdge = 0.55 * leastDepth;
             if (s > -leastEdge && s < ramp + leastEdge) {
-                float least = flowDetail(3, p * 7.2 + vec3(0.29, Seed, 0.83), flow * (2.2 * 7.2),
-                        levelFor(7.2, float(textureSize(DetailNoise, 0).x)));
+                float least = flowDetail(3, p * (7.2 * LobeScale) + vec3(0.29, Seed, 0.83), flow * (2.2 * 7.2 * LobeScale),
+                        levelFor(7.2 * LobeScale, float(textureSize(DetailNoise, 0).x)));
                 s += leastDepth * (least - 0.5);
             }
             lobeOpen *= 0.86 + 0.28 * small;
@@ -448,7 +477,7 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
         pocket = smoothstep(0.5, 0.8, swirl);
     }
     float h = max(p.y - ground, 0.0);
-    float foot = exp(-max(p.y, 0.0) / 0.15) * (1.0 - lowWeight);
+    float foot = exp(-max(p.y + VentDrop, 0.0) / 0.15) * (1.0 - lowWeight);
     // At the current's front, not out past it.
     float front = smoothstep(0.88, 1.0, e) * (1.0 - smoothstep(1.0, 1.08, e)) * exp(-h / 0.025) * lowWeight;
     float ignite = Clock.y > 0.0 ? exp(-Clock.y / 4.5) * exp(-max(p.y, 0.0) / 0.7) : 0.0;
@@ -716,9 +745,9 @@ void main() {
     float drift = length(Drift);
     float top = max(max(Shape.x, Shape.w > 0.02 ? NEUTRAL + 0.6 : 0.0), 2.3) + 0.7;
     float reach = max(max(Shape.w + drift * 0.55, max(Shape.y, Shape.z)), RING * 1.15 + 0.5);
-    reach = max(reach, (BASE + 0.15 * Shape.x) * 1.5 + drift * 0.5) + 0.1;
+    reach = max(reach, (ColumnBase + 0.15 * Shape.x) * 1.5 + drift * 0.5) + 0.1;
     // Under the vent: the caldera's own allowance; a summit's (a smaller unit) down to the lowest ground groundAt allows.
-    float floorY = UnitBlocks > 999.0 ? -0.04 : -230.0 / UnitBlocks;
+    float floorY = UnitBlocks > 999.0 ? -0.04 : GroundLow - 30.0 / UnitBlocks;
     vec3 low = vec3(-reach, min(-0.3, floorY - 0.05), -reach), high = vec3(reach, top, reach);
     vec3 inverse = 1.0 / mix(vec3(0.00001), ray, greaterThan(abs(ray), vec3(0.00001)));
     vec3 a = (low - Eye) * inverse, b = (high - Eye) * inverse;
@@ -752,10 +781,15 @@ void main() {
     int steps = int(QualitySteps.x + 0.5);
     int halvings = int(QualitySteps.y + 0.5);
     int frontLight = int(Quality.y + 0.5);
+    // Where no depth says what the ray meets (the sky pass; the sky, or terrain drawn by others past the game's own, under
+    // a shader pack), the ground known coarsely stops it: past a far village, under the hills, nothing of the current
+    // behind them is laid over them.
+    bool blind = far >= 59.0;
     for (int i = 0; i < steps && t < leave; i++) {
         vec3 p = Eye + ray * t;
         float e, lowWeight, groundY, size;
         float sd = shapeAt(p, e, lowWeight, groundY, size);
+        if (blind && p.y < 800.0 / UnitBlocks && p.y < groundY - (6.0 + t * UnitBlocks * 0.008) / UnitBlocks) break;
         // Empty air: stride on by about the distance to the nearest lobe.
         float reachOut = lobeReach(size);
         if (sd < -reachOut - 0.02) {
@@ -871,7 +905,7 @@ void main() {
     }
 
     // The flash: a glare at the vent, and close by a white-out of the whole view.
-    vec3 toVent = vec3(0.0, 0.15, 0.0) - Eye;
+    vec3 toVent = vec3(0.0, 0.15 - VentDrop, 0.0) - Eye;
     float along = dot(toVent, ray);
     float off = length(cross(normalize(toVent + vec3(0.00001)), ray));
     float glare = along > 0.0 && along < far
@@ -880,8 +914,8 @@ void main() {
     // Away from daylight the air round the vent's foot glows with the fire: a red haze over it, wide and low.
     float dark = 1.0 - sat(dot(SunColor, vec3(0.33)) * 1.6);
 
-    if (along > 0.0 && along < far + 0.3 && Clock.w > 0.0) {
-        vec3 foot = vec3(0.0, 0.03, 0.0) - Eye;
+    if (along > 0.0 && along < far + GlowSlack && Clock.w > 0.0) {
+        vec3 foot = vec3(0.0, 0.03 - VentDrop, 0.0) - Eye;
         float offFoot = length(cross(normalize(foot + vec3(0.00001)), ray));
         float near = 1.0 / (1.0 + length(foot) * 0.25);
         float core = Clock.w * near * (0.7 * exp(-offFoot * offFoot * 30000.0)

@@ -96,12 +96,12 @@ public final class CalderaPreview {
                                 com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "seconds"))))
                 .then(Commands.literal("here")
                         .executes(ctx -> plinianAt(ctx.getSource(), BlockPos.containing(ctx.getSource().getPosition()),
-                                Integer.MIN_VALUE, 0) != null ? 1 : 0)
+                                Integer.MIN_VALUE, 0, false, null) != null ? 1 : 0)
                         .then(Commands.argument("seconds", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0,
                                         EruptionProfile.PLINIAN.duration() / 20 - 1))
                                 .executes(ctx -> plinianAt(ctx.getSource(), BlockPos.containing(ctx.getSource().getPosition()),
                                         Integer.MIN_VALUE,
-                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "seconds")) != null
+                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "seconds"), false, null) != null
                                         ? 1 : 0)));
     }
 
@@ -128,23 +128,18 @@ public final class CalderaPreview {
                             ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                                     site.x(), site.z())
                             : site.summitY();
-                    BlockPos origin = plinianAt(source, at, ventY, seconds);
                     // The summit blown off in the main blast, for good.
-                    if (origin != null) {
-                        SummitBlast.plan(level, site.x(), site.z(),
-                                SummitBlast.topAround(level, site.x(), site.z(), origin.getY()),
-                                SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), 0xCA1DE7AL),
-                                level.getGameTime() - seconds * 20L + EruptionProfile.PLINIAN.ignition());
-                    }
+                    plinianAt(source, at, ventY, seconds, true, site);
                 }, level.getServer());
         return 1;
     }
 
     /** Begins it at a place; the vent's place, or null if an eruption already runs. */
-    private static BlockPos plinianAt(CommandSourceStack source, BlockPos at, int ventY, int seconds) {
+    private static BlockPos plinianAt(CommandSourceStack source, BlockPos at, int ventY, int seconds, boolean blast,
+                                      com.jeladastudios.ftsgeology.volcano.VolcanoField.Site site) {
         ServerLevel level = source.getLevel();
         if (busy(source, level)) return null;
-        BlockPos origin = begin(level, at, seconds, 1f, Float.NaN, EruptionProfile.Kind.PLINIAN, ventY);
+        BlockPos origin = beginPlinian(level, at, ventY, seconds, blast, site);
         source.sendSuccess(() -> Component.translatable("command.fts_geology.plinian.start",
                 origin.getX(), origin.getY(), origin.getZ()), true);
         GeysersMod.LOGGER.info("Plinian eruption at {}, {} s in", origin, seconds);
@@ -160,12 +155,43 @@ public final class CalderaPreview {
     public static boolean plinianNatural(ServerLevel level, BlockPos summit) {
         CalderaPreviewPacket running = ACTIVE.get(level);
         if (running != null && level.getGameTime() - running.startTick() < running.profile().duration()) return false;
-        BlockPos origin = begin(level, summit, 0, 1f, Float.NaN, EruptionProfile.Kind.PLINIAN, summit.getY());
-        SummitBlast.plan(level, summit.getX(), summit.getZ(), SummitBlast.topAround(level, summit.getX(), summit.getZ(), origin.getY()),
-                SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), 0xCA1DE7AL),
-                level.getGameTime() + EruptionProfile.PLINIAN.ignition());
+        BlockPos origin = beginPlinian(level, summit, summit.getY(), 0, true, null);
         GeysersMod.LOGGER.info("Plinian eruption of the volcano at {}", origin);
         return true;
+    }
+
+    /**
+     * A Plinian eruption begun at {@code at} ({@code ventY} its vent, or Integer.MIN_VALUE for the ground there),
+     * {@code seconds} in; with {@code blast}, its summit blown off in the main blast (SummitBlast), the vent going down
+     * to the new crater's floor with it, worked out before the scene begins so the clients know where its column's foot
+     * will stand. The same seed as the scene's and the blast's.
+     */
+    static BlockPos beginPlinian(ServerLevel level, BlockPos at, int ventY, int seconds, boolean blast,
+                                 com.jeladastudios.ftsgeology.volcano.VolcanoField.Site known) {
+        int vent = ventHeight(level, at, ventY);
+        long seed = SeedHash.hash(level.getSeed(), at.getX(), at.getZ(), 0xCA1DE7AL);
+        int top = 0, drop = 0;
+        boolean blows = blast && !SummitBlast.blown(level, at.getX(), at.getZ());
+        if (blows) {
+            top = SummitBlast.topAround(level, at.getX(), at.getZ(), vent);
+            // The vent on the new floor, the floor's own block under it.
+            drop = Math.max(0, vent - (SummitBlast.bowlFloor(top, seed, at.getX(), at.getZ()) + 1));
+        }
+        // The ground its current is drawn on: the land round the vent as it is, where it is loaded (cone, crater and
+        // valleys; 1.5 km square at 16 blocks); past that the cone it stands on over the land's coarse heights, which
+        // know no cone.
+        CalderaGround.patch(seed, CalderaGround.Patch.read(level, at.getX(), at.getZ(), 16, 96));
+        var site = known != null ? known : com.jeladastudios.ftsgeology.volcano.VolcanoField.siteAt(level, at.getX(), at.getZ());
+        if (site != null && Math.hypot(site.x() - at.getX(), site.z() - at.getZ()) < 64) {
+            CalderaGround.cone(seed, new CalderaGround.Cone(site.x(), site.z(), Math.max(site.summitY(), vent),
+                    site.baseY(), (int) SummitBlast.CRATER, Math.max(64, site.edificeReach())));
+        }
+        BlockPos origin = begin(level, at, seconds, 1f, Float.NaN, EruptionProfile.Kind.PLINIAN, ventY, drop);
+        if (blows) {
+            SummitBlast.plan(level, at.getX(), at.getZ(), top, seed,
+                    level.getGameTime() - seconds * 20L + EruptionProfile.PLINIAN.ignition());
+        }
+        return origin;
     }
 
     /** Whether an eruption is running in the level now: the command waits for it rather than cut it off. */
@@ -228,19 +254,31 @@ public final class CalderaPreview {
      */
     public static BlockPos begin(ServerLevel level, BlockPos at, int seconds, float ringScale, float ringTurn,
                                  EruptionProfile.Kind kind, int ventY) {
+        return begin(level, at, seconds, ringScale, ringTurn, kind, ventY, 0);
+    }
+
+    /** The vent's height for an eruption at {@code at}: {@code ventY} if given, else the ground there; never under the sea. */
+    static int ventHeight(ServerLevel level, BlockPos at, int ventY) {
         // On the ground under where it was asked for, loaded or not: a vent in the air leaves the cloud hanging there.
         int ground = ventY != Integer.MIN_VALUE ? ventY : level.hasChunkAt(at)
                 ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at.getX(), at.getZ())
                 : level.getChunkSource().getGenerator().getBaseHeight(at.getX(), at.getZ(),
                         net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, level, level.getChunkSource().randomState());
-        BlockPos origin = new BlockPos(at.getX(), Math.max(level.getSeaLevel(), ground), at.getZ());
+        return Math.max(level.getSeaLevel(), ground);
+    }
+
+    /** The same, its vent going {@code ventDrop} blocks down in the main blast (its summit blown from round it). */
+    public static BlockPos begin(ServerLevel level, BlockPos at, int seconds, float ringScale, float ringTurn,
+                                 EruptionProfile.Kind kind, int ventY, int ventDrop) {
+        BlockPos origin = new BlockPos(at.getX(), ventHeight(level, at, ventY), at.getZ());
         long now = level.getGameTime() - seconds * 20L;
         double[] wind = Atmosphere.wind(level, origin.getX(), origin.getZ());
         long seed = SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), 0xCA1DE7AL);
         CalderaPreviewPacket packet = new CalderaPreviewPacket(level.dimension().location(), origin, now, seed,
                 (float) wind[0], (float) wind[1], true, ringScale, ringTurn,
-                com.jeladastudios.ftsgeology.config.GeyserConfig.CALDERA_BOMB_AMOUNT.get().floatValue(), BombMarks.of(level),
-                kind);
+                (kind == EruptionProfile.Kind.PLINIAN ? com.jeladastudios.ftsgeology.config.GeyserConfig.PLINIAN_BOMB_AMOUNT
+                        : com.jeladastudios.ftsgeology.config.GeyserConfig.CALDERA_BOMB_AMOUNT).get().floatValue(),
+                BombMarks.of(level), kind, Math.max(0, ventDrop));
         EruptionProfile profile = packet.profile();
         CalderaPreviewPacket old = ACTIVE.put(level, packet);
         if (old != null) {
@@ -427,7 +465,9 @@ public final class CalderaPreview {
             }
             int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                     column.getX(), column.getZ());
-            if (oy + at[1] > ground && t <= bomb.flight() + more) continue;
+            // Thrown from where its vent stood then (down in a blown summit's bowl after the main blast), as the clients draw it.
+            double from = oy - scene.ventDropAt(bomb.start() - profile.ignitionSeconds());
+            if (from + at[1] > ground && t <= bomb.flight() + more) continue;
             struck.set(n);
             BlockPos landing = new BlockPos(column.getX(), ground, column.getZ());
             // On a building: what it hits and what stands round it comes down, what burns catches fire.

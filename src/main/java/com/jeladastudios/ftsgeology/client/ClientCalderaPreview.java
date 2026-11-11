@@ -232,6 +232,19 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("UnitBlocks").set((float) unitBlocks);
         // No ring of vents (a Plinian eruption's): theirs never open.
         shader.safeGetUniform("VentDelay").set(profile.ringVents() ? 0f : 1.0e6f);
+        // The column's own look; its vent down in the bowl once the summit is blown from round it.
+        shader.safeGetUniform("VentDrop").set(units(scene.ventDropAt(frame.blastSeconds())));
+        shader.safeGetUniform("ColumnBase").set((float) profile.columnBase());
+        shader.safeGetUniform("JetTop").set((float) profile.jetTop());
+        shader.safeGetUniform("LobeScale").set((float) profile.lobeScale());
+        shader.safeGetUniform("GlowSlack").set((float) profile.glowSlack());
+        // How low the ground under the cloud may lie: the caldera's 200 blocks; a summit's down to the lowest land
+        // round it the coarse mask knows (refreshCoarse, last frame's if it is new), 30 more for the current's foot.
+        double low = -200;
+        if (!profile.ringVents() && lowestGround != Integer.MAX_VALUE) {
+            low = Math.min(low, lowestGround + level.getMinBuildHeight() - scene.origin().getY() - 10.0);
+        }
+        shader.safeGetUniform("GroundLow").set(units(low));
         shader.safeGetUniform("TerrainGlow").set((float) frame.terrainGlow());
         shader.safeGetUniform("AshDark").set(ClientAshSky.darkness(partial));
         shader.safeGetUniform("Reach").set(units(Minecraft.getInstance().options.getEffectiveRenderDistance() * 16));
@@ -467,6 +480,8 @@ public final class ClientCalderaPreview {
             maskZ = wantZ;
             maskRow = 0;
             maskWhole = false;
+            // A new place: its canopy worked out afresh.
+            if (lastTop != null) java.util.Arrays.fill(lastTop, 0);
             readRows(level, 0, MASK_SIZE);
         } else {
             readRows(level, maskRow, MASK_ROWS_PER_FRAME);
@@ -482,6 +497,8 @@ public final class ClientCalderaPreview {
     static final int COARSE_SIZE = 256, COARSE_CELL = 48;
     private static DynamicTexture coarse;
     private static int coarseVersion = -1;
+    /** The lowest ground the coarse mask holds, over the world floor; MAX_VALUE where it holds none. */
+    private static int lowestGround = Integer.MAX_VALUE;
     private static long coarseSeed = Long.MIN_VALUE;
 
     /** Fills the coarse mask from the server's squares of heights when new ones have come; the world floor where none. */
@@ -496,14 +513,17 @@ public final class ClientCalderaPreview {
         int floor = level.getMinBuildHeight();
         double ox = scene.origin().getX() + 0.5, oz = scene.origin().getZ() + 0.5;
         double half = COARSE_SIZE * COARSE_CELL / 2.0;
+        int lowest = Integer.MAX_VALUE;
         for (int r = 0; r < COARSE_SIZE; r++) {
             for (int c = 0; c < COARSE_SIZE; c++) {
                 double h = ClientCalderaGround.heightAt(ox - half + (c + 0.5) * COARSE_CELL, oz - half + (r + 0.5) * COARSE_CELL);
                 int top = Double.isNaN(h) ? 0 : Math.max(1, (int) Math.round(h) - floor);
+                if (top > 0) lowest = Math.min(lowest, top);
                 image.setPixelRGBA(c, r, 0xFF000000 | (top >> 8 & 0xFF) << 8 | top & 0xFF);
             }
         }
         coarse.upload();
+        lowestGround = lowest;
         coarseVersion = v;
         coarseSeed = scene.seed();
     }
@@ -512,17 +532,54 @@ public final class ClientCalderaPreview {
         com.mojang.blaze3d.platform.NativeImage image = mask.getPixels();
         if (image == null) return;
         int floor = level.getMinBuildHeight();
+        if (lastTop == null) {
+            lastTop = new int[MASK_SIZE * MASK_SIZE];
+            canopy = new byte[MASK_SIZE * MASK_SIZE];
+        }
+        int reads = CANOPY_READS;
+        net.minecraft.core.BlockPos.MutableBlockPos at = new net.minecraft.core.BlockPos.MutableBlockPos();
         for (int r = from; r < from + rows; r++) {
             int z = maskZ + r * MASK_CELL;
             for (int c = 0; c < MASK_SIZE; c++) {
                 int x = maskX + c * MASK_CELL;
                 // An unloaded column reads the world floor: the shader takes that as no ground known there.
                 int top = Math.max(0, level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - floor);
-                // ABGR: red is the low byte.
-                image.setPixelRGBA(c, r, 0xFF000000 | (top >> 8 & 0xFF) << 8 | top & 0xFF);
+                int i = r * MASK_SIZE + c;
+                // How far leaves stand over the ground here: kept while the top stays, worked out to a budget of reads
+                // a frame (a Forge client keeps no heightmap without leaves). Unknown till then: none.
+                if (lastTop[i] != top + 1) {
+                    lastTop[i] = top + 1;
+                    canopy[i] = (byte) CANOPY_UNKNOWN;
+                }
+                int leaves = canopy[i] & 0xFF;
+                if (leaves == CANOPY_UNKNOWN) {
+                    if (reads > 0 && top > 0) {
+                        int y = top + floor - 1, k = 0;
+                        while (k < 40 && y > floor) {
+                            net.minecraft.world.level.block.state.BlockState s = level.getBlockState(at.set(x, y, z));
+                            reads--;
+                            if (!s.is(net.minecraft.tags.BlockTags.LEAVES) && !s.isAir()
+                                    && !s.is(net.minecraft.tags.BlockTags.LOGS)) break;
+                            y--;
+                            k++;
+                        }
+                        canopy[i] = (byte) k;
+                        leaves = k;
+                    } else {
+                        leaves = 0;
+                    }
+                }
+                // ABGR: red is the low byte; blue the canopy.
+                image.setPixelRGBA(c, r, 0xFF000000 | (leaves & 0xFF) << 16 | (top >> 8 & 0xFF) << 8 | top & 0xFF);
             }
         }
     }
+
+    /** Blocks read a frame for the canopy over the ground, at most; and the mark for one not yet worked out. */
+    private static final int CANOPY_READS = 3_000, CANOPY_UNKNOWN = 255;
+    /** Each mask texel's last top (plus one; 0 none yet) and how far leaves stand over its ground. */
+    private static int[] lastTop;
+    private static byte[] canopy;
 
     /** Blocks to the shader's unit for the scene drawn now: BLOCKS_PER_UNIT times its profile's space. */
     private static double unitBlocks = BLOCKS_PER_UNIT;

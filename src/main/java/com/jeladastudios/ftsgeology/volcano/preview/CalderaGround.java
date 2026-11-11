@@ -96,6 +96,78 @@ public final class CalderaGround {
         }
     }
 
+    /**
+     * A volcano's cone the eruption stands on (a Plinian one's): the ground the coarse squares are read from is the
+     * land before the cone was laid over it, so the cone is added: from its top round the crater down to its base at
+     * its reach, straight. Blocks.
+     */
+    public record Cone(int x, int z, int top, int base, int crater, int reach) {
+        /** The cone's height at a column, as a heightmap has it; Integer.MIN_VALUE off it. */
+        int at(int px, int pz) {
+            double r = Math.hypot(px - x, pz - z);
+            if (r >= reach) return Integer.MIN_VALUE;
+            double t = Math.max(0, Math.min(1, (r - crater) / Math.max(1.0, reach - crater)));
+            // Steep under its summit and spreading out low at its foot, as a stratovolcano's flanks are (a straight
+            // slope stood far over the real flank half way down, the current floating over it).
+            return (int) Math.floor(base + (top - base) * Math.pow(1 - t, 2.6)) + 1;
+        }
+    }
+
+    /**
+     * The real ground round a vent where it is loaded, read on the server thread as the eruption begins: a square of
+     * heights {@code cell} blocks apart, {@code n} a side, centred on the vent (Integer.MIN_VALUE where not loaded).
+     * Cone, crater and valleys as they are; the coarse squares take it over the land's heights where it has one.
+     */
+    public record Patch(int ox, int oz, int cell, int n, int[] heights) {
+        public static Patch read(ServerLevel level, int ox, int oz, int cell, int n) {
+            int[] h = new int[n * n];
+            for (int j = 0; j < n; j++) {
+                for (int i = 0; i < n; i++) {
+                    int x = ox + (i - n / 2) * cell, z = oz + (j - n / 2) * cell;
+                    h[j * n + i] = level.hasChunk(x >> 4, z >> 4)
+                            ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) : Integer.MIN_VALUE;
+                }
+            }
+            return new Patch(ox, oz, cell, n, h);
+        }
+
+        /** The height at a column (the nearest point of the square), Integer.MIN_VALUE where none is known. */
+        int at(int x, int z) {
+            int i = Math.round((x - ox) / (float) cell) + n / 2, j = Math.round((z - oz) / (float) cell) + n / 2;
+            if (i < 0 || j < 0 || i >= n || j >= n) return Integer.MIN_VALUE;
+            return heights[j * n + i];
+        }
+
+        /**
+         * The highest known height within {@code reach} blocks of a column, Integer.MIN_VALUE where none is known: a
+         * coarse square's height for its cell. Its nearest point alone, blended with the next a cell off, cut under a
+         * steep, rounded summit by tens of blocks, and the current drawn on it was buried in the mountain.
+         */
+        int highest(int x, int z, int reach) {
+            int best = Integer.MIN_VALUE;
+            for (int dz = -reach; dz <= reach; dz += cell) {
+                for (int dx = -reach; dx <= reach; dx += cell) best = Math.max(best, at(x + dx, z + dz));
+            }
+            return best;
+        }
+    }
+
+    /** The patches of real ground for the eruptions about to begin, by their seed. */
+    private static final Map<Long, Patch> PATCHES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The real ground round the vent of the eruption of this seed, for its ground. */
+    public static void patch(long seed, Patch patch) {
+        if (patch != null) PATCHES.put(seed, patch);
+    }
+
+    /** Cones for the eruptions about to begin, by their seed (CalderaPreview.beginPlinian sets one before begin). */
+    private static final Map<Long, Cone> CONES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The cone under the eruption of this seed, for its ground. */
+    public static void cone(long seed, Cone cone) {
+        if (cone != null) CONES.put(seed, cone);
+    }
+
     private static final class Job {
         final long seed;
         final int ox, oz, sea;
@@ -108,7 +180,13 @@ public final class CalderaGround {
         volatile CalderaSight.Grid nearGrid;
         volatile boolean cancelled, working, failed;
 
+        /** The cone the eruption stands on, and the real ground round its vent, if given for its seed. */
+        final Cone cone;
+        final Patch patch;
+
         Job(ServerLevel level, long seed, BlockPos origin) {
+            this.cone = CONES.get(seed);
+            this.patch = PATCHES.get(seed);
             this.level = level;
             this.seed = seed;
             this.ox = origin.getX();
@@ -157,6 +235,11 @@ public final class CalderaGround {
 
         /** The ground's top at a column, as a heightmap has it (the first block of air over it), or the sea's. */
         private int height(int x, int z) {
+            // The real ground round the vent, read as it began, where it was loaded.
+            if (patch != null) {
+                int real = patch.highest(x, z, 32);
+                if (real != Integer.MIN_VALUE) return Math.max(real, sea);
+            }
             double g = Double.NaN;
             if (own) {
                 if (relief) g = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundIfTiled(x, z);
@@ -165,6 +248,8 @@ public final class CalderaGround {
             int top = Double.isNaN(g)
                     ? generator.getBaseHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, level, random)
                     : (int) Math.floor(g) + 1;
+            // The volcano's cone over the land it was laid on.
+            if (cone != null) top = Math.max(top, cone.at(x, z));
             return Math.max(top, sea);
         }
 

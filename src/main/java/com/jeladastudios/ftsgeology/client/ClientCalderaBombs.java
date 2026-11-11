@@ -148,6 +148,12 @@ final class ClientCalderaBombs {
         boolean trail;
         /** How much of it is in sight, as drawn and as last tested. */
         float vis = 1, seen = 1;
+        /**
+         * Its bomb's best sight so far (that array at that index), over which a test never raises it: a trail laid
+         * while its bomb was hidden shows once the bomb has been seen, and a landing's dust no more than its bomb was.
+         */
+        float[] capOf;
+        int capAt;
         /** How thick it is drawn, of the usual. */
         float strength = 1;
     }
@@ -165,6 +171,11 @@ final class ClientCalderaBombs {
     private static final BitSet LANDED = new BitSet(), WHISTLED = new BitSet(), SHOWER_LANDED = new BitSet();
     /** How much of each bomb is in sight, faded over ticks; NaN before it is first tested. */
     private static float[] listSight = new float[0], showerSight = new float[0];
+    /** Each bomb's best sight so far, and the game tick it was last well in sight (Long.MIN_VALUE never). */
+    private static float[] listBest = new float[0], showerBest = new float[0];
+    private static long[] listSeenAt = new long[0], showerSeenAt = new long[0];
+    /** How long after a bomb was last seen its landing still throws up the dust that is seen, ticks. */
+    private static final int RECENT = 40;
 
     private ClientCalderaBombs() {}
 
@@ -214,8 +225,9 @@ final class ClientCalderaBombs {
             if (p.life <= 2 || p.streak) continue;
             k++;
             float size = Mth.lerp((float) Math.sqrt(Math.min(1f, (float) p.age / p.life)), p.from, p.to);
-            p.seen = ClientCalderaGround.sight(level, seed, eye, p.x, p.y + size * 0.35, p.z, size * 0.5)
+            float test = ClientCalderaGround.sight(level, seed, eye, p.x, p.y + size * 0.35, p.z, size * 0.5)
                     * cloud(eye, p.x, p.y + size * 0.35, p.z);
+            p.seen = p.capOf == null ? test : Math.min(test, p.capOf[p.capAt]);
         }
         if (!scene.equals(listScene)) {
             list = CalderaScene.bombs(scene);
@@ -228,6 +240,12 @@ final class ClientCalderaBombs {
             showerSight = new float[shower.size()];
             Arrays.fill(listSight, Float.NaN);
             Arrays.fill(showerSight, Float.NaN);
+            listBest = new float[list.size()];
+            showerBest = new float[shower.size()];
+            listSeenAt = new long[list.size()];
+            showerSeenAt = new long[shower.size()];
+            Arrays.fill(listSeenAt, Long.MIN_VALUE);
+            Arrays.fill(showerSeenAt, Long.MIN_VALUE);
         }
         RandomSource rng = level.getRandom();
         real(level, scene, seconds, eye, rng);
@@ -236,7 +254,7 @@ final class ClientCalderaBombs {
 
     /** The real bombs: the ones the server has strike the ground, each with its trail, its whistle and its bang. */
     private static void real(ClientLevel level, CalderaPreviewPacket scene, double seconds, Vec3 eye, RandomSource rng) {
-        double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
+        double ox = scene.origin().getX() + 0.5, oy0 = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
         float share = share();
         int budget = (int) (PER_TICK * share), trailsMost = (int) (TRAILS_MOST * share);
         double step = 0.05;
@@ -248,6 +266,8 @@ final class ClientCalderaBombs {
             int n = (first + i) % list.size();
             CalderaScene.Bomb bomb = list.get(n);
             double t = seconds - bomb.start();
+            // Thrown from where its vent stands then: down in a blown summit's bowl after the main blast.
+            double oy = oy0 - scene.ventDropAt(bomb.start() - scene.profile().ignitionSeconds());
             // A bomb is watched until it is down, a little past its flight so a skipped tick does not lose its strike.
             if (t <= 0 || t > bomb.flight() + more + 1.0 || LANDED.get(n)) continue;
             double[] now = bomb.at(Math.min(t, bomb.flight() + more));
@@ -261,16 +281,20 @@ final class ClientCalderaBombs {
                 LANDED.set(n);
                 double floor = landing(level, x, ground, z);
                 double far = Math.sqrt(eye.distanceToSqr(x, floor, z));
-                float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z, size)
+                // Its dust and ring only for a bomb seen coming down, on ground that is known: a bomb hidden in the
+                // cloud or behind a ridge to the end threw up dust out of nowhere. Heard and felt all the same.
+                boolean shown = level.getGameTime() - listSeenAt[n] <= RECENT && knownGround(level, scene, x, z);
+                float seen = !shown ? 0 : ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z, size)
                         * cloud(eye, x, floor + size, z);
-                for (int k = 0; k < 6; k++) {
-                    seen(add(x, floor + size * 0.4, z, rng, size * 1.4f, grown(size * 1.4f, size * 5f, far),
+                for (int k = 0; seen > 0.02f && k < 6; k++) {
+                    Puff p = seen(add(x, floor + size * 0.4, z, rng, size * 1.4f, grown(size * 1.4f, size * 5f, far),
                             120 + rng.nextInt(60), 0.12f, 0.15), seen);
+                    capped(p, listBest, n);
                 }
                 strike(level, x, floor, z, bomb.size(), far, eye, rng, seen, true);
                 continue;
             }
-            float seen = sightOf(listSight, n, level, scene, eye, x, y, z, size, distance);
+            float seen = sightOf(listSight, listBest, listSeenAt, n, level, scene, eye, x, y, z, size, distance);
             // Coming down near the viewer: its whistle, a couple of seconds before it strikes.
             if (!WHISTLED.get(n) && t > bomb.flight() - 2.5 && t > bomb.flight() * 0.5) {
                 double[] end = bomb.at(bomb.flight() + more);
@@ -291,8 +315,12 @@ final class ClientCalderaBombs {
             // behind a hill or in the cloud lays its whole trail too, each puff drawn as its own line clears: a bomb
             // coming out from behind a ridge or under the cloud shows the trail it left there.
             if (budget <= 0 || trails >= trailsMost) continue;
-            int most = trails > trailsMost * 0.8 ? 1 : budget;
-            budget -= trail(bomb, t, step, ox, oy, oz, x, y, z, size, distance, rng, seen, most);
+            // The puffs to the bombs in sight first: a hidden one lays a thin trail, a puff every fourth tick, enough to
+            // show the way it came once it is seen, so in the main blast the seen ones are not starved of theirs.
+            boolean hidden = seen <= 0.1f;
+            if (hidden && ((n + level.getGameTime()) & 3) != 0) continue;
+            int most = hidden || trails > trailsMost * 0.8 ? 1 : budget;
+            budget -= trail(bomb, t, step, ox, oy, oz, x, y, z, size, distance, rng, seen, most, listBest, n);
             served = n;
         }
         if (served >= 0) realCursor = served + 1;
@@ -303,7 +331,7 @@ final class ClientCalderaBombs {
      * .smoky) with a smoke trail as a real bomb's; where one comes down, a little dust and no more.
      */
     private static void shower(ClientLevel level, CalderaPreviewPacket scene, double seconds, Vec3 eye, RandomSource rng) {
-        double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
+        double ox = scene.origin().getX() + 0.5, oy0 = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
         float share = share();
         int smokyBudget = (int) (SMOKY_PER_TICK * share), streakBudget = (int) (STREAKS_PER_TICK * share);
         int trailsMost = (int) (TRAILS_MOST * share), streaksMost = (int) (STREAKS_MOST * share);
@@ -314,6 +342,8 @@ final class ClientCalderaBombs {
             int n = (first + i) % shower.size();
             CalderaScene.Bomb bomb = shower.get(n);
             double t = seconds - bomb.start();
+            // Thrown from where its vent stands then: down in a blown summit's bowl after the main blast.
+            double oy = oy0 - scene.ventDropAt(bomb.start() - scene.profile().ignitionSeconds());
             if (t <= 0 || t > bomb.flight() + more + 1.0 || SHOWER_LANDED.get(n)) continue;
             double[] now = bomb.at(Math.min(t, bomb.flight() + more));
             double x = ox + now[0], y = oy + now[1], z = oz + now[2];
@@ -326,7 +356,9 @@ final class ClientCalderaBombs {
             if (t > bomb.flight() + more || t > bomb.flight() * 0.5 && y <= ground) {
                 SHOWER_LANDED.set(n);
                 if (distance > 5_000) continue;
-                double floor = ground;
+                // Only for one seen coming down, on ground that is known (not the vent's height, where none is).
+                if (level.getGameTime() - showerSeenAt[n] > RECENT || !knownGround(level, scene, x, z)) continue;
+                double floor = landing(level, x, ground, z);
                 float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z, size)
                         * cloud(eye, x, floor + size, z);
                 if (seen <= 0.02f) continue;
@@ -337,6 +369,7 @@ final class ClientCalderaBombs {
                     for (int k = 0; k < 2; k++) {
                         Puff p = seen(add(x, floor + size * 0.4, z, rng, size * 1.2f, grown(size * 1.2f, size * 3f, far),
                                 40 + rng.nextInt(30), 0.05f, 0.15), seen);
+                        capped(p, showerBest, n);
                         if (p != null) p.pale = true;
                     }
                     strike(level, x, floor, z, bomb.size() * 0.6, far, eye, rng, seen, false);
@@ -346,19 +379,22 @@ final class ClientCalderaBombs {
                     for (int k = 0; k < puffs; k++) {
                         Puff p = seen(add(x, floor + size * 0.3, z, rng, size * 0.9f, grown(size * 0.9f, size * 2.6f, distance),
                                 30 + rng.nextInt(25), 0.05f, 0.1), seen);
+                        capped(p, showerBest, n);
                         if (p != null) p.pale = true;
                     }
                 }
                 continue;
             }
-            float seen = sightOf(showerSight, n, level, scene, eye, x, y, z, size, distance);
+            float seen = sightOf(showerSight, showerBest, showerSeenAt, n, level, scene, eye, x, y, z, size, distance);
             // The lump itself, glowing.
             Puff head = seen(add(x, y, z, rng, size * 1.4f, size * 1.0f, 2, 1f, 0), seen);
             if (head != null) head.vy = 0;
             if (smoky) {
                 if (smokyBudget <= 0 || trails >= trailsMost) continue;
-                int most = trails > trailsMost * 0.8 ? 1 : smokyBudget;
-                smokyBudget -= trail(bomb, t, step, ox, oy, oz, x, y, z, size, distance, rng, seen, most);
+                boolean hidden = seen <= 0.1f;
+                if (hidden && ((n + level.getGameTime()) & 3) != 0) continue;
+                int most = hidden || trails > trailsMost * 0.8 ? 1 : smokyBudget;
+                smokyBudget -= trail(bomb, t, step, ox, oy, oz, x, y, z, size, distance, rng, seen, most, showerBest, n);
                 served = n;
                 continue;
             }
@@ -390,7 +426,7 @@ final class ClientCalderaBombs {
      */
     private static int trail(CalderaScene.Bomb bomb, double t, double step, double ox, double oy, double oz,
                              double x, double y, double z, float size, double distance, RandomSource rng, float seen,
-                             int budget) {
+                             int budget, float[] best, int n) {
         double[] before = bomb.at(Math.max(0, t - step));
         double bx0 = ox + before[0], by0 = oy + before[1], bz0 = oz + before[2];
         double run = Math.sqrt((x - bx0) * (x - bx0) + (y - by0) * (y - by0) + (z - bz0) * (z - bz0));
@@ -400,6 +436,7 @@ final class ClientCalderaBombs {
             Puff p = seen(add(bx0 + (x - bx0) * f, by0 + (y - by0) * f, bz0 + (z - bz0) * f, rng, size,
                     grown(size, size * (3.5f + rng.nextFloat() * 3f), distance), 60 + rng.nextInt(50), 0.2f, 0.05), seen);
             if (p == null) return k;
+            capped(p, best, n);
             p.trail = true;
             trails++;
         }
@@ -418,15 +455,33 @@ final class ClientCalderaBombs {
      * A bomb's sight this tick: tested anew every other tick (every fourth past {@link #NEAR_BOMB}, where it crosses
      * the view slowly), and faded towards from what it was.
      */
-    private static float sightOf(float[] sights, int n, ClientLevel level, CalderaPreviewPacket scene, Vec3 eye,
-                                 double x, double y, double z, float size, double distance) {
+    private static float sightOf(float[] sights, float[] best, long[] seenAt, int n, ClientLevel level,
+                                 CalderaPreviewPacket scene, Vec3 eye, double x, double y, double z, float size,
+                                 double distance) {
         float was = sights[n];
         int every = distance < NEAR_BOMB ? 1 : 3;
         if (!Float.isNaN(was) && ((n + level.getGameTime()) & every) != 0) return was;
         float now = ClientCalderaGround.sight(level, scene.seed(), eye, x, y, z, size * 0.6) * cloud(eye, x, y, z);
         float seen = Float.isNaN(was) ? now : fade(was, now);
         sights[n] = seen;
+        // Its best sight so far, which its puffs are capped at, and when it was last well in sight.
+        best[n] = Math.max(best[n], now);
+        if (now > 0.3f) seenAt[n] = level.getGameTime();
         return seen;
+    }
+
+    /** A puff of a bomb's capped at that bomb's best sight so far. */
+    private static void capped(Puff p, float[] best, int n) {
+        if (p == null) return;
+        p.capOf = best;
+        p.capAt = n;
+        p.seen = Math.min(p.seen, best[n]);
+        p.vis = Math.min(p.vis, best[n]);
+    }
+
+    /** Whether the ground under a point is known: a loaded chunk, or a coarse height the server sent. */
+    private static boolean knownGround(ClientLevel level, CalderaPreviewPacket scene, double x, double z) {
+        return !Double.isNaN(ClientCalderaGround.ground(level, scene.seed(), x, z));
     }
 
     /** The cloud's shapes this tick, blocks from the main vent: its column's top, how much of it is left, the
@@ -437,11 +492,15 @@ final class ClientCalderaBombs {
     private static CalderaSight.Current cloudCurrent;
     /** Blocks to the cloud shader's unit for this scene (EruptionProfile.unitBlocks). */
     private static double cloudUnit = 1_000;
+    /** The main column's look this tick, units. */
+    private static CalderaSight.Column cloudColumn = CalderaSight.Column.CALDERA;
 
     private static void cloudAt(ClientLevel level, CalderaPreviewPacket scene, double seconds) {
         double ticks = seconds * 20;
         CalderaTimeline.Frame frame = scene.profile().frame(ticks);
         cloudUnit = scene.profile().unitBlocks();
+        cloudColumn = new CalderaSight.Column(scene.profile().columnBase(), scene.profile().jetTop(),
+                scene.ventDropAt(frame.blastSeconds()) / cloudUnit);
         cloudTop = CalderaTimeline.COLUMN_HEIGHT * frame.rise();
         cloudLinger = frame.columnLeft();
         cloudUmbrella = CalderaTimeline.UMBRELLA_RADIUS * frame.umbrella();
@@ -464,7 +523,8 @@ final class ClientCalderaBombs {
      * hidden in the ash, as the cloud is drawn opaque over it. */
     private static float cloud(Vec3 eye, double x, double y, double z) {
         return CalderaSight.throughCloud(eye.x - ventX, eye.y - ventY, eye.z - ventZ, x - ventX, y - ventY, z - ventZ,
-                cloudTop, cloudLinger, cloudUmbrella, cloudDriftX, cloudDriftZ, cloudOpacity, cloudCurrent, cloudUnit);
+                cloudTop, cloudLinger, cloudUmbrella, cloudDriftX, cloudDriftZ, cloudOpacity, cloudCurrent, cloudUnit,
+                cloudColumn);
     }
 
     private static Puff seen(Puff p, float seen) {
