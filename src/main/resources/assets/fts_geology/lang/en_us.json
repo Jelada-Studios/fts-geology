@@ -110,6 +110,7 @@
   "command.fts_geology.plinian.start": "Plinian eruption begun at %s, %s, %s.",
   "command.fts_geology.plinian.none": "No large stratovolcano on land found near here.",
   "command.fts_geology.plinian.busy": "An eruption is already running in this world: wait for it to end, or stop it with /geology caldera_preview stop.",
+  "message.fts_geology.plinian.coming": "The great volcano at %s, %s is waking: the ground swells and shakes under it. A great eruption is coming; keep well away.",
   "command.fts_geology.yellowstone.where": "Yellowstone: the caldera's middle is at %s, %s, %s blocks from here.",
   "command.fts_geology.yellowstone.none": "This world has no Yellowstone (relief worlds made with this version only).",
   "command.fts_geology.ashdebug": "Eruption layers switched off: %s (1 ash sky pass, 2 sky colour, 4 cloud colour and stars, 8 fog, 16 eruption cloud and current, 32 bombs, 64 Distant Horizons fog, 128 game clouds kept). 0 turns them all back on.",

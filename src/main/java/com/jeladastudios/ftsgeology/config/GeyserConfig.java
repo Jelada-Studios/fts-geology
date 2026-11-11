@@ -47,6 +47,8 @@ public final class GeyserConfig {
     public static final ModConfigSpec.EnumValue<com.jeladastudios.ftsgeology.volcano.preview.CalderaFallout.Razes> CALDERA_CURRENT_RAZES; // default ALL
     public static final ModConfigSpec.BooleanValue YELLOWSTONE_ERUPTIONS;       // test jars ON; the release OFF
     public static final ModConfigSpec.DoubleValue YELLOWSTONE_ERUPTION_DAYS_MIN;
+    public static final ModConfigSpec.DoubleValue STRATO_PLINIAN_CHANCE;        // 0: off (the default)
+    public static final ModConfigSpec.DoubleValue STRATO_PLINIAN_GAP_DAYS;
     public static final ModConfigSpec.DoubleValue YELLOWSTONE_ERUPTION_DAYS_MAX;
     public static final ModConfigSpec.DoubleValue YELLOWSTONE_UNREST_DAYS;
     public static final ModConfigSpec.IntValue ASH_VEIL_THICK_DAYS;        // a caldera's ash veil, thick
@@ -733,6 +735,16 @@ public final class GeyserConfig {
                         "for kilometres round it. Off, it erupts only by /geology yellowstone erupt. (On in test builds;",
                         "the release has it off.)")
                 .define("yellowstoneEruptions", true);
+        STRATO_PLINIAN_CHANCE = b
+                .comment("OFF BY DEFAULT; turn it on if you want it. The share of a large stratovolcano's eruptions that",
+                        "are a great Plinian eruption instead: a column kilometres high, an umbrella cloud, bombs over the",
+                        "mountain, a current down its flanks, and its summit blown off for good, thirty to forty blocks.",
+                        "A warning goes out as the mountain wakes. 0 never; 0.03 rare (about one eruption in thirty); 1",
+                        "every one. /geology plinian starts one at the nearest whatever this says.")
+                .defineInRange("stratoPlinianChance", 0.0, 0.0, 1.0);
+        STRATO_PLINIAN_GAP_DAYS = b
+                .comment("The fewest game days between two Plinian eruptions in one world (by stratoPlinianChance).")
+                .defineInRange("stratoPlinianGapDays", 3.0, 0.0, 10_000.0);
         YELLOWSTONE_ERUPTION_DAYS_MIN = b
                 .comment("The fewest and the most game days after the world first runs with its Yellowstone that it",
                         "erupts by itself, the day drawn from the world's seed between them.")

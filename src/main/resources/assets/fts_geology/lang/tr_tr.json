@@ -110,6 +110,7 @@
   "command.fts_geology.plinian.start": "Plinius patlaması başladı: %s, %s, %s.",
   "command.fts_geology.plinian.none": "Yakında büyük bir kara stratovolkanı bulunamadı.",
   "command.fts_geology.plinian.busy": "Bu dünyada zaten bir patlama sürüyor: bitmesini bekle ya da /geology caldera_preview stop ile durdur.",
+  "message.fts_geology.plinian.coming": "%s, %s konumundaki büyük volkan uyanıyor: altında zemin kabarıyor ve sarsılıyor. Büyük bir patlama geliyor; uzak dur.",
   "command.fts_geology.yellowstone.where": "Yellowstone: kalderanın ortası %s, %s; buradan %s blok.",
   "command.fts_geology.yellowstone.none": "Bu dünyada Yellowstone yok (yalnız bu sürümle açılan relief dünyalarında).",
   "command.fts_geology.ashdebug": "Kapatılan patlama katmanları: %s (1 kül göğü geçişi, 2 gök rengi, 4 bulut rengi ve yıldızlar, 8 sis, 16 patlama bulutu ve akıntı, 32 bombalar, 64 Distant Horizons sisi, 128 oyunun bulutları kalır). 0 hepsini geri açar.",

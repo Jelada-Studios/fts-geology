@@ -130,7 +130,8 @@ public final class CalderaPreview {
                     BlockPos origin = plinianAt(source, at, ventY, seconds);
                     // The summit blown off in the main blast, for good.
                     if (origin != null) {
-                        SummitBlast.plan(level, site.x(), site.z(), origin.getY(),
+                        SummitBlast.plan(level, site.x(), site.z(),
+                                SummitBlast.topAround(level, site.x(), site.z(), origin.getY()),
                                 SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), 0xCA1DE7AL),
                                 level.getGameTime() - seconds * 20L + EruptionProfile.PLINIAN.ignition());
                     }
@@ -147,6 +148,20 @@ public final class CalderaPreview {
                 origin.getX(), origin.getY(), origin.getZ()), true);
         GeysersMod.LOGGER.info("Plinian eruption at {}, {} s in", origin, seconds);
         return origin;
+    }
+
+    /**
+     * A large stratovolcano's own Plinian eruption (VolcanoCoreBlockEntity, stratoPlinianChance), at its summit: the
+     * scene and the summit blown off. None if an eruption already runs in the level (it erupts as usual next time).
+     */
+    public static void plinianNatural(ServerLevel level, BlockPos summit) {
+        CalderaPreviewPacket running = ACTIVE.get(level);
+        if (running != null && level.getGameTime() - running.startTick() < running.profile().duration()) return;
+        BlockPos origin = begin(level, summit, 0, 1f, Float.NaN, EruptionProfile.Kind.PLINIAN, summit.getY());
+        SummitBlast.plan(level, summit.getX(), summit.getZ(), SummitBlast.topAround(level, summit.getX(), summit.getZ(), origin.getY()),
+                SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), 0xCA1DE7AL),
+                level.getGameTime() + EruptionProfile.PLINIAN.ignition());
+        GeysersMod.LOGGER.info("Plinian eruption of the volcano at {}", origin);
     }
 
     /** Whether an eruption is running in the level now: the command waits for it rather than cut it off. */

@@ -167,6 +167,11 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
     private int steep;
     /** Whether the unrest before this eruption has begun; not saved, so a reload only logs it again. */
     private boolean restless;
+    /**
+     * This waking ends in a great Plinian eruption (stratoPlinianChance), drawn as the unrest began and told then: at
+     * the moment it would have erupted, the eruption's scene begins instead and its summit is blown off.
+     */
+    private boolean plinian;
     /** Pyroclastic flows sent down this eruption, saved so a restart mid-eruption does not send them again. */
     private int flows;
 
@@ -535,6 +540,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                     unrest = 1.0 - be.timer / (double) window;
                     if (!be.restless) {
                         be.restless = true;
+                        be.plinian = be.plinianDue(server, summit);
                         com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano at {} is restless: a swarm under it, eruption in about {} s",
                                 pos, be.timer / 20);
                         be.broadcastEruption(server, summit);
@@ -560,7 +566,19 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 be.idleSmoke(server, summit, 1.0f, true); // building: heavier smoke from pool + all vents
                 com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.tick(server, summit, be.magnitude, 1.0, true);
                 com.jeladastudios.ftsgeology.volcano.VolcanicGas.seep(server, summit, be.craterR, be.magnitude, be.surfaceVents);
-                if ((be.timer -= 20) <= 0) {
+                if ((be.timer -= 20) <= 0 && be.plinian) {
+                    // The great eruption instead of its usual one: the scene, its summit blown off; then a long sleep.
+                    be.plinian = false;
+                    be.phase = Phase.DORMANT;
+                    be.timer = Math.max(1, dormantRoll(server) * 3);
+                    be.restless = false;
+                    com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.settle(summit);
+                    com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.plinianNatural(server, summit);
+                    be.setChanged();
+                    be.broadcastEruption(server, summit);
+                    return;
+                }
+                if (be.timer <= 0) {
                     be.phase = Phase.ERUPTING;
                     be.eruptionTicks = 0;
                     be.lastCool = 0;
@@ -721,6 +739,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         tag.putString("Size", size.name());
         if (soilReach > 0) tag.putInt("SoilReach", soilReach);
         if (fieldPending) tag.putBoolean(FIELD_PENDING, true);
+        if (plinian) tag.putBoolean("Plinian", true);
     }
 
     @Override
@@ -766,5 +785,25 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
             }
         }
         fieldPending = tag.getBoolean(FIELD_PENDING);
+        plinian = tag.getBoolean("Plinian");
+    }
+
+    /**
+     * Whether this waking is to end in a Plinian eruption: a large stratovolcano (magnitude 22 and up), its summit not
+     * blown off already, by stratoPlinianChance, none in the world for stratoPlinianGapDays. Told to the players in
+     * the level if so.
+     */
+    private boolean plinianDue(ServerLevel level, BlockPos summit) {
+        double chance = GeyserConfig.STRATO_PLINIAN_CHANCE.get();
+        if (chance <= 0 || kind != com.jeladastudios.ftsgeology.volcano.VolcanoType.STRATOVOLCANO || magnitude < 22) return false;
+        if (com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.blown(level, summit.getX(), summit.getZ())) return false;
+        long gap = (long) (GeyserConfig.STRATO_PLINIAN_GAP_DAYS.get() * 24_000);
+        if (!com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.gapPassed(level, gap)) return false;
+        if (level.random.nextDouble() >= chance) return false;
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano at {} wakes for a Plinian eruption", summit);
+        net.minecraft.network.chat.Component told = net.minecraft.network.chat.Component.translatable(
+                "message.fts_geology.plinian.coming", summit.getX(), summit.getZ()).withStyle(net.minecraft.ChatFormatting.GOLD);
+        for (net.minecraft.server.level.ServerPlayer p : level.players()) p.sendSystemMessage(told);
+        return true;
     }
 }
