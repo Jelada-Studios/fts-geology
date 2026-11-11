@@ -32,13 +32,18 @@ public final class StationNetwork {
     /** The longest name. */
     public static final int NAME = 32;
 
-    /** One station: what it is, its name ("" for none yet), who set it up, and what its screen last showed and when. */
+    /**
+     * One station: what it is, its name ("" for none yet), who set it up, and what its screen last showed and when; and
+     * for a seismograph the last earthquake it picked up: when it struck and where (its hypocentre, packed), so that
+     * the stations that read the same one are known as such, and when its P wave came in here, game ticks (-1 none).
+     */
     static final class Entry {
         Kind kind;
         String name = "";
         UUID owner;
         CompoundTag shown;
         long shownAt;
+        long quakeAt = -1, quakeKey, pAt = -1;
     }
 
     static final class Store extends SavedData {
@@ -58,6 +63,11 @@ public final class StationNetwork {
                 if (c.hasUUID("Owner")) e.owner = c.getUUID("Owner");
                 if (c.contains("Shown")) e.shown = c.getCompound("Shown");
                 e.shownAt = c.getLong("ShownAt");
+                if (c.contains("QuakeAt")) {
+                    e.quakeAt = c.getLong("QuakeAt");
+                    e.quakeKey = c.getLong("QuakeKey");
+                    e.pAt = c.getLong("PAt");
+                }
                 s.all.put(c.getLong("Pos"), e);
             }
             return s;
@@ -76,6 +86,11 @@ public final class StationNetwork {
                 if (e.owner != null) c.putUUID("Owner", e.owner);
                 if (e.shown != null) c.put("Shown", e.shown);
                 c.putLong("ShownAt", e.shownAt);
+                if (e.quakeAt >= 0) {
+                    c.putLong("QuakeAt", e.quakeAt);
+                    c.putLong("QuakeKey", e.quakeKey);
+                    c.putLong("PAt", e.pAt);
+                }
                 list.add(c);
             }
             tag.put("Stations", list);
@@ -85,6 +100,22 @@ public final class StationNetwork {
 
     private static Store of(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(new net.minecraft.world.level.saveddata.SavedData.Factory<>(Store::new, Store::load, null), "fts_geology_stations");
+    }
+
+    /**
+     * A seismograph picked up an earthquake: struck at {@code quakeAt} at {@code hypocentre}, its P wave in here at
+     * {@code pAt} (game ticks), however late the station worked it out (one unloaded catches up when it loads, and
+     * finds the same tick). The network's list orders the stations that read the newest quake by it.
+     */
+    public static void picked(ServerLevel level, BlockPos pos, long quakeAt, BlockPos hypocentre, long pAt) {
+        Store s = of(level);
+        Entry e = s.all.get(pos.asLong());
+        // Two quakes on one tick: every station keeps the same one, as the list picks it.
+        if (e == null || quakeAt < e.quakeAt || quakeAt == e.quakeAt && hypocentre.asLong() < e.quakeKey) return;
+        e.quakeAt = quakeAt;
+        e.quakeKey = hypocentre.asLong();
+        e.pAt = pAt;
+        s.setDirty();
     }
 
     /** A station set up: by whom, and named as the item it was set up from was, if it was named on an anvil. */
@@ -165,22 +196,51 @@ public final class StationNetwork {
 
     /**
      * The stations for a screen at {@code from}, the nearest first: each its place, kind, name, whether it is live (its
-     * chunk loaded) and how long since it last showed anything.
+     * chunk loaded) and how long since it last showed anything. The seismographs that picked up the newest earthquake
+     * on the network carry the order their P waves came in ("Rank", 1 the first) and how long after the first
+     * ("Lag", ticks); any of them past the nearest {@link #LISTED} are listed after those, so the first is never missing.
      */
     public static ListTag list(ServerLevel level, BlockPos from) {
         List<long[]> found = new ArrayList<>();
         Store s = of(level);
+        long newestAt = -1, newestKey = 0;
         for (var it = s.all.long2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
             var en = it.next();
             BlockPos p = BlockPos.of(en.getLongKey());
             found.add(new long[]{en.getLongKey(), (long) p.distSqr(from)});
+            Entry e = en.getValue();
+            if (e.kind == Kind.SEISMOGRAPH && (e.quakeAt > newestAt || e.quakeAt == newestAt && e.quakeKey > newestKey)) {
+                newestAt = e.quakeAt;
+                newestKey = e.quakeKey;
+            }
         }
         found.sort(Comparator.comparingLong(a -> a[1]));
+        // The newest quake's picks, in the order they came in.
+        Long2ObjectOpenHashMap<long[]> ranks = new Long2ObjectOpenHashMap<>();
+        List<long[]> picks = new ArrayList<>();
+        if (newestAt >= 0) {
+            for (long[] f : found) {
+                Entry e = s.all.get(f[0]);
+                if (e.kind == Kind.SEISMOGRAPH && e.quakeAt == newestAt && e.quakeKey == newestKey) picks.add(f);
+            }
+            long[] pAt = new long[picks.size()];
+            double[] distance = new double[picks.size()];
+            for (int i = 0; i < pAt.length; i++) {
+                pAt[i] = s.all.get(picks.get(i)[0]).pAt;
+                distance[i] = picks.get(i)[1];
+            }
+            int[] order = ArrivalOrder.order(pAt, distance);
+            for (int r = 0; r < order.length; r++) {
+                ranks.put(picks.get(order[r])[0], new long[]{r + 1, pAt[order[r]] - pAt[order[0]]});
+            }
+        }
+        List<long[]> shown = new ArrayList<>(found.subList(0, Math.min(LISTED, found.size())));
+        for (long[] f : picks) if (!shown.contains(f)) shown.add(f);
         ListTag out = new ListTag();
         long now = level.getGameTime();
-        for (int i = 0; i < Math.min(LISTED, found.size()); i++) {
-            BlockPos p = BlockPos.of(found.get(i)[0]);
-            Entry e = s.all.get(found.get(i)[0]);
+        for (int i = 0; i < shown.size(); i++) {
+            BlockPos p = BlockPos.of(shown.get(i)[0]);
+            Entry e = s.all.get(shown.get(i)[0]);
             CompoundTag c = new CompoundTag();
             c.putInt("X", p.getX());
             c.putInt("Y", p.getY());
@@ -189,6 +249,11 @@ public final class StationNetwork {
             c.putString("Name", e.name);
             c.putBoolean("Live", com.jeladastudios.ftsgeology.util.Loaded.at(level, p));
             c.putLong("Age", e.shown == null ? -1 : Math.max(0, now - e.shownAt));
+            long[] rank = ranks.get(shown.get(i)[0]);
+            if (rank != null) {
+                c.putInt("Rank", (int) rank[0]);
+                c.putLong("Lag", rank[1]);
+            }
             out.add(c);
         }
         return out;

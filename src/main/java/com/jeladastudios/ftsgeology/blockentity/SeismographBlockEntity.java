@@ -176,6 +176,10 @@ public class SeismographBlockEntity extends BlockEntity {
         if (be.seen < 0) {
             be.seen = SeismicNetwork.latestId();
             be.setChanged();
+        } else if (be.seen > SeismicNetwork.latestId()) {
+            // Ahead of anything this session has filed (a clock set back since): from now on.
+            be.seen = SeismicNetwork.latestId();
+            be.setChanged();
         }
 
         long now = level.getGameTime();
@@ -303,6 +307,7 @@ public class SeismographBlockEntity extends BlockEntity {
         double sp = Math.max(0.01, SeismicWave.spSeconds(d) + level.random.nextGaussian() * (0.03 + 0.5 * noise / amp));
         readings.add(0, new Reading(e.id(), sp, amp, e.gameTime(), azimuth, err));
         com.jeladastudios.ftsgeology.instrument.SeismicStations.pick(e.id(), pos, readings.get(0).distanceMetres());
+        com.jeladastudios.ftsgeology.instrument.StationNetwork.picked(level, pos, e.gameTime(), e.hypocentre(), pArrives(pos, e));
         record.quake(e.gameTime(), readings.get(0).magnitude(), readings.get(0).distanceMetres());
         com.jeladastudios.ftsgeology.advancement.GeologyTrigger.awardNear(level, pos.getX(), pos.getZ(), 32, "seismogram");
         while (readings.size() > LOG_SIZE) readings.remove(readings.size() - 1);
