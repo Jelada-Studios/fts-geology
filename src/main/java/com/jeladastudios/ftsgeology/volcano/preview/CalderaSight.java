@@ -54,7 +54,13 @@ public final class CalderaSight {
      * ellipse {@code frontX} by {@code frontZ} blocks across lying along the caldera ({@code turnCos}, {@code turnSin}),
      * and {@code ground} under it, blocks over the vent's height at blocks from the vent.
      */
-    public record Current(double frontX, double frontZ, double left, double turnCos, double turnSin, Ground ground) {}
+    public record Current(double frontX, double frontZ, double left, double turnCos, double turnSin, Ground ground,
+                          double lowBlocks, boolean caldera) {
+        /** A caldera's: its ground at least 200 blocks under the vent, unknown ground at the vent's height. */
+        public Current(double frontX, double frontZ, double left, double turnCos, double turnSin, Ground ground) {
+            this(frontX, frontZ, left, turnCos, turnSin, ground, -200, true);
+        }
+    }
 
     /**
      * The main column's own look, units (EruptionProfile): its radius at the vent, its jet's top (0 none), and how far
@@ -137,12 +143,15 @@ public final class CalderaSight {
         double e = Math.sqrt((qx / fx) * (qx / fx) + (qz / fz) * (qz / fz));
         if (e >= 1.0) return -10;
         double g = c.ground() == null ? Double.NaN : c.ground().at(x * unit, z * unit);
-        g = Double.isNaN(g) ? 0 : Math.max(-200 / unit, Math.min(500 / unit, g / unit));
+        // As the shader's groundAt: down to its lowest ground (GroundLow); where none is known, the vent's height for a
+        // caldera, the lowest ground for a summit's eruption.
+        double low = c.lowBlocks() / unit;
+        g = Double.isNaN(g) ? (c.caldera() ? 0 : low) : Math.max(low, Math.min(500 / unit, g / unit));
         double wall = 0.06 + 0.20 * step(0.55, 0.97, e) * 1.03 + 0.08 * Math.min(1, fx / 2);
         double lofting = 0.55 * 0.33 * step(0.25, 0.7, e) * (1 - step(0.8, 0.97, e)) * Math.min(1, fx / 1.5);
         wall *= c.left() * step(1.0, 0.78, e);
         lofting *= c.left();
-        return Math.min(wall + lofting - (y - g), (1 - e) * Math.min(fx, fz) - 0.02);
+        return Math.min(wall + lofting - (y - g), (1 - e) * Math.min(fx, fz));
     }
 
     /** GLSL's smoothstep, edges either way round. */

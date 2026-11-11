@@ -177,21 +177,38 @@ public final class CalderaPreview {
             // The vent on the new floor, the floor's own block under it.
             drop = Math.max(0, vent - (SummitBlast.bowlFloor(top, seed, at.getX(), at.getZ()) + 1));
         }
-        // The ground its current is drawn on: the land round the vent as it is, where it is loaded (cone, crater and
-        // valleys; 1.5 km square at 16 blocks); past that the cone it stands on over the land's coarse heights, which
-        // know no cone.
-        CalderaGround.patch(seed, CalderaGround.Patch.read(level, at.getX(), at.getZ(), 16, 96));
-        var site = known != null ? known : com.jeladastudios.ftsgeology.volcano.VolcanoField.siteAt(level, at.getX(), at.getZ());
-        if (site != null && Math.hypot(site.x() - at.getX(), site.z() - at.getZ()) < 64) {
-            CalderaGround.cone(seed, new CalderaGround.Cone(site.x(), site.z(), Math.max(site.summitY(), vent),
-                    site.baseY(), (int) SummitBlast.CRATER, Math.max(64, site.edificeReach())));
-        }
+        plinianGround(level, seed, at.getX(), at.getZ(), vent, blows ? top : Integer.MIN_VALUE, known);
         BlockPos origin = begin(level, at, seconds, 1f, Float.NaN, EruptionProfile.Kind.PLINIAN, ventY, drop);
         if (blows) {
             SummitBlast.plan(level, at.getX(), at.getZ(), top, seed,
                     level.getGameTime() - seconds * 20L + EruptionProfile.PLINIAN.ignition());
         }
         return origin;
+    }
+
+    /**
+     * The ground a Plinian eruption's current is drawn on (CalderaGround), set before its ground is worked out: the land
+     * round the vent as it is, where it is loaded (cone, crater and valleys; 1.5 km square at 16 blocks), cut down to
+     * the summit's blast already if it is to blow ({@code blastTop} its old top, else Integer.MIN_VALUE); past that the
+     * cone it stands on over the land's coarse heights, which know no cone.
+     */
+    static void plinianGround(ServerLevel level, long seed, int x, int z, int vent, int blastTop,
+                              com.jeladastudios.ftsgeology.volcano.VolcanoField.Site known) {
+        CalderaGround.Patch patch = CalderaGround.Patch.read(level, x, z, 16, 96);
+        int depth = SummitBlast.depthOf(seed);
+        if (blastTop != Integer.MIN_VALUE) {
+            patch.lowerTo((px, pz) -> {
+                int g = SummitBlast.cut(blastTop, depth, seed, px, pz, px - x, pz - z);
+                return g == Integer.MAX_VALUE ? Integer.MAX_VALUE : g + 1;
+            });
+        }
+        CalderaGround.patch(seed, patch);
+        var site = known != null ? known : com.jeladastudios.ftsgeology.volcano.VolcanoField.siteAt(level, x, z);
+        if (site != null && Math.hypot(site.x() - x, site.z() - z) < 64) {
+            int coneTop = blastTop != Integer.MIN_VALUE ? blastTop - depth : Math.max(site.summitY(), vent);
+            CalderaGround.cone(seed, new CalderaGround.Cone(site.x(), site.z(), coneTop, site.baseY(),
+                    (int) SummitBlast.CRATER, Math.max(64, site.edificeReach())));
+        }
     }
 
     /** Whether an eruption is running in the level now: the command waits for it rather than cut it off. */
@@ -345,6 +362,7 @@ public final class CalderaPreview {
         CalderaCollapse.forgetAll();
         CalderaBoil.forgetAll();
         CalderaVillages.forgetAll();
+        CalderaGround.forgetGiven();
     }
 
     private static void let(CalderaPreviewPacket scene) {
@@ -407,7 +425,14 @@ public final class CalderaPreview {
         if (scene == null && CHECKED.add(level)) {
             // An eruption the server stopped in the middle of (kept with the world): taken up again where it is.
             scene = CalderaAftermath.resume(level);
-            if (scene == null) scene = LiveEruption.resume(level);
+            if (scene == null) {
+                scene = LiveEruption.resume(level);
+                // A Plinian one's ground again (it lives in memory only); its summit already blown or being cut.
+                if (scene != null && scene.kind() == EruptionProfile.Kind.PLINIAN) {
+                    plinianGround(level, scene.seed(), scene.origin().getX(), scene.origin().getZ(), scene.origin().getY(),
+                            Integer.MIN_VALUE, null);
+                }
+            }
             if (scene != null) {
                 ACTIVE.put(level, scene);
                 CalderaGround.begin(level, scene.seed(), scene.origin());
