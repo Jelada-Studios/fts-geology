@@ -1059,6 +1059,8 @@
   "gui.fts_geology.station.order.arrival": "Varışa göre",
   "gui.fts_geology.station.first": "ilk",
   "gui.fts_geology.station.lag": "+%s sn",
+  "gui.fts_geology.station.quake": "Son deprem M%s, %s önce",
+  "gui.fts_geology.station.read_by": "%s istasyon okudu",
   "gui.fts_geology.station.live": "canlı",
   "gui.fts_geology.station.never": "henüz okunmadı",
   "gui.fts_geology.station.ago": "%s önce okundu",

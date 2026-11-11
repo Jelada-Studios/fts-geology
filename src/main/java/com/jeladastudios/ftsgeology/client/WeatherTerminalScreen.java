@@ -336,6 +336,16 @@ public class WeatherTerminalScreen extends Screen {
                 hoverName = StationUi.name(c, seismo ? "gui.fts_geology.station.seismograph" : "gui.fts_geology.station.terminal", p);
             }
         }
+        // Under the map: the newest quake the network picked up, and how many stations read it.
+        if (data.contains("Quake")) {
+            CompoundTag q = data.getCompound("Quake");
+            int ty = my0 + size + 4;
+            g.drawString(font, font.plainSubstrByWidth(Component.translatable("gui.fts_geology.station.quake",
+                    String.format(java.util.Locale.ROOT, "%.1f", q.getFloat("M")), StationUi.ago(q.getLong("Ago"))).getString(),
+                    size), mx0, ty, SUN, false);
+            g.drawString(font, font.plainSubstrByWidth(Component.translatable("gui.fts_geology.station.read_by",
+                    q.getInt("Count")).getString(), size), mx0, ty + 10, DIM, false);
+        }
         mapTip = hoverName;
         if (nameBox != null) {
             g.drawString(font, Component.translatable("gui.fts_geology.station.name"), x + 4, top + H - 20, DIM, false);

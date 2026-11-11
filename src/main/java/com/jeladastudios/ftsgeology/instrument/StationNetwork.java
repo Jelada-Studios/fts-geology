@@ -44,6 +44,8 @@ public final class StationNetwork {
         CompoundTag shown;
         long shownAt;
         long quakeAt = -1, quakeKey, pAt = -1;
+        /** The quake's magnitude, as the network has it. */
+        float quakeM;
     }
 
     static final class Store extends SavedData {
@@ -67,6 +69,7 @@ public final class StationNetwork {
                     e.quakeAt = c.getLong("QuakeAt");
                     e.quakeKey = c.getLong("QuakeKey");
                     e.pAt = c.getLong("PAt");
+                    e.quakeM = c.getFloat("QuakeM");
                 }
                 s.all.put(c.getLong("Pos"), e);
             }
@@ -90,6 +93,7 @@ public final class StationNetwork {
                     c.putLong("QuakeAt", e.quakeAt);
                     c.putLong("QuakeKey", e.quakeKey);
                     c.putLong("PAt", e.pAt);
+                    c.putFloat("QuakeM", e.quakeM);
                 }
                 list.add(c);
             }
@@ -107,7 +111,7 @@ public final class StationNetwork {
      * {@code pAt} (game ticks), however late the station worked it out (one unloaded catches up when it loads, and
      * finds the same tick). The network's list orders the stations that read the newest quake by it.
      */
-    public static void picked(ServerLevel level, BlockPos pos, long quakeAt, BlockPos hypocentre, long pAt) {
+    public static void picked(ServerLevel level, BlockPos pos, long quakeAt, BlockPos hypocentre, long pAt, double magnitude) {
         Store s = of(level);
         Entry e = s.all.get(pos.asLong());
         // Two quakes on one tick: every station keeps the same one, as the list picks it.
@@ -115,6 +119,7 @@ public final class StationNetwork {
         e.quakeAt = quakeAt;
         e.quakeKey = hypocentre.asLong();
         e.pAt = pAt;
+        e.quakeM = (float) magnitude;
         s.setDirty();
     }
 
@@ -270,9 +275,38 @@ public final class StationNetwork {
         data.putBoolean("MayRename", (via == null || via.equals(target)) && mayRename(level, player, target));
         if (via != null) {
             data.put("Stations", list(level, via));
+            CompoundTag quake = newestQuake(level);
+            if (quake != null) data.put("Quake", quake);
             data.putLong("Via", via.asLong());
         }
         return data;
+    }
+
+    /**
+     * The newest earthquake the network's seismographs picked up, for the terminal's list: its magnitude ("M"), how
+     * long ago it struck ("Ago", ticks) and how many stations read it ("Count"); null if none has.
+     */
+    static CompoundTag newestQuake(ServerLevel level) {
+        Store s = of(level);
+        long at = -1, key = 0;
+        float m = 0;
+        int count = 0;
+        for (Entry e : s.all.values()) {
+            if (e.kind != Kind.SEISMOGRAPH || e.quakeAt < 0) continue;
+            if (e.quakeAt > at || e.quakeAt == at && e.quakeKey > key) {
+                at = e.quakeAt;
+                key = e.quakeKey;
+                m = e.quakeM;
+                count = 0;
+            }
+            if (e.quakeAt == at && e.quakeKey == key) count++;
+        }
+        if (at < 0) return null;
+        CompoundTag c = new CompoundTag();
+        c.putFloat("M", m);
+        c.putLong("Ago", Math.max(0, level.getGameTime() - at));
+        c.putInt("Count", count);
+        return c;
     }
 
     /** Whether a terminal on the network stands within {@code reach} blocks of a place, and is there. */
