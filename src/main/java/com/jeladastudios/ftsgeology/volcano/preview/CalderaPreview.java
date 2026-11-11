@@ -299,7 +299,8 @@ public final class CalderaPreview {
             }
             double[] at = bomb.at(Math.min(t, bomb.flight()));
             BlockPos column = BlockPos.containing(ox + at[0], 0, oz + at[2]);
-            if (!level.hasChunkAt(column)) {
+            // Its bang reads the blocks round it: only with the land round its chunk loaded.
+            if (!level.hasChunkAt(column) || !CalderaAftermath.ringLoaded(level, column.getX() >> 4, column.getZ() >> 4)) {
                 if (t > bomb.flight()) struck.set(n);
                 continue;
             }

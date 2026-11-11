@@ -228,11 +228,14 @@ public final class BombScar {
         }
     }
 
-    /** Whether every chunk a scar of this ring reaches is loaded and whole: a scar heals all at once or not yet. */
+    /**
+     * Whether every chunk a scar of this ring reaches is loaded and whole, with the land round it ({@link #loaded}'s
+     * test): a scar heals all at once or not yet, none of its columns passed over.
+     */
     private static boolean allLoaded(ServerLevel level, int x, int z, int burn) {
         for (int cx = (x - burn) >> 4; cx <= (x + burn) >> 4; cx++) {
             for (int cz = (z - burn) >> 4; cz <= (z + burn) >> 4; cz++) {
-                if (level.getChunkSource().getChunkNow(cx, cz) == null) return false;
+                if (!CalderaAftermath.ringLoaded(level, cx, cz)) return false;
             }
         }
         return true;

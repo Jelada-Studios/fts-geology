@@ -37,6 +37,8 @@ public final class BombMarks {
     static final float SIZE = 0.7f;
     /** How far, at the most, the block looked at is looked for. */
     static final int SIGHT = 1024;
+    /** The latest second after the main blast a bomb may be marked for: the eruption's scene is over soon after. */
+    static final int LAST = (CalderaTimeline.DURATION - CalderaTimeline.IGNITION_TICK) / 20 - 1;
 
     private BombMarks() {}
 
@@ -51,7 +53,7 @@ public final class BombMarks {
                         .executes(ctx -> markSeen(ctx, SIZE, Float.NaN))
                         .then(Commands.argument("size", FloatArgumentType.floatArg(0.05f, 1f))
                                 .executes(ctx -> markSeen(ctx, FloatArgumentType.getFloat(ctx, "size"), Float.NaN))
-                                .then(Commands.argument("seconds", IntegerArgumentType.integer(0, CalderaTimeline.DURATION / 20))
+                                .then(Commands.argument("seconds", IntegerArgumentType.integer(0, LAST))
                                         .executes(ctx -> markSeen(ctx, FloatArgumentType.getFloat(ctx, "size"),
                                                 IntegerArgumentType.getInteger(ctx, "seconds"))))))
                 .then(Commands.literal("place")
@@ -60,7 +62,7 @@ public final class BombMarks {
                                 .then(Commands.argument("size", FloatArgumentType.floatArg(0.05f, 1f))
                                         .executes(ctx -> markAt(ctx, ColumnPosArgument.getColumnPos(ctx, "column"),
                                                 FloatArgumentType.getFloat(ctx, "size"), Float.NaN))
-                                        .then(Commands.argument("seconds", IntegerArgumentType.integer(0, CalderaTimeline.DURATION / 20))
+                                        .then(Commands.argument("seconds", IntegerArgumentType.integer(0, LAST))
                                                 .executes(ctx -> markAt(ctx, ColumnPosArgument.getColumnPos(ctx, "column"),
                                                         FloatArgumentType.getFloat(ctx, "size"),
                                                         IntegerArgumentType.getInteger(ctx, "seconds")))))))

@@ -378,8 +378,6 @@ public final class CalderaFallout {
             long key = it.nextLong();
             if (now - state.seen.getOrDefault(key, Long.MIN_VALUE / 2) < REVISIT) continue;
             int cx = (int) (key >> 32), cz = (int) key;
-            // At the edge of what is loaded: not yet (a chunk no longer loaded is let go when its turn comes).
-            if (level.hasChunk(cx, cz) && !CalderaAftermath.ringLoaded(level, cx, cz)) continue;
             // A far village's chunk is held loaded only for this: it goes first.
             double d = players.isEmpty() || state.adopted.contains(key) ? 0 : Double.MAX_VALUE;
             for (ServerPlayer p : players) {
@@ -387,7 +385,9 @@ public final class CalderaFallout {
                 double dx = cx * 16 + 8 - p.getX(), dz = cz * 16 + 8 - p.getZ();
                 d = Math.min(d, dx * dx + dz * dz);
             }
-            if (d < bestD) {
+            // At the edge of what is loaded: not yet (a chunk no longer loaded is let go when its turn comes). Asked
+            // last, of those nearer than the best yet only.
+            if (d < bestD && !(level.hasChunk(cx, cz) && !CalderaAftermath.ringLoaded(level, cx, cz))) {
                 best = key;
                 bestD = d;
             }
