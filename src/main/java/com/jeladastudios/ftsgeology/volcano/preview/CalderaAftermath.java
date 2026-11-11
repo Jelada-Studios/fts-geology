@@ -183,6 +183,15 @@ public final class CalderaAftermath {
         return new double[]{k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.turn, k.start, k.done.get(key(x >> 4, z >> 4))};
     }
 
+    /**
+     * Whether a chunk and the eight round it are loaded whole: only such a chunk is worked by the eruption, since what
+     * is written at its edge reads the next chunk, and one not loaded is loaded there and then (made, if it never was),
+     * the server's tick held up for seconds on a heavy pack.
+     */
+    public static boolean ringLoaded(ServerLevel level, int cx, int cz) {
+        return Back.ringLoaded(level, cx, cz);
+    }
+
     /** Chunks waiting in the aftermath's queue. */
     static int waiting() {
         return QUEUED.size();
@@ -518,23 +527,72 @@ public final class CalderaAftermath {
             this.k = k;
         }
 
-        /** The ring's chunks, rim first: what is seen from afar and walked into first. */
+        /**
+         * The ring's chunks, rim first (what is seen from afar and walked into first), then the rest of the land its
+         * current went over, nearest the vent first, so a village razed far off does not stand as a lone square of ash
+         * in green land. Only land in region files there are on disk: most of a current's reach was never made.
+         */
         void order(ServerLevel level) {
             double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5;
+            LongOpenHashSet regions = regions(level);
             double reach = CalderaCollapse.RADIUS_X * k.scale + 32;
             int c0x = (int) Math.floor((ox - reach) / 16), c1x = (int) Math.floor((ox + reach) / 16);
             int c0z = (int) Math.floor((oz - reach) / 16), c1z = (int) Math.floor((oz + reach) / 16);
-            java.util.List<double[]> all = new ArrayList<>();
+            java.util.List<double[]> ring = new ArrayList<>();
+            LongOpenHashSet inRing = new LongOpenHashSet();
             for (int cx = c0x; cx <= c1x; cx++) {
                 for (int cz = c0z; cz <= c1z; cz++) {
-                    if (!CalderaCollapse.reaches(cx, cz, ox, oz, k.scale, k.turn)) continue;
-                    all.add(new double[]{CalderaCollapse.inRing(cx * 16 + 8 - ox, cz * 16 + 8 - oz, k.scale, k.turn), cx, cz});
+                    if (!saved(regions, cx, cz) || !CalderaCollapse.reaches(cx, cz, ox, oz, k.scale, k.turn)) continue;
+                    ring.add(new double[]{CalderaCollapse.inRing(cx * 16 + 8 - ox, cz * 16 + 8 - oz, k.scale, k.turn), cx, cz});
+                    inRing.add(net.minecraft.world.level.ChunkPos.asLong(cx, cz));
                 }
             }
-            all.sort((p, q) -> Double.compare(q[0], p[0]));
-            order = new it.unimi.dsi.fastutil.longs.LongArrayList(all.size());
-            for (double[] p : all) order.add(net.minecraft.world.level.ChunkPos.asLong((int) p[1], (int) p[2]));
-            GeysersMod.LOGGER.info("Caldera eruption at {}: {} chunks of its ring to finish while no one is there", k.origin, order.size());
+            ring.sort((p, q) -> Double.compare(q[0], p[0]));
+            java.util.List<double[]> current = new ArrayList<>();
+            if (k.turnedCurrent) {
+                double far = Math.max(CalderaTimeline.FRONT_X, CalderaTimeline.FRONT_Z) + 32;
+                int f0x = (int) Math.floor((ox - far) / 16), f1x = (int) Math.floor((ox + far) / 16);
+                int f0z = (int) Math.floor((oz - far) / 16), f1z = (int) Math.floor((oz + far) / 16);
+                for (int cx = f0x; cx <= f1x; cx++) {
+                    for (int cz = f0z; cz <= f1z; cz++) {
+                        if (!saved(regions, cx, cz) || inRing.contains(net.minecraft.world.level.ChunkPos.asLong(cx, cz))) continue;
+                        if (!CalderaFallout.reaches(cx, cz, ox, oz, 1, k.turn)) continue;
+                        current.add(new double[]{Math.hypot(cx * 16 + 8 - ox, cz * 16 + 8 - oz), cx, cz});
+                    }
+                }
+                current.sort((p, q) -> Double.compare(p[0], q[0]));
+            }
+            order = new it.unimi.dsi.fastutil.longs.LongArrayList(ring.size() + current.size());
+            for (double[] p : ring) order.add(net.minecraft.world.level.ChunkPos.asLong((int) p[1], (int) p[2]));
+            for (double[] p : current) order.add(net.minecraft.world.level.ChunkPos.asLong((int) p[1], (int) p[2]));
+            GeysersMod.LOGGER.info("Caldera eruption at {}: {} chunks of its ring and {} under its current to finish while no one is there",
+                    k.origin, ring.size(), current.size());
+        }
+
+        /** Whether the region file a chunk would be saved in is on disk. */
+        private static boolean saved(LongOpenHashSet regions, int cx, int cz) {
+            return regions.contains(net.minecraft.world.level.ChunkPos.asLong(cx >> 5, cz >> 5));
+        }
+
+        /** The region files of the level on disk, as region positions. */
+        private static LongOpenHashSet regions(ServerLevel level) {
+            LongOpenHashSet out = new LongOpenHashSet();
+            java.nio.file.Path dir = net.minecraft.world.level.dimension.DimensionType.getStorageFolder(level.dimension(),
+                    level.getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT)).resolve("region");
+            try (java.nio.file.DirectoryStream<java.nio.file.Path> files = java.nio.file.Files.newDirectoryStream(dir, "r.*.*.mca")) {
+                for (java.nio.file.Path f : files) {
+                    String[] p = f.getFileName().toString().split("\\.");
+                    if (p.length != 4) continue;
+                    try {
+                        out.add(net.minecraft.world.level.ChunkPos.asLong(Integer.parseInt(p[1]), Integer.parseInt(p[2])));
+                    } catch (NumberFormatException ignored) {
+                        // Not one of the game's.
+                    }
+                }
+            } catch (java.io.IOException e) {
+                GeysersMod.LOGGER.warn("Caldera eruption: the level's region files could not be listed ({}); its land is finished as players come", e.toString());
+            }
+            return out;
         }
 
         void tick(ServerLevel level, double budget, long now) {
@@ -569,7 +627,7 @@ public final class CalderaAftermath {
             int holding = 0;
             for (long v : held.values()) if (v >= 0) holding++;
             if (now % 6000 == 0 && next < order.size()) {
-                GeysersMod.LOGGER.info("Caldera eruption at {}: ring chunks looked at {} of {}, finished in the background {}",
+                GeysersMod.LOGGER.info("Caldera eruption at {}: chunks looked at {} of {}, finished in the background {}",
                         k.origin, next, order.size(), done);
             }
             while (holding < 3 && next < order.size()) {
@@ -609,7 +667,7 @@ public final class CalderaAftermath {
                 e.setValue(-(now + 100));
                 done++;
                 rest = now + (long) Math.ceil(took / (budget * 1_000_000.0));
-                if (done % 100 == 0) GeysersMod.LOGGER.info("Caldera eruption at {}: {} of {} ring chunks finished in the background", k.origin, done, order.size());
+                if (done % 100 == 0) GeysersMod.LOGGER.info("Caldera eruption at {}: {} of {} chunks finished in the background", k.origin, done, order.size());
                 break;
             }
         }

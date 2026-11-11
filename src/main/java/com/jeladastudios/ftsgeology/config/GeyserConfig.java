@@ -676,10 +676,11 @@ public final class GeyserConfig {
                         "still glows and cools to basalt in time. The craters stay. Off, the bombs leave the ground as it was.")
                 .define("calderaBombScars", true);
         CALDERA_BACKGROUND_WORK = b
-                .comment("Milliseconds a server tick may spend, on average, finishing the caldera while no player is there: once its",
-                        "floor has gone down, the chunks of its ring nobody has loaded are taken in turn, rim first, and given what",
-                        "the eruption did to them, so a player coming back finds it whole (Distant Horizons' far view too). Only land",
-                        "already made and saved is touched; nothing is generated. 0 leaves it to when a player goes there.")
+                .comment("Milliseconds a server tick may spend, on average, finishing the caldera's eruption while no player is there:",
+                        "once it is over, the chunks of its ring nobody has loaded are taken in turn, rim first, then the rest of the land",
+                        "its current went over, and given what the eruption did to them, so a player coming back finds it whole",
+                        "(Distant Horizons' far view too). Only land already made and saved is touched; nothing is generated.",
+                        "0 leaves it to when a player goes there.")
                 .defineInRange("calderaBackgroundWork", 1.5, 0.0, 20.0);
         CALDERA_RUINS = b
                 .comment("What the caldera's current razes leaves the foot of its stone walls standing, nought to three blocks",

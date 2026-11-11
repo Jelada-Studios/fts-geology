@@ -221,7 +221,7 @@ public final class CalderaFallout {
         boolean growing = frame.front() < 1;
         for (int n = 0; n < CHUNKS_PER_TICK && !state.queued.isEmpty(); n++) {
             if (n > 0 && System.nanoTime() - began > SWEEP_BUDGET) break;
-            long key = next(state, level.players(), now);
+            long key = next(state, level, now);
             if (key == Long.MIN_VALUE) break;
             state.seen.put(key, now);
             int cx = (int) (key >> 32), cz = (int) key;
@@ -370,13 +370,16 @@ public final class CalderaFallout {
      * The queued chunk to sweep next: of those not looked at in the last {@link #REVISIT} ticks, the one nearest any
      * player (the first found, with none on); {@code Long.MIN_VALUE} if every one was looked at lately.
      */
-    private static long next(State state, java.util.List<ServerPlayer> players, long now) {
+    private static long next(State state, ServerLevel level, long now) {
+        java.util.List<ServerPlayer> players = level.players();
         long best = Long.MIN_VALUE;
         double bestD = Double.MAX_VALUE;
         for (it.unimi.dsi.fastutil.longs.LongIterator it = state.queued.iterator(); it.hasNext(); ) {
             long key = it.nextLong();
             if (now - state.seen.getOrDefault(key, Long.MIN_VALUE / 2) < REVISIT) continue;
             int cx = (int) (key >> 32), cz = (int) key;
+            // At the edge of what is loaded: not yet (a chunk no longer loaded is let go when its turn comes).
+            if (level.hasChunk(cx, cz) && !CalderaAftermath.ringLoaded(level, cx, cz)) continue;
             // A far village's chunk is held loaded only for this: it goes first.
             double d = players.isEmpty() || state.adopted.contains(key) ? 0 : Double.MAX_VALUE;
             for (ServerPlayer p : players) {
