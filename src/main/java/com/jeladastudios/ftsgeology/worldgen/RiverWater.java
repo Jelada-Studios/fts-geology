@@ -363,7 +363,7 @@ public final class RiverWater {
                     level.setBlock(at, Blocks.ICE.defaultBlockState(), FLAGS);
                     ICED.increment();
                 }
-                if (here > 0) sediment(level, at, x, z, g, w - sea, a.lake(), a.halfWidth());
+                if (here > 0) sediment(level, at, x, z, g, w - sea, a.lake(), a.halfWidth(), a.bedKind());
                 if (a.isHead()) placed += spring(level, at, x, z, g, water);
             }
         }
@@ -1079,7 +1079,7 @@ public final class RiverWater {
      * bed kept it: grey patches in the gravel, which read as holes in the river's floor.</p>
      */
     private static void sediment(WorldGenLevel level, BlockPos.MutableBlockPos at, int x, int z, int g, int overSea,
-                                 boolean lake, double half) {
+                                 boolean lake, double half, byte kind) {
         double n = ValueNoise.noise(x, z, 5.0);
         BlockState lay;
         // In a world made since RIVER_BEDS a mountain river's floor is gravel and sand over the rock it cut, with the
@@ -1088,6 +1088,12 @@ public final class RiverWater {
         // with mortared rubble.
         boolean beds = WorldgenRevision.has(WorldgenRevision.RIVER_BEDS);
         if (lake) lay = n > 0.1 ? Blocks.CLAY.defaultBlockState() : overSea > 12 ? Blocks.GRAVEL.defaultBlockState() : Blocks.SAND.defaultBlockState();
+        // BED_PROFILES: a bend's point bar is sand (more gravel among it in the hills), a torrent's bed mostly its bare
+        // rock with gravel in the hollows. Only worlds made since then have either.
+        else if (kind == com.jeladastudios.ftsgeology.hydrology.RiverNetwork.BED_BAR) lay = overSea > 12
+                ? (n < -0.35 ? Blocks.SAND.defaultBlockState() : Blocks.GRAVEL.defaultBlockState())
+                : (n > 0.5 ? Blocks.GRAVEL.defaultBlockState() : Blocks.SAND.defaultBlockState());
+        else if (kind == com.jeladastudios.ftsgeology.hydrology.RiverNetwork.BED_ROCK) lay = n > -0.15 ? null : Blocks.GRAVEL.defaultBlockState();
         else if (overSea > 12 && beds) lay = n > 0.45 ? null : n < -0.5 ? Blocks.SAND.defaultBlockState() : Blocks.GRAVEL.defaultBlockState();
         else if (overSea > 12) lay = n > 0.45 ? Blocks.COBBLESTONE.defaultBlockState() : Blocks.GRAVEL.defaultBlockState();
         else lay = n > 0.4 ? Blocks.CLAY.defaultBlockState() : n < -0.55 ? Blocks.GRAVEL.defaultBlockState() : Blocks.SAND.defaultBlockState();
