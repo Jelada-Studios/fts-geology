@@ -131,7 +131,7 @@ public final class CalderaPreview {
         long seed = SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), 0xCA1DE7AL);
         CalderaPreviewPacket packet = new CalderaPreviewPacket(level.dimension().location(), origin, now, seed,
                 (float) wind[0], (float) wind[1], true, ringScale, ringTurn,
-                com.jeladastudios.ftsgeology.config.GeyserConfig.CALDERA_BOMB_AMOUNT.get().floatValue());
+                com.jeladastudios.ftsgeology.config.GeyserConfig.CALDERA_BOMB_AMOUNT.get().floatValue(), BombMarks.of(level));
         CalderaPreviewPacket old = ACTIVE.put(level, packet);
         if (old != null) {
             // One cut off by this one is let go as a stopped one is: no aftermath, nothing to take up again.
@@ -285,8 +285,7 @@ public final class CalderaPreview {
         CalderaBoil.tick(level, scene);
         CalderaVillages.tick(level, scene);
         java.util.List<CalderaScene.Bomb> bombs = BOMBS.computeIfAbsent(scene,
-                s -> CalderaScene.bombs(s.seed(), CalderaTimeline.IGNITION_TICK / 20.0, s.ringScale(), s.turn(),
-                        s.bombAmount()));
+                CalderaScene::bombs);
         java.util.BitSet struck = STRUCK.computeIfAbsent(scene, s -> new java.util.BitSet());
         double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
         for (int n = 0; n < bombs.size(); n++) {
@@ -319,6 +318,12 @@ public final class CalderaPreview {
             // A fist-sized bomb a pit a few blocks across with a single glowing block in it; the biggest a crater twenty
             // across with a ball of rock three blocks round.
             BombScar.land(level, landing.below(), bomb.size());
+            // The bombs marked by hand come last in the list: each told in the log, to check a shot by.
+            int marked = n - (bombs.size() - scene.marks().size());
+            if (marked >= 0) {
+                GeysersMod.LOGGER.info("Marked bomb {} struck at {} ({} s after the main blast)", marked + 1, landing,
+                        String.format(java.util.Locale.ROOT, "%.1f", seconds - CalderaTimeline.IGNITION_TICK / 20.0));
+            }
         }
     }
 

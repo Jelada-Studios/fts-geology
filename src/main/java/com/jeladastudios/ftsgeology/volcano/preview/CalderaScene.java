@@ -58,12 +58,19 @@ public final class CalderaScene {
     /**
      * One bomb: thrown at {@code start} seconds after the scene's start from x, z (blocks, at the ground), at vx, vy,
      * vz blocks a second; {@code size} 0 to 1, from a lump the size of a fist to one the size of a house, for its
-     * trail and the crater it blows.
+     * trail and the crater it blows. {@code drop}: the height it comes down at over the one it was thrown from, blocks
+     * (0 for all but the bombs marked by hand, {@link #aimed}).
      */
-    public record Bomb(double start, double x, double z, double vx, double vy, double vz, double size) {
-        /** Seconds in the air. */
+    public record Bomb(double start, double x, double z, double vx, double vy, double vz, double size, double drop) {
+        /** One that comes down at the height it was thrown from. */
+        public Bomb(double start, double x, double z, double vx, double vy, double vz, double size) {
+            this(start, x, z, vx, vy, vz, size, 0);
+        }
+
+        /** Seconds in the air: till it is down at its {@code drop} again on its way down. */
         public double flight() {
-            return 2 * vy / GRAVITY;
+            if (drop == 0) return 2 * vy / GRAVITY;
+            return (vy + Math.sqrt(Math.max(0, vy * vy - 2 * GRAVITY * drop))) / GRAVITY;
         }
 
         /** Where it is {@code t} seconds after it was thrown, {x, y, z} blocks. */
@@ -118,6 +125,63 @@ public final class CalderaScene {
             out.add(flung(seed, n++, t, Math.cos(a) * r, Math.sin(a) * r, 0.85, 0.2, 0.8));
         }
         return out;
+    }
+
+    /**
+     * The eruption's bombs ({@link #bombs(long, double, double, double, double)}) and after them those marked by hand
+     * for it, as the server strikes them and the clients draw them.
+     */
+    public static List<Bomb> bombs(com.jeladastudios.ftsgeology.network.CalderaPreviewPacket scene) {
+        double ignition = CalderaTimeline.IGNITION_TICK / 20.0;
+        List<Bomb> out = bombs(scene.seed(), ignition, scene.ringScale(), scene.turn(), scene.bombAmount());
+        for (var m : scene.marks()) {
+            out.add(aimed(m.x() - scene.origin().getX(), m.y() - scene.origin().getY(), m.z() - scene.origin().getZ(),
+                    ignition + m.seconds(), m.size(), scene.seed(), scene.ringScale(), scene.turn(), ignition));
+        }
+        return out;
+    }
+
+    /**
+     * A bomb marked by hand: to come down at x, y, z (blocks from the main vent, y over its ground) at {@code land}
+     * seconds after the scene's start. Thrown from the nearest vent open by the moment it has to leave (the main vent
+     * from the main blast on, each of the ring's from its opening), steeply, sixty degrees up or more if it has to
+     * clear a rise; if none is open in time, from the main vent at the main blast, coming down as soon after as it can.
+     *
+     * @param ignition seconds from the scene's start to the main blast
+     */
+    public static Bomb aimed(double x, double y, double z, double land, double size, long seed, double scale, double turn,
+                             double ignition) {
+        Bomb best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (int i = -1; i < VENTS; i++) {
+            double[] v = i < 0 ? new double[]{0, 0} : vent(seed, i, scale, turn);
+            double opens = i < 0 ? ignition : ventOpens(i);
+            double d = Math.hypot(x - v[0], z - v[1]);
+            Bomb b = arc(v[0], v[1], x, y, z, land, size);
+            if (b.start() >= opens && d < bestDistance) {
+                best = b;
+                bestDistance = d;
+            }
+        }
+        if (best != null) return best;
+        Bomb late = arc(0, 0, x, y, z, 0, size);
+        return arc(0, 0, x, y, z, ignition + late.flight(), size);
+    }
+
+    /** The arc from sx, sz (at the ground of the main vent) to x, y, z coming down at {@code land} seconds. */
+    static Bomb arc(double sx, double sz, double x, double y, double z, double land, double size) {
+        double dx = x - sx, dz = z - sz, d = Math.hypot(dx, dz);
+        if (d < 1e-3) {
+            double up = Math.sqrt(2 * GRAVITY * Math.max(0, y)) + 60;
+            Bomb b = new Bomb(0, sx, sz, 0, up, 0, size, y);
+            return new Bomb(land - b.flight(), sx, sz, 0, up, 0, size, y);
+        }
+        // Steep enough that it comes down on it, not up past it, and is over it half way (where the strikes are first
+        // looked for): past three times its rise over the distance.
+        double tan = Math.max(Math.tan(Math.toRadians(60)), 3 * y / d + 0.5);
+        double side = Math.sqrt(GRAVITY * d * d / (2 * (d * tan - y)));
+        double time = d / side;
+        return new Bomb(land - time, sx, sz, dx / d * side, side * tan, dz / d * side, size, y);
     }
 
     /**
