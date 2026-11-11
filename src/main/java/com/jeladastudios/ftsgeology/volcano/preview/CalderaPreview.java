@@ -265,6 +265,9 @@ public final class CalderaPreview {
         // Kept with the world, so the land nobody had loaded while it went on is given its share when it is loaded
         // (a caldera's: a Plinian eruption's is not kept, and is not taken up again after a restart).
         if (profile.kept()) CalderaAftermath.begin(level, packet);
+        // One not kept so is kept while it runs, to be taken up again after a restart.
+        if (profile.kept()) LiveEruption.end(level, null);
+        else LiveEruption.begin(level, packet);
         return origin;
     }
 
@@ -277,6 +280,7 @@ public final class CalderaPreview {
         // Yellowstone's runs in the overworld: stopped from wherever the command is given, if none runs here.
         if (!ACTIVE.containsKey(level) && ACTIVE.containsKey(source.getServer().overworld())) level = source.getServer().overworld();
         CalderaPreviewPacket was = ACTIVE.remove(level);
+        LiveEruption.end(level, null);
         if (was != null) {
             // Only one still going: an eruption that has run its course keeps its aftermath.
             if (level.getGameTime() - was.startTick() < was.profile().duration()) CalderaAftermath.forget(level, was);
@@ -365,6 +369,7 @@ public final class CalderaPreview {
         if (scene == null && CHECKED.add(level)) {
             // An eruption the server stopped in the middle of (kept with the world): taken up again where it is.
             scene = CalderaAftermath.resume(level);
+            if (scene == null) scene = LiveEruption.resume(level);
             if (scene != null) {
                 ACTIVE.put(level, scene);
                 CalderaGround.begin(level, scene.seed(), scene.origin());
@@ -388,6 +393,7 @@ public final class CalderaPreview {
             CalderaVillages.forget(level, scene);
             let(scene);
             ACTIVE.remove(level);
+            LiveEruption.end(level, scene);
             CalderaAftermath.considerLoaded(level);
             return;
         }
