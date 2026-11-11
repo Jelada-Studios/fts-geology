@@ -180,6 +180,11 @@ public final class CalderaCollapse {
         state.queued.remove(key);
         int cx = (int) (key >> 32), cz = (int) key;
         if (!level.hasChunk(cx, cz)) return;
+        // At the edge of what is loaded: later, when the land round it is (it is put back in line).
+        if (!CalderaAftermath.ringLoaded(level, cx, cz)) {
+            if (state.queued.add(key)) state.queue.enqueue(key);
+            return;
+        }
         // The jolts it has had, here or (kept with the world) before a restart.
         int had = Math.max(state.done.get(key), CalderaAftermath.jolts(level, scene, cx, cz));
         state.done.put(key, had);

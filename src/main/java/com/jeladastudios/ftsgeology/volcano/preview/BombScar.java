@@ -358,6 +358,8 @@ public final class BombScar {
      * still loading or being made counts as there for it, and reading it would stall the server until it is ready.
      */
     private static LevelChunk loaded(ServerLevel level, int x, int z) {
+        // And the land round it loaded whole too: what is written at a chunk's edge reads the next one.
+        if (!CalderaAftermath.ringLoaded(level, x >> 4, z >> 4)) return null;
         return level.getChunkSource().getChunkNow(x >> 4, z >> 4);
     }
 

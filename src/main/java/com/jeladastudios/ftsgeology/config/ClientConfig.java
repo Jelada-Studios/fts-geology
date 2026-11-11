@@ -80,9 +80,9 @@ public final class ClientConfig {
         ERUPTION_CLOUD_BUDGET = b
                 .comment("The most milliseconds of the graphics card's time a frame the caldera eruption's ash cloud may take.",
                         "Over it, the cloud is drawn at a smaller size, down to half its quality's, softer but cheaper; well",
-                        "under it, back up. About a third of a frame at 60 frames a second is 6. 0 keeps the quality's size",
+                        "under it, back up. A quarter of a frame at 60 frames a second is 4. 0 keeps the quality's size",
                         "always. Needs OpenGL 3.3 timer queries; without them the quality's size is kept.")
-                .defineInRange("eruptionCloudBudget", 6, 0, 20);
+                .defineInRange("eruptionCloudBudget", 4, 0, 20);
         b.pop();
         b.push("geysers");
         GEYSER_STEAM_DENSITY = b

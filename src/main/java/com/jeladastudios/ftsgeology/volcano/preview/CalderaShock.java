@@ -44,8 +44,12 @@ public final class CalderaShock {
 
     /** Zones' outer edges, blocks from the vent. */
     public static final double FELL = 900, STRIP = 1_600, REACH = 2_500;
-    /** Chunks worked over in a tick, at most. */
-    private static final int CHUNKS_PER_TICK = 4;
+    /**
+     * Chunks worked over in a tick, at most, and the time they may take of it, nanoseconds: every chunk whose trees go
+     * down is drawn anew by the players near, and four a tick at the blast cost their frames as much as the cloud.
+     */
+    private static final int CHUNKS_PER_TICK = 2;
+    private static final long BUDGET = 2_000_000L;
     /** How far down from a column's top the wave reaches, blocks. */
     private static final int DEPTH = 40;
 
@@ -94,10 +98,21 @@ public final class CalderaShock {
                 }
             }
         }
+        long began = System.nanoTime();
         for (int n = 0; n < CHUNKS_PER_TICK && !state.queue.isEmpty(); n++) {
+            if (n > 0 && System.nanoTime() - began > BUDGET) break;
             long key = state.queue.dequeueLong();
             int cx = (int) (key >> 32), cz = (int) key;
-            if (level.hasChunk(cx, cz) && !CalderaAftermath.has(level, scene, cx, cz, CalderaAftermath.SHOCK)) {
+            // Not loaded: forgotten, taken again if it comes back into view. At the edge of what is loaded: later.
+            if (!level.hasChunk(cx, cz)) {
+                state.seen.remove(key);
+                continue;
+            }
+            if (!CalderaAftermath.ringLoaded(level, cx, cz)) {
+                state.queue.enqueue(key);
+                continue;
+            }
+            if (!CalderaAftermath.has(level, scene, cx, cz, CalderaAftermath.SHOCK)) {
                 sweep(level, cx, cz, ox, oz);
                 CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.SHOCK);
             }

@@ -98,6 +98,11 @@ public final class CalderaBoil {
             state.seen.remove(key);
             return;
         }
+        // At the edge of what is loaded: later, when the land round it is.
+        if (!CalderaAftermath.ringLoaded(level, cx, cz)) {
+            state.queue.enqueue(key);
+            return;
+        }
         // A chunk the collapse still owes its sinking is boiled after it, or its water would go down with it unboiled.
         if (CalderaCollapse.reaches(cx, cz, ox, oz, scale, turn)
                 && !CalderaAftermath.has(level, scene, cx, cz, CalderaAftermath.COLLAPSE)) {

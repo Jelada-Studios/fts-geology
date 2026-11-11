@@ -344,7 +344,7 @@ public final class CalderaPreview {
                 double r = Math.sqrt(dx * dx + dz * dz);
                 if (r > radius) continue;
                 int x = landing.getX() + dx, z = landing.getZ() + dz;
-                if (!level.hasChunk(x >> 4, z >> 4)) continue;
+                if (!level.hasChunk(x >> 4, z >> 4) || !CalderaAftermath.ringLoaded(level, x >> 4, z >> 4)) continue;
                 long key = net.minecraft.world.level.ChunkPos.asLong(x >> 4, z >> 4);
                 var own = placed.computeIfAbsent(key, k -> com.jeladastudios.ftsgeology.quake.PlayerBuilt.inChunk(level, x >> 4, z >> 4));
                 var boxes = pieces.computeIfAbsent(key, k -> com.jeladastudios.ftsgeology.quake.ShakingDamage.structureBoxes(
