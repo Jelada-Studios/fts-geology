@@ -57,6 +57,23 @@ public final class SummitBlast {
         /** The chunk being cut and the next row of it (not saved: a row cut again only reads what is already down). */
         long cursorKey = Long.MIN_VALUE;
         int cursorRow;
+        /** Its chunks, the nearest the summit first (worked out once; not saved). */
+        long[] order;
+    }
+
+    /** A summit's chunks in reach, the nearest first: the bowl round the vent is down before the flanks. */
+    private static long[] order(Blown b) {
+        java.util.List<long[]> keys = new java.util.ArrayList<>();
+        for (int cx = (b.x - REACH) >> 4; cx <= (b.x + REACH) >> 4; cx++) {
+            for (int cz = (b.z - REACH) >> 4; cz <= (b.z + REACH) >> 4; cz++) {
+                long d = (long) (cx * 16 + 8 - b.x) * (cx * 16 + 8 - b.x) + (long) (cz * 16 + 8 - b.z) * (cz * 16 + 8 - b.z);
+                keys.add(new long[]{(long) cx << 32 | (cz & 0xFFFFFFFFL), d});
+            }
+        }
+        keys.sort(java.util.Comparator.comparingLong(k -> k[1]));
+        long[] out = new long[keys.size()];
+        for (int i = 0; i < out.length; i++) out[i] = keys.get(i)[0];
+        return out;
     }
 
     /** The new top of a column {@code dx, dz} blocks from the summit, or Integer.MAX_VALUE where nothing is cut. */
@@ -111,8 +128,11 @@ public final class SummitBlast {
         int top = Integer.MIN_VALUE;
         for (int dx = -36; dx <= 36; dx += 4) {
             for (int dz = -36; dz <= 36; dz += 4) {
-                if (dx * dx + dz * dz > 36 * 36 || !level.hasChunk((x + dx) >> 4, (z + dz) >> 4)) continue;
-                top = Math.max(top, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x + dx, z + dz) - 1);
+                if (dx * dx + dz * dz > 36 * 36) continue;
+                // A chunk loaded whole only: one still loading is not waited for.
+                var chunk = level.getChunkSource().getChunkNow((x + dx) >> 4, (z + dz) >> 4);
+                if (chunk == null) continue;
+                top = Math.max(top, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (x + dx) & 15, (z + dz) & 15));
             }
         }
         return top == Integer.MIN_VALUE ? fallback : Math.max(top, fallback);
@@ -172,11 +192,11 @@ public final class SummitBlast {
         long now = level.getGameTime(), began = System.nanoTime();
         for (Blown b : s.all) {
             if (b.complete || now < b.at) continue;
-            int c0x = (b.x - REACH) >> 4, c1x = (b.x + REACH) >> 4, c0z = (b.z - REACH) >> 4, c1z = (b.z + REACH) >> 4;
+            if (b.order == null) b.order = order(b);
             boolean left = false;
-            for (int cx = c0x; cx <= c1x; cx++) {
-                for (int cz = c0z; cz <= c1z; cz++) {
-                    long key = (long) cx << 32 | (cz & 0xFFFFFFFFL);
+            for (long key : b.order) {
+                {
+                    int cx = (int) (key >> 32), cz = (int) key;
                     if (b.done.contains(key)) continue;
                     if (!touches(b, cx, cz)) {
                         b.done.add(key);

@@ -124,11 +124,25 @@ public final class CalderaGround {
             for (int j = 0; j < n; j++) {
                 for (int i = 0; i < n; i++) {
                     int x = ox + (i - n / 2) * cell, z = oz + (j - n / 2) * cell;
-                    h[j * n + i] = level.hasChunk(x >> 4, z >> 4)
-                            ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) : Integer.MIN_VALUE;
+                    // Only a chunk loaded whole: one still loading is not waited for (its read held the tick up).
+                    var chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+                    h[j * n + i] = chunk != null
+                            ? chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15) + 1 : Integer.MIN_VALUE;
                 }
             }
             return new Patch(ox, oz, cell, n, h);
+        }
+
+        /** Each height lowered to at most {@code cap}'s for its column (Integer.MAX_VALUE: no cap there). */
+        public void lowerTo(java.util.function.IntBinaryOperator cap) {
+            for (int j = 0; j < n; j++) {
+                for (int i = 0; i < n; i++) {
+                    int k = j * n + i;
+                    if (heights[k] == Integer.MIN_VALUE) continue;
+                    int c = cap.applyAsInt(ox + (i - n / 2) * cell, oz + (j - n / 2) * cell);
+                    if (c != Integer.MAX_VALUE) heights[k] = Math.min(heights[k], c);
+                }
+            }
         }
 
         /** The height at a column (the nearest point of the square), Integer.MIN_VALUE where none is known. */
@@ -154,6 +168,12 @@ public final class CalderaGround {
 
     /** The patches of real ground for the eruptions about to begin, by their seed. */
     private static final Map<Long, Patch> PATCHES = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** A world closed: the cones and patches not taken are let go. */
+    public static void forgetGiven() {
+        CONES.clear();
+        PATCHES.clear();
+    }
 
     /** The real ground round the vent of the eruption of this seed, for its ground. */
     public static void patch(long seed, Patch patch) {
@@ -185,8 +205,9 @@ public final class CalderaGround {
         final Patch patch;
 
         Job(ServerLevel level, long seed, BlockPos origin) {
-            this.cone = CONES.get(seed);
-            this.patch = PATCHES.get(seed);
+            // Taken, not read: a later eruption of the same seed (another kind at the same place) gets none of them.
+            this.cone = CONES.remove(seed);
+            this.patch = PATCHES.remove(seed);
             this.level = level;
             this.seed = seed;
             this.ox = origin.getX();

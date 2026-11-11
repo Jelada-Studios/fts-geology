@@ -357,14 +357,24 @@ float surgeShape(vec3 p, float ground, out float e, out float size) {
     wall *= Linger.y * rim;
     lofting *= Linger.y;
     size = wall + lofting * 0.5;
-    return min(wall + lofting - h, (1.0 - e) * min(Shape.y, Shape.z) - 0.02);
+    return min(wall + lofting - h, (1.0 - e) * min(Shape.y, Shape.z));
 }
 
 float dust;     // kept for the albedo below; the wave raises no dust in the volume
 
+// Where this pixel's ray meets the terrain, when its depth is known (the game's own, or Distant Horizons'), units from
+// the vent: a smaller eruption's current (a summit's) lies on that surface round it, whatever the coarse ground says,
+// so the flanks it runs down are not left clear where the coarse ground lies under them.
+bool hitKnown = false;
+vec3 hitAt = vec3(0.0);
+
 // All shapes together; lowWeight is how much of it is the current on the ground rather than a column.
 float shapeAt(vec3 p, out float e, out float lowWeight, out float ground, out float size) {
     ground = p.y < 800.0 / UnitBlocks ? groundAt(p.xz) : 0.0;
+    if (hitKnown && p.y < 800.0 / UnitBlocks) {
+        float across = length(p.xz - hitAt.xz) * UnitBlocks;
+        ground = mix(ground, max(ground, hitAt.y), 1.0 - smoothstep(40.0, 120.0, across));
+    }
     float s1, s2;
     float column = columnShape(p, s1);
     float u = umbrellaShape(p, s2);
@@ -655,6 +665,25 @@ float skyOpen(vec3 at) {
     return smoothstep(-3.5, -1.5, blocks.y + MaskCorner.y - top);
 }
 
+// The same for the march: the ground under any canopy of leaves (the mask's blue), so the current runs under the
+// crowns, not only over them; the light on the terrain keeps the crowns' top (skyOpen).
+float skyOpenUnderLeaves(vec3 at) {
+    vec3 blocks = at * UnitBlocks;
+    vec2 cell = (blocks.xz - MaskCorner.xz - 0.5) / MaskCell;
+    ivec2 size = textureSize(SurfaceMask, 0);
+    if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= float(size.x - 1) || cell.y >= float(size.y - 1)) return 1.0;
+    ivec2 c = ivec2(floor(cell));
+    vec2 f = cell - floor(cell);
+    float t00 = maskTop(c), t10 = maskTop(c + ivec2(1, 0)), t01 = maskTop(c + ivec2(0, 1)), t11 = maskTop(c + ivec2(1, 1));
+    if (min(min(t00, t10), min(t01, t11)) < 1.0) return 1.0;
+    t00 -= floor(texelFetch(SurfaceMask, c, 0).b * 255.0 + 0.5);
+    t10 -= floor(texelFetch(SurfaceMask, c + ivec2(1, 0), 0).b * 255.0 + 0.5);
+    t01 -= floor(texelFetch(SurfaceMask, c + ivec2(0, 1), 0).b * 255.0 + 0.5);
+    t11 -= floor(texelFetch(SurfaceMask, c + ivec2(1, 1), 0).b * 255.0 + 0.5);
+    float top = mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
+    return smoothstep(-3.5, -1.5, blocks.y + MaskCorner.y - top);
+}
+
 // What the eruption does to the terrain seen at offset from the eye: the flash and, after dark, the fire light it;
 // by day the umbrella's shadow darkens it. Returned as a colour and the share of it laid over the terrain.
 // Every term is a function of the terrain's place in the world alone (its distance from the vent, the sun's way through
@@ -734,6 +763,11 @@ void main() {
             if (DhDepthParams.w > 0.5 ? dh <= 0.000001 : dh >= 0.999999) discard;
             far = length(pointAtDhDepth(dh));
         }
+        // A summit's current on the surface this ray meets (a smaller unit than the caldera's).
+        if (far < 59.0 && UnitBlocks < 999.0) {
+            hitKnown = true;
+            hitAt = Eye + ray * far;
+        }
     }
 
     vec3 lit = vec3(dot(SkyColor, vec3(0.3333))) * 0.75 + SunColor * 0.4;
@@ -789,7 +823,9 @@ void main() {
         vec3 p = Eye + ray * t;
         float e, lowWeight, groundY, size;
         float sd = shapeAt(p, e, lowWeight, groundY, size);
-        if (blind && p.y < 800.0 / UnitBlocks && p.y < groundY - (6.0 + t * UnitBlocks * 0.008) / UnitBlocks) break;
+        // Only past the game's own terrain: nearer, a sky pixel is itself proof the ray clears the ground.
+        if (blind && t > Reach * 0.9 && p.y < 800.0 / UnitBlocks
+                && p.y < groundY - (6.0 + t * UnitBlocks * 0.008) / UnitBlocks) break;
         // Empty air: stride on by about the distance to the nearest lobe.
         float reachOut = lobeReach(size);
         if (sd < -reachOut - 0.02) {
@@ -806,7 +842,7 @@ void main() {
         p = Eye + ray * at;
         // Nothing under the ground: in a cave the rays reach no ash through the rock, and under a pack, whose depth
         // need not be the terrain's, the ground current does not spread over the hills it runs behind.
-        if (skyOpen(p) < 0.5) {
+        if (skyOpenUnderLeaves(p) < 0.5) {
             outside = at;
             t += stride;
             continue;

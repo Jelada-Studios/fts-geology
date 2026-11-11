@@ -245,6 +245,7 @@ public final class ClientCalderaPreview {
             low = Math.min(low, lowestGround + level.getMinBuildHeight() - scene.origin().getY() - 10.0);
         }
         shader.safeGetUniform("GroundLow").set(units(low));
+        groundLowBlocks = low;
         shader.safeGetUniform("TerrainGlow").set((float) frame.terrainGlow());
         shader.safeGetUniform("AshDark").set(ClientAshSky.darkness(partial));
         shader.safeGetUniform("Reach").set(units(Minecraft.getInstance().options.getEffectiveRenderDistance() * 16));
@@ -497,6 +498,13 @@ public final class ClientCalderaPreview {
     static final int COARSE_SIZE = 256, COARSE_CELL = 48;
     private static DynamicTexture coarse;
     private static int coarseVersion = -1;
+    /** The GroundLow last sent, blocks under the vent (the CPU's copy of the current reads it: CalderaSight.Current). */
+    private static double groundLowBlocks = -200;
+
+    static double groundLowBlocks() {
+        return groundLowBlocks;
+    }
+
     /** The lowest ground the coarse mask holds, over the world floor; MAX_VALUE where it holds none. */
     private static int lowestGround = Integer.MAX_VALUE;
     private static long coarseSeed = Long.MIN_VALUE;

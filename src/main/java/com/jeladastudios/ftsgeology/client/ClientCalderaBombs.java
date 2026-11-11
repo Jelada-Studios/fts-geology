@@ -244,8 +244,9 @@ final class ClientCalderaBombs {
             showerBest = new float[shower.size()];
             listSeenAt = new long[list.size()];
             showerSeenAt = new long[shower.size()];
-            Arrays.fill(listSeenAt, Long.MIN_VALUE);
-            Arrays.fill(showerSeenAt, Long.MIN_VALUE);
+            // Never seen: far enough back that no subtraction from it overflows.
+            Arrays.fill(listSeenAt, Long.MIN_VALUE / 2);
+            Arrays.fill(showerSeenAt, Long.MIN_VALUE / 2);
         }
         RandomSource rng = level.getRandom();
         real(level, scene, seconds, eye, rng);
@@ -284,8 +285,8 @@ final class ClientCalderaBombs {
                 // Its dust and ring only for a bomb seen coming down, on ground that is known: a bomb hidden in the
                 // cloud or behind a ridge to the end threw up dust out of nowhere. Heard and felt all the same.
                 boolean shown = level.getGameTime() - listSeenAt[n] <= RECENT && knownGround(level, scene, x, z);
-                float seen = !shown ? 0 : ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z, size)
-                        * cloud(eye, x, floor + size, z);
+                float seen = !shown ? 0 : Math.min(listBest[n], ClientCalderaGround.sight(level, scene.seed(), eye, x,
+                        floor + size, z, size) * cloud(eye, x, floor + size, z));
                 for (int k = 0; seen > 0.02f && k < 6; k++) {
                     Puff p = seen(add(x, floor + size * 0.4, z, rng, size * 1.4f, grown(size * 1.4f, size * 5f, far),
                             120 + rng.nextInt(60), 0.12f, 0.15), seen);
@@ -359,8 +360,8 @@ final class ClientCalderaBombs {
                 // Only for one seen coming down, on ground that is known (not the vent's height, where none is).
                 if (level.getGameTime() - showerSeenAt[n] > RECENT || !knownGround(level, scene, x, z)) continue;
                 double floor = landing(level, x, ground, z);
-                float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z, size)
-                        * cloud(eye, x, floor + size, z);
+                float seen = Math.min(showerBest[n], ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z,
+                        size) * cloud(eye, x, floor + size, z));
                 if (seen <= 0.02f) continue;
                 if (smoky) {
                     double far = Math.sqrt(eye.distanceToSqr(x, floor, z));
@@ -516,7 +517,8 @@ final class ClientCalderaBombs {
         cloudCurrent = frame.front() <= 0 || frame.currentLeft() <= 0 ? null : new CalderaSight.Current(
                 CalderaTimeline.FRONT_X * frame.front(), CalderaTimeline.FRONT_Z * frame.front(), frame.currentLeft(),
                 Math.cos(scene.turn()), Math.sin(scene.turn()),
-                (x, z) -> ClientCalderaGround.ground(level, seed, vx + x, vz + z) - vy);
+                (x, z) -> ClientCalderaGround.ground(level, seed, vx + x, vz + z) - vy,
+                scene.profile().ringVents() ? -200 : ClientCalderaPreview.groundLowBlocks(), scene.profile().ringVents());
     }
 
     /** How much of a point the eruption's own cloud leaves in sight: a bomb behind the column or over the umbrella is

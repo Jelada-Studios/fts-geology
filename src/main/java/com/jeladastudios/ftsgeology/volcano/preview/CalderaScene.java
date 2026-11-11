@@ -139,9 +139,17 @@ public final class CalderaScene {
                 : plinian(scene.seed(), ignition, scene.bombAmount(), false);
         for (var m : scene.marks()) {
             if (!markInScene(p, m)) continue;
-            out.add(aimed(m.x() - scene.origin().getX(), m.y() - scene.origin().getY(), m.z() - scene.origin().getZ(),
-                    ignition + m.seconds(), m.size(), scene.seed(), scene.ringScale(), scene.turn(), ignition,
-                    p.ringVents()));
+            // Aimed from where the vent stands when it is thrown (down in a blown summit's bowl after the main blast):
+            // its height worked out from where it would leave, twice over, so it comes down on its mark.
+            double rise = m.y() - scene.origin().getY();
+            Bomb b = aimed(m.x() - scene.origin().getX(), rise, m.z() - scene.origin().getZ(),
+                    ignition + m.seconds(), m.size(), scene.seed(), scene.ringScale(), scene.turn(), ignition, p.ringVents());
+            for (int k = 0; k < 2 && scene.ventDrop() > 0; k++) {
+                b = aimed(m.x() - scene.origin().getX(), rise + scene.ventDropAt(b.start() - ignition),
+                        m.z() - scene.origin().getZ(), ignition + m.seconds(), m.size(), scene.seed(), scene.ringScale(),
+                        scene.turn(), ignition, p.ringVents());
+            }
+            out.add(b);
         }
         return out;
     }
