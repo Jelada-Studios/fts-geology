@@ -28,6 +28,21 @@ class CalderaSightTest {
     }
 
     @Test
+    void theGroundCurrentHidesWhatIsInOrBehindIt() {
+        // A full current 5500 by 3000 lying east-west over flat ground at the vent's height; no column or umbrella.
+        CalderaSight.Current current = new CalderaSight.Current(5_500, 3_000, 1, 1, 0, (x, z) -> 0);
+        // The eye inside it, low, 1.5 km out: a bomb low 600 blocks off, through the ash, is hidden.
+        assertTrue(CalderaSight.throughCloud(1_500, 20, 0, 2_100, 60, 0, 0, 1, 0, 0, 0, 1, current) < 0.1f);
+        // Far outside, high over the land beyond its edge, looking at a bomb high outside it: seen.
+        assertEquals(1f, CalderaSight.throughCloud(0, 900, 4_000, 1_000, 900, 3_800, 0, 1, 0, 0, 0, 1, current), 1e-6);
+        // No current: the same low bomb in sight.
+        assertEquals(1f, CalderaSight.throughCloud(1_500, 20, 0, 2_100, 60, 0, 0, 1, 0, 0, 0, 1, null), 1e-6);
+        // A current that is gone: in sight.
+        CalderaSight.Current gone = new CalderaSight.Current(5_500, 3_000, 0, 1, 0, (x, z) -> 0);
+        assertEquals(1f, CalderaSight.throughCloud(1_500, 20, 0, 2_100, 60, 0, 0, 1, 0, 0, 0, 1, gone), 1e-6);
+    }
+
+    @Test
     void ridgeHidesWhatIsLowBehindIt() {
         // The eye on the ground at 0; a puff low over the ground beyond the ridge, and one high over it.
         assertEquals(0f, CalderaSight.visibility(RIDGE, 260, 0, 72, 0, 2_500, 100, 0, 16));
