@@ -153,16 +153,19 @@ public final class CalderaPreview {
 
     /**
      * A large stratovolcano's own Plinian eruption (VolcanoCoreBlockEntity, stratoPlinianChance), at its summit: the
-     * scene and the summit blown off. None if an eruption already runs in the level (it erupts as usual next time).
+     * scene and the summit blown off. None if an eruption already runs in the level: the volcano then has its usual one.
+     *
+     * @return whether it began
      */
-    public static void plinianNatural(ServerLevel level, BlockPos summit) {
+    public static boolean plinianNatural(ServerLevel level, BlockPos summit) {
         CalderaPreviewPacket running = ACTIVE.get(level);
-        if (running != null && level.getGameTime() - running.startTick() < running.profile().duration()) return;
+        if (running != null && level.getGameTime() - running.startTick() < running.profile().duration()) return false;
         BlockPos origin = begin(level, summit, 0, 1f, Float.NaN, EruptionProfile.Kind.PLINIAN, summit.getY());
         SummitBlast.plan(level, summit.getX(), summit.getZ(), SummitBlast.topAround(level, summit.getX(), summit.getZ(), origin.getY()),
                 SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), 0xCA1DE7AL),
                 level.getGameTime() + EruptionProfile.PLINIAN.ignition());
         GeysersMod.LOGGER.info("Plinian eruption of the volcano at {}", origin);
+        return true;
     }
 
     /** Whether an eruption is running in the level now: the command waits for it rather than cut it off. */

@@ -508,10 +508,12 @@ public final class VolcanoBuilder {
         if (c.activity == VolcanoActivity.DORMANT && c.type == VolcanoType.CALDERA) job.add(lvl -> placeField(lvl, c));
         job.add(lvl -> sealExposedLava(lvl, c));
         job.add(lvl -> verifyContainment(lvl, c));
-        // Finished after its summit was blown off (its land loaded only now): cut down again.
-        if (com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.blown(level, c.x, c.z)) {
-            job.add(lvl -> com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.redo(lvl, c.x, c.z));
-        }
+        // Finished after its summit was blown off (its land loaded only now, or blown while this ran): cut down again.
+        job.add(lvl -> {
+            if (com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.blown(lvl, c.x, c.z)) {
+                com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.redo(lvl, c.x, c.z);
+            }
+        });
         job.add(lvl -> FINISHING.remove(key));
         if (VolcanoJob.enqueue(job)) {
             FINISHING.put(key, level.getGameTime());

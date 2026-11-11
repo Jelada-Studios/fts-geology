@@ -41,4 +41,28 @@ class SummitBlastTest {
         double a = SummitBlast.rough(SEED, 5, 9);
         assertTrue(a >= 0 && a <= 1);
     }
+
+    @Test
+    void aMovedCoreKeepsOnlyWhatTheCutLeft() {
+        SummitBlast.Blown b = new SummitBlast.Blown();
+        b.x = 1000;
+        b.z = 2000;
+        b.top = TOP;
+        b.depth = DEPTH;
+        b.seed = SEED;
+        net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+        long up = net.minecraft.core.BlockPos.asLong(1003, TOP - 2, 2001);      // the old crater lake, now in the air
+        long down = net.minecraft.core.BlockPos.asLong(1003, TOP - 80, 2001);   // deep under the new floor
+        long far = net.minecraft.core.BlockPos.asLong(1200, TOP, 2000);         // out of the cut's reach
+        tag.putLongArray("MoltenCells", new long[]{up, down});
+        tag.putLongArray("SurfaceVents", new long[]{up, far});
+        tag.putLongArray("SealCells", new long[]{up});
+        tag.putBoolean("Sealed", true);
+        net.minecraft.core.BlockPos vent = new net.minecraft.core.BlockPos(1000, TOP - 50, 2000);
+        assertTrue(SummitBlast.keepCut(b, tag, vent));
+        assertArrayEquals(new long[]{down, vent.asLong()}, tag.getLongArray("MoltenCells"));
+        assertArrayEquals(new long[]{far}, tag.getLongArray("SurfaceVents"));
+        assertEquals(0, tag.getLongArray("SealCells").length);
+        assertFalse(tag.getBoolean("Sealed"));
+    }
 }
