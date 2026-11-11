@@ -100,6 +100,30 @@ public final class SummitBlast {
         GeysersMod.LOGGER.info("Summit at {}, {} (top {}) to be blown {} blocks down at tick {}", x, z, top, b.depth, at);
     }
 
+    /**
+     * The summit's top round its vent: the highest ground within a crater's width where it is loaded (the rim, over a
+     * vent down in its crater), else {@code fallback}. The cut is measured down from it.
+     */
+    public static int topAround(ServerLevel level, int x, int z, int fallback) {
+        int top = Integer.MIN_VALUE;
+        for (int dx = -36; dx <= 36; dx += 4) {
+            for (int dz = -36; dz <= 36; dz += 4) {
+                if (dx * dx + dz * dz > 36 * 36 || !level.hasChunk((x + dx) >> 4, (z + dz) >> 4)) continue;
+                top = Math.max(top, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x + dx, z + dz) - 1);
+            }
+        }
+        return top == Integer.MIN_VALUE ? fallback : Math.max(top, fallback);
+    }
+
+    /** Whether no summit in the level has been planned to blow for {@code ticks} (the gap between Plinian eruptions). */
+    public static boolean gapPassed(ServerLevel level, long ticks) {
+        long now = level.getGameTime();
+        for (Blown b : Store.of(level).all) {
+            if (now - b.at < ticks) return false;
+        }
+        return true;
+    }
+
     /** Whether a summit within a crater's width of x, z has been blown (or is to be): it is not raised again. */
     public static boolean blown(ServerLevel level, int x, int z) {
         for (Blown b : Store.of(level).all) {
@@ -174,11 +198,19 @@ public final class SummitBlast {
                 boolean player = false;
                 for (int y = g + 1; y <= top && !player; y++) player = built.contains(BlockPos.asLong(x, y, z));
                 if (player) continue;
+                BlockPos core = null;
                 for (int y = top; y > g; y--) {
                     BlockState here = level.getBlockState(m.set(x, y, z));
                     if (here.isAir() || here.is(Blocks.BEDROCK)) continue;
+                    // The volcano's own core, in the way of the cut: moved down under the new crater's floor, its vent
+                    // over it, so the mountain stays alive (VolcanoCoreBlockEntity reads its summit as the block above).
+                    if (core == null && level.getBlockEntity(m) instanceof com.jeladastudios.ftsgeology.blockentity.VolcanoCoreBlockEntity) {
+                        core = m.immutable();
+                        continue;
+                    }
                     set(level, chunk, m, air);
                 }
+                if (core != null) moveCore(level, core, new BlockPos(x, g - 1, z));
                 // The new ground: tuff, the vent glowing in the middle of the bowl.
                 BlockState floor = level.getBlockState(m.set(x, g, z));
                 if (!floor.isAir() && floor.getFluidState().isEmpty() && !floor.is(Blocks.BEDROCK)) {
@@ -187,6 +219,24 @@ public final class SummitBlast {
                 }
             }
         }
+    }
+
+    /** A volcano's core moved, with all it keeps, to {@code to}; lava over it for its vent. */
+    private static void moveCore(ServerLevel level, BlockPos from, BlockPos to) {
+        var be = level.getBlockEntity(from);
+        if (be == null) return;
+        CompoundTag kept = be.saveWithoutMetadata();
+        BlockState state = level.getBlockState(from);
+        level.removeBlockEntity(from);
+        level.setBlock(from, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        level.setBlock(to, state, Block.UPDATE_ALL);
+        var moved = level.getBlockEntity(to);
+        if (moved != null) {
+            moved.load(kept);
+            moved.setChanged();
+        }
+        level.setBlock(to.above(), Blocks.LAVA.defaultBlockState(), Block.UPDATE_ALL);
+        GeysersMod.LOGGER.info("Volcano core moved from {} to {} under its blown summit", from, to);
     }
 
     /** A block written into the chunk itself, as the collapse writes it (CalderaCollapse.move). */
