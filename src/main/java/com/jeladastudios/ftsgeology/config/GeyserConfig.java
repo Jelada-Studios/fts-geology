@@ -38,6 +38,7 @@ public final class GeyserConfig {
     public static final ModConfigSpec.BooleanValue CALDERA_RUINS;               // default true
     public static final ModConfigSpec.DoubleValue CALDERA_BACKGROUND_WORK;      // default 1.5 ms a tick; 0 = off
     public static final ModConfigSpec.DoubleValue CALDERA_BOMB_AMOUNT;          // default 2; 1 = the eruption's own
+    public static final ModConfigSpec.DoubleValue PLINIAN_BOMB_AMOUNT;          // default 1
     public static final ModConfigSpec.IntValue CALDERA_BOMB_SCAR_HEAL_DAYS;   // default 4; 0 = the scars never heal
     public static final ModConfigSpec.BooleanValue ASH_CASTS;                 // default ON
     public static final ModConfigSpec.BooleanValue HOT_SPRING_GREENHOUSE;     // default ON
@@ -702,6 +703,11 @@ public final class GeyserConfig {
                         "and each is drawn by every client near it: more bombs cost the server more block writes as they land",
                         "and the clients more frames near the vents. 0 throws none.")
                 .defineInRange("calderaBombAmount", 2.0, 0.0, 8.0);
+        PLINIAN_BOMB_AMOUNT = b
+                .comment("How many volcanic bombs a stratovolcano's Plinian eruption throws, as a share of its own (1: some",
+                        "650 that strike over six minutes, and about 2300 more only to look at), up to 8. Each that strikes",
+                        "loaded ground leaves a crater, as the caldera's do. 0 throws none.")
+                .defineInRange("plinianBombAmount", 1.0, 0.0, 8.0);
         CALDERA_BOMB_SCAR_HEAL_DAYS = b
                 .comment("In-game days before a bomb scar starts to heal (calderaBombScars): the scorched ring grows grass",
                         "again after this many days, the crater's floor and rim after four times as many, and grass and ferns",
