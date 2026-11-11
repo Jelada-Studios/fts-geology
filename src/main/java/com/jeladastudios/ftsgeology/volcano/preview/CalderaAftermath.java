@@ -64,6 +64,10 @@ public final class CalderaAftermath {
         final float windX, windZ, scale, turn;
         /** Made with the larger, turned current of round 229; false for an eruption saved by an older jar. */
         boolean turnedCurrent = true;
+        /** The bombs marked by hand it began with (BombMarks), for its scene taken up again after a restart. */
+        List<CalderaPreviewPacket.Mark> marks = List.of();
+        /** Its land all gone through in the background: not again at each start. */
+        boolean backDone;
         final Long2ByteOpenHashMap done = new Long2ByteOpenHashMap();
         /**
          * Chunks the current had swept only some columns of when the eruption ended, with those columns: the rest is
@@ -96,6 +100,16 @@ public final class CalderaAftermath {
                 Kept k = new Kept(BlockPos.of(e.getLong("Origin")), e.getLong("Seed"), e.getLong("Start"),
                         e.getFloat("WindX"), e.getFloat("WindZ"), e.contains("Scale") ? e.getFloat("Scale") : 1f, e.getFloat("Turn"));
                 k.turnedCurrent = e.getBoolean("Current2");
+                k.backDone = e.getBoolean("BackDone");
+                List<CalderaPreviewPacket.Mark> marks = new ArrayList<>();
+                for (Tag mt : e.getList("Marks", Tag.TAG_COMPOUND)) {
+                    CompoundTag m = (CompoundTag) mt;
+                    if (marks.size() < CalderaPreviewPacket.MAX_MARKS) {
+                        marks.add(new CalderaPreviewPacket.Mark(m.getInt("X"), m.getInt("Y"), m.getInt("Z"),
+                                m.getFloat("Size"), m.getFloat("Seconds")));
+                    }
+                }
+                k.marks = List.copyOf(marks);
                 long[] keys = e.getLongArray("Chunks");
                 byte[] parts = e.getByteArray("Parts");
                 for (int i = 0; i < Math.min(keys.length, parts.length); i++) k.done.put(keys[i], parts[i]);
@@ -118,6 +132,20 @@ public final class CalderaAftermath {
                 e.putFloat("Scale", k.scale);
                 e.putFloat("Turn", k.turn);
                 e.putBoolean("Current2", k.turnedCurrent);
+                e.putBoolean("BackDone", k.backDone);
+                if (!k.marks.isEmpty()) {
+                    ListTag marks = new ListTag();
+                    for (CalderaPreviewPacket.Mark m : k.marks) {
+                        CompoundTag mt = new CompoundTag();
+                        mt.putInt("X", m.x());
+                        mt.putInt("Y", m.y());
+                        mt.putInt("Z", m.z());
+                        mt.putFloat("Size", m.size());
+                        mt.putFloat("Seconds", m.seconds());
+                        marks.add(mt);
+                    }
+                    e.put("Marks", marks);
+                }
                 long[] keys = new long[k.done.size()];
                 byte[] parts = new byte[keys.length];
                 int i = 0;
@@ -143,7 +171,9 @@ public final class CalderaAftermath {
         if (!GeyserConfig.CALDERA_PREVIEW_IMPACTS.get() || !Level.OVERWORLD.equals(level.dimension())) return;
         Store s = store(level);
         s.kept.removeIf(k -> k.is(p));
-        s.kept.add(new Kept(p.origin(), p.seed(), p.startTick(), p.windX(), p.windZ(), p.ringScale(), (float) p.turn()));
+        Kept made = new Kept(p.origin(), p.seed(), p.startTick(), p.windX(), p.windZ(), p.ringScale(), (float) p.turn());
+        made.marks = p.marks();
+        s.kept.add(made);
         while (s.kept.size() > KEPT) s.kept.remove(0);
         publish(s);
         s.setDirty();
@@ -323,7 +353,7 @@ public final class CalderaAftermath {
         if (found == null) return null;
         return new CalderaPreviewPacket(level.dimension().location(), found.origin, found.start, found.seed,
                 found.windX, found.windZ, true, found.scale, found.turn,
-                GeyserConfig.CALDERA_BOMB_AMOUNT.get().floatValue(), BombMarks.of(level));
+                GeyserConfig.CALDERA_BOMB_AMOUNT.get().floatValue(), found.marks);
     }
 
     /** {@code /geology caldera_preview stop}: an eruption stopped by hand leaves no aftermath on land loaded later. */
@@ -414,6 +444,8 @@ public final class CalderaAftermath {
                 continue;
             }
             if (!Back.ringLoaded(level, cx, cz)) continue;
+            // Held for the background's own work, done at its own pace: left to it (taken here once it lets go).
+            if (Back.holds(level, cx, cz)) continue;
             double d = players.isEmpty() ? 0 : Double.MAX_VALUE;
             for (net.minecraft.server.level.ServerPlayer p : players) {
                 double dx = cx * 16 + 8 - p.getX(), dz = cz * 16 + 8 - p.getZ();
@@ -494,7 +526,7 @@ public final class CalderaAftermath {
         // The eruption begun last whose floor is down.
         Kept k = s.kept.get(s.kept.size() - 1);
         // Once the scene is over, as for land loaded later: while it runs, its own work goes on round the players.
-        if (now < k.start + CalderaTimeline.DURATION) return;
+        if (now < k.start + CalderaTimeline.DURATION || k.backDone) return;
         Back b = BACK.get(level);
         if (b == null || b.k != k) {
             if (b != null) b.letGo(level);
@@ -502,7 +534,14 @@ public final class CalderaAftermath {
             BACK.put(level, b);
         }
         if (b.order == null) b.order(level);
+        b.grow(level);
         b.tick(level, budget, now);
+        if (b.built && b.next >= b.order.size() && b.held.isEmpty()) {
+            k.backDone = true;
+            s.setDirty();
+            GeysersMod.LOGGER.info("Caldera eruption at {}: all its land gone through in the background, {} of {} chunks finished",
+                    k.origin, b.done, b.order.size());
+        }
     }
 
     private static final java.util.Map<ServerLevel, Back> BACK = new java.util.WeakHashMap<>();
@@ -548,25 +587,71 @@ public final class CalderaAftermath {
                 }
             }
             ring.sort((p, q) -> Double.compare(q[0], p[0]));
-            java.util.List<double[]> current = new ArrayList<>();
-            if (k.turnedCurrent) {
-                double far = Math.max(CalderaTimeline.FRONT_X, CalderaTimeline.FRONT_Z) + 32;
-                int f0x = (int) Math.floor((ox - far) / 16), f1x = (int) Math.floor((ox + far) / 16);
-                int f0z = (int) Math.floor((oz - far) / 16), f1z = (int) Math.floor((oz + far) / 16);
-                for (int cx = f0x; cx <= f1x; cx++) {
-                    for (int cz = f0z; cz <= f1z; cz++) {
+            order = new it.unimi.dsi.fastutil.longs.LongArrayList(ring.size());
+            for (double[] p : ring) order.add(net.minecraft.world.level.ChunkPos.asLong((int) p[1], (int) p[2]));
+            this.regions = regions;
+            this.inRing = inRing;
+            this.ringSize = ring.size();
+            built = !k.turnedCurrent;
+            if (built) log();
+        }
+
+        /** The saved land round the vent (region files on disk), and the ring's chunks: for {@link #grow}. */
+        private LongOpenHashSet regions, inRing;
+        /** The current's land added so far: up to this many chunks from the vent's (a square ring each). */
+        private int grown = -1;
+        int ringSize;
+        /** Every chunk to go through is in the order. */
+        boolean built;
+
+        /**
+         * The rest of the land the current went over, added to the order after the ring a square ring of chunks round
+         * the vent's at a time, nearest first, some sixteen thousand chunks looked at a tick: listing a current's
+         * reach at once (half a million chunks) held up the server's tick.
+         */
+        void grow(ServerLevel level) {
+            if (built) return;
+            double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5;
+            int vx = (int) Math.floor(ox / 16), vz = (int) Math.floor(oz / 16);
+            int last = (int) Math.ceil((Math.max(CalderaTimeline.FRONT_X, CalderaTimeline.FRONT_Z) + 32) / 16) + 1;
+            int looked = 0;
+            while (looked < 16_000 && grown < last) {
+                int r = ++grown;
+                for (int dx = -r; dx <= r; dx++) {
+                    // The square's edge only: its top and bottom rows whole, its sides at the two ends.
+                    int step = dx == -r || dx == r ? 1 : 2 * r;
+                    for (int dz = -r; dz <= r; dz += Math.max(1, step)) {
+                        looked++;
+                        int cx = vx + dx, cz = vz + dz;
                         if (!saved(regions, cx, cz) || inRing.contains(net.minecraft.world.level.ChunkPos.asLong(cx, cz))) continue;
                         if (!CalderaFallout.reaches(cx, cz, ox, oz, 1, k.turn)) continue;
-                        current.add(new double[]{Math.hypot(cx * 16 + 8 - ox, cz * 16 + 8 - oz), cx, cz});
+                        order.add(net.minecraft.world.level.ChunkPos.asLong(cx, cz));
                     }
                 }
-                current.sort((p, q) -> Double.compare(p[0], q[0]));
             }
-            order = new it.unimi.dsi.fastutil.longs.LongArrayList(ring.size() + current.size());
-            for (double[] p : ring) order.add(net.minecraft.world.level.ChunkPos.asLong((int) p[1], (int) p[2]));
-            for (double[] p : current) order.add(net.minecraft.world.level.ChunkPos.asLong((int) p[1], (int) p[2]));
+            if (grown >= last) {
+                built = true;
+                regions = null;
+                inRing = null;
+                log();
+            }
+        }
+
+        private void log() {
             GeysersMod.LOGGER.info("Caldera eruption at {}: {} chunks of its ring and {} under its current to finish while no one is there",
-                    k.origin, ring.size(), current.size());
+                    k.origin, ringSize, order.size() - ringSize);
+        }
+
+        /** Whether the background holds a chunk loaded (or one round it) for its own work on it. */
+        static boolean holds(ServerLevel level, int cx, int cz) {
+            Back b = BACK.get(level);
+            if (b == null || b.held.isEmpty()) return false;
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (b.held.getOrDefault(net.minecraft.world.level.ChunkPos.asLong(cx + dx, cz + dz), -1L) >= 0) return true;
+                }
+            }
+            return false;
         }
 
         /** Whether the region file a chunk would be saved in is on disk. */
@@ -630,7 +715,8 @@ public final class CalderaAftermath {
                 GeysersMod.LOGGER.info("Caldera eruption at {}: chunks looked at {} of {}, finished in the background {}",
                         k.origin, next, order.size(), done);
             }
-            while (holding < 3 && next < order.size()) {
+            int steps = 0;
+            while (holding < 3 && next < order.size() && steps++ < 1024) {
                 long key = order.getLong(next);
                 int cx = net.minecraft.world.level.ChunkPos.getX(key), cz = net.minecraft.world.level.ChunkPos.getZ(key);
                 int verdict = verdict(level, key, cx, cz);
