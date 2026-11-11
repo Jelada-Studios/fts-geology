@@ -80,6 +80,77 @@ public final class CalderaPreview {
     }
 
     /**
+     * {@code /geology plinian [seconds]}: the great eruption of the nearest large stratovolcano on land (its summit
+     * blown open, a column, an umbrella, its bombs, a current down its flanks: EruptionProfile.PLINIAN), searched for
+     * off the server thread as {@code /geology find volcano} does; {@code here [seconds]} at the ground where the
+     * command is given, for a shot anywhere. Refused while an eruption runs in the level.
+     */
+    public static LiteralArgumentBuilder<CommandSourceStack> plinian() {
+        return Commands.literal("plinian").requires(s -> s.hasPermission(2))
+                .executes(ctx -> plinianNearest(ctx.getSource(), 0))
+                .then(Commands.argument("seconds", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0,
+                                EruptionProfile.PLINIAN.duration() / 20 - 1))
+                        .executes(ctx -> plinianNearest(ctx.getSource(),
+                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "seconds"))))
+                .then(Commands.literal("here")
+                        .executes(ctx -> plinianAt(ctx.getSource(), BlockPos.containing(ctx.getSource().getPosition()),
+                                Integer.MIN_VALUE, 0))
+                        .then(Commands.argument("seconds", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0,
+                                        EruptionProfile.PLINIAN.duration() / 20 - 1))
+                                .executes(ctx -> plinianAt(ctx.getSource(), BlockPos.containing(ctx.getSource().getPosition()),
+                                        Integer.MIN_VALUE,
+                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "seconds")))));
+    }
+
+    private static int plinianNearest(CommandSourceStack source, int seconds) {
+        ServerLevel level = source.getLevel();
+        if (busy(source, level)) return 0;
+        BlockPos from = BlockPos.containing(source.getPosition());
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.plinian.searching")
+                .withStyle(net.minecraft.ChatFormatting.GRAY), false);
+        java.util.concurrent.CompletableFuture
+                .supplyAsync(() -> com.jeladastudios.ftsgeology.volcano.VolcanoField.nearest(level, from.getX(), from.getZ(), 8,
+                        com.jeladastudios.ftsgeology.volcano.VolcanoType.STRATOVOLCANO,
+                        com.jeladastudios.ftsgeology.volcano.VolcanoSetting.LAND),
+                        com.jeladastudios.ftsgeology.command.FindCommands.fieldThread())
+                .thenAcceptAsync(found -> {
+                    var site = found == null ? null : found.site();
+                    if (site == null) {
+                        source.sendFailure(Component.translatable("command.fts_geology.plinian.none"));
+                        return;
+                    }
+                    BlockPos at = new BlockPos(site.x(), 0, site.z());
+                    // The summit as it stands where it is loaded; as it will stand where it is not built yet.
+                    int ventY = level.hasChunkAt(at)
+                            ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                                    site.x(), site.z())
+                            : site.summitY();
+                    plinianAt(source, at, ventY, seconds);
+                }, level.getServer());
+        return 1;
+    }
+
+    private static int plinianAt(CommandSourceStack source, BlockPos at, int ventY, int seconds) {
+        ServerLevel level = source.getLevel();
+        if (busy(source, level)) return 0;
+        BlockPos origin = begin(level, at, seconds, 1f, Float.NaN, EruptionProfile.Kind.PLINIAN, ventY);
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.plinian.start",
+                origin.getX(), origin.getY(), origin.getZ()), true);
+        GeysersMod.LOGGER.info("Plinian eruption at {}, {} s in", origin, seconds);
+        return 1;
+    }
+
+    /** Whether an eruption is running in the level now: the command waits for it rather than cut it off. */
+    private static boolean busy(CommandSourceStack source, ServerLevel level) {
+        CalderaPreviewPacket running = ACTIVE.get(level);
+        if (running != null && level.getGameTime() - running.startTick() < running.profile().duration()) {
+            source.sendFailure(Component.translatable("command.fts_geology.plinian.busy"));
+            return true;
+        }
+        return false;
+    }
+
+    /**
      * Yellowstone's own ring for its eruption, {scale, turn}: the new caldera founders inside the old one, a little
      * smaller than its wall (the preview's ring times this scale), turned as the caldera lies.
      */
@@ -120,8 +191,17 @@ public final class CalderaPreview {
 
     /** The same with its ring scaled and turned (Yellowstone's own caldera: {@link #yellowstoneRing}). */
     public static BlockPos begin(ServerLevel level, BlockPos at, int seconds, float ringScale, float ringTurn) {
+        return begin(level, at, seconds, ringScale, ringTurn, EruptionProfile.Kind.CALDERA, Integer.MIN_VALUE);
+    }
+
+    /**
+     * Any eruption: its kind (EruptionProfile), and the height its vent stands at ({@code ventY}: a stratovolcano's
+     * summit, which may not be built yet where it is not loaded), or Integer.MIN_VALUE for the ground there.
+     */
+    public static BlockPos begin(ServerLevel level, BlockPos at, int seconds, float ringScale, float ringTurn,
+                                 EruptionProfile.Kind kind, int ventY) {
         // On the ground under where it was asked for, loaded or not: a vent in the air leaves the cloud hanging there.
-        int ground = level.hasChunkAt(at)
+        int ground = ventY != Integer.MIN_VALUE ? ventY : level.hasChunkAt(at)
                 ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at.getX(), at.getZ())
                 : level.getChunkSource().getGenerator().getBaseHeight(at.getX(), at.getZ(),
                         net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, level, level.getChunkSource().randomState());
@@ -131,11 +211,13 @@ public final class CalderaPreview {
         long seed = SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), 0xCA1DE7AL);
         CalderaPreviewPacket packet = new CalderaPreviewPacket(level.dimension().location(), origin, now, seed,
                 (float) wind[0], (float) wind[1], true, ringScale, ringTurn,
-                com.jeladastudios.ftsgeology.config.GeyserConfig.CALDERA_BOMB_AMOUNT.get().floatValue(), BombMarks.of(level));
+                com.jeladastudios.ftsgeology.config.GeyserConfig.CALDERA_BOMB_AMOUNT.get().floatValue(), BombMarks.of(level),
+                kind);
+        EruptionProfile profile = packet.profile();
         CalderaPreviewPacket old = ACTIVE.put(level, packet);
         if (old != null) {
             // One cut off by this one is let go as a stopped one is: no aftermath, nothing to take up again.
-            if (level.getGameTime() - old.startTick() < CalderaTimeline.DURATION) {
+            if (level.getGameTime() - old.startTick() < old.profile().duration()) {
                 CalderaAftermath.forget(level, old);
                 tell(level, Component.translatable("message.fts_geology.caldera.cut"));
             }
@@ -151,9 +233,10 @@ public final class CalderaPreview {
         // The lie of the land round it, for the clients to hide its bombs behind hills (sent once worked out).
         CalderaGround.begin(level, seed, origin);
         // The fine ash it puts high into the air, which stays in the sky for weeks after the scene (AshVeil).
-        AshVeil.begin(level, origin, now + CalderaTimeline.IGNITION_TICK, 1.0f);
-        // Kept with the world, so the land nobody had loaded while it went on is given its share when it is loaded.
-        CalderaAftermath.begin(level, packet);
+        AshVeil.begin(level, origin, now + profile.ignition(), profile.veil(), profile.duration() - profile.ignition());
+        // Kept with the world, so the land nobody had loaded while it went on is given its share when it is loaded
+        // (a caldera's: a Plinian eruption's is not kept, and is not taken up again after a restart).
+        if (profile.kept()) CalderaAftermath.begin(level, packet);
         return origin;
     }
 
@@ -168,7 +251,7 @@ public final class CalderaPreview {
         CalderaPreviewPacket was = ACTIVE.remove(level);
         if (was != null) {
             // Only one still going: an eruption that has run its course keeps its aftermath.
-            if (level.getGameTime() - was.startTick() < CalderaTimeline.DURATION) CalderaAftermath.forget(level, was);
+            if (level.getGameTime() - was.startTick() < was.profile().duration()) CalderaAftermath.forget(level, was);
             CalderaVillages.forget(level, was);
             let(was);
         }
@@ -218,7 +301,7 @@ public final class CalderaPreview {
     private static void sync(ServerPlayer player) {
         ServerLevel level = player.serverLevel();
         CalderaPreviewPacket packet = ACTIVE.get(level);
-        if (packet == null || level.getGameTime() - packet.startTick() >= CalderaTimeline.DURATION) {
+        if (packet == null || level.getGameTime() - packet.startTick() >= packet.profile().duration()) {
             ACTIVE.remove(level);
             packet = new CalderaPreviewPacket(level.dimension().location(), BlockPos.ZERO, 0, 0, 0, 0, false);
             CalderaGround.forget(level);
@@ -267,7 +350,8 @@ public final class CalderaPreview {
         if (scene == null) return;
         double seconds = (level.getGameTime() - scene.startTick()) / 20.0;
         // Over: what was kept for it is let go, impacts or none; the ground still loaded is given what it did not get.
-        if (seconds >= CalderaTimeline.DURATION / 20.0) {
+        EruptionProfile profile = scene.profile();
+        if (seconds >= profile.duration() / 20.0) {
             CalderaGround.forget(level);
             CalderaAftermath.handOver(level, scene, CalderaFallout.partly(scene));
             GeysersMod.LOGGER.info("Caldera eruption at {} over: {}; {}", scene.origin(), CalderaFallout.summary(scene),
@@ -281,32 +365,34 @@ public final class CalderaPreview {
         if (!com.jeladastudios.ftsgeology.config.GeyserConfig.CALDERA_PREVIEW_IMPACTS.get()) return;
         CalderaShock.tick(level, scene);
         CalderaFallout.tick(level, scene);
-        CalderaCollapse.tick(level, scene);
-        CalderaBoil.tick(level, scene);
-        CalderaVillages.tick(level, scene);
+        if (profile.collapse()) CalderaCollapse.tick(level, scene);
+        if (profile.boil()) CalderaBoil.tick(level, scene);
+        if (profile.villages()) CalderaVillages.tick(level, scene);
         java.util.List<CalderaScene.Bomb> bombs = BOMBS.computeIfAbsent(scene,
                 CalderaScene::bombs);
         java.util.BitSet struck = STRUCK.computeIfAbsent(scene, s -> new java.util.BitSet());
         double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
+        // A summit's bombs fall on past their vent's height to the land below.
+        double more = profile.fallMore();
         for (int n = 0; n < bombs.size(); n++) {
             CalderaScene.Bomb bomb = bombs.get(n);
             double t = seconds - bomb.start();
             if (t < bomb.flight() * 0.5 || struck.get(n)) continue;
             // Started past this bomb's landing (caldera_preview at): it is not thrown again.
-            if (t > bomb.flight() + 2) {
+            if (t > bomb.flight() + more + 2) {
                 struck.set(n);
                 continue;
             }
-            double[] at = bomb.at(Math.min(t, bomb.flight()));
+            double[] at = bomb.at(Math.min(t, bomb.flight() + more));
             BlockPos column = BlockPos.containing(ox + at[0], 0, oz + at[2]);
             // Its bang reads the blocks round it: only with the land round its chunk loaded.
             if (!level.hasChunkAt(column) || !CalderaAftermath.ringLoaded(level, column.getX() >> 4, column.getZ() >> 4)) {
-                if (t > bomb.flight()) struck.set(n);
+                if (t > bomb.flight() + more) struck.set(n);
                 continue;
             }
             int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                     column.getX(), column.getZ());
-            if (oy + at[1] > ground && t <= bomb.flight()) continue;
+            if (oy + at[1] > ground && t <= bomb.flight() + more) continue;
             struck.set(n);
             BlockPos landing = new BlockPos(column.getX(), ground, column.getZ());
             // On a building: what it hits and what stands round it comes down, what burns catches fire.
@@ -320,15 +406,28 @@ public final class CalderaPreview {
             // across with a ball of rock three blocks round.
             BombScar.land(level, landing.below(), bomb.size());
             // The bombs marked by hand come last in the list: each told in the log, to check a shot by.
-            int marked = n - (bombs.size() - scene.marks().size());
+            int marked = markNumber(scene, n - bombs.size());
             if (marked >= 0) {
                 GeysersMod.LOGGER.info("Marked bomb {} struck at {} ({} s after the main blast)", marked + 1, landing,
-                        String.format(java.util.Locale.ROOT, "%.1f", seconds - CalderaTimeline.IGNITION_TICK / 20.0));
+                        String.format(java.util.Locale.ROOT, "%.1f", seconds - profile.ignitionSeconds()));
             }
         }
     }
 
     private static final Map<CalderaPreviewPacket, java.util.List<CalderaScene.Bomb>> BOMBS = new HashMap<>();
+
+    /**
+     * Which of the scene's marks a bomb is, from its place counted back from the end of the list ({@code fromEnd}, -1
+     * the last): the marks kept come last, in order (CalderaScene.bombs); -1 for one of the eruption's own.
+     */
+    private static int markNumber(CalderaPreviewPacket scene, int fromEnd) {
+        int seen = 0;
+        for (int i = scene.marks().size() - 1; i >= 0; i--) {
+            if (!CalderaScene.markInScene(scene.profile(), scene.marks().get(i))) continue;
+            if (--seen == fromEnd) return i;
+        }
+        return -1;
+    }
 
     /**
      * A bomb come down on or beside something built: a block of hot rock up to a few metres across, falling at hundreds

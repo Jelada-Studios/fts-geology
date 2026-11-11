@@ -391,6 +391,11 @@ public final class FindCommands {
     private static final java.util.concurrent.atomic.AtomicReference<FieldSearch> FIELD_SEARCH =
             new java.util.concurrent.atomic.AtomicReference<>();
 
+    /** The volcano search's own thread, for another command's search of the volcano field (CalderaPreview.plinian). */
+    public static java.util.concurrent.Executor fieldThread() {
+        return FIELD_THREAD;
+    }
+
     /** The thread a volcano search runs on; one search waits for the last to wind down. */
     private static final java.util.concurrent.ExecutorService FIELD_THREAD =
             java.util.concurrent.Executors.newSingleThreadExecutor(r -> {

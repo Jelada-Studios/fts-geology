@@ -1,0 +1,99 @@
+package com.jeladastudios.ftsgeology.volcano.preview;
+
+/**
+ * Which great eruption a scene is, and how big and how long: the caldera-forming one (Yellowstone's, the preview's)
+ * as {@link CalderaTimeline} lays it out, or a large stratovolcano's Plinian eruption (Vesuvius in 79, St Helens in
+ * 1980, Pinatubo in 1991), the same scene made smaller and shorter. One scene, one clock: the Plinian one is drawn
+ * and worked by the same code, its distances {@link #space} times the caldera's and its stages {@link #time} times as
+ * long, so that nothing of it needs numbers of its own beyond these.
+ *
+ * <p>A frame of it ({@link #frame}) is the caldera's at the matching moment of its own clock, with the column's
+ * height, the umbrella's reach and the ground current's front shrunk by {@link #space}: every place that reads a
+ * frame and multiplies by CalderaTimeline's sizes gets the Plinian sizes without knowing it. Its seconds stay real
+ * seconds (the bombs fly, the flash and the cloud's billows move in them).</p>
+ *
+ * <p>Its bombs are the caldera's main blast's, carried over by the scaling that keeps a thrown body's arc the same
+ * shape: their places times {@link #space}, their speeds times its square root, their flights as much shorter (the
+ * ring vents' own bombs are not thrown, there being no ring). A Plinian eruption has no ring of vents, no caldera
+ * floor sinking and no boiling ring, does not reach far villages, is not kept with the world to finish later, and its
+ * pressure wave only strips leaves, grass and snow near the summit, felling nothing.</p>
+ */
+public record EruptionProfile(Kind kind, double space, double time, boolean ringVents, boolean collapse, boolean boil,
+                              boolean villages, boolean kept, double shockFell, double shockStrip, double shockReach,
+                              double shockHurt, float veil, double bombShare) {
+
+    public enum Kind { CALDERA, PLINIAN }
+
+    /** Yellowstone's and the preview's: CalderaTimeline's own numbers, unchanged. */
+    public static final EruptionProfile CALDERA = new EruptionProfile(Kind.CALDERA, 1, 1, true, true, true, true, true,
+            CalderaShock.FELL, CalderaShock.STRIP, CalderaShock.REACH, 1, 1.0f, 1);
+
+    /**
+     * A large stratovolcano's: a third of the caldera's size (a column some 1400 blocks high, an umbrella some 2400
+     * across its middle, a current 1900 by 1000), its stages two fifths as long (twelve minutes). Its pressure wave
+     * strips the summit's land out to 150 blocks and a few leaves out to 350, felling nothing and hurting a fifth as
+     * much; its veil a third as thick; three fifths of the main blast's bombs.
+     */
+    public static final EruptionProfile PLINIAN = new EruptionProfile(Kind.PLINIAN, 0.35, 0.4, false, false, false,
+            false, false, 0, 150, 350, 0.2, 0.3f, 0.6);
+
+    public static EruptionProfile of(Kind kind) {
+        return kind == Kind.PLINIAN ? PLINIAN : CALDERA;
+    }
+
+    /**
+     * Seconds more a bomb may fall past its flight back down to its vent's height: a summit's bombs come down on the
+     * land below it (some 400 blocks of fall at the most); a caldera's vents are on the land round them.
+     */
+    public double fallMore() {
+        return ringVents ? 0 : Math.sqrt(2 * 400 / CalderaScene.GRAVITY);
+    }
+
+    /** The scene's length, game ticks. */
+    public int duration() {
+        return (int) Math.round(CalderaTimeline.DURATION * time);
+    }
+
+    /** Ticks from the start to the main blast. */
+    public int ignition() {
+        return (int) Math.round(CalderaTimeline.IGNITION_TICK * time);
+    }
+
+    /** Seconds from the start to the main blast. */
+    public double ignitionSeconds() {
+        return ignition() / 20.0;
+    }
+
+    /** How far off the scene is drawn at all, blocks. */
+    public double sight() {
+        return CalderaTimeline.SIGHT * space;
+    }
+
+    /** Blocks in a unit of the cloud's shader (CalderaTimeline's 1000, times {@link #space}). */
+    public double unitBlocks() {
+        return 1_000 * space;
+    }
+
+    /**
+     * The scene {@code age} ticks in: the caldera's frame at the same share of its own clock, its column, umbrella and
+     * current shrunk to this eruption's size, its seconds real.
+     */
+    public CalderaTimeline.Frame frame(double age) {
+        CalderaTimeline.Frame f = CalderaTimeline.at(age / time);
+        if (time == 1 && space == 1) return f;
+        return new CalderaTimeline.Frame(f.rise() * space, f.umbrella() * space, f.front() * space, f.opacity(),
+                f.flash(), f.fire(), f.terrainGlow(), f.blastSeconds() * time, f.ageSeconds() * time, f.columnLeft(),
+                f.currentLeft());
+    }
+
+    /**
+     * One of the caldera's bombs ({@code b}, its main blast at {@code ignition} seconds) carried over to this eruption:
+     * thrown the same share into its own clock, from {@link #space} times as far out, its speeds times the square root of
+     * that, so that it flies the same arc scaled down and comes down in as much shorter a time.
+     */
+    public CalderaScene.Bomb carried(CalderaScene.Bomb b, double ignition) {
+        double fast = Math.sqrt(space);
+        return new CalderaScene.Bomb(ignitionSeconds() + (b.start() - ignition) * time, b.x() * space, b.z() * space,
+                b.vx() * fast, b.vy() * fast, b.vz() * fast, b.size(), b.drop() * space);
+    }
+}

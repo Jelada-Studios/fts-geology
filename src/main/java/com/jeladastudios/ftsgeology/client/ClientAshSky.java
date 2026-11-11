@@ -129,7 +129,7 @@ public final class ClientAshSky {
         if (scene != null && level.dimension().location().equals(scene.dimension())) {
             double age = level.getGameTime() - scene.startTick();
             umbrella = AshSky.umbrellaAt(eye.x - (scene.origin().getX() + 0.5), eye.z - (scene.origin().getZ() + 0.5), age,
-                    scene.windX(), scene.windZ());
+                    scene.windX(), scene.windZ(), scene.profile());
         }
         AshVeilPacket v = veil;
         if (v != null && level.dimension().location().equals(v.dimension())) {
@@ -225,10 +225,10 @@ public final class ClientAshSky {
         ClientLevel level = Minecraft.getInstance().level;
         if (scene == null || level == null || !level.dimension().location().equals(scene.dimension())) return false;
         double age = level.getGameTime() - scene.startTick();
-        if (age < 0 || age > com.jeladastudios.ftsgeology.volcano.preview.CalderaTimeline.DURATION) return false;
+        if (age < 0 || age > scene.profile().duration()) return false;
         Vec3 eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         double reach = com.jeladastudios.ftsgeology.volcano.preview.CalderaTimeline.UMBRELLA_RADIUS
-                * com.jeladastudios.ftsgeology.volcano.preview.CalderaTimeline.at(age).umbrella() + 4_000;
+                * scene.profile().frame(age).umbrella() + 4_000;
         return Math.hypot(eye.x - scene.origin().getX(), eye.z - scene.origin().getZ()) < reach;
     }
 

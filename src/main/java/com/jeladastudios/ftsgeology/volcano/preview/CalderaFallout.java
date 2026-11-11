@@ -153,7 +153,7 @@ public final class CalderaFallout {
 
     static void tick(ServerLevel level, CalderaPreviewPacket scene) {
         double age = level.getGameTime() - scene.startTick();
-        CalderaTimeline.Frame frame = CalderaTimeline.at(age);
+        CalderaTimeline.Frame frame = scene.profile().frame(age);
         double ox = scene.origin().getX() + 0.5, oz = scene.origin().getZ() + 0.5;
         RandomSource rng = level.getRandom();
         State state = STATES.computeIfAbsent(scene, s -> new State());
@@ -218,7 +218,8 @@ public final class CalderaFallout {
         // finished goes round again while the front still grows over it; once it is at its full reach and a turn has
         // added nothing, what is left of it (the edge the wall touched) is the aftermath's.
         long began = System.nanoTime(), now = level.getGameTime();
-        boolean growing = frame.front() < 1;
+        double full = scene.profile().space();
+        boolean growing = frame.front() < full;
         for (int n = 0; n < CHUNKS_PER_TICK && !state.queued.isEmpty(); n++) {
             if (n > 0 && System.nanoTime() - began > SWEEP_BUDGET) break;
             long key = next(state, level, now);
@@ -248,7 +249,7 @@ public final class CalderaFallout {
             int had = done.cardinality();
             // A chunk held loaded but not ticking (a far village's) has no fire burning: its edge settles at once.
             boolean ticking = level.shouldTickBlocksAt(key(cx, cz));
-            if (sweep(level, cx, cz, ox, oz, frame.front(), scene.turn(), done, rng, !ticking)) {
+            if (sweep(level, cx, cz, ox, oz, frame.front(), full, scene.turn(), done, rng, !ticking)) {
                 state.settle.putIfAbsent(key, now + SETTLE);
             }
             if (state.slain.add(key)) slay(level, cx, cz, ox, oz, frame.front(), scene.turn());
@@ -274,7 +275,7 @@ public final class CalderaFallout {
                 if (!level.hasChunk(cx, cz)) continue;
                 java.util.BitSet done = state.swept.get(key);
                 if (done != null) {
-                    sweep(level, cx, cz, ox, oz, frame.front(), scene.turn(), done, rng, true);
+                    sweep(level, cx, cz, ox, oz, frame.front(), full, scene.turn(), done, rng, true);
                     if (done.cardinality() == ALL) CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.CURRENT);
                 }
                 if (System.nanoTime() - began > SWEEP_BUDGET) break;
@@ -289,11 +290,13 @@ public final class CalderaFallout {
     static net.minecraft.network.chat.Component here(ServerLevel level, CalderaPreviewPacket scene, double x, double z) {
         double ox, oz, turn, front;
         int burnt, bedded, waiting;
+        double reach = 1;
         if (scene != null) {
+            reach = scene.profile().space();
             ox = scene.origin().getX() + 0.5;
             oz = scene.origin().getZ() + 0.5;
             turn = scene.turn();
-            front = CalderaTimeline.at(level.getGameTime() - scene.startTick()).front();
+            front = scene.profile().frame(level.getGameTime() - scene.startTick()).front();
             State state = STATES.get(scene);
             java.util.BitSet done = state == null ? null
                     : state.swept.get(queueKey(key((int) Math.floor(x) >> 4, (int) Math.floor(z) >> 4)));
@@ -314,7 +317,7 @@ public final class CalderaFallout {
             burnt = bedded = swept ? 256 : 0;
             waiting = CalderaAftermath.waiting();
         }
-        double now = inCurrent(x - ox, z - oz, front, turn), full = inCurrent(x - ox, z - oz, 1, turn);
+        double now = inCurrent(x - ox, z - oz, front, turn), full = inCurrent(x - ox, z - oz, reach, turn);
         String band = full <= BEHIND ? "razed" : full <= BURN ? "burnt" : "out";
         return net.minecraft.network.chat.Component.translatable("command.fts_geology.yellowstone.here",
                 String.format(java.util.Locale.ROOT, "%.2f", Math.min(now, 99)), String.format(java.util.Locale.ROOT, "%.2f", full),
@@ -406,7 +409,8 @@ public final class CalderaFallout {
         State state = STATES.computeIfAbsent(scene, s -> new State());
         long key = (long) cx << 32 | (cz & 0xFFFFFFFFL);
         java.util.BitSet done = state.swept.computeIfAbsent(key, k -> new java.util.BitSet(ALL));
-        if (sweep(level, cx, cz, ox, oz, front, scene.turn(), done, level.getRandom(), !level.shouldTickBlocksAt(key(cx, cz)))) {
+        if (sweep(level, cx, cz, ox, oz, front, scene.profile().space(), scene.turn(), done, level.getRandom(),
+                !level.shouldTickBlocksAt(key(cx, cz)))) {
             state.settle.putIfAbsent(key, level.getGameTime() + SETTLE);
         }
         if (done.cardinality() == ALL) CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.CURRENT);
@@ -473,7 +477,7 @@ public final class CalderaFallout {
     static void sweepRest(ServerLevel level, int cx, int cz, double ox, double oz, double front, double turn,
                           java.util.BitSet swept, RandomSource rng) {
         // Long after: the edge's fires long out, it is settled now.
-        sweep(level, cx, cz, ox, oz, front, turn, swept != null ? swept : new java.util.BitSet(ALL), rng, true);
+        sweep(level, cx, cz, ox, oz, front, 1, turn, swept != null ? swept : new java.util.BitSet(ALL), rng, true);
         slay(level, cx, cz, ox, oz, front, turn);
     }
 
@@ -495,8 +499,9 @@ public final class CalderaFallout {
      * fires are out under it: what burnt is gone, what was built and would not burn is down to rubble, the trees mostly
      * gone, and the ground is bedded in hot ash.
      */
-    private static boolean sweep(ServerLevel level, int cx, int cz, double ox, double oz, double front, double turn,
-                              java.util.BitSet done, RandomSource rng, boolean settleNow) {
+    /** @param full the current's front at its full reach (the eruption's space: 1 for a caldera's) */
+    private static boolean sweep(ServerLevel level, int cx, int cz, double ox, double oz, double front, double full,
+                                 double turn, java.util.BitSet done, RandomSource rng, boolean settleNow) {
         boolean later = false;
         Razes razes = razes();
         LongSet placed = PlayerBuilt.inChunk(level, cx, cz);
@@ -518,7 +523,7 @@ public final class CalderaFallout {
                 if (e > BURN) continue;
                 // The edge of its full reach: there it only ever burns, and what was built settles later. Inside it,
                 // bedded once the wall has gone by.
-                boolean edge = inCurrent(x + 0.5 - ox, z + 0.5 - oz, 1, turn) > BEHIND;
+                boolean edge = inCurrent(x + 0.5 - ox, z + 0.5 - oz, full, turn) > BEHIND;
                 if (!done.get(bit)) {
                     done.set(bit);
                     boolean built = burn(level, x, z, placed, pieces, razes, fires && !(edge && settleNow), rng, m);

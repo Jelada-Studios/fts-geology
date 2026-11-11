@@ -64,15 +64,24 @@ public final class CalderaSight {
     public static float throughCloud(double ex, double ey, double ez, double px, double py, double pz,
                                      double top, double linger, double umbrella, double driftX, double driftZ,
                                      double opacity, Current current) {
+        return throughCloud(ex, ey, ez, px, py, pz, top, linger, umbrella, driftX, driftZ, opacity, current, 1_000);
+    }
+
+    /**
+     * The same for a cloud whose shapes are drawn {@code unit} blocks to the shader's unit (EruptionProfile.unitBlocks:
+     * a smaller eruption's are the caldera's shrunk).
+     */
+    public static float throughCloud(double ex, double ey, double ez, double px, double py, double pz,
+                                     double top, double linger, double umbrella, double driftX, double driftZ,
+                                     double opacity, Current current, double unit) {
         if (opacity <= 0) return 1;
-        final double unit = 1_000;
         double covered = 0;
         for (int k = 0; k < CLOUD_SAMPLES; k++) {
             double f = (k + 0.5) / CLOUD_SAMPLES * 0.93;
             double x = (ex + (px - ex) * f) / unit, y = (ey + (py - ey) * f) / unit, z = (ez + (pz - ez) * f) / unit;
             double inside = Math.max(column(x, y, z, top / unit, linger, driftX / unit, driftZ / unit),
                     umbrella(x, y, z, umbrella / unit, driftX / unit, driftZ / unit));
-            if (current != null) inside = Math.max(inside, surge(x, y, z, current));
+            if (current != null) inside = Math.max(inside, surge(x, y, z, current, unit));
             // A soft edge some 40 blocks deep, so a trail slipping behind the column fades rather than winks out.
             covered = Math.max(covered, Math.min(1, Math.max(0, inside / 0.04)));
             if (covered >= 1) break;
@@ -95,14 +104,14 @@ public final class CalderaSight {
      * How far inside the ground current's cloud a point is, units (negative outside): caldera_cloud.fsh's surgeShape
      * without its noise, its wall at its middling height and its rising thermals at a third of their most.
      */
-    static double surge(double x, double y, double z, Current c) {
-        double fx = c.frontX() / 1_000, fz = c.frontZ() / 1_000;
-        if (fx <= 0.02 || c.left() <= 0.02 || y > 0.8) return -10;
+    static double surge(double x, double y, double z, Current c, double unit) {
+        double fx = c.frontX() / unit, fz = c.frontZ() / unit;
+        if (fx <= 0.02 || c.left() <= 0.02 || y > 800 / unit) return -10;
         double qx = x * c.turnCos() - z * c.turnSin(), qz = x * c.turnSin() + z * c.turnCos();
         double e = Math.sqrt((qx / fx) * (qx / fx) + (qz / fz) * (qz / fz));
         if (e >= 1.06) return -10;
-        double g = c.ground() == null ? Double.NaN : c.ground().at(x * 1_000, z * 1_000);
-        g = Double.isNaN(g) ? 0 : Math.max(-0.2, Math.min(0.5, g / 1_000));
+        double g = c.ground() == null ? Double.NaN : c.ground().at(x * unit, z * unit);
+        g = Double.isNaN(g) ? 0 : Math.max(-200 / unit, Math.min(500 / unit, g / unit));
         double wall = 0.06 + 0.20 * step(0.55, 0.97, e) * 1.03 + 0.08 * Math.min(1, fx / 2);
         double lofting = 0.55 * 0.33 * step(0.25, 0.7, e) * (1 - step(0.8, 0.97, e)) * Math.min(1, fx / 1.5);
         wall *= c.left() * step(1.06, 0.82, e);

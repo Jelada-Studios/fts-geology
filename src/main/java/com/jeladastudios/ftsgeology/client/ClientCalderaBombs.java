@@ -219,8 +219,7 @@ final class ClientCalderaBombs {
         }
         if (!scene.equals(listScene)) {
             list = CalderaScene.bombs(scene);
-            shower = CalderaScene.shower(seed, CalderaTimeline.IGNITION_TICK / 20.0, scene.ringScale(), scene.turn(),
-                    scene.bombAmount());
+            shower = CalderaScene.shower(scene);
             listScene = scene;
             LANDED.clear();
             WHISTLED.clear();
@@ -243,20 +242,22 @@ final class ClientCalderaBombs {
         double step = 0.05;
         // Round the list from after the last bomb given a trail, so the trails' share of puffs goes to all in turn.
         int first = list.isEmpty() ? 0 : realCursor % list.size(), served = -1;
+        // A summit's bombs fall on past their vent's height to the land below.
+        double more = scene.profile().fallMore();
         for (int i = 0; i < list.size(); i++) {
             int n = (first + i) % list.size();
             CalderaScene.Bomb bomb = list.get(n);
             double t = seconds - bomb.start();
             // A bomb is watched until it is down, a little past its flight so a skipped tick does not lose its strike.
-            if (t <= 0 || t > bomb.flight() + 1.0 || LANDED.get(n)) continue;
-            double[] now = bomb.at(Math.min(t, bomb.flight()));
+            if (t <= 0 || t > bomb.flight() + more + 1.0 || LANDED.get(n)) continue;
+            double[] now = bomb.at(Math.min(t, bomb.flight() + more));
             double x = ox + now[0], y = oy + now[1], z = oz + now[2];
             double distance = Math.sqrt(eye.distanceToSqr(x, y, z));
             if (distance > SIGHT) continue;
             float size = (float) (4 * (0.6 + 0.8 * bomb.size()));
             // Down on the ground: where the terrain is loaded, its top; elsewhere the coarse ground's, or the vent's.
             double ground = groundAt(level, scene, x, z, oy);
-            if (t > bomb.flight() || t > bomb.flight() * 0.5 && y <= ground) {
+            if (t > bomb.flight() + more || t > bomb.flight() * 0.5 && y <= ground) {
                 LANDED.set(n);
                 double floor = landing(level, x, ground, z);
                 double far = Math.sqrt(eye.distanceToSqr(x, floor, z));
@@ -272,7 +273,7 @@ final class ClientCalderaBombs {
             float seen = sightOf(listSight, n, level, scene, eye, x, y, z, size, distance);
             // Coming down near the viewer: its whistle, a couple of seconds before it strikes.
             if (!WHISTLED.get(n) && t > bomb.flight() - 2.5 && t > bomb.flight() * 0.5) {
-                double[] end = bomb.at(bomb.flight());
+                double[] end = bomb.at(bomb.flight() + more);
                 double landing = Math.sqrt(eye.distanceToSqr(ox + end[0], oy, oz + end[2]));
                 if (landing < 350) {
                     WHISTLED.set(n);
@@ -308,12 +309,13 @@ final class ClientCalderaBombs {
         int trailsMost = (int) (TRAILS_MOST * share), streaksMost = (int) (STREAKS_MOST * share);
         double step = 0.05;
         int first = shower.isEmpty() ? 0 : showerCursor % shower.size(), served = -1;
+        double more = scene.profile().fallMore();
         for (int i = 0; i < shower.size(); i++) {
             int n = (first + i) % shower.size();
             CalderaScene.Bomb bomb = shower.get(n);
             double t = seconds - bomb.start();
-            if (t <= 0 || t > bomb.flight() + 1.0 || SHOWER_LANDED.get(n)) continue;
-            double[] now = bomb.at(Math.min(t, bomb.flight()));
+            if (t <= 0 || t > bomb.flight() + more + 1.0 || SHOWER_LANDED.get(n)) continue;
+            double[] now = bomb.at(Math.min(t, bomb.flight() + more));
             double x = ox + now[0], y = oy + now[1], z = oz + now[2];
             double distance = Math.sqrt(eye.distanceToSqr(x, y, z));
             if (distance > SIGHT) continue;
@@ -321,7 +323,7 @@ final class ClientCalderaBombs {
             // Smaller for its size than a real bomb, the sparks least of all.
             float size = (float) (3 * (0.35 + 1.0 * bomb.size()));
             double ground = groundAt(level, scene, x, z, oy);
-            if (t > bomb.flight() || t > bomb.flight() * 0.5 && y <= ground) {
+            if (t > bomb.flight() + more || t > bomb.flight() * 0.5 && y <= ground) {
                 SHOWER_LANDED.set(n);
                 if (distance > 5_000) continue;
                 double floor = ground;
@@ -433,10 +435,13 @@ final class ClientCalderaBombs {
     private static double ventX, ventY, ventZ;
     /** The ground current's cloud this tick, its ground read about the vent; null before it runs out. */
     private static CalderaSight.Current cloudCurrent;
+    /** Blocks to the cloud shader's unit for this scene (EruptionProfile.unitBlocks). */
+    private static double cloudUnit = 1_000;
 
     private static void cloudAt(ClientLevel level, CalderaPreviewPacket scene, double seconds) {
         double ticks = seconds * 20;
-        CalderaTimeline.Frame frame = CalderaTimeline.at(ticks);
+        CalderaTimeline.Frame frame = scene.profile().frame(ticks);
+        cloudUnit = scene.profile().unitBlocks();
         cloudTop = CalderaTimeline.COLUMN_HEIGHT * frame.rise();
         cloudLinger = frame.columnLeft();
         cloudUmbrella = CalderaTimeline.UMBRELLA_RADIUS * frame.umbrella();
@@ -459,7 +464,7 @@ final class ClientCalderaBombs {
      * hidden in the ash, as the cloud is drawn opaque over it. */
     private static float cloud(Vec3 eye, double x, double y, double z) {
         return CalderaSight.throughCloud(eye.x - ventX, eye.y - ventY, eye.z - ventZ, x - ventX, y - ventY, z - ventZ,
-                cloudTop, cloudLinger, cloudUmbrella, cloudDriftX, cloudDriftZ, cloudOpacity, cloudCurrent);
+                cloudTop, cloudLinger, cloudUmbrella, cloudDriftX, cloudDriftZ, cloudOpacity, cloudCurrent, cloudUnit);
     }
 
     private static Puff seen(Puff p, float seen) {
@@ -561,7 +566,7 @@ final class ClientCalderaBombs {
      * hundreds of blocks of the viewer, and only out to where the wave still does anything.
      */
     private static void waveRing(ClientLevel level, CalderaPreviewPacket scene, double front, Vec3 eye) {
-        double reach = com.jeladastudios.ftsgeology.volcano.preview.CalderaShock.REACH;
+        double reach = scene.profile().shockReach();
         if (front < 30 || front > reach + 400) return;
         double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
         double here = Math.hypot(eye.x - ox, eye.z - oz);
