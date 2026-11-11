@@ -77,6 +77,9 @@ public final class ClientEruptions {
     public static void update(EruptionPacket p) {
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null) return;
+        Active was = ACTIVE.get(p.summit());
+        // A new steam blast of a waking volcano: drawn as it is told (the first heard only counts them).
+        if (was != null && p.phase() == 3 && p.blasts() > was.state().blasts()) VolcanoSigns.blast(level, p);
         if (p.phase() == 0) ACTIVE.remove(p.summit());
         // The core stops beating when its chunk falls out of the range blocks tick in: the eruption it told of goes on.
         else ACTIVE.put(p.summit(), new Active(p, level.getGameTime() + Math.max(GRACE_TICKS, p.left()), level.getGameTime()));
@@ -250,15 +253,21 @@ public final class ClientEruptions {
         double wx = p.windX(), wz = p.windZ();
 
         if (p.phase() == 3) {
-            // Restless: a thin plume off the crater, and the fumaroles smoking harder than they do asleep.
-            spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 1.2 * lod, sx, sy + 1.5, sz, 0.8, 0.5, rng, wx * 0.02, 0.08, wz * 0.02);
+            // Restless: a plume off the crater, and the fumaroles smoking harder than they do asleep; both grow as it
+            // wakes, and ash puffs from the crater now and then (VolcanoSigns). Before a Plinian eruption the
+            // fumaroles fall quiet at the very end, as the vent seals.
+            double u = p.unrest();
+            double surge = (1 + 3 * u) * (p.plinian() && u > 0.8 ? 0.3 : 1);
+            spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 1.2 * (1 + 2 * u) * lod, sx, sy + 1.5, sz, 0.8 + u, 0.5, rng,
+                    wx * 0.02, 0.08 + 0.06 * u, wz * 0.02);
             if (dist < 256) {
                 for (long f : p.fumaroles()) {
                     BlockPos v = BlockPos.of(f);
-                    spawn(level, ModParticles.VENT_SMOKE.get(), 1.2 * lod, v.getX() + 0.5, v.getY() + 2.2, v.getZ() + 0.5,
+                    spawn(level, ModParticles.VENT_SMOKE.get(), 1.2 * surge * lod, v.getX() + 0.5, v.getY() + 2.2, v.getZ() + 0.5,
                             0.3, 0.2, rng, wx * 0.02, 0.2, wz * 0.02);
                 }
             }
+            VolcanoSigns.ashPuffs(level, p, sx, sy, sz, lod, rng);
             return;
         }
         if (p.phase() == 1) {

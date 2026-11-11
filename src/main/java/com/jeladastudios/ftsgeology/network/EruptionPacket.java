@@ -26,9 +26,13 @@ import net.neoforged.api.distmarker.Dist;
  * @param age       ticks the eruption has been going, so the column can climb
  * @param left      ticks the eruption has still to run, for a viewer who walks out of the range the core ticks in
  * @param explosive a stratovolcano or a caldera: a tall column with a cloud spreading from its top, and lightning
+ * @param unrest    how far a restless volcano's waking has gone, 0 as it starts to 1 as it erupts (VolcanoSigns)
+ * @param plinian   it wakes for a great Plinian eruption: its signs grow larger and its fumaroles fall quiet at the end
+ * @param blasts    how many steam blasts its waking has thrown (phreatic explosions): a new one is drawn as it comes
  */
 public record EruptionPacket(BlockPos summit, byte phase, float magnitude, float windX, float windZ,
-                             boolean ashfall, long[] fumaroles, int age, int left, boolean explosive) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
+                             boolean ashfall, long[] fumaroles, int age, int left, boolean explosive, float unrest,
+                             boolean plinian, int blasts) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
 
     public static final Type<EruptionPacket> TYPE = new Type<>(
             net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(com.jeladastudios.ftsgeology.GeysersMod.MODID, "eruption"));
@@ -67,11 +71,15 @@ public record EruptionPacket(BlockPos summit, byte phase, float magnitude, float
         buf.writeVarInt(p.age);
         buf.writeVarInt(p.left);
         buf.writeBoolean(p.explosive);
+        buf.writeFloat(p.unrest);
+        buf.writeBoolean(p.plinian);
+        buf.writeVarInt(p.blasts);
     }
 
     public static EruptionPacket decode(FriendlyByteBuf buf) {
         return new EruptionPacket(buf.readBlockPos(), buf.readByte(), buf.readFloat(), buf.readFloat(),
-                buf.readFloat(), buf.readBoolean(), buf.readLongArray(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean());
+                buf.readFloat(), buf.readBoolean(), buf.readLongArray(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean(),
+                buf.readFloat(), buf.readBoolean(), buf.readVarInt());
     }
 
     public static void handle(EruptionPacket p, net.neoforged.neoforge.network.handling.IPayloadContext ctx) {
