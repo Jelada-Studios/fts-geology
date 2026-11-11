@@ -73,15 +73,22 @@ public final class CalderaShock {
 
     /** Strength of the wave at a distance from the vent: 1 at the vent, 0 at {@link #REACH}. */
     public static double strength(double distance) {
-        return Math.max(0, 1 - distance / REACH);
+        return strength(distance, REACH);
+    }
+
+    /** The same for a wave reaching {@code reach} blocks. */
+    public static double strength(double distance, double reach) {
+        return Math.max(0, 1 - distance / reach);
     }
 
     static void tick(ServerLevel level, CalderaPreviewPacket scene) {
-        double blast = (level.getGameTime() - scene.startTick() - CalderaTimeline.IGNITION_TICK) / 20.0;
+        EruptionProfile p = scene.profile();
+        double reach = p.shockReach();
+        double blast = (level.getGameTime() - scene.startTick() - p.ignition()) / 20.0;
         if (blast <= 0) return;
         double front = CalderaTimeline.waveFront(blast);
         State state = STATES.computeIfAbsent(scene, s -> new State());
-        if (front > REACH + 64 && state.queue.isEmpty()) return;
+        if (front > reach + 64 && state.queue.isEmpty()) return;
         double ox = scene.origin().getX() + 0.5, oz = scene.origin().getZ() + 0.5;
 
         // The chunks round the players the front has now reached.
@@ -92,7 +99,7 @@ public final class CalderaShock {
             for (int cx = pcx - view; cx <= pcx + view; cx++) {
                 for (int cz = pcz - view; cz <= pcz + view; cz++) {
                     double d = Math.hypot(cx * 16 + 8 - ox, cz * 16 + 8 - oz);
-                    if (d > front || d > REACH) continue;
+                    if (d > front || d > reach) continue;
                     long key = (long) cx << 32 | (cz & 0xFFFFFFFFL);
                     if (state.seen.add(key)) state.queue.enqueue(key);
                 }
@@ -113,7 +120,7 @@ public final class CalderaShock {
                 continue;
             }
             if (!CalderaAftermath.has(level, scene, cx, cz, CalderaAftermath.SHOCK)) {
-                sweep(level, cx, cz, ox, oz);
+                sweep(level, cx, cz, ox, oz, p);
                 CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.SHOCK);
             }
         }
@@ -121,19 +128,20 @@ public final class CalderaShock {
         // Living things the front passed this tick.
         double from = state.lastFront;
         state.lastFront = front;
-        if (from >= REACH) return;
-        double outer = Math.min(front, REACH);
+        if (from >= reach) return;
+        double outer = Math.min(front, reach);
         for (ServerPlayer player : level.players()) {
             AABB near = player.getBoundingBox().inflate(Math.min(12, view) * 16);
             for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, near)) {
                 double d = Math.hypot(e.getX() - ox, e.getZ() - oz);
                 if (d <= from || d > outer) continue;
-                double s = strength(d);
-                double push = 0.6 + 2.6 * s * s;
+                double s = strength(d, reach);
+                // A weaker wave (a Plinian eruption's) throws and hurts less.
+                double push = (0.6 + 2.6 * s * s) * Math.sqrt(p.shockHurt());
                 Vec3 out = new Vec3(e.getX() - ox, 0, e.getZ() - oz).normalize();
                 e.setDeltaMovement(e.getDeltaMovement().add(out.x * push, 0.25 + 0.6 * s, out.z * push));
                 e.hurtMarked = true;
-                float damage = (float) (30 * s * s * s);
+                float damage = (float) (30 * s * s * s * p.shockHurt());
                 if (damage >= 0.5f) {
                     // Thrown down by the blast, a body is the current's to bury: an ash cast if it dies of it.
                     com.jeladastudios.ftsgeology.volcano.AshCasts.caught(e);
@@ -144,6 +152,12 @@ public final class CalderaShock {
     }
 
     static void sweep(ServerLevel level, int cx, int cz, double ox, double oz) {
+        sweep(level, cx, cz, ox, oz, EruptionProfile.CALDERA);
+    }
+
+    /** The same for a wave of the profile's reach: trees felled within its fell, land stripped within its strip. */
+    static void sweep(ServerLevel level, int cx, int cz, double ox, double oz, EruptionProfile p) {
+        final double FELL = p.shockFell(), STRIP = p.shockStrip(), REACH = p.shockReach();
         RandomSource rng = level.getRandom();
         boolean builds = GeyserConfig.CALDERA_SHOCK_BREAKS_BUILDS.get();
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
@@ -153,7 +167,7 @@ public final class CalderaShock {
                 int x = cx * 16 + dx, z = cz * 16 + dz;
                 double d = Math.hypot(x + 0.5 - ox, z + 0.5 - oz);
                 if (d > REACH) continue;
-                double s = strength(d);
+                double s = strength(d, REACH);
                 int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
                 for (int y = top; y > top - DEPTH && y > level.getMinBuildHeight(); y--) {
                     BlockState state = level.getBlockState(m.set(x, y, z));

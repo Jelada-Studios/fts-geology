@@ -52,7 +52,9 @@ uniform vec4 VentsA;     // the first two vents, x z each
 uniform vec4 VentsB;     // the other two
 uniform float Reach;     // how far the game draws its own terrain; past it (Distant Horizons) no depth is known
 uniform vec2 CurrentTurn; // the current's turn with its caldera: cos, sin (CalderaFallout.inCurrent)
-uniform vec2 Linger;     // how much of the column and of the ground current is left as the eruption wanes
+uniform vec2 Linger;
+uniform float UnitBlocks;  // blocks to a unit: 1000 for the caldera, fewer for a smaller eruption (EruptionProfile)
+uniform float VentDelay;   // seconds more before the ring's vents open: none for a caldera, never for a Plinian eruption     // how much of the column and of the ground current is left as the eruption wanes
 // The ground's top round the viewer, two bytes a texel: heights over the world floor, blocks.
 uniform vec3 MaskCorner; // the mask's north-west corner from the vent, blocks; y: the vent's height over the floor
 uniform float MaskCell;  // blocks a texel
@@ -184,10 +186,10 @@ float coarseTop(vec2 blocks) {
 }
 
 float groundAt(vec2 xz) {
-    vec2 blocks = xz * 1000.0;
+    vec2 blocks = xz * UnitBlocks;
     // Far out, the coarse ground (or none known: the vent's height).
     float far = coarseTop(blocks);
-    float coarse = far < 0.0 ? 0.0 : clamp((far - MaskCorner.y) / 1000.0, -0.2, 0.5);
+    float coarse = far < 0.0 ? 0.0 : clamp((far - MaskCorner.y) / UnitBlocks, -200.0 / UnitBlocks, 500.0 / UnitBlocks);
     vec2 cell = (blocks - MaskCorner.xz) / MaskCell;
     ivec2 size = textureSize(SurfaceMask, 0);
     if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= float(size.x) || cell.y >= float(size.y)) return coarse;
@@ -195,7 +197,8 @@ float groundAt(vec2 xz) {
     if (top < 1.0) return coarse;
     vec2 edge = min(cell, vec2(size) - cell);
     // The near mask's own ground, eased into the coarse one towards its edge.
-    return mix(coarse, clamp((top - MaskCorner.y) / 1000.0, -0.2, 0.5), smoothstep(0.0, 32.0, min(edge.x, edge.y)));
+    return mix(coarse, clamp((top - MaskCorner.y) / UnitBlocks, -200.0 / UnitBlocks, 500.0 / UnitBlocks),
+            smoothstep(0.0, 32.0, min(edge.x, edge.y)));
 }
 
 // The noise cube read with its texels eased into each other (a smooth step across each texel instead of a straight
@@ -257,7 +260,7 @@ vec2 ventAt(int i) {
 
 // Seconds since vent i opened: twenty seconds after the main blast and twelve between them (CalderaScene.ventOpens).
 float ventAge(int i) {
-    return Clock.y - 20.0 - float(i) * 12.0;
+    return Clock.y - 20.0 - VentDelay - float(i) * 12.0;
 }
 
 // Each shape: positive inside, about the distance to its edge; size is how big it is there, for how deep its lobes go.
@@ -335,7 +338,7 @@ float dust;     // kept for the albedo below; the wave raises no dust in the vol
 
 // All shapes together; lowWeight is how much of it is the current on the ground rather than a column.
 float shapeAt(vec3 p, out float e, out float lowWeight, out float ground, out float size) {
-    ground = p.y < 0.8 ? groundAt(p.xz) : 0.0;
+    ground = p.y < 800.0 / UnitBlocks ? groundAt(p.xz) : 0.0;
     float s1, s2;
     float column = columnShape(p, s1);
     float u = umbrellaShape(p, s2);
@@ -584,7 +587,7 @@ void waveLayer(int k, vec3 ray, float far, vec3 lit) {
 
 vec3 pointAtDepth(float depth) {
     vec4 view = InverseProjection * vec4(screenUV * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-    return (ViewToWorld * vec4(view.xyz / view.w, 0.0)).xyz * 0.001;
+    return (ViewToWorld * vec4(view.xyz / view.w, 0.0)).xyz / UnitBlocks;
 }
 
 // The same for Distant Horizons' depth, drawn with its own near and far planes (DhDepthParams): the distance straight
@@ -595,7 +598,7 @@ vec3 pointAtDhDepth(float depth) {
     float ahead = DhDepthParams.w > 0.5 ? n * f / (n + depth * (f - n)) : n * f / (f - depth * (f - n));
     vec4 view = InverseProjection * vec4(screenUV * 2.0 - 1.0, 1.0, 1.0);
     vec3 way = view.xyz / view.w;
-    return (ViewToWorld * vec4(way * (ahead / max(-way.z, 1e-4)), 0.0)).xyz * 0.001;
+    return (ViewToWorld * vec4(way * (ahead / max(-way.z, 1e-4)), 0.0)).xyz / UnitBlocks;
 }
 
 // The ground's top in one texel of the mask, blocks over the world floor; 0 where nothing is known.
@@ -610,7 +613,7 @@ float maskTop(ivec2 c) {
 // floor a storey under its roof or a shallow cave's floor is already dark; a cliff's face under an overhang darkens a
 // little with it.
 float skyOpen(vec3 at) {
-    vec3 blocks = at * 1000.0;
+    vec3 blocks = at * UnitBlocks;
     // A texel holds the block at its north-west corner; that block's middle is half a block in.
     vec2 cell = (blocks.xz - MaskCorner.xz - 0.5) / MaskCell;
     ivec2 size = textureSize(SurfaceMask, 0);
@@ -665,8 +668,8 @@ float gameFog(float at) {
     if (CloudFogEnd <= 0.0) return 0.0;
     // Only a fog well inside the render distance counts (a mist, water, blindness): the ash's own haze over the
     // terrain, a quarter or so short of it, must not wash the cloud out to one flat colour. Never the whole of it.
-    float thick = 1.0 - smoothstep(0.2, 0.35, CloudFogEnd / max(Reach * 1000.0, 1.0));
-    return 0.85 * thick * smoothstep(CloudFogStart, max(CloudFogEnd, CloudFogStart + 1.0), at * 1000.0);
+    float thick = 1.0 - smoothstep(0.2, 0.35, CloudFogEnd / max(Reach * UnitBlocks, 1.0));
+    return 0.85 * thick * smoothstep(CloudFogStart, max(CloudFogEnd, CloudFogStart + 1.0), at * UnitBlocks);
 }
 
 void main() {
@@ -714,7 +717,9 @@ void main() {
     float top = max(max(Shape.x, Shape.w > 0.02 ? NEUTRAL + 0.6 : 0.0), 2.3) + 0.7;
     float reach = max(max(Shape.w + drift * 0.55, max(Shape.y, Shape.z)), RING * 1.15 + 0.5);
     reach = max(reach, (BASE + 0.15 * Shape.x) * 1.5 + drift * 0.5) + 0.1;
-    vec3 low = vec3(-reach, -0.3, -reach), high = vec3(reach, top, reach);
+    // Under the vent: the caldera's own allowance; a summit's (a smaller unit) down to the lowest ground groundAt allows.
+    float floorY = UnitBlocks > 999.0 ? -0.04 : -230.0 / UnitBlocks;
+    vec3 low = vec3(-reach, min(-0.3, floorY - 0.05), -reach), high = vec3(reach, top, reach);
     vec3 inverse = 1.0 / mix(vec3(0.00001), ray, greaterThan(abs(ray), vec3(0.00001)));
     vec3 a = (low - Eye) * inverse, b = (high - Eye) * inverse;
     vec3 nearSide = min(a, b), farSide = max(a, b);
@@ -722,7 +727,7 @@ void main() {
     float leave = min(far, min(farSide.x, min(farSide.y, farSide.z)));
     // Under the ground there is nothing to see, and the sky pass has no terrain depth to stop it: stop at a level a
     // little under the vent's.
-    if (ray.y < -0.0005) leave = min(leave, (-0.04 - Eye.y) / ray.y);
+    if (ray.y < -0.0005) leave = min(leave, (floorY - Eye.y) / ray.y);
 
     float cosine = dot(ray, sunDir);
     // Ash absorbs much of what it scatters: a softer forward peak than water cloud, so a lobe against the sun gets a
@@ -850,7 +855,7 @@ void main() {
             // Air between: far cloud fades into the haze, the game's own fog colour once it is known (so the far
             // cloud greys as the far terrain does, warm at sunset, dark in rain), and under a fog closing in it is
             // lost in that fog as the terrain is.
-            c = mix(c, haze, max(1.0 - exp(-at * 0.06), gameFog(at)));
+            c = mix(c, haze, max(1.0 - exp(-at * UnitBlocks * 0.00006), gameFog(at)));
             float alpha = 1.0 - exp(-d * SIGMA * seg);
             colour += c * alpha * transmittance;
             transmittance *= 1.0 - alpha;

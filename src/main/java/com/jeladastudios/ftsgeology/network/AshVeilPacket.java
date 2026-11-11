@@ -40,10 +40,12 @@ public record AshVeilPacket(ResourceLocation dimension, boolean active, AshSky.V
         buf.writeFloat(veil.strength());
         buf.writeLong(veil.thickTicks());
         buf.writeLong(veil.thinTicks());
+        buf.writeLong(veil.buildTicks());
     }
 
     private static AshSky.Veil read(FriendlyByteBuf buf) {
-        return new AshSky.Veil(buf.readInt(), buf.readInt(), buf.readLong(), buf.readFloat(), buf.readLong(), buf.readLong());
+        return new AshSky.Veil(buf.readInt(), buf.readInt(), buf.readLong(), buf.readFloat(), buf.readLong(), buf.readLong(),
+                buf.readLong());
     }
 
     public static void handle(AshVeilPacket packet, Supplier<NetworkEvent.Context> context) {

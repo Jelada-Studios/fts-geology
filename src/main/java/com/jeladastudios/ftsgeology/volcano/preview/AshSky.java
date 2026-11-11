@@ -65,8 +65,13 @@ public final class AshSky {
      * scene's wind: as {@link #umbrellaShade}, faded with the scene itself at its end. None outside the scene's time.
      */
     public static double umbrellaAt(double dx, double dz, double age, double windX, double windZ) {
-        if (age < 0 || age >= CalderaTimeline.DURATION) return 0;
-        CalderaTimeline.Frame frame = CalderaTimeline.at(age);
+        return umbrellaAt(dx, dz, age, windX, windZ, EruptionProfile.CALDERA);
+    }
+
+    /** The same for an eruption of the profile's size and clock. */
+    public static double umbrellaAt(double dx, double dz, double age, double windX, double windZ, EruptionProfile p) {
+        if (age < 0 || age >= p.duration()) return 0;
+        CalderaTimeline.Frame frame = p.frame(age);
         double radius = CalderaTimeline.UMBRELLA_RADIUS * frame.umbrella();
         if (radius <= 0) return 0;
         double[] middle = umbrellaMiddle(0, 0, windX, windZ, age);
@@ -80,6 +85,14 @@ public final class AshSky {
      * a third of its thin time, if shorter), and over its last three days (or last quarter) it clears.
      */
     public static double veil(double age, double distance, long thickTicks, long thinTicks) {
+        return veil(age, distance, thickTicks, thinTicks, BUILD);
+    }
+
+    /** The caldera's scene from its main blast to its end: how long its veil builds up. */
+    public static final long BUILD = CalderaTimeline.DURATION - CalderaTimeline.IGNITION_TICK;
+
+    /** The same for a veil that builds up over {@code buildTicks} (its own eruption's scene, from the main blast on). */
+    public static double veil(double age, double distance, long thickTicks, long thinTicks, long buildTicks) {
         long total = Math.max(0, thickTicks) + Math.max(0, thinTicks);
         if (total <= 0 || age < 0 || age >= total) return 0;
         double reach = SPREAD_PER_DAY * age / DAY;
@@ -95,7 +108,7 @@ public final class AshSky {
         }
         double clearing = Math.max(1, Math.min(3.0 * DAY, total / 4.0));
         double left = 1 - smooth(total - clearing, total, age);
-        double build = smooth(0, CalderaTimeline.DURATION - CalderaTimeline.IGNITION_TICK, age);
+        double build = smooth(0, buildTicks > 0 ? buildTicks : BUILD, age);
         build *= build;
         double near = 0.6 + 0.4 * Math.exp(-distance / FALLOFF);
         return base * left * build * edge * near;
@@ -110,13 +123,18 @@ public final class AshSky {
      * One eruption's veil as the server keeps it and sends it: its caldera, the game tick of its main blast, how strong
      * (0 for none), and how long it is thick and thin, ticks.
      */
-    public record Veil(int x, int z, long start, float strength, long thickTicks, long thinTicks) {
+    public record Veil(int x, int z, long start, float strength, long thickTicks, long thinTicks, long buildTicks) {
         public static final Veil NONE = new Veil(0, 0, 0, 0f, 0, 0);
+
+        /** A caldera's: built up over its scene ({@link #BUILD}). */
+        public Veil(int x, int z, long start, float strength, long thickTicks, long thinTicks) {
+            this(x, z, start, strength, thickTicks, thinTicks, BUILD);
+        }
 
         /** How thick it is at a place at game tick {@code now}, 0 to its strength. */
         public double at(double px, double pz, double now) {
             if (strength <= 0) return 0;
-            return strength * veil(now - start, Math.hypot(px - x - 0.5, pz - z - 0.5), thickTicks, thinTicks);
+            return strength * veil(now - start, Math.hypot(px - x - 0.5, pz - z - 0.5), thickTicks, thinTicks, buildTicks);
         }
 
         /** Whether it is none, or has cleared by game tick {@code now}. */

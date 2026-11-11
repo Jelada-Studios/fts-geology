@@ -136,16 +136,16 @@ public final class ClientCalderaPreview {
         if (event.phase != net.minecraftforge.event.TickEvent.Phase.END || scene == null || mc.level == null
                 || mc.isPaused() || !mc.level.dimension().location().equals(scene.dimension())) return;
         double age = mc.level.getGameTime() - scene.startTick();
-        if (age < 0 || age >= CalderaTimeline.DURATION) return;
+        if (age < 0 || age >= scene.profile().duration()) return;
         Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
         ClientCalderaBombs.tick(mc.level, scene, age / 20, eye);
-        ClientCalderaBombs.dust(mc.level, scene, (age - CalderaTimeline.IGNITION_TICK) / 20, eye);
+        ClientCalderaBombs.dust(mc.level, scene, (age - scene.profile().ignition()) / 20, eye);
         ashFalling(mc.level, scene, age, eye);
     }
 
     /** Ash flakes drifting down round the viewer while the umbrella is overhead, thicker nearer the vent. */
     private static void ashFalling(ClientLevel level, CalderaPreviewPacket scene, double age, Vec3 eye) {
-        double umbrella = CalderaTimeline.UMBRELLA_RADIUS * CalderaTimeline.at(age).umbrella();
+        double umbrella = CalderaTimeline.UMBRELLA_RADIUS * scene.profile().frame(age).umbrella();
         if (umbrella <= 0) return;
         double[] middle = com.jeladastudios.ftsgeology.volcano.preview.AshSky.umbrellaMiddle(
                 scene.origin().getX() + 0.5, scene.origin().getZ() + 0.5, scene.windX(), scene.windZ(), age);
@@ -176,7 +176,7 @@ public final class ClientCalderaPreview {
         if (level == null || !level.dimension().location().equals(scene.dimension())) return;
         float partial = event.getPartialTick();
         double age = level.getGameTime() - scene.startTick() + partial;
-        if (age >= CalderaTimeline.DURATION) {
+        if (age >= scene.profile().duration()) {
             active = null;
             releaseDepth();
             ClientCalderaBombs.clear();
@@ -184,14 +184,18 @@ public final class ClientCalderaPreview {
         }
         if (!noiseReady()) return;
 
-        CalderaTimeline.Frame frame = CalderaTimeline.at(age);
+        // The scene's own size and clock: a Plinian eruption's cloud is the caldera's shrunk, its shader fed the same
+        // numbers in a smaller unit (EruptionProfile).
+        var profile = scene.profile();
+        unitBlocks = profile.unitBlocks();
+        CalderaTimeline.Frame frame = profile.frame(age);
         if (frame.opacity() <= 0) return;
         Vec3 eye = event.getCamera().getPosition();
         double x = eye.x - (scene.origin().getX() + 0.5);
         double y = eye.y - scene.origin().getY();
         double z = eye.z - (scene.origin().getZ() + 0.5);
         double distance = Math.hypot(x, z);
-        if (distance > CalderaTimeline.SIGHT) return;
+        if (distance > profile.sight()) return;
         ShaderInstance shader = CalderaCloudShader.shader();
         if (shader == null) return;
         // An eye shut away from the sky (a cave, a cellar, a closed room) sees none of it where the depth cannot say so:
@@ -223,7 +227,11 @@ public final class ClientCalderaPreview {
                 (float) frame.flash(), (float) frame.fire());
         shader.safeGetUniform("Opacity").set((float) frame.opacity());
         shader.safeGetUniform("Seed").set((float) (scene.seed() & 0xFFFF) / 65536f);
-        shader.safeGetUniform("Detail").set((float) Math.max(0, Math.min(1, (9_000 - distance) / 7_000)));
+        shader.safeGetUniform("Detail").set((float) Math.max(0, Math.min(1,
+                (9_000 * profile.space() - distance) / (7_000 * profile.space()))));
+        shader.safeGetUniform("UnitBlocks").set((float) unitBlocks);
+        // No ring of vents (a Plinian eruption's): theirs never open.
+        shader.safeGetUniform("VentDelay").set(profile.ringVents() ? 0f : 1.0e6f);
         shader.safeGetUniform("TerrainGlow").set((float) frame.terrainGlow());
         shader.safeGetUniform("AshDark").set(ClientAshSky.darkness(partial));
         shader.safeGetUniform("Reach").set(units(Minecraft.getInstance().options.getEffectiveRenderDistance() * 16));
@@ -516,8 +524,11 @@ public final class ClientCalderaPreview {
         }
     }
 
+    /** Blocks to the shader's unit for the scene drawn now: BLOCKS_PER_UNIT times its profile's space. */
+    private static double unitBlocks = BLOCKS_PER_UNIT;
+
     private static float units(double blocks) {
-        return (float) (blocks / BLOCKS_PER_UNIT);
+        return (float) (blocks / unitBlocks);
     }
 
     /**

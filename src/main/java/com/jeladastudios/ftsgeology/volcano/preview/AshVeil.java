@@ -67,13 +67,15 @@ public final class AshVeil {
             tag.putFloat(prefix + "Strength", v.strength());
             tag.putLong(prefix + "Thick", v.thickTicks());
             tag.putLong(prefix + "Thin", v.thinTicks());
+            tag.putLong(prefix + "Build", v.buildTicks());
         }
 
         /** A veil from its keys; none where they are missing (a world saved before there was an earlier one). */
         private static AshSky.Veil get(CompoundTag tag, String prefix) {
             if (!tag.contains(prefix + "Strength")) return AshSky.Veil.NONE;
             return new AshSky.Veil(tag.getInt(prefix + "X"), tag.getInt(prefix + "Z"), tag.getLong(prefix + "Start"),
-                    tag.getFloat(prefix + "Strength"), tag.getLong(prefix + "Thick"), tag.getLong(prefix + "Thin"));
+                    tag.getFloat(prefix + "Strength"), tag.getLong(prefix + "Thick"), tag.getLong(prefix + "Thin"),
+                    tag.contains(prefix + "Build") ? tag.getLong(prefix + "Build") : AshSky.BUILD);
         }
 
         /** Whether both have cleared by game tick {@code now}. */
@@ -97,6 +99,11 @@ public final class AshVeil {
      * With both its times set to 0, none, and any veil still hanging is cleared.
      */
     public static void begin(ServerLevel level, BlockPos origin, long blast, float strength) {
+        begin(level, origin, blast, strength, AshSky.BUILD);
+    }
+
+    /** The same for a veil that builds up over {@code buildTicks} from the main blast (its eruption's scene). */
+    public static void begin(ServerLevel level, BlockPos origin, long blast, float strength, long buildTicks) {
         if (off()) {
             if (store(level).active) clear(level);
             return;
@@ -107,7 +114,7 @@ public final class AshVeil {
         long now = level.getGameTime();
         s.earlier = s.active ? AshSky.kept(s.veil, s.earlier, origin.getX() + 0.5, origin.getZ() + 0.5, now) : AshSky.Veil.NONE;
         s.active = true;
-        s.veil = new AshSky.Veil(origin.getX(), origin.getZ(), blast, strength, thick, thin);
+        s.veil = new AshSky.Veil(origin.getX(), origin.getZ(), blast, strength, thick, thin, buildTicks);
         s.setDirty();
         broadcast(level, packet(level, s));
     }

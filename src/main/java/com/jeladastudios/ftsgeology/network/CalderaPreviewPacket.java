@@ -18,7 +18,8 @@ import java.util.function.Supplier;
  */
 public record CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, long startTick, long seed,
                                    float windX, float windZ, boolean active, float ringScale, float ringTurn,
-                                   float bombAmount, List<Mark> marks) {
+                                   float bombAmount, List<Mark> marks,
+                                   com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.Kind kind) {
 
     /** The most marked bombs one eruption is sent. */
     public static final int MAX_MARKS = 64;
@@ -31,6 +32,19 @@ public record CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, 
 
     public CalderaPreviewPacket {
         marks = marks == null ? List.of() : List.copyOf(marks.subList(0, Math.min(MAX_MARKS, marks.size())));
+        if (kind == null) kind = com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.Kind.CALDERA;
+    }
+
+    /** A caldera-forming eruption's (Yellowstone's, the preview's). */
+    public CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, long startTick, long seed,
+                                float windX, float windZ, boolean active, float ringScale, float ringTurn,
+                                float bombAmount, List<Mark> marks) {
+        this(dimension, origin, startTick, seed, windX, windZ, active, ringScale, ringTurn, bombAmount, marks, null);
+    }
+
+    /** Which eruption it is, its size and clock (EruptionProfile). */
+    public com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile profile() {
+        return com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.of(kind);
     }
 
     /** With no bombs marked by hand. */
@@ -68,6 +82,7 @@ public record CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, 
         buf.writeFloat(packet.ringScale);
         buf.writeFloat(packet.ringTurn);
         buf.writeFloat(packet.bombAmount);
+        buf.writeEnum(packet.kind);
         buf.writeVarInt(packet.marks.size());
         for (Mark m : packet.marks) {
             buf.writeInt(m.x());
@@ -85,11 +100,12 @@ public record CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, 
         float windX = buf.readFloat(), windZ = buf.readFloat();
         boolean active = buf.readBoolean();
         float ringScale = buf.readFloat(), ringTurn = buf.readFloat(), bombAmount = buf.readFloat();
+        var kind = buf.readEnum(com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.Kind.class);
         int n = Math.min(MAX_MARKS, buf.readVarInt());
         java.util.ArrayList<Mark> marks = new java.util.ArrayList<>(n);
         for (int i = 0; i < n; i++) marks.add(new Mark(buf.readInt(), buf.readInt(), buf.readInt(), buf.readFloat(), buf.readFloat()));
         return new CalderaPreviewPacket(dimension, origin, startTick, seed, windX, windZ, active, ringScale, ringTurn,
-                bombAmount, marks);
+                bombAmount, marks, kind);
     }
 
     public static void handle(CalderaPreviewPacket packet, Supplier<NetworkEvent.Context> context) {

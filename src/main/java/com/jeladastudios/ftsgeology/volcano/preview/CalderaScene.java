@@ -132,13 +132,24 @@ public final class CalderaScene {
      * for it, as the server strikes them and the clients draw them.
      */
     public static List<Bomb> bombs(com.jeladastudios.ftsgeology.network.CalderaPreviewPacket scene) {
-        double ignition = CalderaTimeline.IGNITION_TICK / 20.0;
-        List<Bomb> out = bombs(scene.seed(), ignition, scene.ringScale(), scene.turn(), scene.bombAmount());
+        EruptionProfile p = scene.profile();
+        double ignition = p.ignitionSeconds();
+        List<Bomb> out = p.ringVents()
+                ? bombs(scene.seed(), ignition, scene.ringScale(), scene.turn(), scene.bombAmount())
+                : carried(bombs(scene.seed(), CalderaTimeline.IGNITION_TICK / 20.0, 1, 0, scene.bombAmount()), p,
+                        scene.seed());
         for (var m : scene.marks()) {
+            if (!markInScene(p, m)) continue;
             out.add(aimed(m.x() - scene.origin().getX(), m.y() - scene.origin().getY(), m.z() - scene.origin().getZ(),
-                    ignition + m.seconds(), m.size(), scene.seed(), scene.ringScale(), scene.turn(), ignition));
+                    ignition + m.seconds(), m.size(), scene.seed(), scene.ringScale(), scene.turn(), ignition,
+                    p.ringVents()));
         }
         return out;
+    }
+
+    /** Whether a mark comes down before the scene ends (one marked for later than a short scene runs is left out). */
+    public static boolean markInScene(EruptionProfile p, com.jeladastudios.ftsgeology.network.CalderaPreviewPacket.Mark m) {
+        return p.ignitionSeconds() + m.seconds() <= p.duration() / 20.0 - 1;
     }
 
     /**
@@ -151,9 +162,15 @@ public final class CalderaScene {
      */
     public static Bomb aimed(double x, double y, double z, double land, double size, long seed, double scale, double turn,
                              double ignition) {
+        return aimed(x, y, z, land, size, seed, scale, turn, ignition, true);
+    }
+
+    /** The same, from the main vent alone when there is no ring of vents ({@code ring} false: a Plinian eruption's). */
+    public static Bomb aimed(double x, double y, double z, double land, double size, long seed, double scale, double turn,
+                             double ignition, boolean ring) {
         Bomb best = null;
         double bestDistance = Double.MAX_VALUE;
-        for (int i = -1; i < VENTS; i++) {
+        for (int i = -1; i < (ring ? VENTS : 0); i++) {
             double[] v = i < 0 ? new double[]{0, 0} : vent(seed, i, scale, turn);
             double opens = i < 0 ? ignition : ventOpens(i);
             double d = Math.hypot(x - v[0], z - v[1]);
@@ -211,6 +228,36 @@ public final class CalderaScene {
     public static List<Bomb> shower(long seed, double ignition, double scale, double turn) {
         return shower(seed, ignition, scale, turn, 1);
     }
+
+    /** The shower of a scene, as {@link #bombs(com.jeladastudios.ftsgeology.network.CalderaPreviewPacket)} its bombs. */
+    public static List<Bomb> shower(com.jeladastudios.ftsgeology.network.CalderaPreviewPacket scene) {
+        EruptionProfile p = scene.profile();
+        if (p.ringVents()) {
+            return shower(scene.seed(), p.ignitionSeconds(), scene.ringScale(), scene.turn(), scene.bombAmount());
+        }
+        return carried(shower(scene.seed(), CalderaTimeline.IGNITION_TICK / 20.0, 1, 0, scene.bombAmount()), p,
+                ~scene.seed());
+    }
+
+    /**
+     * The caldera's bombs of its main vent (thrown from within its main blast's spread; the ring vents', from out on
+     * the ring, left out) carried over to an eruption of another size (EruptionProfile.carried), the profile's share of
+     * them.
+     */
+    static List<Bomb> carried(List<Bomb> caldera, EruptionProfile p, long seed) {
+        List<Bomb> out = new ArrayList<>();
+        double ignition = CalderaTimeline.IGNITION_TICK / 20.0;
+        for (int i = 0; i < caldera.size(); i++) {
+            Bomb b = caldera.get(i);
+            if (Math.hypot(b.x(), b.z()) > MAIN_SPREAD) continue;
+            if (SeedHash.rand01(SeedHash.hash(seed, i, 9, 0xCA77EDL)) >= p.bombShare()) continue;
+            out.add(p.carried(b, ignition));
+        }
+        return out;
+    }
+
+    /** How far from the main vent the main blast's bombs leave, at most, blocks (the ring's vents are farther out). */
+    static final double MAIN_SPREAD = 330;
 
     /** The same, {@code amount} times as many, as {@link #bombs(long, double, double, double, double)}. */
     public static List<Bomb> shower(long seed, double ignition, double scale, double turn, double amount) {
