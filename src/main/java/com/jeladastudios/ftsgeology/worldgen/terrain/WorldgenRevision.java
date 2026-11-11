@@ -554,13 +554,20 @@ public final class WorldgenRevision {
      * a channel at least that wide (RiverNetwork.at).
      */
     public static final int WIDE_JOINS = 59;
+    /**
+     * A river's bed was cut flat across under its water and up two blocks a block at the sides: a box, the same at every
+     * bend. Now it is shaped across (relief world): a wide U on a gentle river, a V over rock on a torrent, and at a bend
+     * the deepest line swung to the outer bank, cut steep there, with a point bar of sand sloping up on the inner side
+     * (BedProfile). Only the floor under the water changes; the water, the width and the network are as they were.
+     */
+    public static final int BED_PROFILES = 61;
     /** What a world made now gets. */
-    public static final int CURRENT = 59;
+    public static final int CURRENT = 61;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
      */
-    static final int[] ABSENT = {52};
+    static final int[] ABSENT = {52, 60};
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

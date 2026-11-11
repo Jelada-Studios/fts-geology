@@ -22,7 +22,10 @@ class WorldgenRevisionTest {
         WorldgenRevision.setForTests(WorldgenRevision.CURRENT);
         assertTrue(WorldgenRevision.has(WorldgenRevision.SPRING_FORM));
         assertTrue(WorldgenRevision.has(WorldgenRevision.CRACK_FALLS));
+        assertTrue(WorldgenRevision.has(WorldgenRevision.BED_PROFILES));
         assertFalse(WorldgenRevision.has(52));
+        // 60 is held for the volcanoes kept off the rivers, still to come.
+        assertFalse(WorldgenRevision.has(60));
     }
 
     @Test

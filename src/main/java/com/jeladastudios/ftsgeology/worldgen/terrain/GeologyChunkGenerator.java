@@ -254,7 +254,9 @@ public class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
         for (int x = box.minX(); ; x = Math.min(x + STEP, box.maxX())) {
             for (int z = box.minZ(); ; z = Math.min(z + STEP, box.maxZ())) {
                 RiverNetwork.At a = RiverNetwork.at(x, z);
-                if (a.within(1.5) && box.maxY() >= a.bed() - REACH_DOWN && box.minY() <= a.water() + REACH_DOWN) return true;
+                // From the deeper of the two floors: a shaped bed (BED_PROFILES) goes under the mean bed at a bend.
+                if (a.within(1.5) && box.maxY() >= Math.min(a.bed(), a.floor()) - REACH_DOWN
+                        && box.minY() <= a.water() + REACH_DOWN) return true;
                 if (box.maxY() >= RawGround.heightAt(x, z) - REACH_DOWN
                         && com.jeladastudios.ftsgeology.worldgen.Dolines.covering(x, z) != null) return true;
                 if (z == box.maxZ()) break;
