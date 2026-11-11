@@ -248,6 +248,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
      */
     private void rebuildAfterQuake(ServerLevel level, BlockPos pos, long quake) {
         if (type == null || originalBase == null || originalSummitY == Integer.MIN_VALUE) return;
+        // A summit blown off in a Plinian eruption is gone for good.
+        if (com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.blown(level, originalBase.getX(), originalBase.getZ())) return;
         // Is there actually a mountain missing? If the summit is still standing, leave it be.
         int here = com.jeladastudios.ftsgeology.worldgen.TerrainProbe.groundY(
                 level, originalBase.getX(), originalBase.getZ());

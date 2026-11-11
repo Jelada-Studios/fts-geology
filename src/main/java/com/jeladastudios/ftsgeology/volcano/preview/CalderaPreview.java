@@ -83,8 +83,9 @@ public final class CalderaPreview {
     /**
      * {@code /geology plinian [seconds]}: the great eruption of the nearest large stratovolcano on land (its summit
      * blown open, a column, an umbrella, its bombs, a current down its flanks: EruptionProfile.PLINIAN), searched for
-     * off the server thread as {@code /geology find volcano} does; {@code here [seconds]} at the ground where the
-     * command is given, for a shot anywhere. Refused while an eruption runs in the level.
+     * off the server thread as {@code /geology find volcano} does, its summit blown off for good (SummitBlast);
+     * {@code here [seconds]} at the ground where the command is given, for a shot anywhere, the land there left whole.
+     * Refused while an eruption runs in the level.
      */
     public static LiteralArgumentBuilder<CommandSourceStack> plinian() {
         return Commands.literal("plinian").requires(s -> s.hasPermission(2))
@@ -95,12 +96,13 @@ public final class CalderaPreview {
                                 com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "seconds"))))
                 .then(Commands.literal("here")
                         .executes(ctx -> plinianAt(ctx.getSource(), BlockPos.containing(ctx.getSource().getPosition()),
-                                Integer.MIN_VALUE, 0))
+                                Integer.MIN_VALUE, 0) != null ? 1 : 0)
                         .then(Commands.argument("seconds", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0,
                                         EruptionProfile.PLINIAN.duration() / 20 - 1))
                                 .executes(ctx -> plinianAt(ctx.getSource(), BlockPos.containing(ctx.getSource().getPosition()),
                                         Integer.MIN_VALUE,
-                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "seconds")))));
+                                        com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "seconds")) != null
+                                        ? 1 : 0)));
     }
 
     private static int plinianNearest(CommandSourceStack source, int seconds) {
@@ -126,19 +128,26 @@ public final class CalderaPreview {
                             ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                                     site.x(), site.z())
                             : site.summitY();
-                    plinianAt(source, at, ventY, seconds);
+                    BlockPos origin = plinianAt(source, at, ventY, seconds);
+                    // The summit blown off in the main blast, for good.
+                    if (origin != null) {
+                        SummitBlast.plan(level, site.x(), site.z(), origin.getY(),
+                                SeedHash.hash(level.getSeed(), origin.getX(), origin.getZ(), 0xCA1DE7AL),
+                                level.getGameTime() - seconds * 20L + EruptionProfile.PLINIAN.ignition());
+                    }
                 }, level.getServer());
         return 1;
     }
 
-    private static int plinianAt(CommandSourceStack source, BlockPos at, int ventY, int seconds) {
+    /** Begins it at a place; the vent's place, or null if an eruption already runs. */
+    private static BlockPos plinianAt(CommandSourceStack source, BlockPos at, int ventY, int seconds) {
         ServerLevel level = source.getLevel();
-        if (busy(source, level)) return 0;
+        if (busy(source, level)) return null;
         BlockPos origin = begin(level, at, seconds, 1f, Float.NaN, EruptionProfile.Kind.PLINIAN, ventY);
         source.sendSuccess(() -> Component.translatable("command.fts_geology.plinian.start",
                 origin.getX(), origin.getY(), origin.getZ()), true);
         GeysersMod.LOGGER.info("Plinian eruption at {}, {} s in", origin, seconds);
-        return 1;
+        return origin;
     }
 
     /** Whether an eruption is running in the level now: the command waits for it rather than cut it off. */
@@ -346,8 +355,9 @@ public final class CalderaPreview {
                         (level.getGameTime() - scene.startTick()) / 20);
             }
         }
-        // Craters still being dug, after the scene too.
+        // Craters still being dug, after the scene too; and blown summits still being cut (SummitBlast).
         BombScar.tick(level);
+        SummitBlast.tick(level);
         if (scene == null) return;
         double seconds = (level.getGameTime() - scene.startTick()) / 20.0;
         // Over: what was kept for it is let go, impacts or none; the ground still loaded is given what it did not get.
