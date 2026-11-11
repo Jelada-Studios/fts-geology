@@ -462,6 +462,10 @@ public final class VolcanoBuilder {
         long key = marker.asLong();
         Long queued = FINISHING.get(key);
         if (queued != null && level.getGameTime() - queued < FINISH_RETRY_TICKS) return;
+        // The field's cell round it not worked out yet (after a restart the cache starts empty, and on the server thread
+        // an unknown cell reads as no site): asked for, and the marker tries again in a second, rather than taking
+        // "not known yet" for "no site here" and turning a good marker to rock.
+        if (!VolcanoField.readyAround(level, marker.getX(), marker.getZ(), 0)) return;
 
         VolcanoField.Site site = VolcanoField.siteAt(level, marker.getX(), marker.getZ());
         Ctx c = site == null ? null : fieldCtx(level, site);
