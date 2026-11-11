@@ -1,0 +1,108 @@
+package com.jeladastudios.ftsgeology.volcano.preview;
+
+import com.jeladastudios.ftsgeology.network.CalderaPreviewPacket;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.saveddata.SavedData;
+
+/**
+ * An eruption that is not kept with the world for its aftermath (a Plinian one: EruptionProfile.kept false), kept just
+ * while its scene runs, so that a server stopped in the middle takes it up again where it was, its cloud, its bombs
+ * and its current going on (a caldera's comes back through CalderaAftermath's record). One a level; the land it did
+ * not reach while it ran is not finished after (its summit is: SummitBlast keeps its own record).
+ */
+final class LiveEruption {
+    private LiveEruption() {}
+
+    /** An eruption begun: kept until it ends or is stopped. */
+    static void begin(ServerLevel level, CalderaPreviewPacket p) {
+        Store s = Store.of(level);
+        s.scene = p;
+        s.setDirty();
+    }
+
+    /** It ended, was stopped or cut off: nothing to take up again. */
+    static void end(ServerLevel level, CalderaPreviewPacket p) {
+        Store s = Store.of(level);
+        if (s.scene != null && (p == null || s.scene.equals(p))) {
+            s.scene = null;
+            s.setDirty();
+        }
+    }
+
+    /** The eruption to take up again in this level, still within its scene; null if none. */
+    static CalderaPreviewPacket resume(ServerLevel level) {
+        Store s = Store.of(level);
+        CalderaPreviewPacket p = s.scene;
+        if (p == null) return null;
+        long now = level.getGameTime();
+        if (now < p.startTick() || now - p.startTick() >= p.profile().duration()) {
+            end(level, p);
+            return null;
+        }
+        return p;
+    }
+
+    static final class Store extends SavedData {
+        CalderaPreviewPacket scene;
+
+        static Store of(ServerLevel level) {
+            return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_live_eruption");
+        }
+
+        static Store load(CompoundTag tag) {
+            Store s = new Store();
+            if (!tag.contains("Origin")) return s;
+            EruptionProfile.Kind kind;
+            try {
+                kind = EruptionProfile.Kind.valueOf(tag.getString("Kind"));
+            } catch (IllegalArgumentException e) {
+                return s;
+            }
+            s.scene = new CalderaPreviewPacket(new net.minecraft.resources.ResourceLocation(tag.getString("Dimension")),
+                    BlockPos.of(tag.getLong("Origin")), tag.getLong("Start"), tag.getLong("Seed"), tag.getFloat("WindX"),
+                    tag.getFloat("WindZ"), true, tag.getFloat("RingScale"), tag.getFloat("RingTurn"), tag.getFloat("Bombs"),
+                    marks(tag), kind);
+            return s;
+        }
+
+        /** The bombs marked by hand for it, as BombMarks keeps them. */
+        private static java.util.List<CalderaPreviewPacket.Mark> marks(CompoundTag tag) {
+            java.util.List<CalderaPreviewPacket.Mark> out = new java.util.ArrayList<>();
+            for (net.minecraft.nbt.Tag t : tag.getList("Marks", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+                CompoundTag e = (CompoundTag) t;
+                out.add(new CalderaPreviewPacket.Mark(e.getInt("X"), e.getInt("Y"), e.getInt("Z"), e.getFloat("Size"),
+                        e.getFloat("Seconds")));
+            }
+            return out;
+        }
+
+        @Override
+        public CompoundTag save(CompoundTag tag) {
+            if (scene == null) return tag;
+            tag.putString("Dimension", scene.dimension().toString());
+            tag.putLong("Origin", scene.origin().asLong());
+            tag.putLong("Start", scene.startTick());
+            tag.putLong("Seed", scene.seed());
+            tag.putFloat("WindX", scene.windX());
+            tag.putFloat("WindZ", scene.windZ());
+            tag.putFloat("RingScale", scene.ringScale());
+            tag.putFloat("RingTurn", scene.ringTurn());
+            tag.putFloat("Bombs", scene.bombAmount());
+            tag.putString("Kind", scene.kind().name());
+            net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
+            for (CalderaPreviewPacket.Mark m : scene.marks()) {
+                CompoundTag e = new CompoundTag();
+                e.putInt("X", m.x());
+                e.putInt("Y", m.y());
+                e.putInt("Z", m.z());
+                e.putFloat("Size", m.size());
+                e.putFloat("Seconds", m.seconds());
+                list.add(e);
+            }
+            tag.put("Marks", list);
+            return tag;
+        }
+    }
+}
