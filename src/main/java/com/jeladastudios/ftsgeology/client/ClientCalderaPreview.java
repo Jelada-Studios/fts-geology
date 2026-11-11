@@ -318,7 +318,8 @@ public final class ClientCalderaPreview {
         if (afterLevel) {
             CloudBudget.frameDone();
             waveArrives(level, eye, scene, frame);
-            if (!AshDebug.off(32)) ClientCalderaBombs.render(event.getCamera(), event.getProjectionMatrix(), partial, daylight);
+            if (!AshDebug.off(32)) ClientCalderaBombs.render(event.getCamera(), event.getProjectionMatrix(), partial, daylight,
+                    depth);
         }
     }
 
@@ -581,6 +582,11 @@ public final class ClientCalderaPreview {
 
     /** The fog's colour, start and end (blocks); an end of 0 until it is first read. */
     private static final float[] FOG = {0.7f, 0.8f, 1.0f, 0, 0};
+
+    /** The game's fog as it lay on the terrain this frame: colour, start and end, blocks (the bombs' puffs take it). */
+    static float[] fog() {
+        return FOG;
+    }
 
     /** The noise cubes are not among the shader instance's samplers: bound and pointed at by hand. */
     private static void bindNoise(ShaderInstance shader) {

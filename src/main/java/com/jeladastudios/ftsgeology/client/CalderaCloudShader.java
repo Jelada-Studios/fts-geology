@@ -20,6 +20,7 @@ public final class CalderaCloudShader {
     private static ShaderInstance shader;
     private static ShaderInstance blit;
     private static ShaderInstance ashSky;
+    private static ShaderInstance puff;
 
     private CalderaCloudShader() {}
 
@@ -48,6 +49,14 @@ public final class CalderaCloudShader {
         event.registerShader(new ShaderInstance(event.getResourceProvider(),
                 ResourceLocation.fromNamespaceAndPath(GeysersMod.MODID, "ash_sky"), DefaultVertexFormat.POSITION),
                 loaded -> ashSky = loaded);
+        event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                new ResourceLocation(GeysersMod.MODID, "caldera_puff"), DefaultVertexFormat.POSITION_TEX_COLOR),
+                loaded -> puff = loaded);
+    }
+
+    /** The bombs' puffs, hidden behind Distant Horizons' far terrain (null until loaded). */
+    static ShaderInstance puff() {
+        return puff;
     }
 
     static ShaderInstance shader() {

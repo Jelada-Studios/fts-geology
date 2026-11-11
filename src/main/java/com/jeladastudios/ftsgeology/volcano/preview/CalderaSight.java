@@ -46,6 +46,24 @@ public final class CalderaSight {
     public static float throughCloud(double ex, double ey, double ez, double px, double py, double pz,
                                      double top, double linger, double umbrella, double driftX, double driftZ,
                                      double opacity) {
+        return throughCloud(ex, ey, ez, px, py, pz, top, linger, umbrella, driftX, driftZ, opacity, null);
+    }
+
+    /**
+     * The ground current's cloud as {@link #throughCloud} reads it: the dark billows rolling out over the land, an
+     * ellipse {@code frontX} by {@code frontZ} blocks across lying along the caldera ({@code turnCos}, {@code turnSin}),
+     * and {@code ground} under it, blocks over the vent's height at blocks from the vent.
+     */
+    public record Current(double frontX, double frontZ, double left, double turnCos, double turnSin, Ground ground) {}
+
+    /**
+     * As {@link #throughCloud(double, double, double, double, double, double, double, double, double, double, double,
+     * double)}, the ground current's cloud too ({@code current}, none if null): a bomb seen from inside the current, or
+     * through it, is hidden in its ash as the cloud is drawn over it.
+     */
+    public static float throughCloud(double ex, double ey, double ez, double px, double py, double pz,
+                                     double top, double linger, double umbrella, double driftX, double driftZ,
+                                     double opacity, Current current) {
         if (opacity <= 0) return 1;
         final double unit = 1_000;
         double covered = 0;
@@ -54,6 +72,7 @@ public final class CalderaSight {
             double x = (ex + (px - ex) * f) / unit, y = (ey + (py - ey) * f) / unit, z = (ez + (pz - ez) * f) / unit;
             double inside = Math.max(column(x, y, z, top / unit, linger, driftX / unit, driftZ / unit),
                     umbrella(x, y, z, umbrella / unit, driftX / unit, driftZ / unit));
+            if (current != null) inside = Math.max(inside, surge(x, y, z, current));
             // A soft edge some 40 blocks deep, so a trail slipping behind the column fades rather than winks out.
             covered = Math.max(covered, Math.min(1, Math.max(0, inside / 0.04)));
             if (covered >= 1) break;
@@ -70,6 +89,31 @@ public final class CalderaSight {
         double r = (0.30 + 0.15 * yc) * linger;
         double dy = (y - yc) * 1.15;
         return r - Math.sqrt((x - cx) * (x - cx) + dy * dy + (z - cz) * (z - cz));
+    }
+
+    /**
+     * How far inside the ground current's cloud a point is, units (negative outside): caldera_cloud.fsh's surgeShape
+     * without its noise, its wall at its middling height and its rising thermals at a third of their most.
+     */
+    static double surge(double x, double y, double z, Current c) {
+        double fx = c.frontX() / 1_000, fz = c.frontZ() / 1_000;
+        if (fx <= 0.02 || c.left() <= 0.02 || y > 0.8) return -10;
+        double qx = x * c.turnCos() - z * c.turnSin(), qz = x * c.turnSin() + z * c.turnCos();
+        double e = Math.sqrt((qx / fx) * (qx / fx) + (qz / fz) * (qz / fz));
+        if (e >= 1.06) return -10;
+        double g = c.ground() == null ? Double.NaN : c.ground().at(x * 1_000, z * 1_000);
+        g = Double.isNaN(g) ? 0 : Math.max(-0.2, Math.min(0.5, g / 1_000));
+        double wall = 0.06 + 0.20 * step(0.55, 0.97, e) * 1.03 + 0.08 * Math.min(1, fx / 2);
+        double lofting = 0.55 * 0.33 * step(0.25, 0.7, e) * (1 - step(0.8, 0.97, e)) * Math.min(1, fx / 1.5);
+        wall *= c.left() * step(1.06, 0.82, e);
+        lofting *= c.left();
+        return Math.min(wall + lofting - (y - g), (1 - e) * Math.min(fx, fz) + 0.02);
+    }
+
+    /** GLSL's smoothstep, edges either way round. */
+    static double step(double a, double b, double x) {
+        double t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+        return t * t * (3 - 2 * t);
     }
 
     /** How far inside the umbrella a point is, units (negative outside). */
