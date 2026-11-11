@@ -172,6 +172,14 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
      * the moment it would have erupted, the eruption's scene begins instead and its summit is blown off.
      */
     private boolean plinian;
+    /** How far its waking has gone (0 to 1) and how many steam blasts it has thrown, for its signs (not saved). */
+    private float unrest;
+    private int blasts;
+
+    /** Ticks a waking for a Plinian eruption lasts (stratoPlinianUnrestMinutes). */
+    private static int plinianUnrestTicks() {
+        return (int) Math.round(GeyserConfig.STRATO_PLINIAN_UNREST_MINUTES.get() * 1200);
+    }
     /** Pyroclastic flows sent down this eruption, saved so a restart mid-eruption does not send them again. */
     private int flows;
 
@@ -455,7 +463,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         com.jeladastudios.ftsgeology.network.ModNetwork.sendEruption(level,
                 new com.jeladastudios.ftsgeology.network.EruptionPacket(summit, code, magnitude,
                         (float) wind[0], (float) wind[1], GeyserConfig.VOLCANIC_ASHFALL.get(), fumaroles,
-                        eruptionTicks, phase == Phase.ERUPTING ? Math.max(0, timer) : 0, explosive(level, summit)));
+                        eruptionTicks, phase == Phase.ERUPTING ? Math.max(0, timer) : 0, explosive(level, summit),
+                        restless && phase == Phase.DORMANT ? unrest : 0, plinian, blasts));
     }
 
     /** How far a live volcano's deep rumble is heard, blocks. */
@@ -535,19 +544,36 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 be.answerQuake(server, pos);
                 // The last minutes before it erupts: magma rising, a swarm under the mountain, the springs warming.
                 int window = com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.window(be.sealed);
+                // A waking for a Plinian eruption is long: its signs grow over minutes, not the ordinary few.
+                if (be.plinian) window = Math.max(window, plinianUnrestTicks());
                 double unrest = 0.0;
                 if (GeyserConfig.VOLCANO_UNREST.get() && be.timer <= window) {
                     unrest = 1.0 - be.timer / (double) window;
                     if (!be.restless) {
                         be.restless = true;
                         // Drawn once a waking: one already drawn (kept with the core) is not drawn again on a reload.
-                        if (!be.plinian) be.plinian = be.plinianDue(server, summit);
+                        if (!be.plinian) {
+                            be.plinian = be.plinianDue(server, summit);
+                            // Its waking drawn out to its own length, from the start.
+                            if (be.plinian) {
+                                be.timer = Math.max(be.timer, plinianUnrestTicks());
+                                unrest = 0;
+                            }
+                        }
                         com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano at {} is restless: a swarm under it, eruption in about {} s",
                                 pos, be.timer / 20);
                         be.broadcastEruption(server, summit);
                     }
                     com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.tick(server, summit, be.magnitude, unrest, true);
                     com.jeladastudios.ftsgeology.volcano.VolcanicGas.seep(server, summit, be.craterR, be.magnitude, be.surfaceVents);
+                    be.unrest = (float) unrest;
+                    // Steam blasts as the magma heats the water over it (phreatic explosions): from halfway on, more
+                    // often as it nears, the more before a Plinian eruption. Told to the clients at once.
+                    if (unrest >= 0.4 && server.random.nextDouble()
+                            < (0.008 + 0.04 * unrest) * (be.plinian ? 2.5 : 1) * (be.explosive(server, summit) ? 1 : 0.4)) {
+                        be.blasts++;
+                        be.broadcastEruption(server, summit);
+                    }
                 } else if (!be.sealed) {
                     // An open, live volcano breathes gas between eruptions too, into its crater and round its vents.
                     com.jeladastudios.ftsgeology.volcano.VolcanicGas.breatheQuietly(server, summit, be.craterR, be.magnitude,

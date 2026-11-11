@@ -50,6 +50,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.DoubleValue YELLOWSTONE_ERUPTION_DAYS_MIN;
     public static final ForgeConfigSpec.DoubleValue STRATO_PLINIAN_CHANCE;        // 0: off (the default)
     public static final ForgeConfigSpec.DoubleValue STRATO_PLINIAN_GAP_DAYS;
+    public static final ForgeConfigSpec.DoubleValue STRATO_PLINIAN_UNREST_MINUTES;
     public static final ForgeConfigSpec.DoubleValue YELLOWSTONE_ERUPTION_DAYS_MAX;
     public static final ForgeConfigSpec.DoubleValue YELLOWSTONE_UNREST_DAYS;
     public static final ForgeConfigSpec.IntValue ASH_VEIL_THICK_DAYS;        // a caldera's ash veil, thick
@@ -751,6 +752,11 @@ public final class GeyserConfig {
         STRATO_PLINIAN_GAP_DAYS = b
                 .comment("The fewest game days between two Plinian eruptions in one world (by stratoPlinianChance).")
                 .defineInRange("stratoPlinianGapDays", 3.0, 0.0, 10_000.0);
+        STRATO_PLINIAN_UNREST_MINUTES = b
+                .comment("How long, in real minutes, a stratovolcano waking for a Plinian eruption shows its signs first:",
+                        "fumaroles surging, ash puffing from the crater, steam blasts throwing rock, swarms of quakes,",
+                        "growing until it goes off (a real one wakes over days to weeks).")
+                .defineInRange("stratoPlinianUnrestMinutes", 10.0, 0.5, 240.0);
         YELLOWSTONE_ERUPTION_DAYS_MIN = b
                 .comment("The fewest and the most game days after the world first runs with its Yellowstone that it",
                         "erupts by itself, the day drawn from the world's seed between them.")
