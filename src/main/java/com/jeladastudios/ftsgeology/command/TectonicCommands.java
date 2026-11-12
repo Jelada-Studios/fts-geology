@@ -404,6 +404,10 @@ public final class TectonicCommands {
                                                 .then(Commands.argument("half", IntegerArgumentType.integer(64, 8000))
                                                         .executes(ctx -> TerrainCommands.terrainRiversAudit(ctx,
                                                                 IntegerArgumentType.getInteger(ctx, "half")))))
+                                        .then(Commands.literal("cones")
+                                                .then(Commands.argument("half", IntegerArgumentType.integer(256, 16000))
+                                                        .executes(ctx -> TerrainCommands.terrainRiversCones(ctx,
+                                                                IntegerArgumentType.getInteger(ctx, "half")))))
                                         .then(Commands.argument("half", IntegerArgumentType.integer(64, 4000))
                                                 .then(Commands.argument("step", IntegerArgumentType.integer(4, 64))
                                                         .then(Commands.argument("minPath", IntegerArgumentType.integer(0, 10000))
