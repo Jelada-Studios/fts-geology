@@ -91,14 +91,15 @@ public final class Meteorology {
      * at the snow line whatever the biome; in another's it is the biome's. What the air does goes on neither: see
      * {@link Atmosphere#temperatureAt}.
      *
-     * <p>Under a caldera's ash veil it reads a few degrees colder, the sun kept off (a volcanic winter): on the
-     * thermometers and their forecasts only, so that the snow, the crops and the air's own water go on as they were.
-     * The reading and the forecast's coldest and warmest stay with each other; the rain and the snow do not follow
-     * them, so near freezing under the veil a terminal may warn of frost while it rains. The thermoelectric generator,
-     * which reads the air here too, sees its cold side colder by as much.</p>
+     * <p>Under a caldera's ash veil it reads a few degrees colder, the sun kept off, and through the volcanic winter
+     * after it colder by that winter's cold (the larger of the two; VolcanicWinter): the veil's on the thermometers and
+     * their forecasts only, the winter's in the weather's own temperature too, so rain turns to snow by it and crops
+     * slow. The air's own water goes on as it was. The thermoelectric generator, which reads the air here too, sees
+     * its cold side colder by as much.</p>
      */
     private static double temperatureAt(ServerLevel level, BlockPos pos, long ahead, double rain) {
-        double winter = com.jeladastudios.ftsgeology.volcano.preview.AshVeil.cooling(level, pos, ahead);
+        double winter = Math.max(com.jeladastudios.ftsgeology.volcano.preview.AshVeil.cooling(level, pos, ahead),
+                com.jeladastudios.ftsgeology.volcano.preview.VolcanicWinter.cooling(level, pos));
         if (!com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) {
             return readTemperature(level, pos, Atmosphere.temperatureAt(level, pos, ahead, rain)) - winter;
         }

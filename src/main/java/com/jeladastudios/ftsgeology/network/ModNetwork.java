@@ -31,7 +31,7 @@ public final class ModNetwork {
 
     private ModNetwork() {}
 
-    private static final String VERSION = "21";
+    private static final String VERSION = "22";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(GeysersMod.MODID, "main"),
@@ -125,6 +125,11 @@ public final class ModNetwork {
                 .encoder(GeyserUnrestPacket::encode)
                 .decoder(GeyserUnrestPacket::decode)
                 .consumerMainThread(GeyserUnrestPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(VolcanicWinterPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(VolcanicWinterPacket::encode)
+                .decoder(VolcanicWinterPacket::decode)
+                .consumerMainThread(VolcanicWinterPacket::handle)
                 .add();
     }
 

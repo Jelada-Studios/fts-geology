@@ -52,8 +52,10 @@ public final class CalderaPreview {
                         return 0;
                     }
                     // Yellowstone is the overworld's, wherever the command is given.
-                    BlockPos origin = begin(ctx.getSource().getServer().overworld(), new BlockPos(site.x(), 0, site.z()), 0,
+                    ServerLevel overworld = ctx.getSource().getServer().overworld();
+                    BlockPos origin = begin(overworld, new BlockPos(site.x(), 0, site.z()), 0,
                             yellowstoneRing(site)[0], yellowstoneRing(site)[1]);
+                    VolcanicWinter.begin(overworld, origin, overworld.getGameTime() + EruptionProfile.CALDERA.ignition(), 1f);
                     ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.start",
                             origin.getX(), origin.getY(), origin.getZ()), false);
                     return 1;
@@ -301,6 +303,7 @@ public final class CalderaPreview {
         if (old != null) {
             // One cut off by this one is let go as a stopped one is: no aftermath, nothing to take up again.
             if (level.getGameTime() - old.startTick() < old.profile().duration()) {
+                VolcanicWinter.cancel(level, old.startTick() + old.profile().ignition());
                 CalderaAftermath.forget(level, old);
                 tell(level, Component.translatable("message.fts_geology.caldera.cut"));
             }
@@ -338,7 +341,11 @@ public final class CalderaPreview {
         LiveEruption.end(level, null);
         if (was != null) {
             // Only one still going: an eruption that has run its course keeps its aftermath.
-            if (level.getGameTime() - was.startTick() < was.profile().duration()) CalderaAftermath.forget(level, was);
+            if (level.getGameTime() - was.startTick() < was.profile().duration()) {
+                CalderaAftermath.forget(level, was);
+                // And the winter it would have brought, if it was Yellowstone's.
+                VolcanicWinter.cancel(level, was.startTick() + was.profile().ignition());
+            }
             CalderaVillages.forget(level, was);
             let(was);
         }

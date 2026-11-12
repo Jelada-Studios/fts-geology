@@ -230,6 +230,8 @@ public final class YellowstoneUnrest {
         YellowstoneSigns.reset();
         float[] ring = CalderaPreview.yellowstoneRing(site);
         BlockPos origin = CalderaPreview.begin(level, new BlockPos(site.x(), 0, site.z()), 0, ring[0], ring[1]);
+        // The years of cold its haze brings (the ash veil is every caldera scene's; the winter Yellowstone's alone).
+        VolcanicWinter.begin(level, origin, level.getGameTime() + EruptionProfile.CALDERA.ignition(), 1f);
         tell(level, Component.translatable("message.fts_geology.yellowstone.erupting"));
         GeysersMod.LOGGER.info("Yellowstone erupts at {}", origin);
     }

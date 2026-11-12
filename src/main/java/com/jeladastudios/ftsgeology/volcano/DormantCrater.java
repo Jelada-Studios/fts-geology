@@ -75,7 +75,15 @@ final class DormantCrater {
 
     private static boolean cold(ServerLevel level, Ctx c, int y) {
         BlockPos at = new BlockPos(c.x, y, c.z);
-        if (!level.getBiome(at).value().coldEnoughToSnow(at)) return false;
+        // By the climate, not by a volcanic winter that happens to be running.
+        boolean snows;
+        com.jeladastudios.ftsgeology.volcano.preview.WinterGate.building(true);
+        try {
+            snows = level.getBiome(at).value().coldEnoughToSnow(at);
+        } finally {
+            com.jeladastudios.ftsgeology.volcano.preview.WinterGate.building(false);
+        }
+        if (!snows) return false;
         int line = SnowCover.isClimateLine()
                 ? ColumnClimate.at(level, c.x, c.z).snowLine(c.x, c.z, level.getSeaLevel())
                 : SnowCover.line();

@@ -59,6 +59,19 @@ public final class SereneSeasons {
         }
     }
 
+    /** The length of the year in a level, ticks; -1 without the seasons or where they are not kept. */
+    public static long yearTicks(Level level) {
+        if (API == null) return -1;
+        try {
+            Object s = API.state().invoke(null, level);
+            if (s == null) return -1;
+            int length = (Integer) API.cycleDuration().invoke(s);
+            return length > 0 ? length : -1;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return -1;
+        }
+    }
+
     /** Whether a biome keeps the tropics' wet and dry seasons rather than the four. */
     public static boolean tropical(Holder<Biome> biome) {
         if (API == null) return false;
