@@ -39,6 +39,8 @@ public final class CalderaCaves {
     static final double FULL_DEPTH = 80;
     /** How near over the magma lens its heat is felt, blocks, and how near it the floor is crust. */
     static final double LENS_REACH = 30, CRUST_REACH = 8;
+    /** What an upflow zone at its full strength adds: a cave in one is hot at any depth. */
+    static final double UPFLOW_HEAT = 0.45;
     /** The heat a band starts at. */
     static final double WARM = 0.20, HOT = 0.40, STEAMING = 0.65;
     /** The most blocks of each kind a chunk is given, so no cave is a solid lining of one mineral. */
@@ -52,13 +54,14 @@ public final class CalderaCaves {
      * @param ring  the caldera's ring at the column, 1 at its wall
      * @param depth blocks under the ground
      * @param gap   blocks over the magma lens's top; a large number where there is none
+     * @param up    the column's upflow strength (CalderaRock.upflowAt), 0 outside the zones
      */
-    static double heat(double ring, double depth, double gap) {
+    static double heat(double ring, double depth, double gap, double up) {
         double in = 1.0 - ReliefGround.smooth((ring - 0.85) / 0.15);
         if (in <= 0) return 0;
         double byDepth = 0.6 * Math.min(1.0, Math.max(0.0, depth) / FULL_DEPTH);
         double byLens = gap < LENS_REACH ? 0.4 * (1.0 - Math.max(0.0, gap) / LENS_REACH) : 0.0;
-        return in * Math.min(1.0, byDepth + byLens);
+        return in * Math.min(1.0, byDepth + byLens + UPFLOW_HEAT * Math.max(0.0, Math.min(1.0, up)));
     }
 
     static byte band(double heat) {
@@ -87,7 +90,7 @@ public final class CalderaCaves {
         long seed = Relief.seed();
         int[] count = new int[5];
         int[] tops = new int[256], lens = new int[256];
-        double[] rings = new double[256];
+        double[] rings = new double[256], ups = new double[256];
         java.util.Arrays.fill(tops, Integer.MIN_VALUE);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         int[] changed = {0};
@@ -102,11 +105,12 @@ public final class CalderaCaves {
                 rings[i] = l == null ? 9.0 : l[2];
                 tops[i] = ReliefChunkGenerator.top(p.getX(), p.getZ());
                 lens[i] = ReliefYellowstone.magmaTop(p.getX(), p.getZ());
+                ups[i] = CalderaRock.upflowAt(p.getX(), p.getZ());
             }
             int depth = tops[i] - p.getY();
             if (depth < LEAST_DEPTH || rings[i] >= 1.0) return;
             double gap = lens[i] == Integer.MIN_VALUE ? 1e9 : p.getY() - lens[i];
-            byte band = band(heat(rings[i], depth, gap));
+            byte band = band(heat(rings[i], depth, gap, ups[i]));
             if (band == NONE) return;
             changed[0] += dress(level, m, seed, p, band, gap, count);
         });
@@ -203,7 +207,9 @@ public final class CalderaCaves {
     /** The land's own rock, which the heat alters: never an ore, a fluid or what holds a block entity. */
     private static boolean host(BlockState s) {
         if (s.isAir() || !s.getFluidState().isEmpty() || s.hasBlockEntity()) return false;
-        return s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(ModBlocks.RHYOLITE.get());
+        // With the lens's own baked rock (CalderaRock), which the caves nearest it are cut in.
+        return s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(ModBlocks.RHYOLITE.get()) || s.is(Blocks.BLACKSTONE)
+                || s.is(Blocks.BASALT) || s.is(Blocks.SMOOTH_BASALT);
     }
 
     private static int set(WorldGenLevel level, BlockPos p, BlockState state) {

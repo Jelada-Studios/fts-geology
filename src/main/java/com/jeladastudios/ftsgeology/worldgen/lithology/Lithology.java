@@ -163,6 +163,12 @@ public final class Lithology {
             weight = swell;
             rhyolite = true;
             altered = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.altered(x, z);
+            // And over an upflow zone (CALDERA_CAVES): the rotted rock that climbs from the magma comes up to the soil.
+            if (!altered && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                    com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CALDERA_CAVES)) {
+                altered = com.jeladastudios.ftsgeology.worldgen.relief.CalderaRock.upflowAt(x, z)
+                        >= com.jeladastudios.ftsgeology.worldgen.relief.CalderaRock.SURFACE_FROM;
+            }
         }
 
         GeologyParams.Layers layers = p.layers();
