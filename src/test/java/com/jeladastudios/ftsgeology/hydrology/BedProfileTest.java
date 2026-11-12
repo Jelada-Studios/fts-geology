@@ -86,4 +86,37 @@ class BedProfileTest {
         assertEquals(BedProfile.BAR, BedProfile.kind(-0.6, 0.6, 0, 1, 4));
         assertEquals(BedProfile.PLAIN, BedProfile.kind(0.6, 0.6, 0, 1, 4));
     }
+
+    @Test
+    void aShallowBedsDeepLineIsHeldUp() {
+        // SHALLOW_BEDS, the complaint it answers: a trench at a bend that a swimmer lost the light in. Whatever the
+        // bend and the fall, the deepest line lies at most three blocks under the reach's own depth and no deeper than
+        // a third of the river's width; and it never comes up over the reach's own depth.
+        for (double wet : new double[]{3, 6, 10, 14, 22, 30}) {
+            for (double mean : new double[]{1, 2, 3, 4, 6, 8}) {
+                for (double bend = 0; bend <= 1.0001; bend += 0.25) {
+                    for (double steep = 0; steep <= 1.0001; steep += 0.5) {
+                        double deepest = 0, old = 0;
+                        for (double v = -1; v <= 1.0001; v += 0.01) {
+                            deepest = Math.max(deepest, BedProfile.under(v, wet, mean, bend, steep, true));
+                            old = Math.max(old, BedProfile.under(v, wet, mean, bend, steep, false));
+                        }
+                        String at = "wet " + wet + " mean " + mean + " bend " + bend + " steep " + steep;
+                        assertTrue(deepest <= mean + BedProfile.SHALLOW_EXTRA + 1e-9, at + ": " + deepest);
+                        assertTrue(deepest <= Math.max(mean, 2 * wet * BedProfile.WIDTH_SHARE) + 1e-9, at + ": " + deepest);
+                        assertTrue(deepest <= old + 1e-9, at + ": deeper than before");
+                        // The reach keeps the depth it had where it is not narrow: the rule only takes the trench.
+                        if (wet >= BedProfile.NARROW_FROM + BedProfile.NARROW_OVER) assertTrue(deepest >= Math.min(old, mean) - 0.05, at + ": " + deepest);
+                    }
+                }
+            }
+        }
+        // The river the complaint named: some thirty blocks wide, four deep on its reach, at its tightest bend.
+        assertEquals(7.0, BedProfile.under(BedProfile.THALWEG_SHIFT, 15, 4, 1, 0, true), 1e-9);
+        assertTrue(BedProfile.under(BedProfile.THALWEG_SHIFT, 15, 4, 1, 0, false) > 10.0);
+        // And a world made before is as it was.
+        for (double v = -1; v <= 1; v += 0.1) {
+            assertEquals(BedProfile.under(v, 14, 4, 0.7, 0.2), BedProfile.under(v, 14, 4, 0.7, 0.2, false), 0.0);
+        }
+    }
 }

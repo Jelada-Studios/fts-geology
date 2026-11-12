@@ -165,6 +165,8 @@ final class RiverPieces {
     private final boolean heldOnly;
     /** A river swung round to come into the river it joins at an angle (ENTRY_ANGLES): see {@link #steer}. */
     private final boolean entries;
+    /** A river carried on into the river it joins leaves the crossing the way it reached it (EASY_ENTRIES): see {@link #join}. */
+    private final boolean easyEntries;
     /** A way drawn as one smooth curve from crossing to crossing (SMOOTH_WAYS): see {@link #curve}. */
     private final boolean smooth;
     /** A mouth's bed past the shore at the sea's own floor (SEA_BEDS): see {@link #rampBed}. */
@@ -224,6 +226,8 @@ final class RiverPieces {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.JOIN_BACKWATER);
         this.entries = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.ENTRY_ANGLES);
+        this.easyEntries = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.EASY_ENTRIES);
         this.smooth = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SMOOTH_WAYS);
         this.seaBeds = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
@@ -2226,7 +2230,11 @@ final class RiverPieces {
         }
         if (ontoWater && lake != null) intoLake(path, lake);
         if (!ontoWater && entries) steer(c, path, segs);
-        path = fit(c, path, across(d, owner), null, from.half());
+        // The way it leaves the crossing is the way its own channel reached it (EASY_ENTRIES). Its channel in its own
+        // cell ends on the heading shared along the river's chord (heading); the way on from there set out along the
+        // lattice's step (across), and where the two differed the river turned a corner on the crossing itself, half a
+        // right angle and more on a river that ran beside the one it joins before turning in to it.
+        path = fit(c, path, easyEntries ? heading(d, owner) : across(d, owner), null, from.half());
         double most = Math.min(from.water(), endWater);
         List<RiverNetwork.Point> pts = tag(lay(path, from.water(), most, from.water(), from.length(), from.half(), JOIN, endWater,
                 endWater, 0, null, false, onWay(d) ? lake : null), whose(d, owner));
