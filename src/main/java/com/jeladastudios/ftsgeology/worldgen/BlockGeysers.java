@@ -157,7 +157,7 @@ public final class BlockGeysers {
         if (level.getBlockState(new BlockPos(x, g + 1, z)).is(ModBlocks.GEYSER_NOZZLE.get())) return false;   // built already
         if (RiverNetwork.ready() && RiverNetwork.at(x, z).within(6.0)) return refused();
         if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.reserved(x, z, r + 2)) return refused();
-        if (ExplosionCraters.near(level, x, z, r + 2) || GiantPools.near(level, x, z, r + 2)) return refused();
+        if ((ExplosionCraters.near(level, x, z, r + 2) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, x, z, r + 2)) || GiantPools.near(level, x, z, r + 2)) return refused();
         for (int dx = -r - 1; dx <= r + 1; dx++) {
             for (int dz = -r - 1; dz <= r + 1; dz++) {
                 int gg = TerrainProbe.groundY(level, x + dx, z + dz);

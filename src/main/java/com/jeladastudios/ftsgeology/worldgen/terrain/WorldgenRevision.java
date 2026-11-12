@@ -588,8 +588,13 @@ public final class WorldgenRevision {
      * gaps in a rim are, a landslide across the valley, and the river comes down the dam's face in its own channel.
      */
     public static final int LAKE_BRIMS = 64;
+    /**
+     * Hot ground on Yellowstone's caldera floor (HotCrust): pockets of scalding water and boiling mud under a thin
+     * sinter crust that breaks underfoot, each with its patch of bleached ground and a steaming chimney.
+     */
+    public static final int HOT_CRUST = 65;
     /** What a world made now gets. */
-    public static final int CURRENT = 64;
+    public static final int CURRENT = 65;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

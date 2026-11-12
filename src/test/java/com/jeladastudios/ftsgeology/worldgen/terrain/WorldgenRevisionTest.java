@@ -27,6 +27,7 @@ class WorldgenRevisionTest {
         assertTrue(WorldgenRevision.has(WorldgenRevision.CRATER_DOMES));
         assertTrue(WorldgenRevision.has(WorldgenRevision.LAKE_BRIMS));
         assertTrue(WorldgenRevision.has(WorldgenRevision.BED_EASE));
+        assertTrue(WorldgenRevision.has(WorldgenRevision.HOT_CRUST));
         assertFalse(WorldgenRevision.has(52));
         // 60 is held for the volcanoes kept off the rivers, still to come.
         assertFalse(WorldgenRevision.has(60));

@@ -876,7 +876,7 @@ public final class TectonicCommands {
     }
 
     static final String[] SETTINGS = {"subduction", "rift", "collision", "transform", "hotspot", "tube", "valley",
-            "everest", "k2", "matterhorn", "yellowstone", "sinkhole", "swallowhole", "oil", "fossils", "hydrogen", "porphyry", "reef"};
+            "everest", "k2", "matterhorn", "yellowstone", "hotcrust", "sinkhole", "swallowhole", "oil", "fossils", "hydrogen", "porphyry", "reef"};
     static final String[] FAULTS = {"subduction", "rift", "collision", "transform"};
     static final String[] VOLCANO_TYPES = {"strato", "shield", "fissure", "caldera", "island", "flooded", "eroded", "atoll",
             "guyot", "active", "dormant", "extinct"};

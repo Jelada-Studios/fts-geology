@@ -1,6 +1,12 @@
 {
   "variants": {
-    "": [
+    "thin=false": [
+      { "model": "fts_geology:block/sinter_crust" },
+      { "model": "fts_geology:block/sinter_crust_mirrored" },
+      { "model": "fts_geology:block/sinter_crust", "y": 180 },
+      { "model": "fts_geology:block/sinter_crust_mirrored", "y": 180 }
+    ],
+    "thin=true": [
       { "model": "fts_geology:block/sinter_crust" },
       { "model": "fts_geology:block/sinter_crust_mirrored" },
       { "model": "fts_geology:block/sinter_crust", "y": 180 },

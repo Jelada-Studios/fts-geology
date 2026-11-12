@@ -197,7 +197,7 @@ public final class ModBlocks {
 
     /** Sinter crust: pale, cracked, thin mineral crust over dead geothermal ground. */
     public static final RegistryObject<Block> SINTER_CRUST = BLOCKS.register("sinter_crust",
-            () -> new Block(BlockBehaviour.Properties.copy(Blocks.CALCITE)
+            () -> new com.jeladastudios.ftsgeology.block.SinterCrustBlock(BlockBehaviour.Properties.copy(Blocks.CALCITE)
                     .mapColor(MapColor.TERRACOTTA_WHITE)
                     .strength(1.0F, 2.0F)
                     .requiresCorrectToolForDrops()));

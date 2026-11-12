@@ -154,6 +154,9 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue STEAM_DAMAGE;
     public static final ForgeConfigSpec.DoubleValue STEAM_DAMAGE_SCALE;
     public static final ForgeConfigSpec.BooleanValue STEAM_HURTS_MOBS;
+    public static final ForgeConfigSpec.BooleanValue HOT_CRUST_BREAKS;          // default ON
+    public static final ForgeConfigSpec.DoubleValue HOT_CRUST_CHANCE;           // default 0.03
+    public static final ForgeConfigSpec.BooleanValue HOT_CRUST_SCALD;           // default ON
     public static final ForgeConfigSpec.BooleanValue HOT_POOL_SCALD;
 
     // --- Tectonics (plate + fault-line model) -------------------------------
@@ -811,8 +814,9 @@ public final class GeyserConfig {
                 .defineInRange("volcanicWinterCropSlowdown", 0.09, 0.0, 0.2);
         VOLCANIC_WINTER_SNOW_SETTLES = b
                 .comment("Whether a volcanic winter's snow settles and its cold freezes water, where Serene Seasons keeps the",
-                        "seasons: its own thaw clears them again as the cold goes. Turn this off if your pack has Serene",
-                        "Seasons' snow and ice (generate_snow_ice) or its melting off, or the snow would stay for good.",
+                        "seasons: its own thaw clears them again as the cold goes. The mod reads Serene Seasons' settings",
+                        "itself: with its snow and ice (generate_snow_ice) or all its melting off, or the overworld not one",
+                        "of its dimensions, nothing settles, since nothing would clear it. Off: nothing settles in any case.",
                         "Without Serene Seasons nothing settles either way: snow is only drawn falling.")
                 .define("volcanicWinterSnowSettles", true);
         b.pop();
@@ -880,6 +884,21 @@ public final class GeyserConfig {
         HOT_POOL_SCALD = b
                 .comment("Reserved for scalding at boiling hot spring mouths.")
                 .define("hotPoolScald", false);
+        HOT_CRUST_BREAKS = b
+                .comment("Let the thin sinter crust of Yellowstone's hot ground give way under what walks on it (worlds made",
+                        "since it was added). Under it is a pocket of scalding water or boiling mud. Sneaking over it is",
+                        "safe; running, jumping onto it or a heavy body breaks it sooner. Off: the crust never breaks by",
+                        "itself, and can still be dug.")
+                .define("hotCrustBreaks", true);
+        HOT_CRUST_CHANCE = b
+                .comment("The chance each tick that thin crust gives way under a walking player. 0.03 is about one block",
+                        "in eight walked over; a running player is two and a half times as likely to go through, and the",
+                        "chance grows up to three times as Yellowstone wakes.")
+                .defineInRange("hotCrustChance", 0.03D, 0.0D, 0.5D);
+        HOT_CRUST_SCALD = b
+                .comment("Let the boiling mud under Yellowstone's hot ground scald what stands in it (by steamDamage and",
+                        "steamDamageScale).")
+                .define("hotCrustScald", true);
         b.pop();
 
         b.push("emergent");
