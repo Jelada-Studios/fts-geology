@@ -72,6 +72,59 @@ public final class SereneSeasons {
         }
     }
 
+    /**
+     * Serene Seasons' own settings, read out of its config (not part of its API; the owner allowed reading the mod's
+     * inside on 2026-11-12, nothing of it copied): whether it lays snow and ice by its seasons at all, which dimensions it
+     * keeps seasons in, and whether any part of its year melts them. Found once; null where they are not as expected.
+     */
+    private record Settings(java.lang.reflect.Field seasons, java.lang.reflect.Field snowAndIce, Method whitelisted,
+                            Method properties, Method meltChance, Method meltRolls, Object[] subSeasons) {
+        static final Settings FOUND = find();
+
+        static Settings find() {
+            if (API == null) return null;
+            try {
+                Class<?> config = Class.forName("sereneseasons.init.ModConfig");
+                Class<?> seasons = Class.forName("sereneseasons.config.SeasonsConfig");
+                Class<?> sub = Class.forName("sereneseasons.api.season.Season$SubSeason");
+                Method properties = seasons.getMethod("getSeasonProperties", sub);
+                Class<?> props = properties.getReturnType();
+                return new Settings(config.getField("seasons"), seasons.getField("generateSnowAndIce"),
+                        seasons.getMethod("isDimensionWhitelisted", net.minecraft.resources.ResourceKey.class), properties,
+                        props.getMethod("meltChance"), props.getMethod("meltRolls"), sub.getEnumConstants());
+            } catch (ReflectiveOperationException | LinkageError e) {
+                GeysersMod.LOGGER.warn("Serene Seasons' snow settings were not found as expected; taken as its defaults: {}", e.toString());
+                return null;
+            }
+        }
+    }
+
+    /**
+     * Whether Serene Seasons both lays snow and ice by its seasons in this level and melts them again in some part of its
+     * year: only then may something else's cold (a volcanic winter) leave snow and ice for it to clear. False where its
+     * snow and ice are switched off, the level is not one it keeps seasons in, or every season's melting is set to
+     * nothing; true where its settings cannot be read (its defaults), and false without it.
+     */
+    public static boolean keepsSnow(Level level) {
+        if (API == null) return false;
+        Settings s = Settings.FOUND;
+        if (s == null) return true;
+        try {
+            Object config = s.seasons().get(null);
+            // Not read in yet: its defaults.
+            if (config == null) return true;
+            if (!s.snowAndIce().getBoolean(config) || !(Boolean) s.whitelisted().invoke(config, level.dimension())) return false;
+            for (Object sub : s.subSeasons()) {
+                Object p = s.properties().invoke(config, sub);
+                if (p == null) continue;
+                if (((Number) s.meltChance().invoke(p)).floatValue() > 0 && ((Number) s.meltRolls().invoke(p)).intValue() > 0) return true;
+            }
+            return false;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return true;
+        }
+    }
+
     /** Whether a biome keeps the tropics' wet and dry seasons rather than the four. */
     public static boolean tropical(Holder<Biome> biome) {
         if (API == null) return false;

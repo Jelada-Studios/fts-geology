@@ -107,7 +107,7 @@ public final class VolcanicWinter {
     }
 
     /** Crops the winter was asked about since the server started, and those it held back: for the status. */
-    private static long cropsSeen, cropsRefused;
+    private static long cropsSeen, cropsRefused, cropsSheltered;
 
     private static Store store(ServerLevel overworld) {
         return overworld.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_volcanic_winter");
@@ -181,8 +181,10 @@ public final class VolcanicWinter {
         }
         // Snow and ice are laid only where Serene Seasons keeps the seasons in this world: its thaw is what clears them
         // (volcanicWinterSnowSettles off where a pack has that thaw off).
+        // Only where Serene Seasons will clear it again: its snow and ice on, the overworld one of its dimensions, and
+        // some season of its year melting (read from its own settings).
         boolean settles = GeyserConfig.VOLCANIC_WINTER_SNOW_SETTLES.get() && SereneSeasons.active()
-                && !Double.isNaN(SereneSeasons.phase(level));
+                && !Double.isNaN(SereneSeasons.phase(level)) && SereneSeasons.keepsSnow(level);
         WinterGate.server = new WinterGate.Snap(s.x + 0.5, s.z + 0.5, near, WinterClimate.farOf(near),
                 GeyserConfig.VOLCANIC_WINTER_CROP_SLOWDOWN.get(), settles);
     }
@@ -243,7 +245,7 @@ public final class VolcanicWinter {
         WinterGate.building(false);
         WinterGate.probing = false;
         WinterGate.skip = Collections.emptySet();
-        cropsSeen = cropsRefused = 0;
+        cropsSeen = cropsRefused = cropsSheltered = 0;
     }
 
     /** Ahead of everything in a level's tick: whether the server's thread is in the overworld's, for {@link WinterGate}. */
@@ -297,10 +299,36 @@ public final class VolcanicWinter {
         BlockPos pos = event.getPos();
         double pace = WinterClimate.cropPace(s.cooling(pos.getX() + 0.5, pos.getZ() + 0.5), s.perDegree());
         cropsSeen++;
+        // Under glass, or on ground a hot spring keeps warm, the cold does not reach the crop.
+        if (pace < 1 && sheltered(level, pos)) {
+            cropsSheltered++;
+            return;
+        }
         if (pace < 1 && level.random.nextDouble() >= pace) {
             event.setResult(Event.Result.DENY);
             cropsRefused++;
         }
+    }
+
+    /** How far over a crop a pane of glass still makes a greenhouse of its bed (as Serene Seasons counts it). */
+    private static final int GLASS_ABOVE = 16;
+    private static final net.minecraft.tags.TagKey<Block> GREENHOUSE_GLASS = net.minecraft.tags.TagKey.create(
+            net.minecraft.core.registries.Registries.BLOCK, new net.minecraft.resources.ResourceLocation("sereneseasons", "greenhouse_glass"));
+
+    /**
+     * Whether a crop is kept from a volcanic winter's cold: under glass within sixteen blocks over it (Serene Seasons'
+     * greenhouse glass, or any glass), as its own winter spares such a crop, or within a hot spring's warmth
+     * (WinterGreenhouse). Asked only for a crop about to be slowed.
+     */
+    private static boolean sheltered(ServerLevel level, BlockPos pos) {
+        if (com.jeladastudios.ftsgeology.hydrology.WinterGreenhouse.warms(level, pos)) return true;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dy = 1; dy <= GLASS_ABOVE; dy++) {
+            net.minecraft.world.level.block.state.BlockState over = level.getBlockState(m.set(pos.getX(), pos.getY() + dy, pos.getZ()));
+            if (over.isAir()) continue;
+            if (over.is(GREENHOUSE_GLASS) || over.is(net.minecraftforge.common.Tags.Blocks.GLASS)) return true;
+        }
+        return false;
     }
 
     /** {@code /geology winter}: the overworld's volcanic winter; {@code start}, {@code stop} and {@code skip} for a test. */
@@ -384,8 +412,8 @@ public final class VolcanicWinter {
         String p = String.format(Locale.ROOT, "%.0f", 100 * pace);
         Component fall = Component.translatable(snow ? "command.fts_geology.volcanic_winter.snow.yes" : "command.fts_geology.volcanic_winter.snow.no");
         source.sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.status", s.x, s.z, year, of, c, w, fall, p), false);
-        long seen = cropsSeen, refused = cropsRefused;
-        source.sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.crops", seen, refused), false);
+        long seen = cropsSeen, refused = cropsRefused, kept = cropsSheltered;
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.crops", seen, refused, kept), false);
         return 1;
     }
 }

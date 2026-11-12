@@ -152,7 +152,7 @@
   "command.fts_geology.volcanic_winter.status": "Volcanic winter from the eruption at %s, %s: year %s of %s; %s °C colder here (%s °C at the caldera at its worst now); by the cold alone, before the season, rain here %s; crops grow at %s%% of their pace.",
   "command.fts_geology.volcanic_winter.snow.yes": "falls as snow",
   "command.fts_geology.volcanic_winter.snow.no": "falls as rain",
-  "command.fts_geology.volcanic_winter.crops": "Crops asked about since the server started: %s, held back by the cold: %s.",
+  "command.fts_geology.volcanic_winter.crops": "Crops asked about since the server started: %s, held back by the cold: %s, sheltered (under glass or by a hot spring): %s.",
   "command.fts_geology.volcanic_winter.start": "A volcanic winter begins here, %s years long.",
   "command.fts_geology.volcanic_winter.stop": "The volcanic winter has been ended.",
   "command.fts_geology.volcanic_winter.skip": "The volcanic winter is %s days older (year %s).",

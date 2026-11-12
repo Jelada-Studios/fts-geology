@@ -152,7 +152,7 @@
   "command.fts_geology.volcanic_winter.status": "%s, %s konumundaki patlamanın volkanik kışı: %s. yıl (toplam %s yıl); burada hava %s °C daha soğuk (kalderada şu an en çok %s °C); yalnız bu soğukla, mevsim hesaba katılmadan, yağış burada %s; ekinler olağan hızlarının %%%s kadarıyla büyür.",
   "command.fts_geology.volcanic_winter.snow.yes": "kar olarak düşer",
   "command.fts_geology.volcanic_winter.snow.no": "yağmur olarak düşer",
-  "command.fts_geology.volcanic_winter.crops": "Sunucu açıldığından beri sorulan ekin: %s, soğuğun durdurduğu: %s.",
+  "command.fts_geology.volcanic_winter.crops": "Sunucu açıldığından beri sorulan ekin: %s, soğuğun durdurduğu: %s, korunan (cam altında ya da kaplıca yanında): %s.",
   "command.fts_geology.volcanic_winter.start": "Burada %s yıl sürecek bir volkanik kış başladı.",
   "command.fts_geology.volcanic_winter.stop": "Volkanik kış sona erdirildi.",
   "command.fts_geology.volcanic_winter.skip": "Volkanik kış %s gün ilerletildi (%s. yıl).",
