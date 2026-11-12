@@ -32,7 +32,7 @@ import net.neoforged.api.distmarker.Dist;
  */
 public record EruptionPacket(BlockPos summit, byte phase, float magnitude, float windX, float windZ,
                              boolean ashfall, long[] fumaroles, int age, int left, boolean explosive, float unrest,
-                             boolean plinian, int blasts) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
+                             boolean plinian, int blasts, byte style) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
 
     public static final Type<EruptionPacket> TYPE = new Type<>(
             net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(com.jeladastudios.ftsgeology.GeysersMod.MODID, "eruption"));
@@ -44,7 +44,10 @@ public record EruptionPacket(BlockPos summit, byte phase, float magnitude, float
         return TYPE;
     }
 
-
+    /** How it erupts (EruptionStyle), from the byte it is told by. */
+    public com.jeladastudios.ftsgeology.volcano.EruptionStyle eruptionStyle() {
+        return com.jeladastudios.ftsgeology.volcano.EruptionStyle.byId(style);
+    }
 
     /** How far out ash settles thickly enough to lie, blocks. */
     public static double ashReach(double magnitude) {
@@ -74,12 +77,13 @@ public record EruptionPacket(BlockPos summit, byte phase, float magnitude, float
         buf.writeFloat(p.unrest);
         buf.writeBoolean(p.plinian);
         buf.writeVarInt(p.blasts);
+        buf.writeByte(p.style);
     }
 
     public static EruptionPacket decode(FriendlyByteBuf buf) {
         return new EruptionPacket(buf.readBlockPos(), buf.readByte(), buf.readFloat(), buf.readFloat(),
                 buf.readFloat(), buf.readBoolean(), buf.readLongArray(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean(),
-                buf.readFloat(), buf.readBoolean(), buf.readVarInt());
+                buf.readFloat(), buf.readBoolean(), buf.readVarInt(), buf.readByte());
     }
 
     public static void handle(EruptionPacket p, net.neoforged.neoforge.network.handling.IPayloadContext ctx) {

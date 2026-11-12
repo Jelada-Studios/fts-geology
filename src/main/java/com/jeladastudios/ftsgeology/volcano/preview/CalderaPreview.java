@@ -157,6 +157,8 @@ public final class CalderaPreview {
         CalderaPreviewPacket running = ACTIVE.get(level);
         if (running != null && level.getGameTime() - running.startTick() < running.profile().duration()) return false;
         BlockPos origin = beginPlinian(level, summit, summit.getY(), 0, true, null);
+        // Its own lesser winter (its scene called off calls the winter off with it, as Yellowstone's).
+        VolcanicWinter.beginPlinian(level, origin, level.getGameTime() + EruptionProfile.PLINIAN.ignition());
         GeysersMod.LOGGER.info("Plinian eruption of the volcano at {}", origin);
         return true;
     }

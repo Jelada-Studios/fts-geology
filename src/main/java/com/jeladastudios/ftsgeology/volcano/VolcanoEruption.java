@@ -33,25 +33,47 @@ public final class VolcanoEruption {
 
     /** Per-tick eruption spectacle: fire fountain particles, the odd bomb, ambient roar. */
     public static void tickEruption(ServerLevel level, BlockPos summit, int magnitude, int craterR, int eruptionTicks) {
+        tickEruption(level, summit, magnitude, craterR, eruptionTicks, EruptionStyle.VULCANIAN, true);
+    }
+
+    /**
+     * The same by the volcano's style (EruptionStyle): a style that bursts throws its bombs in its bursts
+     * ({@link #burst}); one that does not (a shield's fountain) drops a clot of spatter by its vent now and then, while
+     * {@code bombs} (its eruption's budget of them is not spent).
+     *
+     * @return whether a clot was thrown
+     */
+    public static boolean tickEruption(ServerLevel level, BlockPos summit, int magnitude, int craterR, int eruptionTicks,
+                                       EruptionStyle style, boolean bombs) {
         // The fountain, the smoke column and the booms are the client's, from the state the core sends; see ClientEruptions.
 
-        int bombs = GeyserConfig.VOLCANO_BOMBS_PER_ERUPTION.get();
-        int eruptTicks = Math.max(1, GeyserConfig.VOLCANO_ERUPT_TICKS.get());
-        // Space the bombs roughly evenly across the eruption.
-        int interval = Math.max(2, eruptTicks / Math.max(1, bombs));
-        if (eruptionTicks % interval == 0) {
-            throwBomb(level, summit, magnitude, craterR);
-        }
+        boolean clot = bombs && !style.bursts() && eruptionTicks % SPATTER_EVERY == 0;
+        if (clot) throwBomb(level, summit, magnitude, craterR, style.reach);
 
-        ashfall(level, summit, magnitude);
+        // Ash by its style: a fountain of lava lays next to none.
+        if (level.random.nextDouble() < style.ash) ashfall(level, summit, magnitude);
         if (eruptionTicks % 100 == 0) com.jeladastudios.ftsgeology.advancement.GeologyTrigger.awardNear(level, summit.getX(), summit.getZ(), 200, "eruption");
         // The mountain shakes while it is going off, and much less far out than a quake does: an
         // eruption is felt on its own slopes, not across a county.
         if (eruptionTicks % 5 == 0) {
             com.jeladastudios.ftsgeology.network.ModNetwork.shakeNear(level,
                     summit.getX(), summit.getZ(), 40 + magnitude * 6.0,
-                    0.35f + magnitude / 22.0f, 20);
+                    (float) ((0.35f + magnitude / 22.0f) * style.shake), 20);
         }
+        return clot;
+    }
+
+    /** Ticks between the clots of spatter a lava fountain drops by its vent. */
+    private static final int SPATTER_EVERY = 100;
+
+    /**
+     * One burst of a volcano that erupts in bursts: its bombs thrown together, near for a Strombolian burst and far for a
+     * Vulcanian blast, and the mountain jolted. The client draws and sounds it from the core's count of them.
+     */
+    public static void burst(ServerLevel level, BlockPos summit, int magnitude, int craterR, EruptionStyle style, int n) {
+        for (int i = 0; i < n; i++) throwBomb(level, summit, magnitude, craterR, style.reach);
+        com.jeladastudios.ftsgeology.network.ModNetwork.shakeNear(level, summit.getX(), summit.getZ(), 60 + magnitude * 8.0,
+                (float) ((0.6f + magnitude / 18.0f) * style.shake), 14);
     }
 
     // === Ash ================================================================
@@ -236,8 +258,13 @@ public final class VolcanoEruption {
      * where it lands. Most fall within a crater's width or two of the rim, the odd one far down the mountain.
      */
     public static void throwBomb(ServerLevel level, BlockPos summit, int magnitude, int craterR) {
+        throwBomb(level, summit, magnitude, craterR, 1.0);
+    }
+
+    /** The same, its reach past the rim {@code reach} times as far (EruptionStyle). */
+    public static void throwBomb(ServerLevel level, BlockPos summit, int magnitude, int craterR, double reach) {
         double inner = craterR + 4;
-        double outer = inner + BOMB_REACH * (6 + magnitude) * GeyserConfig.VOLCANO_BOMB_REACH.get();
+        double outer = inner + Math.max(3.0, BOMB_REACH * (6 + magnitude) * GeyserConfig.VOLCANO_BOMB_REACH.get() * reach);
         double d = inner + (outer - inner) * Math.pow(level.random.nextDouble(), 1.5);
         double a = level.random.nextDouble() * Math.PI * 2;
         int tx = summit.getX() + (int) Math.round(Math.cos(a) * d);

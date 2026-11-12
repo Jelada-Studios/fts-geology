@@ -79,9 +79,15 @@ public final class ClientEruptions {
         if (level == null) return;
         Active was = ACTIVE.get(p.summit());
         // A new steam blast of a waking volcano: drawn as it is told (the first heard only counts them).
-        if (was != null && (p.phase() == 3 || p.phase() == 1) && p.blasts() > was.state().blasts()) {
+        // (Any change of the count: the core's starts again from nothing when it is loaded anew.)
+        if (was != null && (p.phase() == 3 || p.phase() == 1) && p.blasts() != was.state().blasts()) {
             Minecraft mc = Minecraft.getInstance();
             VolcanoSigns.blast(level, p, particleSetting(mc), Math.min(DRAW_RANGE, mc.gameRenderer.getDepthFar()));
+        }
+        // A burst of an erupting one (EruptionStyle): the same way.
+        if (was != null && p.phase() == 2 && p.blasts() != was.state().blasts()) {
+            Minecraft mc = Minecraft.getInstance();
+            VolcanoSigns.burst(level, p, particleSetting(mc), Math.min(DRAW_RANGE, mc.gameRenderer.getDepthFar()));
         }
         if (p.phase() == 0) ACTIVE.remove(p.summit());
         // The core stops beating when its chunk falls out of the range blocks tick in: the eruption it told of goes on.
@@ -162,7 +168,8 @@ public final class ClientEruptions {
             double align = dist < 1 ? 1.0 : ((eye.x - sx) / dist) * p.windX() + ((eye.z - sz) / dist) * p.windZ();
             double lobe = 0.15 + 0.85 * Math.pow((align + 1.0) * 0.5, 2.2);
             double thick = dist < reach ? 0.35 + 0.65 * (1.0 - dist / reach) : 0.35 * tail(dist, reach, haze);
-            most = Math.max(most, Math.min(1.0, 1.1 * lobe * thick));
+            // As thick as its style throws ash: a lava fountain's air stays all but clear.
+            most = Math.max(most, Math.min(1.0, 1.1 * lobe * thick) * Math.min(1.0, p.eruptionStyle().ash));
         }
         for (FlowView v : FLOWS.values()) {
             int i = 0;
@@ -259,6 +266,7 @@ public final class ClientEruptions {
         if (dist > drawn) return;
         double lod = setting * (dist < 96 ? 1.0 : dist < 256 ? 0.55 : 0.3);
         double wx = p.windX(), wz = p.windZ();
+        com.jeladastudios.ftsgeology.volcano.EruptionStyle style = p.eruptionStyle();
 
         if (p.phase() == 3) {
             // Restless: a plume off the crater, and the fumaroles smoking harder than they do asleep; both grow as it
@@ -275,7 +283,8 @@ public final class ClientEruptions {
                             0.3, 0.2, rng, wx * 0.02, 0.2, wz * 0.02);
                 }
             }
-            VolcanoSigns.ashPuffs(level, p, sx, sy, sz, lod, setting, rng);
+            // A shield's waking shows no ash: its magma lets its gas go quietly.
+            if (style != com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) VolcanoSigns.ashPuffs(level, p, sx, sy, sz, lod, setting, rng);
             return;
         }
         if (p.phase() == 1) {
@@ -290,21 +299,23 @@ public final class ClientEruptions {
                             0.3, 0.2, rng, wx * 0.02, 0.2, wz * 0.02);
                 }
             }
-            VolcanoSigns.ashPuffs(level, p, sx, sy, sz, lod, setting, rng);
+            if (style != com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) VolcanoSigns.ashPuffs(level, p, sx, sy, sz, lod, setting, rng);
             return;
         }
 
-        boolean clouds = p.explosive() && ClientConfig.ERUPTION_CLOUDS.get();
+        // Only a Vulcanian eruption's column billows into cloud; a fountain's and a Strombolian's is a thin plume.
+        boolean clouds = style == com.jeladastudios.ftsgeology.volcano.EruptionStyle.VULCANIAN && ClientConfig.ERUPTION_CLOUDS.get();
         // From far off small puffs are specks: big ones hold the shape instead.
         boolean big = clouds && dist > 256;
-        // The throat, black and dense, so the column grows out of something already thick.
-        if (!big) spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 6 * lod, sx, sy + 2.5, sz, 1.6, 1.2, rng, wx * 0.03, 0.22, wz * 0.03);
+        // The throat, black and dense, so the column grows out of something already thick; thin over a lava fountain.
+        if (!big) spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 6 * lod * Math.max(0.25, style.ash), sx, sy + 2.5, sz, 1.6, 1.2, rng, wx * 0.03, 0.22, wz * 0.03);
 
-        boom(level, p, sx, sy, sz, dist, rng);
-        if (dist < 400) fountain(level, p, sx, sy, sz, lod, rng);
+        // Between its blasts a Vulcanian vent still booms; the others are heard at their bursts, a fountain as a roar.
+        if (style == com.jeladastudios.ftsgeology.volcano.EruptionStyle.VULCANIAN) boom(level, p, sx, sy, sz, dist, rng);
+        if (dist < 400) fountain(level, p, style, sx, sy, sz, lod, rng);
 
-        // It takes the column some twenty seconds to climb; a volcano that only pours lava has a low one.
-        double full = Math.min(30 + p.magnitude() * 20, level.getMaxBuildHeight() - sy - 2) * (p.explosive() ? 1.0 : 0.35);
+        // It takes the column some twenty seconds to climb; how high is its style's.
+        double full = Math.min(30 + p.magnitude() * 20, level.getMaxBuildHeight() - sy - 2) * style.column;
         double climbed = Math.min(1.0, 0.2 + 0.8 * age / COLUMN_CLIMB);
         int height = (int) (full * climbed);
         if (clouds && height >= 40 && climbed > 0.6) {
@@ -345,11 +356,14 @@ public final class ClientEruptions {
             if (dist <= haze) {
                 double align = dist < 1 ? 1.0 : ((eye.x - sx) / dist) * wx + ((eye.z - sz) / dist) * wz;
                 double far = dist < reach ? 1.0 : tail(dist, reach, haze);
-                spawn(level, ModParticles.ASH_FLAKE.get(), 3.0 * setting * far * (0.25 + 0.75 * (align + 1.0) * 0.5),
+                spawn(level, ModParticles.ASH_FLAKE.get(), 3.0 * style.ash * setting * far * (0.25 + 0.75 * (align + 1.0) * 0.5),
                         eye.x, eye.y + 9, eye.z, 12.0, 5.0, rng, wx * 0.05, -0.03, wz * 0.05);
             }
         }
     }
+
+    /** The fastest a lava spatter is thrown up, blocks a tick: one thrown faster is still climbing when it goes out. */
+    static final double SPATTER_FASTEST = 1.7;
 
     /** The ticks a column takes to reach its height. */
     private static final int COLUMN_CLIMB = 400;
@@ -367,11 +381,24 @@ public final class ClientEruptions {
                 reach / 16.0f, 0.45f + rng.nextFloat() * 0.1f, true);
     }
 
-    /** Lava thrown up out of the crater, the higher the bigger the mountain. */
-    private static void fountain(ClientLevel level, EruptionPacket p, double sx, double sy, double sz, double lod, RandomSource rng) {
-        double up = (p.explosive() ? 0.9 : 0.6) + Math.min(0.5, p.magnitude() * 0.02);
-        double wide = p.explosive() ? 0.09 : 0.05;
-        int n = (int) (8 * lod) + (rng.nextDouble() < 8 * lod - (int) (8 * lod) ? 1 : 0);
+    /**
+     * Lava thrown up out of the crater, the higher the bigger the mountain: by its style a standing fountain many times
+     * as high and as thick (a shield's), a low spray between bursts (a Strombolian cone's), or a little at the foot of
+     * an ash column (a Vulcanian vent's).
+     */
+    private static void fountain(ClientLevel level, EruptionPacket p, com.jeladastudios.ftsgeology.volcano.EruptionStyle style,
+                                 double sx, double sy, double sz, double lod, RandomSource rng) {
+        boolean standing = style == com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN;
+        // No faster than a spatter comes back down within its life, or the fountain's top is a ceiling it blinks out at.
+        double up = Math.min(SPATTER_FASTEST, ((standing ? 0.6 : 0.9) + Math.min(0.5, p.magnitude() * 0.02)) * style.fountain);
+        double wide = standing ? 0.05 : 0.09;
+        double thick = 8 * lod * (standing ? 3.0 : style.fountain);
+        int n = (int) thick + (rng.nextDouble() < thick - (int) thick ? 1 : 0);
+        // A standing fountain roars: the low rush of it, now and then, for those near.
+        if (standing && level.getGameTime() % 50L == 0L) {
+            level.playLocalSound(sx, sy, sz, net.minecraft.sounds.SoundEvents.LAVA_AMBIENT, net.minecraft.sounds.SoundSource.BLOCKS,
+                    8.0f, 0.5f + rng.nextFloat() * 0.2f, true);
+        }
         for (int i = 0; i < n; i++) {
             level.addParticle(ModParticles.LAVA_SPATTER.get(), true, sx + rng.nextGaussian() * 0.8, sy + rng.nextDouble(),
                     sz + rng.nextGaussian() * 0.8, rng.nextGaussian() * wide, up * (0.45 + rng.nextDouble() * 0.55),
