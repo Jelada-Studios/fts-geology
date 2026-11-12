@@ -363,6 +363,12 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         /** Each column's top of the magma under Yellowstone's caldera (ReliefYellowstone.magmaTop), read once. */
         private final int[] magma = new int[256];
         private final boolean yellowstone;
+        /**
+         * Whether the rock over that magma is the caldera's own (CalderaRock, CALDERA_CAVES), and each column's upflow
+         * strength for it, read once; a float so that two sections laying the column side by side never see half of one.
+         */
+        private final boolean aureole;
+        private final float[] upflow = new float[256];
         /** The magma conduits that reach this chunk (ReliefMagma), nearly always none. */
         private final ReliefMagma.Conduit[] conduits;
 
@@ -379,6 +385,9 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
             // Only a chunk that may lie over the magma under Yellowstone's caldera asks after it.
             double[] l = ReliefYellowstone.enabled() ? ReliefYellowstone.local(minX + 8, minZ + 8) : null;
             this.yellowstone = l != null && l[2] < 0.9;
+            this.aureole = yellowstone && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                    com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CALDERA_CAVES);
+            java.util.Arrays.fill(upflow, Float.NaN);
             this.conduits = l != null && l[2] < 1.6 ? ReliefMagma.near(minX, minZ) : new ReliefMagma.Conduit[0];
         }
 
@@ -399,6 +408,16 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
             if (conduits.length > 0) {
                 BlockState c = ReliefMagma.at(conduits, x, y, z, top[k]);
                 if (c != null) return c;
+            }
+            // The rock the lens has baked and bleached over it, and the upflow zones that climb from it to the hot
+            // ground: before the country's own sequence, which knows nothing of either.
+            if (aureole) {
+                if (magma[k] == Integer.MAX_VALUE) magma[k] = ReliefYellowstone.magmaTop(x, z);
+                float up = upflow[k];
+                if (up != up) upflow[k] = up = (float) CalderaRock.upflowAt(x, z);
+                int gap = magma[k] == Integer.MIN_VALUE ? Integer.MAX_VALUE : y - magma[k];
+                BlockState r = CalderaRock.at(x, y, z, gap, up);
+                if (r != null) return r;
             }
             if (lithology) {
                 var c = columns[k];

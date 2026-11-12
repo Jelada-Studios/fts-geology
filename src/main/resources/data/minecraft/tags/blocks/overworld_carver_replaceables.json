@@ -3,6 +3,8 @@
   "values": [
     "minecraft:basalt",
     "minecraft:smooth_basalt",
-    "minecraft:blackstone"
+    "minecraft:blackstone",
+    "fts_geology:sinter",
+    "fts_geology:native_sulfur"
   ]
 }
