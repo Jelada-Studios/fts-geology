@@ -3,90 +3,99 @@ package com.jeladastudios.ftsgeology.volcano;
 import com.jeladastudios.ftsgeology.util.ValueNoise;
 
 /**
- * The floor of a sleeping stratovolcano's crater, as rock standing on its crusted lake (CRATER_DOMES). The lake crusted
- * over was a level disc from wall to wall, which no crater floor is. A real one holds what has come into it since the
- * last eruption: a lava dome, the stiff last lava squeezed up over the vent as a steep craggy mound; talus, the wall's
- * own rock fallen to its foot in fans; and a floor of ash and blocks that lies in low heaps.
+ * The inside of a sleeping stratovolcano's crater (CRATER_DOMES), as rock on its crusted lake and a roughening of its
+ * walls. The lake crusted over was a level disc from wall to wall, and the funnel over it came down in even rings, a
+ * step every few blocks all the way round: an amphitheatre, not a crater. A real floor is uneven: low rises of ash and
+ * blocks here, flats there, the wall's own rock fallen to its foot in fans; and its walls are slopes of broken rock
+ * that no two bearings share.
  *
- * <p>Pure: how many blocks stand on the crust at a column, and what they are, from the crater's place and size alone.
- * The crust itself is not moved, since the core opens those cells again when the volcano wakes.</p>
+ * <p>(A lava dome stood in the middle of most at first, a round mound of pale rock: the owner found it a ball of stone
+ * set down in the crater, and it is gone.)</p>
+ *
+ * <p>Pure: how many blocks stand on the crust at a column and what they are, and how far a column of the wall is
+ * raised or cut down, from the crater's place and size alone. The crust itself is not moved, since the core opens those
+ * cells again when the volcano wakes.</p>
  */
 final class CraterFloor {
 
     private CraterFloor() {}
 
-    /** What stands at a column: the plain floor, fallen rock, or the dome. */
-    static final byte FLOOR = 0, TALUS = 1, DOME = 2;
+    /** What stands at a column: the plain floor, a rise of the floor, or fallen rock. */
+    static final byte FLOOR = 0, RISE = 1, TALUS = 2;
 
-    /** Of every hundred craters, how many hold a dome; and the least lake radius that has room for one. */
-    static final int DOME_SHARE = 60, DOME_ROOM = 3;
-    /** A dome's radius as a share of the lake's, least and spread; its height as a share of its radius, least and spread. */
-    static final double DOME_R = 0.5, DOME_R_SPREAD = 0.2, DOME_H = 0.45, DOME_H_SPREAD = 0.25;
-    /** The tallest a dome stands, and how far under the crater's rim it has to stay. */
-    static final int DOME_TALLEST = 9, RIM_CLEAR = 2;
-    /** How steep a dome's side is: the power its height falls by from the middle out. Two would be a smooth hill. */
-    static final double DOME_POWER = 2.6;
-    /** The tallest a talus fan stands at the wall, its width at its widest as a share of the lake's radius. */
-    static final int TALUS_TALLEST = 3;
+    /** The highest the floor's rises stand, and a talus fan at the wall; how far under the crater's rim both stay. */
+    static final int RISE_TALLEST = 4, TALUS_TALLEST = 5, RIM_CLEAR = 2;
+    /** A talus fan's width at its widest, as a share of the lake's radius. */
     static final double TALUS_WIDTH = 0.38;
+    /** The share of the floor's noise left flat: the rises stand over it. Of the lake's disc about two fifths stay bare. */
+    static final double FLAT = 0.05;
+    /** The most a column of the wall is raised or cut down, blocks. */
+    static final int ROUGH = 2;
+    /**
+     * How steeply the wall climbs from the floor, blocks up a block out: this over most of the way round, and up to
+     * {@link #STEEPEST} on the few bearings where a crag is left standing.
+     */
+    static final double GENTLEST = 0.7, STEEPEST = 1.5;
 
     /**
      * One crater's floor.
      *
      * @param cx,cz   the crater's middle
      * @param poolR   the radius of its crusted lake
-     * @param dome    whether it holds a dome
-     * @param ox,oz   the dome's middle, from the crater's
-     * @param domeR   the dome's radius
-     * @param domeH   its height at its middle
+     * @param swell   how far across the floor's rises are, blocks
      * @param fans    how many talus fans stand round the wall
      * @param phase   where round the wall the first stands
      * @param tallest the most any column may rise
      */
-    record Shape(int cx, int cz, int poolR, boolean dome, double ox, double oz, double domeR, int domeH, int fans,
-                 double phase, int tallest) {
+    record Shape(int cx, int cz, int poolR, double swell, int fans, double phase, int tallest) {
 
         /** The most blocks any column of it stands over the crust. */
         int highest() {
-            return Math.max(dome ? Math.min(tallest, domeH + 1) : 0, Math.min(tallest, TALUS_TALLEST + 1));
+            return Math.min(tallest, Math.max(RISE_TALLEST, TALUS_TALLEST) + 1);
         }
     }
 
     /** A crater's floor from its place, its lake's radius and how deep its funnel is. */
     static Shape of(int cx, int cz, int poolR, int depth) {
         long h = mix(cx * 341873128712L ^ cz * 132897987541L ^ 0x62C0A7E5L);
-        double u1 = unit(h), u2 = unit(h >>> 12), u3 = unit(h >>> 24), u4 = unit(h >>> 36), u5 = unit(h >>> 48);
-        int tallest = Math.max(1, depth - RIM_CLEAR);
-        boolean dome = poolR >= DOME_ROOM && Math.floorMod(h >>> 5, 100) < DOME_SHARE;
-        double domeR = Math.max(2.0, poolR * (DOME_R + DOME_R_SPREAD * u1));
-        // Off the middle as far as the lake leaves it room, so it does not sit as a bull's eye in every crater.
-        double room = Math.max(0.0, poolR - domeR - 1.0) * 0.8 * u3, bearing = u2 * Math.PI * 2;
-        int domeH = (int) Math.max(2, Math.min(Math.min(DOME_TALLEST, tallest), Math.round(domeR * (DOME_H + DOME_H_SPREAD * u4))));
-        return new Shape(cx, cz, poolR, dome, Math.cos(bearing) * room, Math.sin(bearing) * room, domeR, domeH,
-                2 + (int) Math.floorMod(h >>> 9, 3), u5 * Math.PI * 2, tallest);
+        // Rises several to a floor, whatever its size: one swell as wide as the lake left some floors all flat and
+        // raised others whole. Never so small that they read as speckle.
+        double swell = Math.max(5.0, Math.min(11.0, poolR * (0.26 + 0.1 * unit(h))));
+        return new Shape(cx, cz, poolR, swell, 2 + (int) Math.floorMod(h >>> 9, 3), unit(h >>> 48) * Math.PI * 2,
+                Math.max(1, depth - RIM_CLEAR));
     }
 
     /** How many blocks stand on the crust at a column, {@code dx}, {@code dz} from the crater's middle. */
     static int rise(Shape s, int dx, int dz) {
-        return Math.max(Math.max(domeRise(s, dx, dz), talusRise(s, dx, dz)), heap(s, dx, dz));
+        return Math.max(floorRise(s, dx, dz), talusRise(s, dx, dz));
     }
 
     /** What the column's rock is; the plain floor where nothing stands on it. */
     static byte kind(Shape s, int dx, int dz) {
-        int dome = domeRise(s, dx, dz), talus = talusRise(s, dx, dz);
-        if (dome > 0 && dome >= talus) return DOME;
-        return talus > 0 ? TALUS : FLOOR;
+        int floor = floorRise(s, dx, dz), talus = talusRise(s, dx, dz);
+        if (talus > 0 && talus >= floor) return TALUS;
+        return floor > 0 ? RISE : FLOOR;
     }
 
-    /** The dome and the ring of blocks fallen from it, which counts as talus. */
-    private static int domeRise(Shape s, int dx, int dz) {
-        if (!s.dome || !inLake(s, dx, dz)) return 0;
-        double d = Math.hypot(dx - s.ox, dz - s.oz);
-        if (d >= s.domeR) return 0;
-        // Craggy, never a smooth cap: the noise is in whole blocks and as large as the dome's own slope near its top.
-        double crag = ValueNoise.noise(s.cx + dx, s.cz + dz, 2.5) * 1.1;
-        double h = s.domeH * (1.0 - Math.pow(d / s.domeR, DOME_POWER)) + crag;
-        return (int) Math.max(1, Math.min(s.tallest, Math.round(h)));
+    /**
+     * The floor's own relief: broad low rises with flats between them, a second, finer unevenness on the rises, and
+     * here and there a block or two fallen out on the flat.
+     */
+    private static int floorRise(Shape s, int dx, int dz) {
+        if (!inLake(s, dx, dz)) return 0;
+        int x = s.cx + dx, z = s.cz + dz;
+        double broad = ValueNoise.noise(x, z, s.swell) - FLAT;
+        if (broad <= 0) {
+            // The flat: bare crust but for a lone block now and then.
+            return ValueNoise.noise(x + 7717, z - 3331, 1.6) > 0.82 ? 1 : 0;
+        }
+        double h = broad * (RISE_TALLEST + 3.0) + 0.7 * ValueNoise.noise(x - 919, z + 4421, 3.0);
+        return (int) Math.max(0, Math.min(Math.min(s.tallest, RISE_TALLEST), Math.round(h)));
+    }
+
+    /** How strongly a talus fan stands on a bearing, 0 between the fans to 1 in the middle of one. */
+    private static double fan(Shape s, double ang) {
+        return Math.max(0.0, Math.sin(s.fans * ang + s.phase));
     }
 
     private static int talusRise(Shape s, int dx, int dz) {
@@ -94,26 +103,62 @@ final class CraterFloor {
         int at = s.cx + dx, az = s.cz + dz;
         double d = Math.hypot(dx, dz), ang = Math.atan2(dz, dx);
         // Fans: tall and wide at some bearings, next to nothing between them.
-        double fan = Math.max(0.0, Math.sin(s.fans * ang + s.phase));
+        double fan = fan(s, ang);
         double width = 1.2 + s.poolR * TALUS_WIDTH * fan, tall = 1.0 + (TALUS_TALLEST - 1) * fan;
         double in = (s.poolR + 1.0 - d) / width;
         double h = in >= 1 ? 0 : tall * Math.pow(1.0 - Math.max(0.0, in), 1.4) + 0.4 * ValueNoise.noise(at, az, 3.0);
-        // And the blocks fallen off the dome, a ring a block or two wide at its foot.
-        if (s.dome) {
-            double dd = Math.hypot(dx - s.ox, dz - s.oz);
-            if (dd >= s.domeR && dd < s.domeR + 1.8 && ValueNoise.noise(at, az, 2.0) > -0.25) h = Math.max(h, 1.0);
-        }
-        return (int) Math.max(0, Math.min(s.tallest, Math.round(h)));
-    }
-
-    /** The low heaps of the plain floor. */
-    private static int heap(Shape s, int dx, int dz) {
-        return inLake(s, dx, dz) && ValueNoise.noise(s.cx + dx, s.cz + dz, 5.0) > 0.42 ? 1 : 0;
+        return (int) Math.max(0, Math.min(Math.min(s.tallest, TALUS_TALLEST), Math.round(h)));
     }
 
     /** The crusted lake and the ring of shore round it: the level ground the funnel's walls stand on. */
     static boolean inLake(Shape s, int dx, int dz) {
         return dx * dx + dz * dz <= (s.poolR + 1) * (s.poolR + 1);
+    }
+
+    /**
+     * How far a column of the crater's wall is raised (over 0) or cut down (under it), blocks: the even rings of the
+     * funnel broken into an uneven slope. Nothing on the lake and its shore, coming in over the first blocks of the
+     * wall, and fading out past the rim at {@code rimR} so the mountain's flank outside is left as it is.
+     */
+    static int rough(Shape s, int dx, int dz, double rimR) {
+        double d = Math.hypot(dx, dz), from = s.poolR + 2.0;
+        if (d <= from || d >= rimR + 3.0) return 0;
+        double in = Math.min(1.0, (d - from) / 2.5), out = Math.min(1.0, (rimR + 3.0 - d) / 3.0);
+        int x = s.cx + dx, z = s.cz + dz;
+        double n = 1.5 * ValueNoise.noise(x + 311, z - 173, 6.0) + 0.9 * ValueNoise.noise(x - 431, z + 977, 2.5);
+        return (int) Math.max(-ROUGH, Math.min(ROUGH, Math.round(n * in * out)));
+    }
+
+    /**
+     * The most a column of the wall may stand over the crust, blocks; {@link Integer#MAX_VALUE} well inside the lake,
+     * where the wall never is (the funnel's own outline wanders in and out of the lake's circle by a sixth of its
+     * radius, so near the shore a column may be either). The funnel came down to the lake as a pit: its lowest steps are all as wide as the lake, so the
+     * last third of the descent and more was one sheer face all the way round. The wall is cut back to a slope that
+     * climbs from the talus at its foot, gentle over most bearings and steep on a few, so a crag still stands here
+     * and there; where the wall is lower than that already it is left.
+     */
+    static int cap(Shape s, int dx, int dz) {
+        double d = Math.hypot(dx, dz), out = Math.max(0.0, d - (s.poolR + 1.0));
+        if (d < 0.75 * (s.poolR + 1.0)) return Integer.MAX_VALUE;
+        double ang = Math.atan2(dz, dx);
+        // By the bearing, read round a ring so that it has no seam: mostly gentle, a crag where the noise peaks.
+        double n = 0.5 + 0.5 * ValueNoise.noise(s.cx + (int) Math.round(Math.cos(ang) * 37), s.cz + (int) Math.round(Math.sin(ang) * 37), 11.0);
+        double slope = GENTLEST + (STEEPEST - GENTLEST) * n * n * n;
+        // From the top of the talus at its foot, so a fan runs on up into the wall behind it.
+        double foot = 2.0 + Math.min(s.tallest, TALUS_TALLEST - 1) * fan(s, ang);
+        double h = foot + slope * out + ValueNoise.noise(s.cx + dx - 2221, s.cz + dz + 1543, 4.0);
+        return (int) Math.max(1, Math.round(h));
+    }
+
+    /**
+     * How high fallen rock lies at the wall's foot outside the lake's circle, blocks over the floor: where the funnel's
+     * lowest step lobes out past the shore its floor ran level right up to the wall, a bare strip between the talus on
+     * the lake and the wall behind it. Two blocks under the slope the wall is cut to, so the one runs up into the other.
+     */
+    static int apron(Shape s, int dx, int dz) {
+        if (inLake(s, dx, dz)) return 0;
+        int cap = cap(s, dx, dz);
+        return cap == Integer.MAX_VALUE ? 0 : Math.max(0, cap - 2);
     }
 
     private static long mix(long z) {

@@ -33,7 +33,7 @@ final class DormantCrater {
                 && WorldgenRevision.has(WorldgenRevision.DORMANT_CRATERS);
     }
 
-    /** Whether its floor is shaped as well: a dome, talus and heaps on the crust, and a field of fumaroles (CRATER_DOMES). */
+    /** Whether its inside is shaped as well: rises and talus on the crust, its walls roughened, a field of fumaroles (CRATER_DOMES). */
     static boolean shaped(Ctx c) {
         return applies(c) && WorldgenRevision.has(WorldgenRevision.CRATER_DOMES);
     }
@@ -62,6 +62,14 @@ final class DormantCrater {
                         && level.getBlockState(m.set(x, floorY + 1, z)).isAir()) {
                     VolcanoSummit.setRock(level, m.set(x, floorY, z).immutable(), talusRock(m, true, cold));
                 }
+                // And banked up against the wall behind it (CraterFloor.apron), on the pit's own floor only.
+                int apron = CraterFloor.apron(s, dx, dz);
+                if (apron > 0 && !level.getBlockState(m.set(x, floorY, z)).isAir()) {
+                    for (int k = 1; k <= apron; k++) {
+                        if (!level.getBlockState(m.set(x, floorY + k, z)).isAir()) break;
+                        VolcanoSummit.setRock(level, m.immutable(), talusRock(m, k == apron, cold));
+                    }
+                }
                 continue;
             }
             int rise = CraterFloor.rise(s, dx, dz);
@@ -85,32 +93,74 @@ final class DormantCrater {
     private static final int FIELD_MOST = 7, FIELD_APART = 2;
 
     /**
-     * The crater's fumaroles, in a field rather than three anywhere on the floor: round the foot of the dome where there
-     * is one, since the gas comes up its side; without one, gathered on one side of the floor. Each stands on a cell of
-     * the crust itself, as they always have.
+     * One row of the crater's wall roughened, {@code dx} from its middle: each column raised or cut down a block or two
+     * by the place (CraterFloor.rough), so the funnel's even rings come down as a broken slope. Run after the crater is
+     * sealed and before its floor is shaped and its rock gone over.
+     */
+    static void roughRow(ServerLevel level, Ctx c, int dx) {
+        if (!shaped(c)) return;
+        CraterFloor.Shape s = shape(c);
+        double rimR = c.craterR * 1.18;
+        int r = roughReach(c), floorY = c.summitY - VolcanoSummit.funnelDepth(c);
+        if (Math.abs(dx) > r) return;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dz = -r; dz <= r; dz++) {
+            int by = CraterFloor.rough(s, dx, dz, rimR), cap = CraterFloor.cap(s, dx, dz);
+            // Nothing asked of a column neither roughened nor near enough the lake to stand over the slope.
+            if (by == 0 && (cap == Integer.MAX_VALUE || cap >= c.summitY + 2 - floorY)) continue;
+            int x = c.x + dx, z = c.z + dz, y = c.summitY + 2;
+            while (y > floorY && level.getBlockState(m.set(x, y, z)).isAir()) y--;
+            // A layer of snow or a plant on the wall goes with what is done to it.
+            if (y > floorY && level.getBlockState(m.set(x, y, z)).canBeReplaced()) {
+                VolcanoSummit.clearNatural(level, m.immutable());
+                y--;
+            }
+            // Open down to the floor (the lake's own air), or something that is not the wall's rock: left.
+            if (y <= floorY + 1 || !paintable(level.getBlockState(m.set(x, y, z)))) continue;
+            // The sheer face over the lake cut back to a slope (CraterFloor.cap), then the slope roughened as the
+            // rest of the wall is, never back over it by more than a block.
+            if (cap != Integer.MAX_VALUE && y - floorY > cap) {
+                while (y - floorY > cap && y > floorY + 1) {
+                    if (!paintable(level.getBlockState(m.set(x, y, z)))) break;
+                    VolcanoSummit.clearNatural(level, m.immutable());
+                    y--;
+                }
+                by = Math.min(by, 1);
+            }
+            if (by == 0) continue;
+            if (by > 0) {
+                for (int k = 1; k <= by && y + k <= c.summitY + 1; k++) {
+                    VolcanoSummit.setRock(level, m.set(x, y + k, z).immutable(), Blocks.BLACKSTONE.defaultBlockState());
+                }
+            } else {
+                for (int k = 0; k < -by && y - k > floorY + 1; k++) VolcanoSummit.clearNatural(level, m.set(x, y - k, z).immutable());
+            }
+        }
+    }
+
+    /** How far from the crater's middle its wall is roughened: its rim and a little of the flank outside it. */
+    static int roughReach(Ctx c) {
+        return (int) Math.ceil(c.craterR * 1.18) + 3;
+    }
+
+    /**
+     * The crater's fumaroles, in a field rather than three anywhere on the floor: gathered on one side of it, on bare
+     * crust between the rises. Each stands on a cell of the crust itself, as they always have.
      */
     static void vents(ServerLevel level, Ctx c) {
         if (!shaped(c) || c.seal.isEmpty()) return;
         CraterFloor.Shape s = shape(c);
         int floorY = c.summitY - VolcanoSummit.funnelDepth(c), pool = s.poolR();
         net.minecraft.util.RandomSource rng = com.jeladastudios.ftsgeology.util.SiteDice.of(level);
-        int wanted = Math.min(FIELD_MOST, 3 + pool / 4 + (s.dome() ? 0 : 1)), placed = 0;
-        // Without a dome: a field a third of the way out, on the side its first talus fan does not stand.
+        int wanted = Math.min(FIELD_MOST, 4 + pool / 4), placed = 0;
+        // A field a third of the way out, on the side its first talus fan does not stand.
         double fx = Math.cos(s.phase() + Math.PI) * pool * 0.4, fz = Math.sin(s.phase() + Math.PI) * pool * 0.4;
         double spread = Math.max(2.5, pool * 0.3);
         java.util.List<BlockPos> mine = new java.util.ArrayList<>();
         for (int i = 0; i < wanted * 16 && placed < wanted; i++) {
-            double a = rng.nextDouble() * Math.PI * 2, d;
-            int dx, dz;
-            if (s.dome()) {
-                d = s.domeR() + 1.8 + rng.nextDouble() * 2.7;
-                dx = (int) Math.round(s.ox() + Math.cos(a) * d);
-                dz = (int) Math.round(s.oz() + Math.sin(a) * d);
-            } else {
-                d = Math.sqrt(rng.nextDouble()) * spread;
-                dx = (int) Math.round(fx + Math.cos(a) * d);
-                dz = (int) Math.round(fz + Math.sin(a) * d);
-            }
+            // Wider with every try that found no bare crust: the field's own place may lie under a rise.
+            double a = rng.nextDouble() * Math.PI * 2, d = Math.sqrt(rng.nextDouble()) * spread * (1.0 + i / (double) (wanted * 4));
+            int dx = (int) Math.round(fx + Math.cos(a) * d), dz = (int) Math.round(fz + Math.sin(a) * d);
             if (dx == 0 && dz == 0 || dx * dx + dz * dz > pool * pool || CraterFloor.rise(s, dx, dz) != 0) continue;
             BlockPos floor = new BlockPos(c.x + dx, floorY, c.z + dz);
             boolean near = false;
@@ -272,19 +322,10 @@ final class DormantCrater {
     /** The rock of a block standing on a shaped crater's crust. */
     private static BlockState floorState(CraterFloor.Shape s, BlockPos p, int dx, int dz, boolean top, boolean cold, int floorY) {
         byte kind = CraterFloor.kind(s, dx, dz);
-        if (kind == CraterFloor.DOME) return domeRock(p);
         if (kind == CraterFloor.TALUS) return talusRock(p, top, cold);
-        return floorRock(p, cold);
-    }
-
-    /**
-     * A dome's rock: the pale grey of stiff lava against the crater's dark wall, split by dark cracks that run down it,
-     * with patches gone to rubble. Bare under snow as well: it is the warmest ground in the crater.
-     */
-    private static BlockState domeRock(BlockPos p) {
-        double crack = ValueNoise.noise3D(p.getX(), p.getY(), p.getZ(), 2.5, 9.0), n = ValueNoise.noise3D(p.getX(), p.getY(), p.getZ(), 5.0, 4.0);
-        if (crack > 0.42) return Blocks.SMOOTH_BASALT.defaultBlockState();
-        return (n > 0.3 ? Blocks.TUFF : n < -0.5 ? Blocks.COBBLESTONE : Blocks.ANDESITE).defaultBlockState();
+        // A rise of the floor: the floor's own ash and rubble on top, dark rock under it.
+        if (top) return floorRock(p, cold);
+        return (ValueNoise.noise3D(p.getX(), p.getY(), p.getZ(), 4.0, 3.0) > 0.1 ? Blocks.TUFF : Blocks.BASALT).defaultBlockState();
     }
 
     /** Fallen rock: the wall's own, broken, with gravel between the blocks; snowed over where the crater is cold. */
