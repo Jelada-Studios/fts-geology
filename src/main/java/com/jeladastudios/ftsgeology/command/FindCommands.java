@@ -152,6 +152,11 @@ public final class FindCommands {
             return s == null ? null : new Hit((int) Math.floor(s[0]), (int) Math.floor(s[1]),
                     (int) Math.round(Math.hypot(s[0] - at.getX(), s[1] - at.getZ())));
         }
+        // The nearest pocket of Yellowstone's hot ground, for a test: none outside its caldera.
+        if (what.equals("hotcrust")) {
+            int[] p = com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.nearest(level, at.getX(), at.getZ(), 40);
+            return p == null ? null : new Hit(p[0], p[1], (int) Math.round(Math.hypot(p[0] - at.getX(), p[1] - at.getZ())));
+        }
         // Yellowstone: one to a relief world, at its seed's place.
         if (what.equals("yellowstone")) {
             var y = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.site();

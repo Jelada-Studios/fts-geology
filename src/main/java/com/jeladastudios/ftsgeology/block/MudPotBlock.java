@@ -24,6 +24,23 @@ public class MudPotBlock extends Block {
         super(properties);
     }
 
+    /**
+     * Boiling mud scalds what stands in it, on Yellowstone's hot ground (HOT_CRUST): the floor of a pocket under thin
+     * crust, bare or under its water. Once a second, and only when something stands on it.
+     */
+    @Override
+    public void stepOn(Level level, BlockPos pos, BlockState state, net.minecraft.world.entity.Entity entity) {
+        super.stepOn(level, pos, state, entity);
+        if (!(level instanceof net.minecraft.server.level.ServerLevel server) || level.getGameTime() % 20L != 0L
+                || !(entity instanceof net.minecraft.world.entity.LivingEntity living)) return;
+        if (!com.jeladastudios.ftsgeology.config.GeyserConfig.HOT_CRUST_SCALD.get()
+                || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.HOT_CRUST)) return;
+        double[] l = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.local(pos.getX(), pos.getZ());
+        if (l == null || l[2] >= 1.0) return;
+        com.jeladastudios.ftsgeology.eruption.SteamScald.hurt(server, living, 1.5f);
+    }
+
     @Override
     public void animateTick(BlockState state, Level level, BlockPos pos, RandomSource random) {
         // Nothing under a ceiling: a pot buried in the ground has nowhere to throw anything.

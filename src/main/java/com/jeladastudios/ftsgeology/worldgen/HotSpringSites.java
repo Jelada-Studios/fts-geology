@@ -150,7 +150,7 @@ public final class HotSpringSites {
                 : tg == Integer.MIN_VALUE ? "no ground" : Math.abs(tg - centre) > 2 ? "a different level " + (tg - centre)
                 : TerrainProbe.hasFluidAbove(level, tx, tz) ? "water" : besideRiver(tx, tz) ? "a river"
                 : lavaNear(level, tx, tg, tz, LAVA_CLEARANCE) ? "lava"
-                : ExplosionCraters.near(level, tx, tz, crackClearance(stage) + CRATER_GAP) ? "a crater"
+                : (ExplosionCraters.near(level, tx, tz, crackClearance(stage) + CRATER_GAP) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, tx, tz, crackClearance(stage) + CRATER_GAP)) ? "a crater"
                 : GiantPools.near(level, tx, tz, crackClearance(stage) + CRATER_GAP) ? "a giant pool"
                 : com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.reserved(tx, tz, crackClearance(stage)) ? "Yellowstone's named ground"
                 : null;
@@ -249,7 +249,7 @@ public final class HotSpringSites {
         int centre = TerrainProbe.groundY(level, x, z);
         int reach = crackClearance(stage) + 4;
         if (lavaNear(level, x, centre, z, LAVA_CLEARANCE)) return refused(x, z, "giant: lava near");
-        if (ExplosionCraters.near(level, x, z, reach)) return refused(x, z, "giant: an explosion crater");
+        if ((ExplosionCraters.near(level, x, z, reach) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, x, z, reach))) return refused(x, z, "giant: an explosion crater");
         SpringSourceBlockEntity be = openSpringAt(level, x, z, stage, stage);
         if (be == null) return false;
         int rills = layRills(level, List.of(be));
@@ -349,7 +349,7 @@ public final class HotSpringSites {
             if (!areaLoaded(level, (px - POOL_REACH) >> 4, (pz - POOL_REACH) >> 4,
                     (px + POOL_REACH) >> 4, (pz + POOL_REACH) >> 4)) { why = "an unloaded chunk within pool reach"; break; }
             // Not into an old explosion crater's water or rim (EXPLOSION_CRATERS): the pool and its shelf would cut it.
-            if (ExplosionCraters.near(level, px, pz, crackClearance(chainStage) + CRATER_GAP)) { why = "an explosion crater"; break; }
+            if ((ExplosionCraters.near(level, px, pz, crackClearance(chainStage) + CRATER_GAP) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, px, pz, crackClearance(chainStage) + CRATER_GAP))) { why = "an explosion crater"; break; }
             // Nor onto a giant pool's ground (GIANT_POOLS), built or not, so neither depends on which came first.
             if (GiantPools.near(level, px, pz, crackClearance(chainStage) + CRATER_GAP)) { why = "a giant pool"; break; }
             // Every pool is a mineral water line run to maturity: the same builder as after a quake.

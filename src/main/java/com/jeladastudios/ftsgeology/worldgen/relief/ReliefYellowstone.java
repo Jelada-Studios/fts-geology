@@ -146,6 +146,7 @@ public final class ReliefYellowstone {
             site = null;
             forSeed = Long.MIN_VALUE;
         }
+        HotCrust.clear();
     }
 
     /**

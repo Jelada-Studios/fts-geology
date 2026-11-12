@@ -104,7 +104,7 @@ public final class SpringSeeding {
         int gap = HotSpringSites.crackClearance(com.jeladastudios.ftsgeology.worldgen.HotSpringShape.MAX_STAGE) + 6;
         boolean[] near = {false};
         // Their places are kept for every chunk: worked out here, they must read the rivers as a chunk does, not as empty.
-        RiverNetwork.mayWait(() -> near[0] = com.jeladastudios.ftsgeology.worldgen.ExplosionCraters.near(level, x, z, gap)
+        RiverNetwork.mayWait(() -> near[0] = (com.jeladastudios.ftsgeology.worldgen.ExplosionCraters.near(level, x, z, gap) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, x, z, gap))
                 || com.jeladastudios.ftsgeology.worldgen.GiantPools.near(level, x, z, gap));
         return near[0];
     }

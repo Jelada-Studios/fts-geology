@@ -33,6 +33,7 @@ public class GeologySurfaceFeature extends Feature<NoneFeatureConfiguration> {
             HotspotSigns.generate(level, cp);
             long t1 = System.nanoTime();
             GeothermalBasin.generate(level, cp);
+            com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.generate(level, cp);
             long t2 = System.nanoTime();
             SoilProfile.generate(level, cp);
             RiftSteps.generate(level, cp);

@@ -112,6 +112,7 @@ public final class SurfaceFeatures {
             t = lap(1, t);
             // The basin floor the springs stand on.
             GeothermalBasin.generate(level, cp);
+            com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.generate(level, cp);
             t = lap(2, t);
             // The soil each named rock weathers into; four probes and out over ordinary country.
             SoilProfile.generate(level, cp);
@@ -214,7 +215,7 @@ public final class SurfaceFeatures {
         if (onNamedMountain(level, worldX, worldZ)) return 0;
         if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.reserved(worldX, worldZ, 12)) return 0;
         // Not in an old explosion crater or on its rim (EXPLOSION_CRATERS): its flat and cone would stand in the water.
-        if (ExplosionCraters.near(level, worldX, worldZ, 12) || GiantPools.near(level, worldX, worldZ, 12)) return 0;
+        if ((ExplosionCraters.near(level, worldX, worldZ, 12) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, worldX, worldZ, 12)) || GiantPools.near(level, worldX, worldZ, 12)) return 0;
 
         // Choose a core Y that leaves room for the chamber below the safety ceiling.
         int coreY = minY + 1;
@@ -233,7 +234,7 @@ public final class SurfaceFeatures {
             if (at == null) return 0;
             if (at[0] != worldX || at[1] != worldZ) {
                 if (onNamedMountain(level, at[0], at[1])) return 0;
-                if (ExplosionCraters.near(level, at[0], at[1], 12) || GiantPools.near(level, at[0], at[1], 12)) return 0;
+                if ((ExplosionCraters.near(level, at[0], at[1], 12) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, at[0], at[1], 12)) || GiantPools.near(level, at[0], at[1], 12)) return 0;
                 corePos = new BlockPos(at[0], coreY, at[1]);
                 if (!columnIsCarvable(level, corePos, chamberH, maxY)) return 0;
             }
@@ -380,7 +381,7 @@ public final class SurfaceFeatures {
         if (summitY == Integer.MIN_VALUE) return;
         if (TerrainProbe.hasFluidAbove(level, x, z)) return;   // never in a lake or the sea
         if (summitY <= level.getMinBuildHeight() + 20) return;
-        if (ExplosionCraters.near(level, x, z, 24) || GiantPools.near(level, x, z, 24)) return;
+        if ((ExplosionCraters.near(level, x, z, 24) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, x, z, 24)) || GiantPools.near(level, x, z, 24)) return;
         BlockPos summit = new BlockPos(x, summitY, z);
         if (EruptionHandler.isPlayerPlaced(level.getBlockState(summit))) return;
 
