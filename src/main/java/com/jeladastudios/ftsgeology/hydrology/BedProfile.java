@@ -44,6 +44,18 @@ final class BedProfile {
      * past its edge over APART_OVER (or the wet half width), so two beds never meet in a step.
      */
     static final double APART = 2.0, APART_OVER = 6.0;
+
+    /**
+     * BED_EASE: how far along the river water laid out by design is looked for, in steps of DESIGN_STEP blocks; the bed
+     * is flat within the first step of it and shaped in full past the last.
+     */
+    static final int DESIGN_STEPS = 8;
+    static final double DESIGN_STEP = 3.0;
+
+    /** The share of the shaping left where designed water lies {@code step} steps along the river, 1 the nearest. */
+    static double designEase(int step) {
+        return smooth((step - 1) / (double) DESIGN_STEPS);
+    }
     /** Lengths this close in width count as the same river further on, not as another one. */
     static final double KIN_WIDTH = 0.35;
     /** A river shallower than this keeps its flat bed. */

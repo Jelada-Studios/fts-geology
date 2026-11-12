@@ -115,6 +115,8 @@ public final class RiverNetwork {
     private static volatile long openSeed;
     /** Whether a river's bed is shaped across under its water (BED_PROFILES), read once a world as it opens. */
     private static volatile boolean profiled;
+    /** BED_EASE: the shaped bed eases to flat toward water laid out by design. */
+    private static volatile boolean designEase;
     /** What lies on a river's bed ({@link At#bedKind}): its own sediment, a bend's point bar, a torrent's rock. */
     public static final byte BED_PLAIN = BedProfile.PLAIN, BED_BAR = BedProfile.BAR, BED_ROCK = BedProfile.ROCK;
     /** What an index square holds: the lengths that start in it, and the lakes that reach it. */
@@ -227,6 +229,8 @@ public final class RiverNetwork {
         profiled = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
                 && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BED_PROFILES);
+        designEase = profiled && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BED_EASE);
         ground = g;
         lattice = l;
     }
@@ -234,6 +238,7 @@ public final class RiverNetwork {
     public static void clear() {
         lattice = null;
         profiled = false;
+        designEase = false;
         pieces = null;
         INDEX.clear();
         RiverFlow.clear();
@@ -679,6 +684,17 @@ public final class RiverNetwork {
                 double kUp = tn[0] / ((Math.max(tn[5], lo) + bl) * 0.5), kDown = tn[1] / ((bl + Math.max(tn[6], lo)) * 0.5);
                 double bs = BedProfile.bend((kUp + (kDown - kUp) * bestT), 1.0, wet);
                 amp *= BedProfile.smooth((tn[2] - BedProfile.APART) / Math.max(BedProfile.APART_OVER, wet));
+                // BED_EASE: toward water laid out by design (Yellowstone's canyon), whose bed is left flat, the shaping
+                // eases off along the river, or the two beds met in a step across the channel where the design began.
+                if (designEase && amp > 0 && g != null) {
+                    double ux = bax / blen, uz = baz / blen;
+                    for (int k = 1; k <= BedProfile.DESIGN_STEPS; k++) {
+                        double r = k * BedProfile.DESIGN_STEP;
+                        if (Double.isNaN(g.designedWater(x + ux * r, z + uz * r)) && Double.isNaN(g.designedWater(x - ux * r, z - uz * r))) continue;
+                        amp *= BedProfile.designEase(k);
+                        break;
+                    }
+                }
                 if (amp > 0) {
                     // The inner bank is the side the river turns toward: there v runs negative.
                     double v = Math.min(1.0, (!bestEnd && bs * bestSide > 0 ? -d : d) / wet);
@@ -934,7 +950,7 @@ public final class RiverNetwork {
      */
     public static double damAt(int x, int z) {
         if (lattice == null) return Double.NaN;
-        double best = Double.NaN;
+        double best = Double.NaN, out = Double.NaN;
         int bx = Math.floorDiv(x, BLOCK), bz = Math.floorDiv(z, BLOCK);
         for (int i = -1; i <= 1; i++) {
             for (int k = -1; k <= 1; k++) {
@@ -943,6 +959,13 @@ public final class RiverNetwork {
                 if (i != 0 && Math.floorDiv(x + i * 64, BLOCK) == bx) continue;
                 if (k != 0 && Math.floorDiv(z + k * 64, BLOCK) == bz) continue;
                 for (RiverPieces.LakeMask m : block(bx + i, bz + k).lakes()) {
+                    if (m.hasOutDams()) {
+                        // LAKE_BRIMS: the dam the lake's own river comes down, whose channel is laid over it.
+                        double core = RiverPieces.OUT_DAM_CORE * m.grid;
+                        double top = m.outDamTop(x, z, core, RiverPieces.OUT_DAM_SLOPE,
+                                core + RiverPieces.OUT_DAM_DEEPEST / RiverPieces.OUT_DAM_SLOPE);
+                        if (!Double.isNaN(top) && (Double.isNaN(out) || top > out)) out = top;
+                    }
                     if (!m.hasDams()) continue;
                     double core = DAM_CORE * m.grid;
                     double top = m.damTop(x, z, core, DAM_SLOPE, core + DAM_DEEPEST / DAM_SLOPE);
@@ -950,12 +973,17 @@ public final class RiverNetwork {
                 }
             }
         }
-        if (Double.isNaN(best)) return best;
+        if (Double.isNaN(best) && Double.isNaN(out)) return best;
         At a = at(x, z);
         RiverPieces pc = pieces;
         int g = pc == null ? 10 : pc.grid;
-        if (!a.lake && a.distance != Double.MAX_VALUE && a.distance <= a.halfWidth + 2.0 * g) return Double.NaN;
-        return best;
+        if (!a.lake && a.distance != Double.MAX_VALUE && a.distance <= a.halfWidth + 2.0 * g) {
+            // Under a river only the dam that river was laid over: the lake's own, which runs at the dam's top or in a
+            // gorge it was given through it. Another river through the same ground was laid without the dam and has no
+            // gorge that deep; a dam there would bury it.
+            return out - a.water <= Math.max(RiverPieces.MAX_SHAVE, a.cut) + RiverPieces.OUT_DAM_UNDER ? out : Double.NaN;
+        }
+        return Double.isNaN(out) ? best : Double.isNaN(best) ? out : Math.max(best, out);
     }
 
     private static boolean wetAlong(RiverPieces.LakeMask m, int x, int z, int dx, int dz, int reach) {
@@ -1226,12 +1254,12 @@ public final class RiverNetwork {
         return String.format(Locale.ROOT,
                 "%d channel nodes (%d joins, %d with nothing to join, %d not traced, %d dam samples, %d gorge lengths, %d spring eyes, %d inlets cut through a bar (%d open, %d big, %d shut), %d plunge pools, %d backwater points, %d held under a "
                         + "bank, %d swung round to come in at an angle), %d lakes drawn (%d on a plain cut through, %d narrows cut between parts, %d parts left apart, %d tunnel points between parts, %d cascades between parts, %d dam points closing a rim), %d mouths (%d cut through a berm, %d lengths ramped to the sea floor), %d sinks, %d cells sunk into a cave; %d hollows (%d closed), %d lakes, %d ground reads "
-                        + "and %d on the grid; %d ways drawn as one curve, %d cornered; %d squares in %.0f ms, slowest %.0f ms; %d points at a designed water, %d designed falls; %d lake falls laid as a ramp",
+                        + "and %d on the grid; %d ways drawn as one curve, %d cornered; %d squares in %.0f ms, slowest %.0f ms; %d points at a designed water, %d designed falls; %d lake falls laid as a ramp, %d dam points across lakes' own valleys",
                 pc.channels.sum(), pc.joins.sum(), pc.dryJoins.sum(), pc.fallbacks.sum(), pc.dams.sum(), pc.gorges.sum(), pc.eyes.sum(), pc.inlets.sum(), pc.inletOpen.sum(), pc.inletBig.sum(), pc.inletShut.sum(), pc.pools.sum(), pc.backwater.sum(),
                 pc.bankClamps.sum(), pc.steered.sum(), pc.lakeMasks.sum(), pc.plainLakes.sum(), pc.lakeStraits.sum(), pc.lakeApart.sum(), pc.lakeTunnels.sum(), pc.cascaded.sum(), pc.lakeDams.sum(), pc.mouths.sum(), pc.berms.sum(), pc.ramped.sum(), pc.sinks.sum(), pc.sunk.sum(), l.pitsFoundCount(),
                 l.closedCount(), l.lakesCount(), l.readsCount(), pc.gridReads.sum(), pc.curved.sum(), pc.cornered.sum(), SQUARES.sum(),
                 SQUARE_NANOS.sum() / 1e6, SLOWEST.get() / 1e6, pc.designedPoints.sum(), pc.designedFalls.sum(),
-                pc.sillRamps.sum());
+                pc.sillRamps.sum(), pc.lakeOutDams.sum());
     }
 
     /** How much of the ground round here the rivers and lakes hold, and how much of that is under water. */

@@ -179,6 +179,8 @@ final class RiverPieces {
     private final boolean outlets;
     /** LAKE_LIPS: a lake's outflow leaves at the lake's level and ramps down through its shelf (relief world only). */
     private final boolean lips;
+    /** LAKE_BRIMS: the gap a lake's water ran out through to its reach is dammed as well, the river out coming down the dam. */
+    private final boolean brims;
     /** Only short narrows between a lake's parts (SHORT_STRAITS): see {@link #STRAIT_LONG}. */
     private final boolean shortStraits;
     /** Rivers run on through a lake that is not drawn (CROSSED_DIMPLES): see {@link #underLake}. */
@@ -242,6 +244,9 @@ final class RiverPieces {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CROSSED_DIMPLES);
         this.dryLakeWays = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.DRY_LAKE_WAYS);
+        this.brims = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
+                && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_BRIMS);
         this.lips = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
                 && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_LIPS);
@@ -871,13 +876,14 @@ final class RiverPieces {
         }
         LongOpenHashSet straits = new LongOpenHashSet();
         LongOpenHashSet dams = new LongOpenHashSet();
+        LongOpenHashSet outDams = new LongOpenHashSet();
         LongOpenHashSet tunnels = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_TUNNELS) ? new LongOpenHashSet() : null;
         List<Cascade> cascades = new ArrayList<>();
         Long2FloatOpenHashMap lift = new Long2FloatOpenHashMap();
         if (relief && !depth.isEmpty()) {
             joinParts(lake, water, depth, shore, own, outside, straits, tunnels, cascades, lift);
-            damLeaks(lake, leaks, depth, dams);
+            damLeaks(lake, leaks, depth, dams, brims ? outDams : null);
         }
         if (tunnels == null) tunnels = new LongOpenHashSet();
         if (!depth.isEmpty()) {
@@ -930,12 +936,15 @@ final class RiverPieces {
                 }
                 made.cascades(byNode);
             }
-            if (!straits.isEmpty() || !dams.isEmpty() || !tunnels.isEmpty()) {
+            if (!straits.isEmpty() || !dams.isEmpty() || !tunnels.isEmpty() || !outDams.isEmpty()) {
                 byte[] f = new byte[wi * wk];
                 for (long k : straits) f[((int) k - gi0) + wi * ((int) (k >>> 32) - gk0)] = LakeMask.STRAIT;
                 for (long k : dams) f[((int) k - gi0) + wi * ((int) (k >>> 32) - gk0)] = LakeMask.DAM;
                 for (long k : tunnels) f[((int) k - gi0) + wi * ((int) (k >>> 32) - gk0)] = LakeMask.TUNNEL;
+                for (long k : outDams) f[((int) k - gi0) + wi * ((int) (k >>> 32) - gk0)] = LakeMask.OUT_DAM;
                 made.marks(f, dams.size());
+                made.outDams(outDams.size());
+                lakeOutDams.add(outDams.size());
                 lakeStraits.add(straits.size());
                 lakeDams.add(dams.size());
                 lakeTunnels.add(tunnels.size());
@@ -1350,9 +1359,13 @@ final class RiverPieces {
     /**
      * Marks for a dam the points past a lake's reach where the ground still lies under its water (relief world): there
      * the lake's water stood as a wall over the low ground beyond, a valley the lattice's coarse ground did not see. A
-     * dam of ground closes the gap, as a moraine or a landslide closes a valley lake. Never where the lake runs out.
+     * dam of ground closes the gap, as a moraine or a landslide closes a valley lake. Never where the lake runs out:
+     * there the points are handed back in {@code outDams} where that is given (LAKE_BRIMS), for a dam the river out
+     * comes down. Left open, the lake filled the valley its river left by to the end of its reach and stopped there with
+     * nothing to hold it, a wall of water as high as the valley had fallen under it; the river began at its foot.
      */
-    private void damLeaks(DrainageLattice.Lake lake, LongOpenHashSet leaks, Long2FloatOpenHashMap depth, LongOpenHashSet dams) {
+    private void damLeaks(DrainageLattice.Lake lake, LongOpenHashSet leaks, Long2FloatOpenHashMap depth, LongOpenHashSet dams,
+                          LongOpenHashSet outDams) {
         if (leaks.isEmpty()) return;
         it.unimi.dsi.fastutil.doubles.DoubleArrayList out = new it.unimi.dsi.fastutil.doubles.DoubleArrayList();
         for (long m : lake.members) {
@@ -1375,6 +1388,7 @@ final class RiverPieces {
                 outlet = toSegment(x, z, ax, az, bx, bz) <= 2.5 * grid;
             }
             if (!outlet) dams.add(k);
+            else if (outDams != null) outDams.add(k);
         }
     }
 
@@ -1547,9 +1561,11 @@ final class RiverPieces {
          * Marks on the grid: a narrows cut between two parts of the lake, a dam across a gap in its rim, a tunnel
          * under a ridge between two parts.
          */
-        static final byte STRAIT = 1, DAM = 2, TUNNEL = 3;
+        static final byte STRAIT = 1, DAM = 2, TUNNEL = 3, OUT_DAM = 4;
         private byte[] marks;
         private int dams;
+        /** How many points of the dam the lake's own river comes down (LAKE_BRIMS). */
+        private int outDams;
         /** How far over the lake's water a raised part's stands at each point (LAKE_CASCADES); null where no part is raised. */
         private float[] lift;
         private Long2ObjectOpenHashMap<List<Cascade>> cascades;
@@ -1598,6 +1614,24 @@ final class RiverPieces {
             return dams > 0;
         }
 
+        boolean hasOutDams() {
+            return outDams > 0;
+        }
+
+        void outDams(int count) {
+            outDams = count;
+        }
+
+        /**
+         * LAKE_BRIMS: how high the dam across the valley the lake's river leaves by holds the ground here, as
+         * {@link #damTop} gives it for a gap in the rim; NaN past {@code reach}. The river is laid over this ground, so
+         * unlike the other dams it stands under the river's banks and is cut through by its channel.
+         */
+        double outDamTop(double x, double z, double core, double slope, double reach) {
+            if (outDams == 0) return Double.NaN;
+            return top(x, z, core, slope, reach, OUT_DAM);
+        }
+
         private byte mark(int gi, int gk) {
             int a = gi - gi0, b = gk - gk0;
             if (marks == null || a < 0 || b < 0 || a >= wi || b >= wk) return 0;
@@ -1629,12 +1663,16 @@ final class RiverPieces {
          */
         double damTop(double x, double z, double core, double slope, double reach) {
             if (dams == 0) return Double.NaN;
+            return top(x, z, core, slope, reach, DAM);
+        }
+
+        private double top(double x, double z, double core, double slope, double reach, byte what) {
             int r = (int) Math.ceil(reach / grid) + 1;
             int ci = (int) Math.round(x / grid), ck = (int) Math.round(z / grid);
             double best = Double.MAX_VALUE;
             for (int gk = ck - r; gk <= ck + r; gk++) {
                 for (int gi = ci - r; gi <= ci + r; gi++) {
-                    if (mark(gi, gk) != DAM) continue;
+                    if (mark(gi, gk) != what) continue;
                     best = Math.min(best, Math.hypot(gi * (double) grid - x, gk * (double) grid - z));
                 }
             }
@@ -2486,8 +2524,33 @@ final class RiverPieces {
      * under the lake it was meant to keep level with.
      */
     private double bank(LakeMask lake, boolean beside, double x, double z) {
-        double g = read(x, z);
+        double g = over(lake, x, z);
         return lake != null && beside && lake.depthAt(x, z) > 0 ? Math.max(g, lake.water + 1.0) : g;
+    }
+
+    /**
+     * LAKE_BRIMS: the dam across the valley a lake's river leaves by, shaped as RiverNetwork's dams are but with a broad
+     * top: the river keeps the lake's level across it for as far as a column's water is averaged along the river, so it
+     * does not leave the lake a few blocks under it. Its foot lies no further out than a dam is looked for (64 blocks).
+     */
+    static final double OUT_DAM_CORE = 1.6, OUT_DAM_SLOPE = 0.5, OUT_DAM_DEEPEST = 24.0;
+    /** How far under that dam's top, past its own gorge or the ordinary shave, a river's water may run and still be the river laid over it. */
+    static final double OUT_DAM_UNDER = 4.0;
+
+    /** Whether a point lies on the dam across the valley {@code lake}'s river leaves by (LAKE_BRIMS). */
+    private static boolean onOutDam(LakeMask lake, double x, double z) {
+        if (!lake.hasOutDams()) return false;
+        double core = OUT_DAM_CORE * lake.grid;
+        return !Double.isNaN(lake.outDamTop(x, z, core, OUT_DAM_SLOPE, core + OUT_DAM_DEEPEST / OUT_DAM_SLOPE));
+    }
+
+    /** The ground a river out of {@code lake} is laid over: the ground, or the lake's dam across its valley where higher. */
+    private double over(LakeMask lake, double x, double z) {
+        double g = read(x, z);
+        if (lake == null || !lake.hasOutDams()) return g;
+        double core = OUT_DAM_CORE * lake.grid;
+        double dam = lake.outDamTop(x, z, core, OUT_DAM_SLOPE, core + OUT_DAM_DEEPEST / OUT_DAM_SLOPE);
+        return Double.isNaN(dam) ? g : Math.max(g, dam);
     }
 
     /** How many rivers on from a lake's own outflow still keep its level where they run beside it (LAKE_OUTLETS). */
@@ -2610,7 +2673,7 @@ final class RiverPieces {
             qx[q] = x;
             qz[q] = z;
             qw[q] = w;
-            qg[q] = read(x, z);
+            qg[q] = over(holds != null ? holds : lake, x, z);
             qr[q] = rim;
         }
         // A fall out of the held level outside the lake's water (LAKE_OUTLETS): taken back into the lake. The water
@@ -2624,6 +2687,9 @@ final class RiverPieces {
                 double level = !lips || q < from ? wIn : wIn + (tE - wIn) * (q - from + 1) / (double) (n - from + 1);
                 if (qw[q] < level - 1e-6 || qw[q] - qw[q + 1] <= OUTLET_FALL) continue;
                 if (lake.depthAt(qx[q + 1], qz[q + 1]) > 0) continue;
+                // LAKE_BRIMS: down the face of the lake's dam the river is where it should be, its banks the dam's; taken
+                // back from there it came down the whole fall in its first length out of the lake.
+                if (onOutDam(lake, qx[q + 1], qz[q + 1])) continue;
                 if (lips) {
                     // LAKE_LIPS: where the fall would be taken back from, the last point in the lake's water (or the
                     // river's first); with a length or more of the lake's shelf between it and the fall, the river
@@ -2734,6 +2800,8 @@ final class RiverPieces {
 
     /** LAKE_LIPS: falls out of a lake's held level laid as a ramp through its shelf. */
     final java.util.concurrent.atomic.LongAdder sillRamps = new java.util.concurrent.atomic.LongAdder();
+    /** LAKE_BRIMS: the points of dams laid across the valleys lakes' rivers leave by. */
+    final java.util.concurrent.atomic.LongAdder lakeOutDams = new java.util.concurrent.atomic.LongAdder();
 
     /** Lengths split at a designed fall, and points laid at a designed water. */
     final java.util.concurrent.atomic.LongAdder designedFalls = new java.util.concurrent.atomic.LongAdder(),
