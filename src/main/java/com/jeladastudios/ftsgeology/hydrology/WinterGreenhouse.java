@@ -65,6 +65,27 @@ public final class WinterGreenhouse {
         return true;
     }
 
+    /**
+     * Whether a warm hot spring's bed reaches a place now: the ground it keeps through a winter, the seasons' or a
+     * volcanic one. Asks the map the beds keep as they tick, never the blocks round the place.
+     */
+    public static boolean warms(ServerLevel level, BlockPos pos) {
+        if (!GeyserConfig.HOT_SPRING_GREENHOUSE.get()) return false;
+        Map<Long, Map<Long, Long>> chunks = BEDS.get(level);
+        if (chunks == null) return false;
+        long now = level.getGameTime();
+        for (int cx = (pos.getX() - REACH) >> 4; cx <= (pos.getX() + REACH) >> 4; cx++) {
+            for (int cz = (pos.getZ() - REACH) >> 4; cz <= (pos.getZ() + REACH) >> 4; cz++) {
+                Map<Long, Long> beds = chunks.get(net.minecraft.world.level.ChunkPos.asLong(cx, cz));
+                if (beds == null) continue;
+                for (var e : beds.entrySet()) {
+                    if (now - e.getValue() <= STALE && within(BlockPos.of(e.getKey()), pos)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** Whether a bed's warmth reaches a place: {@link #REACH} blocks across each way, the bed under it or a little over. */
     static boolean within(BlockPos bed, BlockPos at) {
         int dy = at.getY() - bed.getY();
