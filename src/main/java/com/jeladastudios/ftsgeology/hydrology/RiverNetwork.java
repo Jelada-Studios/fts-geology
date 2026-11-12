@@ -117,6 +117,8 @@ public final class RiverNetwork {
     private static volatile boolean profiled;
     /** BED_EASE: the shaped bed eases to flat toward water laid out by design. */
     private static volatile boolean designEase;
+    /** SHALLOW_BEDS: the bed's deep line held within three blocks of the reach's depth and a third of its width. */
+    private static volatile boolean shallowBeds;
     /** What lies on a river's bed ({@link At#bedKind}): its own sediment, a bend's point bar, a torrent's rock. */
     public static final byte BED_PLAIN = BedProfile.PLAIN, BED_BAR = BedProfile.BAR, BED_ROCK = BedProfile.ROCK;
     /** What an index square holds: the lengths that start in it, and the lakes that reach it. */
@@ -231,6 +233,8 @@ public final class RiverNetwork {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BED_PROFILES);
         designEase = profiled && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BED_EASE);
+        shallowBeds = profiled && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHALLOW_BEDS);
         ground = g;
         lattice = l;
     }
@@ -239,6 +243,7 @@ public final class RiverNetwork {
         lattice = null;
         profiled = false;
         designEase = false;
+        shallowBeds = false;
         pieces = null;
         INDEX.clear();
         RiverFlow.clear();
@@ -702,7 +707,8 @@ public final class RiverNetwork {
                             / BedProfile.STEEP_OVER);
                     double c = Math.abs(bs);
                     double f = BedProfile.floor(w, top, flat, mean, v, wet, c, steep, amp,
-                            com.jeladastudios.ftsgeology.util.ValueNoise.noise(x + 7919, z - 3301, BedProfile.ROUGH_SCALE * horizontal));
+                            com.jeladastudios.ftsgeology.util.ValueNoise.noise(x + 7919, z - 3301, BedProfile.ROUGH_SCALE * horizontal),
+                            shallowBeds);
                     if (Double.isFinite(f)) {
                         shaped = f;
                         kind = amp >= 0.5 ? BedProfile.kind(v, c, steep, w - f, mean) : BedProfile.PLAIN;

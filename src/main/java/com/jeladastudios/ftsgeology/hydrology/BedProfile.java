@@ -25,6 +25,12 @@ final class BedProfile {
     static final double THALWEG_SHIFT = 0.5;
     /** The deepest line at the tightest bend over the reach's mean depth; never more than DEEPEST_EXTRA blocks deeper. */
     static final double BEND_DEEP = 2.6, DEEPEST_EXTRA = 8.0;
+    /**
+     * SHALLOW_BEDS: the deepest line never more than this under the reach's mean depth, half as far under it as the
+     * bend alone would set it, and never deeper than this share of the wet width (the reach's own depth it always
+     * keeps).
+     */
+    static final double SHALLOW_EXTRA = 3.0, SHALLOW_SHARE = 0.5, WIDTH_SHARE = 1.0 / 3.0;
     /** The cut bank: the outer side's curve the steeper by this at the tightest bend. */
     static final double OUTER_STEEPEN = 3.0;
     /** The point bar: this share of the inner side up at the water at the tightest bend; called a bar from BAR_FROM. */
@@ -80,12 +86,21 @@ final class BedProfile {
      * as steep as {@code steep} (0 gentle to 1 a torrent). 0 on the bar's top.
      */
     static double under(double v, double wet, double mean, double bend, double steep) {
+        return under(v, wet, mean, bend, steep, false);
+    }
+
+    /** As {@link #under(double, double, double, double, double)}; with {@code shallow} the deep line held up (SHALLOW_BEDS). */
+    static double under(double v, double wet, double mean, double bend, double steep, boolean shallow) {
         double p = U_POWER + (V_POWER - U_POWER) * steep;
         double room = smooth((wet - NARROW_FROM) / NARROW_OVER);
         // On a straight reach the deepest is set so the mean depth across stays the reach's own.
         double k = 1.0 + ((p + 1.0) / p - 1.0) * room;
         k += (BEND_DEEP - k) * bend * room;
         double deepest = Math.min(mean * k, mean + DEEPEST_EXTRA);
+        if (shallow) {
+            double extra = Math.min(SHALLOW_EXTRA, SHALLOW_SHARE * (mean * k - mean));
+            deepest = Math.min(deepest, Math.max(mean, Math.min(mean + extra, 2.0 * wet * WIDTH_SHARE)));
+        }
         double vt = THALWEG_SHIFT * bend * room;
         v = clamp(v, -1.0, 1.0);
         if (v >= vt) return deepest * (1.0 - Math.pow((v - vt) / (1.0 - vt), p + OUTER_STEEPEN * bend));
@@ -102,7 +117,13 @@ final class BedProfile {
      */
     static double floor(double water, int top, double flat, double mean, double v, double wet,
                         double bend, double steep, double amp, double rough) {
-        double y = water - under(v, wet, mean, bend, steep) * (1.0 + ROUGH * rough);
+        return floor(water, top, flat, mean, v, wet, bend, steep, amp, rough, false);
+    }
+
+    /** As the floor above; with {@code shallow} the deep line held up (SHALLOW_BEDS). */
+    static double floor(double water, int top, double flat, double mean, double v, double wet,
+                        double bend, double steep, double amp, double rough, boolean shallow) {
+        double y = water - under(v, wet, mean, bend, steep, shallow) * (1.0 + ROUGH * rough);
         y = flat + (y - flat) * amp;
         return Math.min(y, top - 0.5);
     }

@@ -602,8 +602,19 @@ public final class WorldgenRevision {
      * going without them, or its new chunks would meet the old at a seam.
      */
     public static final int WRAPPED_SOURCES = 66;
+    /**
+     * A river's deep line is held shallow (BedProfile): at a bend it lay up to eight blocks under the reach's own
+     * depth, a trench a swimmer lost the light in on a river thirty blocks wide. It lies half as far under it as it
+     * did, three blocks at the most, and never deeper than a third of the river's width.
+     */
+    public static final int SHALLOW_BEDS = 67;
+    /**
+     * A river carried on into the river it joins leaves the crossing between their cells on the heading its own channel
+     * reached it with. It set out along the lattice's step instead, and turned a corner on the crossing itself.
+     */
+    public static final int EASY_ENTRIES = 68;
     /** What a world made now gets. */
-    public static final int CURRENT = 66;
+    public static final int CURRENT = 68;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
