@@ -58,7 +58,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
     private boolean sealed;
     private long[] sealCells = new long[0];
     /**
-     * How high rock stands on a sealed crater's crust: its dome, talus and heaps (CRATER_DOMES). Zero for a crater whose
+     * How high rock stands on a sealed crater's crust: its rises and talus (CRATER_DOMES). Zero for a crater whose
      * crust is bare. It goes when the volcano wakes, or the lake would open under a lid of rock.
      */
     private int craterRise;
@@ -98,7 +98,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
             level.setBlock(plug, Blocks.AIR.defaultBlockState(), 3);
         }
         if (craterRise > 0) {
-            // What stood on the crust is blown out with the plug: the dome, the talus on the lake and its fumaroles'
+            // What stood on the crust is blown out with the plug: the rises, the talus on the lake and its fumaroles'
             // chimneys, from the top down so nothing loose is left to fall into the lava.
             int up = Math.max(craterRise, 3);
             clearOverCrust(level, plug, up);
@@ -744,8 +744,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                     for (long v : be.surfaceVents) {
                         VolcanoEruption.dryVent(server, BlockPos.of(v).above());
                     }
-                    com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano at {} is quiet again; {}; {}; {}; {}", pos,
-                            VolcanoEruption.bombSummary(), com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.summary(),
+                    com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano at {} is quiet again ({}, magnitude {}, {} bombs of its own); {}; {}; {}; {}", pos,
+                            style, be.magnitude, be.thrown, VolcanoEruption.bombSummary(), com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.summary(),
                             com.jeladastudios.ftsgeology.volcano.VolcanicGas.summary(),
                             com.jeladastudios.ftsgeology.volcano.AshLoad.summary());
                     com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.settle(summit);

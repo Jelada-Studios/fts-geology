@@ -851,6 +851,12 @@ public final class TectonicCommands {
                 com.jeladastudios.ftsgeology.weather.RainClimate.summary(), com.jeladastudios.ftsgeology.weather.Moisture.summary());
         GeysersMod.LOGGER.info("{}", run);
         ctx.getSource().sendSuccess(() -> Component.literal(run).withStyle(ChatFormatting.GOLD), false);
+        // And the relief world's own chunks since the last asking: the fill, the surface, the carvers.
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()) {
+            String fill = com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.summaryAndReset();
+            GeysersMod.LOGGER.info("{}", fill);
+            ctx.getSource().sendSuccess(() -> Component.literal(fill).withStyle(ChatFormatting.GOLD), false);
+        }
         return 1;
     }
 

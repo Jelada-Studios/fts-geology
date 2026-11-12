@@ -630,6 +630,17 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         return new NoiseColumn(min, states);
     }
 
+    /** The same, and the counts started again: what the chunks made since the last asking cost (/geology debug cost). */
+    public static String summaryAndReset() {
+        String s = summary();
+        CHUNKS.reset();
+        NANOS.reset();
+        SURFACE_NANOS.reset();
+        CARVE_NANOS.reset();
+        GEOLOGY_NANOS.reset();
+        return s;
+    }
+
     public static String summary() {
         long n = CHUNKS.sum();
         return String.format(java.util.Locale.ROOT, "%d relief chunks filled, %.2f ms each, surface %.2f ms, carvers %.2f ms, geology %.2f ms; %s", n,
