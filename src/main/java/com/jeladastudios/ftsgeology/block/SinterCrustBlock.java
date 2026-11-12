@@ -50,7 +50,7 @@ public class SinterCrustBlock extends Block {
     public void stepOn(Level level, BlockPos pos, BlockState state, Entity entity) {
         super.stepOn(level, pos, state, entity);
         if (!state.getValue(THIN) || !(level instanceof ServerLevel server) || !(entity instanceof LivingEntity living)) return;
-        if (!GeyserConfig.HOT_CRUST_BREAKS.get()) return;
+        if (!GeyserConfig.HOT_CRUST_BREAKS.get() || weightless(entity)) return;
         boolean careful = entity.isSteppingCarefully();
         if (careful) {
             // It creaks under a careful foot, and holds.
@@ -68,10 +68,15 @@ public class SinterCrustBlock extends Block {
     @Override
     public void fallOn(Level level, BlockState state, BlockPos pos, Entity entity, float fallDistance) {
         if (state.getValue(THIN) && fallDistance >= 1.0f && level instanceof ServerLevel server
-                && entity instanceof LivingEntity living && GeyserConfig.HOT_CRUST_BREAKS.get()) {
+                && entity instanceof LivingEntity living && GeyserConfig.HOT_CRUST_BREAKS.get() && !weightless(entity)) {
             collapse(server, pos, living);
         }
         super.fallOn(level, state, pos, entity, fallDistance);
+    }
+
+    /** One the crust does not give way under: a player building in creative, or looking on as a spectator. */
+    private static boolean weightless(Entity entity) {
+        return entity instanceof net.minecraft.world.entity.player.Player player && (player.getAbilities().instabuild || player.isSpectator());
     }
 
     /** A piece beside a break, a few ticks on: half of them follow it. */

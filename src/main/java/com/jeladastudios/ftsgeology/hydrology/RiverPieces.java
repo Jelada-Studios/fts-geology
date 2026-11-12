@@ -2534,8 +2534,6 @@ final class RiverPieces {
      * does not leave the lake a few blocks under it. Its foot lies no further out than a dam is looked for (64 blocks).
      */
     static final double OUT_DAM_CORE = 1.6, OUT_DAM_SLOPE = 0.5, OUT_DAM_DEEPEST = 24.0;
-    /** How far under that dam's top, past its own gorge or the ordinary shave, a river's water may run and still be the river laid over it. */
-    static final double OUT_DAM_UNDER = 4.0;
 
     /** Whether a point lies on the dam across the valley {@code lake}'s river leaves by (LAKE_BRIMS). */
     private static boolean onOutDam(LakeMask lake, double x, double z) {

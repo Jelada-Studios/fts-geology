@@ -71,10 +71,14 @@ public final class FelledTrees {
         int base = log.getY(), top = log.getY();
         while (base - 1 > level.getMinBuildHeight() && same(level.getBlockState(m.setY(base - 1)), kind)) base--;
         while (top - base < TALLEST && same(level.getBlockState(m.setY(top + 1)), kind)) top++;
+        // Taller than any tree taken as one: left to the caller's older rule, or its top would hang over its stump.
+        if (same(level.getBlockState(m.setY(top + 1)), kind)) return 0;
         BlockState under = level.getBlockState(m.setY(base - 1));
         if (!under.getFluidState().isEmpty() || !com.jeladastudios.ftsgeology.quake.ShakingDamage.ground(under)) return 0;
         int n = lying(top - base + 1);
         if (n == 0) return 0;
+        // A post somebody set up is no tree, whatever it stands on.
+        for (int y = base; y <= top; y++) if (built(level, m.setY(y))) return 0;
 
         // The trunk off its stump, and the boughs it held.
         BlockState air = Blocks.AIR.defaultBlockState();
@@ -132,11 +136,26 @@ public final class FelledTrees {
                     BlockState s = level.getBlockState(m.set(x + dx, y, z + dz));
                     // A bough lies on its side; an upright log beside this one is another trunk, or this tree's other quarter.
                     if (!s.is(BlockTags.LOGS) || standing(s)) continue;
+                    // A beam of a house beside the tree is no bough: what a player placed, and what stands where the
+                    // world built something, stays.
+                    if (built(level, m)) continue;
                     level.setBlock(m, air, Block.UPDATE_CLIENTS);
                     gone++;
                 }
             }
         }
+    }
+
+    /** Whether a log is somebody's: a player placed it, or it stands inside a piece of a structure the world built. */
+    private static boolean built(ServerLevel level, BlockPos p) {
+        if (com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, p)) return true;
+        net.minecraft.world.level.StructureManager structures = level.structureManager();
+        // Most chunks hold no structure at all: asked first, it is one look at the chunk.
+        if (!structures.hasAnyStructureAt(p)) return false;
+        for (net.minecraft.world.level.levelgen.structure.Structure s : structures.getAllStructuresAt(p).keySet()) {
+            if (structures.getStructureWithPieceAt(p, s).isValid()) return true;
+        }
+        return false;
     }
 
     /** The log with its bark blown off, where its wood has such a block; the log itself where it has none. */

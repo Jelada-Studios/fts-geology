@@ -950,7 +950,7 @@ public final class RiverNetwork {
      */
     public static double damAt(int x, int z) {
         if (lattice == null) return Double.NaN;
-        double best = Double.NaN, out = Double.NaN;
+        double best = Double.NaN, out = Double.NaN, own = Double.NaN;
         int bx = Math.floorDiv(x, BLOCK), bz = Math.floorDiv(z, BLOCK);
         for (int i = -1; i <= 1; i++) {
             for (int k = -1; k <= 1; k++) {
@@ -965,6 +965,9 @@ public final class RiverNetwork {
                         double top = m.outDamTop(x, z, core, RiverPieces.OUT_DAM_SLOPE,
                                 core + RiverPieces.OUT_DAM_DEEPEST / RiverPieces.OUT_DAM_SLOPE);
                         if (!Double.isNaN(top) && (Double.isNaN(out) || top > out)) out = top;
+                        // In its own lake's water the dam is that lake's shore; in another's (the next lake down the
+                        // valley) it would be ground laid over that lake.
+                        if (!Double.isNaN(top) && m.depthAt(x, z) > 0 && (Double.isNaN(own) || top > own)) own = top;
                     }
                     if (!m.hasDams()) continue;
                     double core = DAM_CORE * m.grid;
@@ -977,11 +980,12 @@ public final class RiverNetwork {
         At a = at(x, z);
         RiverPieces pc = pieces;
         int g = pc == null ? 10 : pc.grid;
+        if (a.lake) out = own;
         if (!a.lake && a.distance != Double.MAX_VALUE && a.distance <= a.halfWidth + 2.0 * g) {
-            // Under a river only the dam that river was laid over: the lake's own, which runs at the dam's top or in a
-            // gorge it was given through it. Another river through the same ground was laid without the dam and has no
-            // gorge that deep; a dam there would bury it.
-            return out - a.water <= Math.max(RiverPieces.MAX_SHAVE, a.cut) + RiverPieces.OUT_DAM_UNDER ? out : Double.NaN;
+            // Under a river and by its banks the dam stands no higher than the river's channel can be cut through to its
+            // water: the lake's own river, laid over the dam, runs at its top or in the gorge it was given through it,
+            // and has the dam whole; another river through the same ground, laid without it, keeps a way through.
+            return Double.isNaN(out) ? out : Math.min(out, a.water + Math.max(RiverPieces.MAX_SHAVE, a.cut));
         }
         return Double.isNaN(out) ? best : Double.isNaN(best) ? out : Math.max(best, out);
     }
