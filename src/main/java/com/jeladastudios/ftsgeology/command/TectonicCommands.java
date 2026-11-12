@@ -71,6 +71,7 @@ public final class TectonicCommands {
                         .then(com.jeladastudios.ftsgeology.volcano.preview.BombScar.command())
                         .then(com.jeladastudios.ftsgeology.volcano.preview.BombMarks.command())
                         .then(com.jeladastudios.ftsgeology.volcano.preview.AshVeil.command())
+                        .then(com.jeladastudios.ftsgeology.volcano.preview.VolcanicWinter.command())
                         .then(Commands.literal("suitability").executes(InspectCommands::suitability))
                         .then(Commands.literal("column").executes(InspectCommands::column))
                         .then(Commands.literal("magma")

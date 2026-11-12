@@ -55,6 +55,11 @@ public final class GeyserConfig {
     public static final ModConfigSpec.DoubleValue YELLOWSTONE_UNREST_DAYS;
     public static final ModConfigSpec.IntValue ASH_VEIL_THICK_DAYS;        // a caldera's ash veil, thick
     public static final ModConfigSpec.IntValue ASH_VEIL_THIN_DAYS;         // and thin after
+    public static final ModConfigSpec.IntValue VOLCANIC_WINTER_YEARS;      // the cold years after Yellowstone's eruption
+    public static final ModConfigSpec.DoubleValue VOLCANIC_WINTER_COOLING;
+    public static final ModConfigSpec.IntValue VOLCANIC_WINTER_DAYS_PER_YEAR;
+    public static final ModConfigSpec.DoubleValue VOLCANIC_WINTER_CROP_SLOWDOWN;
+    public static final ModConfigSpec.BooleanValue VOLCANIC_WINTER_SNOW_SETTLES;
     public static final ModConfigSpec.DoubleValue VENT_FORCE_BREACH_PRESSURE; // P needed to blast a hard cap
     public static final ModConfigSpec.BooleanValue VENT_LAUNCHES_PLUGS;       // an eruption throws a thin plug out
 
@@ -777,6 +782,31 @@ public final class GeyserConfig {
                 .comment("In-game days the ash veil hangs on thinned after its thick days, the sun showing dimly through",
                         "it, before the sky clears.")
                 .defineInRange("ashVeilThinDays", 25, 0, 365);
+        VOLCANIC_WINTER_YEARS = b
+                .comment("Game years the haze of Yellowstone's eruption keeps the world colder after its ash veil (a volcanic",
+                        "winter): it builds over the first days, is at its worst through the first third, then fades to",
+                        "nothing. A year is Serene Seasons' where installed, volcanicWinterDaysPerYear days otherwise.",
+                        "0 turns volcanic winters off. /geology winter shows one; /geology winter stop ends it.")
+                .defineInRange("volcanicWinterYears", 3, 0, 10);
+        VOLCANIC_WINTER_COOLING = b
+                .comment("Degrees C colder at the caldera at the winter's worst; far off five fourteenths of it (2.5 at 7),",
+                        "halfway some 11000 blocks out. The thermometers read it; where it brings the air under freezing,",
+                        "rain is drawn as snow, and with Serene Seasons the snow settles and water freezes until its thaw.")
+                .defineInRange("volcanicWinterCooling", 7.0, 0.0, 15.0);
+        VOLCANIC_WINTER_DAYS_PER_YEAR = b
+                .comment("Days in a year of a volcanic winter without Serene Seasons (its own year otherwise; twelve",
+                        "eight-day sub-seasons are 96).")
+                .defineInRange("volcanicWinterDaysPerYear", 96, 1, 1000);
+        VOLCANIC_WINTER_CROP_SLOWDOWN = b
+                .comment("Share of their pace crops lose a degree of volcanic winter: 0.09 grows them at 37% at 7 degrees,",
+                        "78% at 2.5, never under 30%. 0 leaves crops alone.")
+                .defineInRange("volcanicWinterCropSlowdown", 0.09, 0.0, 0.2);
+        VOLCANIC_WINTER_SNOW_SETTLES = b
+                .comment("Whether a volcanic winter's snow settles and its cold freezes water, where Serene Seasons keeps the",
+                        "seasons: its own thaw clears them again as the cold goes. Turn this off if your pack has Serene",
+                        "Seasons' snow and ice (generate_snow_ice) or its melting off, or the snow would stay for good.",
+                        "Without Serene Seasons nothing settles either way: snow is only drawn falling.")
+                .define("volcanicWinterSnowSettles", true);
         b.pop();
 
         b.push("cycle");

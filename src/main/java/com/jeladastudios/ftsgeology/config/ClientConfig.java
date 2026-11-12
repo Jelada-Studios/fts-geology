@@ -19,6 +19,7 @@ public final class ClientConfig {
     public static final ModConfigSpec.BooleanValue RIVER_FOAM_SHEET;
     public static final ModConfigSpec.BooleanValue RIVER_DEBRIS;
     public static final ModConfigSpec.BooleanValue ERUPTION_CLOUDS;
+    public static final ModConfigSpec.BooleanValue VOLCANIC_WINTER_HAZE;
     public static final ModConfigSpec.EnumValue<CloudQuality> ERUPTION_CLOUD_QUALITY;
     public static final ModConfigSpec.IntValue ERUPTION_CLOUD_BUDGET;
     public static final ModConfigSpec.IntValue SOUND_STREAMS;
@@ -69,6 +70,10 @@ public final class ClientConfig {
                 .comment("The cloud spreading off the top of an explosive eruption's column, seen from a long way off, and the",
                         "lightning in it. Big and few: turn it off if an eruption on the horizon costs you frames.")
                 .define("eruptionClouds", true);
+        VOLCANIC_WINTER_HAZE = b
+                .comment("The slight haze in the sky through a volcanic winter (the years after Yellowstone's eruption): the",
+                        "daylight a little dimmer, the sun a little paler. Turn it off if it troubles a shader pack.")
+                .define("volcanicWinterHaze", true);
         ERUPTION_CLOUD_QUALITY = b
                 .comment("How finely the great caldera eruption's ash cloud is drawn. LOW: a smaller picture of it (at most",
                         "640 pixels across), longer steps and less shade, for a slow graphics card. MEDIUM: half the",

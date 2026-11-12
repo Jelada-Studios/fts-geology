@@ -63,6 +63,9 @@ public final class ClientAshSky {
     private static final float FOLLOW = 0.03f;
 
     private static volatile AshVeilPacket veil;
+    /** The volcanic winter the server last told of, and the haze it puts in the sky now and a tick ago. */
+    private static volatile com.jeladastudios.ftsgeology.network.VolcanicWinterPacket winter;
+    private static volatile float haze, lastHaze;
     /** The dimension the last word on the veil was for, whether it had one or not; null before the first. */
     private static net.minecraft.resources.ResourceLocation veilDimension;
     /** How thick the ash is overhead now and a tick ago, and of it, the veil's; eased towards where they should be. */
@@ -89,8 +92,15 @@ public final class ClientAshSky {
         if (elsewhere || !had) snap = true;
     }
 
+    public static void receiveWinter(com.jeladastudios.ftsgeology.network.VolcanicWinterPacket packet) {
+        winter = packet.active() ? packet : null;
+    }
+
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+        winter = null;
+        haze = lastHaze = 0;
+        com.jeladastudios.ftsgeology.volcano.preview.WinterGate.clientCooling = 0f;
         veil = null;
         veilDimension = null;
         darkness = lastDarkness = layer = lastLayer = 0;
@@ -103,7 +113,7 @@ public final class ClientAshSky {
 
     /** How thick the ash is overhead this frame, 0 to 1. */
     public static float darkness(float partial) {
-        return Mth.lerp(partial, lastDarkness, darkness);
+        return Math.max(Mth.lerp(partial, lastDarkness, darkness), Mth.lerp(partial, lastHaze, haze));
     }
 
     /** How thick the veil's overcast is overhead this frame, 0 to 1. */
@@ -118,6 +128,8 @@ public final class ClientAshSky {
         ClientLevel level = mc.level;
         if (level == null) {
             darkness = lastDarkness = layer = lastLayer = 0;
+            haze = lastHaze = 0;
+            com.jeladastudios.ftsgeology.volcano.preview.WinterGate.clientCooling = 0f;
             snap = true;
             com.jeladastudios.ftsgeology.compat.dh.DhAshFog.veil(0);
             return;
@@ -134,6 +146,23 @@ public final class ClientAshSky {
         AshVeilPacket v = veil;
         if (v != null && level.dimension().location().equals(v.dimension())) {
             thick = AshSky.veils(v.veil(), v.earlier(), eye.x, eye.z, level.getGameTime());
+        }
+        // The volcanic winter's cold where the eye is: the weather drawn follows it (WinterGate), the sky hazes by it.
+        com.jeladastudios.ftsgeology.network.VolcanicWinterPacket w = winter;
+        float cold = 0f;
+        if (w != null && level.dimension().location().equals(w.dimension())) {
+            cold = (float) com.jeladastudios.ftsgeology.volcano.preview.WinterClimate.cooling(
+                    Math.hypot(eye.x - (w.x() + 0.5), eye.z - (w.z() + 0.5)), w.near(), w.far());
+        }
+        com.jeladastudios.ftsgeology.volcano.preview.WinterGate.clientThread = Thread.currentThread();
+        com.jeladastudios.ftsgeology.volcano.preview.WinterGate.clientCooling = cold;
+        float wantHaze = com.jeladastudios.ftsgeology.config.ClientConfig.VOLCANIC_WINTER_HAZE.get()
+                ? (float) com.jeladastudios.ftsgeology.volcano.preview.WinterClimate.haze(cold) : 0f;
+        lastHaze = haze;
+        if (snap) haze = lastHaze = wantHaze;
+        else {
+            haze += (wantHaze - haze) * FOLLOW;
+            if (Math.abs(wantHaze - haze) < 0.0005f) haze = wantHaze;
         }
         float want = (float) Mth.clamp(Math.max(umbrella, thick), 0, 1), wantLayer = (float) Mth.clamp(thick, 0, 1);
         float open = level.getBrightness(LightLayer.SKY, BlockPos.containing(eye)) / 15f;
