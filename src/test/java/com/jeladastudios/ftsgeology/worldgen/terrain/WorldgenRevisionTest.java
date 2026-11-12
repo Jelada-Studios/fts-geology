@@ -25,7 +25,6 @@ class WorldgenRevisionTest {
         assertTrue(WorldgenRevision.has(WorldgenRevision.BED_PROFILES));
         assertTrue(WorldgenRevision.has(WorldgenRevision.LAKE_LIPS));
         assertTrue(WorldgenRevision.has(WorldgenRevision.CRATER_DOMES));
-        assertTrue(WorldgenRevision.has(WorldgenRevision.LAKE_BRIMS));
         assertTrue(WorldgenRevision.has(WorldgenRevision.BED_EASE));
         assertTrue(WorldgenRevision.has(WorldgenRevision.HOT_CRUST));
         assertTrue(WorldgenRevision.has(WorldgenRevision.CALDERA_CAVES));

@@ -572,9 +572,10 @@ public final class WorldgenRevision {
      */
     public static final int LAKE_LIPS = 63;
     /**
-     * A sleeping stratovolcano's crater floor was its lava lake crusted over, level from wall to wall. It holds what a
-     * real one gathers between eruptions: a lava dome on most, talus in fans at the foot of the wall, a floor in low
-     * heaps, and its fumaroles in a field of bleached, sulphur-crusted ground. A volcano finished before keeps its floor.
+     * A sleeping stratovolcano's crater floor was its lava lake crusted over, level from wall to wall, under a funnel of
+     * even rings. Its floor lies in low rises and flats with talus in fans at the foot of the wall, the wall comes down
+     * as a broken slope, and its fumaroles stand in a field of bleached, sulphur-crusted ground. A volcano finished
+     * before keeps its crater.
      */
     public static final int CRATER_DOMES = 62;
     /**
@@ -583,12 +584,6 @@ public final class WorldgenRevision {
      */
     public static final int BED_EASE = 64;
     /**
-     * A lake whose hollow is open down the valley its river leaves by (the lattice's rim only assumed) filled that valley
-     * to the end of its reach and stood there as a wall of water over the river's head. The gap is dammed as the other
-     * gaps in a rim are, a landslide across the valley, and the river comes down the dam's face in its own channel.
-     */
-    public static final int LAKE_BRIMS = 64;
-    /**
      * Hot ground on Yellowstone's caldera floor (HotCrust): pockets of scalding water and boiling mud under a thin
      * sinter crust that breaks underfoot, each with its patch of bleached ground and a steaming chimney.
      */
@@ -596,6 +591,9 @@ public final class WorldgenRevision {
     /**
      * The caves under Yellowstone's caldera are hydrothermal (CalderaCaves): sinter and travertine on their floors where
      * it is warm, bleached rock, sulphur and boiling mud where it is hot, steam chimneys and cooling crust over the lens.
+     * And the rock itself (CalderaRock): over the lens its chilled crust, rock baked dark and rock bleached, where cold
+     * deepslate lay two blocks over the magma; and under the hot fields and the geyser basins the rock altered and
+     * veined all the way up from the lens, a cave in it hot at any depth.
      */
     public static final int CALDERA_CAVES = 66;
     /**
