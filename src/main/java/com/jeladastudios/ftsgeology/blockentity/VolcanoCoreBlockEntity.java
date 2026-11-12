@@ -57,6 +57,16 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
      */
     private boolean sealed;
     private long[] sealCells = new long[0];
+    /**
+     * How high rock stands on a sealed crater's crust: its dome, talus and heaps (CRATER_DOMES). Zero for a crater whose
+     * crust is bare. It goes when the volcano wakes, or the lake would open under a lid of rock.
+     */
+    private int craterRise;
+
+    public void setCraterRise(int blocks) {
+        craterRise = Math.max(0, blocks);
+        setChanged();
+    }
 
     /** Seals the core of a dormant volcano over these crater cells and puts it to sleep. */
     public void setSealed(List<BlockPos> cells, ServerLevel level) {
@@ -87,6 +97,13 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         if (!ps.is(Blocks.BEDROCK) && !ps.hasBlockEntity() && !EruptionHandler.isPlayerPlaced(ps)) {
             level.setBlock(plug, Blocks.AIR.defaultBlockState(), 3);
         }
+        if (craterRise > 0) {
+            // What stood on the crust is blown out with the plug: the dome, the talus on the lake and its fumaroles'
+            // chimneys, from the top down so nothing loose is left to fall into the lava.
+            int up = Math.max(craterRise, 3);
+            clearOverCrust(level, plug, up);
+            for (long cell : sealCells) clearOverCrust(level, BlockPos.of(cell), up);
+        }
         for (long cell : sealCells) {
             BlockPos p = BlockPos.of(cell);
             BlockState s = level.getBlockState(p);
@@ -96,14 +113,25 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         com.jeladastudios.ftsgeology.util.Diagnostics.info("Dormant volcano at {} wakes: its crater opens ({} cells)", pos, sealCells.length);
     }
 
+    /** Empties the cells over one cell of the crust, {@code up} blocks of them, leaving what a player put there. */
+    private static void clearOverCrust(ServerLevel level, BlockPos crust, int up) {
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int k = up; k >= 1; k--) {
+            BlockState s = level.getBlockState(m.set(crust.getX(), crust.getY() + k, crust.getZ()));
+            if (s.isAir() || s.is(Blocks.BEDROCK) || s.hasBlockEntity() || EruptionHandler.isPlayerPlaced(s)) continue;
+            level.setBlock(m, Blocks.AIR.defaultBlockState(), 2);
+        }
+    }
+
     /** After an eruption a sealed volcano crusts over again: its crater cools and its vent is plugged. */
     private void reseal(ServerLevel level, BlockPos pos) {
         for (long cell : sealCells) {
             BlockPos p = BlockPos.of(cell);
             BlockState s = level.getBlockState(p);
             if (s.isAir() || s.getFluidState().is(FluidTags.LAVA)) {
+                // A crust that cools on to dark rock: one that did not age glowed in the crater for good.
                 com.jeladastudios.ftsgeology.util.Freeze.set(level, p, com.jeladastudios.ftsgeology.registry.ModBlocks.COOLING_LAVA_CRUST.get()
-                        .defaultBlockState(), 3);
+                        .defaultBlockState().setValue(com.jeladastudios.ftsgeology.block.CoolingCrustBlock.AGES, true), 3);
             }
         }
         BlockPos plug = pos.above(2);
@@ -785,6 +813,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         tag.putLong("RebuiltFor", rebuiltFor);
         tag.putLong("TriggeredFor", triggeredFor);
         if (sealed) tag.putBoolean("Sealed", true);
+        if (craterRise > 0) tag.putInt("CraterRise", craterRise);
         if (sealCells.length > 0) tag.putLongArray("SealCells", sealCells);
         if (type != null) tag.putString("Type", type.name());
         if (kind != null) tag.putString("Kind", kind.name());
@@ -825,6 +854,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
             }
         }
         sealed = tag.getBoolean("Sealed");
+        craterRise = tag.getInt("CraterRise");
         sealCells = tag.contains("SealCells") ? tag.getLongArray("SealCells") : new long[0];
         type = readType(tag);
         originalBase = tag.contains("OriginalBase") ? BlockPos.of(tag.getLong("OriginalBase")) : null;

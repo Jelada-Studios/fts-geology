@@ -571,13 +571,19 @@ public final class WorldgenRevision {
      * falls at its edge.
      */
     public static final int LAKE_LIPS = 63;
+    /**
+     * A sleeping stratovolcano's crater floor was its lava lake crusted over, level from wall to wall. It holds what a
+     * real one gathers between eruptions: a lava dome on most, talus in fans at the foot of the wall, a floor in low
+     * heaps, and its fumaroles in a field of bleached, sulphur-crusted ground. A volcano finished before keeps its floor.
+     */
+    public static final int CRATER_DOMES = 62;
     /** What a world made now gets. */
     public static final int CURRENT = 63;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
      */
-    static final int[] ABSENT = {52, 60, 62};
+    static final int[] ABSENT = {52, 60};
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

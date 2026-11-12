@@ -24,11 +24,18 @@ class WorldgenRevisionTest {
         assertTrue(WorldgenRevision.has(WorldgenRevision.CRACK_FALLS));
         assertTrue(WorldgenRevision.has(WorldgenRevision.BED_PROFILES));
         assertTrue(WorldgenRevision.has(WorldgenRevision.LAKE_LIPS));
-        // 62 is held for the dormant craters' domes, still to come.
-        assertFalse(WorldgenRevision.has(62));
+        assertTrue(WorldgenRevision.has(WorldgenRevision.CRATER_DOMES));
         assertFalse(WorldgenRevision.has(52));
         // 60 is held for the volcanoes kept off the rivers, still to come.
         assertFalse(WorldgenRevision.has(60));
+    }
+
+    @Test
+    void aWorldMadeWhileTheDomesWereHeldNeverTakesThemUp() {
+        // A world made at 63 by a jar that held 62 recorded it as missing.
+        WorldgenRevision.setForTests(63, new int[]{52, 60, 62});
+        assertTrue(WorldgenRevision.has(WorldgenRevision.LAKE_LIPS));
+        assertFalse(WorldgenRevision.has(WorldgenRevision.CRATER_DOMES));
     }
 
     @Test

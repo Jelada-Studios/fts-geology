@@ -259,13 +259,17 @@ public final class VolcanoSummit {
             if (p.equals(c.vent)) continue;
             BlockState s = level.getBlockState(p);
             if (s.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(s)) continue;
-            setRock(level, p, crust(SiteDice.of(level)));
+            // By the place since CRATER_DOMES, on a shield's and a caldera's lake too: a roll a block was a floor of speckle.
+            setRock(level, p, com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                    com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CRATER_DOMES) ? crustAt(p) : crust(SiteDice.of(level)));
             c.seal.add(p);
         }
         c.molten.clear();
         c.molten.add(c.vent);
         setRock(level, c.vent, Blocks.LAVA.defaultBlockState());
         setRock(level, c.vent.above(), Blocks.BLACKSTONE.defaultBlockState());
+        // A shaped crater sets out its own field once its floor stands (DormantCrater.vents).
+        if (DormantCrater.shaped(c)) return;
         // Fumaroles through the crater floor, crusted with sulfur.
         for (int i = 0, vents = 0; i < 24 && vents < 3 && !c.seal.isEmpty(); i++) {
             BlockPos floor = c.seal.get(SiteDice.of(level).nextInt(c.seal.size()));
@@ -276,6 +280,12 @@ public final class VolcanoSummit {
             com.jeladastudios.ftsgeology.eruption.SulfurDeposits.depositAround(level, floor.above());
             vents++;
         }
+    }
+
+    /** A crater floor gone cold, in patches by the place: dark lava crust, scoria and ash. */
+    private static BlockState crustAt(BlockPos p) {
+        double n = com.jeladastudios.ftsgeology.util.ValueNoise.noise(p.getX(), p.getZ(), 6.0);
+        return (n > 0.3 ? Blocks.TUFF : n > -0.15 ? Blocks.BLACKSTONE : n > -0.5 ? Blocks.BASALT : Blocks.GRAVEL).defaultBlockState();
     }
 
     /** A crater floor gone cold: dark lava crust, scoria and ash. */
@@ -358,7 +368,10 @@ public final class VolcanoSummit {
                     c.magnitude, c.coreCraterR);
             core.setMoltenCells(c.molten);
             // A dormant volcano's core sleeps under its sealed crater.
-            if (c.activity == VolcanoActivity.DORMANT) core.setSealed(c.seal, level);
+            if (c.activity == VolcanoActivity.DORMANT) {
+                core.setSealed(c.seal, level);
+                core.setCraterRise(c.craterRise);
+            }
             // One the world raised is somewhere in its cycle when it is found, not about to go off.
             else if (c.natural) core.wakeAtRandom(level);
             // What the mountain was, so it can be raised again after a quake: from the original base,
@@ -505,7 +518,8 @@ public final class VolcanoSummit {
      */
     static void cutFumaroles(ServerLevel level, Ctx c) {
         // Scaled with size, so a big mountain is not as sparse as a cinder cone.
-        int wanted = 4 + c.magnitude / 2;
+        // A shaped crater's field holds more than the three a crater used to, and takes none of the flank's share.
+        int wanted = 4 + c.magnitude / 2 + Math.max(0, c.craterVents - 3);
         int tries = wanted * 4;
         for (int i = 0; i < tries && c.fumaroles.size() < wanted; i++) {
             double ang = SiteDice.of(level).nextDouble() * Math.PI * 2;

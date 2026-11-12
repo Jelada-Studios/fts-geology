@@ -486,6 +486,14 @@ public final class VolcanoBuilder {
         addCraterClearing(job, c);
         // A dormant volcano's lake has crusted over its vent.
         job.add(lvl -> sealCrater(lvl, c));
+        if (DormantCrater.shaped(c)) {
+            int pool = DormantCrater.shapeReach(c);
+            for (int dx = -pool; dx <= pool; dx++) {
+                final int row = dx;
+                job.add(lvl -> DormantCrater.shapeRow(lvl, c, row));
+            }
+            job.add(lvl -> DormantCrater.vents(lvl, c));
+        }
         if (DormantCrater.applies(c)) {
             int across = (int) Math.ceil(c.craterR * 1.3);
             for (int dx = -across; dx <= across; dx++) {
