@@ -593,8 +593,19 @@ public final class WorldgenRevision {
      * sinter crust that breaks underfoot, each with its patch of bleached ground and a steaming chimney.
      */
     public static final int HOT_CRUST = 65;
+    /**
+     * The caves under Yellowstone's caldera are hydrothermal (CalderaCaves): sinter and travertine on their floors where
+     * it is warm, bleached rock, sulphur and boiling mud where it is hot, steam chimneys and cooling crust over the lens.
+     */
+    public static final int CALDERA_CAVES = 66;
+    /**
+     * The mod's biome source is found inside another mod's wrapping one (Blueprint's biome slices): a volcano's ground
+     * biomes and TerraBlender's regions then reach such a world. A world made before, whose chunks have neither, keeps
+     * going without them, or its new chunks would meet the old at a seam.
+     */
+    public static final int WRAPPED_SOURCES = 66;
     /** What a world made now gets. */
-    public static final int CURRENT = 65;
+    public static final int CURRENT = 66;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
