@@ -950,7 +950,7 @@ public final class RiverNetwork {
      */
     public static double damAt(int x, int z) {
         if (lattice == null) return Double.NaN;
-        double best = Double.NaN, out = Double.NaN, own = Double.NaN;
+        double best = Double.NaN;
         int bx = Math.floorDiv(x, BLOCK), bz = Math.floorDiv(z, BLOCK);
         for (int i = -1; i <= 1; i++) {
             for (int k = -1; k <= 1; k++) {
@@ -959,16 +959,6 @@ public final class RiverNetwork {
                 if (i != 0 && Math.floorDiv(x + i * 64, BLOCK) == bx) continue;
                 if (k != 0 && Math.floorDiv(z + k * 64, BLOCK) == bz) continue;
                 for (RiverPieces.LakeMask m : block(bx + i, bz + k).lakes()) {
-                    if (m.hasOutDams()) {
-                        // LAKE_BRIMS: the dam the lake's own river comes down, whose channel is laid over it.
-                        double core = RiverPieces.OUT_DAM_CORE * m.grid;
-                        double top = m.outDamTop(x, z, core, RiverPieces.OUT_DAM_SLOPE,
-                                core + RiverPieces.OUT_DAM_DEEPEST / RiverPieces.OUT_DAM_SLOPE);
-                        if (!Double.isNaN(top) && (Double.isNaN(out) || top > out)) out = top;
-                        // In its own lake's water the dam is that lake's shore; in another's (the next lake down the
-                        // valley) it would be ground laid over that lake.
-                        if (!Double.isNaN(top) && m.depthAt(x, z) > 0 && (Double.isNaN(own) || top > own)) own = top;
-                    }
                     if (!m.hasDams()) continue;
                     double core = DAM_CORE * m.grid;
                     double top = m.damTop(x, z, core, DAM_SLOPE, core + DAM_DEEPEST / DAM_SLOPE);
@@ -976,18 +966,12 @@ public final class RiverNetwork {
                 }
             }
         }
-        if (Double.isNaN(best) && Double.isNaN(out)) return best;
+        if (Double.isNaN(best)) return best;
         At a = at(x, z);
         RiverPieces pc = pieces;
         int g = pc == null ? 10 : pc.grid;
-        if (a.lake) out = own;
-        if (!a.lake && a.distance != Double.MAX_VALUE && a.distance <= a.halfWidth + 2.0 * g) {
-            // Under a river and by its banks the dam stands no higher than the river's channel can be cut through to its
-            // water: the lake's own river, laid over the dam, runs at its top or in the gorge it was given through it,
-            // and has the dam whole; another river through the same ground, laid without it, keeps a way through.
-            return Double.isNaN(out) ? out : Math.min(out, a.water + Math.max(RiverPieces.MAX_SHAVE, a.cut));
-        }
-        return Double.isNaN(out) ? best : Double.isNaN(best) ? out : Math.max(best, out);
+        if (!a.lake && a.distance != Double.MAX_VALUE && a.distance <= a.halfWidth + 2.0 * g) return Double.NaN;
+        return best;
     }
 
     private static boolean wetAlong(RiverPieces.LakeMask m, int x, int z, int dx, int dz, int reach) {
@@ -1258,12 +1242,12 @@ public final class RiverNetwork {
         return String.format(Locale.ROOT,
                 "%d channel nodes (%d joins, %d with nothing to join, %d not traced, %d dam samples, %d gorge lengths, %d spring eyes, %d inlets cut through a bar (%d open, %d big, %d shut), %d plunge pools, %d backwater points, %d held under a "
                         + "bank, %d swung round to come in at an angle), %d lakes drawn (%d on a plain cut through, %d narrows cut between parts, %d parts left apart, %d tunnel points between parts, %d cascades between parts, %d dam points closing a rim), %d mouths (%d cut through a berm, %d lengths ramped to the sea floor), %d sinks, %d cells sunk into a cave; %d hollows (%d closed), %d lakes, %d ground reads "
-                        + "and %d on the grid; %d ways drawn as one curve, %d cornered; %d squares in %.0f ms, slowest %.0f ms; %d points at a designed water, %d designed falls; %d lake falls laid as a ramp, %d dam points across lakes' own valleys",
+                        + "and %d on the grid; %d ways drawn as one curve, %d cornered; %d squares in %.0f ms, slowest %.0f ms; %d points at a designed water, %d designed falls; %d lake falls laid as a ramp",
                 pc.channels.sum(), pc.joins.sum(), pc.dryJoins.sum(), pc.fallbacks.sum(), pc.dams.sum(), pc.gorges.sum(), pc.eyes.sum(), pc.inlets.sum(), pc.inletOpen.sum(), pc.inletBig.sum(), pc.inletShut.sum(), pc.pools.sum(), pc.backwater.sum(),
                 pc.bankClamps.sum(), pc.steered.sum(), pc.lakeMasks.sum(), pc.plainLakes.sum(), pc.lakeStraits.sum(), pc.lakeApart.sum(), pc.lakeTunnels.sum(), pc.cascaded.sum(), pc.lakeDams.sum(), pc.mouths.sum(), pc.berms.sum(), pc.ramped.sum(), pc.sinks.sum(), pc.sunk.sum(), l.pitsFoundCount(),
                 l.closedCount(), l.lakesCount(), l.readsCount(), pc.gridReads.sum(), pc.curved.sum(), pc.cornered.sum(), SQUARES.sum(),
                 SQUARE_NANOS.sum() / 1e6, SLOWEST.get() / 1e6, pc.designedPoints.sum(), pc.designedFalls.sum(),
-                pc.sillRamps.sum(), pc.lakeOutDams.sum());
+                pc.sillRamps.sum());
     }
 
     /** How much of the ground round here the rivers and lakes hold, and how much of that is under water. */
