@@ -121,6 +121,18 @@ public final class HotCrust {
     }
 
     private static int look(ServerLevel level, long seed, int i, int j) {
+        // The exact ground, on the server's thread too: read off its blunt light tiles there (a spring's placing asks
+        // near land not built yet), a level worked out from them was kept for the chunks' workers to lay the pocket by.
+        boolean server = level.getServer() != null && level.getServer().isSameThread();
+        if (server) ServerThreadGround.enterExact();
+        try {
+            return lookExact(level, seed, i, j);
+        } finally {
+            if (server) ServerThreadGround.exitExact();
+        }
+    }
+
+    private static int lookExact(ServerLevel level, long seed, int i, int j) {
         Pocket p = cell(seed, i, j);
         if (p == null) return Integer.MIN_VALUE;
         double[] l = ReliefYellowstone.local(p.x, p.z);
@@ -254,9 +266,10 @@ public final class HotCrust {
             halo(level, m, x, g, z, Math.hypot(x - vx, z - vz) <= 1.6);
             return;
         }
-        // Inner only where the ground is the crust's own level and bare of trees: a column that is not is rim, which
-        // is solid, and the box stays closed.
-        boolean inner = what == INNER && g == w + 1 && !level.getBlockState(m.set(x, g + 1, z)).is(BlockTags.LOGS);
+        // Inner only where the ground is the crust's own level: a column that is not is rim, which is solid, and the
+        // box stays closed. By the ground alone, never by what stands on it: a tree's trunk there may be the next
+        // chunk's, laid before this one or after.
+        boolean inner = what == INNER && g == w + 1;
         if (inner) {
             TerrainProbe.clearGroundCover(level, x, g, z, 2);
             set(level, m.set(x, w - 1, z), p.mud ? Blocks.MUD.defaultBlockState() : ModBlocks.MUD_POT.get().defaultBlockState());
