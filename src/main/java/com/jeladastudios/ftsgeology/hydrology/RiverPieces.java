@@ -177,6 +177,8 @@ final class RiverPieces {
     private final boolean round;
     /** A river out of a lake level for as long as it runs beside the lake (LAKE_OUTLETS): see the lay that takes a lake. */
     private final boolean outlets;
+    /** LAKE_LIPS: a lake's outflow leaves at the lake's level and ramps down through its shelf (relief world only). */
+    private final boolean lips;
     /** Only short narrows between a lake's parts (SHORT_STRAITS): see {@link #STRAIT_LONG}. */
     private final boolean shortStraits;
     /** Rivers run on through a lake that is not drawn (CROSSED_DIMPLES): see {@link #underLake}. */
@@ -240,6 +242,9 @@ final class RiverPieces {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CROSSED_DIMPLES);
         this.dryLakeWays = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.DRY_LAKE_WAYS);
+        this.lips = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
+                && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_LIPS);
         this.areaMin = areaMin;
         // Eight grid steps to a cell. Every grid point is a read of the ground, and a finer grid made the rivers cost
         // several times what the lattice did; the ground itself is no finer than this in either world.
@@ -2572,8 +2577,9 @@ final class RiverPieces {
             // Beside the lake to the end: the next river on keeps the level where it is still beside the lake
             // (carry), or this one comes down in its last length.
             if (beside) from = carry ? q + 1 : Math.min(q + 1, n);
-            if (from <= hold) {
-                // Away from the lake within its first points: as before.
+            if (from <= hold && !(lips && lake != null)) {
+                // Away from the lake within its first points: as before. (Not since LAKE_LIPS: half way down to the next
+                // node at once was a sharp drop just out of the lake; the river comes down evenly from the lake's level.)
                 target = q < hold ? wIn : tS + (tE - tS) * q / n;
             } else {
                 // Level beside the lake, then down evenly from the lake's level to the end.
@@ -2613,8 +2619,24 @@ final class RiverPieces {
         // shelf); the lake's own fall at its edge comes down instead.
         if (lake != null) {
             for (int q = n - 1; q >= 0; q--) {
-                if (qw[q] < wIn - 1e-6 || qw[q] - qw[q + 1] <= OUTLET_FALL) continue;
+                // LAKE_LIPS: held is also a point still on its even way down from the lake's level (the banks have not
+                // taken it lower): the fall after it is as much the lake's shelf giving out.
+                double level = !lips || q < from ? wIn : wIn + (tE - wIn) * (q - from + 1) / (double) (n - from + 1);
+                if (qw[q] < level - 1e-6 || qw[q] - qw[q + 1] <= OUTLET_FALL) continue;
                 if (lake.depthAt(qx[q + 1], qz[q + 1]) > 0) continue;
+                if (lips) {
+                    // LAKE_LIPS: where the fall would be taken back from, the last point in the lake's water (or the
+                    // river's first); with a length or more of the lake's shelf between it and the fall, the river
+                    // comes down that shelf as a ramp, cut into it, and the lake keeps its level at its edge.
+                    int k0 = q;
+                    while (k0 > 0 && lake.depthAt(qx[k0], qz[k0]) <= 0) k0--;
+                    if (k0 < q) {
+                        rampDown(qw, k0, q, qw[q + 1]);
+                        sillRamps.increment();
+                        q = k0;
+                        continue;
+                    }
+                }
                 for (int k = q; k >= 0; k--) {
                     qw[k] = qw[q + 1];
                     if (lake.depthAt(qx[k], qz[k]) > 0) break;
@@ -2699,6 +2721,19 @@ final class RiverPieces {
         }
         return pts;
     }
+
+    /**
+     * LAKE_LIPS: the water of the points after {@code from} up to {@code to} brought down evenly from the water at
+     * {@code from} to {@code low} at {@code to}, where it stood higher.
+     */
+    static void rampDown(double[] water, int from, int to, double low) {
+        double top = water[from];
+        // Never raised: a point already lower (its banks, a designed water) stays where it is.
+        for (int k = from + 1; k <= to; k++) water[k] = Math.min(water[k], top + (low - top) * (k - from) / (double) (to - from));
+    }
+
+    /** LAKE_LIPS: falls out of a lake's held level laid as a ramp through its shelf. */
+    final java.util.concurrent.atomic.LongAdder sillRamps = new java.util.concurrent.atomic.LongAdder();
 
     /** Lengths split at a designed fall, and points laid at a designed water. */
     final java.util.concurrent.atomic.LongAdder designedFalls = new java.util.concurrent.atomic.LongAdder(),
