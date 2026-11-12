@@ -130,7 +130,8 @@ public final class VolcanoGround {
                 else if (fans && t > TEPHRA) dust(level, gx, gz, t);
             }
         }
-        if (!(generator.getBiomeSource() instanceof GeologyBiomeSource source)) return;
+        GeologyBiomeSource source = GeologyBiomeSource.of(generator.getBiomeSource());
+        if (source == null) return;
         Climate.Sampler sampler = level.getLevel().getChunkSource().randomState().sampler();
         // Each quart column: 0 left as it is, 1 bare volcanic highland, 2 belted by height; from which quart up.
         int[] mode = new int[16], from = new int[16];

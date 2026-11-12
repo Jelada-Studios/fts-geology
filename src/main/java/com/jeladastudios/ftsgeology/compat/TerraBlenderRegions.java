@@ -52,7 +52,8 @@ public final class TerraBlenderRegions {
         if (!ModList.get().isLoaded("terrablender") || !WorldgenRevision.has(WorldgenRevision.REGION_BIOMES)) return;
         RegistryAccess access = server.registryAccess();
         LevelStem stem = access.registryOrThrow(Registries.LEVEL_STEM).get(LevelStem.OVERWORLD);
-        if (stem == null || !(stem.generator().getBiomeSource() instanceof GeologyBiomeSource ours)) return;
+        GeologyBiomeSource ours = stem == null ? null : GeologyBiomeSource.of(stem.generator().getBiomeSource());
+        if (ours == null) return;
         if (!(ours.parent() instanceof MultiNoiseBiomeSource parent)) return;
         try {
             // TerraBlender's own setup, handed a stand-in generator over the inner biome source. The stand-in's
