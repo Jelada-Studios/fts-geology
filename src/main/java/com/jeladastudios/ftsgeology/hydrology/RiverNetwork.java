@@ -1532,6 +1532,10 @@ public final class RiverNetwork {
         int j0 = (int) Math.floor((cz - half) / l.cell), j1 = (int) Math.floor((cz + half) / l.cell);
         int outlets = 0, lowOutlets = 0, nearPts = 0, lowPts = 0, laterLow = 0;
         int[] hist = new int[6];
+        // Round 243: how far the river out of each lake has come down 60 blocks on, and its biggest steps.
+        int[] early = new int[5], steps = new int[5];
+        List<double[]> bigSteps = new ArrayList<>();
+        String[] earlyBins = {"<2", "2-4", "4-6", "6-10", "10+"}, stepBins = {"<1", "1-2", "2-4", "4-8", "8+"};
         String[] bins = {"0-2", "3-5", "6-10", "11-20", "21-40", ">40"};
         List<double[]> bad = new ArrayList<>();
         for (int j = j0; j <= j1; j++) {
@@ -1543,6 +1547,36 @@ public final class RiverNetwork {
                 RiverPieces.LakeMask mask = pc.maskOf(ds[0]);
                 if (mask == null || mask.wi == 0) continue;
                 outlets++;
+                // Down the outflow and the rivers on from it, across their hand-offs: the water 60 blocks on, and the
+                // biggest single step (along a length, or between one length's end and the next's start) in 100.
+                double run = 0, at60 = Double.NaN, prev = mask.water, big = 0, bigAt = 0, bigX = 0, bigZ = 0;
+                long w0 = k;
+                walk:
+                for (int hop = 0; hop < 4 && w0 != Long.MIN_VALUE && !l.isSea(w0) && pc.isRiver(w0); hop++) {
+                    for (Point p : pc.of(w0)) {
+                        if (p.kind != RiverPieces.CHANNEL || p.sunk() || p.node != w0) continue;
+                        double ln = Math.hypot(p.ex - p.x, p.ez - p.z);
+                        double here = Math.max(prev - p.water, p.water - p.waterEnd);
+                        if (here > big) {
+                            big = here;
+                            bigAt = run;
+                            bigX = p.x;
+                            bigZ = p.z;
+                        }
+                        prev = p.waterEnd;
+                        if (Double.isNaN(at60) && run + ln >= 60.0) {
+                            at60 = p.water + (p.waterEnd - p.water) * (ln < 1e-6 ? 0 : (60.0 - run) / ln);
+                        }
+                        run += ln;
+                        if (run >= 100.0) break walk;
+                    }
+                    w0 = l.receiver(w0);
+                }
+                if (Double.isNaN(at60)) at60 = prev;
+                double dr = mask.water - at60;
+                early[dr < 2 ? 0 : dr < 4 ? 1 : dr < 6 ? 2 : dr < 10 ? 3 : 4]++;
+                steps[big < 1 ? 0 : big < 2 ? 1 : big < 4 ? 2 : big < 8 ? 3 : 4]++;
+                if (big >= 4) bigSteps.add(new double[]{big, bigX, bigZ, bigAt, mask.water});
                 double most = 0, mx = 0, mz = 0;
                 long v = k;
                 for (int step = 0; step <= downstream && v != Long.MIN_VALUE && !l.isSea(v) && pc.isRiver(v); step++) {
@@ -1578,6 +1612,16 @@ public final class RiverNetwork {
                         + " near points %d, 3+ under %d (%d past the outflow node); most under:",
                 half, cx, cz, near, downstream, outlets, lowOutlets, nearPts, lowPts, laterLow));
         for (int b = 0; b < bins.length; b++) sb.append(' ').append(bins[b]).append('=').append(hist[b]);
+        sb.append("; down from the lake 60 blocks on:");
+        for (int b = 0; b < earlyBins.length; b++) sb.append(' ').append(earlyBins[b]).append('=').append(early[b]);
+        sb.append("; biggest step in 100 blocks:");
+        for (int b = 0; b < stepBins.length; b++) sb.append(' ').append(stepBins[b]).append('=').append(steps[b]);
+        bigSteps.sort((a, b) -> Double.compare(b[0], a[0]));
+        sb.append("; steps of 4+:");
+        for (int q = 0; q < Math.min(worst, bigSteps.size()); q++) {
+            double[] w = bigSteps.get(q);
+            sb.append(String.format(java.util.Locale.ROOT, " %.0f,%.0f lake %.1f step %.1f at %.0f;", w[1], w[2], w[4], w[0], w[3]));
+        }
         sb.append("; worst:");
         for (int q = 0; q < Math.min(worst, bad.size()); q++) {
             double[] w = bad.get(q);
