@@ -65,6 +65,49 @@ public class GeologyBiomeSource extends BiomeSource {
         return new GeologyBiomeSource(other, byRole);
     }
 
+    /**
+     * This mod's source out of a generator's: the source itself, or the one inside it where another mod has put its own
+     * round the world's (Blueprint does, for a pack with biome slices: its source keeps the world's own and asks it
+     * for every place its slices leave alone). Null where the world's biomes are not the mod's. Asked of the outer source
+     * only, the mod took its own world for somebody else's there, and a volcano's ground and TerraBlender's regions were
+     * left out without a word.
+     */
+    public static GeologyBiomeSource of(BiomeSource source) {
+        for (int depth = 0; depth < 3 && source != null; depth++) {
+            if (source instanceof GeologyBiomeSource ours) return ours;
+            source = inner(source);
+        }
+        return null;
+    }
+
+    /** The field a wrapping source keeps the wrapped one in, by its class; empty for a class that keeps none. */
+    private static final java.util.concurrent.ConcurrentHashMap<Class<?>, java.util.Optional<java.lang.reflect.Field>> INNER =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static BiomeSource inner(BiomeSource outer) {
+        Class<?> type = outer.getClass();
+        // Vanilla's sources wrap nothing.
+        if (type.getName().startsWith("net.minecraft.")) return null;
+        java.util.Optional<java.lang.reflect.Field> field = INNER.computeIfAbsent(type, t -> {
+            try {
+                for (java.lang.reflect.Field f : t.getDeclaredFields()) {
+                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers()) || !BiomeSource.class.isAssignableFrom(f.getType())) continue;
+                    f.setAccessible(true);
+                    return java.util.Optional.of(f);
+                }
+            } catch (RuntimeException | LinkageError e) {
+                // Not to be opened: taken as a source that wraps nothing.
+            }
+            return java.util.Optional.empty();
+        });
+        if (field.isEmpty()) return null;
+        try {
+            return (BiomeSource) field.get().get(outer);
+        } catch (IllegalAccessException | RuntimeException e) {
+            return null;
+        }
+    }
+
     public BiomeSource parent() {
         return parent;
     }
