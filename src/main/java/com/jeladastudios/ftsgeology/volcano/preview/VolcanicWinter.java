@@ -128,6 +128,22 @@ public final class VolcanicWinter {
         begin(level, origin, blast, strength, GeyserConfig.VOLCANIC_WINTER_YEARS.get());
     }
 
+    /** A stratovolcano's Plinian eruption against a super-eruption: how strong its winter is, and how long. */
+    static final float PLINIAN_STRENGTH = 0.3f;
+    static final double PLINIAN_YEARS = 1.0 / 3.0;
+
+    /**
+     * The lesser winter of a large stratovolcano's Plinian eruption at {@code origin}, its main blast at {@code blast}:
+     * a third as cold as Yellowstone's and a third as long (a year of the default three), as Pinatubo's and Tambora's
+     * were against a super-eruption's. Never in place of a greater winter still running.
+     */
+    public static void beginPlinian(ServerLevel level, BlockPos origin, long blast) {
+        if (level.dimension() != Level.OVERWORLD) return;
+        Store s = store(level);
+        if (s.active && s.strength > PLINIAN_STRENGTH) return;
+        begin(level, origin, blast, PLINIAN_STRENGTH, GeyserConfig.VOLCANIC_WINTER_YEARS.get() * PLINIAN_YEARS);
+    }
+
     private static void begin(ServerLevel level, BlockPos origin, long blast, float strength, double years) {
         if (level.dimension() != Level.OVERWORLD || years <= 0) return;
         Store s = store(level);

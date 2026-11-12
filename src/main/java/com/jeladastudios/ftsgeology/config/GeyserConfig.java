@@ -797,7 +797,9 @@ public final class GeyserConfig {
                 .comment("Game years the haze of Yellowstone's eruption keeps the world colder after its ash veil (a volcanic",
                         "winter): it builds over the first days, is at its worst through the first third, then fades to",
                         "nothing. A year is Serene Seasons' where installed, volcanicWinterDaysPerYear days otherwise.",
-                        "0 turns volcanic winters off. /geology winter shows one; /geology winter stop ends it.")
+                        "A large stratovolcano's own Plinian eruption (stratoPlinianChance) brings a lesser one, a third as",
+                        "long and a third as cold. 0 turns volcanic winters off. /geology winter shows one; /geology winter",
+                        "stop ends it.")
                 .defineInRange("volcanicWinterYears", 3, 0, 10);
         VOLCANIC_WINTER_COOLING = b
                 .comment("Degrees C colder at the caldera at the winter's worst; far off five fourteenths of it (2.5 at 7),",

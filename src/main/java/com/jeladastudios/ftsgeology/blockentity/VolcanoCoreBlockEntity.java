@@ -212,6 +212,15 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
     }
     /** Pyroclastic flows sent down this eruption, saved so a restart mid-eruption does not send them again. */
     private int flows;
+    /** The tick of this eruption its next burst comes at (EruptionStyle); not saved: one comes soon after a reload. */
+    private int burstAt;
+    /** Bombs thrown so far this eruption, held to its style's budget; not saved. */
+    private int thrown;
+
+    /** How this volcano erupts: by its type and size. */
+    private com.jeladastudios.ftsgeology.volcano.EruptionStyle style(ServerLevel level, BlockPos summit) {
+        return com.jeladastudios.ftsgeology.volcano.EruptionStyle.of(kind != null ? kind : type, magnitude, explosive(level, summit));
+    }
 
     public void setKind(com.jeladastudios.ftsgeology.volcano.VolcanoType k) {
         this.kind = k;
@@ -494,7 +503,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 new com.jeladastudios.ftsgeology.network.EruptionPacket(summit, code, magnitude,
                         (float) wind[0], (float) wind[1], GeyserConfig.VOLCANIC_ASHFALL.get(), fumaroles,
                         eruptionTicks, phase == Phase.ERUPTING ? Math.max(0, timer) : 0, explosive(level, summit),
-                        phase == Phase.RUMBLING ? 1f : restless && phase == Phase.DORMANT ? unrest : 0, plinian, blasts));
+                        phase == Phase.RUMBLING ? 1f : restless && phase == Phase.DORMANT ? unrest : 0, plinian, blasts,
+                        (byte) style(level, summit).ordinal()));
     }
 
     /** How far a live volcano's deep rumble is heard, blocks. */
@@ -535,7 +545,18 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
             VolcanoEruption.rumble(server, summit, server.getGameTime());
         } else if (be.phase == Phase.ERUPTING) {
             be.eruptionTicks++;
-            VolcanoEruption.tickEruption(server, summit, be.magnitude, be.craterR, be.eruptionTicks);
+            com.jeladastudios.ftsgeology.volcano.EruptionStyle style = be.style(server, summit);
+            int budget = style.budget(GeyserConfig.VOLCANO_BOMBS_PER_ERUPTION.get());
+            if (VolcanoEruption.tickEruption(server, summit, be.magnitude, be.craterR, be.eruptionTicks, style, be.thrown < budget)) be.thrown++;
+            // Its bursts: each told to the clients at once, which draw and sound it; its bombs to the eruption's budget.
+            if (style.bursts() && be.eruptionTicks >= be.burstAt) {
+                be.burstAt = be.eruptionTicks + style.nextBurst(server.random);
+                int n = Math.max(0, Math.min(style.bombs(server.random, GeyserConfig.VOLCANO_BOMBS_PER_ERUPTION.get()), budget - be.thrown));
+                VolcanoEruption.burst(server, summit, be.magnitude, be.craterR, style, n);
+                be.thrown += n;
+                be.blasts++;
+                be.broadcastEruption(server, summit);
+            }
         }
         // The heartbeat the client draws the smoke from. Every two seconds is plenty: the client
         // holds the state for longer than that, and lets the smoke die only once beats stop coming.
@@ -665,7 +686,10 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                     be.lastCool = 0;
                     be.spilled = 0;
                     be.flows = 0;
-                    be.timer = GeyserConfig.VOLCANO_ERUPT_TICKS.get();
+                    // As long as its style erupts for, its first burst soon after it opens.
+                    be.timer = (int) Math.round(GeyserConfig.VOLCANO_ERUPT_TICKS.get() * be.style(server, summit).duration);
+                    be.burstAt = com.jeladastudios.ftsgeology.volcano.EruptionStyle.FIRST_BURST;
+                    be.thrown = 0;
                     be.broadcastEruption(server, summit);
                 }
             }
@@ -675,16 +699,17 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.tick(server, summit, be.magnitude, 1.0, false);
                 com.jeladastudios.ftsgeology.volcano.VolcanicGas.seep(server, summit, be.craterR, be.magnitude, be.surfaceVents);
                 // Part of the column falls back and runs down the mountain, spaced out over the eruption.
+                com.jeladastudios.ftsgeology.volcano.EruptionStyle style = be.style(server, summit);
                 int flowsDue = GeyserConfig.PYROCLASTIC_FLOWS.get();
-                if (flowsDue > 0 && be.flows < flowsDue && be.explosive(server, summit)) {
-                    int spacing = Math.max(20, GeyserConfig.VOLCANO_ERUPT_TICKS.get() / (flowsDue + 1));
+                if (flowsDue > 0 && be.flows < flowsDue && style.flows && be.explosive(server, summit)) {
+                    int spacing = Math.max(20, (int) (GeyserConfig.VOLCANO_ERUPT_TICKS.get() * style.duration) / (flowsDue + 1));
                     if (be.eruptionTicks >= spacing * (be.flows + 1)) {
                         be.flows++;
                         com.jeladastudios.ftsgeology.volcano.PyroclasticFlow.start(server, summit, be.magnitude, be.craterR);
                     }
                 }
                 // Well lava up the crater, to a budget, so the flow is a tongue and not a flood.
-                if (be.spilled < GeyserConfig.VOLCANO_LAVA_BUDGET.get()
+                if (be.spilled < GeyserConfig.VOLCANO_LAVA_BUDGET.get() * style.lava
                         && VolcanoEruption.spillLava(server, summit)) {
                     be.spilled++;
                 }

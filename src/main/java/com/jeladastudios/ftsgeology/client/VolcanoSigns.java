@@ -46,6 +46,52 @@ final class VolcanoSigns {
     }
 
     /**
+     * A burst of an erupting volcano (EruptionStyle), told by the core as it throws its bombs. A Strombolian burst: a
+     * spray of glowing lava thrown up some tens of blocks with a sharp bang and a small dark puff. A Vulcanian blast: a
+     * cannon shot, a dense black column of ash punched up fast and billowing out at its top, heard and felt much further.
+     */
+    static void burst(ClientLevel level, EruptionPacket p, double setting, double drawn) {
+        Vec3 eye = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        double sx = p.summit().getX() + 0.5, sy = p.summit().getY() + 1.0, sz = p.summit().getZ() + 0.5;
+        double dist = Math.hypot(eye.x - sx, eye.z - sz);
+        if (dist > 1100) return;
+        RandomSource rng = level.random;
+        boolean cannon = p.eruptionStyle() == com.jeladastudios.ftsgeology.volcano.EruptionStyle.VULCANIAN;
+        double size = Math.min(1.8, 0.5 + p.magnitude() / 24.0) * (cannon ? 1.4 : 0.8);
+        level.playLocalSound(sx, sy, sz, net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE, net.minecraft.sounds.SoundSource.BLOCKS,
+                (float) ((cannon ? 36 : 14) * size), (cannon ? 0.45f : 0.8f) + rng.nextFloat() * 0.1f, true);
+        double felt = cannon ? 320 : 120;
+        if (dist < felt) ClientShake.add((float) ((cannon ? 0.9 : 0.4) * size * (1 - dist / felt)), cannon ? 24 : 10, 2.0f);
+        if (dist > drawn) return;
+        double lod = setting * (dist < 128 ? 1 : dist < 400 ? 0.7 : 0.45);
+        // Glowing lava thrown up and out: most of a Strombolian burst, the foot of a Vulcanian one.
+        int spray = (int) ((cannon ? 50 : 160) * size * lod);
+        for (int i = 0; i < spray; i++) {
+            double a = rng.nextDouble() * Math.PI * 2, out = (0.04 + 0.16 * rng.nextDouble()) * size;
+            level.addParticle(ModParticles.LAVA_SPATTER.get(), true, sx + rng.nextGaussian() * 1.2, sy + rng.nextDouble() * 2,
+                    sz + rng.nextGaussian() * 1.2, Math.cos(a) * out,
+                    Math.min(ClientEruptions.SPATTER_FASTEST, (0.7 + 1.1 * rng.nextDouble()) * size), Math.sin(a) * out);
+        }
+        // The ash: a small dark puff, or the column of a cannon shot with its head billowing.
+        int ash = (int) ((cannon ? 220 : 40) * size * lod);
+        for (int i = 0; i < ash; i++) {
+            double h = rng.nextDouble();
+            level.addParticle(ModParticles.ASH_CLOUD.get(), true, sx + rng.nextGaussian() * (cannon ? 2.5 : 1.5),
+                    sy + 1 + h * (cannon ? 14 : 5), sz + rng.nextGaussian() * (cannon ? 2.5 : 1.5),
+                    p.windX() * 0.03 + rng.nextGaussian() * 0.04, (cannon ? 0.5 + 1.0 * h : 0.2 + 0.3 * h) * size,
+                    p.windZ() * 0.03 + rng.nextGaussian() * 0.04);
+        }
+        if (cannon) {
+            int head = (int) (120 * size * lod);
+            for (int i = 0; i < head; i++) {
+                level.addParticle(ModParticles.VOLCANIC_SMOKE.get(), true, sx + rng.nextGaussian() * 5, sy + 22 * size + rng.nextGaussian() * 5,
+                        sz + rng.nextGaussian() * 5, rng.nextGaussian() * 0.16 + p.windX() * 0.06, 0.2 + rng.nextDouble() * 0.25,
+                        rng.nextGaussian() * 0.16 + p.windZ() * 0.06);
+            }
+        }
+    }
+
+    /**
      * A steam blast from the crater: a jet of white steam and grey ash shot up fast, rock thrown out round the crater
      * on arcs, a bang heard far off, and the ground shaken for those near. Bigger the bigger the mountain and the
      * further it has woken. Heard and felt as far as it reaches; drawn within the far plane ({@code drawn}) and as the
