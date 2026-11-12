@@ -561,13 +561,23 @@ public final class WorldgenRevision {
      * (BedProfile). Only the floor under the water changes; the water, the width and the network are as they were.
      */
     public static final int BED_PROFILES = 61;
+    /**
+     * A river out of a lake came down sharply where it left it. A river leaving its lake early jumped half way down
+     * to the next node at once; and a fall of over four blocks from the held level was taken back to the lake's own
+     * edge, the lake left standing as a wall of water over the river in a gorge. Now (relief world) the river leaves
+     * its lake at the lake's level and comes down evenly from there, and such a fall is cut as a ramp through the
+     * shelf the lake stands on, from the lake's edge down to where its banks give out: a cascade in a notch, the way
+     * an outlet cuts back into its lake's rim (RiverPieces.lay). Only a lake brimming at the very lip of a drop still
+     * falls at its edge.
+     */
+    public static final int LAKE_LIPS = 63;
     /** What a world made now gets. */
-    public static final int CURRENT = 61;
+    public static final int CURRENT = 63;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
      */
-    static final int[] ABSENT = {52, 60};
+    static final int[] ABSENT = {52, 60, 62};
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;
