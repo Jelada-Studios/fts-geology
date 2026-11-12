@@ -515,6 +515,7 @@ public final class VolcanoBuilder {
             }
         }
         job.add(lvl -> cutFumaroles(lvl, c));
+        job.add(lvl -> DormantCrater.dressFlanks(lvl, c));
         job.add(lvl -> recordVents(lvl, c));
         // Hot springs round a sleeping caldera's vent, fed by the heat still under it.
         if (c.activity == VolcanoActivity.DORMANT && c.type == VolcanoType.CALDERA) job.add(lvl -> placeField(lvl, c));

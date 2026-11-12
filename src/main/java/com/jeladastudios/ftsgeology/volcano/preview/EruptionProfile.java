@@ -16,7 +16,7 @@ package com.jeladastudios.ftsgeology.volcano.preview;
  * shape: their places times {@link #space}, their speeds times its square root, their flights as much shorter (the
  * ring vents' own bombs are not thrown, there being no ring). A Plinian eruption has no ring of vents, no caldera
  * floor sinking and no boiling ring, does not reach far villages, is not kept with the world to finish later, and its
- * pressure wave only strips leaves, grass and snow near the summit, felling nothing.</p>
+ * pressure wave strips leaves, grass and snow near the summit and lays the trees there flat.</p>
  */
 public record EruptionProfile(Kind kind, double space, double time, boolean ringVents, boolean collapse, boolean boil,
                               boolean villages, boolean kept, double shockFell, double shockStrip, double shockReach,
@@ -32,15 +32,15 @@ public record EruptionProfile(Kind kind, double space, double time, boolean ring
     /**
      * A large stratovolcano's: a third of the caldera's size (a column some 1400 blocks high, an umbrella some 2400
      * across its middle, a current 1900 by 1000), its stages two fifths as long (twelve minutes). Its pressure wave
-     * strips the summit's land out to 150 blocks and a few leaves out to 350, felling nothing and hurting a fifth as
-     * much; its veil a third as thick; three fifths of the main blast's bombs. Its column rises from the summit's
+     * strips the summit's land and fells its trees out to 150 blocks, takes a few leaves out to 350 and hurts a fifth
+     * as much; its veil a third as thick; three fifths of the main blast's bombs. Its column rises from the summit's
      * crater as a narrow jet some thirty-five blocks round its foot (the gas-thrust region, a few hundred metres
      * across, as wide as the vent), widening over its first 175 blocks before it climbs as a convecting column; its
      * billows twice as fine in the shader's unit as the caldera's (seen from a few hundred blocks, not kilometres),
      * and the glow of its vent kept to its crater.
      */
     public static final EruptionProfile PLINIAN = new EruptionProfile(Kind.PLINIAN, 0.35, 0.4, false, false, false,
-            false, false, 0, 150, 350, 0.2, 0.3f, 0.6, 0.10, 0.5, 2.0, 40.0 / 350);
+            false, false, 150, 150, 350, 0.2, 0.3f, 0.6, 0.10, 0.5, 2.0, 40.0 / 350);
 
     public static EruptionProfile of(Kind kind) {
         return kind == Kind.PLINIAN ? PLINIAN : CALDERA;

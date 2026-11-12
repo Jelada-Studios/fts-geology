@@ -32,6 +32,7 @@ public final class GeyserConfig {
     public static final ModConfigSpec.IntValue ONSET_WATER_SCATTER;          // pool cells flung at onset
     public static final ModConfigSpec.BooleanValue VENT_BREAKS_OBSTRUCTIONS;  // blast through deliberate caps
     public static final ModConfigSpec.BooleanValue ERUPTIONS_START_FIRES;     // default ON
+    public static final ModConfigSpec.BooleanValue ERUPTIONS_FELL_TREES;      // default ON
     public static final ModConfigSpec.BooleanValue CALDERA_PREVIEW_IMPACTS;   // default ON
     public static final ModConfigSpec.BooleanValue CALDERA_BOMB_SCARS;        // default ON
     public static final ModConfigSpec.BooleanValue CALDERA_FAR_VILLAGES;        // default true
@@ -664,6 +665,13 @@ public final class GeyserConfig {
                         "Worlds made with an earlier version keep the old way, so no seam shows. Off: the old way,",
                         "the top block coloured, everywhere.")
                 .define("soilUnderGrass", true);
+        ERUPTIONS_FELL_TREES = b
+                .comment("Let an eruption's blast and its pyroclastic flows knock trees down: a trunk in their way is",
+                        "taken off its stump and laid on the ground pointing away from the volcano, its bark gone, as",
+                        "the forests round Mount St Helens were in 1980. Some are left standing bare. Off: trees in the",
+                        "blast vanish and trees in a flow stand as bare poles, as before. Only plain upright trunks are",
+                        "laid down; another mod's own trees (Dynamic Trees) keep the old way.")
+                .define("eruptionsFellTrees", true);
         ERUPTIONS_START_FIRES = b
                 .comment("Let a lava flow set the countryside alight. A flow reaching the tree line",
                         "really does start a fire, and the lava budget above already stops the flow",

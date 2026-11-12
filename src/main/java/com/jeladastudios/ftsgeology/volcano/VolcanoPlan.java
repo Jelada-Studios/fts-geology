@@ -109,6 +109,8 @@ public final class VolcanoPlan {
         final List<BlockPos> seal = new ArrayList<>();
         /** A shaped dormant crater (CRATER_DOMES): the fumaroles of its floor's field, and how high rock stands on its crust. */
         int craterVents, craterRise;
+        /** How many of its fumaroles have had the ground round them bleached (CRATER_DOMES). */
+        int dressed;
     }
 
     static Ctx layout(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,

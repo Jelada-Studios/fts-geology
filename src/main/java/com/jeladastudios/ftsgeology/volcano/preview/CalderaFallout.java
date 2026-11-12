@@ -87,6 +87,13 @@ public final class CalderaFallout {
      */
     public static final double BURN = 1.0, BEHIND = 0.9;
     /**
+     * From this far out in the current's full reach to where it only burns (BEHIND), it lays the trees flat instead of
+     * taking them: the blowdown round a great eruption, every trunk pointing away from the vent, with the scorched
+     * trees left standing in the ring outside it; and the share of the trunks there that go down.
+     */
+    public static final double FELL_FROM = 0.72;
+    private static final float FELLED = 0.75f;
+    /**
      * Where the ground was bedded before round 237 moved the edge out to the wall: still the line for eruptions saved
      * by older jars, and the one the collapse waits on (CalderaCollapse.firstJolt), whose timing it keeps.
      */
@@ -513,6 +520,7 @@ public final class CalderaFallout {
         // mods (one in a large pack reads blocks some way off as each is lit), and a block read in land not loaded makes
         // the server load it there and then, a tick held up for seconds on a heavy pack. Elsewhere it burns without flames.
         boolean fires = GeyserConfig.ERUPTIONS_START_FIRES.get() && fireSafe(level, cx, cz);
+        boolean fells = GeyserConfig.ERUPTIONS_FELL_TREES.get();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
@@ -533,11 +541,13 @@ public final class CalderaFallout {
                 }
                 if (edge && settleNow && !done.get(ASHED + bit)) {
                     done.set(ASHED + bit);
-                    bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, true);
+                    bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, true, false);
                 }
                 if (!edge && e <= BEHIND && !done.get(ASHED + bit)) {
                     done.set(ASHED + bit);
-                    bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, false);
+                    // Out toward its edge the current lays the forest flat rather than taking it (FELL_FROM).
+                    boolean felling = fells && inCurrent(x + 0.5 - ox, z + 0.5 - oz, full, turn) > FELL_FROM;
+                    bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, false, felling);
                 }
             }
         }
@@ -622,7 +632,8 @@ public final class CalderaFallout {
                 continue;
             }
             if (TerrainProbe.isTreePart(s)) {
-                // The trunk stands and burns: flames on it where the crown was.
+                // The trunk stands and burns: flames on it where the crown was. One already down is out of the fire.
+                if (com.jeladastudios.ftsgeology.volcano.FelledTrees.lain(s)) continue;
                 if (fires && rng.nextFloat() < 0.3f && level.getBlockState(m.above()).isAir()) {
                     level.setBlock(m.above(), fire, Block.UPDATE_CLIENTS);
                 }
@@ -651,9 +662,18 @@ public final class CalderaFallout {
     private static void bury(ServerLevel level, int x, int z, double ox, double oz, LongSet placed,
                              java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces, Razes razes,
                              RandomSource rng, BlockPos.MutableBlockPos m, boolean edge) {
+        bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, edge, false);
+    }
+
+    /** As above; {@code felling} where the current lays the trees flat rather than taking them. */
+    private static void bury(ServerLevel level, int x, int z, double ox, double oz, LongSet placed,
+                             java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces, Razes razes,
+                             RandomSource rng, BlockPos.MutableBlockPos m, boolean edge, boolean felling) {
         BlockState air = Blocks.AIR.defaultBlockState();
         int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
         int ground = Integer.MIN_VALUE, rubble = 0, timber = 0;
+        // One roll a trunk, at its top: whether the current lays it down.
+        int trunk = 0;
         // The foot of a stone wall stands: the ruin's top, under which what was built is left (ruins()).
         int keep = ruinTop(level, x, z, top, placed, pieces, razes, m);
         for (int y = top; y > top - COLUMN_DEPTH && y > level.getMinBuildHeight(); y--) {
@@ -684,6 +704,12 @@ public final class CalderaFallout {
             if (s.is(BlockTags.LEAVES) || s.is(Blocks.FIRE)) {
                 level.setBlock(m, air, Block.UPDATE_CLIENTS);
                 continue;
+            }
+            // A trunk the current laid down from a column further in lies where it fell, out here where it lays them.
+            if ((felling || edge) && com.jeladastudios.ftsgeology.volcano.FelledTrees.lain(s)) return;
+            if (felling && com.jeladastudios.ftsgeology.volcano.FelledTrees.standing(s)) {
+                if (trunk == 0) trunk = rng.nextFloat() < FELLED ? 1 : -1;
+                if (trunk > 0 && com.jeladastudios.ftsgeology.volcano.FelledTrees.fell(level, m.immutable(), ox, oz, rng) > 0) return;
             }
             // At the edge the trees stand, burnt, the ground under them read on down; a log that stands on what was
             // razed (a house's post or beam) goes with it.
