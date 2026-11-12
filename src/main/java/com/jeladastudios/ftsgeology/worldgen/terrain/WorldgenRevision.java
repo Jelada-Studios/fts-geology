@@ -577,8 +577,19 @@ public final class WorldgenRevision {
      * heaps, and its fumaroles in a field of bleached, sulphur-crusted ground. A volcano finished before keeps its floor.
      */
     public static final int CRATER_DOMES = 62;
+    /**
+     * A river's shaped bed met the flat bed of water laid out by design (Yellowstone's canyon) in a step across the
+     * channel; it eases to flat along the river toward it.
+     */
+    public static final int BED_EASE = 64;
+    /**
+     * A lake whose hollow is open down the valley its river leaves by (the lattice's rim only assumed) filled that valley
+     * to the end of its reach and stood there as a wall of water over the river's head. The gap is dammed as the other
+     * gaps in a rim are, a landslide across the valley, and the river comes down the dam's face in its own channel.
+     */
+    public static final int LAKE_BRIMS = 64;
     /** What a world made now gets. */
-    public static final int CURRENT = 63;
+    public static final int CURRENT = 64;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
