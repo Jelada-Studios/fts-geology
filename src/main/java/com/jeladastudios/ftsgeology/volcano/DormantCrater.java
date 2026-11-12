@@ -33,6 +33,99 @@ final class DormantCrater {
                 && WorldgenRevision.has(WorldgenRevision.DORMANT_CRATERS);
     }
 
+    /** Whether its floor is shaped as well: a dome, talus and heaps on the crust, and a field of fumaroles (CRATER_DOMES). */
+    static boolean shaped(Ctx c) {
+        return applies(c) && WorldgenRevision.has(WorldgenRevision.CRATER_DOMES);
+    }
+
+    static CraterFloor.Shape shape(Ctx c) {
+        return CraterFloor.of(c.x, c.z, VolcanoSummit.funnelPoolR(c), VolcanoSummit.funnelDepth(c));
+    }
+
+    /**
+     * One row of what stands on the crusted lake, {@code dx} from its middle: laid on the crust, into air only, so the
+     * wall's own steps stay where they reach in over the shore. Run after the crater is sealed and before it is gone over.
+     */
+    static void shapeRow(ServerLevel level, Ctx c, int dx) {
+        if (!shaped(c)) return;
+        CraterFloor.Shape s = shape(c);
+        int r = shapeReach(c), floorY = c.summitY - VolcanoSummit.funnelDepth(c);
+        if (Math.abs(dx) > r) return;
+        boolean cold = cold(level, c, floorY);
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dz = -r; dz <= r; dz++) {
+            int x = c.x + dx, z = c.z + dz;
+            if (!CraterFloor.inLake(s, dx, dz)) {
+                // Where the funnel's lowest step lobes out past the lake's shore it was cut a block under the floor, a
+                // moat at the wall's foot: filled level with fallen rock.
+                if (level.getBlockState(m.set(x, floorY, z)).isAir() && !level.getBlockState(m.set(x, floorY - 1, z)).isAir()
+                        && level.getBlockState(m.set(x, floorY + 1, z)).isAir()) {
+                    VolcanoSummit.setRock(level, m.set(x, floorY, z).immutable(), talusRock(m, true, cold));
+                }
+                continue;
+            }
+            int rise = CraterFloor.rise(s, dx, dz);
+            if (rise <= 0) continue;
+            if (level.getBlockState(m.set(x, floorY, z)).isAir()) continue;
+            // Over the vent the plug is the first block already.
+            for (int k = dx == 0 && dz == 0 ? 2 : 1; k <= rise; k++) {
+                if (!level.getBlockState(m.set(x, floorY + k, z)).isAir()) break;
+                VolcanoSummit.setRock(level, m.immutable(), floorState(s, m, dx, dz, k == rise, cold, floorY));
+            }
+        }
+        c.craterRise = s.highest();
+    }
+
+    /** How far from the crater's middle its floor is shaped: the lake, its shore, and the lobes of the funnel's lowest step. */
+    static int shapeReach(Ctx c) {
+        return (int) Math.ceil((VolcanoSummit.funnelPoolR(c) + 1) * 1.18) + 2;
+    }
+
+    /** The most fumaroles a crater's field holds, and how near two may stand. */
+    private static final int FIELD_MOST = 7, FIELD_APART = 2;
+
+    /**
+     * The crater's fumaroles, in a field rather than three anywhere on the floor: round the foot of the dome where there
+     * is one, since the gas comes up its side; without one, gathered on one side of the floor. Each stands on a cell of
+     * the crust itself, as they always have.
+     */
+    static void vents(ServerLevel level, Ctx c) {
+        if (!shaped(c) || c.seal.isEmpty()) return;
+        CraterFloor.Shape s = shape(c);
+        int floorY = c.summitY - VolcanoSummit.funnelDepth(c), pool = s.poolR();
+        net.minecraft.util.RandomSource rng = com.jeladastudios.ftsgeology.util.SiteDice.of(level);
+        int wanted = Math.min(FIELD_MOST, 3 + pool / 4 + (s.dome() ? 0 : 1)), placed = 0;
+        // Without a dome: a field a third of the way out, on the side its first talus fan does not stand.
+        double fx = Math.cos(s.phase() + Math.PI) * pool * 0.4, fz = Math.sin(s.phase() + Math.PI) * pool * 0.4;
+        double spread = Math.max(2.5, pool * 0.3);
+        java.util.List<BlockPos> mine = new java.util.ArrayList<>();
+        for (int i = 0; i < wanted * 16 && placed < wanted; i++) {
+            double a = rng.nextDouble() * Math.PI * 2, d;
+            int dx, dz;
+            if (s.dome()) {
+                d = s.domeR() + 1.8 + rng.nextDouble() * 2.7;
+                dx = (int) Math.round(s.ox() + Math.cos(a) * d);
+                dz = (int) Math.round(s.oz() + Math.sin(a) * d);
+            } else {
+                d = Math.sqrt(rng.nextDouble()) * spread;
+                dx = (int) Math.round(fx + Math.cos(a) * d);
+                dz = (int) Math.round(fz + Math.sin(a) * d);
+            }
+            if (dx == 0 && dz == 0 || dx * dx + dz * dz > pool * pool || CraterFloor.rise(s, dx, dz) != 0) continue;
+            BlockPos floor = new BlockPos(c.x + dx, floorY, c.z + dz);
+            boolean near = false;
+            for (BlockPos f : mine) near |= f.distManhattan(floor) < FIELD_APART;
+            if (near || !level.getBlockState(floor.above()).isAir() || !paintable(level.getBlockState(floor))) continue;
+            com.jeladastudios.ftsgeology.worldgen.HotspotSigns.chimney(level, floor, rng);
+            if (!level.getBlockState(floor).is(ModBlocks.STEAM_VENT.get())) continue;
+            mine.add(floor);
+            c.fumaroles.add(floor);
+            com.jeladastudios.ftsgeology.eruption.SulfurDeposits.depositAround(level, floor.above());
+            placed++;
+        }
+        c.craterVents = placed;
+    }
+
     /** One row of the crater gone over, {@code dx} from its middle. Run after the crater is sealed. */
     static void dressRow(ServerLevel level, Ctx c, int dx) {
         if (!applies(c)) return;
@@ -60,6 +153,10 @@ final class DormantCrater {
     /** The ground round the fumaroles, a last step. */
     static void dressVents(ServerLevel level, Ctx c) {
         if (!applies(c)) return;
+        if (shaped(c)) {
+            dressField(level, c);
+            return;
+        }
         for (BlockPos f : c.fumaroles) {
             for (int dx = -BARE; dx <= BARE; dx++) {
                 for (int dz = -BARE; dz <= BARE; dz++) {
@@ -68,6 +165,36 @@ final class DormantCrater {
                     if (!level.getBlockState(p.above()).isAir() || !paintable(level.getBlockState(p))) continue;
                     double n = ValueNoise.noise(p.getX(), p.getZ(), 3.0);
                     VolcanoSummit.setRock(level, p, (n > 0.3 ? ModBlocks.NATIVE_SULFUR.get() : n < -0.3 ? Blocks.CALCITE : Blocks.TUFF).defaultBlockState());
+                }
+            }
+        }
+    }
+
+    /** How far round a fumarole of a shaped crater the ground is bleached, and how far it is so without a break. */
+    private static final int FIELD = 4, FIELD_SOLID = 2;
+
+    /**
+     * The ground of a shaped crater's fumarole field: rock the gas has bleached, crusted with sulphur and with white
+     * salts, whole next to a vent and in patches further out, on whatever stands there within a step up or down.
+     */
+    private static void dressField(ServerLevel level, Ctx c) {
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (BlockPos f : c.fumaroles) {
+            for (int dx = -FIELD; dx <= FIELD; dx++) {
+                for (int dz = -FIELD; dz <= FIELD; dz++) {
+                    int d2 = dx * dx + dz * dz;
+                    if (d2 == 0 || d2 > FIELD * FIELD) continue;
+                    int x = f.getX() + dx, z = f.getZ() + dz;
+                    double n = ValueNoise.noise(x, z, 3.0);
+                    if (d2 > FIELD_SOLID * FIELD_SOLID && ValueNoise.noise(x, z, 2.0) < (Math.sqrt(d2) - FIELD_SOLID) * 0.35 - 0.3) continue;
+                    for (int y = f.getY() + 2; y >= f.getY() - 1; y--) {
+                        if (level.getBlockState(m.set(x, y, z)).isAir()) continue;
+                        if (level.getBlockState(m.set(x, y + 1, z)).isAir() && paintable(level.getBlockState(m.set(x, y, z)))) {
+                            VolcanoSummit.setRock(level, m.immutable(), (n > 0.3 ? ModBlocks.NATIVE_SULFUR.get()
+                                    : n < -0.45 ? Blocks.CALCITE : ModBlocks.ALTERED_RHYOLITE.get()).defaultBlockState());
+                        }
+                        break;
+                    }
                 }
             }
         }
@@ -104,8 +231,42 @@ final class DormantCrater {
 
     private static void paint(ServerLevel level, Ctx c, BlockPos p, boolean top, boolean cold, int floorY) {
         if (p.getX() == c.x && p.getZ() == c.z || !paintable(level.getBlockState(p))) return;
+        if (shaped(c)) {
+            CraterFloor.Shape s = shape(c);
+            int dx = p.getX() - c.x, dz = p.getZ() - c.z;
+            // What stands on the crust is its own rock from top to foot; the wall over it is the wall's.
+            if (CraterFloor.inLake(s, dx, dz) && p.getY() > floorY && p.getY() <= floorY + CraterFloor.rise(s, dx, dz)) {
+                VolcanoSummit.setRock(level, p, floorState(s, p, dx, dz, top, cold, floorY));
+                return;
+            }
+        }
         boolean floor = top && p.getY() <= floorY + 1;
         VolcanoSummit.setRock(level, p, floor ? floorRock(p, cold) : wallRock(c, p, top, cold));
+    }
+
+    /** The rock of a block standing on a shaped crater's crust. */
+    private static BlockState floorState(CraterFloor.Shape s, BlockPos p, int dx, int dz, boolean top, boolean cold, int floorY) {
+        byte kind = CraterFloor.kind(s, dx, dz);
+        if (kind == CraterFloor.DOME) return domeRock(p);
+        if (kind == CraterFloor.TALUS) return talusRock(p, top, cold);
+        return floorRock(p, cold);
+    }
+
+    /**
+     * A dome's rock: the pale grey of stiff lava against the crater's dark wall, split by dark cracks that run down it,
+     * with patches gone to rubble. Bare under snow as well: it is the warmest ground in the crater.
+     */
+    private static BlockState domeRock(BlockPos p) {
+        double crack = ValueNoise.noise3D(p.getX(), p.getY(), p.getZ(), 2.5, 9.0), n = ValueNoise.noise3D(p.getX(), p.getY(), p.getZ(), 5.0, 4.0);
+        if (crack > 0.42) return Blocks.SMOOTH_BASALT.defaultBlockState();
+        return (n > 0.3 ? Blocks.TUFF : n < -0.5 ? Blocks.COBBLESTONE : Blocks.ANDESITE).defaultBlockState();
+    }
+
+    /** Fallen rock: the wall's own, broken, with gravel between the blocks; snowed over where the crater is cold. */
+    private static BlockState talusRock(BlockPos p, boolean top, boolean cold) {
+        double n = ValueNoise.noise(p.getX(), p.getZ(), 2.2);
+        if (cold && top && n > -0.2) return Blocks.SNOW_BLOCK.defaultBlockState();
+        return (n > 0.25 ? Blocks.GRAVEL : n > -0.2 ? Blocks.TUFF : n > -0.55 ? Blocks.BLACKSTONE : Blocks.BASALT).defaultBlockState();
     }
 
     private static BlockState floorRock(BlockPos p, boolean cold) {

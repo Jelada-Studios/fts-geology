@@ -107,6 +107,8 @@ public final class VolcanoPlan {
         boolean greenFlank;
         /** The crater cells a dormant volcano keeps crusted over, which turn to lava only while it erupts. */
         final List<BlockPos> seal = new ArrayList<>();
+        /** A shaped dormant crater (CRATER_DOMES): the fumaroles of its floor's field, and how high rock stands on its crust. */
+        int craterVents, craterRise;
     }
 
     static Ctx layout(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,
