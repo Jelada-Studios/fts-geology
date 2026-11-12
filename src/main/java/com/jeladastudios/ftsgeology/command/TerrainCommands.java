@@ -1269,6 +1269,51 @@ public final class TerrainCommands {
         return 1;
     }
 
+    /**
+     * Round 244, a measurement only: for each large land cone round here, the rivers as they are and as they would be
+     * were the cone part of the ground they are traced on (RiverNetwork.coneProbe), for the work of sending rivers
+     * round the volcanoes. Slow: a second network is traced round each cone, on the volcano search's own thread.
+     */
+    public static int terrainRiversConeProbe(CommandContext<CommandSourceStack> ctx, int half) {
+        CommandSourceStack source = ctx.getSource();
+        ServerLevel level = source.getLevel();
+        BlockPos at = BlockPos.containing(source.getPosition());
+        if (!com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
+            source.sendSuccess(() -> Component.literal("No river network: this world type traces none."), false);
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("Tracing the rivers again with each cone in the ground (slow)..."), false);
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            StringBuilder out = new StringBuilder("cone probe within " + half + " of " + at.getX() + "," + at.getZ() + ":");
+            try {
+                for (var s : com.jeladastudios.ftsgeology.volcano.VolcanoField.sitesInBox(level, at.getX() - half, at.getZ() - half,
+                        at.getX() + half, at.getZ() + half)) {
+                    if (s.setting().ocean()) continue;
+                    if (s.type() != com.jeladastudios.ftsgeology.volcano.VolcanoType.STRATOVOLCANO
+                            && s.type() != com.jeladastudios.ftsgeology.volcano.VolcanoType.SHIELD) continue;
+                    // The plan once, before the second network asks for it from its own threads.
+                    com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.mapCone(level, s, s.x(), s.z(), level.getSeaLevel());
+                    String line = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.coneProbe(s.x(), s.z(), Math.max(1, s.edificeReach()),
+                            (x, z, g) -> {
+                                var m = com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.mapCone(level, s, x, z, (int) Math.round(g));
+                                return m == null ? g : Math.max(g, m.top());
+                            });
+                    String one = String.format(java.util.Locale.ROOT, " [%s %d,%d reach %d] %s;",
+                            s.type() == com.jeladastudios.ftsgeology.volcano.VolcanoType.SHIELD ? "shield" : "strato", s.x(), s.z(),
+                            s.edificeReach(), line);
+                    com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info("cone probe{}", one);
+                    out.append(one);
+                }
+            } catch (Throwable t) {
+                out.append(" failed: ").append(t);
+                com.jeladastudios.ftsgeology.GeysersMod.LOGGER.warn("cone probe failed", t);
+            }
+            final String o = out.toString();
+            level.getServer().execute(() -> source.sendSuccess(() -> Component.literal(o), false));
+        }, FindCommands.fieldThread());
+        return 1;
+    }
+
     private static String coneRivers(ServerLevel level, int cx, int cz, int half) {
         var sites = com.jeladastudios.ftsgeology.volcano.VolcanoField.sitesInBox(level, cx - half, cz - half, cx + half, cz + half);
         int cones = 0, none = 0, outerOnly = 0, middle = 0, inner = 0;

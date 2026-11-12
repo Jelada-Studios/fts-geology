@@ -111,6 +111,8 @@ public final class RiverNetwork {
     private static volatile RiverPieces pieces;
     private static volatile DrainageLattice.Ground ground;
     private static volatile double horizontal = 1.0;
+    /** The seed the network was opened with, for a second network traced beside it ({@link #coneProbe}). */
+    private static volatile long openSeed;
     /** Whether a river's bed is shaped across under its water (BED_PROFILES), read once a world as it opens. */
     private static volatile boolean profiled;
     /** What lies on a river's bed ({@link At#bedKind}): its own sediment, a bend's point bar, a torrent's rock. */
@@ -221,6 +223,7 @@ public final class RiverNetwork {
                 && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SMALL_STREAMS);
         pieces = new RiverPieces(l, g, h, small ? AREA_MIN_SMALL : AREA_MIN);
+        openSeed = seed;
         profiled = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
                 && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BED_PROFILES);
@@ -1629,6 +1632,122 @@ public final class RiverNetwork {
             sb.append(String.format(java.util.Locale.ROOT, " %.0f,%.0f lake %.1f under %.1f;", w[1], w[2], w[3], w[0]));
         }
         return sb.toString();
+    }
+
+    /** The ground with a mountain added to it, for {@link #coneProbe}: the ground's height at a column in, the new out. */
+    public interface Lift {
+        double lifted(int x, int z, double ground);
+    }
+
+    /**
+     * Round 244, a measurement only: what the rivers within {@code reach} blocks of {@code cx, cz} would be if the
+     * ground they are traced on had a mountain added to it ({@code lift}: a large volcano's cone), beside what they are
+     * now. A second lattice and second pieces are made over the lifted ground, their own and thrown away after: the
+     * world's network is not touched. For each: blocks of channel in the mountain's inner half, its middle and its
+     * outer fifth; of those, how much runs outward from the middle (radial streams) and how much inward (a river
+     * passing under); the lakes within 1.3 times the reach, their area and the deepest. Relief world only.
+     */
+    public static String coneProbe(int cx, int cz, int reach, Lift lift) {
+        DrainageLattice l0 = lattice;
+        RiverPieces p0 = pieces;
+        DrainageLattice.Ground g0 = ground;
+        if (l0 == null || p0 == null || g0 == null) return "no river network";
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()) return "the relief world only";
+        double h = horizontal;
+        DrainageLattice.Ground g2 = new DrainageLattice.Ground() {
+            @Override
+            public double heightAt(int x, int z) {
+                return lift.lifted(x, z, g0.heightAt(x, z));
+            }
+
+            @Override
+            public double latticeHeight(int x, int z) {
+                double raw = g0.heightAt(x, z), up = lift.lifted(x, z, raw);
+                return up > raw ? up : g0.latticeHeight(x, z);
+            }
+
+            @Override
+            public double designedWater(double x, double z) {
+                return g0.designedWater(x, z);
+            }
+
+            @Override
+            public boolean wet(int x, int z) {
+                double raw = g0.heightAt(x, z);
+                return !(lift.lifted(x, z, raw) > raw) && g0.wet(x, z);
+            }
+
+            @Override
+            public double heldUnder(int x, int z, double floor, double spill, int nodes) {
+                return g0.heldUnder(x, z, floor, spill, nodes);
+            }
+
+            @Override
+            public double floor(int x, int z) {
+                double raw = g0.heightAt(x, z), up = lift.lifted(x, z, raw);
+                return up > raw ? up : g0.floor(x, z);
+            }
+
+            @Override
+            public boolean soluble(int x, int z, double groundHere) {
+                return g0.soluble(x, z, groundHere);
+            }
+        };
+        long t0 = System.nanoTime();
+        double[] now = coneCount(l0, p0, cx, cz, reach);
+        long t1 = System.nanoTime();
+        DrainageLattice l2 = new DrainageLattice(g2, openSeed, CELL * h, SEA - SHORE, MAX_POPS, AREA_CAP, 0.0, CAPTURE, CAPTURE_LEAST);
+        RiverPieces p2 = new RiverPieces(l2, g2, h, p0.areaMin);
+        double[] with = coneCount(l2, p2, cx, cz, reach);
+        long t2 = System.nanoTime();
+        return String.format(Locale.ROOT, "now: %s (%.1f s); with the cone in the ground: %s (%.1f s)",
+                coneLine(now), (t1 - t0) / 1e9, coneLine(with), (t2 - t1) / 1e9);
+    }
+
+    private static String coneLine(double[] c) {
+        return String.format(Locale.ROOT, "channel inner %.0f, middle %.0f, outer %.0f blocks (outward %.0f, inward %.0f); "
+                        + "%.0f lakes, %.0f columns, deepest %.1f", c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]);
+    }
+
+    /** See {@link #coneProbe}: inner, middle, outer, outward, inward, lakes, lake columns, deepest lake. */
+    private static double[] coneCount(DrainageLattice l, RiverPieces pc, int cx, int cz, int reach) {
+        double[] c = new double[8];
+        int wide = (int) Math.ceil(reach * 1.3);
+        int i0 = (int) Math.floor((cx - wide) / l.cell), i1 = (int) Math.floor((cx + wide) / l.cell);
+        int j0 = (int) Math.floor((cz - wide) / l.cell), j1 = (int) Math.floor((cz + wide) / l.cell);
+        java.util.Set<Long> lakes = new java.util.HashSet<>();
+        for (int j = j0; j <= j1; j++) {
+            for (int i = i0; i <= i1; i++) {
+                long k = DrainageLattice.key(i, j);
+                if (l.isSea(k)) continue;
+                if (pc.underLake(k)) {
+                    RiverPieces.LakeMask m = pc.maskOf(k);
+                    if (m != null && m.wi > 0 && lakes.add(m.owner)) {
+                        c[5]++;
+                        c[6] += m.area();
+                        c[7] = Math.max(c[7], m.water - m.bed);
+                    }
+                    continue;
+                }
+                if (!pc.isRiver(k)) continue;
+                for (Point p : pc.of(k)) {
+                    if (p.kind != RiverPieces.CHANNEL || p.sunk() || p.node != k) continue;
+                    double mx = (p.x + p.ex) * 0.5, mz = (p.z + p.ez) * 0.5;
+                    double d = Math.hypot(mx - cx, mz - cz);
+                    if (d > reach) continue;
+                    double ax = p.ex - p.x, az = p.ez - p.z, len = Math.hypot(ax, az);
+                    if (len < 1e-6) continue;
+                    double t = d / reach;
+                    c[t < 0.5 ? 0 : t < 0.8 ? 1 : 2] += len;
+                    if (d > 1e-6) {
+                        double dot = (ax * (mx - cx) + az * (mz - cz)) / (len * d);
+                        if (dot > 0.3) c[3] += len;
+                        else if (dot < -0.3) c[4] += len;
+                    }
+                }
+            }
+        }
+        return c;
     }
 
     /**
