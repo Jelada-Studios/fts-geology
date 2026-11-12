@@ -178,23 +178,48 @@ final class DormantCrater {
      * salts, whole next to a vent and in patches further out, on whatever stands there within a step up or down.
      */
     private static void dressField(ServerLevel level, Ctx c) {
+        for (BlockPos f : c.fumaroles) bleach(level, f, FIELD, FIELD_SOLID);
+        c.dressed = c.fumaroles.size();
+    }
+
+    /** How far round a fumarole on a volcano's flank the ground is bleached, and how far without a break. */
+    private static final int FLANK = 3, FLANK_SOLID = 1;
+
+    /**
+     * The ground round the fumaroles on a large volcano's flanks (CRATER_DOMES), sleeping or live: a patch of bleached,
+     * sulphur-crusted rock at each, bare of snow and grass, where the chimney stood on the mountain's ordinary rock as if
+     * no gas had ever come out of it. Run once the flank's chimneys are cut; the crater's own field is done by then.
+     */
+    static void dressFlanks(ServerLevel level, Ctx c) {
+        if (!WorldgenRevision.has(WorldgenRevision.CRATER_DOMES)) return;
+        for (int i = c.dressed; i < c.fumaroles.size(); i++) bleach(level, c.fumaroles.get(i), FLANK, FLANK_SOLID);
+        c.dressed = c.fumaroles.size();
+    }
+
+    private static void bleach(ServerLevel level, BlockPos f, int reach, int solid) {
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (BlockPos f : c.fumaroles) {
-            for (int dx = -FIELD; dx <= FIELD; dx++) {
-                for (int dz = -FIELD; dz <= FIELD; dz++) {
-                    int d2 = dx * dx + dz * dz;
-                    if (d2 == 0 || d2 > FIELD * FIELD) continue;
-                    int x = f.getX() + dx, z = f.getZ() + dz;
-                    double n = ValueNoise.noise(x, z, 3.0);
-                    if (d2 > FIELD_SOLID * FIELD_SOLID && ValueNoise.noise(x, z, 2.0) < (Math.sqrt(d2) - FIELD_SOLID) * 0.35 - 0.3) continue;
-                    for (int y = f.getY() + 2; y >= f.getY() - 1; y--) {
-                        if (level.getBlockState(m.set(x, y, z)).isAir()) continue;
-                        if (level.getBlockState(m.set(x, y + 1, z)).isAir() && paintable(level.getBlockState(m.set(x, y, z)))) {
-                            VolcanoSummit.setRock(level, m.immutable(), (n > 0.3 ? ModBlocks.NATIVE_SULFUR.get()
-                                    : n < -0.45 ? Blocks.CALCITE : ModBlocks.ALTERED_RHYOLITE.get()).defaultBlockState());
-                        }
-                        break;
+        BlockState air = Blocks.AIR.defaultBlockState();
+        for (int dx = -reach; dx <= reach; dx++) {
+            for (int dz = -reach; dz <= reach; dz++) {
+                int d2 = dx * dx + dz * dz;
+                if (d2 == 0 || d2 > reach * reach) continue;
+                int x = f.getX() + dx, z = f.getZ() + dz;
+                if (!com.jeladastudios.ftsgeology.util.Loaded.chunk(level, x >> 4, z >> 4)) continue;
+                double n = ValueNoise.noise(x, z, 3.0);
+                if (d2 > solid * solid && ValueNoise.noise(x, z, 2.0) < (Math.sqrt(d2) - solid) * 0.35 - 0.3) continue;
+                for (int y = f.getY() + 2; y >= f.getY() - 1; y--) {
+                    BlockState s = level.getBlockState(m.set(x, y, z));
+                    if (s.isAir()) continue;
+                    // Warm ground keeps no snow and grows nothing: what lies on it goes, and the ground under it is done.
+                    if (s.canBeReplaced() && s.getFluidState().isEmpty() && !s.hasBlockEntity()) {
+                        level.setBlock(m, air, 2);
+                        continue;
                     }
+                    if (level.getBlockState(m.set(x, y + 1, z)).isAir() && paintable(s)) {
+                        VolcanoSummit.setRock(level, m.set(x, y, z).immutable(), (n > 0.3 ? ModBlocks.NATIVE_SULFUR.get()
+                                : n < -0.45 ? Blocks.CALCITE : ModBlocks.ALTERED_RHYOLITE.get()).defaultBlockState());
+                    }
+                    break;
                 }
             }
         }

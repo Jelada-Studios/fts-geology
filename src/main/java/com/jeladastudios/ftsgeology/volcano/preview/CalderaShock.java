@@ -52,6 +52,8 @@ public final class CalderaShock {
     private static final long BUDGET = 2_000_000L;
     /** How far down from a column's top the wave reaches, blocks. */
     private static final int DEPTH = 40;
+    /** The share of trunks within the felling the blast leaves standing, bare: a few always do. */
+    private static final float STANDS = 0.12f;
 
     private static final Map<CalderaPreviewPacket, State> STATES = new HashMap<>();
 
@@ -160,6 +162,7 @@ public final class CalderaShock {
         final double FELL = p.shockFell(), STRIP = p.shockStrip(), REACH = p.shockReach();
         RandomSource rng = level.getRandom();
         boolean builds = GeyserConfig.CALDERA_SHOCK_BREAKS_BUILDS.get();
+        boolean fells = GeyserConfig.ERUPTIONS_FELL_TREES.get();
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int dx = 0; dx < 16; dx++) {
@@ -169,6 +172,8 @@ public final class CalderaShock {
                 if (d > REACH) continue;
                 double s = strength(d, REACH);
                 int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+                // One roll a trunk: whether it goes down or is left standing bare.
+                int trunk = 0;
                 for (int y = top; y > top - DEPTH && y > level.getMinBuildHeight(); y--) {
                     BlockState state = level.getBlockState(m.set(x, y, z));
                     if (state.isAir()) continue;
@@ -183,7 +188,13 @@ public final class CalderaShock {
                         continue;
                     }
                     if (TerrainProbe.isTreePart(state) && !com.jeladastudios.ftsgeology.quake.ShakingDamage.stripped(state)) {
-                        // Near the blast the trees go down, trunk and all.
+                        // Near the blast the trees go down, trunk and all: laid flat, pointing away from it, where it is
+                        // a plain trunk (FelledTrees), and taken away as they always were where it is not.
+                        if (d < FELL && fells && com.jeladastudios.ftsgeology.volcano.FelledTrees.standing(state)) {
+                            if (trunk == 0) trunk = rng.nextFloat() < STANDS ? -1 : 1;
+                            if (trunk < 0) continue;
+                            if (com.jeladastudios.ftsgeology.volcano.FelledTrees.fell(level, m.immutable(), ox, oz, rng) > 0) break;
+                        }
                         if (d < FELL && rng.nextFloat() < 0.8f) level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
                         continue;
                     }

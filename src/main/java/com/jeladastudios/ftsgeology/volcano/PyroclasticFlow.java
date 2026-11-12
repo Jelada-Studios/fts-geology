@@ -101,6 +101,8 @@ public final class PyroclasticFlow {
     private static final double POND_REACH = 14.0;
     /** How far over the ground under the front the cloud still burns what is in it. */
     private static final int CLOUD = 12;
+    /** The share of the trunks in a flow's way it knocks down; the rest stand on as bare poles. */
+    private static final float FELLED = 0.65f;
 
     private static final class Flow {
         final ResourceKey<Level> dimension;
@@ -123,7 +125,7 @@ public final class PyroclasticFlow {
         final Long2IntOpenHashMap filled = new Long2IntOpenHashMap();
         final Long2ObjectOpenHashMap<Built> built = new Long2ObjectOpenHashMap<>();
         final Set<UUID> caught = new HashSet<>();
-        int columns, plants, leaves, glass, fires, burnt;
+        int columns, plants, leaves, glass, fires, burnt, felled;
 
         Flow(ResourceKey<Level> dimension, int id, BlockPos summit, int craterR, double top, double volume) {
             this.dimension = dimension;
@@ -277,9 +279,9 @@ public final class PyroclasticFlow {
                 it.remove();
                 ModNetwork.sendFlow(level, new FlowPacket(f.id, f.x, f.frontY + 1, f.z, f.width, true));
                 com.jeladastudios.ftsgeology.util.Diagnostics.info(
-                        "Pyroclastic flow {} stopped ({}) after {} blocks at {} {} in {} s, {} hollows filled, {} volume left: {} columns under ash, {} plants and {} leaves burnt, {} glass shattered, {} fires, {} caught",
+                        "Pyroclastic flow {} stopped ({}) after {} blocks at {} {} in {} s, {} hollows filled, {} volume left: {} columns under ash, {} plants and {} leaves burnt, {} trees felled, {} glass shattered, {} fires, {} caught",
                         f.id, f.why, (int) Math.round(f.run), (int) Math.round(f.x), (int) Math.round(f.z), f.ticks / 20, f.ponds, (int) Math.round(f.volume),
-                        f.columns, f.plants, f.leaves, f.glass, f.fires, f.burnt);
+                        f.columns, f.plants, f.leaves, f.felled, f.glass, f.fires, f.burnt);
             }
         }
     }
@@ -534,10 +536,21 @@ public final class PyroclasticFlow {
         int top = Math.min(g + CLOUD + 16, level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z));
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         boolean fires = GeyserConfig.ERUPTIONS_START_FIRES.get();
+        boolean fells = GeyserConfig.ERUPTIONS_FELL_TREES.get();
         for (int y = g + 1; y <= top; y++) {
             m.set(x, y, z);
             BlockState s = level.getBlockState(m);
             if (s.isAir() || !s.getFluidState().isEmpty()) continue;
+            // A trunk in its way: most go down the way it runs, away from the summit, and some are left standing bare.
+            // Only at the trunk's foot, so a tree is rolled for once.
+            if (fells && y == g + 1 && FelledTrees.standing(s) && level.random.nextFloat() < FELLED) {
+                Built at = builtIn(level, f, x >> 4, z >> 4);
+                if (!Collapse.built(level, s, m, at.placed(), at.pieces(), false)
+                        && FelledTrees.fell(level, m.immutable(), f.summit.getX() + 0.5, f.summit.getZ() + 0.5, level.random) > 0) {
+                    f.felled++;
+                    continue;
+                }
+            }
             if (TerrainProbe.isVegetation(s) || s.is(Blocks.SNOW_BLOCK) || s.is(Blocks.POWDER_SNOW)) {
                 // With neighbour updates, so the top half of a tall plant goes with its foot.
                 level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
