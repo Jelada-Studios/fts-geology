@@ -1236,6 +1236,76 @@ public final class TerrainCommands {
         return 1;
     }
 
+    /**
+     * Round 243: the large cones round here and the rivers under them, read only, for the work of keeping volcanoes off
+     * rivers (revision 60, to come): for each land stratovolcano or shield whose mountain reaches into the box, the
+     * channel columns (half width 1.5 and over, not a lake, not underground) inside its mountain's reach on a grid of 8
+     * blocks, counted in its inner half, its middle and its outer fifth, with the widest. A river in the outer fifth
+     * only is one a gorge through the flank would keep; one in the inner half would want the cone moved. On the
+     * volcano search's own thread; the answer comes back when it is done.
+     */
+    public static int terrainRiversCones(CommandContext<CommandSourceStack> ctx, int half) {
+        CommandSourceStack source = ctx.getSource();
+        ServerLevel level = source.getLevel();
+        BlockPos at = BlockPos.containing(source.getPosition());
+        if (!com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
+            source.sendSuccess(() -> Component.literal("No river network: this world type traces none."), false);
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal("Surveying the cones round here and the rivers under them..."), false);
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            String out;
+            try {
+                out = coneRivers(level, at.getX(), at.getZ(), half);
+            } catch (Throwable t) {
+                out = "cone survey failed: " + t;
+            }
+            final String o = out;
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(o);
+            level.getServer().execute(() -> source.sendSuccess(() -> Component.literal(o), false));
+        }, FindCommands.fieldThread());
+        return 1;
+    }
+
+    private static String coneRivers(ServerLevel level, int cx, int cz, int half) {
+        var sites = com.jeladastudios.ftsgeology.volcano.VolcanoField.sitesInBox(level, cx - half, cz - half, cx + half, cz + half);
+        int cones = 0, none = 0, outerOnly = 0, middle = 0, inner = 0;
+        StringBuilder each = new StringBuilder();
+        for (var s : sites) {
+            if (s.setting().ocean()) continue;
+            if (s.type() != com.jeladastudios.ftsgeology.volcano.VolcanoType.STRATOVOLCANO
+                    && s.type() != com.jeladastudios.ftsgeology.volcano.VolcanoType.SHIELD) continue;
+            cones++;
+            int r = Math.max(1, s.edificeReach());
+            int in = 0, mid = 0, out = 0;
+            double widest = 0;
+            for (int dx = -r; dx <= r; dx += 8) {
+                for (int dz = -r; dz <= r; dz += 8) {
+                    double d = Math.hypot(dx, dz);
+                    if (d > r) continue;
+                    var a = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(s.x() + dx, s.z() + dz);
+                    if (a.distance() == Double.MAX_VALUE || a.lake() || a.sunk() || !a.inChannel() || a.halfWidth() < 1.5) continue;
+                    double t = d / r;
+                    if (t < 0.5) in++;
+                    else if (t < 0.8) mid++;
+                    else out++;
+                    widest = Math.max(widest, a.halfWidth());
+                }
+            }
+            if (in > 0) inner++;
+            else if (mid > 0) middle++;
+            else if (out > 0) outerOnly++;
+            else none++;
+            each.append(String.format(java.util.Locale.ROOT, " %s %d,%d reach %d: inner %d, middle %d, outer %d, widest %.1f;",
+                    s.type() == com.jeladastudios.ftsgeology.volcano.VolcanoType.SHIELD ? "shield" : "strato",
+                    s.x(), s.z(), r, in, mid, out, widest));
+        }
+        return String.format(java.util.Locale.ROOT,
+                "cones within %d of %d,%d: %d on land; no river under %d, in the outer fifth only %d, in the middle %d, in the "
+                        + "inner half %d (channel columns on a grid of 8):", half, cx, cz, cones, none, outerOnly, middle, inner)
+                + each;
+    }
+
     public static int terrainRiversAudit(CommandContext<CommandSourceStack> ctx, int half) {
         BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
         if (!com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
