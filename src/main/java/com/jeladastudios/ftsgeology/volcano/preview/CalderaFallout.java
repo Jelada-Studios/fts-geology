@@ -92,6 +92,16 @@ public final class CalderaFallout {
      * trees left standing in the ring outside it; and the share of the trunks there that go down.
      */
     public static final double FELL_FROM = 0.72;
+    /**
+     * The current's rim is no drawn line. Its two lines on the ground, where its ash bed ends ({@link #BEHIND}) and
+     * where its scorching ends ({@link #BURN}), were the ellipse itself, as sharp as a ruler's edge from a hill. Out
+     * from {@link #RIM_FROM} a column's place in the current is moved by the place: drawn in by up to
+     * {@link #RIM_LOBES} blocks in lobes some tens of blocks across, and by {@link #RIM_SPECK} more column by column, so
+     * both lines run in tongues and break up into patches; the bed thins to a single layer over {@link #RIM_THIN} of the
+     * reach before it ends, and a dusting lies on past it in patches. Only ever inward: nothing is burnt outside the
+     * ellipse the client draws.
+     */
+    static final double RIM_FROM = 0.8, RIM_LOBES = 34, RIM_FINE = 8, RIM_SPECK = 10, RIM_THIN = 0.12;
     private static final float FELLED = 0.75f;
     /**
      * Where the ground was bedded before round 237 moved the edge out to the wall: still the line for eruptions saved
@@ -118,6 +128,42 @@ public final class CalderaFallout {
     public static double ashRate(double distance, double umbrella) {
         if (umbrella <= 0 || distance >= umbrella) return 0;
         return 0.1 + 0.9 * Math.exp(-distance / 1_800);
+    }
+
+    /**
+     * A column's place in the current's full reach as its rim really ran (see {@link #RIM_FROM}): {@code eFull} itself
+     * well inside, and never less than it.
+     *
+     * @param eFull the column's place in the ellipse at the current's full reach
+     * @param full  that reach (the eruption's space)
+     */
+    static double rim(int x, int z, double eFull, double full) {
+        if (eFull < RIM_FROM) return eFull;
+        double lobes = 0.5 + 0.5 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(x + 5303, z - 911, 56.0);
+        double fine = 0.5 + 0.5 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(x - 1213, z + 3371, 11.0);
+        double in = RIM_LOBES * lobes + RIM_FINE * fine + RIM_SPECK * speck(x, z, 0x51L);
+        // Coming in over the first of the band, so the bed's inside does not jump where the rule starts.
+        double weight = Math.min(1.0, (eFull - RIM_FROM) / 0.05);
+        return eFull + weight * in / (CalderaTimeline.FRONT_Z * Math.max(0.05, full));
+    }
+
+    /** A column's own roll, 0 to 1, the same every time it is asked. */
+    static double speck(int x, int z, long salt) {
+        long h = x * 0x9E3779B97F4A7C15L ^ z * 0xC2B2AE3D27D4EB4FL ^ salt * 0x165667B19E3779F9L;
+        h = (h ^ (h >>> 31)) * 0xBF58476D1CE4E5B9L;
+        h ^= h >>> 29;
+        return (h >>> 11) / (double) (1L << 53);
+    }
+
+    /** How much of its bed the current laid at a place, 1 inside to 0 where the bed ends: it thins toward its rim. */
+    static double thin(double rim) {
+        return Math.max(0.0, Math.min(1.0, (BEHIND - rim) / RIM_THIN));
+    }
+
+    /** Whether a column past the bed's end has a dusting: most right at its end, fewer on out, none at the scorch's end. */
+    static boolean dusted(int x, int z, double rim) {
+        double p = (BURN - rim) / (BURN - BEHIND);
+        return rim > BEHIND && p > 0 && speck(x, z, 0x77L) < p * p;
     }
 
     /** Where a point stands in the current's ellipse: under 1 inside it. */
@@ -530,24 +576,28 @@ public final class CalderaFallout {
                 double e = inCurrent(x + 0.5 - ox, z + 0.5 - oz, front, turn);
                 if (e > BURN) continue;
                 // The edge of its full reach: there it only ever burns, and what was built settles later. Inside it,
-                // bedded once the wall has gone by.
-                boolean edge = inCurrent(x + 0.5 - ox, z + 0.5 - oz, full, turn) > BEHIND;
+                // bedded once the wall has gone by. Both by the rim as it really ran, not the ellipse's own line.
+                double eFull = inCurrent(x + 0.5 - ox, z + 0.5 - oz, full, turn), rim = rim(x, z, eFull, full);
+                if (rim > BURN) continue;
+                boolean edge = rim > BEHIND;
                 if (!done.get(bit)) {
                     done.set(bit);
                     boolean built = burn(level, x, z, placed, pieces, razes, fires && !(edge && settleNow), rng, m);
                     // At the edge it only burns; what was built there settles once the fires are out (or now).
-                    if (edge && !built) done.set(ASHED + bit);
-                    else if (edge && !settleNow) later = true;
+                    if (edge && !built) {
+                        done.set(ASHED + bit);
+                        if (dusted(x, z, rim)) dust(level, x, z, m);
+                    } else if (edge && !settleNow) later = true;
                 }
                 if (edge && settleNow && !done.get(ASHED + bit)) {
                     done.set(ASHED + bit);
-                    bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, true, false);
+                    bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, true, false, 1.0);
                 }
                 if (!edge && e <= BEHIND && !done.get(ASHED + bit)) {
                     done.set(ASHED + bit);
                     // Out toward its edge the current lays the forest flat rather than taking it (FELL_FROM).
-                    boolean felling = fells && inCurrent(x + 0.5 - ox, z + 0.5 - oz, full, turn) > FELL_FROM;
-                    bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, false, felling);
+                    boolean felling = fells && eFull > FELL_FROM;
+                    bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, false, felling, thin(rim));
                 }
             }
         }
@@ -662,13 +712,26 @@ public final class CalderaFallout {
     private static void bury(ServerLevel level, int x, int z, double ox, double oz, LongSet placed,
                              java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces, Razes razes,
                              RandomSource rng, BlockPos.MutableBlockPos m, boolean edge) {
-        bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, edge, false);
+        bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, edge, false, 1.0);
+    }
+
+    /**
+     * A dusting of ash on a scorched column past the bed's end, where its ground lies open: not on a tree left
+     * standing, on water or over a flame.
+     */
+    private static void dust(ServerLevel level, int x, int z, BlockPos.MutableBlockPos m) {
+        int g = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+        BlockState s = level.getBlockState(m.set(x, g, z));
+        if (!s.getFluidState().isEmpty() || TerrainProbe.isTreePart(s)
+                || !com.jeladastudios.ftsgeology.quake.ShakingDamage.ground(s)) return;
+        if (!level.getBlockState(m.set(x, g + 1, z)).isAir()) return;
+        VolcanoEruption.layAsh(level, x, g, z, 1);
     }
 
     /** As above; {@code felling} where the current lays the trees flat rather than taking them. */
     private static void bury(ServerLevel level, int x, int z, double ox, double oz, LongSet placed,
                              java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces, Razes razes,
-                             RandomSource rng, BlockPos.MutableBlockPos m, boolean edge, boolean felling) {
+                             RandomSource rng, BlockPos.MutableBlockPos m, boolean edge, boolean felling, double thin) {
         BlockState air = Blocks.AIR.defaultBlockState();
         int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
         int ground = Integer.MIN_VALUE, rubble = 0, timber = 0;
@@ -739,6 +802,15 @@ public final class CalderaFallout {
                 level.setBlock(m, air, Block.UPDATE_CLIENTS);
                 continue;
             }
+            // Not the ground if it hangs. The first block the rules above do not take was the ground, whatever it was:
+            // a device of another mod's on a tower's top floor, a full block nothing names as built, ended the column
+            // there, and the floor and posts under it were left standing in the air with the ash laid on top.
+            if (razes != Razes.NONE && hung(level, x, y, z, s, placed, pieces, razes, rubble + timber > 0)) {
+                if (s.hasBlockEntity()) level.destroyBlock(m, true);
+                else level.setBlock(m, air, Block.UPDATE_CLIENTS);
+                RAZED.increment();
+                continue;
+            }
             if (s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.PODZOL) || s.is(Blocks.MYCELIUM)) {
                 level.setBlock(m, Blocks.COARSE_DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
             }
@@ -765,8 +837,38 @@ public final class CalderaFallout {
             }
         }
         double d = Math.hypot(x - ox, z - oz);
-        int layers = 1 + (int) Math.round(4 * Math.exp(-d / 1_500)) + (rng.nextInt(3) == 0 ? 1 : 0) + charred(timber);
+        // Thinning to a single layer where the bed ends ({@link #thin}); what burnt there lies on it all the same.
+        int layers = 1 + (int) Math.round(thin * (4 * Math.exp(-d / 1_500) + (rng.nextInt(3) == 0 ? 1 : 0))) + charred(timber);
         VolcanoEruption.layAsh(level, x, ground, z, layers);
+    }
+
+    /** How far under a made block the look for what holds it up goes. */
+    private static final int HUNG_DEPTH = 4;
+
+    /**
+     * Whether a block the current does not take as built hangs all the same, and so is no ground to lay its ash on: a
+     * made thing (nothing of the land's: EruptionHandler.isNaturalTerrain) with something built within
+     * {@link #HUNG_DEPTH} blocks under it, or with air there and something built over it; or earth and stone with
+     * something built over it in the column and air right under it, a floor's fill. Never the mod's own working parts, and the land's own overhangs are left: read only.
+     *
+     * @param builtOver whether the column held anything built over this block
+     */
+    static boolean hung(ServerLevel level, int x, int y, int z, BlockState s, LongSet placed,
+                        java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces, Razes razes,
+                        boolean builtOver) {
+        if (com.jeladastudios.ftsgeology.quake.QuakePlanner.machinery(s) || s.is(Blocks.BEDROCK)) return false;
+        BlockPos.MutableBlockPos u = new BlockPos.MutableBlockPos();
+        if (com.jeladastudios.ftsgeology.eruption.EruptionHandler.isNaturalTerrain(s)) {
+            return builtOver && level.getBlockState(u.set(x, y - 1, z)).isAir();
+        }
+        for (int k = 1; k <= HUNG_DEPTH && y - k > level.getMinBuildHeight(); k++) {
+            BlockState b = level.getBlockState(u.set(x, y - k, z));
+            if (takes(level, b, u, placed, pieces, razes)) return true;
+            // Over air with nothing built over or under it: a ledge of some rock this mod has no name for, left.
+            if (b.isAir()) return builtOver;
+            if (!b.getFluidState().isEmpty()) return false;
+        }
+        return false;
     }
 
     /**
