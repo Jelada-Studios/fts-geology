@@ -872,6 +872,11 @@ void main() {
     // a shader pack), the ground known coarsely stops it: past a far village, under the hills, nothing of the current
     // behind them is laid over them.
     bool blind = far >= 59.0;
+    // Where the ray ends on terrain the ground is that terrain's for its last stretch (shapeAt), whatever the coarse
+    // ground says further back. A stride worked out from the coarse ground, a hundred blocks under a cone's flank,
+    // carried the march clean past that stretch: the current was never found lying on the far flank it ran down, and
+    // the flank stood bare until the game's own chunks came into view. The march now always lands a sample in it.
+    float lastStretch = hitKnown ? leave - 45.0 / UnitBlocks : 1.0e9;
     for (int i = 0; i < steps && t < leave; i++) {
         vec3 p = Eye + ray * t;
         float e, lowWeight, groundY, size;
@@ -882,7 +887,8 @@ void main() {
         // Empty air: stride on by about the distance to the nearest lobe.
         float reachOut = lobeReach(size);
         if (sd < -reachOut - 0.02) {
-            t += max((-sd - reachOut) * 0.7, 0.008);
+            float on = t + max((-sd - reachOut) * 0.7, 0.008);
+            t = t < lastStretch && on > lastStretch ? lastStretch : on;
             outside = t;
             continue;
         }
@@ -919,7 +925,8 @@ void main() {
         if (d <= 0.0) {
             // In the lobes' reach but outside them: on by about the distance to their surface.
             outside = at;
-            t += -shell > 3.0 * stride ? -shell * 0.6 : stride;
+            float on = t + (-shell > 3.0 * stride ? -shell * 0.6 : stride);
+            t = t < lastStretch && on > lastStretch ? lastStretch : on;
             continue;
         }
         if (outside >= 0.0) {
