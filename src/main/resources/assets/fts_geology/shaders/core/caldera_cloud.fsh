@@ -307,9 +307,15 @@ float columnShape(vec3 p, out float size) {
     // Over the vent: a narrow jet first, if it has one, widening by three fifths up to its top; then the convecting
     // column widening steadily (the caldera's: no jet, BASE + 0.15 a unit up).
     float h = yc + VentDrop;
+    // A jet has no head: the head is the convecting column's. While a summit's column was still no taller than its
+    // jet the head took in all of it, and the first smoke stood over the summit as a ball three times the crater's
+    // width instead of coming up out of the crater.
+    if (JetTop > 0.0) head *= smoothstep(JetTop, JetTop + 1.0, h);
     float jet = JetTop > 0.0 ? ColumnBase * 0.6 * min(h, JetTop) / JetTop : 0.0;
     float r = (ColumnBase + jet + 0.15 * max(h - JetTop, 0.0)) * (1.0 + head) * Linger.x;
     size = r;
+    // And its lobes are small ones, a third as deep as the column's over it: a gas thrust, not a billowing cloud.
+    if (JetTop > 0.0) size = r * mix(0.35, 1.0, smoothstep(0.6 * JetTop, 1.4 * JetTop, h));
     float d = r - length(vec3(p.x - c.x, (p.y - yc) * 1.15, p.z - c.y));
     // A jet stands on its crater's floor: flat there, not a round cap hanging under the vent.
     if (JetTop > 0.0) d = min(d, p.y + VentDrop);
