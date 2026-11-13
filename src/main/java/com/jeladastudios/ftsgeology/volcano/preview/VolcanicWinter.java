@@ -180,8 +180,8 @@ public final class VolcanicWinter {
         boolean told = s.told;
         s.active = false;
         s.told = false;
-        // What it laid is cleared over the days after it, where the mod does the clearing.
-        s.thawUntil = level.getGameTime() + (long) WinterThaw.DAYS_AFTER * AshSky.DAY;
+        // What it laid is cleared over the time after it, where the mod does the clearing.
+        s.thawUntil = level.getGameTime() + WinterThaw.after(s.length);
         s.setDirty();
         WinterGate.server = null;
         broadcast(level);

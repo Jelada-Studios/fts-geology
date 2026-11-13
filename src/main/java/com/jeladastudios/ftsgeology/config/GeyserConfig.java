@@ -819,9 +819,9 @@ public final class GeyserConfig {
                         "thaw clears them again as the cold goes, and the mod reads its settings itself: with its snow and",
                         "ice (generate_snow_ice) or all its melting off, or the overworld not one of its dimensions,",
                         "nothing settles, since nothing would clear it. Without Serene Seasons the mod clears them itself,",
-                        "a layer at a time round the players, while the winter runs and for twelve days after it; never",
-                        "the snow a place has by its own climate, nor what a player placed. Off: nothing settles in any",
-                        "case, and snow is only drawn falling.")
+                        "a layer at a time round the players, while the winter runs and for as long again after it: never",
+                        "the snow a place has by its own climate nor what it saw a player place, and of ice only the top",
+                        "of frozen water. Off: nothing settles in any case, and snow is only drawn falling.")
                 .define("volcanicWinterSnowSettles", true);
         b.pop();
 
