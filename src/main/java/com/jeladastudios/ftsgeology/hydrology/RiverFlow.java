@@ -434,6 +434,8 @@ public final class RiverFlow {
                 double[] f = out == Long.MIN_VALUE ? RiverForcing.factors(level, x, z) : RiverForcing.upstream(level, out);
                 water = finite(water, lakeLevel);
                 bed = finite(bed, water - 2);
+                // By a shelving shore (LAKE_SHELVES) the floor is the shelf, not the hollow under it.
+                if (!Double.isNaN(a.shelf())) bed = Math.max(bed, a.shelf() + 0.5);
                 if (!Double.isFinite(water)) return only(ABSENT);
                 double area = m == null ? 0 : m.area(), own = m == null ? 0 : lakeOwn(level, m.owner);
                 return new Asked(PRESENT, finite(a.distance(), 0), finite(a.halfWidth(), 0), water, bed, 0, 0, true, lakeId,

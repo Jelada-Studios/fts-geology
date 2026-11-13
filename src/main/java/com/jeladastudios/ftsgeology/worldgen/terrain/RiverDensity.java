@@ -99,6 +99,22 @@ public final class RiverDensity implements DensityFunction {
      */
     public static double cut(int x, int z, double ground) {
         if (!RiverNetwork.ready() || BARE.get()[0]) return ground;
+        double cut = cutUnshelved(x, z, ground);
+        // A lake's shore shelves under its water (LAKE_SHELVES): where the floor would lie deeper than the shelf allows
+        // this far in from the shore, it is the shelf. The shelf's top stands a block under the water's top block at
+        // the highest, so only ground under the water is raised and the water covers the columns it covered.
+        double shelf = RiverNetwork.at(x, z).shelf();
+        if (shelf == shelf && Math.floor(cut) < shelf) cut = shelf + 0.5;
+        return cut;
+    }
+
+    /**
+     * The ground with its river or its lake's hollow cut into it and no shelf laid along a lake's shore: what
+     * {@link #cut} gave in every world made before LAKE_SHELVES, and what a volcano's foot standing in a lake still
+     * reckons from.
+     */
+    public static double cutUnshelved(int x, int z, double ground) {
+        if (!RiverNetwork.ready() || BARE.get()[0]) return ground;
         // A gap in a lake's rim is closed by a dam before any channel is cut (relief world, the only caller).
         double dam = RiverNetwork.damAt(x, z);
         if (dam > ground) ground = dam;

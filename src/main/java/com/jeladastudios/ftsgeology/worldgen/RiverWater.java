@@ -75,7 +75,7 @@ public final class RiverWater {
      */
     private static final int LAKE_LEVEL = 2;
     /** How far under a lake's water its shore is taken down to. */
-    private static final int LAKE_SHELF = 2;
+    public static final int LAKE_SHELF = 2;
     /** How far a river beside a lake may run below the lake's water before no falling water is hung from the lake down to it. */
     private static final int LAKE_WALL = 2;
 
@@ -1051,7 +1051,8 @@ public final class RiverWater {
                 ? (int) Math.round(a.floor()) - 1 : (int) Math.floor(a.floor()));
         // A lake's shore taken down is a shelf under its water, not dug to the lake's bed: dug to the bed, it was a
         // trench along the shore with the ground left standing behind it a cliff above the water.
-        if (a.lake()) bedY = Math.max(bedY, w - LAKE_SHELF);
+        // In a world with shelving shores (LAKE_SHELVES) as deep as the shelf allows this far in: a block at the edge.
+        if (a.lake()) bedY = Math.max(bedY, Double.isNaN(a.shelf()) ? w - LAKE_SHELF : (int) a.shelf());
         if (bedY < level.getMinBuildHeight() + 1) return Integer.MIN_VALUE;
         // The floor of the channel has to be there to stand on -- a cave the carvers ran under the bed is stopped up,
         // where it was left as a crust across the river -- and everything over it has to be ours to take.

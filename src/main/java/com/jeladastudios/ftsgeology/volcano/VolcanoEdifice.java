@@ -200,13 +200,32 @@ public final class VolcanoEdifice {
             water++;
         }
 
-        int target = coneTargetY(c, gx, gz, ground, dist, ang);
+        // A lake whose shore shelves (LAKE_SHELVES) is reckoned with from its hollow's own floor, as every lake was
+        // before: the foot is laid so thick over the floor it finds, and over a shelf a block under the water it
+        // came out of the lake as land, the shore taken back wherever a cone's foot stood in a lake. The shelf itself
+        // is left as it lies wherever the foot stays under the water.
+        int base = ground, deep = water;
+        if (worldgen && water > 0 && com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
+            var lake = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(gx, gz);
+            if (lake.lake() && !Double.isNaN(lake.shelf())) {
+                int w = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.lakeTop(lake.water());
+                double cut = com.jeladastudios.ftsgeology.worldgen.terrain.RiverDensity.cutUnshelved(gx, gz,
+                        com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundAt(gx, gz));
+                int hollow = cut >= w ? w - com.jeladastudios.ftsgeology.worldgen.RiverWater.LAKE_SHELF : (int) Math.floor(cut);
+                if (hollow < ground) {
+                    deep += ground - hollow;
+                    base = hollow;
+                }
+            }
+        }
+        int target = coneTargetY(c, gx, gz, base, dist, ang);
         if (target == Integer.MIN_VALUE) return;
         // A channel cut in the ground under the cone is under the cone: laid from its cut bed the flank kept its dent, a
         // dry river's course going nowhere.
         if (coneOverRivers) {
             int whole = (int) Math.floor(com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundAt(gx, gz));
-            if (whole > ground) {
+            if (whole > base) {
                 target = coneTargetY(c, gx, gz, whole, dist, ang);
                 if (target == Integer.MIN_VALUE) return;
             }
@@ -227,7 +246,7 @@ public final class VolcanoEdifice {
         // A large cone buries the pools on the ground it is built over: an aquifer pit the tall world's stretched caves
         // open at the surface stayed as a seventy-block hole in the flank, water at the bottom. The sea is not buried.
         boolean buried = c.size == VolcanoSize.LARGE && dist <= c.coneBaseR * 1.1 && surface > level.getSeaLevel() + 2;
-        if (water >= 4 && worldgen && !buried) {
+        if (deep >= 4 && worldgen && !buried) {
             // A lake or the sea: the flank carries on under the water on its own profile and turns to land only
             // where the profile rises above the surface, so the shore slopes instead of standing as a wall.
             underWater = target <= surface + 1;
