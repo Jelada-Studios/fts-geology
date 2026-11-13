@@ -111,8 +111,6 @@ public final class VolcanoJob {
         int n = QUEUE.size();
         for (VolcanoJob job : QUEUE) job.release();
         QUEUE.clear();
-        // The ground of the jobs already done, still held for the far view to be drawn again, is let go too.
-        com.jeladastudios.ftsgeology.compat.dh.DhRefreshQueue.clear();
         return n;
     }
 
