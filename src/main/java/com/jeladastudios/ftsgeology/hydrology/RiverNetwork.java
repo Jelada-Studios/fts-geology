@@ -1577,6 +1577,98 @@ public final class RiverNetwork {
     }
 
     /**
+     * How the rivers round here meet, as drawn (round 251): for each river brought into another, the angle between
+     * the way it runs over its last blocks and the way the river it joins runs where they meet -- 0 running along with
+     * it, 90 square to it, over 90 against it -- and how much of that river's course is left in the cell past the
+     * meeting, the room a join would have to slide down it. A test of joins that turn square, or hook back, to meet.
+     */
+    public static String joinSurvey(int cx, int cz, int half, int worst) {
+        DrainageLattice l = lattice;
+        RiverPieces pc = pieces;
+        if (l == null || pc == null) return "no river network";
+        int i0 = (int) Math.floor((cx - half) / l.cell), i1 = (int) Math.floor((cx + half) / l.cell);
+        int j0 = (int) Math.floor((cz - half) / l.cell), j1 = (int) Math.floor((cz + half) / l.cell);
+        int[] bands = {30, 45, 60, 75, 90, 105};
+        int[] count = new int[bands.length + 1];
+        int joins = 0, cramped = 0;
+        List<double[]> all = new ArrayList<>();
+        for (int j = j0; j <= j1; j++) {
+            for (int i = i0; i <= i1; i++) {
+                long k = DrainageLattice.key(i, j);
+                if (l.isSea(k) || !pc.isRiver(k)) continue;
+                Point[] ps = pc.of(k);
+                for (int q = 0; q < ps.length; q++) {
+                    Point p = ps[q];
+                    // A join's last length: the next is not the same river's join carried on.
+                    if (p.kind != RiverPieces.JOIN) continue;
+                    if (q + 1 < ps.length && ps[q + 1].kind == RiverPieces.JOIN && ps[q + 1].node == p.node
+                            && same(ps[q + 1].x, ps[q + 1].z, p.ex, p.ez)) continue;
+                    // The way it comes in: from some sixteen blocks back along its own lengths to its end.
+                    double bx = p.x, bz = p.z;
+                    for (int b = q - 1; b >= 0 && Math.hypot(p.ex - bx, p.ez - bz) < 16.0; b--) {
+                        if (ps[b].kind != RiverPieces.JOIN || ps[b].node != p.node || !same(ps[b].ex, ps[b].ez, bx, bz)) break;
+                        bx = ps[b].x;
+                        bz = ps[b].z;
+                    }
+                    double ax = p.ex - bx, az = p.ez - bz, al = Math.hypot(ax, az);
+                    if (al < 1e-6) continue;
+                    // The river it joins: the cell's own course, at its length nearest the join's end.
+                    Point trunk = null;
+                    double best = Double.MAX_VALUE;
+                    for (Point c : ps) {
+                        if (c.kind != RiverPieces.CHANNEL) continue;
+                        double ux = c.ex - c.x, uz = c.ez - c.z, len2 = ux * ux + uz * uz;
+                        double t = len2 < 1e-9 ? 0 : Math.max(0, Math.min(1, ((p.ex - c.x) * ux + (p.ez - c.z) * uz) / len2));
+                        double d = Math.hypot(c.x + ux * t - p.ex, c.z + uz * t - p.ez);
+                        if (d < best) {
+                            best = d;
+                            trunk = c;
+                        }
+                    }
+                    if (trunk == null) continue;
+                    // The room: the course from the meeting on to where it leaves the cell.
+                    double room = 0;
+                    boolean on = false;
+                    for (Point c : ps) {
+                        if (c.kind != RiverPieces.CHANNEL) continue;
+                        double ux = c.ex - c.x, uz = c.ez - c.z, len = Math.hypot(ux, uz);
+                        if (c == trunk) {
+                            double t = len < 1e-6 ? 0 : Math.max(0, Math.min(1, ((p.ex - c.x) * ux + (p.ez - c.z) * uz) / (len * len)));
+                            room = len * (1 - t);
+                            on = true;
+                        } else if (on) {
+                            room += len;
+                        }
+                    }
+                    double tx = trunk.ex - trunk.x, tz = trunk.ez - trunk.z, tl = Math.hypot(tx, tz);
+                    if (tl < 1e-6) continue;
+                    double angle = Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, (ax * tx + az * tz) / (al * tl)))));
+                    joins++;
+                    int band = 0;
+                    while (band < bands.length && angle >= bands[band]) band++;
+                    count[band]++;
+                    if (room < 24.0) cramped++;
+                    all.add(new double[]{angle, p.ex, p.ez, room, p.halfWidth, trunk.halfWidth});
+                }
+            }
+        }
+        all.sort((a, b) -> Double.compare(b[0], a[0]));
+        StringBuilder sb = new StringBuilder(String.format(java.util.Locale.ROOT,
+                "river joins within %d of %d,%d: %d", half, cx, cz, joins));
+        String[] names = {"under 30", "30-45", "45-60", "60-75", "75-90", "90-105", "over 105"};
+        for (int b = 0; b < names.length; b++) sb.append("; ").append(names[b]).append(' ').append(count[b]);
+        sb.append(String.format(java.util.Locale.ROOT, "; with under 24 blocks of the joined river left in the cell %d", cramped));
+        if (!all.isEmpty()) {
+            sb.append(" | most against:");
+            for (int n = 0; n < Math.min(worst, all.size()); n++) {
+                double[] a = all.get(n);
+                sb.append(String.format(java.util.Locale.ROOT, " %.0f,%.0f %.0f deg room %.0f half %.1f into %.1f;", a[1], a[2], a[0], a[3], a[4], a[5]));
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
      * The rivers out of the lakes round here, as drawn: how far under its lake's water each river stands while it
      * still runs within its own half width and {@code near} blocks of that lake's water, through the lake's own
      * outflow node and the next {@code downstream} nodes. A test of the outlets (round 208): a river that keeps beside

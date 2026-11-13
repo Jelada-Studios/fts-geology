@@ -389,6 +389,17 @@ public final class TectonicCommands {
                                                             com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(line);
                                                             return 1;
                                                         })))
+                                        // The angles the rivers meet at, as drawn.
+                                        .then(Commands.literal("joins")
+                                                .then(Commands.argument("half", IntegerArgumentType.integer(64, 16000))
+                                                        .executes(ctx -> {
+                                                            net.minecraft.core.BlockPos at = net.minecraft.core.BlockPos.containing(ctx.getSource().getPosition());
+                                                            String line = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.joinSurvey(
+                                                                    at.getX(), at.getZ(), IntegerArgumentType.getInteger(ctx, "half"), 10);
+                                                            ctx.getSource().sendSuccess(() -> Component.literal(line), false);
+                                                            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(line);
+                                                            return 1;
+                                                        })))
                                         // Rivers out of lakes that keep beside their lake but under it, as drawn.
                                         .then(Commands.literal("outlets")
                                                 .then(Commands.argument("half", IntegerArgumentType.integer(64, 16000))
