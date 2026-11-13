@@ -495,8 +495,29 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         setChanged();
     }
 
+    /**
+     * Drops from the list the chimneys that are no longer there: one the crater's opening blew away, one buried or
+     * dug out. The smoke is drawn from the list, and went on rising from where they had stood.
+     */
+    private void forgetLostFumaroles(ServerLevel level) {
+        int kept = 0;
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (long f : fumaroles) {
+            at.set(f);
+            // One whose chunk is not loaded is not asked about, and stays.
+            if (!com.jeladastudios.ftsgeology.util.Loaded.chunk(level, at.getX() >> 4, at.getZ() >> 4)
+                    || level.getBlockState(at).is(com.jeladastudios.ftsgeology.registry.ModBlocks.STEAM_VENT.get())) {
+                fumaroles[kept++] = f;
+            }
+        }
+        if (kept == fumaroles.length) return;
+        fumaroles = java.util.Arrays.copyOf(fumaroles, kept);
+        setChanged();
+    }
+
     /** Tells nearby players what this volcano is doing, flank chimneys included, so their client can draw the smoke. */
     private void broadcastEruption(ServerLevel level, BlockPos summit) {
+        if (fumaroles.length > 0) forgetLostFumaroles(level);
         byte code = phase == Phase.ERUPTING ? (byte) 2 : phase == Phase.RUMBLING ? (byte) 1 : restless ? (byte) 3 : (byte) 0;
         double[] wind = VolcanoEruption.windNow(level, summit);
         com.jeladastudios.ftsgeology.network.ModNetwork.sendEruption(level,

@@ -239,6 +239,10 @@ public final class SurfaceFeatures {
                 if (!columnIsCarvable(level, corePos, chamberH, maxY)) return 0;
             }
         }
+        // BARE_SUMMITS: not on the upper half of a large volcano, where the crater is cut after and takes its ground.
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BARE_SUMMITS)
+                && com.jeladastudios.ftsgeology.volcano.VolcanoField.onUpperBody(level, corePos.getX(), corePos.getZ())) return 0;
         // GEYSER_FIELDS: not on a slope, where its flat stood on a ledge.
         if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_FIELDS)

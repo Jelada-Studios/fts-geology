@@ -205,6 +205,13 @@ public class GeyserCoreBlockEntity extends BlockEntity {
             return;
         }
 
+        // A volcano's crater took the ground from under its mouth: it plays no more (saved).
+        if (be.retired) return;
+        if (!be.emergent && (server.getGameTime() + pos.getX()) % 100L == 0L && be.leftInTheAir(server, pos)) {
+            be.retire(server, pos);
+            return;
+        }
+
         // In the ground an eruption has boiled off and let down: the geyser is dead. Its plumbing still knows the
         // old ground's height, and would wall a chimney of sinter in the air over the new floor and spout water
         // from it: it stops, and once takes down what it had built over the old mouth.
@@ -741,6 +748,49 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     /** Set once an eruption's boiling has killed the geyser (saved): it does nothing more; and once its chimney is down. */
     private boolean quenched, cleared;
 
+    /** Set once a volcano's crater has taken the ground from under the geyser's mouth (saved): it plays no more. */
+    private boolean retired;
+    /** How far over the ground round it a geyser's mouth has to stand to have been left in the air, blocks. */
+    private static final int LEFT_HIGH = 6;
+    /** How far from the pipe the ground round it is read, blocks: past the pipe's own water, on the cone's skirt. */
+    private static final int BESIDE = 4;
+
+    /**
+     * Whether the geyser's mouth has been left in the air over a large volcano's summit. A geyser laid on the cone
+     * before its summit was finished kept the height of its mouth; the crater was then cut through its pipe, and the
+     * trace up the pipe climbed on through the crater's air to where the mouth had been, where the geyser went on
+     * playing: steam and water from nowhere, over the crater. Only on a large volcano's upper body, so a geyser a
+     * player has dug round, or one that opens in a cave, is never taken for one.
+     */
+    private boolean leftInTheAir(ServerLevel level, BlockPos pos) {
+        if (ventMouthY == UNKNOWN_MOUTH_Y) return false;
+        // The ground beside the pipe, the highest of four sides: down the pipe's own column the probe reads through
+        // the water standing in it to the rock under, and every sound geyser's mouth stood high over that. On a slope
+        // the uphill side stands over the mouth's foot, and a sound geyser there is never taken for one left hanging.
+        int ground = Integer.MIN_VALUE;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            int x = pos.getX() + BESIDE * d.getStepX(), z = pos.getZ() + BESIDE * d.getStepZ();
+            if (!com.jeladastudios.ftsgeology.util.Loaded.chunk(level, x >> 4, z >> 4)) return false;
+            int g = TerrainProbe.groundY(level, x, z);
+            if (g == Integer.MIN_VALUE) return false;
+            ground = Math.max(ground, g);
+        }
+        if (ventMouthY - coneRim - ground < LEFT_HIGH) return false;
+        return com.jeladastudios.ftsgeology.volcano.VolcanoField.onUpperBody(level, pos.getX(), pos.getZ());
+    }
+
+    private void retire(ServerLevel level, BlockPos pos) {
+        if (phase == Phase.ERUPTING) endEruption(level, pos, cachedMouth(level, pos));
+        retired = true;
+        steamLeft = 0;
+        setChanged();
+        // Its spout and steam stop on the screens near too.
+        tellClients(level, cachedMouth(level, pos), true);
+        com.jeladastudios.ftsgeology.util.Diagnostics.info(
+                "Geyser at {} plays no more: a volcano's crater took the ground from under its mouth (mouth at {})",
+                pos, ventMouthY);
+    }
+
     /** The geyser killed by an eruption: what it was doing stopped, and its chimney left in the air taken down. */
     private void quench(ServerLevel level, BlockPos pos) {
         if (phase == Phase.ERUPTING) endEruption(level, pos, cachedMouth(level, pos));
@@ -1187,6 +1237,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         super.saveAdditional(tag, registries);
         tag.putDouble("Temperature", temperatureC);
         if (quenched) tag.putBoolean("Quenched", true);
+        if (retired) tag.putBoolean("Retired", true);
         if (cleared) tag.putBoolean("Cleared", true);
         tag.putDouble("WaterVolume", waterVolume);
         tag.putDouble("RoomVolume", roomVolume);
@@ -1236,6 +1287,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         super.loadAdditional(tag, registries);
         temperatureC = tag.getDouble("Temperature");
         quenched = tag.getBoolean("Quenched");
+        retired = tag.getBoolean("Retired");
         cleared = tag.getBoolean("Cleared");
         waterVolume = tag.getDouble("WaterVolume");
         roomVolume = Math.max(1.0, tag.getDouble("RoomVolume"));
