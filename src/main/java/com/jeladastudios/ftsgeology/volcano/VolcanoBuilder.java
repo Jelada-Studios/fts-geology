@@ -56,6 +56,16 @@ public final class VolcanoBuilder {
         return build(level, summit, magnitude, VolcanoSize.SMALL);
     }
 
+    /**
+     * A small volcano a player lit (the igniter): as {@link #build(ServerLevel, BlockPos, int)}, but fitted to the room
+     * there is where the world's own would be refused (VolcanoPlan.layoutFitted), and where it still cannot stand,
+     * {@link VolcanoPlan#refusal()} says why.
+     */
+    public static boolean buildLit(ServerLevel level, BlockPos summit, int magnitude) {
+        VolcanoType type = VolcanoType.forLocation(level, summit.getX(), summit.getZ(), magnitude, SiteDice.of(level));
+        return build(level, summit, magnitude, type, VolcanoSize.SMALL, false, null, true);
+    }
+
     /** Builds a volcano of the given size, its shape chosen by the setting. */
     public static boolean build(ServerLevel level, BlockPos summit, int magnitude, VolcanoSize size) {
         VolcanoType type = VolcanoType.forLocation(level, summit.getX(), summit.getZ(),
@@ -131,8 +141,13 @@ public final class VolcanoBuilder {
 
     private static boolean build(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,
                                  VolcanoSize size, boolean natural, Long dice) {
+        return build(level, base, magnitude, type, size, natural, dice, false);
+    }
+
+    private static boolean build(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,
+                                 VolcanoSize size, boolean natural, Long dice, boolean fitted) {
         if (size == VolcanoSize.LARGE) return false;
-        Ctx c = layout(level, base, magnitude, type, size);
+        Ctx c = fitted ? VolcanoPlan.layoutFitted(level, base, magnitude, type, size) : layout(level, base, magnitude, type, size);
         if (c == null) return false;
         c.natural = natural;
 

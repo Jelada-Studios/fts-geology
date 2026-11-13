@@ -113,8 +113,59 @@ public final class VolcanoPlan {
         int dressed;
     }
 
+    /** Why the last volcano asked for on this thread could not be laid out; {@link Refusal#NONE} when it could. */
+    public enum Refusal { NONE, CEILING, FLOOR, SEA, WET, SPRING, ROUGH, HOLLOW }
+
+    private static final ThreadLocal<Refusal> REFUSAL = ThreadLocal.withInitial(() -> Refusal.NONE);
+    /**
+     * Whether the volcano being laid out on this thread is one a player lit (the igniter): it is fitted to the room
+     * there is, a cone under the world's ceiling cut down to it, and stands on wetter and rougher ground than one
+     * the world raises by itself would be given. The world's own are laid out as they always were.
+     */
+    private static final ThreadLocal<Boolean> FITTED = ThreadLocal.withInitial(() -> false);
+    /** The least cone a fitted volcano is cut down to, blocks. */
+    static final int FIT_LEAST = 5;
+
+    public static Refusal refusal() {
+        return REFUSAL.get();
+    }
+
+    /** {@link #layout} for a volcano a player lit: fitted to the place (see {@link #FITTED}). */
+    static Ctx layoutFitted(ServerLevel level, BlockPos base, int magnitude, VolcanoType type, VolcanoSize size) {
+        FITTED.set(true);
+        try {
+            return layout(level, base, magnitude, type, size);
+        } finally {
+            FITTED.set(false);
+        }
+    }
+
+    private static <T> T refuse(Refusal why, T answer) {
+        REFUSAL.set(why);
+        return answer;
+    }
+
+    /** How uneven the ground under a cone may be, blocks from lowest to highest: more for a volcano a player lit. */
+    static int roughAllowed(boolean excavates, int radius, boolean fitted) {
+        if (excavates) return 8 + radius / 6;
+        return fitted ? 48 + 2 * radius : 24 + radius;
+    }
+
+    /** The share of a cone's ground that may be under water, in tenths: three for a cone a player lit, one otherwise. */
+    static int wetAllowed(boolean excavates, boolean fitted) {
+        return fitted && !excavates ? 3 : 1;
+    }
+
+    /** The cone a volcano keeps where only {@code fit} blocks are free under the ceiling, or -1 if it cannot stand. */
+    static int fittedCone(int coneHeight, int fit, boolean large, boolean fitted) {
+        if (coneHeight == 0) return -1;
+        if (large) return fit < coneHeight * 0.6 ? -1 : fit;
+        return fitted && fit >= FIT_LEAST ? fit : -1;
+    }
+
     static Ctx layout(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,
                               VolcanoSize size) {
+        REFUSAL.set(Refusal.NONE);
         Ctx c = plan(level, base.getX(), base.getY(), base.getZ(), magnitude, type, size,
                 SiteDice.of(level), TectonicMap.sample(level, base.getX(), base.getZ()));
         if (c != null) c.highland = VolcanoBuilder.highlandAt(level, base.getX(), base.getZ());
@@ -171,8 +222,9 @@ public final class VolcanoPlan {
             // A giant on high ground is cut down to fit rather than lost, as long as most of it still
             // stands. Anything else is refused, as it always was.
             int fit = ceiling - 1 - c.baseY;
-            if (size != VolcanoSize.LARGE || c.coneHeight == 0 || fit < c.coneHeight * 0.6) return null;
-            c.coneHeight = fit;
+            int cone = fittedCone(c.coneHeight, fit, size == VolcanoSize.LARGE, FITTED.get());
+            if (cone < 0) return refuse(Refusal.CEILING, null);
+            c.coneHeight = cone;
         }
         c.summitY = c.baseY + c.coneHeight;
         // A big stratocone has a gentler profile, so its top does not rise into a spike, and carries
@@ -216,7 +268,7 @@ public final class VolcanoPlan {
 
         c.reservoirR = GeyserConfig.VOLCANO_RESERVOIR_RADIUS.get() + rng.nextInt(1 + magnitude / 3);
         c.reservoirY = Math.max(level.getMinBuildHeight() + 5, c.baseY - 45 - rng.nextInt(25));
-        if (c.baseY - c.reservoirY < 12) return null;
+        if (c.baseY - c.reservoirY < 12) return refuse(Refusal.FLOOR, null);
 
         c.phaseA = rng.nextDouble() * Math.PI * 2;
         c.phaseB = rng.nextDouble() * Math.PI * 2;
@@ -318,9 +370,9 @@ public final class VolcanoPlan {
      */
     static boolean siteIsSuitable(ServerLevel level, Ctx c) {
         int centre = TerrainProbe.groundY(level, c.x, c.z);
-        if (centre == Integer.MIN_VALUE) return false;
-        if (centre <= level.getSeaLevel() + 2) return false;      // not on a shoreline or seabed
-        if (centre <= level.getMinBuildHeight() + 24) return false;
+        if (centre == Integer.MIN_VALUE) return refuse(Refusal.HOLLOW, false);
+        if (centre <= level.getSeaLevel() + 2) return refuse(Refusal.SEA, false);      // not on a shoreline or seabed
+        if (centre <= level.getMinBuildHeight() + 24) return refuse(Refusal.FLOOR, false);
 
         int radius = Math.max(8, c.coneBaseR);
         // Springs are looked for out to the apron's edge: rock raised round a pool stops at its water and
@@ -342,19 +394,20 @@ public final class VolcanoPlan {
                     continue;
                 }
                 boolean fluid = !level.getBlockState(new BlockPos(sx, g + 1, sz)).getFluidState().isEmpty();
-                if (HotSpringShape.isSpringGround(level.getBlockState(new BlockPos(sx, g, sz)), fluid)) return false;
+                if (HotSpringShape.isSpringGround(level.getBlockState(new BlockPos(sx, g, sz)), fluid)) return refuse(Refusal.SPRING, false);
                 if (!inner) continue;
                 if (fluid) wet++;
                 lo = Math.min(lo, g);
                 hi = Math.max(hi, g);
             }
         }
-        if (samples == 0) return false;
+        if (samples == 0) return refuse(Refusal.HOLLOW, false);
+        boolean fitted = FITTED.get();
         // Water is refused: a cone at a shoreline leaves a rampart, and a caldera below a lake drains it.
-        if (wet * 10 > samples) return false;
-        if (blank * 8 > samples) return false;      // riddled with voids: no
+        if (wet * 10 > samples * wetAllowed(c.type.excavates(), fitted)) return refuse(Refusal.WET, false);
+        if (blank * 8 > samples) return refuse(Refusal.HOLLOW, false);      // riddled with voids: no
         // A caldera cuts a flat floor and wants even ground; the others grow out of a slope.
-        int allowed = c.type.excavates() ? 8 + radius / 6 : 24 + radius;
-        return (hi - lo) <= allowed;
+        if (hi - lo > roughAllowed(c.type.excavates(), radius, fitted)) return refuse(Refusal.ROUGH, false);
+        return true;
     }
 }

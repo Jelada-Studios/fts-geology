@@ -46,7 +46,20 @@ public class VolcanoIgniterBlockEntity extends BlockEntity {
 
         if (be.timer >= delay) {
             int magnitude = 8 + server.random.nextInt(12); // 8–19
-            boolean built = VolcanoBuilder.build(server, pos, magnitude);
+            boolean built = VolcanoBuilder.buildLit(server, pos, magnitude);
+            // Why not, where it could not be: the one message there was blamed the sky for a pond or a hot spring.
+            String why = built ? null : switch (com.jeladastudios.ftsgeology.volcano.VolcanoPlan.refusal()) {
+                case FLOOR -> "message.fts_geology.volcano_failed.floor";
+                case SEA -> "message.fts_geology.volcano_failed.sea";
+                case WET -> "message.fts_geology.volcano_failed.wet";
+                case SPRING -> "message.fts_geology.volcano_failed.spring";
+                case ROUGH -> "message.fts_geology.volcano_failed.rough";
+                case HOLLOW -> "message.fts_geology.volcano_failed.hollow";
+                case CEILING -> "message.fts_geology.volcano_failed";
+                case NONE -> "message.fts_geology.volcano_failed.busy";
+            };
+            com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano igniter at {}: {}", pos,
+                    built ? "a volcano is being raised" : "refused, " + com.jeladastudios.ftsgeology.volcano.VolcanoPlan.refusal());
             level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
             server.playSound(null, pos, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS, 2.0f, 0.5f);
 
@@ -54,7 +67,7 @@ public class VolcanoIgniterBlockEntity extends BlockEntity {
             if (near != null) {
                 near.sendSystemMessage(built
                         ? Component.translatable("message.fts_geology.volcano_formed")
-                        : Component.translatable("message.fts_geology.volcano_failed"));
+                        : Component.translatable(why));
             }
         }
     }
