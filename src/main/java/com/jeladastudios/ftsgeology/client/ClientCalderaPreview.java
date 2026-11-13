@@ -233,17 +233,21 @@ public final class ClientCalderaPreview {
         if (AshDebug.off(16)) return;
         stageDepth = 0;
         maskFresh = false;
+        boolean late = event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL;
         if (active != null) {
             draw(event, active, -1, true);
+            if (late) CloudBudget.frameDone();
             return;
         }
         // The summits' clouds, the farther first so the nearer is laid over it; the nearer one is the stage's last.
+        // Only those that will be drawn: one gone out, or out of its own sight, is neither the nearer nor the farther.
         Vec3 eye = event.getCamera().getPosition();
         int far = -1, near = -1;
         double nearest = Double.MAX_VALUE, farthest = -1;
         for (int i = 0; i < SUMMITS; i++) {
-            if (summit[i] == null) continue;
-            double d = Math.hypot(eye.x - summitAt[i].getX(), eye.z - summitAt[i].getZ());
+            if (summit[i] == null || summitFade[i] <= 0f) continue;
+            double d = Math.hypot(eye.x - (summitAt[i].getX() + 0.5), eye.z - (summitAt[i].getZ() + 0.5));
+            if (d > summit[i].profile().sight()) continue;
             if (d < nearest) {
                 nearest = d;
                 near = i;
@@ -255,8 +259,9 @@ public final class ClientCalderaPreview {
         }
         if (near < 0) return;
         if (far != near) draw(event, summit[far], far, false);
-        // (The farther one's draw may have dropped nothing of the nearer's: each slot is its own.)
-        if (summit[near] != null) draw(event, summit[near], near, true);
+        draw(event, summit[near], near, true);
+        // The frame's count for the budget, once a frame whatever was drawn.
+        if (late) CloudBudget.frameDone();
     }
 
     /**
@@ -452,7 +457,6 @@ public final class ClientCalderaPreview {
         // The bombs, in front of the ash and behind the terrain; and the pressure wave's arrival. Once a frame, in the
         // late pass.
         if (afterLevel) {
-            if (last) CloudBudget.frameDone();
             if (small) {
                 summitDrawn[slot] = level.getGameTime();
                 return;

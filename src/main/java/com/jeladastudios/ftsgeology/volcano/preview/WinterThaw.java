@@ -26,22 +26,33 @@ import java.util.concurrent.atomic.LongAdder;
  * (but a torch), so the winter laid none and its snow was only drawn falling. Now the winter lays them there too, as
  * the game's own weather does wherever it is cold enough, and this takes them away again: a few columns of each chunk
  * round a player every second, as Serene Seasons tries its own, a layer of snow or a block of ice at a time, wherever
- * it is no longer cold enough for them, while the winter runs and for some days after it.
+ * it is no longer cold enough for them, while the winter runs and for as long again after it. As far out from a player
+ * as the game's own weather lays snow (the chunks it ticks), so nothing is laid where this never comes.
  *
- * <p>Only what the winter laid: never where it is cold enough for snow by the place's own climate now, never at or
- * over the height the land keeps its snow in summer in the mod's own worlds (the snow and the glaciers the world was
- * made with), and never what a player placed.</p>
+ * <p>As near as it can tell only what the winter laid: never where it is cold enough for snow by the place's own
+ * climate now, never at or over the height the land keeps its snow in summer in the mod's own worlds (the snow and
+ * the glaciers the world was made with), never what the mod saw a player place, and of ice only a frozen water's top
+ * (ice with water under it): a road or a floor of ice is left. Snow nothing recorded as placed (a snow golem's
+ * trail, a command's) does go with the winter's.</p>
  */
 final class WinterThaw {
 
     private WinterThaw() {}
 
-    /** How many chunks out from a player it looks, and how many columns of each it tries a second. */
-    static final int REACH = 4, ROLLS = 12;
+    /**
+     * How many chunks out from a player it looks, and how many columns of each it tries a second: out to the 128 blocks
+     * the game ticks a chunk's weather within, where the winter's snow is laid.
+     */
+    static final int REACH = 8, ROLLS = 8;
     /** The chance a try takes a layer of snow or a block of ice that has no business there. */
-    static final double MELT = 0.12;
-    /** Game days it goes on after the winter has ended. */
+    static final double MELT = 0.2;
+    /** The fewest game days it goes on after the winter has ended. */
     static final int DAYS_AFTER = 12;
+
+    /** How long the thaw goes on after a winter that lasted {@code length} ticks: as long again, twelve days at the least. */
+    static long after(long length) {
+        return Math.max((long) DAYS_AFTER * AshSky.DAY, length);
+    }
     /** How far under the land's own summer snow line a layer has to lie to be the winter's, blocks. */
     static final int UNDER_LINE = 3;
 
@@ -117,6 +128,8 @@ final class WinterThaw {
             if (!winters(biome.coldEnoughToSnow(at), y, summerLine(x, z))) continue;
             if (placed == null) placed = PlayerBuilt.inChunk(level, chunk.getPos().x, chunk.getPos().z);
             if (placed.contains(at.asLong())) continue;
+            // Of ice only a frozen water's top: ice laid on the ground or built over air is someone's, not the cold's.
+            if (ice && !chunk.getFluidState(x, y - 1, z).is(net.minecraft.tags.FluidTags.WATER)) continue;
             if (ice) {
                 level.setBlock(at, Blocks.WATER.defaultBlockState(), Block.UPDATE_ALL);
                 level.neighborChanged(at, Blocks.WATER, at);
