@@ -214,6 +214,8 @@ public final class SummitBlast {
                     b.cursorKey = Long.MIN_VALUE;
                     b.done.add(key);
                     s.setDirty();
+                    // The far view draws the mountain without its summit too, not whole until somebody walks up it.
+                    com.jeladastudios.ftsgeology.compat.dh.DhRefreshQueue.add(level, cx, cz);
                 }
             }
             if (!left) {
