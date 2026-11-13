@@ -62,14 +62,22 @@ public final class ClientCalderaPreview {
     private static final int NOISE_UNIT = 6, DETAIL_UNIT = 7;
     private static CalderaPreviewPacket active;
     /**
-     * A small volcano's own eruption drawn with the same cloud (EruptionProfile.summit): the one nearest the viewer,
-     * as ClientEruptions names it every tick it erupts. Never sent by the server, and shown only while no scene the
-     * server sent is. Faded in as it is first named and out once it is named no more.
+     * Small volcanoes' own eruptions drawn with the same cloud (EruptionProfile.summit): the {@link #SUMMITS} nearest
+     * the viewer, as ClientEruptions names them every tick they erupt, each in a slot it keeps while it is named.
+     * Never sent by the server, and shown only while no scene the server sent is. Faded in as one is first named and
+     * out once it is named no more. Their marches share the one budget of the graphics card's time (CloudBudget), so
+     * a second cloud costs the picture's size, not the frame.
      */
-    private static CalderaPreviewPacket summit;
-    private static net.minecraft.core.BlockPos summitAt;
-    private static long summitNamed = Long.MIN_VALUE, summitDrawn = Long.MIN_VALUE;
-    private static float summitFade;
+    static final int SUMMITS = 2;
+    private static final CalderaPreviewPacket[] summit = new CalderaPreviewPacket[SUMMITS];
+    private static final net.minecraft.core.BlockPos[] summitAt = new net.minecraft.core.BlockPos[SUMMITS];
+    private static final long[] summitNamed = {Long.MIN_VALUE, Long.MIN_VALUE}, summitDrawn = {Long.MIN_VALUE, Long.MIN_VALUE};
+    private static final float[] summitFade = new float[SUMMITS];
+    /** This stage's copy of the depth, taken once however many clouds are drawn in it (0: not yet); and the mask read. */
+    private static int stageDepth;
+    private static boolean maskFresh;
+    /** The coarse ground's key for a summit's cloud: none of them has heights of its own from the server. */
+    private static final long SUMMIT_COARSE = 0x5077C0A125EL;
     /** How far the wind leans a summit's column and carries its cap, in the shader's units at a full wind. */
     private static final double SUMMIT_DRIFT = 2.0;
 
@@ -79,22 +87,33 @@ public final class ClientCalderaPreview {
      */
     static void showSummit(ClientLevel level, net.minecraft.core.BlockPos vent, int age, float windX, float windZ, double columnBlocks) {
         long now = level.getGameTime();
-        // One named in another world is that world's: dropped, not carried over.
-        if (summit != null && !level.dimension().location().equals(summit.dimension())) summit = null;
-        if (summit == null || !vent.equals(summitAt) || Math.abs(summit.ringScale() - columnBlocks) > 0.5) {
-            boolean same = summit != null && vent.equals(summitAt);
-            summitAt = vent.immutable();
-            summit = new CalderaPreviewPacket(level.dimension().location(), summitAt, now - age,
-                    summitAt.asLong() * 0x9E3779B97F4A7C15L, windX, windZ, true, (float) columnBlocks, 0f, 0f,
-                    java.util.List.of(), com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.Kind.SUMMIT);
-            if (!same) summitFade = 0;
+        int slot = -1;
+        for (int i = 0; i < SUMMITS; i++) {
+            // One named in another world is that world's: dropped, not carried over.
+            if (summit[i] != null && !level.dimension().location().equals(summit[i].dimension())) summit[i] = null;
+            if (summit[i] != null && vent.equals(summitAt[i])) slot = i;
         }
-        summitNamed = now;
+        // A new one takes a free slot, or that of one no longer named (its cloud going out); with both named, none.
+        for (int i = 0; i < SUMMITS && slot < 0; i++) if (summit[i] == null) slot = i;
+        for (int i = 0; i < SUMMITS && slot < 0; i++) if (now - summitNamed[i] > 2) slot = i;
+        if (slot < 0) return;
+        if (summit[slot] == null || !vent.equals(summitAt[slot]) || Math.abs(summit[slot].ringScale() - columnBlocks) > 0.5) {
+            boolean same = summit[slot] != null && vent.equals(summitAt[slot]);
+            summitAt[slot] = vent.immutable();
+            summit[slot] = new CalderaPreviewPacket(level.dimension().location(), summitAt[slot], now - age,
+                    summitAt[slot].asLong() * 0x9E3779B97F4A7C15L, windX, windZ, true, (float) columnBlocks, 0f, 0f,
+                    java.util.List.of(), com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.Kind.SUMMIT);
+            if (!same) summitFade[slot] = 0;
+        }
+        summitNamed[slot] = now;
     }
 
     /** Whether the cloud drew this vent's eruption within the last ticks: its puffs are then left out (ClientEruptions). */
     static boolean drawsSummit(net.minecraft.core.BlockPos vent, long now) {
-        return summit != null && vent.equals(summitAt) && now - summitDrawn <= 4 && summitFade > 0.5f;
+        for (int i = 0; i < SUMMITS; i++) {
+            if (summit[i] != null && vent.equals(summitAt[i]) && now - summitDrawn[i] <= 4 && summitFade[i] > 0.5f) return true;
+        }
+        return false;
     }
     private static TextureTarget depthCopy;
     /** The ash's own picture, at the share of the screen's size its quality sets (half of it at MEDIUM). */
@@ -159,7 +178,7 @@ public final class ClientCalderaPreview {
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         active = null;
-        summit = null;
+        java.util.Arrays.fill(summit, null);
         releaseDepth();
         ClientCalderaBombs.clear();
     }
@@ -170,10 +189,13 @@ public final class ClientCalderaPreview {
         CalderaPreviewPacket scene = active;
         Minecraft mc = Minecraft.getInstance();
         // A summit's cloud comes in over a second and goes out over ten once its eruption is named no more.
-        if (event.phase == net.minecraftforge.event.TickEvent.Phase.END && summit != null && mc.level != null && !mc.isPaused()) {
-            boolean named = mc.level.getGameTime() - summitNamed <= 2;
-            summitFade = Math.max(0f, Math.min(1f, summitFade + (named ? 0.05f : -0.005f)));
-            if (!named && summitFade <= 0f) summit = null;
+        if (event.phase == net.minecraftforge.event.TickEvent.Phase.END && mc.level != null && !mc.isPaused()) {
+            for (int i = 0; i < SUMMITS; i++) {
+                if (summit[i] == null) continue;
+                boolean named = mc.level.getGameTime() - summitNamed[i] <= 2;
+                summitFade[i] = Math.max(0f, Math.min(1f, summitFade[i] + (named ? 0.05f : -0.005f)));
+                if (!named && summitFade[i] <= 0f) summit[i] = null;
+            }
         }
         if (event.phase != net.minecraftforge.event.TickEvent.Phase.END || scene == null || mc.level == null
                 || mc.isPaused() || !mc.level.dimension().location().equals(scene.dimension())) return;
@@ -208,10 +230,42 @@ public final class ClientCalderaPreview {
 
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
-        CalderaPreviewPacket scene = active != null ? active : summit;
-        if (scene == null || AshDebug.off(16)) return;
-        // A small volcano's own eruption: the cloud alone, none of the scene's bombs, wave or veil.
-        boolean small = active == null;
+        if (AshDebug.off(16)) return;
+        stageDepth = 0;
+        maskFresh = false;
+        if (active != null) {
+            draw(event, active, -1, true);
+            return;
+        }
+        // The summits' clouds, the farther first so the nearer is laid over it; the nearer one is the stage's last.
+        Vec3 eye = event.getCamera().getPosition();
+        int far = -1, near = -1;
+        double nearest = Double.MAX_VALUE, farthest = -1;
+        for (int i = 0; i < SUMMITS; i++) {
+            if (summit[i] == null) continue;
+            double d = Math.hypot(eye.x - summitAt[i].getX(), eye.z - summitAt[i].getZ());
+            if (d < nearest) {
+                nearest = d;
+                near = i;
+            }
+            if (d > farthest) {
+                farthest = d;
+                far = i;
+            }
+        }
+        if (near < 0) return;
+        if (far != near) draw(event, summit[far], far, false);
+        // (The farther one's draw may have dropped nothing of the nearer's: each slot is its own.)
+        if (summit[near] != null) draw(event, summit[near], near, true);
+    }
+
+    /**
+     * One cloud in one stage: a scene the server sent ({@code slot} -1) or a summit's own ({@code slot} its slot: the
+     * cloud alone, none of the scene's bombs, wave or veil). {@code last}: the last cloud of this stage, with which
+     * the frame's shared work is done (the light on the terrain, the budget's count).
+     */
+    private static void draw(RenderLevelStageEvent event, CalderaPreviewPacket scene, int slot, boolean last) {
+        boolean small = slot >= 0;
         boolean sky = event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY;
         boolean afterLevel = event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL;
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) keepFog();
@@ -236,7 +290,7 @@ public final class ClientCalderaPreview {
         var profile = scene.profile();
         unitBlocks = profile.unitBlocks();
         CalderaTimeline.Frame frame = profile.frame(age);
-        float opacity = (float) frame.opacity() * (small ? summitFade : 1f);
+        float opacity = (float) frame.opacity() * (small ? summitFade[slot] : 1f);
         if (opacity <= 0) return;
         Vec3 eye = event.getCamera().getPosition();
         double x = eye.x - (scene.origin().getX() + 0.5);
@@ -326,7 +380,10 @@ public final class ClientCalderaPreview {
 
         // The ground's top round the viewer, read once a frame: where the ground current runs, and where the light
         // of the blast falls on the open ground and not into caves.
-        if (sky || shaderPack) refreshMask(level, eye);
+        if ((sky || shaderPack) && !maskFresh) {
+            refreshMask(level, eye);
+            maskFresh = true;
+        }
         if (mask == null) return;
         shader.setSampler("SurfaceMask", mask.getId());
         shader.safeGetUniform("MaskCorner").set((float) (maskX - (scene.origin().getX() + 0.5)),
@@ -335,7 +392,7 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("MaskCell").set((float) MASK_CELL);
         // And six kilometres round the vent, coarsely, from the heights the server sent (CalderaGround): the current lies
         // on the land out there too, not on a flat sheet at the vent's height that met rising ground in a hard line.
-        refreshCoarse(scene);
+        refreshCoarse(scene, small ? SUMMIT_COARSE : scene.seed());
         if (coarse != null) {
             shader.setSampler("CoarseMask", coarse.getId());
             shader.safeGetUniform("CoarseCell").set((float) COARSE_CELL);
@@ -347,7 +404,8 @@ public final class ClientCalderaPreview {
         int depth;
         if (afterLevel) {
             if (main.getDepthTextureId() <= 0) return;
-            depth = snapshotDepth(main);
+            if (stageDepth == 0) stageDepth = snapshotDepth(main);
+            depth = stageDepth;
         } else {
             depth = mask.getId();   // unread in the sky pass; any 2D texture will do
         }
@@ -358,16 +416,18 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("DhDepthParams").set(dh != null ? 1f : 0f, dh != null ? dh[1] : 0f, dh != null ? dh[2] : 1f,
                 dh != null ? dh[3] : 0f);
         try {
-            CloudBudget.begin(afterLevel ? 1 : 0);
+            // A second cloud's march is timed apart and counted with the first's: the one budget covers both.
+            int timed = (afterLevel ? 1 : 0) + (last ? 0 : 2);
+            CloudBudget.begin(timed);
             drawHalf(shader, main, quality);
-            CloudBudget.end(afterLevel ? 1 : 0);
+            CloudBudget.end(timed);
         } finally {
             GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
             GlStateManager._viewport(VIEWPORT[0], VIEWPORT[1], VIEWPORT[2], VIEWPORT[3]);
         }
         // The light and shade the eruption lays on the terrain, at the screen's own size and under the ash laid next.
         // Not under a shader pack: the pack lights its own terrain, and its depth need not be the one read here.
-        if (afterLevel && !shaderPack) {
+        if (afterLevel && !shaderPack && last) {
             shader.safeGetUniform("Pass").set(3);
             bindNoise(shader);
             try {
@@ -392,9 +452,9 @@ public final class ClientCalderaPreview {
         // The bombs, in front of the ash and behind the terrain; and the pressure wave's arrival. Once a frame, in the
         // late pass.
         if (afterLevel) {
-            CloudBudget.frameDone();
+            if (last) CloudBudget.frameDone();
             if (small) {
-                summitDrawn = level.getGameTime();
+                summitDrawn[slot] = level.getGameTime();
                 return;
             }
             waveArrives(level, eye, scene, frame);
@@ -568,9 +628,9 @@ public final class ClientCalderaPreview {
     private static long coarseSeed = Long.MIN_VALUE;
 
     /** Fills the coarse mask from the server's squares of heights when new ones have come; the world floor where none. */
-    private static void refreshCoarse(CalderaPreviewPacket scene) {
+    private static void refreshCoarse(CalderaPreviewPacket scene, long seed) {
         int v = ClientCalderaGround.version();
-        if (coarse != null && v == coarseVersion && scene.seed() == coarseSeed) return;
+        if (coarse != null && v == coarseVersion && seed == coarseSeed) return;
         if (coarse == null) coarse = new DynamicTexture(COARSE_SIZE, COARSE_SIZE, false);
         com.mojang.blaze3d.platform.NativeImage image = coarse.getPixels();
         if (image == null) return;
@@ -591,7 +651,7 @@ public final class ClientCalderaPreview {
         coarse.upload();
         lowestGround = lowest;
         coarseVersion = v;
-        coarseSeed = scene.seed();
+        coarseSeed = seed;
     }
 
     private static void readRows(ClientLevel level, int from, int rows) {

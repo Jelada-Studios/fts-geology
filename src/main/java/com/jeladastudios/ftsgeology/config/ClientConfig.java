@@ -22,6 +22,7 @@ public final class ClientConfig {
     public static final ModConfigSpec.BooleanValue VOLCANIC_WINTER_HAZE;
     public static final ModConfigSpec.EnumValue<CloudQuality> ERUPTION_CLOUD_QUALITY;
     public static final ModConfigSpec.IntValue ERUPTION_CLOUD_BUDGET;
+    public static final ModConfigSpec.BooleanValue ERUPTION_CLOUD_TIMINGS;
     public static final ModConfigSpec.IntValue SOUND_STREAMS;
     public static final ModConfigSpec.DoubleValue GEYSER_STEAM_DENSITY;
     public static final ModConfigSpec.IntValue GEYSER_STEAM_MAX_PARTICLES;
@@ -88,6 +89,11 @@ public final class ClientConfig {
                         "under it, back up. A quarter of a frame at 60 frames a second is 4. 0 keeps the quality's size",
                         "always. Needs OpenGL 3.3 timer queries; without them the quality's size is kept.")
                 .defineInRange("eruptionCloudBudget", 4, 0, 20);
+        ERUPTION_CLOUD_TIMINGS = b
+                .comment("Writes what the eruptions' ash clouds cost to the log every five seconds while one is drawn: the",
+                        "graphics card's milliseconds a frame and the size the picture is drawn at. For a test or a report;",
+                        "needs eruptionCloudBudget over 0.")
+                .define("eruptionCloudTimings", false);
         b.pop();
         b.push("geysers");
         GEYSER_STEAM_DENSITY = b

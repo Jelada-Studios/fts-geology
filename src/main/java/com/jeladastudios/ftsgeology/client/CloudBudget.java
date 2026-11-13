@@ -25,10 +25,15 @@ public final class CloudBudget {
 
     /** Queries per pass, each read back that many frames later. */
     private static final int RING = 4;
-    private static final int[][] QUERIES = new int[2][RING];
+    /** The passes timed: the sky pass and the late one, and the same two for a second cloud drawn in the frame. */
+    private static final int PASSES = 4;
+    private static final int[][] QUERIES = new int[PASSES][RING];
     private static boolean made, supported, checked;
     private static int frame;
-    private static final boolean[][] USED = new boolean[2][RING];
+    private static final boolean[][] USED = new boolean[PASSES][RING];
+    /** The cloud's time a frame at the last look, milliseconds, and when it was last written to the log. */
+    private static double lastMs;
+    private static long lastTold;
 
     private static double scale = 1;
     /** The cloud's time on the card read back since the last look, milliseconds, and the frames that went by. */
@@ -54,12 +59,11 @@ public final class CloudBudget {
         return supported;
     }
 
-    /** Opens the timing of one pass's march (0 the sky pass, 1 the late one). */
+    /** Opens the timing of one pass's march (0 the sky pass, 1 the late one; 2 and 3 the same for a second cloud). */
     public static void begin(int pass) {
         if (budget() <= 0 || !supported()) return;
         if (!made) {
-            GL15.glGenQueries(QUERIES[0]);
-            GL15.glGenQueries(QUERIES[1]);
+            for (int[] q : QUERIES) GL15.glGenQueries(q);
             made = true;
         }
         int slot = frame % RING;
@@ -92,7 +96,17 @@ public final class CloudBudget {
         long now = System.currentTimeMillis();
         if (now - lastMove < 500) return;
         lastMove = now;
-        if (frames > 0 && pending > 0) scale = next(scale, pending / frames, budget());
+        if (frames > 0 && pending > 0) {
+            lastMs = pending / frames;
+            scale = next(scale, lastMs, budget());
+            // For a test or a report (eruptionCloudTimings): what the clouds cost, every five seconds.
+            if (com.jeladastudios.ftsgeology.config.ClientConfig.ERUPTION_CLOUD_TIMINGS.get() && now - lastTold >= 5000) {
+                lastTold = now;
+                com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(
+                        "Eruption cloud: {} ms a frame on the graphics card, picture at {} of its quality's size",
+                        String.format(java.util.Locale.ROOT, "%.2f", lastMs), String.format(java.util.Locale.ROOT, "%.2f", scale));
+            }
+        }
         pending = 0;
         frames = 0;
     }
