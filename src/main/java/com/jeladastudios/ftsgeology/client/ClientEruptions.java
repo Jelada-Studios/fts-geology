@@ -58,6 +58,8 @@ public final class ClientEruptions {
     private static final double DRAW_RANGE = 1100.0;
 
     private static final Map<BlockPos, Active> ACTIVE = new HashMap<>();
+    /** The world the eruptions held were heard in: another one (a portal, a respawn elsewhere) starts with none. */
+    private static ClientLevel heardIn;
 
     /** A pyroclastic flow as the client sees it: the way its front has come, for the cloud rising off its path. */
     private static final class FlowView {
@@ -125,9 +127,17 @@ public final class ClientEruptions {
         if (level == null) {
             ACTIVE.clear();   // nothing carries over into the next world
             FLOWS.clear();
+            heardIn = null;
             fog = 0;
             com.jeladastudios.ftsgeology.compat.dh.DhAshFog.update(0.0);
             return;
+        }
+        // Nor into another dimension: the eruptions are kept by their place alone, and one in the overworld was drawn
+        // on at the same place in the Nether.
+        if (level != heardIn) {
+            ACTIVE.clear();
+            FLOWS.clear();
+            heardIn = level;
         }
         if (mc.isPaused()) return;
         if (ACTIVE.isEmpty() && FLOWS.isEmpty()) {

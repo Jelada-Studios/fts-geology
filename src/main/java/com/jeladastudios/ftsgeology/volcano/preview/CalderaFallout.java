@@ -806,7 +806,9 @@ public final class CalderaFallout {
             // Not the ground if it hangs. The first block the rules above do not take was the ground, whatever it was:
             // a device of another mod's on a tower's top floor, a full block nothing names as built, ended the column
             // there, and the floor and posts under it were left standing in the air with the ash laid on top.
-            if (razes != Razes.NONE && hung(level, x, y, z, s, placed, pieces, razes, rubble + timber > 0)) {
+            // (At the edge a column is only settled where the wall found something built in it: its fire may have
+            // burnt all of that away since, the floor from under a table with it.)
+            if (razes != Razes.NONE && hung(level, x, y, z, s, placed, pieces, razes, edge || rubble + timber > 0)) {
                 if (s.hasBlockEntity()) level.destroyBlock(m, true);
                 else level.setBlock(m, air, Block.UPDATE_CLIENTS);
                 RAZED.increment();
@@ -848,9 +850,10 @@ public final class CalderaFallout {
 
     /**
      * Whether a block the current does not take as built hangs all the same, and so is no ground to lay its ash on: a
-     * made thing (nothing of the land's: EruptionHandler.isNaturalTerrain) with something built within
-     * {@link #HUNG_DEPTH} blocks under it, or with air there and something built over it; or earth and stone with
-     * something built over it in the column and air right under it, a floor's fill. Never the mod's own working parts, and the land's own overhangs are left: read only.
+     * made thing (nothing of the land's: EruptionHandler.isNaturalTerrain) with something built under it, or with air
+     * under it and something built over it, looked for down to {@link #HUNG_DEPTH} blocks and no further than the first
+     * solid block that is not built (which holds it up). Never the land's own rock and earth, whatever lies under it (a
+     * cave's roof, the roof of a room dug under a house), and never the mod's own working parts. Read only.
      *
      * @param builtOver whether the column held anything built over this block
      */
@@ -858,16 +861,17 @@ public final class CalderaFallout {
                         java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces, Razes razes,
                         boolean builtOver) {
         if (com.jeladastudios.ftsgeology.quake.QuakePlanner.machinery(s) || s.is(Blocks.BEDROCK)) return false;
+        if (com.jeladastudios.ftsgeology.eruption.EruptionHandler.isNaturalTerrain(s)) return false;
         BlockPos.MutableBlockPos u = new BlockPos.MutableBlockPos();
-        if (com.jeladastudios.ftsgeology.eruption.EruptionHandler.isNaturalTerrain(s)) {
-            return builtOver && level.getBlockState(u.set(x, y - 1, z)).isAir();
-        }
         for (int k = 1; k <= HUNG_DEPTH && y - k > level.getMinBuildHeight(); k++) {
             BlockState b = level.getBlockState(u.set(x, y - k, z));
             if (takes(level, b, u, placed, pieces, razes)) return true;
-            // Over air with nothing built over or under it: a ledge of some rock this mod has no name for, left.
-            if (b.isAir()) return builtOver;
-            if (!b.getFluidState().isEmpty()) return false;
+            // Over air with nothing built over or under it: a ledge of some rock of another mod's that this one has no
+            // name for is left; the game's own blocks are all known, and one of them that is not the land's is made.
+            if (b.isAir()) return builtOver || "minecraft".equals(
+                    net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(s.getBlock()).getNamespace());
+            // Held up: water under it, or solid ground that is no building.
+            if (!b.getFluidState().isEmpty() || b.isCollisionShapeFullBlock(level, u)) return false;
         }
         return false;
     }
