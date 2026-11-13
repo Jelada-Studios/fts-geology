@@ -69,6 +69,10 @@ public record CalderaPreviewPacket(ResourceLocation dimension, BlockPos origin, 
 
     /** Which eruption it is, its size and clock (EruptionProfile). */
     public com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile profile() {
+        // A summit's own cloud (made on the client, never sent) is sized by its column, kept in the ring's scale.
+        if (kind == com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.Kind.SUMMIT) {
+            return com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.summit(ringScale);
+        }
         return com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.of(kind);
     }
 

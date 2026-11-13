@@ -878,7 +878,8 @@ public final class CalderaAftermath {
             for (int dx = 0; dx < 16; dx++) {
                 for (int dz = 0; dz < 16; dz++) {
                     int x = cx * 16 + dx, z = cz * 16 + dz;
-                    double rate = CalderaFallout.ashRate(Math.hypot(x - ux, z - uz), umbrella);
+                    double rate = CalderaFallout.ashRate(
+                            AshSky.umbrellaDistance(x - ux, z - uz, k.windX * drift, k.windZ * drift, umbrella), umbrella);
                     int layers = (int) Math.round(ASH_MOST * rate * (0.75 + 0.5 * rng.nextDouble()));
                     if (layers <= 0 || TerrainProbe.hasFluidAbove(level, x, z)) continue;
                     int g = TerrainProbe.groundY(level, x, z);

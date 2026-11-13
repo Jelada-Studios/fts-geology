@@ -61,6 +61,40 @@ public final class ClientCalderaPreview {
     /** The texture units the noise cubes are bound to, clear of the samplers the shader instance binds itself. */
     private static final int NOISE_UNIT = 6, DETAIL_UNIT = 7;
     private static CalderaPreviewPacket active;
+    /**
+     * A small volcano's own eruption drawn with the same cloud (EruptionProfile.summit): the one nearest the viewer,
+     * as ClientEruptions names it every tick it erupts. Never sent by the server, and shown only while no scene the
+     * server sent is. Faded in as it is first named and out once it is named no more.
+     */
+    private static CalderaPreviewPacket summit;
+    private static net.minecraft.core.BlockPos summitAt;
+    private static long summitNamed = Long.MIN_VALUE, summitDrawn = Long.MIN_VALUE;
+    private static float summitFade;
+    /** How far the wind leans a summit's column and carries its cap, in the shader's units at a full wind. */
+    private static final double SUMMIT_DRIFT = 2.0;
+
+    /**
+     * Names the small eruption to draw with the cloud this tick: its vent, how long it has run, the wind over it (as
+     * its EruptionPacket has it, a unit vector in a steady wind) and how high its column stands, blocks.
+     */
+    static void showSummit(ClientLevel level, net.minecraft.core.BlockPos vent, int age, float windX, float windZ, double columnBlocks) {
+        long now = level.getGameTime();
+        if (summit == null || !vent.equals(summitAt) || Math.abs(summit.ringScale() - columnBlocks) > 0.5
+                || !level.dimension().location().equals(summit.dimension())) {
+            boolean same = summit != null && vent.equals(summitAt);
+            summitAt = vent.immutable();
+            summit = new CalderaPreviewPacket(level.dimension().location(), summitAt, now - age,
+                    summitAt.asLong() * 0x9E3779B97F4A7C15L, windX, windZ, true, (float) columnBlocks, 0f, 0f,
+                    java.util.List.of(), com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.Kind.SUMMIT);
+            if (!same) summitFade = 0;
+        }
+        summitNamed = now;
+    }
+
+    /** Whether the cloud drew this vent's eruption within the last ticks: its puffs are then left out (ClientEruptions). */
+    static boolean drawsSummit(net.minecraft.core.BlockPos vent, long now) {
+        return summit != null && vent.equals(summitAt) && now - summitDrawn <= 4 && summitFade > 0.5f;
+    }
     private static TextureTarget depthCopy;
     /** The ash's own picture, at the share of the screen's size its quality sets (half of it at MEDIUM). */
     private static TextureTarget half;
@@ -124,6 +158,7 @@ public final class ClientCalderaPreview {
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         active = null;
+        summit = null;
         releaseDepth();
         ClientCalderaBombs.clear();
     }
@@ -133,6 +168,12 @@ public final class ClientCalderaPreview {
     public static void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
         CalderaPreviewPacket scene = active;
         Minecraft mc = Minecraft.getInstance();
+        // A summit's cloud comes in over a second and goes out over ten once its eruption is named no more.
+        if (event.phase == net.minecraftforge.event.TickEvent.Phase.END && summit != null && mc.level != null && !mc.isPaused()) {
+            boolean named = mc.level.getGameTime() - summitNamed <= 2;
+            summitFade = Math.max(0f, Math.min(1f, summitFade + (named ? 0.05f : -0.005f)));
+            if (!named && summitFade <= 0f) summit = null;
+        }
         if (event.phase != net.minecraftforge.event.TickEvent.Phase.END || scene == null || mc.level == null
                 || mc.isPaused() || !mc.level.dimension().location().equals(scene.dimension())) return;
         double age = mc.level.getGameTime() - scene.startTick();
@@ -149,8 +190,10 @@ public final class ClientCalderaPreview {
         if (umbrella <= 0) return;
         double[] middle = com.jeladastudios.ftsgeology.volcano.preview.AshSky.umbrellaMiddle(
                 scene.origin().getX() + 0.5, scene.origin().getZ() + 0.5, scene.windX(), scene.windZ(), age);
+        double carried = com.jeladastudios.ftsgeology.volcano.preview.AshSky.drift(age);
         double rate = com.jeladastudios.ftsgeology.volcano.preview.CalderaFallout.ashRate(
-                Math.hypot(eye.x - middle[0], eye.z - middle[1]), umbrella);
+                com.jeladastudios.ftsgeology.volcano.preview.AshSky.umbrellaDistance(eye.x - middle[0], eye.z - middle[1],
+                        scene.windX() * carried, scene.windZ() * carried, umbrella), umbrella);
         if (rate <= 0) return;
         net.minecraft.util.RandomSource rng = level.getRandom();
         int flakes = (int) (rate * 14 + rng.nextDouble());
@@ -164,8 +207,10 @@ public final class ClientCalderaPreview {
 
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
-        CalderaPreviewPacket scene = active;
+        CalderaPreviewPacket scene = active != null ? active : summit;
         if (scene == null || AshDebug.off(16)) return;
+        // A small volcano's own eruption: the cloud alone, none of the scene's bombs, wave or veil.
+        boolean small = active == null;
         boolean sky = event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY;
         boolean afterLevel = event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL;
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) keepFog();
@@ -176,12 +221,13 @@ public final class ClientCalderaPreview {
         if (level == null || !level.dimension().location().equals(scene.dimension())) return;
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         double age = level.getGameTime() - scene.startTick() + partial;
-        if (age >= scene.profile().duration()) {
+        if (!small && age >= scene.profile().duration()) {
             active = null;
             releaseDepth();
             ClientCalderaBombs.clear();
             return;
         }
+        if (age < 0) return;
         if (!noiseReady()) return;
 
         // The scene's own size and clock: a Plinian eruption's cloud is the caldera's shrunk, its shader fed the same
@@ -189,7 +235,8 @@ public final class ClientCalderaPreview {
         var profile = scene.profile();
         unitBlocks = profile.unitBlocks();
         CalderaTimeline.Frame frame = profile.frame(age);
-        if (frame.opacity() <= 0) return;
+        float opacity = (float) frame.opacity() * (small ? summitFade : 1f);
+        if (opacity <= 0) return;
         Vec3 eye = event.getCamera().getPosition();
         double x = eye.x - (scene.origin().getX() + 0.5);
         double y = eye.y - scene.origin().getY();
@@ -214,10 +261,16 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("InverseProjection").set(INVERSE_PROJECTION);
         shader.safeGetUniform("ViewToWorld").set(VIEW_TO_WORLD);
         shader.safeGetUniform("RayScale").set(1 / projection.m00(), 1 / projection.m11());
-        shader.safeGetUniform("WaveFront").set(units(CalderaTimeline.waveFront(frame.blastSeconds())));
+        shader.safeGetUniform("WaveFront").set(small ? -1f : units(CalderaTimeline.waveFront(frame.blastSeconds())));
         shader.safeGetUniform("Eye").set(units(x), units(y), units(z));
         double drift = Math.max(0, Math.min(age, 4_000));
-        shader.safeGetUniform("Drift").set(units(scene.windX() * drift), units(scene.windZ() * drift));
+        if (small) {
+            // By the wind over the mountain now, not by how long it has blown: a lean that comes with the column.
+            float lean = (float) (SUMMIT_DRIFT * Math.min(1.0, age / 400.0));
+            shader.safeGetUniform("Drift").set(scene.windX() * lean, scene.windZ() * lean);
+        } else {
+            shader.safeGetUniform("Drift").set(units(scene.windX() * drift), units(scene.windZ() * drift));
+        }
         shader.safeGetUniform("Shape").set(units(CalderaTimeline.COLUMN_HEIGHT * frame.rise()),
                 units(CalderaTimeline.FRONT_X * frame.front()), units(CalderaTimeline.FRONT_Z * frame.front()),
                 units(CalderaTimeline.UMBRELLA_RADIUS * frame.umbrella()));
@@ -225,7 +278,7 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("CurrentTurn").set((float) Math.cos(scene.turn()), (float) Math.sin(scene.turn()));
         shader.safeGetUniform("Clock").set((float) frame.ageSeconds(), (float) frame.blastSeconds(),
                 (float) frame.flash(), (float) frame.fire());
-        shader.safeGetUniform("Opacity").set((float) frame.opacity());
+        shader.safeGetUniform("Opacity").set(opacity);
         shader.safeGetUniform("Seed").set((float) (scene.seed() & 0xFFFF) / 65536f);
         shader.safeGetUniform("Detail").set((float) Math.max(0, Math.min(1,
                 (9_000 * profile.space() - distance) / (7_000 * profile.space()))));
@@ -339,6 +392,10 @@ public final class ClientCalderaPreview {
         // late pass.
         if (afterLevel) {
             CloudBudget.frameDone();
+            if (small) {
+                summitDrawn = level.getGameTime();
+                return;
+            }
             waveArrives(level, eye, scene, frame);
             if (!AshDebug.off(32)) ClientCalderaBombs.render(event.getCamera(), event.getProjectionMatrix(), partial, daylight,
                     depth);

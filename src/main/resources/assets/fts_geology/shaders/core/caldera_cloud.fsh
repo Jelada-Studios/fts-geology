@@ -316,13 +316,37 @@ float columnShape(vec3 p, out float size) {
     return d;
 }
 
+// How far a place lies from the umbrella's middle as the umbrella's own outline counts it: Shape.w at its rim. The
+// umbrella was a disc, as round as a plate whatever blew. The wind draws it out: further downwind, less far upwind and a
+// little narrower across, the more the further the wind has carried it against its own size (AshSky.umbrellaDistance
+// is the same on the server, which lays its ash under this outline). With lobes it also bulges and bays round its rim,
+// three, five and eight to the round, by the scene's seed: the server knows nothing of those.
+float umbrellaRho(vec2 m, float lobed) {
+    float dl = length(Drift);
+    float rho = length(m);
+    vec2 q = m;
+    if (dl > 1.0e-4 && Shape.w > 0.0) {
+        float wind = min(1.0, dl / (0.35 * Shape.w));
+        vec2 w = Drift / dl;
+        float s = dot(m, w), t = dot(m, vec2(-w.y, w.x));
+        q = vec2(s / (s >= 0.0 ? 1.0 + 0.8 * wind : 1.0 - 0.3 * wind), t / (1.0 - 0.1 * wind));
+        rho = length(q);
+    }
+    if (lobed <= 0.0 || rho < 1.0e-4) return rho;
+    float a = atan(q.y, q.x);
+    float lobes = 0.085 * sin(3.0 * a + Seed * 6.1) + 0.06 * sin(5.0 * a - Seed * 9.7 + 1.3)
+            + 0.035 * sin(8.0 * a + Seed * 3.3 + 0.5);
+    // None on a cloud just born, and none at its middle, where the bearing means nothing.
+    return rho / (1.0 + lobed * lobes * smoothstep(0.15, 0.8, Shape.w) * smoothstep(0.0, 0.3 * Shape.w, rho));
+}
+
 float umbrellaShape(vec3 p, out float size) {
     size = 0.3;
     umbrellaUnder = 0.0;
     float u = Shape.w;
     if (u <= 0.02) return -10.0;
     vec2 middle = p.xz - Drift * 0.55;
-    float rho = length(middle);
+    float rho = umbrellaRho(middle, 1.0);
     float e = rho / u;
     float th = 0.16 + 0.30 * sqrt(max(0.0, 1.0 - e * e)) * min(1.0, u * 1.5);
     float mid = NEUTRAL + 0.15 * (1.0 - min(e, 1.0));
@@ -537,11 +561,11 @@ vec2 underUmbrella(vec3 p) {
     float base = NEUTRAL - 0.12;
     if (p.y >= base) return vec2(0.0);
     vec2 middle = Drift * 0.55;
-    float overhead = 1.0 - smoothstep(Shape.w * 0.8, Shape.w, length(p.xz - middle));
+    float overhead = 1.0 - smoothstep(Shape.w * 0.8, Shape.w, umbrellaRho(p.xz - middle, 1.0));
     float sun = 0.0;
     if (sunDir.y > 0.02) {
         vec2 q = p.xz + sunDir.xz * ((base - p.y) / sunDir.y);
-        sun = 1.0 - smoothstep(Shape.w * 0.8, Shape.w, length(q - middle));
+        sun = 1.0 - smoothstep(Shape.w * 0.8, Shape.w, umbrellaRho(q - middle, 1.0));
     }
     float grown = smoothstep(0.0, 0.8, Shape.w);
     return vec2(0.85 * sun, 0.55 * overhead) * grown;
@@ -581,6 +605,8 @@ void waveLayer(int k, vec3 ray, float far, vec3 lit) {
     float life = k == 3 ? 80.0 : 55.0;
     if (age <= 0.2 || age >= life) return;
     float rw = WaveFront;
+    // No pressure wave at all (a small volcano's own eruption).
+    if (rw < 0.0) return;
     float w = 0.05 + 0.08 * rw;
     float level = k == 0 ? 0.32 : k == 1 ? 1.0 : k == 2 ? 1.85 : 0.0;
     float th = k == 3 ? 0.035 + 0.04 * exp(-age / 20.0) : 0.03 + 0.012 * float(k);
@@ -684,8 +710,25 @@ float skyOpenUnderLeaves(vec3 at) {
     return smoothstep(-3.5, -1.5, blocks.y + MaskCorner.y - top);
 }
 
-// What the eruption does to the terrain seen at offset from the eye: the flash and, after dark, the fire light it;
-// by day the umbrella's shadow darkens it. Returned as a colour and the share of it laid over the terrain.
+// Lightning in the column: a stroke now and then, somewhere up it. Its place by the scene's clock and seed, how bright
+// the stroke itself is now (over in a twentieth of a second) and, returned, how bright the light it throws is: the ash
+// round it and the land under it hold that a little longer than the stroke lasts. The stroke lit only its own channel,
+// a line drawn on a dark cloud; a real one lights the whole of the cloud's side and the ground for kilometres.
+float lightning(out vec3 strikeAt, out float bolt, out float burst) {
+    float strikeClock = Clock.x * 0.63;
+    burst = floor(strikeClock);
+    float struck = Clock.y > 8.0 ? step(0.3, hash31(vec3(burst, Seed, 19.0))) : 0.0;
+    bolt = struck * exp(-fract(strikeClock) * 30.0);
+    vec2 strike = (vec2(hash31(vec3(burst, Seed, 3.0)), hash31(vec3(burst, Seed, 8.0))) - 0.5)
+            * (0.4 + Shape.x * 0.3);
+    strikeAt = vec3(strike.x, (0.4 + 0.5 * hash31(vec3(burst, Seed, 2.0))) * max(Shape.x, 0.5), strike.y);
+    // Two flickers and an afterglow, as a stroke and its return strokes go.
+    float f = fract(strikeClock);
+    return struck * (exp(-f * 11.0) + 0.5 * exp(-abs(f - 0.11) * 40.0));
+}
+
+// What the eruption does to the terrain seen at offset from the eye: the flash and, after dark, the fire light it, and
+// a stroke of lightning in the column for the moment it lasts; by day the umbrella's shadow darkens it. Returned as a colour and the share of it laid over the terrain.
 // Every term is a function of the terrain's place in the world alone (its distance from the vent, the sun's way through
 // the umbrella, whether the sky reaches it), read at the screen's own size from the depth: so it holds still as the
 // eye turns. Faint on purpose, and faded out before the edge of the game's own terrain, where the far terrain drawn
@@ -700,10 +743,20 @@ vec4 groundLight(vec3 offset) {
     float glow = TerrainGlow * nightness * 0.20 / (1.0 + distanceSquared * 0.35);
     float lit = min(0.5, flash + glow) * fade;
     vec3 colour = mix(vec3(1.0, 0.46, 0.17), vec3(1.0, 0.83, 0.55), flash / max(0.001, flash + glow));
+    // The lightning's own: blue-white, from where the stroke stands, on the land that faces it; most after dark.
+    vec3 strikeAt;
+    float boltNow, burstNow;
+    float sheet = lightning(strikeAt, boltNow, burstNow);
+    if (sheet > 0.02) {
+        vec3 away = at - strikeAt;
+        float struck = sheet * (0.20 + 0.45 * nightness) / (1.0 + dot(away, away) * 0.45) * fade;
+        colour = (colour * lit + vec3(0.72, 0.8, 1.0) * struck) / max(0.001, lit + struck);
+        lit = min(0.6, lit + struck);
+    }
     float shade = 0.0;
     if (Shape.w > 0.05 && sunDir.y > 0.05) {
         vec2 under = at.xz + sunDir.xz * ((NEUTRAL - at.y) / sunDir.y) - Drift * 0.55;
-        shade = 0.3 * (1.0 - smoothstep(Shape.w * 0.8, Shape.w, length(under))) * smoothstep(0.0, 0.6, Shape.w)
+        shade = 0.3 * (1.0 - smoothstep(Shape.w * 0.8, Shape.w, umbrellaRho(under, 1.0))) * smoothstep(0.0, 0.6, Shape.w)
                 * (1.0 - nightness) * fade;
         // The light map darkens the same ground under the ash already: only the shadow's outline is laid on it then.
         shade *= 1.0 - 0.65 * clamp(AshDark, 0.0, 1.0);
@@ -778,7 +831,9 @@ void main() {
     // The box everything stands in.
     float drift = length(Drift);
     float top = max(max(Shape.x, Shape.w > 0.02 ? NEUTRAL + 0.6 : 0.0), 2.3) + 0.7;
-    float reach = max(max(Shape.w + drift * 0.55, max(Shape.y, Shape.z)), RING * 1.15 + 0.5);
+    // The umbrella's own reach: drawn out downwind by the wind's share and lobed (umbrellaRho).
+    float windShare = drift > 1.0e-4 && Shape.w > 0.0 ? min(1.0, drift / (0.35 * Shape.w)) : 0.0;
+    float reach = max(max(Shape.w * (1.0 + 0.8 * windShare) * 1.19 + drift * 0.55, max(Shape.y, Shape.z)), RING * 1.15 + 0.5);
     reach = max(reach, (ColumnBase + 0.15 * Shape.x) * 1.5 + drift * 0.5) + 0.1;
     // Under the vent: the caldera's own allowance; a summit's (a smaller unit) down to the lowest ground groundAt allows.
     float floorY = UnitBlocks > 999.0 ? -0.04 : GroundLow - 30.0 / UnitBlocks;
@@ -798,14 +853,12 @@ void main() {
     float phase = 0.5 * henyey(cosine, 0.4) + 0.5 * henyey(cosine, -0.15);
     // A fixed subpixel phase breaks up slice contours without frame-to-frame noise.
     float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    // Lightning in the column: a bolt now and then, somewhere up it.
-    float strikeClock = Clock.x * 0.63;
-    float strikeBurst = floor(strikeClock);
-    float bolt = Clock.y > 8.0
-            ? step(0.3, hash31(vec3(strikeBurst, Seed, 19.0))) * exp(-fract(strikeClock) * 30.0) : 0.0;
-    vec2 strike = (vec2(hash31(vec3(strikeBurst, Seed, 3.0)), hash31(vec3(strikeBurst, Seed, 8.0))) - 0.5)
-            * (0.4 + Shape.x * 0.3);
-    float strikeY = (0.4 + 0.5 * hash31(vec3(strikeBurst, Seed, 2.0))) * max(Shape.x, 0.5);
+    // Lightning in the column: a bolt now and then, somewhere up it, and the light it throws on the ash round it.
+    vec3 strikeAt;
+    float bolt, strikeBurst;
+    float sheet = lightning(strikeAt, bolt, strikeBurst);
+    vec2 strike = strikeAt.xz;
+    float strikeY = strikeAt.y;
 
     vec3 haze = CloudFogEnd > 0.0 ? CloudFogColor : SkyColor * 1.05 + 0.03;
     vec3 colour = vec3(0.0);
@@ -916,6 +969,11 @@ void main() {
             // climbs a little higher up the column.
             c += vec3(1.0, 0.42, 0.14) * Clock.w * 0.35 * exp(-max(p.y, 0.0) / (0.5 + 0.35 * nightness))
                     * ventNear(p.xz) * (0.25 + 0.75 * nightness) * albedo;
+            if (sheet > 0.03) {
+                // The cloud's own side lit by the stroke: the lobes that face it, out to some hundreds of blocks.
+                vec3 away = p - strikeAt;
+                c += vec3(0.62, 0.72, 1.1) * (0.35 + albedo) * sheet * 2.2 * (0.45 + 0.55 * open) / (1.0 + dot(away, away) * 1.6);
+            }
             if (bolt > 0.05 && abs(p.y - strikeY) < 0.7) {
                 float bend = (hash31(vec3(floor(p.y * 9.0), strikeBurst, Seed)) - 0.5) * 0.12;
                 float off = length(p.xz - strike - vec2(bend, bend * 0.4));

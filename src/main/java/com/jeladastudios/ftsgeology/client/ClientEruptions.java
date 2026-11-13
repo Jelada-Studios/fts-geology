@@ -144,12 +144,45 @@ public final class ClientEruptions {
         double drawn = Math.min(DRAW_RANGE, mc.gameRenderer.getDepthFar());
         // Several eruptions at once share the big puffs: each is many screens of overdraw.
         double share = 1.0 / Math.max(1, ACTIVE.size());
+        nameSummit(level, eye, now);
         for (Active a : ACTIVE.values()) emit(level, a.state(), a.age(now), eye, setting, share, drawn, level.random);
         for (FlowView v : FLOWS.values()) emitFlow(level, v, eye, setting, level.random);
         double target = ashInAir(eye);
         fog += (target - fog) * (target > fog ? 0.03 : 0.015);
         // Distant Horizons turns the game fog off unless told otherwise.
         com.jeladastudios.ftsgeology.compat.dh.DhAshFog.update(fog);
+    }
+
+    /** How high an eruption's column stands when it has climbed, blocks over its crater: its size's and its style's. */
+    private static double columnFull(ClientLevel level, EruptionPacket p) {
+        return Math.min(30 + p.magnitude() * 20, level.getMaxBuildHeight() - (p.summit().getY() + 1.0) - 2) * p.eruptionStyle().column;
+    }
+
+    /** How far off a summit's eruption is still drawn with the cloud, as a share of how far the cloud itself is seen. */
+    private static final double SUMMIT_NEAR = 0.9;
+
+    /**
+     * The eruption drawn with the big eruptions' cloud (ClientCalderaPreview.showSummit): the nearest one that is erupting
+     * with a column of ash, a Vulcanian or a Strombolian vent's, near enough for the cloud to be seen. The others, and
+     * all of them with eruptionClouds off, keep their puffs.
+     */
+    private static void nameSummit(ClientLevel level, Vec3 eye, long now) {
+        if (!ClientConfig.ERUPTION_CLOUDS.get()) return;
+        Active best = null;
+        double nearest = Double.MAX_VALUE;
+        for (Active a : ACTIVE.values()) {
+            EruptionPacket p = a.state();
+            if (p.phase() != 2 || p.eruptionStyle() == com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) continue;
+            double full = columnFull(level, p);
+            if (full < com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.SUMMIT_LEAST) continue;
+            double d = Math.hypot(eye.x - (p.summit().getX() + 0.5), eye.z - (p.summit().getZ() + 0.5));
+            if (d > com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.summit(full).sight() * SUMMIT_NEAR || d >= nearest) continue;
+            nearest = d;
+            best = a;
+        }
+        if (best == null) return;
+        EruptionPacket p = best.state();
+        ClientCalderaPreview.showSummit(level, p.summit().above(), best.age(now), p.windX(), p.windZ(), columnFull(level, p));
     }
 
     /**
@@ -315,14 +348,17 @@ public final class ClientEruptions {
         if (dist < 400) fountain(level, p, style, sx, sy, sz, lod, rng);
 
         // It takes the column some twenty seconds to climb; how high is its style's.
-        double full = Math.min(30 + p.magnitude() * 20, level.getMaxBuildHeight() - sy - 2) * style.column;
+        double full = columnFull(level, p);
         double climbed = Math.min(1.0, 0.2 + 0.8 * age / COLUMN_CLIMB);
         int height = (int) (full * climbed);
+        // Drawn with the cloud (the nearest one): its column, its cap and its strokes are the cloud's own, and only
+        // the thunder and the flash of a stroke are still made here.
+        boolean shaded = ClientCalderaPreview.drawsSummit(p.summit().above(), level.getGameTime());
         if (clouds && height >= 40 && climbed > 0.6) {
-            cloud(level, height, climbed, sx, sy, sz, wx, wz, setting * share, rng);
-            if (age > COLUMN_CLIMB / 2 && rng.nextInt(BOLT_EVERY) == 0) bolt(level, height, sx, sy, sz, wx, wz, dist, rng);
+            if (!shaded) cloud(level, height, climbed, sx, sy, sz, wx, wz, setting * share, rng);
+            if (age > COLUMN_CLIMB / 2 && rng.nextInt(BOLT_EVERY) == 0) bolt(level, height, sx, sy, sz, wx, wz, dist, rng, !shaded);
         }
-        if (height >= 12) {
+        if (height >= 12 && !shaded) {
             int segments = 6;
             for (int i = 0; i < segments; i++) {
                 double t = (i + 0.5) / segments;
@@ -369,6 +405,8 @@ public final class ClientEruptions {
     private static final int COLUMN_CLIMB = 400;
     /** About how many ticks between strokes of lightning in a column. */
     private static final int BOLT_EVERY = 50;
+    /** How far from the crater a stroke in its column still lights the land round the viewer, blocks. */
+    private static final double BOLT_LIGHTS = 480;
 
     /** The crater going off, heard long after it is seen by anyone far away: the game holds a sound back by distance. */
     private static void boom(ClientLevel level, EruptionPacket p, double sx, double sy, double sz, double dist, RandomSource rng) {
@@ -426,7 +464,7 @@ public final class ClientEruptions {
      * the upper part of it, sized so that they join up from where they are watched.
      */
     private static void bolt(ClientLevel level, int height, double sx, double sy, double sz, double wx, double wz, double dist,
-                             RandomSource rng) {
+                             RandomSource rng, boolean drawn) {
         double t = 0.35 + rng.nextDouble() * 0.5;
         double spread = 1.0 + t * height * 0.10;
         double x = sx + wx * t * t * height * 0.45 + rng.nextGaussian() * spread, y = sy + t * height,
@@ -436,7 +474,7 @@ public final class ClientEruptions {
         // As long as a good part of the column, however far off it is watched from.
         int points = (int) Mth.clamp(height * (0.15 + rng.nextDouble() * 0.2) / step, 5, 30);
         for (int i = 0; i < points; i++) {
-            level.addParticle(ModParticles.COLUMN_BOLT.get(), true, x, y, z, size, 0, 0);
+            if (drawn) level.addParticle(ModParticles.COLUMN_BOLT.get(), true, x, y, z, size, 0, 0);
             if (rng.nextInt(4) == 0) a += (rng.nextBoolean() ? 1 : -1) * 0.9;
             x += Math.cos(a) * step;
             z += Math.sin(a) * step;
@@ -444,6 +482,12 @@ public final class ClientEruptions {
         }
         level.playLocalSound(x, y, z, net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER, net.minecraft.sounds.SoundSource.WEATHER,
                 20.0f, 1.2f + rng.nextFloat() * 0.3f, true);
+        // Its light: for one near enough the sky and the land flash as under a thunderstorm's stroke (the game's own
+        // flash, which the player's "hide lightning flashes" setting turns off). The stroke was a line of bright
+        // points that lit nothing.
+        if (dist < BOLT_LIGHTS && !net.minecraft.client.Minecraft.getInstance().options.hideLightningFlash().get()) {
+            level.setSkyFlashTime(2);
+        }
     }
 
     /** {@code expected} particles on average - fractions carry over as a chance of one more. */

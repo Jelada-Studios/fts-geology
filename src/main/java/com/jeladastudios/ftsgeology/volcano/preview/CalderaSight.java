@@ -164,7 +164,8 @@ public final class CalderaSight {
     static double umbrella(double x, double y, double z, double u, double driftX, double driftZ) {
         if (u <= 0.02) return -10;
         double mx = x - driftX * 0.55, mz = z - driftZ * 0.55;
-        double rho = Math.sqrt(mx * mx + mz * mz);
+        // Drawn out downwind as the shader draws it and the server lays its ash (without the rim's lobes).
+        double rho = AshSky.umbrellaDistance(mx, mz, driftX, driftZ, u);
         double e = rho / u;
         double th = 0.16 + 0.30 * Math.sqrt(Math.max(0, 1 - e * e)) * Math.min(1, u * 1.5);
         double mid = 2.7 + 0.15 * (1 - Math.min(e, 1));

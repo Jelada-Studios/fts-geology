@@ -47,6 +47,37 @@ public final class AshSky {
         return new double[]{ox + windX * drift * DRIFT_SHARE, oz + windZ * drift * DRIFT_SHARE};
     }
 
+    /** How far a scene's wind has carried its high cloud {@code age} ticks in, as a share of the wind: ticks, capped. */
+    public static double drift(double age) {
+        return Math.max(0, Math.min(age, DRIFT_TICKS));
+    }
+
+    /**
+     * The wind's shaping of the umbrella: at its fullest it reaches this much further downwind, this much less far
+     * upwind and is this much narrower across; and it is at its fullest once the wind has carried the cloud this share
+     * of the umbrella's own radius.
+     */
+    static final double LEE = 0.8, WINDWARD = 0.3, NARROW = 0.1, WIND_FULL = 0.35;
+
+    /**
+     * How far a place lies from the umbrella's middle as the umbrella's own outline counts it: {@code radius} at its
+     * rim. The umbrella was a disc whatever blew; the wind draws it out downwind (caldera_cloud.fsh, umbrellaRho, is
+     * the same, with lobes round the rim that only the picture has). The ash falls under this outline, and the sky is
+     * dark under it.
+     *
+     * @param mx,mz         the place from the umbrella's middle
+     * @param driftX,driftZ how far the wind has carried the high cloud, in the same unit
+     * @param radius        the umbrella's radius, in that unit
+     */
+    public static double umbrellaDistance(double mx, double mz, double driftX, double driftZ, double radius) {
+        double dl = Math.hypot(driftX, driftZ);
+        if (dl < 1e-4 || radius <= 0) return Math.hypot(mx, mz);
+        double wind = Math.min(1.0, dl / (WIND_FULL * radius));
+        double wx = driftX / dl, wz = driftZ / dl;
+        double s = mx * wx + mz * wz, t = mz * wx - mx * wz;
+        return Math.hypot(s / (s >= 0 ? 1.0 + LEE * wind : 1.0 - WINDWARD * wind), t / (1.0 - NARROW * wind));
+    }
+
     /**
      * How much the umbrella keeps the sky off a place {@code distance} blocks from its middle when it reaches
      * {@code radius} blocks, 0 to 1: three quarters and more under it, the most near the middle where its ash falls
@@ -75,7 +106,9 @@ public final class AshSky {
         double radius = CalderaTimeline.UMBRELLA_RADIUS * frame.umbrella();
         if (radius <= 0) return 0;
         double[] middle = umbrellaMiddle(0, 0, windX, windZ, age);
-        return umbrellaShade(Math.hypot(dx - middle[0], dz - middle[1]), radius) * frame.opacity();
+        double drift = drift(age);
+        return umbrellaShade(umbrellaDistance(dx - middle[0], dz - middle[1], windX * drift, windZ * drift, radius), radius)
+                * frame.opacity();
     }
 
     /**
