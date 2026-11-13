@@ -28,6 +28,13 @@ public final class DhDepth {
     /** The planes Distant Horizons last drew with, blocks, and when (System.nanoTime). */
     private static volatile float near, far;
     private static volatile long drawnAt;
+    /** What the last asking came to, in a few words, for the clouds' timings in the log. */
+    private static volatile String state = "not asked";
+
+    /** What the last asking for the far terrain's depth came to: read, or why not. */
+    public static String state() {
+        return state;
+    }
 
     /**
      * Its depth now: {GL texture id, near plane, far plane, 1 if reversed (near 1, far 0) else 0}, or null when there is
@@ -35,7 +42,10 @@ public final class DhDepth {
      */
     public static float[] now() {
         if (present == null) present = ModList.get().isLoaded("distanthorizons");
-        if (!present) return null;
+        if (!present) {
+            state = "no Distant Horizons";
+            return null;
+        }
         try {
             return Hooks.now();
         } catch (Throwable t) {
@@ -60,18 +70,26 @@ public final class DhDepth {
                 });
             }
             IDhApiRenderProxy proxy = DhApi.Delayed.renderProxy;
-            if (proxy == null || DhApi.Delayed.configs == null) return null;
-            if (!Boolean.TRUE.equals(DhApi.Delayed.configs.graphics().renderingEnabled().getValue())) return null;
+            if (proxy == null || DhApi.Delayed.configs == null) return none("its drawing is not ready");
+            if (!Boolean.TRUE.equals(DhApi.Delayed.configs.graphics().renderingEnabled().getValue())) return none("its drawing is off");
             // Not drawn lately: its texture holds an old frame, or none.
-            if (System.nanoTime() - drawnAt > 500_000_000L) return null;
+            if (System.nanoTime() - drawnAt > 500_000_000L) return none(drawnAt == 0 ? "it has told of no frame" : "no frame of its lately");
             float n = near, f = far;
-            if (!(n > 0) || !(f > n)) return null;
+            if (!(n > 0) || !(f > n)) return none("its planes read " + n + " and " + f);
             DhApiResult<Integer> texture = proxy.getDhDepthTextureGlId();
-            if (texture == null || !texture.success || texture.payload == null || texture.payload <= 0) return null;
+            if (texture == null || !texture.success || texture.payload == null || texture.payload <= 0) {
+                return none("no depth texture" + (texture != null && texture.message != null ? " (" + texture.message + ")" : ""));
+            }
             // The depth in the texture runs with 1/distance either way (whatever its clip range): only which end is near
             // matters.
             float reversed = proxy.getDepthDirection() == EDhApiDepthDirection.REVERSE_Z ? 1f : 0f;
+            state = "read, planes " + n + " to " + f + (reversed > 0 ? ", reversed" : "");
             return new float[]{texture.payload, n, f, reversed};
+        }
+
+        private static float[] none(String why) {
+            state = why;
+            return null;
         }
     }
 }
