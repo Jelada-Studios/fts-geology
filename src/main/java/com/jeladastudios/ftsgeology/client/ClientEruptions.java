@@ -321,13 +321,7 @@ public final class ClientEruptions {
             double surge = (1 + 3 * u) * (p.plinian() && u > 0.8 ? 0.3 : 1);
             spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 1.2 * (1 + 2 * u) * lod, sx, sy + 1.5, sz, 0.8 + u, 0.5, rng,
                     wx * 0.02, 0.08 + 0.06 * u, wz * 0.02);
-            if (dist < 256) {
-                for (long f : p.fumaroles()) {
-                    BlockPos v = BlockPos.of(f);
-                    spawn(level, ModParticles.VENT_SMOKE.get(), 1.2 * surge * lod, v.getX() + 0.5, v.getY() + 2.2, v.getZ() + 0.5,
-                            0.3, 0.2, rng, wx * 0.02, 0.2, wz * 0.02);
-                }
-            }
+            if (dist < 256) wisps(level, p, 1.2 * surge * lod, (float) (0.5 * u), rng);
             // A shield's waking shows no ash: its magma lets its gas go quietly.
             if (style != com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) VolcanoSigns.ashPuffs(level, p, sx, sy, sz, lod, setting, rng);
             return;
@@ -336,14 +330,7 @@ public final class ClientEruptions {
             // Rumbling: a dark throat and no column yet, the waking's last signs at their height (never less than its
             // last restless second): fumaroles hard at it (quiet before a Plinian eruption), ash puffing.
             spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 3.6 * lod, sx, sy + 1.5, sz, 1.8, 0.5, rng, wx * 0.02, 0.14, wz * 0.02);
-            if (dist < 256) {
-                double surge = p.plinian() ? 0.3 : 4;
-                for (long f : p.fumaroles()) {
-                    BlockPos v = BlockPos.of(f);
-                    spawn(level, ModParticles.VENT_SMOKE.get(), 1.2 * surge * lod, v.getX() + 0.5, v.getY() + 2.2, v.getZ() + 0.5,
-                            0.3, 0.2, rng, wx * 0.02, 0.2, wz * 0.02);
-                }
-            }
+            if (dist < 256) wisps(level, p, 1.2 * (p.plinian() ? 0.3 : 4) * lod, 0.8f, rng);
             if (style != com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) VolcanoSigns.ashPuffs(level, p, sx, sy, sz, lod, setting, rng);
             return;
         }
@@ -503,6 +490,30 @@ public final class ClientEruptions {
     }
 
     /** {@code expected} particles on average - fractions carry over as a chance of one more. */
+    /** Wisps a fumarole makes for each puff of smoke it used to: finer, so more of them, and no more than this a tick. */
+    private static final double WISPS_FOR_A_PUFF = 2.2, MOST_WISPS = 8;
+
+    /**
+     * The fumaroles' steam before the mountain erupts: threads of small pale wisps off each vent (VolcanicParticles.Wisp),
+     * leaning with the wind. {@code puffs}: how many of the old coarse puffs a vent made a tick; {@code dark}: how grey.
+     */
+    private static void wisps(ClientLevel level, EruptionPacket p, double puffs, float dark, RandomSource rng) {
+        double expected = Math.min(MOST_WISPS, puffs * WISPS_FOR_A_PUFF);
+        double wx = p.windX(), wz = p.windZ();
+        for (long f : p.fumaroles()) {
+            BlockPos v = BlockPos.of(f);
+            int n = (int) expected;
+            if (rng.nextDouble() < expected - n) n++;
+            for (int i = 0; i < n; i++) {
+                com.jeladastudios.ftsgeology.client.particle.VolcanicParticles.wisp(level,
+                        v.getX() + 0.5 + rng.nextGaussian() * 0.14, v.getY() + 2.1 + rng.nextDouble() * 0.3,
+                        v.getZ() + 0.5 + rng.nextGaussian() * 0.14,
+                        wx * 0.025 + rng.nextGaussian() * 0.012, 0.13 + rng.nextDouble() * 0.1,
+                        wz * 0.025 + rng.nextGaussian() * 0.012, dark);
+            }
+        }
+    }
+
     private static void spawn(ClientLevel level, ParticleOptions type, double expected,
                               double x, double y, double z, double spreadXZ, double spreadY,
                               RandomSource rng, double vx, double vy, double vz) {

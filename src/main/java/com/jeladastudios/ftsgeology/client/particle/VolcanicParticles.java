@@ -357,10 +357,68 @@ public final class VolcanicParticles {
     }
 
     public record VentProvider(SpriteSet sprites) implements ParticleProvider<SimpleParticleType> {
+        public VentProvider {
+            ventSprites = sprites;
+        }
+
         @Override
         public Particle createParticle(SimpleParticleType t, ClientLevel l, double x, double y, double z,
                                        double vx, double vy, double vz) {
             return new VentSmoke(l, x, y, z, vx, vy, vz, sprites);
         }
+    }
+
+    /** The vent smoke's sprites, kept for the wisps made here ({@link #wisp}); null until the game has loaded them. */
+    private static SpriteSet ventSprites;
+
+    /**
+     * A wisp of a fumarole's steam, before the mountain erupts: small, pale, and many of them, a thread of gas
+     * standing off a crack. The vents had smoked in the black puffs of an erupting chimney, each as wide as the vent's
+     * stack and growing to four blocks, and a waking flank looked dotted with coarse dark balls.
+     *
+     * @param dark 0 for the palest steam, 1 for the grey of a vent about to blow
+     */
+    public static class Wisp extends TextureSheetParticle {
+        private final float baseSize, most;
+
+        Wisp(ClientLevel level, double x, double y, double z, double vx, double vy, double vz, float dark,
+             SpriteSet sprites) {
+            super(level, x, y, z, 0, 0, 0);
+            this.xd = vx; this.yd = vy; this.zd = vz;
+            this.friction = 0.975f;
+            this.gravity = 0.0f;
+            this.hasPhysics = false;
+            this.lifetime = 46 + this.random.nextInt(34);
+            this.baseSize = 0.22f + this.random.nextFloat() * 0.2f;
+            this.quadSize = this.baseSize;
+            float grey = 0.86f - 0.3f * dark + this.random.nextFloat() * 0.08f;
+            this.rCol = grey; this.gCol = grey * 0.99f; this.bCol = grey * 0.96f;
+            this.most = 0.5f + this.random.nextFloat() * 0.2f;
+            this.alpha = 0.0f;
+            this.pickSprite(sprites);
+        }
+
+        @Override
+        public void tick() {
+            super.tick();
+            float t = this.age / (float) this.lifetime;
+            this.quadSize = this.baseSize * (1.0f + t * 2.4f);
+            // In over its first tenth, thinning away as it spreads.
+            this.alpha = this.most * Math.min(1.0f, t * 10.0f) * (1.0f - t * t);
+            this.xd += Math.sin(this.age * 0.3f + this.baseSize * 40.0f) * 0.0015;
+            this.zd += Math.cos(this.age * 0.26f + this.baseSize * 40.0f) * 0.0015;
+        }
+
+        @Override
+        public ParticleRenderType getRenderType() {
+            return ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
+        }
+    }
+
+    /** Makes one wisp of fumarole steam ({@link Wisp}); nothing before the sprites are there. */
+    public static void wisp(ClientLevel level, double x, double y, double z, double vx, double vy, double vz, float dark) {
+        if (ventSprites == null) return;
+        net.minecraft.client.Minecraft.getInstance().particleEngine.add(
+                new Wisp(level, x, y, z, vx, vy, vz, dark, ventSprites));
     }
 }
