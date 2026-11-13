@@ -173,27 +173,37 @@ public final class ClientEruptions {
     private static final double SUMMIT_NEAR = 0.9;
 
     /**
-     * The eruption drawn with the big eruptions' cloud (ClientCalderaPreview.showSummit): the nearest one that is erupting
-     * with a column of ash, a Vulcanian or a Strombolian vent's, near enough for the cloud to be seen. The others, and
-     * all of them with eruptionClouds off, keep their puffs.
+     * The eruptions drawn with the big eruptions' cloud (ClientCalderaPreview.showSummit): the two nearest that are
+     * erupting with a column of ash, a Vulcanian or a Strombolian vent's, near enough for the cloud to be seen. The
+     * others, and all of them with eruptionClouds off, keep their puffs.
      */
     private static void nameSummit(ClientLevel level, Vec3 eye, long now) {
         if (!ClientConfig.ERUPTION_CLOUDS.get()) return;
-        Active best = null;
-        double nearest = Double.MAX_VALUE;
+        // The two nearest of those that have a column to draw (ClientCalderaPreview.SUMMITS).
+        Active best = null, next = null;
+        double nearest = Double.MAX_VALUE, second = Double.MAX_VALUE;
         for (Active a : ACTIVE.values()) {
             EruptionPacket p = a.state();
             if (p.phase() != 2 || p.eruptionStyle() == com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) continue;
             double full = columnFull(level, p);
             if (full < com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.SUMMIT_LEAST) continue;
             double d = Math.hypot(eye.x - (p.summit().getX() + 0.5), eye.z - (p.summit().getZ() + 0.5));
-            if (d > com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.summit(full).sight() * SUMMIT_NEAR || d >= nearest) continue;
-            nearest = d;
-            best = a;
+            if (d > com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.summit(full).sight() * SUMMIT_NEAR) continue;
+            if (d < nearest) {
+                second = nearest;
+                next = best;
+                nearest = d;
+                best = a;
+            } else if (d < second) {
+                second = d;
+                next = a;
+            }
         }
-        if (best == null) return;
-        EruptionPacket p = best.state();
-        ClientCalderaPreview.showSummit(level, p.summit().above(), best.age(now), p.windX(), p.windZ(), columnFull(level, p));
+        for (Active a : new Active[]{best, next}) {
+            if (a == null) continue;
+            EruptionPacket p = a.state();
+            ClientCalderaPreview.showSummit(level, p.summit().above(), a.age(now), p.windX(), p.windZ(), columnFull(level, p));
+        }
     }
 
     /**
