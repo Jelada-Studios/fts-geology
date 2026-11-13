@@ -28,6 +28,33 @@ class CalderaSightTest {
     }
 
     @Test
+    void theAshHidesWholly() {
+        // Behind a full column: nothing left in sight, not a twentieth of a glowing head.
+        assertEquals(0f, CalderaSight.throughCloud(0, 0, 3_000, 0, 800, -1_500, 4_000, 1, 5_000, 0, 0, 1), 1e-6);
+        // Behind a summit's narrow jet, seen from a kilometre and a half: the line does not step over it. The jet is
+        // 35 to 56 blocks in radius (unit 350, base 0.10, jet to half a unit up).
+        CalderaSight.Column jet = new CalderaSight.Column(0.10, 0.5, 0);
+        assertEquals(0f, CalderaSight.throughCloud(0, 60, 1_500, 0, 80, -120, 700, 1, 0, 0, 0, 1, null, 350, jet),
+                1e-6);
+        // A bomb beside the jet, clear of it and of its lobes: in sight.
+        assertEquals(1f, CalderaSight.throughCloud(0, 60, 1_500, 200, 80, -120, 700, 1, 0, 0, 0, 1, null, 350, jet),
+                1e-6);
+    }
+
+    @Test
+    void theColumnHidesOutToItsLobesAndItsHead() {
+        // A caldera's column at 500 blocks up is 375 blocks in radius, smooth; its lobes stand out some 80 more.
+        // Just behind where a lobe would be, passing the smooth shape 400 blocks from the axis: hidden.
+        assertTrue(CalderaSight.throughCloud(400, 500, 3_000, 400, 500, -600, 4_000, 1, 5_000, 0, 0, 1) < 0.1f);
+        // Well clear of them: in sight.
+        assertEquals(1f, CalderaSight.throughCloud(600, 500, 3_000, 600, 500, -600, 4_000, 1, 5_000, 0, 0, 1), 1e-6);
+        // While it climbs with no umbrella yet, its top is half as wide again: 900 blocks at 4000 up without a head,
+        // 1350 with it. A line passing 1100 from the axis there is hidden, and in sight once the umbrella has spread.
+        assertTrue(CalderaSight.throughCloud(1_100, 3_900, 3_000, 1_100, 3_900, -900, 4_000, 1, 0, 0, 0, 1) < 0.1f);
+        assertTrue(CalderaSight.column(1.1, 3.9, 0, 4.0, 1, 0, 0, CalderaSight.Column.CALDERA, 5.0) < 0);
+    }
+
+    @Test
     void theGroundCurrentHidesWhatIsInOrBehindIt() {
         // A full current 5500 by 3000 lying east-west over flat ground at the vent's height; no column or umbrella.
         CalderaSight.Current current = new CalderaSight.Current(5_500, 3_000, 1, 1, 0, (x, z) -> 0);

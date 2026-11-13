@@ -90,14 +90,15 @@ final class ClientCalderaBombs {
     /** Bombs farther off than this leave no trail, blocks. */
     private static final double SIGHT = 9_000;
     /** Puffs whose line of sight is tested again in a tick, at most. */
-    private static final int SIGHT_TESTS = 320;
+    private static final int SIGHT_TESTS = 480;
     /** Bombs nearer than this are tested every other tick, the farther ones every fourth, blocks. */
     private static final double NEAR_BOMB = 1_000;
     /**
      * How far a puff's sight moves to what was last found in a tick: coming into sight over some five ticks, going out
-     * of it over a second and a half, so a line that grazes a hill does not blink.
+     * of it over half a second, so a line that grazes a hill does not blink. (Out over a second and a half, a trail
+     * that had gone behind the ash stayed drawn on it for as long.)
      */
-    private static final float FADE = 0.3f, FADE_OUT = 0.08f;
+    private static final float FADE = 0.3f, FADE_OUT = 0.2f;
 
     /** A sight moved a tick towards what was found: quicker into sight than out of it. */
     static float fade(float was, float now) {

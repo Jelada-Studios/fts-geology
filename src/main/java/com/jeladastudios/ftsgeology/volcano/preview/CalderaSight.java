@@ -28,13 +28,19 @@ public final class CalderaSight {
     private CalderaSight() {}
 
     /** Places read along a line through the cloud ({@link #throughCloud}). */
-    private static final int CLOUD_SAMPLES = 16;
+    private static final int CLOUD_SAMPLES = 32;
+    /**
+     * How far the column's lobes stand out past its smooth shape, as a share of its radius there and at most, units:
+     * the cloud is drawn out to them, and a bomb just behind them showed through where only the smooth shape was read.
+     */
+    private static final double LOBE_SHARE = 0.4, LOBE_MOST = 0.08;
 
     /**
      * How much of a point the eruption's own cloud leaves in sight, 0 to 1: its main column and its umbrella, the shapes
      * the cloud shader draws (caldera_cloud.fsh, columnShape and umbrellaShape, without their lobes), which are opaque
-     * where they are thick. A bomb behind the column or over the umbrella is hidden; one in front of it, or that has
-     * just left it on the near side, is not. The line is read from the eye to a little short of the point, so a bomb in
+     * where they are thick. A bomb behind the column or over the umbrella is hidden, wholly: the ash is opaque, and
+     * a glowing head left a twentieth in sight still showed on black ash. One in front of it, or that has just left it
+     * on the near side, is not. The line is read from the eye to a little short of the point, so a bomb in
      * the column's skin is still seen leaving it. Positions are blocks from the main vent, at its height.
      *
      * @param top the column's top, blocks (0 before it rises)
@@ -100,16 +106,17 @@ public final class CalderaSight {
         if (opacity <= 0) return 1;
         double covered = 0;
         for (int k = 0; k < CLOUD_SAMPLES; k++) {
-            double f = (k + 0.5) / CLOUD_SAMPLES * 0.93;
+            double f = (k + 0.5) / CLOUD_SAMPLES * 0.95;
             double x = (ex + (px - ex) * f) / unit, y = (ey + (py - ey) * f) / unit, z = (ez + (pz - ez) * f) / unit;
-            double inside = Math.max(column(x, y, z, top / unit, linger, driftX / unit, driftZ / unit, shape),
+            double inside = Math.max(column(x, y, z, top / unit, linger, driftX / unit, driftZ / unit, shape,
+                            umbrella / unit),
                     umbrella(x, y, z, umbrella / unit, driftX / unit, driftZ / unit));
             if (current != null) inside = Math.max(inside, surge(x, y, z, current, unit));
             // A soft edge some 40 blocks deep, so a trail slipping behind the column fades rather than winks out.
             covered = Math.max(covered, Math.min(1, Math.max(0, inside / 0.04)));
             if (covered >= 1) break;
         }
-        return (float) (1 - 0.95 * covered * Math.min(1, opacity));
+        return (float) (1 - covered * Math.min(1, opacity));
     }
 
     /** How far inside the main column a point is, units (negative outside). */
@@ -133,8 +140,30 @@ public final class CalderaSight {
     }
 
     /**
+     * The column as it is drawn, for what it hides: with the wide head it climbs with until its umbrella spreads
+     * ({@code umbrella}, units), and out to its lobes.
+     */
+    static double column(double x, double y, double z, double top, double linger, double driftX, double driftZ,
+                         Column shape, double umbrella) {
+        if (top <= 0 || linger <= 0) return -10;
+        double yc = Math.max(-shape.drop(), Math.min(top, y));
+        double k = Math.max(yc, 0) / 4.0;
+        double cx = driftX * k * k * 0.5, cz = driftZ * k * k * 0.5;
+        double h = yc + shape.drop();
+        double head = (1 - step(0.2, 1.2, umbrella)) * step(top - 1.0, top, yc) * 0.5;
+        if (shape.jet() > 0) head *= step(shape.jet(), shape.jet() + 1.0, h);
+        double jet = shape.jet() > 0 ? shape.base() * 0.6 * Math.min(h, shape.jet()) / shape.jet() : 0;
+        double r = (shape.base() + jet + 0.15 * Math.max(h - shape.jet(), 0)) * (1 + head) * linger;
+        r += Math.min(LOBE_MOST, LOBE_SHARE * r);
+        double dy = (y - yc) * 1.15;
+        double d = r - Math.sqrt((x - cx) * (x - cx) + dy * dy + (z - cz) * (z - cz));
+        return shape.jet() > 0 ? Math.min(d, y + shape.drop()) : d;
+    }
+
+    /**
      * How far inside the ground current's cloud a point is, units (negative outside): caldera_cloud.fsh's surgeShape
-     * without its noise, its wall at its middling height and its rising thermals at a third of their most.
+     * without its noise, its wall at its middling height and its rising thermals at two thirds of their most (at a
+     * third the drawn current stood well over this one, and a bomb's trail behind it was drawn on its face).
      */
     static double surge(double x, double y, double z, Current c, double unit) {
         double fx = c.frontX() / unit, fz = c.frontZ() / unit;
@@ -142,15 +171,17 @@ public final class CalderaSight {
         double qx = x * c.turnCos() - z * c.turnSin(), qz = x * c.turnSin() + z * c.turnCos();
         double e = Math.sqrt((qx / fx) * (qx / fx) + (qz / fz) * (qz / fz));
         if (e >= 1.0) return -10;
+        double wall = 0.06 + 0.20 * step(0.55, 0.97, e) * 1.03 + 0.08 * Math.min(1, fx / 2);
+        double lofting = 0.55 * 0.67 * step(0.25, 0.7, e) * (1 - step(0.8, 0.97, e)) * Math.min(1, fx / 1.5);
+        wall *= c.left() * step(1.0, 0.78, e);
+        lofting *= c.left();
+        // Over the cloud's top wherever the ground under it stands: no need to ask for the ground.
+        if (y - 500 / unit >= wall + lofting) return -10;
         double g = c.ground() == null ? Double.NaN : c.ground().at(x * unit, z * unit);
         // As the shader's groundAt: down to its lowest ground (GroundLow); where none is known, the vent's height for a
         // caldera, the lowest ground for a summit's eruption.
         double low = c.lowBlocks() / unit;
         g = Double.isNaN(g) ? (c.caldera() ? 0 : low) : Math.max(low, Math.min(500 / unit, g / unit));
-        double wall = 0.06 + 0.20 * step(0.55, 0.97, e) * 1.03 + 0.08 * Math.min(1, fx / 2);
-        double lofting = 0.55 * 0.33 * step(0.25, 0.7, e) * (1 - step(0.8, 0.97, e)) * Math.min(1, fx / 1.5);
-        wall *= c.left() * step(1.0, 0.78, e);
-        lofting *= c.left();
         return Math.min(wall + lofting - (y - g), (1 - e) * Math.min(fx, fz));
     }
 
