@@ -269,6 +269,14 @@ public final class ClientCalderaPreview {
      * cloud alone, none of the scene's bombs, wave or veil). {@code last}: the last cloud of this stage, with which
      * the frame's shared work is done (the light on the terrain, the budget's count).
      */
+    /** The turn of the lightning's clock the sky was last flashed for: one stroke flashes it once. */
+    private static int flashedBurst = Integer.MIN_VALUE;
+    /**
+     * Within how many blocks of a Plinian column's vent a strong stroke flashes the sky; farther in step with a
+     * greater scene. The flash lights all the land the sky reaches alike, so only the strong strokes bring it.
+     */
+    private static final double FLASH_REACH = 1500;
+
     private static void draw(RenderLevelStageEvent event, CalderaPreviewPacket scene, int slot, boolean last) {
         boolean small = slot >= 0;
         boolean sky = event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY;
@@ -340,6 +348,22 @@ public final class ClientCalderaPreview {
                 (float) frame.flash(), (float) frame.fire());
         shader.safeGetUniform("Opacity").set(opacity);
         shader.safeGetUniform("Seed").set((float) (scene.seed() & 0xFFFF) / 65536f);
+        // The stroke of lightning standing in the column now, for the ash round it and the land under it; a strong
+        // one flashes the game's sky as a storm's does, once, where the eye is near enough to be lit by it.
+        com.jeladastudios.ftsgeology.volcano.preview.CalderaLightning.Stroke stroke =
+                com.jeladastudios.ftsgeology.volcano.preview.CalderaLightning.at((float) frame.ageSeconds(),
+                        (float) frame.blastSeconds(), (int) (scene.seed() & 0xFFFF),
+                        units(CalderaTimeline.COLUMN_HEIGHT * frame.rise()));
+        boolean held = AshDebug.off(256);
+        shader.safeGetUniform("Strike").set(stroke.x(), stroke.y(), stroke.z(), held
+                ? com.jeladastudios.ftsgeology.volcano.preview.CalderaLightning.STRONG_LIGHT : stroke.strength());
+        shader.safeGetUniform("Bolt").set((float) stroke.burst(), held ? 0.02f : stroke.phase());
+        if (!small && distance < FLASH_REACH * unitBlocks / 350.0
+                && (held || stroke.strong() && stroke.phase() < 0.25f && stroke.burst() != flashedBurst)
+                && !Minecraft.getInstance().options.hideLightningFlash().get()) {
+            flashedBurst = stroke.burst();
+            level.setSkyFlashTime(2);
+        }
         shader.safeGetUniform("Detail").set((float) Math.max(0, Math.min(1,
                 (9_000 * profile.space() - distance) / (7_000 * profile.space()))));
         shader.safeGetUniform("UnitBlocks").set((float) unitBlocks);
