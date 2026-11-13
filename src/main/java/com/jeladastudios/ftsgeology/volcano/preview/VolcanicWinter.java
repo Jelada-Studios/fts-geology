@@ -51,8 +51,9 @@ import java.util.Set;
  * <ul>
  *   <li>the mod's thermometers, terminals and forecasts read colder by it (Meteorology);</li>
  *   <li>the weather's own temperature is colder by it ({@link WinterGate}): where that brings it under freezing, rain is
- *   drawn as snow; where Serene Seasons keeps the seasons the snow settles and water freezes too, and its own thaw
- *   takes them away again as the cold goes. Without it no snow is laid, as nothing in the game would melt it;</li>
+ *   drawn as snow, the snow settles and water freezes too. Where Serene Seasons keeps the seasons its own thaw takes
+ *   them away again as the cold goes; with no Serene Seasons the mod's own does ({@link WinterThaw}). Where Serene
+ *   Seasons is there but lays or melts no snow by its settings, none is laid;</li>
  *   <li>crops grow slower, by volcanicWinterCropSlowdown of their pace a degree;</li>
  *   <li>the clients' sky is a little hazy (ClientAshSky).</li>
  * </ul>
@@ -72,6 +73,8 @@ public final class VolcanicWinter {
         /** The day time and the game time at the last count, the winter's whole length and one year of it, ticks. */
         long lastDay, lastGame, length, year;
         float strength;
+        /** The game tick until which the mod's own thaw goes on after the winter (WinterThaw); 0 for none. */
+        long thawUntil;
 
         @Override
         public CompoundTag save(CompoundTag tag) {
@@ -86,6 +89,7 @@ public final class VolcanicWinter {
             tag.putLong("Length", length);
             tag.putLong("Year", year);
             tag.putFloat("Strength", strength);
+            tag.putLong("ThawUntil", thawUntil);
             return tag;
         }
 
@@ -102,6 +106,7 @@ public final class VolcanicWinter {
             s.length = tag.getLong("Length");
             s.year = Math.max(1, tag.getLong("Year"));
             s.strength = tag.contains("Strength") ? tag.getFloat("Strength") : 1f;
+            s.thawUntil = tag.getLong("ThawUntil");
             return s;
         }
     }
@@ -175,6 +180,8 @@ public final class VolcanicWinter {
         boolean told = s.told;
         s.active = false;
         s.told = false;
+        // What it laid is cleared over the days after it, where the mod does the clearing.
+        s.thawUntil = level.getGameTime() + (long) WinterThaw.DAYS_AFTER * AshSky.DAY;
         s.setDirty();
         WinterGate.server = null;
         broadcast(level);
@@ -199,10 +206,18 @@ public final class VolcanicWinter {
         // (volcanicWinterSnowSettles off where a pack has that thaw off).
         // Only where Serene Seasons will clear it again: its snow and ice on, the overworld one of its dimensions, and
         // some season of its year melting (read from its own settings).
-        boolean settles = GeyserConfig.VOLCANIC_WINTER_SNOW_SETTLES.get() && SereneSeasons.active()
-                && !Double.isNaN(SereneSeasons.phase(level)) && SereneSeasons.keepsSnow(level);
+        boolean settles = GeyserConfig.VOLCANIC_WINTER_SNOW_SETTLES.get() && (ownThaw()
+                || !Double.isNaN(SereneSeasons.phase(level)) && SereneSeasons.keepsSnow(level));
         WinterGate.server = new WinterGate.Snap(s.x + 0.5, s.z + 0.5, near, WinterClimate.farOf(near),
                 GeyserConfig.VOLCANIC_WINTER_CROP_SLOWDOWN.get(), settles);
+    }
+
+    /**
+     * Whether the winter's snow and ice are the mod's own to clear: the setting on and no Serene Seasons in the game
+     * (where it is there, its settings say whether snow lies and melts at all, and they are kept).
+     */
+    static boolean ownThaw() {
+        return GeyserConfig.VOLCANIC_WINTER_SNOW_SETTLES.get() && !SereneSeasons.active();
     }
 
     private static VolcanicWinterPacket packet(ServerLevel level) {
@@ -261,6 +276,7 @@ public final class VolcanicWinter {
         WinterGate.building(false);
         WinterGate.probing = false;
         WinterGate.skip = Collections.emptySet();
+        WinterThaw.forget();
         cropsSeen = cropsRefused = cropsSheltered = 0;
     }
 
@@ -281,6 +297,8 @@ public final class VolcanicWinter {
         long now = level.getGameTime();
         if (now % 20 != 0) return;
         Store s = store(level);
+        // The mod's own thaw, while a winter runs and for some days after it.
+        if ((s.active || now < s.thawUntil) && ownThaw()) WinterThaw.pass(level);
         if (!s.active) return;
         long day = level.getDayTime();
         s.age += WinterClimate.ageStep(now - s.lastGame, day - s.lastDay);

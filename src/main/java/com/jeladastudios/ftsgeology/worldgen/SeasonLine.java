@@ -158,10 +158,29 @@ public final class SeasonLine {
      */
     private static void melt(ServerLevel level) {
         it.unimi.dsi.fastutil.longs.LongOpenHashSet seen = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
-        for (net.minecraft.server.level.ServerPlayer p : level.players()) {
-            net.minecraft.world.level.ChunkPos c = p.chunkPosition();
-            pass(level, c.x, c.z, seen, false);
+        // A volcanic winter's cold counts in the pass as in the overworld's own tick: without it the line stood where
+        // the season put it, the winter's snow under it was melted as fast as it could be laid, and none was laid.
+        boolean was = com.jeladastudios.ftsgeology.volcano.preview.WinterGate.within(true);
+        try {
+            for (net.minecraft.server.level.ServerPlayer p : level.players()) {
+                net.minecraft.world.level.ChunkPos c = p.chunkPosition();
+                pass(level, c.x, c.z, seen, false);
+            }
+        } finally {
+            com.jeladastudios.ftsgeology.volcano.preview.WinterGate.within(was);
         }
+    }
+
+    /**
+     * The height the land keeps its snow from in summer at a column, the highest the line stands in the year: the snow
+     * and ice the world was made with lie over it. {@code Integer.MIN_VALUE} where the land has no line of its own to
+     * tell (not the mod's world, the terrain not bound). Whatever the season and whether or not seasons are kept.
+     */
+    public static int summerLine(int x, int z) {
+        Climate.Sampler sampler = RawGround.climate();
+        if (sampler == null || !RawGround.relief()) return Integer.MIN_VALUE;
+        ColumnClimate.At c = ColumnClimate.at(sampler, x, z);
+        return c.snowLineAt(c.yearAtSea() + c.swing(), x, z, SEA);
     }
 
     /**
@@ -171,8 +190,13 @@ public final class SeasonLine {
     public static String passFor(ServerLevel level, int x, int z, int seconds, boolean wet) {
         if (Double.isNaN(phase)) return "no season here";
         long laid0 = LAID.sum(), melted0 = MELTED.sum();
-        for (int i = 0; i < seconds; i++) {
-            pass(level, x >> 4, z >> 4, new it.unimi.dsi.fastutil.longs.LongOpenHashSet(), wet);
+        boolean was = com.jeladastudios.ftsgeology.volcano.preview.WinterGate.within(true);
+        try {
+            for (int i = 0; i < seconds; i++) {
+                pass(level, x >> 4, z >> 4, new it.unimi.dsi.fastutil.longs.LongOpenHashSet(), wet);
+            }
+        } finally {
+            com.jeladastudios.ftsgeology.volcano.preview.WinterGate.within(was);
         }
         return String.format(Locale.ROOT, "%d passes%s: %d layers laid, %d melted", seconds, wet ? " in the wet" : "",
                 LAID.sum() - laid0, MELTED.sum() - melted0);

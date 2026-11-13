@@ -12,8 +12,9 @@ import java.util.Set;
  * the first to ask may be a world generation thread before either is ready. With no winter running it is one read of
  * two fields and 0.
  *
- * <p>It answers on two threads only. On the server's, inside the overworld's own tick and where Serene Seasons keeps
- * the seasons (which melts the snow and ice again as the cold goes; without it nothing would, so the server lays none);
+ * <p>It answers on two threads only. On the server's, inside the overworld's own tick and where the winter's snow and
+ * ice will be cleared again as the cold goes (by Serene Seasons where it keeps the seasons, by {@link WinterThaw}
+ * where there is none);
  * never for the biomes Serene Seasons leaves alone, which it would not melt either, nor while the mod builds a volcano
  * (its crater's snow is by the climate, not by a passing winter). On the client's, for the place the player stands,
  * so the rain is drawn as snow where it is cold enough. Every other thread gets 0: new chunks are made as they always
@@ -34,6 +35,16 @@ public final class WinterGate {
     static volatile Thread serverThread;
     /** The server's thread is inside the overworld's own tick. */
     static volatile boolean overworldTick;
+
+    /**
+     * For a pass of the mod's own over the overworld's snow that runs outside its tick (the belts' snow line, the
+     * winter's thaw): the winter's cold is felt in it as in the tick itself. Hands back what was set, to put back after.
+     */
+    public static boolean within(boolean on) {
+        boolean was = overworldTick;
+        overworldTick = on;
+        return was;
+    }
     /** The mod is building a volcano on the server's thread: what it lays is by the climate, not the winter. */
     private static volatile boolean building;
 
