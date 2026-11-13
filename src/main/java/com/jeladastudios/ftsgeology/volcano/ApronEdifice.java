@@ -85,11 +85,13 @@ public final class ApronEdifice {
 
         // The rivers keep their channels through the old flows (relief world): a river crossing the field ran into the
         // flows' front and stopped, the rock laid over its bed.
-        // Under a lake the apron runs on as a skin on its bed (LAKE_APRONS): only where water stands, below.
+        // Under a lake the apron runs on as a skin on its bed (LAKE_APRONS): only where water stands, below. The
+        // lake's own columns only: the dry ground round it, whose nearest water is the lake's, keeps the bank's rule.
         boolean lakeBed = false;
         if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && worldgen) {
             var at = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(gx, gz);
-            lakeBed = at.lake() && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+            lakeBed = at.lake() && at.distance() <= at.halfWidth()
+                    && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                     com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_APRONS);
             if (!lakeBed && at.distance() != Double.MAX_VALUE && !at.sunk()) {
                 double off = at.distance() - at.halfWidth() - 3.0;

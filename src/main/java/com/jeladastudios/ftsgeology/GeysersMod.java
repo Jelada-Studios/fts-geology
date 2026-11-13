@@ -122,6 +122,8 @@ public class GeysersMod {
         com.jeladastudios.ftsgeology.magma.MagmaField.clearCache();
         com.jeladastudios.ftsgeology.hydrology.WaterTable.clearCache();
         com.jeladastudios.ftsgeology.volcano.VolcanoJob.clear();
+        // The ground of the jobs already done, still held for the far view to be drawn again, is let go too.
+        com.jeladastudios.ftsgeology.compat.dh.DhRefreshQueue.clear();
         com.jeladastudios.ftsgeology.volcano.VolcanoField.clearCache();
         com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.clear();
         com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.clearFinishing();
