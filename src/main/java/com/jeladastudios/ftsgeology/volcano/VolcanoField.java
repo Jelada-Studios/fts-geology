@@ -295,6 +295,14 @@ public final class VolcanoField {
         return out;
     }
 
+    /**
+     * True on the upper half of a chosen large volcano's body, its summit and crater with it; never on a caldera's
+     * floor, which is a basin. Where the mountain's cells are not worked out yet it reads as no mountain.
+     */
+    public static boolean onUpperBody(ServerLevel level, int x, int z) {
+        return bodyMargin(level, x, z) < 0 && bodyShare(level, x, z) < 0.5 && !onCalderaFloor(level, x, z);
+    }
+
     /** True on the floor of a chosen large caldera, where hot ground and springs belong. */
     public static boolean onCalderaFloor(ServerLevel level, int x, int z) {
         int cx0 = Math.floorDiv(x, cell()), cz0 = Math.floorDiv(z, cell());
