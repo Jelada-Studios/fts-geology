@@ -815,11 +815,13 @@ public final class GeyserConfig {
                         "78% at 2.5, never under 30%. 0 leaves crops alone.")
                 .defineInRange("volcanicWinterCropSlowdown", 0.09, 0.0, 0.2);
         VOLCANIC_WINTER_SNOW_SETTLES = b
-                .comment("Whether a volcanic winter's snow settles and its cold freezes water, where Serene Seasons keeps the",
-                        "seasons: its own thaw clears them again as the cold goes. The mod reads Serene Seasons' settings",
-                        "itself: with its snow and ice (generate_snow_ice) or all its melting off, or the overworld not one",
-                        "of its dimensions, nothing settles, since nothing would clear it. Off: nothing settles in any case.",
-                        "Without Serene Seasons nothing settles either way: snow is only drawn falling.")
+                .comment("Whether a volcanic winter's snow settles and its cold freezes water. With Serene Seasons its own",
+                        "thaw clears them again as the cold goes, and the mod reads its settings itself: with its snow and",
+                        "ice (generate_snow_ice) or all its melting off, or the overworld not one of its dimensions,",
+                        "nothing settles, since nothing would clear it. Without Serene Seasons the mod clears them itself,",
+                        "a layer at a time round the players, while the winter runs and for twelve days after it; never",
+                        "the snow a place has by its own climate, nor what a player placed. Off: nothing settles in any",
+                        "case, and snow is only drawn falling.")
                 .define("volcanicWinterSnowSettles", true);
         b.pop();
 
