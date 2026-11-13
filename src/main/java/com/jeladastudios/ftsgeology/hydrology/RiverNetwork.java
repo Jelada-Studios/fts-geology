@@ -119,6 +119,8 @@ public final class RiverNetwork {
     private static volatile boolean designEase;
     /** SHALLOW_BEDS: the bed's deep line held within three blocks of the reach's depth and a third of its width. */
     private static volatile boolean shallowBeds;
+    /** LAKE_SHELVES: a lake's floor shelves in from its shore (LakeShelf); the relief world, read once as it opens. */
+    private static volatile boolean shelves;
     /** What lies on a river's bed ({@link At#bedKind}): its own sediment, a bend's point bar, a torrent's rock. */
     public static final byte BED_PLAIN = BedProfile.PLAIN, BED_BAR = BedProfile.BAR, BED_ROCK = BedProfile.ROCK;
     /** What an index square holds: the lengths that start in it, and the lakes that reach it. */
@@ -235,6 +237,9 @@ public final class RiverNetwork {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BED_EASE);
         shallowBeds = profiled && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHALLOW_BEDS);
+        shelves = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
+                && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_SHELVES);
         ground = g;
         lattice = l;
     }
@@ -244,6 +249,7 @@ public final class RiverNetwork {
         profiled = false;
         designEase = false;
         shallowBeds = false;
+        shelves = false;
         pieces = null;
         INDEX.clear();
         RiverFlow.clear();
@@ -330,6 +336,15 @@ public final class RiverNetwork {
         return hit;
     }
 
+    /**
+     * The top block of a lake's water as it is laid (RiverWater): the block its level lies in, and for a lake at the
+     * sea's level or under it the sea's own top block, one under that level.
+     */
+    public static int lakeTop(double water) {
+        int w = (int) Math.floor(water);
+        return w <= SEA ? SEA - 1 : w;
+    }
+
     /** The drawn lake a column stands in, or null. */
     static RiverPieces.LakeMask lakeAt(int x, int z) {
         if (lattice == null) return null;
@@ -388,7 +403,8 @@ public final class RiverNetwork {
 
     /** What a column knows about the nearest channel or lake. */
     public record At(double distance, double halfWidth, double water, double bed, double fromHead, boolean lake,
-                     double cut, double fx, double fz, boolean sunk, double shaped, byte bedKind, float across, float bend) {
+                     double cut, double fx, double fz, boolean sunk, double shaped, byte bedKind, float across, float bend,
+                     double shelf) {
         /** True at the few columns a river rises from: where the ground first gives its water up. */
         public boolean isHead() {
             return !lake && distance <= 0.75 && fromHead <= RiverPieces.STEP * horizontal * 0.5;
@@ -420,10 +436,19 @@ public final class RiverNetwork {
         public byte bedKind() {
             return bedKind;
         }
+
+        /**
+         * The lowest the top of a lake's floor may stand here, a whole block's height (LAKE_SHELVES): its water's top
+         * block less what the shore's shelf allows this far in ({@link LakeShelf}). NaN where there is no such rule: no
+         * lake, a world made before, or a river's own channel or pool in the lake's floor.
+         */
+        public double shelf() {
+            return shelf;
+        }
     }
 
     public static final At NOTHING = new At(Double.MAX_VALUE, 0, 0, 0, 0, false, 0, 0, 0, false, Double.NaN,
-            BedProfile.PLAIN, 0f, 0f);
+            BedProfile.PLAIN, 0f, 0f, Double.NaN);
     /** The last column asked about: the offset asks twice for every column, and the water again after. */
     private static final ThreadLocal<long[]> LAST_KEY = ThreadLocal.withInitial(() -> new long[]{Long.MIN_VALUE});
     private static final ThreadLocal<At> LAST = new ThreadLocal<>();
@@ -559,6 +584,7 @@ public final class RiverNetwork {
             // lake's floor: the lake's bed here is the lower of its own and that of any length whose bed it is on.
             double lakeWater = lake.waterAt(x, z);
             double lakeBed = Math.min(lake.bed, lakeWater - lakeDepth);
+            boolean ridden = false;
             int span = (int) Math.ceil(RiverPieces.HALF_GROWN * RiverPieces.POOL_WIDE * horizontal + RiverPieces.STEP * horizontal);
             for (int bx = Math.floorDiv(x - span, BLOCK); bx <= Math.floorDiv(x + span, BLOCK); bx++)
             for (int bz = Math.floorDiv(z - span, BLOCK); bz <= Math.floorDiv(z + span, BLOCK); bz++)
@@ -569,8 +595,13 @@ public final class RiverNetwork {
                 double dx = p.x + ax * t - x, dz = p.z + az * t - z;
                 if (dx * dx + dz * dz > p.halfWidth * p.halfWidth) continue;
                 lakeBed = Math.min(lakeBed, p.bed + (p.bedEnd - p.bed) * t);
+                ridden = true;
             }
-            return new At(0.0, lake.grid, lakeWater, lakeBed, 1.0e4, true, 0, 0, 0, false, Double.NaN, BedProfile.PLAIN, 0f, 0f);
+            // The shore's shelf (LAKE_SHELVES), but for a river's own channel and pool, which keep their depth.
+            double shelf = shelves && !ridden
+                    ? lakeTop(lakeWater) - LakeShelf.depth(Math.max(0.5, lake.shoreAt(x, z))) : Double.NaN;
+            return new At(0.0, lake.grid, lakeWater, lakeBed, 1.0e4, true, 0, 0, 0, false, Double.NaN, BedProfile.PLAIN, 0f, 0f,
+                    shelf);
         }
         double reach = reach();
         double reach2 = reach * reach;
@@ -719,7 +750,7 @@ public final class RiverNetwork {
             }
         }
         return new At(Math.sqrt(bestD2), hw, w, b, head / weight, bestLake,
-                cut / weight, fx / weight, fz / weight, bestSunk, shaped, kind, acrossF, bendF);
+                cut / weight, fx / weight, fz / weight, bestSunk, shaped, kind, acrossF, bendF, Double.NaN);
     }
 
     /** BED_PROFILES: the turns, the gap and the falls {@link #neighbours} hands back, one array a thread. */
@@ -883,9 +914,10 @@ public final class RiverNetwork {
         for (RiverPieces.LakeMask m : block(Math.floorDiv(x, BLOCK), Math.floorDiv(z, BLOCK)).lakes()) {
             double d = m.distanceToWater(x, z, 40);
             if (d == Double.MAX_VALUE) continue;
-            s.append(String.format(java.util.Locale.ROOT, "; lake water %.1f depth %.1f, %.1f off",
-                    m.water, m.depthAt(x, z), d));
+            s.append(String.format(java.util.Locale.ROOT, "; lake water %.1f depth %.1f, %.1f off, shore %.1f",
+                    m.water, m.depthAt(x, z), d, m.shoreAt(x, z)));
         }
+        if (!Double.isNaN(a.shelf)) s.append(String.format(java.util.Locale.ROOT, "; shelf floor %.0f", a.shelf));
         return s.toString();
     }
 

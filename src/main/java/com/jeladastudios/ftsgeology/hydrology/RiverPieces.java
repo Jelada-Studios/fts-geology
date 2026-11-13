@@ -1646,6 +1646,24 @@ final class RiverPieces {
             return water + 1.0 - slope * Math.max(0.0, best - core);
         }
 
+        /** The distance to the shore over the grid and a ring round it ({@link LakeShelf#distances}); worked out once. */
+        private volatile float[] shore;
+
+        /**
+         * How far a column lies from the lake's shore, blocks: over 0 in from it under the water, under 0 out on dry
+         * ground (LAKE_SHELVES). Read between the grid's points as the depth is.
+         */
+        double shoreAt(double x, double z) {
+            if (wi == 0) return -grid;
+            float[] s = shore;
+            if (s == null) {
+                // Two threads may each work it out: both get the same answer.
+                s = LakeShelf.distances(depth, lift, wi, wk, grid);
+                shore = s;
+            }
+            return LakeShelf.read(s, wi + 2, wk + 2, x / grid - (gi0 - 1), z / grid - (gk0 - 1), -grid);
+        }
+
         /** How deep the water stands here, from the four grid points round the column; at or under 0 it is dry. */
         double depthAt(double x, double z) {
             if (wi == 0) return -grid;

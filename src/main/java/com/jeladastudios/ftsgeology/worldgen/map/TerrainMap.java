@@ -256,9 +256,12 @@ public final class TerrainMap {
             if (a.distance() != Double.MAX_VALUE && !a.sunk() && (a.lake() || a.inChannel())) {
                 int w = (int) Math.floor(a.water()) + 1;
                 int bed = clamp((int) Math.floor(Math.min(a.bed(), a.water() - 1.0)));
+                // A lake's shore shelves (LAKE_SHELVES): the floor drawn far off is the shelf, as the chunks have it.
+                boolean shelved = a.lake() && !Double.isNaN(a.shelf());
+                if (shelved) bed = Math.max(bed, (int) a.shelf());
                 if (w > bed + 1 && w > sea) {
-                    top = Math.min(top, bed);
-                    ground = Math.min(ground, top + 0.5);
+                    top = shelved && top < w - 1 ? Math.max(Math.min(top, bed), (int) a.shelf()) : Math.min(top, bed);
+                    ground = shelved && ground < top ? top + 0.5 : Math.min(ground, top + 0.5);
                     water = w;
                 }
             }

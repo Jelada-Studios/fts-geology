@@ -621,8 +621,21 @@ public final class WorldgenRevision {
      * reached it with. It set out along the lattice's step instead, and turned a corner on the crossing itself.
      */
     public static final int EASY_ENTRIES = 68;
+    /**
+     * A lake's shore shelves under its water (LakeShelf, relief world): a block deep at the water's edge, three by
+     * twelve blocks out, and deeper by half a block a block from there, wherever its hollow lay deeper than that. Every
+     * lake's ground fell two blocks at the waterline, and a lake in a narrow valley stood six to nineteen blocks deep
+     * a few blocks from its bank. The water's level and the columns it covers are unchanged.
+     */
+    public static final int LAKE_SHELVES = 69;
+    /**
+     * No geyser on the upper half of a large volcano's body. One was laid there now and then before the mountain's
+     * summit was finished: the crater was then cut through its pipe, and the geyser went on playing from where its
+     * mouth had been, a column of steam and water in the air over the crater.
+     */
+    public static final int BARE_SUMMITS = 69;
     /** What a world made now gets. */
-    public static final int CURRENT = 68;
+    public static final int CURRENT = 69;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
