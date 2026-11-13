@@ -455,9 +455,11 @@ public final class ClientCalderaPreview {
             GlStateManager._viewport(VIEWPORT[0], VIEWPORT[1], VIEWPORT[2], VIEWPORT[3]);
         }
         // The light and shade the eruption lays on the terrain, at the screen's own size and under the ash laid next.
-        // Not under a shader pack: the pack lights its own terrain, and its depth need not be the one read here.
-        if (afterLevel && !shaderPack && last) {
-            shader.safeGetUniform("Pass").set(3);
+        // Under a shader pack only a stroke of lightning's light, while it lasts (pass 4): the pack lights its own
+        // terrain, but not by a stroke it knows nothing of.
+        boolean strokeLight = held || stroke.struck() && stroke.phase() < 0.4f;
+        if (afterLevel && last && (!shaderPack || strokeLight)) {
+            shader.safeGetUniform("Pass").set(shaderPack ? 4 : 3);
             bindNoise(shader);
             try {
                 quad(shader, true);

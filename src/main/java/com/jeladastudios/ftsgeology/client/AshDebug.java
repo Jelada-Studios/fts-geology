@@ -23,16 +23,20 @@ public final class AshDebug {
     private AshDebug() {}
 
     /**
-     * As the command last set it. A game started with -Dfts_geology.ashdebug=N, or with FTS_GEOLOGY_ASHDEBUG=N in its
-     * environment, begins with N: for pictures taken with nobody at the keyboard.
+     * As the command last set it. A game begins with the number in config/fts_geology-ashdebug.txt, where that file
+     * is (or with -Dfts_geology.ashdebug=N): for pictures taken with nobody at the keyboard.
      */
     private static volatile int mask = atStart();
 
     private static int atStart() {
         try {
-            String env = System.getenv("FTS_GEOLOGY_ASHDEBUG");
-            return Integer.getInteger("fts_geology.ashdebug", env == null ? 0 : Integer.parseInt(env.trim())) & 511;
-        } catch (RuntimeException e) {
+            java.nio.file.Path file = net.minecraftforge.fml.loading.FMLPaths.CONFIGDIR.get().resolve("fts_geology-ashdebug.txt");
+            int set = java.nio.file.Files.isRegularFile(file)
+                    ? Integer.parseInt(java.nio.file.Files.readString(file).trim()) : 0;
+            set = Integer.getInteger("fts_geology.ashdebug", set) & 511;
+            if (set != 0) GeysersMod.LOGGER.info("Eruption sky layers switched off at the start: {}", set);
+            return set;
+        } catch (Exception e) {
             return 0;
         }
     }
