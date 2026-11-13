@@ -85,9 +85,13 @@ public final class ApronEdifice {
 
         // The rivers keep their channels through the old flows (relief world): a river crossing the field ran into the
         // flows' front and stopped, the rock laid over its bed.
+        // Under a lake the apron runs on as a skin on its bed (LAKE_APRONS): only where water stands, below.
+        boolean lakeBed = false;
         if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && worldgen) {
             var at = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(gx, gz);
-            if (at.distance() != Double.MAX_VALUE && !at.sunk()) {
+            lakeBed = at.lake() && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                    com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_APRONS);
+            if (!lakeBed && at.distance() != Double.MAX_VALUE && !at.sunk()) {
                 double off = at.distance() - at.halfWidth() - 3.0;
                 if (off <= 0.0) return;
                 // A block up for a block out: a bank, not the wall of a slot.
@@ -110,6 +114,8 @@ public final class ApronEdifice {
         }
         // Under water the apron only carries on while the chunk generates; a live build stops at the shore.
         if (water > 0 && !worldgen) return;
+        // A lake's column that holds no water is its shore: left alone, as every lake's column was.
+        if (lakeBed && water == 0) return;
 
         if (water > 0) {
             // A thin skin down the shore instead of the edifice ending on a step into the water, never

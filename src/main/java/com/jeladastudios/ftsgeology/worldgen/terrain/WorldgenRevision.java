@@ -634,8 +634,15 @@ public final class WorldgenRevision {
      * mouth had been, a column of steam and water in the air over the crater.
      */
     public static final int BARE_SUMMITS = 69;
+    /**
+     * A volcano's apron runs on under a lake as a skin on its bed. The cone's flank comes down to a seam some four
+     * blocks thick at its foot, and the apron takes that down to nothing over the ground beyond; a lake's columns the
+     * apron left alone, as it leaves a river's channel, and where a cone's foot stood in a lake the seam ended there
+     * as a wall of rock across the lake's floor.
+     */
+    public static final int LAKE_APRONS = 70;
     /** What a world made now gets. */
-    public static final int CURRENT = 69;
+    public static final int CURRENT = 70;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
