@@ -216,11 +216,12 @@ public final class CalderaFallout {
         if (umbrella > 0 && GeyserConfig.VOLCANIC_ASHFALL.get()) {
             double[] middle = AshSky.umbrellaMiddle(ox, oz, scene.windX(), scene.windZ(), age);
             double ux = middle[0], uz = middle[1];
+            double driftX = scene.windX() * AshSky.drift(age), driftZ = scene.windZ() * AshSky.drift(age);
             for (ServerPlayer player : level.players()) {
                 for (int k = 0; k < ASH_SAMPLES; k++) {
                     int x = player.blockPosition().getX() + rng.nextInt(ASH_RANGE * 2 + 1) - ASH_RANGE;
                     int z = player.blockPosition().getZ() + rng.nextInt(ASH_RANGE * 2 + 1) - ASH_RANGE;
-                    double rate = ashRate(Math.hypot(x - ux, z - uz), umbrella);
+                    double rate = ashRate(AshSky.umbrellaDistance(x - ux, z - uz, driftX, driftZ, umbrella), umbrella);
                     if (rate <= 0 || rng.nextDouble() > rate) continue;
                     if (!level.hasChunk(x >> 4, z >> 4) || TerrainProbe.hasFluidAbove(level, x, z)) continue;
                     int g = TerrainProbe.groundY(level, x, z);

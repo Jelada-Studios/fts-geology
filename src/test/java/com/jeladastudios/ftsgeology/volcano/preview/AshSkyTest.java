@@ -162,4 +162,28 @@ class AshSkyTest {
         assertEquals(thin, AshSky.kept(coming, thin, 0, 0, now));
         assertEquals(coming, AshSky.kept(coming, AshSky.Veil.NONE, 0, 0, now));
     }
+
+    @Test
+    void theWindDrawsTheUmbrellaOut() {
+        // The complaint it answers: an umbrella as round as a plate whatever blew. In still air it is a disc; with the
+        // wind it reaches further downwind, less far upwind, a little less across, and its outline has no step in it.
+        double r = 2_000;
+        assertEquals(500, AshSky.umbrellaDistance(300, 400, 0, 0, r), 1e-9);
+        // The wind towards +x, the cloud carried far against its size: the rim is where the distance is the radius.
+        double far = AshSky.WIND_FULL * r * 2;
+        assertEquals(r, AshSky.umbrellaDistance(r * (1 + AshSky.LEE), 0, far, 0, r), 1e-6);
+        assertEquals(r, AshSky.umbrellaDistance(-r * (1 - AshSky.WINDWARD), 0, far, 0, r), 1e-6);
+        assertEquals(r, AshSky.umbrellaDistance(0, r * (1 - AshSky.NARROW), far, 0, r), 1e-6);
+        // Carried half as far as that takes, half the shaping; and whichever way the wind blows.
+        double half = AshSky.WIND_FULL * r / 2;
+        assertEquals(r, AshSky.umbrellaDistance(r * (1 + AshSky.LEE / 2), 0, half, 0, r), 1e-6);
+        assertEquals(r, AshSky.umbrellaDistance(0, -r * (1 + AshSky.LEE), 0, -far, r), 1e-6);
+        // No step across the line through the middle square to the wind.
+        for (double t = -1.5 * r; t <= 1.5 * r; t += 125) {
+            assertEquals(AshSky.umbrellaDistance(1e-6, t, far, 0, r), AshSky.umbrellaDistance(-1e-6, t, far, 0, r), 1e-3);
+        }
+        // Under the umbrella's lee the sky is dark where a disc's would have been clear.
+        assertEquals(0.0, AshSky.umbrellaShade(1.5 * r, r), 0.0);
+        assertTrue(AshSky.umbrellaShade(AshSky.umbrellaDistance(1.5 * r, 0, far, 0, r), r) > 0);
+    }
 }

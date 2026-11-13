@@ -23,7 +23,7 @@ public record EruptionProfile(Kind kind, double space, double time, boolean ring
                               double shockHurt, float veil, double bombShare, double columnBase, double jetTop,
                               double lobeScale, double glowSlack) {
 
-    public enum Kind { CALDERA, PLINIAN }
+    public enum Kind { CALDERA, PLINIAN, SUMMIT }
 
     /** Yellowstone's and the preview's: CalderaTimeline's own numbers, unchanged. */
     public static final EruptionProfile CALDERA = new EruptionProfile(Kind.CALDERA, 1, 1, true, true, true, true, true,
@@ -43,7 +43,31 @@ public record EruptionProfile(Kind kind, double space, double time, boolean ring
             false, false, 150, 150, 350, 0.2, 0.3f, 0.6, 0.10, 0.5, 2.0, 40.0 / 350);
 
     public static EruptionProfile of(Kind kind) {
-        return kind == Kind.PLINIAN ? PLINIAN : CALDERA;
+        return kind == Kind.PLINIAN ? PLINIAN : kind == Kind.SUMMIT ? summit(300) : CALDERA;
+    }
+
+    /** A summit column's climb, ticks; when its small umbrella starts to spread and is spread; its radius, a share of UMBRELLA_RADIUS. */
+    static final int SUMMIT_CLIMB = 400, SUMMIT_SPREAD_FROM = 240, SUMMIT_SPREAD_BY = 1_400;
+    static final double SUMMIT_UMBRELLA = 0.19;
+    /** The least column a summit's cloud is sized for, blocks. */
+    public static final double SUMMIT_LEAST = 40;
+
+    /**
+     * A small volcano's own eruption (EruptionStyle), drawn with the caldera's cloud instead of puffs: only a picture,
+     * made on the client for the volcano nearest the viewer and never sent. The same cloud at the size of its column,
+     * {@code columnBlocks} high (a unit of the shader a quarter of that): a narrow jet from the crater, a convecting
+     * column, a small umbrella the wind draws out; no ring, no current, no pressure wave, no bombs of the scene's own
+     * and no veil. It lasts as long as the eruption it is drawn for does ({@link #duration} is no limit).
+     */
+    public static EruptionProfile summit(double columnBlocks) {
+        double high = Math.max(SUMMIT_LEAST, columnBlocks);
+        return new EruptionProfile(Kind.SUMMIT, high / CalderaTimeline.COLUMN_HEIGHT, 1, false, false, false, false, false,
+                0, 0, 0, 0, 0f, 0, 0.11, 0.35, 2.0, 12.0 / (high / 4));
+    }
+
+    private static double ease(double age, double start, double end) {
+        double t = Math.max(0, Math.min(1, (age - start) / (end - start)));
+        return t * t * (3 - 2 * t);
     }
 
     /**
@@ -56,6 +80,7 @@ public record EruptionProfile(Kind kind, double space, double time, boolean ring
 
     /** The scene's length, game ticks. */
     public int duration() {
+        if (kind == Kind.SUMMIT) return Integer.MAX_VALUE / 2;
         return (int) Math.round(CalderaTimeline.DURATION * time);
     }
 
@@ -84,6 +109,14 @@ public record EruptionProfile(Kind kind, double space, double time, boolean ring
      * current shrunk to this eruption's size, its seconds real.
      */
     public CalderaTimeline.Frame frame(double age) {
+        if (kind == Kind.SUMMIT) {
+            // Its own clock: the column climbs in twenty seconds, its cap spreads over the minute after; no flash, no
+            // current; the fire in its foot and the glow on the crater steady while it lasts.
+            double rise = 0.2 + 0.8 * ease(age, 0, SUMMIT_CLIMB);
+            double umbrella = SUMMIT_UMBRELLA * ease(age, SUMMIT_SPREAD_FROM, SUMMIT_SPREAD_BY);
+            return new CalderaTimeline.Frame(rise * space, umbrella * space, 0, ease(age, 0, 30), 0, 0.55, 0.35,
+                    age / 20, age / 20, 1, 0);
+        }
         CalderaTimeline.Frame f = CalderaTimeline.at(age / time);
         if (time == 1 && space == 1) return f;
         return new CalderaTimeline.Frame(f.rise() * space, f.umbrella() * space, f.front() * space, f.opacity(),
