@@ -111,6 +111,8 @@ public final class VolcanoJob {
         int n = QUEUE.size();
         for (VolcanoJob job : QUEUE) job.release();
         QUEUE.clear();
+        // The ground of the jobs already done, still held for the far view to be drawn again, is let go too.
+        com.jeladastudios.ftsgeology.compat.dh.DhRefreshQueue.clear();
         return n;
     }
 
@@ -201,7 +203,15 @@ public final class VolcanoJob {
                 com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano finished: {} ({} steps, {} ms, slowest step #{} {} ms)",
                         job.label, job.done, String.format(java.util.Locale.ROOT, "%.1f", job.nanos / 1e6),
                         job.slowestIndex, String.format(java.util.Locale.ROOT, "%.1f", job.slowest / 1e6));
-                job.release();
+                // The ground it wrote on is drawn again in Distant Horizons' far view, and held until it has been:
+                // a volcano raised after its chunks were made was not there from far off.
+                if (job.areaReach >= 0 && job.held != null) {
+                    VolcanoJob finished = job;
+                    com.jeladastudios.ftsgeology.compat.dh.DhRefreshQueue.add(level, job.areaX, job.areaZ, job.areaReach,
+                            finished::release);
+                } else {
+                    job.release();
+                }
                 QUEUE.remove(job);
             }
         }

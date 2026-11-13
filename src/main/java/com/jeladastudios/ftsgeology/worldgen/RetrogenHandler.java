@@ -222,6 +222,8 @@ public final class RetrogenHandler {
         // Volcanoes under construction first, as steps against a wall-clock deadline.
         com.jeladastudios.ftsgeology.volcano.VolcanoJob.drain(event.getServer(),
                 TickBudget.slice(0.2));
+        // What they and the summits' blasts changed, drawn again in the far view a few chunks a tick.
+        com.jeladastudios.ftsgeology.compat.dh.DhRefreshQueue.tick(event.getServer());
 
         // A volcano under construction slows chunk geology rather than stopping it, so the queue
         // cannot grow without bound.
