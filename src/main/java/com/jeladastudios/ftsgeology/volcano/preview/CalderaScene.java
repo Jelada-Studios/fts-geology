@@ -250,10 +250,11 @@ public final class CalderaScene {
      * long as its column stands, not in one burst. Three stages, from the main blast at {@code ignition} seconds:
      * <ul>
      *   <li>the opening blast, its first fifteen seconds: the plug of the vent and the dome over it torn apart, some
-     *   250 bombs, big ones among them, steep and far, 150 to 900 blocks out;</li>
+     *   250 bombs, big ones among them, far and not so steep, 250 to 1200 blocks out;</li>
      *   <li>the column, from then for some six minutes, waning: blocks of the conduit's wall and clots of the magma
-     *   thrown out of the jet's foot, two a second at first, a third of one at the end, mostly 50 to 400 blocks out,
-     *   300 in all;</li>
+     *   thrown out of the jet's foot, two a second at first, a third of one at the end, 120 to 600 blocks out, as many
+     *   far as near, 300 in all (they fell steeply, half of them within 165 blocks: on the summit's own flank, a little
+     *   under the vent, where from the country round nobody saw them land);</li>
      *   <li>its collapses, as the column falls back into the currents running down the mountain: five bursts of 20
      *   between half a minute and two and a half minutes in, lower and wider, 200 to 700 blocks out.</li>
      * </ul>
@@ -270,14 +271,14 @@ public final class CalderaScene {
         int opening = times((int) Math.round(250 * many), amount, s);
         for (int k = 0; k < opening; k++, n++) {
             double t = ignition + 15 * Math.pow(roll(s, n, 1), 1.8);
-            out.add(thrownTo(s, n, t, 150 + 750 * Math.pow(roll(s, n, 2), 1.4), 52, 76,
+            out.add(thrownTo(s, n, t, 250 + 950 * Math.pow(roll(s, n, 2), 1.4), 42, 65,
                     shower ? showerSize(roll(s, n, 3)) : 0.3 + 0.7 * roll(s, n, 3)));
         }
         // The column, waning: its times spread as its rate falls (more of them early).
         int column = times((int) Math.round(300 * many), amount, ~s);
         for (int k = 0; k < column; k++, n++) {
             double t = ignition + 15 + 345 * (1 - Math.sqrt(1 - roll(s, n, 1)));
-            out.add(thrownTo(s, n, t, 50 + 350 * Math.pow(roll(s, n, 2), 1.6), 55, 80,
+            out.add(thrownTo(s, n, t, 120 + 480 * roll(s, n, 2), 45, 70,
                     shower ? showerSize(roll(s, n, 3)) : 0.15 + 0.45 * roll(s, n, 3)));
         }
         // The collapses.

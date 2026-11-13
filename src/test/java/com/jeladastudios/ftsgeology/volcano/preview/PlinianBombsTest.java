@@ -15,6 +15,7 @@ class PlinianBombsTest {
         List<CalderaScene.Bomb> real = CalderaScene.plinian(7L, ignition, 1, false);
         assertEquals(250 + 300 + 5 * 20, real.size());
         double last = 0;
+        int near = 0;
         for (CalderaScene.Bomb b : real) {
             assertTrue(b.start() >= ignition - 1e-9);
             assertEquals(0, b.x(), 1e-12);
@@ -25,8 +26,11 @@ class PlinianBombsTest {
             assertTrue(b.start() + b.flight() + EruptionProfile.PLINIAN.fallMore() < EruptionProfile.PLINIAN.duration() / 20.0);
             double[] down = b.at(b.flight());
             double range = Math.hypot(down[0], down[2]);
-            assertTrue(range >= 49 && range <= 901, "range " + range);
+            assertTrue(range >= 119 && range <= 1201, "range " + range);
+            if (range < 200) near++;
         }
+        // Out over the country, not onto the summit's own flank: few land within two hundred blocks.
+        assertTrue(near * 5 < real.size(), near + " of " + real.size() + " within 200 blocks");
         // Still throwing five minutes after the blast.
         assertTrue(last > ignition + 300);
     }
