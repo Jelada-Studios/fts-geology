@@ -62,6 +62,8 @@ uniform float VentDelay;   // seconds more before the ring's vents open: none fo
 uniform float VentDrop;
 uniform float ColumnBase;
 uniform float JetTop;
+uniform vec4 Strike;       // the stroke of lightning standing now: its place from the vent, and how bright (0: none)
+uniform vec2 Bolt;         // which turn of the lightning's clock this is, and how far through it (CalderaLightning)
 uniform float LobeScale;
 uniform float GlowSlack;
 // The lowest the ground under the cloud is taken to lie, units under the vent: the caldera's 200 blocks; a summit's
@@ -720,16 +722,15 @@ float skyOpenUnderLeaves(vec3 at) {
 // the stroke itself is now (over in a twentieth of a second) and, returned, how bright the light it throws is: the ash
 // round it and the land under it hold that a little longer than the stroke lasts. The stroke lit only its own channel,
 // a line drawn on a dark cloud; a real one lights the whole of the cloud's side and the ground for kilometres.
+// Which stroke, where and how strong is chosen outside (CalderaLightning), so that the game can flash its sky with
+// the strong ones: here only how the light of it goes.
 float lightning(out vec3 strikeAt, out float bolt, out float burst) {
-    float strikeClock = Clock.x * 0.63;
-    burst = floor(strikeClock);
-    float struck = Clock.y > 8.0 ? step(0.3, hash31(vec3(burst, Seed, 19.0))) : 0.0;
-    bolt = struck * exp(-fract(strikeClock) * 30.0);
-    vec2 strike = (vec2(hash31(vec3(burst, Seed, 3.0)), hash31(vec3(burst, Seed, 8.0))) - 0.5)
-            * (0.4 + Shape.x * 0.3);
-    strikeAt = vec3(strike.x, (0.4 + 0.5 * hash31(vec3(burst, Seed, 2.0))) * max(Shape.x, 0.5), strike.y);
+    burst = Bolt.x;
+    float struck = Strike.w;
+    float f = Bolt.y;
+    bolt = min(1.0, struck) * exp(-f * 30.0);
+    strikeAt = Strike.xyz;
     // Two flickers and an afterglow, as a stroke and its return strokes go.
-    float f = fract(strikeClock);
     return struck * (exp(-f * 11.0) + 0.5 * exp(-abs(f - 0.11) * 40.0));
 }
 
@@ -755,9 +756,9 @@ vec4 groundLight(vec3 offset) {
     float sheet = lightning(strikeAt, boltNow, burstNow);
     if (sheet > 0.02) {
         vec3 away = at - strikeAt;
-        float struck = sheet * (0.20 + 0.45 * nightness) / (1.0 + dot(away, away) * 0.45) * fade;
+        float struck = sheet * (0.28 + 0.62 * nightness) / (1.0 + dot(away, away) * 0.45) * fade;
         colour = (colour * lit + vec3(0.72, 0.8, 1.0) * struck) / max(0.001, lit + struck);
-        lit = min(0.6, lit + struck);
+        lit = min(0.8, lit + struck);
     }
     float shade = 0.0;
     if (Shape.w > 0.05 && sunDir.y > 0.05) {

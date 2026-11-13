@@ -426,6 +426,26 @@
       ]
     },
     {
+      "name": "Strike",
+      "type": "float",
+      "count": 4,
+      "values": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "Bolt",
+      "type": "float",
+      "count": 2,
+      "values": [
+        0.0,
+        0.5
+      ]
+    },
+    {
       "name": "LobeScale",
       "type": "float",
       "count": 1,
