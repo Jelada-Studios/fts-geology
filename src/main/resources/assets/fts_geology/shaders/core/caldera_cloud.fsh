@@ -28,7 +28,8 @@ uniform sampler3D DetailNoise;   // the finest billows, for the lobes' edges (Cl
 uniform mat4 InverseProjection;
 uniform mat4 ViewToWorld;
 uniform int Pass;       // 0: the sky pass, whole; 1: after the level, only over terrain; 2: after the level, whole;
-                        // 3: only the light and shade the eruption lays on the terrain, at full size
+                        // 3: only the light and shade the eruption lays on the terrain, at full size; 4: of that
+                        // only a stroke of lightning's light (under a shader pack)
 uniform vec3 Eye;       // the camera from the vent
 uniform vec2 Drift;     // how far the wind has carried the high cloud
 uniform vec4 Shape;     // column top, the current's half-widths x and z, umbrella radius
@@ -749,6 +750,9 @@ vec4 groundLight(vec3 offset) {
     float flash = Clock.z * 0.35 / (1.0 + distanceSquared * 0.05);
     float glow = TerrainGlow * nightness * 0.20 / (1.0 + distanceSquared * 0.35);
     float lit = min(0.5, flash + glow) * fade;
+    // Under a shader pack (Pass 4) the lightning's light alone: the pack lights and shades its own terrain, but it
+    // knows nothing of a stroke in the column, and the land stayed dark under a cloud lit blue-white.
+    if (Pass == 4) lit = 0.0;
     vec3 colour = mix(vec3(1.0, 0.46, 0.17), vec3(1.0, 0.83, 0.55), flash / max(0.001, flash + glow));
     // The lightning's own: blue-white, from where the stroke stands, on the land that faces it; most after dark.
     vec3 strikeAt;
@@ -761,7 +765,7 @@ vec4 groundLight(vec3 offset) {
         lit = min(0.8, lit + struck);
     }
     float shade = 0.0;
-    if (Shape.w > 0.05 && sunDir.y > 0.05) {
+    if (Pass != 4 && Shape.w > 0.05 && sunDir.y > 0.05) {
         vec2 under = at.xz + sunDir.xz * ((NEUTRAL - at.y) / sunDir.y) - Drift * 0.55;
         shade = 0.3 * (1.0 - smoothstep(Shape.w * 0.8, Shape.w, umbrellaRho(under, 1.0))) * smoothstep(0.0, 0.6, Shape.w)
                 * (1.0 - nightness) * fade;
@@ -797,7 +801,7 @@ void main() {
     footprint = 0.0;
     vec3 ray = normalize(worldRay);
     float far = 60.0;
-    if (Pass == 3) {
+    if (Pass == 3 || Pass == 4) {
         // At the screen's own size, apart from the half-size ash: in that its derivatives and edges came out in rows.
         // Each pixel reads its own depth texel, no filtering, no derivatives.
         float depth = texelFetch(SceneDepth, ivec2(screenUV * vec2(textureSize(SceneDepth, 0))), 0).r;
