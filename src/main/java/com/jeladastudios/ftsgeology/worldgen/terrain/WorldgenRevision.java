@@ -581,6 +581,11 @@ public final class WorldgenRevision {
     /**
      * A river's shaped bed met the flat bed of water laid out by design (Yellowstone's canyon) in a step across the
      * channel; it eases to flat along the river toward it.
+     *
+     * <p>(The same number held a dam at a lake's outlet, LAKE_BRIMS, in the test jars of rounds 245 and 246 (S69): the
+     * owner found the dam worse than the wall it replaced and it was taken out whole, not kept for those jars' worlds.
+     * A world made with one of them, stamped 64 to 66, lays no dam in the land it makes from here on, and a lake's
+     * outlet cut by a chunk made before and one made after may show a step there. No released world has the number.)</p>
      */
     public static final int BED_EASE = 64;
     /**
@@ -594,6 +599,9 @@ public final class WorldgenRevision {
      * And the rock itself (CalderaRock): over the lens its chilled crust, rock baked dark and rock bleached, where cold
      * deepslate lay two blocks over the magma; and under the hot fields and the geyser basins the rock altered and
      * veined all the way up from the lens, a cave in it hot at any depth.
+     *
+     * <p>(The rock came a few commits after the caves under the one number: no jar with the caves and without the rock
+     * was ever given out, so no world stands between the two.)</p>
      */
     public static final int CALDERA_CAVES = 66;
     /**

@@ -79,8 +79,9 @@ public final class ClientCalderaPreview {
      */
     static void showSummit(ClientLevel level, net.minecraft.core.BlockPos vent, int age, float windX, float windZ, double columnBlocks) {
         long now = level.getGameTime();
-        if (summit == null || !vent.equals(summitAt) || Math.abs(summit.ringScale() - columnBlocks) > 0.5
-                || !level.dimension().location().equals(summit.dimension())) {
+        // One named in another world is that world's: dropped, not carried over.
+        if (summit != null && !level.dimension().location().equals(summit.dimension())) summit = null;
+        if (summit == null || !vent.equals(summitAt) || Math.abs(summit.ringScale() - columnBlocks) > 0.5) {
             boolean same = summit != null && vent.equals(summitAt);
             summitAt = vent.immutable();
             summit = new CalderaPreviewPacket(level.dimension().location(), summitAt, now - age,
