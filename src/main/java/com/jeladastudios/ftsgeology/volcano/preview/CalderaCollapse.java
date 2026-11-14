@@ -150,6 +150,9 @@ public final class CalderaCollapse {
         return 2 * com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.hash(0xCA1DE7L, cx, cz, 0x51DEL)) - 1;
     }
 
+    /** How long after a drop of the floor its jolt is still sent, seconds. */
+    static final double JOLT_FELT = 4.0;
+
     static void tick(ServerLevel level, CalderaPreviewPacket scene) {
         double blast = (level.getGameTime() - scene.startTick() - CalderaTimeline.IGNITION_TICK) / 20.0;
         State state = STATES.computeIfAbsent(scene, s -> new State());
@@ -158,9 +161,11 @@ public final class CalderaCollapse {
         int jolt = Math.min(JOLTS, 1 + (int) ((blast - state.first) / GAP));
         double ox = scene.origin().getX() + 0.5, oz = scene.origin().getZ() + 0.5;
         if (jolt > state.jolt) {
+            // The ground shakes as the floor drops, far round: at the drop, not again when an eruption past it is taken
+            // up after a restart (how many drops there have been is kept in memory only) or started part of the way in.
+            boolean fresh = blast - (state.first + (jolt - 1) * GAP) < JOLT_FELT;
             state.jolt = jolt;
-            // The ground shakes as the floor drops, far round.
-            com.jeladastudios.ftsgeology.network.ModNetwork.shakeNear(level, ox, oz, 6_000, 2.0f, 80);
+            if (fresh) com.jeladastudios.ftsgeology.network.ModNetwork.shakeNear(level, ox, oz, 6_000, 2.0f, 80);
         }
         int view = Math.min(12, level.getServer().getPlayerList().getViewDistance());
         for (ServerPlayer player : level.players()) {
