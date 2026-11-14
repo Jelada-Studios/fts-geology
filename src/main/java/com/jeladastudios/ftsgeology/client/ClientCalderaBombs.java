@@ -824,6 +824,7 @@ final class ClientCalderaBombs {
             puff.setSampler("DhDepth", dh != null ? (int) dh[0] : sceneDepth);
             puff.safeGetUniform("DhDepthParams").set(dh != null ? 1f : 0f, dh != null ? dh[1] : 0f,
                     dh != null ? dh[2] : 1f, dh != null ? dh[3] : 0f);
+            if (dh != null) puff.safeGetUniform("DhDepthRow").set(dh[4], dh[5], dh[6], dh[7]);
             RenderSystem.setShader(() -> puff);
         } else {
             RenderSystem.setShader(GameRenderer::getPositionTexColorShader);

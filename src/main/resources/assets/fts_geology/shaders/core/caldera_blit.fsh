@@ -16,10 +16,22 @@ uniform sampler2D Cloud;
 uniform sampler2D SceneDepth;
 uniform sampler2D DhDepth;
 uniform vec4 DhDepthParams;    // on, its near and far planes in blocks, 1 if its depth is reversed (near 1, far 0)
+uniform vec4 DhDepthRow;       // its projection's rows for the depth: clip z = x * z + y, clip w = z * z + w (view z)
 uniform mat4 InverseProjection;
 uniform vec2 HalfSize;
 uniform int DepthAware;
 out vec4 fragColor;
+
+// The distance straight ahead of the eye at one of Distant Horizons' depths, worked back through its own projection
+// (DhDepthRow: what its third and fourth rows hold for the depth and the one). Whatever its planes are and whichever
+// way its depth runs: read off the near and far planes it reports, by the usual formula, every far mountain came out
+// some four hundred blocks off, and the ash that lay on it was looked for there and not found.
+float dhAhead(float depth) {
+    float ndc = depth * 2.0 - 1.0;
+    float under = ndc * DhDepthRow.z - DhDepthRow.x;
+    if (abs(under) < 1.0e-7) return 1.0e7;
+    return max(-(DhDepthRow.y - ndc * DhDepthRow.w) / under, 0.0);
+}
 
 // Distance from the eye along the view, from a depth texel; the sky far off.
 float viewDistance(vec2 uv, float depth) {
@@ -33,8 +45,7 @@ float surfaceDistance(vec2 uv, float depth) {
     if (depth < 0.999999 || DhDepthParams.x < 0.5) return viewDistance(uv, depth);
     float dh = texelFetch(DhDepth, ivec2(uv * vec2(textureSize(DhDepth, 0))), 0).r;
     if (DhDepthParams.w > 0.5 ? dh <= 0.000001 : dh >= 0.999999) return 1.0e7;
-    float n = DhDepthParams.y, f = DhDepthParams.z;
-    float ahead = DhDepthParams.w > 0.5 ? n * f / (n + dh * (f - n)) : n * f / (f - dh * (f - n));
+    float ahead = dhAhead(dh);
     vec4 view = InverseProjection * vec4(uv * 2.0 - 1.0, 1.0, 1.0);
     vec3 way = view.xyz / view.w;
     return length(way) * ahead / max(-way.z, 1e-4);
