@@ -1348,6 +1348,8 @@ public final class RiverNetwork {
         for (int bx = Math.floorDiv(cx - half, BLOCK); bx <= Math.floorDiv(cx + half, BLOCK); bx++) {
             for (int bz = Math.floorDiv(cz - half, BLOCK); bz <= Math.floorDiv(cz + half, BLOCK); bz++) {
                 for (Point p : block(bx, bz).points()) {
+                    // A length is listed in every square it reaches; it is written by the one it starts in.
+                    if (Math.floorDiv((int) Math.floor(p.x), BLOCK) != bx || Math.floorDiv((int) Math.floor(p.z), BLOCK) != bz) continue;
                     if (Math.abs(p.x - cx) > half || Math.abs(p.z - cz) > half) continue;
                     out.add(String.format(Locale.ROOT, "%d %s %.1f %.1f -> %.1f %.1f water %.2f -> %.2f bed %.2f -> %.2f half %.2f%s",
                             p.node, p.kind >= 0 && p.kind < kinds.length ? kinds[p.kind] : "kind" + p.kind, p.x, p.z, p.ex, p.ez,
@@ -2297,6 +2299,16 @@ public final class RiverNetwork {
             double ax = p.ex - p.x, az = p.ez - p.z, len2 = ax * ax + az * az;
             double t = len2 < 1e-12 ? 0 : Math.max(0, Math.min(1, ((end.ex - p.x) * ax + (end.ez - p.z) * az) / len2));
             best = Math.min(best, Math.hypot(p.x + ax * t - end.ex, p.z + az * t - end.ez));
+        }
+        // SLANT_JOINS: a way in may end on the course of the node its river runs on to.
+        long on = best > 1.0 && !l.isSea(owner) ? l.receiver(owner) : Long.MIN_VALUE;
+        if (on != Long.MIN_VALUE) {
+            for (Point p : pc.of(on)) {
+                if (p.kind != RiverPieces.CHANNEL) continue;
+                double ax = p.ex - p.x, az = p.ez - p.z, len2 = ax * ax + az * az;
+                double t = len2 < 1e-12 ? 0 : Math.max(0, Math.min(1, ((end.ex - p.x) * ax + (end.ez - p.z) * az) / len2));
+                best = Math.min(best, Math.hypot(p.x + ax * t - end.ex, p.z + az * t - end.ez));
+            }
         }
         return best;
     }

@@ -1027,8 +1027,12 @@ final class RiverPieces {
             long k = seeds.getLong(i);
             if (!depth.containsKey(k)) continue;
             float lip = lipOf.get(k);
-            // A seed with no way out over the water's own points is a part of the lake that stands apart; one whose
-            // ground lies just under its lip is the valley's slope and no hollow.
+            // A seed with no way out over the water's own points is a part of the lake that stands apart, behind
+            // ground the water does not stand over: its lip is that ground, read as infinity, and where it is the
+            // lip that keeps the most water the lake is that part, at the level it was laid at, and the water on
+            // the river's side of the ground is the valley's and left dry. (Lowered to a lip inside that valley
+            // instead, four big lakes of the test world came down two blocks for a pocket a tenth their size or less.)
+            // One whose ground lies just under its lip is the valley's slope and no hollow.
             if (lip != Float.POSITIVE_INFINITY && lip - (water - depth.get(k)) < SEAT_DEPTH) continue;
             lips[n++] = lip;
         }
@@ -2379,7 +2383,8 @@ final class RiverPieces {
         for (RiverNetwork.Point p : pts) if (p.kind() == CHANNEL) courseHalf = Math.max(courseHalf, p.halfWidth());
         // While the others are brought in, this node's own end is known to whoever asks (see slantOn).
         long onTo = slantJoins && r != Long.MIN_VALUE && isRiver(r)
-                && !(lat.soluble(r) && lat.area(r) <= Karst.SINK_AREA_MAX) ? r : Long.MIN_VALUE;
+                && !(lat.soluble(r) && lat.area(r) <= Karst.SINK_AREA_MAX)
+                && !(lat.soluble(u) && lat.area(u) <= Karst.SINK_AREA_MAX) ? r : Long.MIN_VALUE;
         Long2ObjectOpenHashMap<End> known = building.get();
         if (slantJoins) known.put(u, endOf(pts));
         try {
@@ -2555,7 +2560,7 @@ final class RiverPieces {
      * less, or the best the course in this cell gives.
      *
      * <p>Only into the cell's own course (a way that ends on another join's water is left), only where the moved way
-     * stays in the cell and clear of the river's water for its first half, and not where the ground along it stands
+     * stays in the cell, clear of the river's water for its first half and across none of it, and not where the ground along it stands
      * well over its water: there a spur lies between the two valleys, and the way round it is the one the ground left.</p>
      *
      * @return the heading it comes in on and the water at the meeting, or null where the way is left as it was
@@ -2583,6 +2588,8 @@ final class RiverPieces {
         double len = Math.hypot(foot[0] - s[0], foot[1] - s[1]);
         int n = Math.max(2, (int) Math.ceil(len / grid));
         double top = water + SLANT_RISE * h, clear = courseHalf + half;
+        // Across no water drawn here, a join laid before it or a bend of the course, anywhere short of where it comes in.
+        if (crossesWater(segs, s[0], s[1], foot[0], foot[1], clear)) return null;
         for (int k = 1; k < n; k++) {
             double qx = s[0] + (foot[0] - s[0]) * k / n, qz = s[1] + (foot[1] - s[1]) * k / n;
             if (!c.contains(qx, qz)) return null;
@@ -2607,7 +2614,7 @@ final class RiverPieces {
      * way runs from its crossing over the cells' edge to a place on that course.
      *
      * <p>Only where the way would not have been moved in its own cell; only on to a river's node of open ground (no
-     * lake or sea, nor a modest river over soluble rock, which may sink); the way in the two cells and clear of both courses for
+     * lake or sea, nor a modest river over soluble rock, which may sink, nor a node another river joins); the way in the two cells and clear of both courses for
      * its first half, the ground along it no higher over its water than in {@link #slant}. The node after is a
      * neighbour, so what is drawn stays within the two lattice cells of this node a river's lengths are looked for in.</p>
      */
@@ -2629,7 +2636,11 @@ final class RiverPieces {
         if (angle(e[0] - p[0], e[1] - p[1], sx, sz) <= SLANT_OVER) return null;
         double t = Math.max(0, Math.min(1, ((e[0] - sg[0]) * sx + (e[1] - sg[1]) * sz) / sl2));
         // The course of the node after, as it will be laid, joined on to this one's.
-        List<RiverNetwork.Point> next = course(onTo, lat.receiver(onTo), riverDonors(onTo, null), local, new long[1]);
+        // Only on to a node this river alone runs into: another's way in is laid by that node, which knows nothing of
+        // a way laid into its cell from here, and the two might cross.
+        long[] into = riverDonors(onTo, null);
+        if (into.length != 1 || into[0] != owner) return null;
+        List<RiverNetwork.Point> next = course(onTo, lat.receiver(onTo), into, local, new long[1]);
         List<double[]> on = new ArrayList<>(segs.subList(0, course));
         double nextHalf = courseHalf;
         for (RiverNetwork.Point q : next) {
@@ -2650,7 +2661,8 @@ final class RiverPieces {
         double len = Math.hypot(foot[0] - s[0], foot[1] - s[1]);
         int n = Math.max(2, (int) Math.ceil(len / grid));
         double top = water + SLANT_RISE * h, clear = nextHalf + half;
-        boolean good = true;
+        boolean good = !crossesWater(on, s[0], s[1], foot[0], foot[1], clear)
+                && !crossesWater(segs, s[0], s[1], foot[0], foot[1], clear);
         for (int k = 1; k < n && good; k++) {
             double qx = s[0] + (foot[0] - s[0]) * k / n, qz = s[1] + (foot[1] - s[1]) * k / n;
             if (!c.contains(qx, qz) && !inAny(also, qx, qz)) {
@@ -2678,6 +2690,27 @@ final class RiverPieces {
         slantedOn.increment();
         double ox = (foot[0] - s[0]) / len + foot[3], oz = (foot[1] - s[1]) / len + foot[4], ol = Math.hypot(ox, oz);
         return new double[]{ox / ol, oz / ol, foot[2]};
+    }
+
+    /**
+     * Whether the straight way from one place to another crosses any of the water drawn (SLANT_JOINS), its last
+     * {@code spare} blocks left out: there it comes up to the water it joins.
+     */
+    static boolean crossesWater(List<double[]> segs, double ax, double az, double bx, double bz, double spare) {
+        double len = Math.hypot(bx - ax, bz - az);
+        if (len <= spare) return false;
+        double f = (len - spare) / len, cx = ax + (bx - ax) * f, cz = az + (bz - az) * f;
+        for (double[] s : segs) {
+            double d1 = sideOf(s[0], s[1], s[2], s[3], ax, az), d2 = sideOf(s[0], s[1], s[2], s[3], cx, cz);
+            double d3 = sideOf(ax, az, cx, cz, s[0], s[1]), d4 = sideOf(ax, az, cx, cz, s[2], s[3]);
+            if ((d1 > 0) != (d2 > 0) && (d3 > 0) != (d4 > 0)) return true;
+        }
+        return false;
+    }
+
+    /** Which side of the line from a to b a place lies on: over zero to its left. */
+    private static double sideOf(double ax, double az, double bx, double bz, double px, double pz) {
+        return (bx - ax) * (pz - az) - (bz - az) * (px - ax);
     }
 
     /** The angle between two directions, degrees, 0 to 180. */
@@ -2970,6 +3003,11 @@ final class RiverPieces {
         for (int i = 0; i < HELD_REACH; i++) {
             long down = lat.receiver(v);
             if (down == Long.MIN_VALUE) return Double.NEGATIVE_INFINITY;
+            if (seats && underLake(down)) {
+                // OUTLET_SEATS: a seated lake holds a river up at the water it stands at, under the level it filled to.
+                LakeMask seat = maskOf(down);
+                if (seat != null && seat.seated) return seat.water;
+            }
             if (lat.isSea(down) || underLake(down)) return level(down) - 1.0;
             if (!isRiver(down)) return Double.NEGATIVE_INFINITY;
             v = down;
@@ -3058,7 +3096,7 @@ final class RiverPieces {
         // OUTLET_SEATS: out of a lake seated at its lip the points lie a quarter as far apart. Past the lip the ground
         // falls as it will, and the water is held a block under the banks at every point: on points a length apart it
         // either hung over a drop that came between two of them or was taken down a length too soon.
-        int fine = lake != null && lake.seated ? SEAT_FINE : 1;
+        int fine = (lake != null && lake.seated) || (holds != null && holds.seated) ? SEAT_FINE : 1;
         int n = Math.max(1, (int) Math.ceil(len * fine / (STEP * h)));
         hold *= fine;
         double[] qx = new double[n + 1], qz = new double[n + 1], qw = new double[n + 1], qg = new double[n + 1];
