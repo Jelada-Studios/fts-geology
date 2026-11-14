@@ -46,7 +46,7 @@ import java.util.Set;
  *
  * <h2>Pressure model</h2>
  * <pre>P = (T &times; V_water) / V_room</pre>
- * where {@code V_water} is measured in "steam-equivalent" units — each real water block
+ * where {@code V_water} is measured in "steam-equivalent" units - each real water block
  * flashing to steam contributes {@code steamExpansionRatio} (~1600) of expansion.
  */
 public class GeyserCoreBlockEntity extends BlockEntity {
@@ -116,8 +116,8 @@ public class GeyserCoreBlockEntity extends BlockEntity {
 
     /**
      * Size tier of the system, ~ the chamber radius in blocks. Assigned at generation.
-     * Drives everything the player sees: bigger magnitude → bigger chamber survey, longer
-     * eruptions, stronger blast/jet, wider mineral cone. A radius-5 vent is a short 5–10 min
+     * Drives everything the player sees: bigger magnitude -> bigger chamber survey, longer
+     * eruptions, stronger blast/jet, wider mineral cone. A radius-5 vent is a short 5-10 min
      * spouter; a radius-20 vent erupts for the better part of an hour.
      */
     private int magnitude = MIN_MAGNITUDE;
@@ -127,11 +127,11 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     /**
      * Y of the vent's open mouth (the surface opening for a shaft-connected geyser). Stamped at
      * generation when the shaft is carved and the surface Y is known. {@link #UNKNOWN_MOUTH_Y}
-     * means "buried / not stamped" — the mouth is then found dynamically each tick.
+     * means "buried / not stamped" - the mouth is then found dynamically each tick.
      */
     private int ventMouthY = UNKNOWN_MOUTH_Y;
     private static final int UNKNOWN_MOUTH_Y = Integer.MIN_VALUE;
-    /** Max blocks the vent may rise above the original ground surface — the surface chimney height. */
+    /** Max blocks the vent may rise above the original ground surface - the surface chimney height. */
     private static final int SURFACE_CHIMNEY_HEIGHT = 2;
 
     /**
@@ -153,7 +153,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     private transient BlockPos currentMouth;
 
     /**
-     * Packed positions of secondary fumaroles — the cave/air breakthroughs of the root-vent
+     * Packed positions of secondary fumaroles - the cave/air breakthroughs of the root-vent
      * network (see {@code VentNetwork}). The core puffs weak steam from these while hot, and a
      * gentle scald when erupting. Empty for geysers with no branches that reached open space.
      */
@@ -169,7 +169,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     /**
      * True for a geyser that formed from a <em>player-built</em> water-over-rock-over-lava
      * setup (see {@code EmergentGeyserHandler}). When {@code emergentDestructive} is on, its
-     * eruption uses a block-breaking blast — the "it blows up your house" behaviour — instead
+     * eruption uses a block-breaking blast - the "it blows up your house" behaviour - instead
      * of the build-safe non-destructive one natural geysers use.
      */
     private boolean emergent = false;
@@ -178,12 +178,12 @@ public class GeyserCoreBlockEntity extends BlockEntity {
      * Cached interior chamber cells (air/water), discovered once via a bounded flood-fill
      * that treats {@code GeyserChamberBlock} markers and solid rock as walls. Persisted in
      * NBT so a chunk reload doesn't re-scan. Invalidated (set null) whenever the vent
-     * geometry changes — i.e. at each eruption boundary.
+     * geometry changes - i.e. at each eruption boundary.
      */
     private long[] chamberCells = null;
     /** Baseline cell budget (small geysers); scaled up by magnitude, hard-capped below. */
     private static final int MAX_CHAMBER_CELLS = 512;
-    /** Absolute ceiling on surveyed cells regardless of magnitude — protects TPS. */
+    /** Absolute ceiling on surveyed cells regardless of magnitude - protects TPS. */
     private static final int MAX_CHAMBER_CELLS_HARD_CAP = 4096;
     /** Largest half-extent (in blocks) the flood-fill may wander from the core on X/Z. */
     private static final int MAX_CHAMBER_SCAN_HALF_EXTENT = 24;
@@ -322,7 +322,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     /**
      * Heat contribution of one neighbouring block. Flowing Fluids can leave lava in partial
      * states (levels 1..8) or flowing across the chunk; we key off the {@link FluidTags#LAVA}
-     * tag — which matches source <em>and</em> flowing lava at any fill — and scale by amount
+     * tag - which matches source <em>and</em> flowing lava at any fill - and scale by amount
      * so even a thin lava trickle still heats the chamber, just less than a full source.
      * A magma block counts as a full heat unit.
      */
@@ -337,7 +337,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
 
     /**
      * Bounded breadth-first flood-fill outward from the cell above the core. Expansion stops
-     * at any non-interior block — {@code GeyserChamberBlock} markers, solid rock, etc. — so the
+     * at any non-interior block - {@code GeyserChamberBlock} markers, solid rock, etc. - so the
      * shell built during (retro)generation naturally delimits the volume. Additional guards
      * cap the extent on all axes, never cross the safety ceiling, and bound total cells.
      */
@@ -442,7 +442,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     }
 
     /**
-     * Removes the highest {@code count} water cells from the chamber — the basin visibly empties
+     * Removes the highest {@code count} water cells from the chamber - the basin visibly empties
      * as its water is spouted out. Returns how many were removed. Draining the top first makes
      * the water level fall naturally.
      */
@@ -466,7 +466,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         return removed;
     }
 
-    /** Refills the lowest empty chamber cell with water — groundwater/intake between eruptions. */
+    /** Refills the lowest empty chamber cell with water - groundwater/intake between eruptions. */
     private boolean refillChamberWater(ServerLevel level) {
         if (chamberCells == null) return false;
         long best = 0L;
@@ -566,7 +566,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         switch (phase) {
             case COOLING -> {
                 respondToUnrest(level);
-                // Residual steam while it's still warm — a dormant vent keeps wisping, no water.
+                // Residual steam while it's still warm - a dormant vent keeps wisping, no water.
                 if (temperatureC > boiling * 0.4 && steamLeft == 0) {
                     EruptionHandler.emitSteamWisps(level, mouth, 0.25f);
                 }
@@ -630,8 +630,8 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                     EruptionHandler.ventEruption(level, mouth, spilledWater);
                     EruptionHandler.depositSinterRunoff(level, mouth, magnitude);
                     if (!emergent) EruptionHandler.awardSpoutSeen(level, mouth);
-                    // A sealed rig (emergent) drains ONLY while it's actually spouting — so its
-                    // water isn't wasted during the boring phase — and dies when the basin empties.
+                    // A sealed rig (emergent) drains ONLY while it's actually spouting - so its
+                    // water isn't wasted during the boring phase - and dies when the basin empties.
                     if (emergent && level.getGameTime() % GeyserConfig.CHAMBER_DRAIN_INTERVAL_TICKS.get() < 20L) {
                         drainChamberWater(level, 1);
                     }
@@ -731,7 +731,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                     * GeyserTiming.eruptionShare(worldPosition.asLong(), eruptionCount)));
         }
         eruptionTargetTicks = GeyserUnrest.waterTicks(eruptionTargetTicks, worldPosition.asLong(), nearbyUnrest);
-        // Only blow the lid if the vent is actually capped — if the roof is already open, there's
+        // Only blow the lid if the vent is actually capped - if the roof is already open, there's
         // nothing to break, so don't fire a pointless explosion.
         BlockState above = level.getBlockState(mouth.above());
         boolean capped = !above.isAir() && above.getFluidState().isEmpty();
@@ -893,7 +893,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
             }
         }
         int ceilingY = ventMouthY;
-        // Resume from the frontier we last bored to, not the core — so the per-second rise cap in
+        // Resume from the frontier we last bored to, not the core - so the per-second rise cap in
         // VentPathfinder limits NEW upward progress and the vent climbs gradually. First time, start
         // at the top of the sealed chamber (the natural rock cap is right above it).
         int startY = ventTopY != UNKNOWN_MOUTH_Y

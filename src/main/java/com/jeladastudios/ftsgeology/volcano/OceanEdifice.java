@@ -503,7 +503,7 @@ public final class OceanEdifice {
     }
 
     /**
-     * The flank a collapse took away: an amphitheatre open to the sea, as the Nuʻuanu Pali is. A steep headwall
+     * The flank a collapse took away: an amphitheatre open to the sea, as the Nu'uanu Pali is. A steep headwall
      * under the summit, a floor that runs from its foot down to the sea at the coast, and walls either side
      * that spread as the slide did. Returns the ground with the scar cut into it.
      */

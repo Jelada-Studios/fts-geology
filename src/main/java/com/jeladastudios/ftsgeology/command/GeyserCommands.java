@@ -23,12 +23,12 @@ import net.neoforged.bus.api.SubscribeEvent;
  * Admin command to drop a geyser system exactly where you want one.
  *
  * <ul>
- *   <li>{@code /hydrogeyser spawn} — builds a geyser deep under your feet (random size).</li>
- *   <li>{@code /hydrogeyser spawn <magnitude>} — same, with a chosen size 5–20.</li>
+ *   <li>{@code /hydrogeyser spawn} - builds a geyser deep under your feet (random size).</li>
+ *   <li>{@code /hydrogeyser spawn <magnitude>} - same, with a chosen size 5-20.</li>
  * </ul>
  *
  * The core is placed near {@code retrogenMinY} below your X/Z; the surface shaft then connects it
- * up through natural ground (build-safe — it won't carve your base). It heats, pressurises and
+ * up through natural ground (build-safe - it won't carve your base). It heats, pressurises and
  * erupts on the normal cycle, so the water works its way to the surface shortly after. Requires
  * permission level 2 (op / cheats on).
  */
@@ -54,7 +54,7 @@ public final class GeyserCommands {
                         .then(Commands.literal("debug").executes(GeyserCommands::debug)));
     }
 
-    /** Reports the state of the nearest geyser core within 128 blocks — for diagnosing "no water". */
+    /** Reports the state of the nearest geyser core within 128 blocks - for diagnosing "no water". */
     private static int debug(CommandContext<CommandSourceStack> ctx) {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
@@ -78,7 +78,7 @@ public final class GeyserCommands {
         final BlockPos fp = found;
         final GeyserCoreBlockEntity c = core;
         source.sendSuccess(() -> Component.translatable("command.fts_geology.geyser.debug", fp.getX(), fp.getY(), fp.getZ(), c.getPhase(), dec(c.getTemperatureC(), 0), dec(c.getPressure(), 0), dec(GeyserConfig.PRESSURE_ERUPTION_THRESHOLD.get(), 0), dec(c.getWaterVolume(), 1), dec(c.getRoomVolume(), 1), dec(c.getHeatWeight(), 2), c.getMagnitude(), c.getVentMouthYRaw() == Integer.MIN_VALUE ? "unset" : String.valueOf(c.getVentMouthYRaw()), c.getEruptionTicks()), false);
-        // Second line: the structural truth around the core — is it actually ticking, and is the
+        // Second line: the structural truth around the core - is it actually ticking, and is the
         // magma bed / chamber water really there? This tells us bug vs. broken-structure at a glance.
         String below = level.getBlockState(fp.below()).getBlock().getName().getString();
         String above = level.getBlockState(fp.above()).getBlock().getName().getString();
@@ -110,7 +110,7 @@ public final class GeyserCommands {
 
             int magnitude = requestedMagnitude > 0
                     ? requestedMagnitude
-                    : GeyserCoreBlockEntity.MIN_MAGNITUDE + level.random.nextInt(8); // 5–12 by default
+                    : GeyserCoreBlockEntity.MIN_MAGNITUDE + level.random.nextInt(8); // 5-12 by default
 
             boolean placed = SurfaceFeatures.forcePlace(level, corePos, magnitude, level.random, true);
             if (placed) {

@@ -459,9 +459,9 @@ public final class SurfaceFeatures {
 
     static int pickMagnitude(RandomSource rng) {
         double r = rng.nextDouble();
-        if (r < 0.75) return 5 + rng.nextInt(3);   // 5–7   common
-        if (r < 0.95) return 8 + rng.nextInt(5);   // 8–12  uncommon
-        return 13 + rng.nextInt(8);                // 13–20 rare landmark
+        if (r < 0.75) return 5 + rng.nextInt(3);   // 5-7   common
+        if (r < 0.95) return 8 + rng.nextInt(5);   // 8-12  uncommon
+        return 13 + rng.nextInt(8);                // 13-20 rare landmark
     }
 
     /**
@@ -492,8 +492,8 @@ public final class SurfaceFeatures {
                                     boolean allowPackedMud, boolean natural) {
         // A water basin over a heat bed, capped by rock; width and depth scale with magnitude.
         int rad = Mth.clamp(magnitude / 5, 1, 3);          // 1 -> 3x3, 3 -> 7x7
-        // Mostly water with just a shallow air gap under the cap — a water reservoir, not an air
-        // tank — so V_su stays high and pressure actually builds.
+        // Mostly water with just a shallow air gap under the cap - a water reservoir, not an air
+        // tank - so V_su stays high and pressure actually builds.
         int waterDepth = Math.max(1, chamberH - 1);
 
         // NATURAL_CHAMBERS: a hollow of its own shape, as many cells a layer as the box below, so the same pressure.

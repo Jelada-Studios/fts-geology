@@ -8,7 +8,7 @@ import com.jeladastudios.ftsgeology.worldgen.terrain.GeologyRoles.Role;
 /**
  * What the terrain has already worked out about a four-block cell: the plate under it with its two nearest boundaries,
  * and the role it plays. The density functions and the biome source ask from every generator thread at once, and for
- * the same cell over and over — each column of a chunk asks for the cell it sits in, and the biome source asks again
+ * the same cell over and over - each column of a chunk asks for the cell it sits in, and the biome source asks again
  * for every level. Kept in {@link ColumnCache}s, for the seed they were worked out for.
  */
 public final class TerrainCache {

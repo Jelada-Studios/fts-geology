@@ -19,7 +19,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * The "seed" behind a placed Geyser Igniter. Counts down (smoking as it charges), then builds a
- * full geyser system deep below its column and removes itself — so a player can just plant a block
+ * full geyser system deep below its column and removes itself - so a player can just plant a block
  * and get a geyser a few seconds later, no command needed.
  */
 public class GeyserIgniterBlockEntity extends BlockEntity {
@@ -62,7 +62,7 @@ public class GeyserIgniterBlockEntity extends BlockEntity {
         BlockPos corePos = new BlockPos(pos.getX(), coreY, pos.getZ());
         int magnitude = 15; // a good big geyser from a deliberately-placed igniter
 
-        // Deep underground, per the mod's realism goal — the vent then bores up to the surface here.
+        // Deep underground, per the mod's realism goal - the vent then bores up to the surface here.
         boolean placed = SurfaceFeatures.forcePlace(level, corePos, magnitude, level.random);
 
         // Consume the igniter and mark the moment with a hiss.

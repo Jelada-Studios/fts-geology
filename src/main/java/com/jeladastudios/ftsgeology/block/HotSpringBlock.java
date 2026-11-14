@@ -13,7 +13,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * The bed of a hot spring — sits under a pool of water and radiates warmth (see
+ * The bed of a hot spring - sits under a pool of water and radiates warmth (see
  * {@link HotSpringBlockEntity}). Generated at the bottom of natural hot-spring pools, and also
  * placeable so players can build their own spa (put water on top for the effect).
  */

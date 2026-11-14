@@ -12,17 +12,17 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Resolves the live vent mouth by tracing the actual open path from the chamber upward each time
- * it's called — so the system <em>reacts</em> to the player. Fill the throat and an eruption
+ * it's called - so the system <em>reacts</em> to the player. Fill the throat and an eruption
  * blasts back through it; cap it with something tough and pressure builds until it forces its way
  * out (or bends sideways to a weaker spot). This is what makes the water feel like it's under
  * pressure looking for a way out, rather than teleporting to a fixed hole.
  *
  * <h2>Two modes</h2>
  * <ul>
- *   <li><b>passive</b> (heating/pressurising): find the current open exit but break nothing —
+ *   <li><b>passive</b> (heating/pressurising): find the current open exit but break nothing -
  *       if the vent is plugged, steam just seeps from wherever it's blocked.</li>
  *   <li><b>active</b> (erupting): clear soft/natural terrain in the way (small steam blasts),
- *       reroute sideways around hard obstacles, and — once pressure is high enough — force through
+ *       reroute sideways around hard obstacles, and - once pressure is high enough - force through
  *       a deliberate cap. Bedrock is never broken.</li>
  * </ul>
  */
@@ -36,8 +36,8 @@ public final class VentPathfinder {
     /**
      * Cap on how many blocks the mouth may <em>rise</em> in one active trace (per second), whether
      * by boring through rock or climbing through a cave. This is what makes the vent form deep and
-     * "drill" its way up gradually — lingering at each cave it breaks into long enough to erupt and
-     * wall it — instead of snapping straight to the surface. Only applied while erupting; passive
+     * "drill" its way up gradually - lingering at each cave it breaks into long enough to erupt and
+     * wall it - instead of snapping straight to the surface. Only applied while erupting; passive
      * traces report the true current top so steam wisps come out of the right place.
      */
     private static final int MAX_RISE_PER_TRACE = 4;
@@ -48,7 +48,7 @@ public final class VentPathfinder {
      * @param ceilingY  never climb above this (the designed surface opening / safety ceiling)
      * @param pressure  current chamber pressure (gates force-breaching)
      * @param active    true while erupting (may breach/reroute); false otherwise (find-only)
-     * @return the current vent mouth — the highest reachable open cell of the path
+     * @return the current vent mouth - the highest reachable open cell of the path
      */
     public static BlockPos trace(ServerLevel level, BlockPos core, int startY, int ceilingY,
                                  double pressure, boolean active) {
@@ -106,7 +106,7 @@ public final class VentPathfinder {
                 }
             }
 
-            // Prefer an EXISTING opening (a gap the player left) before breaking anything —
+            // Prefer an EXISTING opening (a gap the player left) before breaking anything -
             // the water/steam finds the hole in the roof instead of smashing fresh stone.
             BlockPos opening = openingNear(level, pos);
             if (opening != null) {
@@ -119,7 +119,7 @@ public final class VentPathfinder {
             if (breaches >= MAX_BREACH_PER_TRACE) break; // gradual: only so much per second
 
             BlockState s = level.getBlockState(above);
-            if (s.is(Blocks.BEDROCK)) break;     // never break bedrock — and no side path found
+            if (s.is(Blocks.BEDROCK)) break;     // never break bedrock - and no side path found
             // Nor a turbine capping the vent: it is meant to be there, and the core does not erupt under one.
             if (s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.GEOTHERMAL_TURBINE.get())) break;
 

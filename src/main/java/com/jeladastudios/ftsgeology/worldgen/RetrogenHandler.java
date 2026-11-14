@@ -427,7 +427,7 @@ public final class RetrogenHandler {
     /**
      * Builds a dimension-qualified key. {@code getLevel()} on chunk events is
      * {@link org.jetbrains.annotations.Nullable}; when present it is a {@link Level} whose
-     * dimension we fold in. A null level falls back to an "unknown" prefix — acceptable
+     * dimension we fold in. A null level falls back to an "unknown" prefix - acceptable
      * because the authoritative Save event always carries the real level.
      */
     static String keyOf(LevelAccessor levelAccess, ChunkAccess chunk) {
