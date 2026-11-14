@@ -366,10 +366,36 @@ public final class VolcanoEruption {
                 MELTED++;
                 continue;
             }
-            level.sendParticles(ParticleTypes.LARGE_SMOKE, b.getX(), b.getY() + 0.2, b.getZ(),
-                    2, 0.12, 0.12, 0.12, 0.01);
-            level.sendParticles(ParticleTypes.FLAME, b.getX(), b.getY() + 0.2, b.getZ(),
-                    1, 0.1, 0.1, 0.1, 0.005);
+            seen(level, ParticleTypes.LARGE_SMOKE, b.getX(), b.getY() + 0.2, b.getZ(), 2, 0.12, 0.12, 0.12, 0.01);
+            seen(level, ParticleTypes.FLAME, b.getX(), b.getY() + 0.2, b.getZ(), 2, 0.18, 0.18, 0.18, 0.005);
+            // Glowing drops off it now and then, and a whistle once it is on its way down.
+            if ((level.getGameTime() + b.getId()) % 3 == 0) {
+                seen(level, ParticleTypes.LAVA, b.getX(), b.getY() + 0.2, b.getZ(), 1, 0.1, 0.1, 0.1, 0.0);
+            }
+            if (b.getDeltaMovement().y < WHISTLE_FALL && !b.getPersistentData().getBoolean(WHISTLED)) {
+                b.getPersistentData().putBoolean(WHISTLED, true);
+                level.playSound(null, b.getX(), b.getY(), b.getZ(), com.jeladastudios.ftsgeology.registry.ModSounds.CALDERA_BOMB_WHISTLE.get(),
+                        SoundSource.BLOCKS, 2.0f, 1.2f + level.random.nextFloat() * 0.2f);
+            }
+        }
+    }
+
+    /**
+     * How far off a player still sees a bomb's fire and the dust of its landing, blocks. The game shows a server's
+     * particles to 32 blocks: from further off a bomb was a block gliding through the air, and an eruption threw
+     * nothing that looked dangerous.
+     */
+    private static final double BOMB_SEEN = 192.0;
+    /** How fast a bomb has to be falling for its whistle to start, blocks a tick, and the mark of one that has whistled. */
+    private static final double WHISTLE_FALL = -0.45;
+    private static final String WHISTLED = "fts_whistled";
+
+    /** Particles sent to every player within {@link #BOMB_SEEN} of them, drawn however far off that player stands. */
+    private static <T extends net.minecraft.core.particles.ParticleOptions> void seen(ServerLevel level, T type, double x, double y,
+                                                                                    double z, int count, double dx, double dy,
+                                                                                    double dz, double speed) {
+        for (net.minecraft.server.level.ServerPlayer p : level.players()) {
+            if (p.distanceToSqr(x, y, z) <= BOMB_SEEN * BOMB_SEEN) level.sendParticles(p, type, true, x, y, z, count, dx, dy, dz, speed);
         }
     }
 
@@ -401,11 +427,25 @@ public final class VolcanoEruption {
         return v.y < 0 && level.getFluidState(at).is(net.minecraft.tags.FluidTags.LAVA);
     }
 
-    /** The thud and the dust of a bomb coming down. */
+    /**
+     * The thud and the dust of a bomb coming down: sparks, a puff, chips of rock thrown out and smoke that stands over
+     * the place a while, seen from as far as the bomb was; the crack of rock and a heavy thud near by, and the ground
+     * jolted for whoever stands within a few blocks.
+     */
     private static void landed(ServerLevel level, Vec3 at) {
-        level.sendParticles(ParticleTypes.LAVA, at.x, at.y + 0.3, at.z, 8, 0.4, 0.2, 0.4, 0.05);
-        level.sendParticles(ParticleTypes.LARGE_SMOKE, at.x, at.y + 0.8, at.z, 6, 0.3, 0.2, 0.3, 0.02);
-        level.playSound(null, BlockPos.containing(at), SoundEvents.BASALT_BREAK, SoundSource.BLOCKS, 1.5f, 0.6f);
+        seen(level, ParticleTypes.LAVA, at.x, at.y + 0.3, at.z, 12, 0.5, 0.2, 0.5, 0.05);
+        seen(level, ParticleTypes.LARGE_SMOKE, at.x, at.y + 0.8, at.z, 8, 0.4, 0.3, 0.4, 0.03);
+        seen(level, new net.minecraft.core.particles.BlockParticleOption(ParticleTypes.BLOCK, Blocks.BASALT.defaultBlockState()),
+                at.x, at.y + 0.4, at.z, 24, 0.6, 0.3, 0.6, 0.2);
+        seen(level, ParticleTypes.EXPLOSION, at.x, at.y + 0.7, at.z, 1, 0.0, 0.0, 0.0, 0.0);
+        // A count of none sends the three numbers as the way it moves: the smoke rises.
+        seen(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, at.x, at.y + 0.6, at.z, 0, 0.0, 1.0, 0.0, 0.06);
+        seen(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, at.x + 0.3, at.y + 0.9, at.z - 0.2, 0, 0.0, 1.0, 0.0, 0.045);
+        BlockPos p = BlockPos.containing(at);
+        level.playSound(null, p, SoundEvents.BASALT_BREAK, SoundSource.BLOCKS, 1.5f, 0.6f);
+        level.playSound(null, p, com.jeladastudios.ftsgeology.registry.ModSounds.CALDERA_BOMB_NEAR.get(), SoundSource.BLOCKS,
+                2.5f, 1.1f + level.random.nextFloat() * 0.2f);
+        com.jeladastudios.ftsgeology.network.ModNetwork.shakeNear(level, p.getX(), p.getZ(), 20.0, 0.35f, 6);
     }
 
     /** Idle black smoke from a lava pool cell or a surface vent. */
