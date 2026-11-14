@@ -1334,6 +1334,29 @@ public final class RiverNetwork {
     }
 
     /**
+     * Every length of water that starts in a square round here, as it is laid: its node, its kind (channel, lake disc,
+     * join), where it starts and ends, the water and the bed at each end, its half width and whether it runs
+     * underground. In the order the squares hold them. For finding where two lengths meet at different waters: the
+     * audit follows the nodes, and a step between a lake's own way out and the river that takes it on is in neither.
+     */
+    public static List<String> points(int cx, int cz, int half) {
+        List<String> out = new ArrayList<>();
+        if (lattice == null || pieces == null) return out;
+        String[] kinds = {"channel", "lake", "join"};
+        for (int bx = Math.floorDiv(cx - half, BLOCK); bx <= Math.floorDiv(cx + half, BLOCK); bx++) {
+            for (int bz = Math.floorDiv(cz - half, BLOCK); bz <= Math.floorDiv(cz + half, BLOCK); bz++) {
+                for (Point p : block(bx, bz).points()) {
+                    if (Math.abs(p.x - cx) > half || Math.abs(p.z - cz) > half) continue;
+                    out.add(String.format(Locale.ROOT, "%d %s %.1f %.1f -> %.1f %.1f water %.2f -> %.2f bed %.2f -> %.2f half %.2f%s",
+                            p.node, p.kind >= 0 && p.kind < kinds.length ? kinds[p.kind] : "kind" + p.kind, p.x, p.z, p.ex, p.ez,
+                            p.water, p.waterEnd, p.bed, p.bedEnd, p.halfWidth, p.sunk() ? " sunk" : ""));
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
      * The rivers round here as lines, for measuring their shapes against real rivers': a line per river node, its
      * channel in the order the water runs. Each line is the node, the node it drains to, the area it drains in square
      * blocks, its half width, then the points. For test commands.

@@ -339,6 +339,11 @@ public final class TectonicCommands {
                                                 .then(Commands.argument("half", IntegerArgumentType.integer(256, 32000))
                                                         .executes(ctx -> TerrainCommands.terrainRiversLines(ctx,
                                                                 IntegerArgumentType.getInteger(ctx, "half")))))
+                                        // Every length of water laid round here, with the water at each end, to a file.
+                                        .then(Commands.literal("points")
+                                                .then(Commands.argument("half", IntegerArgumentType.integer(16, 4000))
+                                                        .executes(ctx -> TerrainCommands.terrainRiversPoints(ctx,
+                                                                IntegerArgumentType.getInteger(ctx, "half")))))
                                         // The water each river and lake round here is laid at, node by node.
                                         .then(Commands.literal("levels")
                                                 .then(Commands.argument("half", IntegerArgumentType.integer(32, 2000))

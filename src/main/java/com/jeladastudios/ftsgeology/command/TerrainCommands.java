@@ -1909,6 +1909,28 @@ public final class TerrainCommands {
         return lines.size();
     }
 
+    /** Every length of water laid round here, with the water at each of its ends, to a file in the server's folder. */
+    public static int terrainRiversPoints(CommandContext<CommandSourceStack> ctx, int half) {
+        BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+        if (!com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
+            ctx.getSource().sendSuccess(() -> Component.literal("No river network: this world type traces none."), false);
+            return 0;
+        }
+        java.util.List<String> lines = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.points(at.getX(), at.getZ(), half);
+        java.nio.file.Path file = ctx.getSource().getServer().getServerDirectory().toPath()
+                .resolve("rivers_points_" + at.getX() + "_" + at.getZ() + "_" + half + ".txt");
+        try {
+            java.nio.file.Files.write(file, lines);
+        } catch (java.io.IOException e) {
+            ctx.getSource().sendFailure(Component.literal("Could not write " + file + ": " + e));
+            return 0;
+        }
+        final String out = "river lengths within " + half + " of " + at.getX() + "," + at.getZ() + ": " + lines.size()
+                + " written to " + file.getFileName();
+        ctx.getSource().sendSuccess(() -> Component.literal(out), false);
+        return lines.size();
+    }
+
     /** The water each river and lake round here is laid at, node by node: for reading a step between two waters. */
     public static int terrainRiversLevels(CommandContext<CommandSourceStack> ctx, int half) {
         BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
