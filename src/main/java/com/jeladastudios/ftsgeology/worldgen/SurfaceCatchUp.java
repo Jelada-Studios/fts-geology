@@ -95,7 +95,7 @@ public final class SurfaceCatchUp {
 
     @SubscribeEvent
     public static void commands(RegisterCommandsEvent event) {
-        event.getDispatcher().register(Commands.literal("geology").then(Commands.literal("surface")
+        event.getDispatcher().register(Commands.literal("geology").requires(source -> source.hasPermission(2)).then(Commands.literal("surface")
                 .requires(source -> source.hasPermission(2)).then(Commands.literal("catchup")
                         .executes(context -> start(context.getSource()))
                         .then(Commands.literal("status").executes(context -> status(context.getSource())))
