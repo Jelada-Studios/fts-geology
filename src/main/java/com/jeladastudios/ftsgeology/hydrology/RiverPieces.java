@@ -167,6 +167,8 @@ final class RiverPieces {
     private final boolean entries;
     /** A river carried on into the river it joins leaves the crossing the way it reached it (EASY_ENTRIES): see {@link #join}. */
     private final boolean easyEntries;
+    /** SLANT_JOINS: a way in that would meet its river square, or against its flow, goes to a place further down it. */
+    private final boolean slantJoins;
     /** A way drawn as one smooth curve from crossing to crossing (SMOOTH_WAYS): see {@link #curve}. */
     private final boolean smooth;
     /** A mouth's bed past the shore at the sea's own floor (SEA_BEDS): see {@link #rampBed}. */
@@ -228,6 +230,8 @@ final class RiverPieces {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.JOIN_BACKWATER);
         this.entries = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.ENTRY_ANGLES);
+        this.slantJoins = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SLANT_JOINS);
         this.easyEntries = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.EASY_ENTRIES);
         this.smooth = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
@@ -484,9 +488,9 @@ final class RiverPieces {
         } else {
             boolean[] broad = ways == null ? wet : broadWater(c, wet, mask, ways, segs);
             for (long d : riverDonors(m, lake)) {
-                join(c, d, m, segs, out, local, ways != null && halfFor(lat.area(d)) >= WAY_HALF ? broad : wet, mask.water, mask, hop);
+                join(c, d, m, segs, out, local, ways != null && halfFor(lat.area(d)) >= WAY_HALF ? broad : wet, mask.water, mask, hop, 0, 0);
             }
-            if (ways != null) for (long d : ways.into(m)) join(c, d, m, segs, out, local, broad, mask.water, mask, hop);
+            if (ways != null) for (long d : ways.into(m)) join(c, d, m, segs, out, local, broad, mask.water, mask, hop, 0, 0);
         }
         // A raised part's cascade over the ridge down to the main part (LAKE_CASCADES), or its cave under it in karst.
         for (Cascade k : mask.cascadesOf(m)) {
@@ -711,7 +715,7 @@ final class RiverPieces {
         });
         for (long d : boxed) {
             if (!segs.isEmpty()) {
-                join(c, d, m, segs, out, local, null, 0, null, false);
+                join(c, d, m, segs, out, local, null, 0, null, false, 0, 0);
                 continue;
             }
             End from = end(d, local);
@@ -1726,7 +1730,7 @@ final class RiverPieces {
         List<double[]> segs = new ArrayList<>();
         for (long d : ds) {
             int before = out.size();
-            join(c, d, s, segs, out, local, wet, lat.sea, null, false);
+            join(c, d, s, segs, out, local, wet, lat.sea, null, false, 0, 0);
             mouths.increment();
             if (out.size() > before) {
                 List<RiverNetwork.Point> cut = inlet(out.get(out.size() - 1));
@@ -2146,9 +2150,13 @@ final class RiverPieces {
         // The other rivers that come in, biggest first, each carried to the nearest water already drawn in this cell.
         List<double[]> segs = new ArrayList<>();
         segments(pts, segs);
+        // The river's own course among the water drawn here, and how wide it runs: a join leans into that (SLANT_JOINS).
+        int course = segs.size();
+        double courseHalf = 0;
+        for (RiverNetwork.Point p : pts) if (p.kind() == CHANNEL) courseHalf = Math.max(courseHalf, p.halfWidth());
         for (long d : ds) {
             if (d == main) continue;
-            join(c, d, u, segs, pts, local, null, 0, null, false);
+            join(c, d, u, segs, pts, local, null, 0, null, false, course, courseHalf);
         }
         // Through soluble rock the river may sink here and run on in a cave to the end of the cell.
         tunnel(u, r, main, ds, pts, local);
@@ -2198,7 +2206,7 @@ final class RiverPieces {
      */
     private void join(Cell c, long d, long owner, List<double[]> segs, List<RiverNetwork.Point> out,
                       Long2ObjectOpenHashMap<RiverNetwork.Point[]> local, boolean[] wet, double wetWater,
-                      LakeMask lake, boolean hop) {
+                      LakeMask lake, boolean hop, int course, double courseHalf) {
         End from = end(d, local);
         if (from == null) return;
         double[] s = handoff(d, owner);
@@ -2255,12 +2263,17 @@ final class RiverPieces {
             if (w != null) path.add(w);
         }
         if (ontoWater && lake != null) intoLake(path, lake);
-        if (!ontoWater && entries) steer(c, path, segs);
+        // Into a river's own course, leaning downstream (SLANT_JOINS); where the way is not moved, as it was.
+        double[] lean = !ontoWater && snap != null && slantJoins && course > 0
+                ? slant(c, path, segs, course, courseHalf, from.half(), from.water()) : null;
+        if (lean != null) endWater = lean[2];
+        if (!ontoWater && entries && lean == null) steer(c, path, segs);
         // The way it leaves the crossing is the way its own channel reached it (EASY_ENTRIES). Its channel in its own
         // cell ends on the heading shared along the river's chord (heading); the way on from there set out along the
         // lattice's step (across), and where the two differed the river turned a corner on the crossing itself, half a
         // right angle and more on a river that ran beside the one it joins before turning in to it.
-        path = fit(c, path, easyEntries ? heading(d, owner) : across(d, owner), null, from.half());
+        path = fit(c, path, easyEntries ? heading(d, owner) : across(d, owner),
+                lean == null ? null : new double[]{lean[0], lean[1]}, from.half());
         double most = Math.min(from.water(), endWater);
         List<RiverNetwork.Point> pts = tag(lay(path, from.water(), most, from.water(), from.length(), from.half(), JOIN, endWater,
                 endWater, 0, null, false, onWay(d) ? lake : null), whose(d, owner));
@@ -2282,6 +2295,143 @@ final class RiverPieces {
         double best = Double.MAX_VALUE;
         for (double[] s : segs) best = Math.min(best, distToSeg(s, x, z));
         return best;
+    }
+
+    /**
+     * SLANT_JOINS: over what angle to the flow a way in is moved (one at this or less already leans); the angle it is
+     * moved to meet its river at; and the most it may still meet it at where the cell gives no better.
+     */
+    static final double SLANT_OVER = 60.0, SLANT_TO = 45.0, SLANT_MOST = 55.0;
+    /** How far over its own water the ground on the moved way may stand, blocks at the normal world's layout. */
+    private static final double SLANT_RISE = 6.0;
+    private final LongAdder slanted = new LongAdder();
+
+    /**
+     * Moves the end of a river's way in so that it meets the river it joins leaning downstream (SLANT_JOINS). The way
+     * was laid to the nearest of that river's water, and came in square to it or against its flow wherever the river's
+     * length in this cell starts beside the crossing the lesser river comes by: a river that had run beside the one it
+     * joins turned across to it, sixty blocks back from where the two would have met. The way now runs from its
+     * crossing straight to a place further down the river's course, the first that it meets at SLANT_TO degrees or
+     * less, or the best the course in this cell gives.
+     *
+     * <p>Only into the cell's own course (a way that ends on another join's water is left), only where the moved way
+     * stays in the cell and clear of the river's water for its first half, and not where the ground along it stands
+     * well over its water: there a spur lies between the two valleys, and the way round it is the one the ground left.</p>
+     *
+     * @return the heading it comes in on and the water at the meeting, or null where the way is left as it was
+     */
+    private double[] slant(Cell c, List<double[]> path, List<double[]> segs, int course, double courseHalf, double half,
+                           double water) {
+        if (path.size() < 2) return null;
+        double[] s = path.get(0), e = path.get(path.size() - 1);
+        int at = nearestSeg(segs, segs.size(), e[0], e[1]);
+        // Its nearest water is another join's: it meets that, as before.
+        if (at < 0 || at >= course) return null;
+        // The way in as it is, read back from the meeting as steer reads it.
+        double[] p = path.get(path.size() - 2);
+        for (int i = path.size() - 2; i >= 0; i--) {
+            p = path.get(i);
+            if (Math.hypot(p[0] - e[0], p[1] - e[1]) >= ENTRY_READ * grid) break;
+        }
+        double[] sg = segs.get(at);
+        double sx = sg[2] - sg[0], sz = sg[3] - sg[1], sl2 = sx * sx + sz * sz;
+        if (sl2 < 1e-9) return null;
+        if (angle(e[0] - p[0], e[1] - p[1], sx, sz) <= SLANT_OVER) return null;
+        double t = Math.max(0, Math.min(1, ((e[0] - sg[0]) * sx + (e[1] - sg[1]) * sz) / sl2));
+        double[] foot = slantFoot(s[0], s[1], segs, course, at, t, grid, Math.max(2.0 * grid, courseHalf), 3.0 * grid);
+        if (foot == null) return null;
+        double len = Math.hypot(foot[0] - s[0], foot[1] - s[1]);
+        int n = Math.max(2, (int) Math.ceil(len / grid));
+        double top = water + SLANT_RISE * h, clear = courseHalf + half;
+        for (int k = 1; k < n; k++) {
+            double qx = s[0] + (foot[0] - s[0]) * k / n, qz = s[1] + (foot[1] - s[1]) * k / n;
+            if (!c.contains(qx, qz)) return null;
+            if (read(qx, qz) > top) return null;
+            if (2 * k < n && distToSegs(segs, qx, qz) < clear) return null;
+        }
+        path.clear();
+        path.add(s);
+        path.add(new double[]{foot[0], foot[1]});
+        slanted.increment();
+        // In along the line it came by and the river's own, half and half: the curve bends into the flow at the end.
+        double ox = (foot[0] - s[0]) / len + foot[3], oz = (foot[1] - s[1]) / len + foot[4], ol = Math.hypot(ox, oz);
+        return new double[]{ox / ol, oz / ol, foot[2]};
+    }
+
+    /** The angle between two directions, degrees, 0 to 180. */
+    static double angle(double ax, double az, double bx, double bz) {
+        double l = Math.hypot(ax, az) * Math.hypot(bx, bz);
+        if (l < 1e-12) return 0;
+        return Math.toDegrees(Math.acos(Math.max(-1.0, Math.min(1.0, (ax * bx + az * bz) / l))));
+    }
+
+    /** The nearest of the first {@code count} segments to a point, or -1. */
+    static int nearestSeg(List<double[]> segs, int count, double x, double z) {
+        double best = Double.MAX_VALUE;
+        int at = -1;
+        for (int i = 0; i < count && i < segs.size(); i++) {
+            double d = distToSeg(segs.get(i), x, z);
+            if (d < best) {
+                best = d;
+                at = i;
+            }
+        }
+        return at;
+    }
+
+    /**
+     * The place down a course a way from ({@code sx}, {@code sz}) is moved to (SLANT_JOINS): from the point a share
+     * {@code t} along segment {@code from}, every {@code step} blocks down the first {@code course} segments, the first
+     * place the straight way to it meets the course at SLANT_TO degrees or less; where none does before {@code keep}
+     * blocks short of the course's end, the place of the least angle, if that is SLANT_MOST or less. Places nearer the
+     * way's start than {@code least} are passed over. As the place, the water there, the course's direction there and
+     * the angle; null where the course gives none.
+     */
+    static double[] slantFoot(double sx, double sz, List<double[]> segs, int course, int from, double t, double step,
+                              double keep, double least) {
+        double room = 0;
+        for (int i = from; i < course && i < segs.size(); i++) {
+            double[] g = segs.get(i);
+            room += Math.hypot(g[2] - g[0], g[3] - g[1]) * (i == from ? 1.0 - t : 1.0);
+        }
+        double[] best = null;
+        for (double along = step; along <= room - keep; along += step) {
+            double[] at = walkDown(segs, course, from, t, along);
+            if (at == null) break;
+            double wx = at[0] - sx, wz = at[1] - sz;
+            if (Math.hypot(wx, wz) < least) continue;
+            double a = angle(wx, wz, at[3], at[4]);
+            if (best == null || a < best[5]) best = new double[]{at[0], at[1], at[2], at[3], at[4], a};
+            if (a <= SLANT_TO + 1e-6) return best;
+        }
+        return best != null && best[5] <= SLANT_MOST ? best : null;
+    }
+
+    /**
+     * The place {@code along} blocks down a course from the point a share {@code t} of the way along its segment
+     * {@code from}: the place, the water there and the course's direction there, on through the segments that follow,
+     * each starting where the last ends, as far as the {@code course}-th. Null where the course ends or breaks first.
+     */
+    static double[] walkDown(List<double[]> segs, int course, int from, double t, double along) {
+        double left = along;
+        for (int i = from; i < course && i < segs.size(); i++) {
+            double[] s = segs.get(i);
+            double len = Math.hypot(s[2] - s[0], s[3] - s[1]);
+            double start = i == from ? t : 0.0;
+            double room = len * (1.0 - start);
+            if (left <= room && len > 1e-9) {
+                double u = start + left / len;
+                return new double[]{s[0] + (s[2] - s[0]) * u, s[1] + (s[3] - s[1]) * u, s[4] + (s[5] - s[4]) * u,
+                        (s[2] - s[0]) / len, (s[3] - s[1]) / len};
+            }
+            left -= room;
+            // A course whose next length does not start where this one ends has been broken off: no further.
+            if (i + 1 < course && i + 1 < segs.size()) {
+                double[] n = segs.get(i + 1);
+                if (Math.hypot(n[0] - s[2], n[1] - s[3]) > 1e-3) return null;
+            }
+        }
+        return null;
     }
 
     /**
