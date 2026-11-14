@@ -16,11 +16,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 
 /**
- * The warm heart of a hot spring. It doesn't erupt — it just sits under a pool and:
+ * The warm heart of a hot spring. It doesn't erupt - it just sits under a pool and:
  * <ul>
  *   <li>wisps steam off the water surface,</li>
  *   <li>keeps anything soaking in the pool from freezing, and (optionally) grants brief
- *       Regeneration — a cosy place to warm up,</li>
+ *       Regeneration - a cosy place to warm up,</li>
  *   <li>melts nearby snow and ice, carving a thawed micro-oasis around itself.</li>
  * </ul>
  *
@@ -165,7 +165,7 @@ public class HotSpringBlockEntity extends BlockEntity {
         return null;
     }
 
-    /** Melts snow layers/blocks, ice, and powder snow within radius — a warm thawed patch. */
+    /** Melts snow layers/blocks, ice, and powder snow within radius - a warm thawed patch. */
     private static void thawAround(ServerLevel level, BlockPos center, int r) {
         // Not where the box (and the blocks round it that a melt updates) runs into ground still loading.
         for (int sx = -1; sx <= 1; sx += 2) {

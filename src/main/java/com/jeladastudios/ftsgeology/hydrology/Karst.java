@@ -12,7 +12,7 @@ import com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext;
  * plateau, not the folded rock of a mountain belt -- rain soaked through the soil carries carbon dioxide down into the
  * rock and eats it out along its joints. The surface is pocked with sinkholes, some fallen through into the hollows
  * under them, and now and then a river crossing onto the rock sinks at a swallow hole, runs on in a cave under its
- * valley -- left dry over it -- and comes out again further down, into the river it feeds. The Reka sinks at Škocjan
+ * valley -- left dry over it -- and comes out again further down, into the river it feeds. The Reka sinks at Skocjan
  * and comes up in the Timavo.</p>
  *
  * <p>The cave slopes down with the river and never lower than where it comes out, so the water runs downhill all the
@@ -20,7 +20,7 @@ import com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext;
  * runs in a slot open to the sky.</p>
  *
  * <p>Not all such ground is karst: a region either has it or has not, as the karst of the Dinarides, the Causses or
- * the Yucatán is a region. The rest of it drains at the surface as anywhere else.</p>
+ * the Yucatan is a region. The rest of it drains at the surface as anywhere else.</p>
  */
 public final class Karst {
 

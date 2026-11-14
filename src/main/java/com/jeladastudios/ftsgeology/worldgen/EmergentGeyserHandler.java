@@ -28,7 +28,7 @@ import java.util.Set;
  * <p>Off by default (config {@code emergentEnabled}). While enabled, each loaded player's
  * surroundings are periodically scanned for the pattern: a body of water sitting on a solid rock
  * layer, with lava a few blocks under that rock. When found, the rock cell is replaced with a
- * (hidden) {@code GeyserCore} flagged {@code emergent} — the normal thermodynamic engine then
+ * (hidden) {@code GeyserCore} flagged {@code emergent} - the normal thermodynamic engine then
  * heats the enclosed water, pressurises, and erupts. With {@code emergentDestructive} on, that
  * eruption breaks blocks: the "boil water over lava in your basement and it blows up" scenario.</p>
  *

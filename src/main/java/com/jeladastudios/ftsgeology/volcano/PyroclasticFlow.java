@@ -51,7 +51,7 @@ import java.util.UUID;
 
 /**
  * A pyroclastic flow: part of an explosive eruption's column falling back and pouring down the mountain as an avalanche
- * of hot ash, rock and gas, as at Mount Pelée in 1902, Mount St. Helens in 1980 and Unzen in 1991.
+ * of hot ash, rock and gas, as at Mount Pelee in 1902, Mount St. Helens in 1980 and Unzen in 1991.
  *
  * <h2>How far it runs</h2>
  * By the energy line of Heim and of Malin and Sheridan: a flow falling from a height reaches whatever ground lies under

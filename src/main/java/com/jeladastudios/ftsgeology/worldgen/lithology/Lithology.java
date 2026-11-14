@@ -14,7 +14,7 @@ import net.minecraft.util.Mth;
  * What the ground is made of under a column, from the plates alone: the rock sequence a geologist would expect of the
  * setting. A platform keeps flat-lying limestone, sandstone and shale over a granite and gneiss basement; a fold belt
  * stands its gneiss, quartzite and marble in steep bands round granite cores; a foreland's beds tilt up towards the
- * mountains; an arc lays ash and lava over its plutons, with the scraped-off mélange of the trench along the coast; a rift
+ * mountains; an arc lays ash and lava over its plutons, with the scraped-off melange of the trench along the coast; a rift
  * fills its floor with basalt and sediment between basement shoulders; a hotspot stacks basalt; the sea floor is pillow
  * basalt over gabbro over mantle.
  *

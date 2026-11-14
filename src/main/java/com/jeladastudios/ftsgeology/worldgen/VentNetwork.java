@@ -17,7 +17,7 @@ import java.util.List;
 /**
  * Grows thin, root-like side vents branching upward from a geyser chamber. Each branch is a
  * 1-wide carved channel through natural terrain; wherever a branch breaks into a cave or the
- * open air, that breakthrough point is recorded as a <em>secondary fumarole</em> — a weaker
+ * open air, that breakthrough point is recorded as a <em>secondary fumarole</em> - a weaker
  * steam vent the core will puff from, so the eruption feels connected to a living underground
  * network rather than a single hole.
  *
@@ -30,7 +30,7 @@ public final class VentNetwork {
 
     private VentNetwork() {}
 
-    /** Cap on recorded fumarole tips — keeps the core's per-second emission cheap. */
+    /** Cap on recorded fumarole tips - keeps the core's per-second emission cheap. */
     private static final int MAX_TIPS = 16;
 
     /** A single growing branch head. */

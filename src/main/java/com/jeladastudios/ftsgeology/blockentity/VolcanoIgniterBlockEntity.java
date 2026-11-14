@@ -18,8 +18,8 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Place this on a mountain top and, after a short charge, it carves an entire volcano beneath it —
- * crater lava lake, deep magma chamber, conduit and lava branches — then removes itself.
+ * Place this on a mountain top and, after a short charge, it carves an entire volcano beneath it -
+ * crater lava lake, deep magma chamber, conduit and lava branches - then removes itself.
  */
 public class VolcanoIgniterBlockEntity extends BlockEntity {
 
@@ -45,7 +45,7 @@ public class VolcanoIgniterBlockEntity extends BlockEntity {
         }
 
         if (be.timer >= delay) {
-            int magnitude = 8 + server.random.nextInt(12); // 8–19
+            int magnitude = 8 + server.random.nextInt(12); // 8-19
             boolean built = VolcanoBuilder.buildLit(server, pos, magnitude);
             // Why not, where it could not be: the one message there was blamed the sky for a pond or a hot spring.
             String why = built ? null : switch (com.jeladastudios.ftsgeology.volcano.VolcanoPlan.refusal()) {

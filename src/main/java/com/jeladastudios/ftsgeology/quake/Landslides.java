@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.LongAdder;
 /**
  * Hillsides giving way. The shaking pulls the loose cover off steep ground -- soil, scree, sand, snow -- and it goes
  * down the slope as one mass, trees and all, and heaps up at the foot, leaving a raw scar of rock behind. Most of the
- * deaths in many earthquakes are landslides: Wenchuan in 2008, Gorkha in 2015, the 1970 Huascarán avalanche.
+ * deaths in many earthquakes are landslides: Wenchuan in 2008, Gorkha in 2015, the 1970 Huascaran avalanche.
  *
  * <p>Only on natural ground: a slope a player or a village built on is left to {@link ShakingDamage}. Only away from
  * water, so a slide does not dam a river in a way nothing ever clears. The steeper, the harder shaken and the wetter

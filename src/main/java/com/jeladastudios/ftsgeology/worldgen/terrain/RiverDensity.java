@@ -10,7 +10,7 @@ import net.minecraft.world.level.levelgen.DensityFunction;
 import java.util.Locale;
 
 /**
- * The rivers, as the offset sees them. The function is given the raw ground — the offset with no river cut into it —
+ * The rivers, as the offset sees them. The function is given the raw ground - the offset with no river cut into it -
  * and hands it to {@link RiverNetwork}, which traces the rivers down it. Two things come back:
  *
  * <ul>

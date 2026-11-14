@@ -109,7 +109,7 @@ public final class EruptionHandler {
 
     /**
      * Cracks the solid rock cap directly above the mouth into gravel/cobbled deepslate as pressure
-     * rises — the visible "the ground is about to give" cue on still-buried vents. Never edits at
+     * rises - the visible "the ground is about to give" cue on still-buried vents. Never edits at
      * or above the safety ceiling.
      */
     public static void erodeCrust(ServerLevel level, BlockPos mouth) {
@@ -154,7 +154,7 @@ public final class EruptionHandler {
     }
 
     /**
-     * Block-breaking burst for an emergent (player-built) eruption — the "it blows its lid" payoff.
+     * Block-breaking burst for an emergent (player-built) eruption - the "it blows its lid" payoff.
      * Punches a narrow vertical column <em>upward</em> through whatever is capping the vent (the
      * blocks on top), rather than detonating a big sphere. Breaks blocks directly so it works even
      * underwater (where a normal explosion is absorbed). Never breaks bedrock or fluids.
@@ -485,7 +485,7 @@ public final class EruptionHandler {
 
     /**
      * Wide "untouched world, not a build?" check for surface terrain / a full-height column.
-     * Accepts all naturally-generated terrain — vanilla and modded — via {@link #isNaturalMatrix}.
+     * Accepts all naturally-generated terrain - vanilla and modded - via {@link #isNaturalMatrix}.
      * Anything else (planks, glass, concrete, bricks, logs, etc.) is treated as a build.
      */
     public static boolean isNaturalTerrain(BlockState s) {

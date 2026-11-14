@@ -50,7 +50,7 @@ public final class ModBlocks {
                     .lightLevel(s -> 7)
                     .strength(1.5F)));
 
-    /** Warm bed of a hot spring — put water on top for a cosy, snow-melting, freeze-proof pool. */
+    /** Warm bed of a hot spring - put water on top for a cosy, snow-melting, freeze-proof pool. */
     public static final RegistryObject<Block> HOT_SPRING = BLOCKS.register("hot_spring",
             () -> new HotSpringBlock(BlockBehaviour.Properties.copy(Blocks.CALCITE)
                     .lightLevel(s -> 4)

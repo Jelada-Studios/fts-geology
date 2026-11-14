@@ -21,9 +21,9 @@ import java.util.List;
 /**
  * The brain of a volcano. A long, simple cycle:
  * <ul>
- *   <li><b>DORMANT</b> — quiet for 10-30 min (config), just the odd wisp of smoke.</li>
- *   <li><b>RUMBLING</b> — a ~30s warning: thick black smoke and a low rumble.</li>
- *   <li><b>ERUPTING</b> — ~1 min of lava fountaining from the crater, spilling down the slopes,
+ *   <li><b>DORMANT</b> - quiet for 10-30 min (config), just the odd wisp of smoke.</li>
+ *   <li><b>RUMBLING</b> - a ~30s warning: thick black smoke and a low rumble.</li>
+ *   <li><b>ERUPTING</b> - ~1 min of lava fountaining from the crater, spilling down the slopes,
  *       hurling volcanic bombs, then it deepens the crater and goes back to sleep.</li>
  * </ul>
  * It only counts down while it actually has lava to draw on (its crater / magma chamber), so
@@ -161,7 +161,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
 
     /**
      * A large quake nearby can set a volcano off: the shaking lets gas out of the magma, as the 1960 Chile quake did
-     * at Cordón Caulle a day and a half later. Asked once per quake; if it takes, the quiet left is cut to minutes.
+     * at Cordon Caulle a day and a half later. Asked once per quake; if it takes, the quiet left is cut to minutes.
      */
     private void answerQuake(ServerLevel level, BlockPos pos) {
         if (!GeyserConfig.QUAKE_TRIGGERS_ERUPTIONS.get()) return;
@@ -744,7 +744,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                     VolcanoEruption.coolScatteredLava(server, summit, be.craterR,
                             be.lavaReach(), be.surfaceVents, be.moltenCells);
                 }
-                // The outlets trickle gently while it erupts — one random outlet each second.
+                // The outlets trickle gently while it erupts - one random outlet each second.
                 if (be.surfaceVents.length > 0) {
                     VolcanoEruption.seepVent(server,
                             BlockPos.of(be.surfaceVents[server.random.nextInt(be.surfaceVents.length)]).above());
