@@ -660,8 +660,19 @@ public final class WorldgenRevision {
      * corner the lesser river comes in by, on its course in the node after.
      */
     public static final int SLANT_JOINS = 72;
+    /**
+     * A lake whose river leaves over a drop stands at its own sill (RiverPieces.buildMask, relief world). A lake's level
+     * is the lattice's, read off ground coarser than the relief world's: where the real ground's lip lay a few blocks
+     * under that level the water ran on past it, down the valley its river leaves by, out to the end of the lake's
+     * reach, and stopped there with nothing to hold it. The river began at the foot of that edge, in a gorge cut back
+     * to it, and the lake fell into it down a flat wall of rock as wide as the gorge and as high as the valley had
+     * fallen: twenty blocks at 3324,1714 on seed 12345. Such a lake is now filled only to the highest ground on the
+     * lowest way out of it, and its river, laid on points a quarter as far apart, keeps the lake's level to that lip
+     * and comes down the ground beyond as the ground falls.
+     */
+    public static final int OUTLET_SEATS = 73;
     /** What a world made now gets. */
-    public static final int CURRENT = 72;
+    public static final int CURRENT = 73;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

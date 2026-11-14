@@ -185,6 +185,8 @@ final class RiverPieces {
     private final boolean lips;
     /** LAKE_WAYS_HELD: a lake's way out is held at the lake's level by the lake's own water beside it. */
     private final boolean waysHeld;
+    /** OUTLET_SEATS: a lake that ran out past its own lip stands at the lip, its river laid finely down from it (relief world only). */
+    private final boolean seats;
     /** Only short narrows between a lake's parts (SHORT_STRAITS): see {@link #STRAIT_LONG}. */
     private final boolean shortStraits;
     /** Rivers run on through a lake that is not drawn (CROSSED_DIMPLES): see {@link #underLake}. */
@@ -257,6 +259,9 @@ final class RiverPieces {
         this.lips = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
                 && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_LIPS);
+        this.seats = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
+                && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.OUTLET_SEATS);
         this.areaMin = areaMin;
         // Eight grid steps to a cell. Every grid point is a read of the ground, and a finer grid made the rivers cost
         // several times what the lattice did; the ground itself is no finer than this in either world.
@@ -848,41 +853,21 @@ final class RiverPieces {
         Long2FloatOpenHashMap depth = new Long2FloatOpenHashMap();
         Long2FloatOpenHashMap shore = new Long2FloatOpenHashMap();
         Long2IntOpenHashMap outside = new Long2IntOpenHashMap();
-        LongArrayList queue = new LongArrayList();
-        for (int i = 0; i < seeds.size(); i++) {
-            long k = seeds.getLong(i);
-            if (depth.containsKey(k)) continue;
-            int gi = (int) k, gk = (int) (k >>> 32);
-            depth.put(k, (float) (water - height(gi, gk)));
-            outside.put(k, 0);
-            queue.add(k);
-        }
-        for (int q = 0; q < queue.size(); q++) {
-            long k = queue.getLong(q);
-            int gi = (int) k, gk = (int) (k >>> 32), steps = outside.get(k);
-            for (int di = -1; di <= 1; di++) {
-                for (int dk = -1; dk <= 1; dk++) {
-                    if (di == 0 && dk == 0) continue;
-                    long nk = ColumnCache.key(gi + di, gk + dk);
-                    if (depth.containsKey(nk)) continue;
-                    int st = own.contains(nk) ? 0 : steps + 1;
-                    // The shore is kept too, as how far the ground stands over the water, so the edge of the water is
-                    // read off the ground between a wet point and a dry one instead of stopping short at the wet one.
-                    if (st > LAKE_REACH) {
-                        shore.putIfAbsent(nk, -1.0f);
-                        // Ground still under the water past the reach: the water stood there as a wall over it.
-                        if (relief && height(gi + di, gk + dk) < water - 0.5) leaks.add(nk);
-                        continue;
-                    }
-                    double gh = height(gi + di, gk + dk);
-                    if (gh >= water) {
-                        shore.putIfAbsent(nk, (float) (water - gh));
-                        continue;
-                    }
-                    depth.put(nk, (float) (water - gh));
-                    outside.put(nk, st);
-                    queue.add(nk);
-                }
+        spread(water, seeds, own, relief, depth, shore, outside, leaks);
+        // OUTLET_SEATS: where the water ran out past the lake's reach down the valley its river leaves by, the lake
+        // stands no higher than the lip it ran over, and the parts of it that were only that valley's slope are dry.
+        boolean seated = false;
+        if (seats && relief && !leaks.isEmpty() && !depth.isEmpty()) {
+            LongArrayList kept = new LongArrayList();
+            double low = seat(lake, water, seeds, depth, leaks, kept);
+            if (low == low) {
+                water = low;
+                depth.clear();
+                shore.clear();
+                outside.clear();
+                leaks.clear();
+                spread(water, kept, own, relief, depth, shore, outside, leaks);
+                seated = true;
             }
         }
         LongOpenHashSet straits = new LongOpenHashSet();
@@ -957,9 +942,196 @@ final class RiverPieces {
                 lakeTunnels.add(tunnels.size());
             }
         }
+        made.seated = seated;
         lakeMasks.increment();
         return made;
     }
+
+    /**
+     * A lake's water spread from its seeds over the grid at one level: how deep it stands over every point it reaches,
+     * the shore beside those, how many steps outside the lake's own cells each point lies, and the points past the
+     * reach where the ground still lies under the water.
+     */
+    private void spread(double water, LongArrayList seeds, LongOpenHashSet own, boolean relief, Long2FloatOpenHashMap depth,
+                        Long2FloatOpenHashMap shore, Long2IntOpenHashMap outside, LongOpenHashSet leaks) {
+        LongArrayList queue = new LongArrayList();
+        for (int i = 0; i < seeds.size(); i++) {
+            long k = seeds.getLong(i);
+            if (depth.containsKey(k)) continue;
+            int gi = (int) k, gk = (int) (k >>> 32);
+            depth.put(k, (float) (water - height(gi, gk)));
+            outside.put(k, 0);
+            queue.add(k);
+        }
+        for (int q = 0; q < queue.size(); q++) {
+            long k = queue.getLong(q);
+            int gi = (int) k, gk = (int) (k >>> 32), steps = outside.get(k);
+            for (int di = -1; di <= 1; di++) {
+                for (int dk = -1; dk <= 1; dk++) {
+                    if (di == 0 && dk == 0) continue;
+                    long nk = ColumnCache.key(gi + di, gk + dk);
+                    if (depth.containsKey(nk)) continue;
+                    int st = own.contains(nk) ? 0 : steps + 1;
+                    // The shore is kept too, as how far the ground stands over the water, so the edge of the water is
+                    // read off the ground between a wet point and a dry one instead of stopping short at the wet one.
+                    if (st > LAKE_REACH) {
+                        shore.putIfAbsent(nk, -1.0f);
+                        // Ground still under the water past the reach: the water stood there as a wall over it.
+                        if (relief && height(gi + di, gk + dk) < water - 0.5) leaks.add(nk);
+                        continue;
+                    }
+                    double gh = height(gi + di, gk + dk);
+                    if (gh >= water) {
+                        shore.putIfAbsent(nk, (float) (water - gh));
+                        continue;
+                    }
+                    depth.put(nk, (float) (water - gh));
+                    outside.put(nk, st);
+                    queue.add(nk);
+                }
+            }
+        }
+    }
+
+    /**
+     * OUTLET_SEATS. How far under the lip its river leaves over a seated lake's water stands, blocks: the lip is its
+     * shore, and the river's channel is what is cut through it.
+     */
+    static final double SEAT_UNDER = 0.25;
+    /** How deep a hollow has to hold its water under the lip it would run out over for that lip to be a lake's, blocks. */
+    static final double SEAT_DEPTH = 2.0;
+    /** The least share of the points its water covered that a lake has to keep to be seated: under it, it is left as it was laid. */
+    static final double SEAT_KEEP = 0.35;
+
+    /**
+     * OUTLET_SEATS: the level a lake is seated at, or NaN to leave it as it is. The lake's water at {@code water}
+     * reached points past its reach where its river leaves ({@code leaks} beside an outlet's line): from every point the
+     * lowest way to one of those is found, and the highest ground on it is that point's lip ({@link #sills}). The lip
+     * of each seed that holds {@link #SEAT_DEPTH} of water under it is a level the lake may stand at; the one that
+     * keeps the most of the lake is taken ({@link #bestLip}), and the seeds that cannot run out under it are handed
+     * back in {@code kept}. At that level, {@link #SEAT_UNDER} under the lip, no water spread from them reaches the way
+     * out; a hollow further down the valley, with a lower lip of its own, is left dry.
+     */
+    private double seat(DrainageLattice.Lake lake, double water, LongArrayList seeds, Long2FloatOpenHashMap depth,
+                        LongOpenHashSet leaks, LongArrayList kept) {
+        it.unimi.dsi.fastutil.doubles.DoubleArrayList out = outletLines(lake);
+        LongOpenHashSet outs = new LongOpenHashSet();
+        for (long k : leaks) {
+            if (!depth.containsKey(k) && byOutlet(k, out)) outs.add(k);
+        }
+        if (outs.isEmpty()) return Double.NaN;
+        Long2FloatOpenHashMap lipOf = sills(depth, water, outs);
+        float[] lips = new float[seeds.size()];
+        int n = 0;
+        for (int i = 0; i < seeds.size(); i++) {
+            long k = seeds.getLong(i);
+            if (!depth.containsKey(k)) continue;
+            float lip = lipOf.get(k);
+            // A seed with no way out over the water's own points is a part of the lake that stands apart; one whose
+            // ground lies just under its lip is the valley's slope and no hollow.
+            if (lip != Float.POSITIVE_INFINITY && lip - (water - depth.get(k)) < SEAT_DEPTH) continue;
+            lips[n++] = lip;
+        }
+        int[] keeps = new int[1];
+        float lip = n == 0 ? Float.NaN : bestLip(depth, water, lipOf, Arrays.copyOf(lips, n), keeps);
+        if (n == 0 || keeps[0] < SEAT_KEEP * depth.size()) {
+            (n == 0 ? lakeSeatNone : lakeSeatLost).increment();
+            return Double.NaN;
+        }
+        double low = Math.min(water, lip - SEAT_UNDER);
+        for (int i = 0; i < seeds.size(); i++) {
+            long k = seeds.getLong(i);
+            if (depth.containsKey(k) && lipOf.get(k) >= lip && water - depth.get(k) < low) kept.add(k);
+        }
+        if (kept.isEmpty()) {
+            lakeSeatNone.increment();
+            return Double.NaN;
+        }
+        lakeSeats.increment();
+        lakeSeatDrop.add(Math.round((water - low) * 10.0));
+        return low;
+    }
+
+    /**
+     * OUTLET_SEATS: of the lips a lake might stand at, the one under which it keeps the most of its water: the points
+     * that cannot run out under that lip and whose ground lies under the water it would hold, {@link #SEAT_UNDER}
+     * under the lip and no higher than {@code water}. Of two that keep as much, the higher. {@code keeps} is given the
+     * count of those points.
+     */
+    static float bestLip(Long2FloatOpenHashMap depth, double water, Long2FloatOpenHashMap lipOf, float[] lips, int[] keeps) {
+        float[] sorted = lips.clone();
+        Arrays.sort(sorted);
+        float best = Float.NaN;
+        int most = -1;
+        for (int c = 0; c < sorted.length; c++) {
+            if (c > 0 && sorted[c] == sorted[c - 1]) continue;
+            float lip = sorted[c];
+            double level = Math.min(water, lip - SEAT_UNDER);
+            int count = 0;
+            for (Long2FloatOpenHashMap.Entry e : depth.long2FloatEntrySet()) {
+                if (lipOf.get(e.getLongKey()) >= lip && water - e.getFloatValue() < level) count++;
+            }
+            if (count >= most) {
+                most = count;
+                best = lip;
+            }
+        }
+        keeps[0] = Math.max(most, 0);
+        return best;
+    }
+
+    /**
+     * OUTLET_SEATS: for every point a lake's water covers, the highest ground on the lowest way from it over the
+     * water's points to one beside {@code outs}: the level the water has to stand over to run out from there. A point
+     * with no such way is left out, and reads as infinity.
+     *
+     * @param depth how deep the water at {@code water} stands over each point it covers
+     */
+    static Long2FloatOpenHashMap sills(Long2FloatOpenHashMap depth, double water, LongOpenHashSet outs) {
+        Long2FloatOpenHashMap lip = new Long2FloatOpenHashMap();
+        lip.defaultReturnValue(Float.POSITIVE_INFINITY);
+        java.util.PriorityQueue<long[]> open = new java.util.PriorityQueue<>((a, b) -> {
+            int c = Float.compare(Float.intBitsToFloat((int) a[0]), Float.intBitsToFloat((int) b[0]));
+            return c != 0 ? c : Long.compare(a[1], b[1]);
+        });
+        for (Long2FloatOpenHashMap.Entry e : depth.long2FloatEntrySet()) {
+            long k = e.getLongKey();
+            int gi = (int) k, gk = (int) (k >>> 32);
+            boolean beside = false;
+            for (int di = -1; di <= 1 && !beside; di++) {
+                for (int dk = -1; dk <= 1 && !beside; dk++) {
+                    beside = (di != 0 || dk != 0) && outs.contains(ColumnCache.key(gi + di, gk + dk));
+                }
+            }
+            if (!beside) continue;
+            float g = (float) (water - e.getFloatValue());
+            lip.put(k, g);
+            open.add(new long[]{Float.floatToIntBits(g), k});
+        }
+        while (!open.isEmpty()) {
+            long[] top = open.poll();
+            float c = Float.intBitsToFloat((int) top[0]);
+            long k = top[1];
+            if (c > lip.get(k)) continue;
+            int gi = (int) k, gk = (int) (k >>> 32);
+            for (int di = -1; di <= 1; di++) {
+                for (int dk = -1; dk <= 1; dk++) {
+                    if (di == 0 && dk == 0) continue;
+                    long nk = ColumnCache.key(gi + di, gk + dk);
+                    if (!depth.containsKey(nk)) continue;
+                    float over = Math.max(c, (float) (water - depth.get(nk)));
+                    if (over >= lip.get(nk)) continue;
+                    lip.put(nk, over);
+                    open.add(new long[]{Float.floatToIntBits(over), nk});
+                }
+            }
+        }
+        return lip;
+    }
+
+    /** OUTLET_SEATS: lakes brought down to their lip; lakes left for want of a hollow of their own, or because little of them would be left. */
+    final LongAdder lakeSeats = new LongAdder(), lakeSeatNone = new LongAdder(), lakeSeatLost = new LongAdder(),
+            lakeSeatDrop = new LongAdder();
 
     /**
      * How far over the water a ridge between two parts of one lake may stand and still be cut through, in blocks: a low
@@ -1370,6 +1542,17 @@ final class RiverPieces {
      */
     private void damLeaks(DrainageLattice.Lake lake, LongOpenHashSet leaks, Long2FloatOpenHashMap depth, LongOpenHashSet dams) {
         if (leaks.isEmpty()) return;
+        it.unimi.dsi.fastutil.doubles.DoubleArrayList out = outletLines(lake);
+        long[] keys = leaks.toLongArray();
+        Arrays.sort(keys);
+        for (long k : keys) {
+            if (depth.containsKey(k)) continue;
+            if (!byOutlet(k, out)) dams.add(k);
+        }
+    }
+
+    /** The line from each member a lake's river leaves by to the node it runs on to: x, z, x, z for each. */
+    private it.unimi.dsi.fastutil.doubles.DoubleArrayList outletLines(DrainageLattice.Lake lake) {
         it.unimi.dsi.fastutil.doubles.DoubleArrayList out = new it.unimi.dsi.fastutil.doubles.DoubleArrayList();
         for (long m : lake.members) {
             long r = lat.receiver(m);
@@ -1379,19 +1562,18 @@ final class RiverPieces {
             out.add(lat.x(r));
             out.add(lat.z(r));
         }
-        long[] keys = leaks.toLongArray();
-        Arrays.sort(keys);
-        for (long k : keys) {
-            if (depth.containsKey(k)) continue;
-            double x = (int) k * (double) grid, z = (int) (k >>> 32) * (double) grid;
-            boolean outlet = false;
-            for (int i = 0; i < out.size() && !outlet; i += 4) {
-                double ax = out.getDouble(i), az = out.getDouble(i + 1), bx = out.getDouble(i + 2), bz = out.getDouble(i + 3);
-                // The water follows the outlet's valley out to the reach: points along the way out are the outlet's.
-                outlet = toSegment(x, z, ax, az, bx, bz) <= 2.5 * grid;
-            }
-            if (!outlet) dams.add(k);
+        return out;
+    }
+
+    /** Whether a grid point lies along one of a lake's {@link #outletLines}. */
+    private boolean byOutlet(long k, it.unimi.dsi.fastutil.doubles.DoubleArrayList out) {
+        double x = (int) k * (double) grid, z = (int) (k >>> 32) * (double) grid;
+        for (int i = 0; i < out.size(); i += 4) {
+            double ax = out.getDouble(i), az = out.getDouble(i + 1), bx = out.getDouble(i + 2), bz = out.getDouble(i + 3);
+            // The water follows the outlet's valley out to the reach: points along the way out are the outlet's.
+            if (toSegment(x, z, ax, az, bx, bz) <= 2.5 * grid) return true;
         }
+        return false;
     }
 
     private static double toSegment(double x, double z, double ax, double az, double bx, double bz) {
@@ -1566,6 +1748,8 @@ final class RiverPieces {
         static final byte STRAIT = 1, DAM = 2, TUNNEL = 3;
         private byte[] marks;
         private int dams;
+        /** OUTLET_SEATS: the lake was brought down to the lip its river leaves over; that river is laid finely. */
+        boolean seated;
         /** How far over the lake's water a raised part's stands at each point (LAKE_CASCADES); null where no part is raised. */
         private float[] lift;
         private Long2ObjectOpenHashMap<List<Cascade>> cascades;
@@ -2839,6 +3023,8 @@ final class RiverPieces {
     static final double OUTLET_NEAR = 16.0;
     /** The biggest fall from the held level outside the lake's water left where it is (LAKE_OUTLETS). */
     static final double OUTLET_FALL = 4.0;
+    /** OUTLET_SEATS: how many points a river out of a seated lake is laid on for each one of any other river's. */
+    static final int SEAT_FINE = 4;
 
     /**
      * As above, for the river out of {@code lake} when given (LAKE_OUTLETS): it keeps the lake's level, {@code wIn},
@@ -2869,7 +3055,12 @@ final class RiverPieces {
             cum[k] = cum[k - 1] + Math.hypot(path.get(k)[0] - path.get(k - 1)[0], path.get(k)[1] - path.get(k - 1)[1]);
         }
         double len = cum[m - 1];
-        int n = Math.max(1, (int) Math.ceil(len / (STEP * h)));
+        // OUTLET_SEATS: out of a lake seated at its lip the points lie a quarter as far apart. Past the lip the ground
+        // falls as it will, and the water is held a block under the banks at every point: on points a length apart it
+        // either hung over a drop that came between two of them or was taken down a length too soon.
+        int fine = lake != null && lake.seated ? SEAT_FINE : 1;
+        int n = Math.max(1, (int) Math.ceil(len * fine / (STEP * h)));
+        hold *= fine;
         double[] qx = new double[n + 1], qz = new double[n + 1], qw = new double[n + 1], qg = new double[n + 1];
         double[] qr = new double[n + 1];
         int seg = 0;
@@ -2938,8 +3129,9 @@ final class RiverPieces {
         // A fall out of the held level outside the lake's water (LAKE_OUTLETS): taken back into the lake. The water
         // between two points is read along the line between them, and held at the lake's level up to a point whose banks
         // then fell away, the river came down that length as a slope of water hung over the valley below (a lake on a
-        // shelf); the lake's own fall at its edge comes down instead.
-        if (lake != null) {
+        // shelf); the lake's own fall at its edge comes down instead. (Not out of a seated lake, OUTLET_SEATS: its water
+        // ends at its lip, and finely laid the river is under its banks all the way down from there.)
+        if (lake != null && fine == 1) {
             for (int q = n - 1; q >= 0; q--) {
                 // LAKE_LIPS: held is also a point still on its even way down from the lake's level (the banks have not
                 // taken it lower): the fall after it is as much the lake's shelf giving out.
@@ -2988,15 +3180,19 @@ final class RiverPieces {
         // A plunge pool at the foot of every fall: where the water has come down far in the last two points' length
         // and runs on about level, the bed is scoured deeper for a few points. Counted over two points, because a fall
         // no longer has to land inside one length; the water's own level is the pool's, only the floor goes down.
+        int pooled = -1 << 20;
         for (int q = 1; q <= n; q++) {
-            double fall = qw[Math.max(0, q - 2)] - qw[q];
+            double fall = qw[Math.max(0, q - 2 * fine)] - qw[q];
             if (fall < POOL_FALL * h) continue;
-            if (q < n && qw[q] - qw[q + 1] > fall * 0.5) continue;
+            if (q < n && qw[q] - qw[Math.min(n, q + fine)] > fall * 0.5) continue;
+            // Finely laid (OUTLET_SEATS), a fall is seen from every point of the two lengths after it: one pool to it.
+            if (fine > 1 && q - pooled < 2 * fine) continue;
+            pooled = q;
             double dig = Math.min(POOL_DIG * fall, shapes ? POOL_DIG_SHAPED : POOL_DIG_MAX * h);
             // Under a designed fall (Yellowstone's), a plunge pool half as deep as the fall is high.
             if (!Double.isNaN(ground.designedWater(qx[q], qz[q]))) dig = Math.min(DESIGNED_POOL * fall, DESIGNED_POOL_MAX);
             pools.increment();
-            for (int k = q; k <= Math.min(n, q + POOL_RUN - 1); k++) {
+            for (int k = q; k <= Math.min(n, q + POOL_RUN * fine - 1); k++) {
                 wide[k] = poolWide();
                 deeper[k] = Math.max(deeper[k], dig);
             }
@@ -3011,8 +3207,9 @@ final class RiverPieces {
             hws[q] = Math.max(HALF_MIN, half * narrow) * Math.max(wide[q], wide[q + 1]);
         }
         // No point narrower than its neighbours allow: a width comes down and goes back up gradually.
-        for (int q = 1; q < n; q++) hws[q] = Math.max(hws[q], hws[q - 1] / WIDTH_STEP);
-        for (int q = n - 2; q >= 0; q--) hws[q] = Math.max(hws[q], hws[q + 1] / WIDTH_STEP);
+        double widthStep = fine == 1 ? WIDTH_STEP : Math.pow(WIDTH_STEP, 1.0 / fine);
+        for (int q = 1; q < n; q++) hws[q] = Math.max(hws[q], hws[q - 1] / widthStep);
+        for (int q = n - 2; q >= 0; q--) hws[q] = Math.max(hws[q], hws[q + 1] / widthStep);
         if (shapes) steady(hws, step);
         for (int q = 0; q < n; q++) {
             double hw = hws[q];
