@@ -376,6 +376,7 @@ public final class CalderaPreview {
 
     private static void let(CalderaPreviewPacket scene) {
         STRUCK.remove(scene);
+        TAKEN_UP.remove(scene);
         BOMBS.remove(scene);
         CalderaShock.forget(scene);
         CalderaFallout.forget(scene);
@@ -420,11 +421,12 @@ public final class CalderaPreview {
     /** Bombs that have struck, per scene. */
     private static final Map<CalderaPreviewPacket, java.util.BitSet> STRUCK = new HashMap<>();
     /**
-     * Eruptions taken up again after a restart, until their bombs are next looked at. Which bombs had come down is kept
-     * in memory only: the ones that came down in the two seconds before the stop, and the ones in the air that had
-     * met high ground early, struck a second time, each with its bang and its scar.
+     * Eruptions taken up again after a restart, with how far in they were then, seconds. Which bombs had come down is
+     * kept in memory only: the ones that came down in the two seconds before the stop, and the ones in the air that had
+     * met high ground early, struck a second time, each with its bang and its scar, at once or when the land under
+     * them was next loaded.
      */
-    private static final java.util.Set<CalderaPreviewPacket> TAKEN_UP = new java.util.HashSet<>();
+    private static final Map<CalderaPreviewPacket, Double> TAKEN_UP = new HashMap<>();
 
     /**
      * The bombs striking the ground (calderaPreviewImpacts): where a bomb's arc meets the ground in a loaded chunk, the
@@ -450,7 +452,7 @@ public final class CalderaPreview {
             }
             if (scene != null) {
                 ACTIVE.put(level, scene);
-                TAKEN_UP.add(scene);
+                TAKEN_UP.put(scene, (level.getGameTime() - scene.startTick()) / 20.0);
                 CalderaGround.begin(level, scene.seed(), scene.origin());
                 broadcast(level, scene);
                 GeysersMod.LOGGER.info("Caldera eruption at {} taken up again, {} s in", scene.origin(),
@@ -488,8 +490,8 @@ public final class CalderaPreview {
         double ox = scene.origin().getX() + 0.5, oy = scene.origin().getY(), oz = scene.origin().getZ() + 0.5;
         // A summit's bombs fall on past their vent's height to the land below.
         double more = profile.fallMore();
-        // The first look at its bombs since it was taken up again: what is down by now came down before the stop.
-        boolean takenUp = TAKEN_UP.remove(scene);
+        // Taken up again after a restart: what was down by the last tick before the stop came down then.
+        Double takenUp = TAKEN_UP.get(scene);
         for (int n = 0; n < bombs.size(); n++) {
             CalderaScene.Bomb bomb = bombs.get(n);
             double t = seconds - bomb.start();
@@ -512,10 +514,10 @@ public final class CalderaPreview {
             double from = oy - scene.ventDropAt(bomb.start() - profile.ignitionSeconds());
             if (from + at[1] > ground && t <= bomb.flight() + more) continue;
             struck.set(n);
-            if (takenUp) {
-                // Down already a tick ago, the last the server ran before it stopped: it struck then.
-                double was = t - 0.05;
-                if (was > bomb.flight() + more || from + bomb.at(Math.min(was, bomb.flight() + more))[1] <= ground) continue;
+            if (takenUp != null) {
+                double was = takenUp - 0.05 - bomb.start();
+                if (was >= bomb.flight() * 0.5
+                        && (was > bomb.flight() + more || from + bomb.at(Math.min(was, bomb.flight() + more))[1] <= ground)) continue;
             }
             BlockPos landing = new BlockPos(column.getX(), ground, column.getZ());
             // On a building: what it hits and what stands round it comes down, what burns catches fire.
