@@ -650,8 +650,17 @@ public final class WorldgenRevision {
      * lake's own water holds the lake's level now, as it does for the river that runs on beside a lake (LAKE_OUTLETS).
      */
     public static final int LAKE_WAYS_HELD = 71;
+    /**
+     * A river comes into the river it joins leaning downstream (RiverPieces.slant). Its way in was laid to the nearest
+     * of that river's water, across the bank, and where the river's length in the cell starts beside the crossing it
+     * came by, that was the length's very start: a river that had run beside the one it joins, the same way, turned
+     * square across to it sixty blocks back from where the two would have met. Half of all joins came in at ninety
+     * degrees or more. Where the river it joins runs on far enough in the cell, the way in goes to a place further
+     * down it, to meet it at forty-five degrees or as near that as the cell gives.
+     */
+    public static final int SLANT_JOINS = 72;
     /** What a world made now gets. */
-    public static final int CURRENT = 71;
+    public static final int CURRENT = 72;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
