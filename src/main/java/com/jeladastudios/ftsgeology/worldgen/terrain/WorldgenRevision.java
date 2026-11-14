@@ -671,8 +671,18 @@ public final class WorldgenRevision {
      * and comes down the ground beyond as the ground falls.
      */
     public static final int OUTLET_SEATS = 73;
+    /**
+     * Two cells that both leave a wide river's curve meet at their crossing (RiverPieces.widePath). A wide river is
+     * drawn as one curve through some of its crossings and only near the others; a cell where that curve leaves the
+     * valley's floor draws the old way instead, between the curve's own points for its two crossings, so that it still
+     * meets a neighbour that kept the curve. Where the neighbour had left the curve too, both ran out of the valley to
+     * the curve's point and back: at -749,-219 on seed 12345 a river eleven blocks wide turned square, thirty blocks
+     * up the valley's side from the crossing both ways had been laid through. Where the curve's point stands near the
+     * crossing and blocks over it, such a pair now meets at the crossing itself, on the line the two cells share there.
+     */
+    public static final int VALLEY_MEETS = 74;
     /** What a world made now gets. */
-    public static final int CURRENT = 73;
+    public static final int CURRENT = 74;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

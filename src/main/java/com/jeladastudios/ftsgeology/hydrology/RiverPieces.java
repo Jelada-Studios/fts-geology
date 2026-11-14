@@ -187,6 +187,8 @@ final class RiverPieces {
     private final boolean waysHeld;
     /** OUTLET_SEATS: a lake that ran out past its own lip stands at the lip, its river laid finely down from it (relief world only). */
     private final boolean seats;
+    /** VALLEY_MEETS: two cells that both leave a wide river's curve meet at their crossing. */
+    private final boolean valleyMeets;
     /** Only short narrows between a lake's parts (SHORT_STRAITS): see {@link #STRAIT_LONG}. */
     private final boolean shortStraits;
     /** Rivers run on through a lake that is not drawn (CROSSED_DIMPLES): see {@link #underLake}. */
@@ -262,6 +264,8 @@ final class RiverPieces {
         this.seats = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
                 && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.OUTLET_SEATS);
+        this.valleyMeets = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.VALLEY_MEETS);
         this.areaMin = areaMin;
         // Eight grid steps to a cell. Every grid point is a read of the ground, and a finer grid made the rivers cost
         // several times what the lattice did; the ground itself is no finer than this in either world.
@@ -3802,6 +3806,62 @@ final class RiverPieces {
      * the old way is drawn, but between the curve's own crossing points, so the pieces still meet.
      */
     private List<double[]> widePath(Cell c, long u, long main, long r, double[] s, double[] e, double half) {
+        Wide w = wideCurve(u, main, r, s, e);
+        if (w == null) return null;
+        List<double[]> out = w.out();
+        if (w.clean()) {
+            curved.increment();
+            return out;
+        }
+        cornered.increment();
+        double[] s2 = out.get(0), e2 = out.get(out.size() - 1);
+        // VALLEY_MEETS: where the cell at a crossing that is no control leaves the curve too, the two old ways meet at
+        // the crossing itself, on the line the cells share there (heading); the curve's point for it lies wherever the
+        // curve ran, and both ways went out of the valley to it and back.
+        // Only where the curve's point stands near the crossing and up the valley's side from it: further off, or no
+        // higher, the old ways run by the curve's point as well as by the crossing, and moved to a crossing a long way
+        // from where they ran they were drawn straight across to it.
+        boolean sAt = valleyMeets && !w.sControl() && upTheSide(s2, s) && !keepsCurve(main);
+        boolean eAt = valleyMeets && !w.eControl() && upTheSide(e2, e) && !keepsCurve(r);
+        if (sAt) s2 = s;
+        if (eAt) e2 = e;
+        List<double[]> old = route(c, s2, e2, null);
+        if (old == null) return new ArrayList<>(List.of(s2, e2));
+        if (!round) return fit(c, old, null, null, half);
+        // The old way leaves and meets the crossings along the curve, as the next cell's piece of it does: left free, it
+        // set off towards its first point on the grid, back the way the river had come, and the two cells' pieces made
+        // a hairpin at the crossing.
+        return fit(c, old, sAt ? heading(main, u) : unit(out.get(0), out.get(1)),
+                eAt ? heading(u, r) : unit(out.get(out.size() - 2), out.get(out.size() - 1)), half);
+    }
+
+    /** VALLEY_MEETS: how near its crossing a curve's point has to stand, grid steps, and how far over it, blocks. */
+    private static final double MEET_NEAR = 4.0, MEET_OVER = 3.0;
+
+    /** Whether a curve's point for a crossing stands near the crossing and over it: up the side of the valley the crossing lies in. */
+    private boolean upTheSide(double[] point, double[] crossing) {
+        return Math.hypot(point[0] - crossing[0], point[1] - crossing[1]) <= MEET_NEAR * grid
+                && read(point[0], point[1]) - read(crossing[0], crossing[1]) >= MEET_OVER;
+    }
+
+    /** A wide river's curve through one cell as {@link #widePath} samples it, and whether it keeps to the floor and the cell. */
+    private record Wide(List<double[]> out, boolean clean, boolean sControl, boolean eControl) {}
+
+    /**
+     * Whether a river's node draws the wide curve through its own cell (VALLEY_MEETS): worked out as that node works it
+     * out, from the crossings it comes in and goes on by. False where it has no curve or leaves it for the old way.
+     */
+    private boolean keepsCurve(long v) {
+        if (!isRiver(v)) return false;
+        long[] ds = riverDonors(v, null);
+        long r = lat.receiver(v);
+        if (ds.length == 0 || r == Long.MIN_VALUE) return false;
+        Wide w = wideCurve(v, ds[0], r, handoff(ds[0], v), handoff(v, r));
+        return w != null && w.clean();
+    }
+
+    /** The curve of {@link #widePath} from a node's crossing in to its crossing out; null where it has none. */
+    private Wide wideCurve(long u, long main, long r, double[] s, double[] e) {
         if (!wide || controlShare(u) >= 1.0) return null;
         // The controls in flow order: up the biggest donors from the crossing in, the crossings in and out where they
         // are controls, then down the receivers from the crossing out.
@@ -3867,19 +3927,7 @@ final class RiverPieces {
             }
         }
         if (out.size() < 2) return null;
-        if (clean) {
-            curved.increment();
-            return out;
-        }
-        cornered.increment();
-        double[] s2 = out.get(0), e2 = out.get(out.size() - 1);
-        List<double[]> old = route(c, s2, e2, null);
-        if (old == null) return new ArrayList<>(List.of(s2, e2));
-        if (!round) return fit(c, old, null, null, half);
-        // The old way leaves and meets the crossings along the curve, as the next cell's piece of it does: left free, it
-        // set off towards its first point on the grid, back the way the river had come, and the two cells' pieces made
-        // a hairpin at the crossing.
-        return fit(c, old, unit(out.get(0), out.get(1)), unit(out.get(out.size() - 2), out.get(out.size() - 1)), half);
+        return new Wide(out, clean, sControl, eControl);
     }
 
     /** The direction from {@code a} to {@code b}; null where they are the same point. */
