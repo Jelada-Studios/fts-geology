@@ -85,6 +85,17 @@
       ]
     },
     {
+      "name": "DhDepthRow",
+      "type": "float",
+      "count": 4,
+      "values": [
+        -1.0,
+        -1.0,
+        -1.0,
+        0.0
+      ]
+    },
+    {
       "name": "DhDepthParams",
       "type": "float",
       "count": 4,

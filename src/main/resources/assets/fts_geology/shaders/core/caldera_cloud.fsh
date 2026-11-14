@@ -20,8 +20,9 @@ in vec3 worldRay;
 in vec2 screenUV;
 uniform sampler2D SceneDepth;
 uniform sampler2D SurfaceMask;
-uniform sampler2D DhDepth;     // Distant Horizons' far terrain's depth (late pass without a pack), when DhDepthParams.x is 1
+uniform sampler2D DhDepth;     // Distant Horizons' far terrain's depth (the late passes), when DhDepthParams.x is 1
 uniform vec4 DhDepthParams;    // on, its near and far planes in blocks, 1 if its depth is reversed (near 1, far 0)
+uniform vec4 DhDepthRow;       // its projection's rows for the depth: clip z = x * z + y, clip w = z * z + w (view z)
 uniform sampler2D CoarseMask;  // the ground some six kilometres round the vent, coarsely, centred on it
 uniform sampler3D Noise;
 uniform sampler3D DetailNoise;   // the finest billows, for the lobes' edges (CloudNoise.buildDetail)
@@ -129,6 +130,19 @@ float footprint;
 // The flow where the march's sample lies, worked out once for it and used by its steps to the sun and its halvings
 // too: the flow changes over kilometres, those steps lie within a few hundred blocks.
 vec3 flowNow;
+// How far the lobes' pattern is pushed aside where the march's sample lies, units; worked out once for it, as the
+// flow is. The big and the middle lobes are read from a cube that holds four of them a side and repeats: under an
+// umbrella some kilometres across the same four lobes stood in rows to the horizon, every 400 blocks and every 175.
+// Pushed aside by a slow field of its own (the cube's smooth noise read at a kilometre's scale), each stretch of the
+// cloud reads another part of the cube, and the lobes come out wider here and narrower there.
+vec3 warpNow;
+
+// The push at p (warpNow): two of the cube's smooth values, read coarsely where the reads lie close together.
+vec3 warpAt(vec3 p) {
+    vec4 n = textureLod(Noise, p * (0.036 * LobeScale) + vec3(Seed * 3.1, Seed * 1.7, Seed * 2.3), 2.0);
+    vec2 w = vec2(n.a, n.r) - 0.5;
+    return vec3(w.x, 0.5 * (w.x - w.y), w.y) * (2.0 / LobeScale);
+}
 
 vec4 flowClock(int k) {
     return k == 0 ? FlowBig : k == 1 ? FlowMid : k == 2 ? FlowSmall : FlowFine;
@@ -400,6 +414,8 @@ float dust;     // kept for the albedo below; the wave raises no dust in the vol
 // so the flanks it runs down are not left clear where the coarse ground lies under them.
 bool hitKnown = false;
 vec3 hitAt = vec3(0.0);
+// Whether this pixel is known to be sky all the way out: the game's depth and the far terrain's both say so.
+bool skyKnown = false;
 
 // All shapes together; lowWeight is how much of it is the current on the ground rather than a column.
 float shapeAt(vec3 p, out float e, out float lowWeight, out float ground, out float size) {
@@ -477,9 +493,10 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
     float level = lobeLevel(quality);
     // A smaller eruption's billows finer in the unit (LobeScale), as near as they are seen.
     float lobe = fine * LobeScale;
-    float big = flowLobes(0, p * (0.42 * lobe) + vec3(Seed, 0.0, Seed * 0.7), flow * (0.8 * 0.42 * lobe), level);
+    vec3 pw = p + warpNow;
+    float big = flowLobes(0, pw * (0.42 * lobe) + vec3(Seed, 0.0, Seed * 0.7), flow * (0.8 * 0.42 * lobe), level);
     float mid = quality < 0 ? LOBE_MEAN
-            : flowLobes(1, TURN * (p * lobe) + vec3(0.37, Seed, 0.11), TURN * (flow * (1.35 * lobe)), level);
+            : flowLobes(1, TURN * (pw * lobe) + vec3(0.37, Seed, 0.11), TURN * (flow * (1.35 * lobe)), level);
     // The middle lobes swell and sink back, at a phase that runs out from each big lobe's middle: the surface
     // boils, new lobes pushing up where the last ones sank. No extra read of the noise.
     float swell = 1.0 + 0.18 * sin(Clock.x * 0.21 + big * 8.0 + Seed * 6.283);
@@ -664,12 +681,21 @@ vec3 pointAtDepth(float depth) {
     return (ViewToWorld * vec4(view.xyz / view.w, 0.0)).xyz / UnitBlocks;
 }
 
-// The same for Distant Horizons' depth, drawn with its own near and far planes (DhDepthParams): the distance straight
-// ahead from its depth (which runs with one over the distance, near 0 and far 1, or the other way reversed), then along
-// this pixel's way.
+// The distance straight ahead of the eye at one of Distant Horizons' depths, worked back through its own projection
+// (DhDepthRow: what its third and fourth rows hold for the depth and the one). Whatever its planes are and whichever
+// way its depth runs: read off the near and far planes it reports, by the usual formula, every far mountain came out
+// some four hundred blocks off, and the ash that lay on it was looked for there and not found.
+float dhAhead(float depth) {
+    float ndc = depth * 2.0 - 1.0;
+    float under = ndc * DhDepthRow.z - DhDepthRow.x;
+    if (abs(under) < 1.0e-7) return 1.0e7;
+    return max(-(DhDepthRow.y - ndc * DhDepthRow.w) / under, 0.0);
+}
+
+// The same for Distant Horizons' depth, drawn with its own projection: the distance straight ahead from its depth
+// (dhAhead), then along this pixel's way.
 vec3 pointAtDhDepth(float depth) {
-    float n = DhDepthParams.y, f = DhDepthParams.z;
-    float ahead = DhDepthParams.w > 0.5 ? n * f / (n + depth * (f - n)) : n * f / (f - depth * (f - n));
+    float ahead = dhAhead(depth);
     vec4 view = InverseProjection * vec4(screenUV * 2.0 - 1.0, 1.0, 1.0);
     vec3 way = view.xyz / view.w;
     return (ViewToWorld * vec4(way * (ahead / max(-way.z, 1e-4)), 0.0)).xyz / UnitBlocks;
@@ -798,6 +824,7 @@ void main() {
     sunDir = normalize(SunDir);
     nightness = 1.0 - sat(dot(SunColor, vec3(0.33)) * 1.6);
     flowNow = vec3(0.0);
+    warpNow = vec3(0.0);
     footprint = 0.0;
     vec3 ray = normalize(worldRay);
     float far = 60.0;
@@ -826,6 +853,13 @@ void main() {
             // Its far end (1, or 0 reversed): sky, which the sky pass drew.
             if (DhDepthParams.w > 0.5 ? dh <= 0.000001 : dh >= 0.999999) discard;
             far = length(pointAtDhDepth(dh));
+        } else if (DhDepthParams.x > 0.5) {
+            // Under a shader pack (pass 2, the whole cloud in one): the far terrain's depth as the pack's pipeline
+            // keeps it. Where it shows terrain the ray ends there; where it shows none either, the ray is known to
+            // clear the land, and the coarse ground has no say in where the ash stops.
+            float dh = texelFetch(DhDepth, ivec2(screenUV * vec2(textureSize(DhDepth, 0))), 0).r;
+            if (DhDepthParams.w > 0.5 ? dh <= 0.000001 : dh >= 0.999999) skyKnown = true;
+            else far = length(pointAtDhDepth(dh));
         }
         // A summit's current on the surface this ray meets (a smaller unit than the caldera's).
         if (far < 59.0 && UnitBlocks < 999.0) {
@@ -882,7 +916,7 @@ void main() {
     // Where no depth says what the ray meets (the sky pass; the sky, or terrain drawn by others past the game's own, under
     // a shader pack), the ground known coarsely stops it: past a far village, under the hills, nothing of the current
     // behind them is laid over them.
-    bool blind = far >= 59.0;
+    bool blind = far >= 59.0 && !skyKnown;
     // Where the ray ends on terrain the ground is that terrain's for its last stretch (shapeAt), whatever the coarse
     // ground says further back. A stride worked out from the coarse ground, a hundred blocks under a cone's flank,
     // carried the march clean past that stretch: the current was never found lying on the far flank it ran down, and
@@ -930,6 +964,7 @@ void main() {
         // the sample: deeper in they would change a shade hidden under the samples in front of it.
         int quality = at < Quality.z && transmittance > 0.35 ? 2 : 1;
         flowNow = flowAt(p, lowWeight);
+        warpNow = warpAt(p);
         // The angle a pixel of the ash's picture spans, about, times the distance.
         footprint = at * 2.0 * RayScale.y / max(HalfSize.y, 1.0);
         float d = density(p, sd, size, e, lowWeight, groundY, quality, fire, shell);

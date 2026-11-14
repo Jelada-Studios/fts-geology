@@ -440,10 +440,13 @@ public final class ClientCalderaPreview {
         }
         shader.setSampler("SceneDepth", depth);
         // Distant Horizons' far terrain, not in the game's depth: the late pass lays the ash in front of it too.
-        float[] dh = afterLevel && !shaderPack ? com.jeladastudios.ftsgeology.compat.dh.DhDepth.now() : null;
+        // Distant Horizons' far terrain's depth: its own, or under a shader pack the one the pack's pipeline keeps.
+        float[] dh = !afterLevel ? null : shaderPack ? com.jeladastudios.ftsgeology.compat.dh.OculusDhDepth.now()
+                : com.jeladastudios.ftsgeology.compat.dh.DhDepth.now();
         shader.setSampler("DhDepth", dh != null ? (int) dh[0] : depth);
         shader.safeGetUniform("DhDepthParams").set(dh != null ? 1f : 0f, dh != null ? dh[1] : 0f, dh != null ? dh[2] : 1f,
                 dh != null ? dh[3] : 0f);
+        if (dh != null) shader.safeGetUniform("DhDepthRow").set(dh[4], dh[5], dh[6], dh[7]);
         try {
             // A second cloud's march is timed apart and counted with the first's: the one budget covers both.
             int timed = (afterLevel ? 1 : 0) + (last ? 0 : 2);
@@ -475,6 +478,7 @@ public final class ClientCalderaPreview {
         blit.setSampler("DhDepth", dh != null ? (int) dh[0] : depth);
         blit.safeGetUniform("DhDepthParams").set(dh != null ? 1f : 0f, dh != null ? dh[1] : 0f, dh != null ? dh[2] : 1f,
                 dh != null ? dh[3] : 0f);
+        if (dh != null) blit.safeGetUniform("DhDepthRow").set(dh[4], dh[5], dh[6], dh[7]);
         blit.safeGetUniform("InverseProjection").set(INVERSE_PROJECTION);
         blit.safeGetUniform("HalfSize").set((float) half.width, (float) half.height);
         // The depth-aware upsample only in the game's own late pass: under a shader pack the ash's edges stay as they were.

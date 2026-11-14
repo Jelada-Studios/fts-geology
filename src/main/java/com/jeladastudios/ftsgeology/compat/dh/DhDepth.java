@@ -28,6 +28,12 @@ public final class DhDepth {
     /** The planes Distant Horizons last drew with, blocks, and when (System.nanoTime). */
     private static volatile float near, far;
     private static volatile long drawnAt;
+    /**
+     * Its projection's rows for the depth, as it last drew: clip z = a * z + b, clip w = c * z + d of the view's z; null
+     * where its matrix was not a perspective that could be read. The depth is worked back through these: by the planes
+     * above and the usual formula a far mountain came out some four hundred blocks off, wherever it stood.
+     */
+    private static volatile float[] row;
     /** What the last asking came to, in a few words, for the clouds' timings in the log. */
     private static volatile String state = "not asked";
 
@@ -37,8 +43,9 @@ public final class DhDepth {
     }
 
     /**
-     * Its depth now: {GL texture id, near plane, far plane, 1 if reversed (near 1, far 0) else 0}, or null when there is
-     * none to read (not installed, not drawing).
+     * Its depth now: {GL texture id, near plane, far plane, 1 if reversed (near 1, far 0) else 0, and its projection's
+     * four numbers for the depth (the shaders' DhDepthRow)}, or null when there is none to read (not installed, not
+     * drawing).
      */
     public static float[] now() {
         if (present == null) present = ModList.get().isLoaded("distanthorizons");
@@ -65,6 +72,7 @@ public final class DhDepth {
                     public void beforeRender(DhApiCancelableEventParam<DhApiRenderParam> event) {
                         near = event.value.nearClipPlane;
                         far = event.value.farClipPlane;
+                        row = rowOf(event.value.dhProjectionMatrix);
                         drawnAt = System.nanoTime();
                     }
                 });
@@ -83,8 +91,22 @@ public final class DhDepth {
             // The depth in the texture runs with 1/distance either way (whatever its clip range): only which end is near
             // matters.
             float reversed = proxy.getDepthDirection() == EDhApiDepthDirection.REVERSE_Z ? 1f : 0f;
-            state = "read, planes " + n + " to " + f + (reversed > 0 ? ", reversed" : "");
-            return new float[]{texture.payload, n, f, reversed};
+            float[] r = row;
+            if (r == null) return none("its projection could not be read");
+            state = "read, planes " + n + " to " + f + (reversed > 0 ? ", reversed" : "") + ", depth row " + r[0] + " " + r[1]
+                    + " " + r[2] + " " + r[3];
+            return new float[]{texture.payload, n, f, reversed, r[0], r[1], r[2], r[3]};
+        }
+
+        /**
+         * The four numbers of a perspective's matrix that turn the view's z into a depth, whichever way round the
+         * matrix names its rows and columns: the one that carries the -1 of the divide tells.
+         */
+        private static float[] rowOf(com.seibel.distanthorizons.api.objects.math.DhApiMat4f m) {
+            if (m == null) return null;
+            if (Math.abs(m.m32 + 1f) < 1e-4f && Math.abs(m.m23 + 1f) > 1e-4f) return new float[]{m.m22, m.m23, m.m32, m.m33};
+            if (Math.abs(m.m23 + 1f) < 1e-4f && Math.abs(m.m32 + 1f) > 1e-4f) return new float[]{m.m22, m.m32, m.m23, m.m33};
+            return null;
         }
 
         private static float[] none(String why) {

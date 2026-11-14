@@ -106,7 +106,8 @@ public final class CloudBudget {
                         "Eruption cloud: {} ms a frame on the graphics card, picture at {} of its quality's size; "
                                 + "Distant Horizons' far terrain depth: {}",
                         String.format(java.util.Locale.ROOT, "%.2f", lastMs), String.format(java.util.Locale.ROOT, "%.2f", scale),
-                        com.jeladastudios.ftsgeology.compat.dh.DhDepth.state());
+                        ShaderWater.packInUse() ? com.jeladastudios.ftsgeology.compat.dh.OculusDhDepth.state()
+                                : com.jeladastudios.ftsgeology.compat.dh.DhDepth.state());
             }
         }
         pending = 0;
