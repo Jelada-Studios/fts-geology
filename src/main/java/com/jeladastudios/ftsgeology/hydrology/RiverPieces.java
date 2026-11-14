@@ -181,6 +181,8 @@ final class RiverPieces {
     private final boolean outlets;
     /** LAKE_LIPS: a lake's outflow leaves at the lake's level and ramps down through its shelf (relief world only). */
     private final boolean lips;
+    /** LAKE_WAYS_HELD: a lake's way out is held at the lake's level by the lake's own water beside it. */
+    private final boolean waysHeld;
     /** Only short narrows between a lake's parts (SHORT_STRAITS): see {@link #STRAIT_LONG}. */
     private final boolean shortStraits;
     /** Rivers run on through a lake that is not drawn (CROSSED_DIMPLES): see {@link #underLake}. */
@@ -246,6 +248,8 @@ final class RiverPieces {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CROSSED_DIMPLES);
         this.dryLakeWays = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.DRY_LAKE_WAYS);
+        this.waysHeld = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_WAYS_HELD);
         this.lips = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
                 && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_LIPS);
@@ -464,7 +468,11 @@ final class RiverPieces {
                 intoLake(path, mask);
                 java.util.Collections.reverse(path);
                 double w = mask.water;
-                List<RiverNetwork.Point> pts = tag(lay(fit(c, path, null, null, halfFor(lat.area(m))), w, w, w, FROM_LAKE, halfFor(lat.area(m)), JOIN, w, 0), m);
+                // Held at the lake's level by the lake's own water beside it (LAKE_WAYS_HELD): the banks of its first
+                // points are places in the lake, and read as the lake's bed they let the way down to the bed at the
+                // lake's edge, under the river that takes it on at the lake's level.
+                List<RiverNetwork.Point> pts = tag(lay(fit(c, path, null, null, halfFor(lat.area(m))), w, w, w, FROM_LAKE,
+                        halfFor(lat.area(m)), JOIN, w, w, 0, null, false, waysHeld ? mask : null), m);
                 out.addAll(pts);
                 segments(pts, segs);
                 joins.increment();
