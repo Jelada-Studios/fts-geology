@@ -641,8 +641,17 @@ public final class WorldgenRevision {
      * as a wall of rock across the lake's floor.
      */
     public static final int LAKE_APRONS = 70;
+    /**
+     * A lake's way out to the river that takes its water on stands at the lake's level where it leaves the lake
+     * (RiverPieces, the lake's own cell). The banks that hold a way's water up are read beside it, and beside the first of a lake's way
+     * out lies the lake itself: read as its bed, blocks under its water, the "bank" let the way's water down to the bed
+     * at the lake's very edge, and it ran on that low to the river, which starts at the lake's level: the water stepped
+     * down out of the lake and climbed again some fifty blocks on, by as much as nine blocks. A bank's place in the
+     * lake's own water holds the lake's level now, as it does for the river that runs on beside a lake (LAKE_OUTLETS).
+     */
+    public static final int LAKE_WAYS_HELD = 71;
     /** What a world made now gets. */
-    public static final int CURRENT = 70;
+    public static final int CURRENT = 71;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
