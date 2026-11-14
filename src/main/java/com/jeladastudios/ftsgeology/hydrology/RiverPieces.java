@@ -488,9 +488,9 @@ final class RiverPieces {
         } else {
             boolean[] broad = ways == null ? wet : broadWater(c, wet, mask, ways, segs);
             for (long d : riverDonors(m, lake)) {
-                join(c, d, m, segs, out, local, ways != null && halfFor(lat.area(d)) >= WAY_HALF ? broad : wet, mask.water, mask, hop, 0, 0);
+                join(c, d, m, segs, out, local, ways != null && halfFor(lat.area(d)) >= WAY_HALF ? broad : wet, mask.water, mask, hop, 0, 0, Long.MIN_VALUE);
             }
-            if (ways != null) for (long d : ways.into(m)) join(c, d, m, segs, out, local, broad, mask.water, mask, hop, 0, 0);
+            if (ways != null) for (long d : ways.into(m)) join(c, d, m, segs, out, local, broad, mask.water, mask, hop, 0, 0, Long.MIN_VALUE);
         }
         // A raised part's cascade over the ridge down to the main part (LAKE_CASCADES), or its cave under it in karst.
         for (Cascade k : mask.cascadesOf(m)) {
@@ -715,7 +715,7 @@ final class RiverPieces {
         });
         for (long d : boxed) {
             if (!segs.isEmpty()) {
-                join(c, d, m, segs, out, local, null, 0, null, false, 0, 0);
+                join(c, d, m, segs, out, local, null, 0, null, false, 0, 0, Long.MIN_VALUE);
                 continue;
             }
             End from = end(d, local);
@@ -1730,7 +1730,7 @@ final class RiverPieces {
         List<double[]> segs = new ArrayList<>();
         for (long d : ds) {
             int before = out.size();
-            join(c, d, s, segs, out, local, wet, lat.sea, null, false, 0, 0);
+            join(c, d, s, segs, out, local, wet, lat.sea, null, false, 0, 0, Long.MIN_VALUE);
             mouths.increment();
             if (out.size() > before) {
                 List<RiverNetwork.Point> cut = inlet(out.get(out.size() - 1));
@@ -2058,7 +2058,31 @@ final class RiverPieces {
     /** Where a river that comes in ends: its water, its width and how far down its river it is. */
     private record End(double water, double half, double length) {}
 
+    /** The ends of the courses of the nodes whose joins are being brought in on this thread (SLANT_JOINS): see slantOn. */
+    private final ThreadLocal<Long2ObjectOpenHashMap<End>> building = ThreadLocal.withInitial(Long2ObjectOpenHashMap::new);
+    /**
+     * More cells a way being fitted may lie in: the node's a join runs on into, and a riverless cell whose corner lies
+     * between (SLANT_JOINS). Filled by {@link #slantOn}, emptied by {@link #join} once the way is fitted.
+     */
+    private final ThreadLocal<List<Cell>> alsoIn = ThreadLocal.withInitial(ArrayList::new);
+
+    private static boolean inAny(List<Cell> cells, double x, double z) {
+        for (Cell c : cells) if (c.contains(x, z)) return true;
+        return false;
+    }
+
+    /** Where a course ends, as {@link #end} reads it off a node's lengths. */
+    private static End endOf(List<RiverNetwork.Point> pts) {
+        RiverNetwork.Point last = null;
+        for (RiverNetwork.Point p : pts) if (p.kind() == CHANNEL) last = p;
+        if (last == null) return null;
+        return new End(last.waterEnd(), last.halfWidth(),
+                last.fromHead() + Math.hypot(last.ex() - last.x(), last.ez() - last.z()));
+    }
+
     private End end(long d, Long2ObjectOpenHashMap<RiverNetwork.Point[]> local) {
+        End known = building.get().get(d);
+        if (known != null) return known;
         if (underLake(d)) {
             LakeMask mask = maskOf(d);
             if (mask == null) return null;
@@ -2078,11 +2102,15 @@ final class RiverPieces {
                 last.fromHead() + Math.hypot(last.ex() - last.x(), last.ez() - last.z()));
     }
 
-    private RiverNetwork.Point[] channel(long u, Long2ObjectOpenHashMap<RiverNetwork.Point[]> local) {
-        channels.increment();
+    /**
+     * A river node's own course through its cell, from where its main river comes in to where it runs on: the lengths
+     * before any other river is brought in to them. {@code mainOf} is given the river it takes its start from, or
+     * MIN_VALUE at a source. Apart from the rest of {@link #channel} so that a river joining at the very end of one
+     * node's course can be shown the course of the node after (SLANT_JOINS).
+     */
+    private List<RiverNetwork.Point> course(long u, long r, long[] ds, Long2ObjectOpenHashMap<RiverNetwork.Point[]> local,
+                                            long[] mainOf) {
         double fu = level(u);
-        long r = lat.receiver(u);
-        long[] ds = riverDonors(u, null);
         // Where the water comes in: the biggest of the rivers above, and the lowest water any of them brings.
         long main = Long.MIN_VALUE;
         double wIn = fu - 1.0, lenIn = 0;
@@ -2127,9 +2155,20 @@ final class RiverPieces {
         int[] on = {0};
         LakeMask outOf = outlets && main != Long.MIN_VALUE ? outletLake(main, on) : null;
         boolean carry = outOf != null && on[0] < OUTLET_CARRY && r != Long.MIN_VALUE && isRiver(r);
-        List<RiverNetwork.Point> pts = tag(lay(path, tS, tE, wIn, lenIn, halfFor(lat.area(u)), CHANNEL, least,
+        mainOf[0] = main;
+        return tag(lay(path, tS, tE, wIn, lenIn, halfFor(lat.area(u)), CHANNEL, least,
                 heldOnly && r != Long.MIN_VALUE && isRiver(r) ? heldBelow(r) : least,
                 main != Long.MIN_VALUE && underLake(main) ? LAKE_HOLD : 0, outOf, carry), u);
+    }
+
+    private RiverNetwork.Point[] channel(long u, Long2ObjectOpenHashMap<RiverNetwork.Point[]> local) {
+        channels.increment();
+        long r = lat.receiver(u);
+        long[] ds = riverDonors(u, null);
+        long[] mainOf = new long[1];
+        List<RiverNetwork.Point> pts = course(u, r, ds, local, mainOf);
+        long main = mainOf[0];
+        Cell c = cell(u);
         if (main == Long.MIN_VALUE) eye(pts);
         // A river whose own length reaches the shore before it runs into the sea's node comes up to the sea floor in it
         // (MOUTH_RAMPS); one whose shore lies further on is brought up in the sea's node (see sea).
@@ -2154,9 +2193,18 @@ final class RiverPieces {
         int course = segs.size();
         double courseHalf = 0;
         for (RiverNetwork.Point p : pts) if (p.kind() == CHANNEL) courseHalf = Math.max(courseHalf, p.halfWidth());
-        for (long d : ds) {
-            if (d == main) continue;
-            join(c, d, u, segs, pts, local, null, 0, null, false, course, courseHalf);
+        // While the others are brought in, this node's own end is known to whoever asks (see slantOn).
+        long onTo = slantJoins && r != Long.MIN_VALUE && isRiver(r)
+                && !(lat.soluble(r) && lat.area(r) <= Karst.SINK_AREA_MAX) ? r : Long.MIN_VALUE;
+        Long2ObjectOpenHashMap<End> known = building.get();
+        if (slantJoins) known.put(u, endOf(pts));
+        try {
+            for (long d : ds) {
+                if (d == main) continue;
+                join(c, d, u, segs, pts, local, null, 0, null, false, course, courseHalf, onTo);
+            }
+        } finally {
+            if (slantJoins) known.remove(u);
         }
         // Through soluble rock the river may sink here and run on in a cave to the end of the cell.
         tunnel(u, r, main, ds, pts, local);
@@ -2206,7 +2254,7 @@ final class RiverPieces {
      */
     private void join(Cell c, long d, long owner, List<double[]> segs, List<RiverNetwork.Point> out,
                       Long2ObjectOpenHashMap<RiverNetwork.Point[]> local, boolean[] wet, double wetWater,
-                      LakeMask lake, boolean hop, int course, double courseHalf) {
+                      LakeMask lake, boolean hop, int course, double courseHalf, long onTo) {
         End from = end(d, local);
         if (from == null) return;
         double[] s = handoff(d, owner);
@@ -2266,14 +2314,22 @@ final class RiverPieces {
         // Into a river's own course, leaning downstream (SLANT_JOINS); where the way is not moved, as it was.
         double[] lean = !ontoWater && snap != null && slantJoins && course > 0
                 ? slant(c, path, segs, course, courseHalf, from.half(), from.water()) : null;
+        // Where this cell's course gives no place for it, on the course of the node the river runs on to.
+        if (lean == null && !ontoWater && snap != null && slantJoins && course > 0 && onTo != Long.MIN_VALUE) {
+            lean = slantOn(c, path, segs, course, courseHalf, from.half(), from.water(), d, owner, onTo, local);
+        }
         if (lean != null) endWater = lean[2];
         if (!ontoWater && entries && lean == null) steer(c, path, segs);
         // The way it leaves the crossing is the way its own channel reached it (EASY_ENTRIES). Its channel in its own
         // cell ends on the heading shared along the river's chord (heading); the way on from there set out along the
         // lattice's step (across), and where the two differed the river turned a corner on the crossing itself, half a
         // right angle and more on a river that ran beside the one it joins before turning in to it.
-        path = fit(c, path, easyEntries ? heading(d, owner) : across(d, owner),
-                lean == null ? null : new double[]{lean[0], lean[1]}, from.half());
+        try {
+            path = fit(c, path, easyEntries ? heading(d, owner) : across(d, owner),
+                    lean == null ? null : new double[]{lean[0], lean[1]}, from.half());
+        } finally {
+            alsoIn.get().clear();
+        }
         double most = Math.min(from.water(), endWater);
         List<RiverNetwork.Point> pts = tag(lay(path, from.water(), most, from.water(), from.length(), from.half(), JOIN, endWater,
                 endWater, 0, null, false, onWay(d) ? lake : null), whose(d, owner));
@@ -2304,7 +2360,7 @@ final class RiverPieces {
     static final double SLANT_OVER = 60.0, SLANT_TO = 45.0, SLANT_MOST = 55.0;
     /** How far over its own water the ground on the moved way may stand, blocks at the normal world's layout. */
     private static final double SLANT_RISE = 6.0;
-    private final LongAdder slanted = new LongAdder();
+    private final LongAdder slanted = new LongAdder(), slantedOn = new LongAdder();
 
     /**
      * Moves the end of a river's way in so that it meets the river it joins leaning downstream (SLANT_JOINS). The way
@@ -2354,6 +2410,88 @@ final class RiverPieces {
         path.add(new double[]{foot[0], foot[1]});
         slanted.increment();
         // In along the line it came by and the river's own, half and half: the curve bends into the flow at the end.
+        double ox = (foot[0] - s[0]) / len + foot[3], oz = (foot[1] - s[1]) / len + foot[4], ol = Math.hypot(ox, oz);
+        return new double[]{ox / ol, oz / ol, foot[2]};
+    }
+
+    /**
+     * As {@link #slant}, for a way in that meets the cell's course at its very end: the place it is moved to lies on
+     * the course of the node the river runs on to. A lesser river that comes into a cell by the corner the greater one
+     * leaves it by has none of that river's course left in the cell to lean into, and turned square across to its last
+     * point: the commonest of the right-angled joins that were left. The course of the node after is worked out here
+     * as that node will work it out (the ends of the nodes being built are known to it, see {@code building}), and the
+     * way runs from its crossing over the cells' edge to a place on that course.
+     *
+     * <p>Only where the way would not have been moved in its own cell; only on to a river's node of open ground (no
+     * lake or sea, nor a modest river over soluble rock, which may sink); the way in the two cells and clear of both courses for
+     * its first half, the ground along it no higher over its water than in {@link #slant}. The node after is a
+     * neighbour, so what is drawn stays within the two lattice cells of this node a river's lengths are looked for in.</p>
+     */
+    private double[] slantOn(Cell c, List<double[]> path, List<double[]> segs, int course, double courseHalf, double half,
+                             double water, long d, long owner, long onTo,
+                             Long2ObjectOpenHashMap<RiverNetwork.Point[]> local) {
+        if (path.size() < 2 || course < 1) return null;
+        double[] s = path.get(0), e = path.get(path.size() - 1);
+        int at = nearestSeg(segs, segs.size(), e[0], e[1]);
+        if (at < 0 || at >= course) return null;
+        double[] p = path.get(path.size() - 2);
+        for (int i = path.size() - 2; i >= 0; i--) {
+            p = path.get(i);
+            if (Math.hypot(p[0] - e[0], p[1] - e[1]) >= ENTRY_READ * grid) break;
+        }
+        double[] sg = segs.get(at);
+        double sx = sg[2] - sg[0], sz = sg[3] - sg[1], sl2 = sx * sx + sz * sz;
+        if (sl2 < 1e-9) return null;
+        if (angle(e[0] - p[0], e[1] - p[1], sx, sz) <= SLANT_OVER) return null;
+        double t = Math.max(0, Math.min(1, ((e[0] - sg[0]) * sx + (e[1] - sg[1]) * sz) / sl2));
+        // The course of the node after, as it will be laid, joined on to this one's.
+        List<RiverNetwork.Point> next = course(onTo, lat.receiver(onTo), riverDonors(onTo, null), local, new long[1]);
+        List<double[]> on = new ArrayList<>(segs.subList(0, course));
+        double nextHalf = courseHalf;
+        for (RiverNetwork.Point q : next) {
+            if (q.kind() != CHANNEL) continue;
+            on.add(new double[]{q.x(), q.z(), q.ex(), q.ez(), q.water(), q.waterEnd()});
+            nextHalf = Math.max(nextHalf, q.halfWidth());
+        }
+        if (on.size() == course) return null;
+        double[] foot = slantFoot(s[0], s[1], on, on.size(), at, t, grid, Math.max(2.0 * grid, nextHalf), 3.0 * grid);
+        if (foot == null) return null;
+        // The cells the way may lie in beside this one: the node's it runs on into, and, found only when a place on the
+        // way lies in neither, the cells that touch both whose corner may lie between: the lesser river's own, or one
+        // with no river, lake or sea in it for the way to cross.
+        List<Cell> also = alsoIn.get();
+        also.clear();
+        also.add(cell(onTo));
+        boolean looked = false;
+        double len = Math.hypot(foot[0] - s[0], foot[1] - s[1]);
+        int n = Math.max(2, (int) Math.ceil(len / grid));
+        double top = water + SLANT_RISE * h, clear = nextHalf + half;
+        boolean good = true;
+        for (int k = 1; k < n && good; k++) {
+            double qx = s[0] + (foot[0] - s[0]) * k / n, qz = s[1] + (foot[1] - s[1]) * k / n;
+            if (!c.contains(qx, qz) && !inAny(also, qx, qz)) {
+                if (!looked) {
+                    looked = true;
+                    for (int slot = 0; slot < 8; slot++) {
+                        long v = DrainageLattice.step(owner, slot);
+                        if (v == onTo || Math.abs(DrainageLattice.ki(v) - DrainageLattice.ki(onTo)) > 1
+                                || Math.abs(DrainageLattice.kj(v) - DrainageLattice.kj(onTo)) > 1) continue;
+                        if (v == d || !takesRivers(v)) also.add(cell(v));
+                    }
+                }
+                if (!inAny(also, qx, qz)) good = false;
+            }
+            if (good && read(qx, qz) > top) good = false;
+            if (good && 2 * k < n && (distToSegs(on, qx, qz) < clear || distToSegs(segs, qx, qz) < clear)) good = false;
+        }
+        if (!good) {
+            also.clear();
+            return null;
+        }
+        path.clear();
+        path.add(s);
+        path.add(new double[]{foot[0], foot[1]});
+        slantedOn.increment();
         double ox = (foot[0] - s[0]) / len + foot[3], oz = (foot[1] - s[1]) / len + foot[4], ol = Math.hypot(ox, oz);
         return new double[]{ox / ol, oz / ol, foot[2]};
     }
@@ -3366,7 +3504,7 @@ final class RiverPieces {
                 double h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
                 double x = h00 * a[0] + h10 * ta[0] + h01 * b[0] + h11 * tb[0];
                 double z = h00 * a[1] + h10 * ta[1] + h01 * b[1] + h11 * tb[1];
-                if (!c.contains(x, z)) {
+                if (!c.contains(x, z) && !inAny(alsoIn.get(), x, z)) {
                     double off = distToSeg(chord, x, z);
                     if (off > escape) return null;
                     if (off > grid && read(x, z) > floor) return null;

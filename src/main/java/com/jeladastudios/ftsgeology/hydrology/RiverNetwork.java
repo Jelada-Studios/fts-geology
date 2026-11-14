@@ -1356,6 +1356,13 @@ public final class RiverNetwork {
         return out;
     }
 
+    /** Whether a segment's end lies on another segment, within a block: the two meet there. */
+    private static boolean endsOn(double[] a, double[] b) {
+        double bx = b[2] - b[0], bz = b[3] - b[1], l2 = bx * bx + bz * bz;
+        double t = l2 < 1e-12 ? 0 : Math.max(0, Math.min(1, ((a[2] - b[0]) * bx + (a[3] - b[1]) * bz) / l2));
+        return Math.hypot(b[0] + bx * t - a[2], b[1] + bz * t - a[3]) < 1.0;
+    }
+
     /**
      * The rivers round here as lines, for measuring their shapes against real rivers': a line per river node, its
      * channel in the order the water runs. Each line is the node, the node it drains to, the area it drains in square
@@ -2160,6 +2167,8 @@ public final class RiverNetwork {
                     if (!tested.add(((long) Math.min(sa, sb) << 32) | Math.max(sa, sb))) continue;
                     double[] x = segs.get(sa), y = segs.get(sb);
                     if (!crosses(x, y)) continue;
+                    // A way in that ends on the next node's course (SLANT_JOINS) meets it there: no crossing either.
+                    if (endsOn(x, y) || endsOn(y, x)) continue;
                     // Two ways out through the same lagoon meet in the sea's own water: that is not a river crossing one.
                     if (x[4] <= l.sea + 1e-3 && y[4] <= l.sea + 1e-3) { crossingsAtSea++; continue; }
                     crossings++;
