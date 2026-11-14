@@ -446,6 +446,32 @@ public final class VolcanicWinter {
         String p = String.format(Locale.ROOT, "%.0f", 100 * pace);
         Component fall = Component.translatable(snow ? "command.fts_geology.volcanic_winter.snow.yes" : "command.fts_geology.volcanic_winter.snow.no");
         source.sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.status", s.x, s.z, year, of, c, w, fall, p), false);
+        // While the cold is still building: how cold it gets here and when, and what falls then. A winter begun by a
+        // command a moment ago is next to no colder yet, and "falls as rain" alone read as the winter doing nothing.
+        double build = Math.min(WinterClimate.BUILD_MOST, s.length / 12.0);
+        if (overworld && s.age < build) {
+            double full = s.strength * GeyserConfig.VOLCANIC_WINTER_COOLING.get();
+            WinterGate.Snap whole = new WinterGate.Snap(s.x + 0.5, s.z + 0.5, full, WinterClimate.farOf(full),
+                    GeyserConfig.VOLCANIC_WINTER_CROP_SLOWDOWN.get(), snap != null && snap.settles());
+            double then = whole.cooling(here.getX() + 0.5, here.getZ() + 0.5);
+            boolean snowThen = false;
+            WinterGate.Snap now = WinterGate.server;
+            Thread was = WinterGate.serverThread;
+            WinterGate.server = whole;
+            WinterGate.serverThread = Thread.currentThread();
+            WinterGate.probing = true;
+            try {
+                snowThen = level.getBiome(here).value().coldEnoughToSnow(here);
+            } finally {
+                WinterGate.probing = false;
+                WinterGate.serverThread = was;
+                WinterGate.server = now;
+            }
+            String days = String.format(Locale.ROOT, "%.1f", (build - Math.max(0, s.age)) / (double) AshSky.DAY);
+            String t = String.format(Locale.ROOT, "%.1f", then);
+            Component fallThen = Component.translatable(snowThen ? "command.fts_geology.volcanic_winter.snow.yes" : "command.fts_geology.volcanic_winter.snow.no");
+            source.sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.building", days, t, fallThen), false);
+        }
         long seen = cropsSeen, refused = cropsRefused, kept = cropsSheltered;
         source.sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.crops", seen, refused, kept), false);
         return 1;
