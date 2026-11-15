@@ -45,8 +45,12 @@ final class VolcanoSigns {
         }
     }
 
-    /** A burst's air wave on its way to the viewer: when it is there, where from, and how big the burst was. */
-    private record Wave(long at, double sx, double sy, double sz, boolean cannon, double size) {}
+    /**
+     * A burst's air wave on its way to the viewer: when it is there, where from, how big the burst was, and whether it
+     * rattles the view (not where it comes while the burst's own jolt still runs: the newer shake takes the older's
+     * place, and the light rattle cut the jolt short for those nearest the crater).
+     */
+    private record Wave(long at, double sx, double sy, double sz, boolean cannon, double size, boolean rattles) {}
 
     private static final java.util.ArrayList<Wave> WAVES = new java.util.ArrayList<>();
     /** The most waves kept on their way at once. */
@@ -85,7 +89,7 @@ final class VolcanoSigns {
             level.playLocalSound(x, y, z, net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER, net.minecraft.sounds.SoundSource.BLOCKS,
                     loud * (w.cannon() ? 0.6f : 0.5f), (w.cannon() ? 0.5f : 0.65f) + rng.nextFloat() * 0.08f, false);
             float rattle = com.jeladastudios.ftsgeology.volcano.BurstWave.rattle(dist, w.cannon(), w.size());
-            if (rattle > 0.02f) ClientShake.add(rattle, w.cannon() ? 16 : 8, 3.0f);
+            if (w.rattles() && rattle > 0.02f) ClientShake.add(rattle, w.cannon() ? 16 : 8, 3.0f);
             com.jeladastudios.ftsgeology.GeysersMod.LOGGER.debug("Burst wave from {} blocks off: roll {}, rattle {}", (int) dist, loud, rattle);
         }
     }
@@ -109,10 +113,12 @@ final class VolcanoSigns {
         level.playLocalSound(sx, sy, sz, net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE, net.minecraft.sounds.SoundSource.BLOCKS,
                 (float) ((cannon ? 36 : 14) * size), (cannon ? 0.45f : 0.8f) + rng.nextFloat() * 0.1f, true);
         double felt = cannon ? 320 : 120;
-        if (dist < felt) ClientShake.add((float) ((cannon ? 0.9 : 0.4) * size * (1 - dist / felt)), cannon ? 24 : 10, 2.0f);
+        int jolt = cannon ? 24 : 10;
+        if (dist < felt) ClientShake.add((float) ((cannon ? 0.9 : 0.4) * size * (1 - dist / felt)), jolt, 2.0f);
         // Its air wave, there when the bang is (BurstWave).
         if (dist < com.jeladastudios.ftsgeology.volcano.BurstWave.heard(cannon) && WAVES.size() < WAVES_MOST) {
-            WAVES.add(new Wave(level.getGameTime() + com.jeladastudios.ftsgeology.volcano.BurstWave.delay(dist), sx, sy, sz, cannon, size));
+            int delay = com.jeladastudios.ftsgeology.volcano.BurstWave.delay(dist);
+            WAVES.add(new Wave(level.getGameTime() + delay, sx, sy, sz, cannon, size, delay >= jolt));
         }
         if (dist > drawn) return;
         double near = ClientEruptions.near(dist);
