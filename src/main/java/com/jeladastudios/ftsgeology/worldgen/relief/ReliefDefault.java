@@ -2,6 +2,11 @@ package com.jeladastudios.ftsgeology.worldgen.relief;
 
 import net.minecraftforge.fml.ModList;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
+import java.util.Set;
+
 /**
  * FT's Geology (Relief) as the world type a new world starts with: on the Create World screen (client.ReliefByDefault)
  * and on a dedicated server whose server.properties is written for the first time (mixin.ServerReliefDefaultMixin).
@@ -17,8 +22,14 @@ public final class ReliefDefault {
     /** The relief world's preset, as server.properties names it. */
     public static final String LEVEL_TYPE = "fts_geology:geology_relief";
 
-    /** Terrain mods whose own world the player came for, by mod id. */
-    private static final String[] TERRAIN_MODS = {"tectonic", "terralith", "tfc"};
+    /**
+     * Terrain mods whose own world the player came for, by mod id. Not Terralith: in the relief world its biomes come in
+     * through TerraBlender with the land's (compat.TerraBlenderRegions), and players run the two together.
+     */
+    private static final String[] TERRAIN_MODS = {"tectonic", "tfc"};
+
+    /** The ways server.properties names vanilla's default world, which a hosting panel writes before the first start. */
+    private static final Set<String> VANILLA_DEFAULT = Set.of("minecraft:normal", "normal", "default", "minecraft:default", "");
 
     /** Whether another terrain mod is loaded, which keeps vanilla's default. */
     public static boolean otherTerrain() {
@@ -33,5 +44,23 @@ public final class ReliefDefault {
     /** The {@code level-type} a server.properties without one gets: the relief world, or vanilla's with another terrain mod. */
     public static String levelType(String vanilla) {
         return otherTerrain() ? vanilla : LEVEL_TYPE;
+    }
+
+    /**
+     * The {@code level-type} a dedicated server makes its world with, given what server.properties says: the relief
+     * world's where the file has vanilla's default and the world {@code levelName} is still to be made (no level.dat),
+     * whatever it says otherwise. A world already made keeps its own type (the file is only read when a world is made),
+     * another terrain mod keeps vanilla's, and a type named outright is kept.
+     */
+    public static String levelTypeFor(String written, String levelName) {
+        if (written == null || otherTerrain()) return written;
+        if (!isVanillaDefault(written)) return written;
+        if (Files.exists(Path.of(levelName, "level.dat"))) return written;
+        return LEVEL_TYPE;
+    }
+
+    /** Whether a level-type as server.properties writes it is vanilla's default world. */
+    static boolean isVanillaDefault(String written) {
+        return VANILLA_DEFAULT.contains(written.trim().replace("\\:", ":").toLowerCase(Locale.ROOT));
     }
 }
