@@ -128,6 +128,7 @@ public final class ClientEruptions {
         if (level == null) {
             ACTIVE.clear();   // nothing carries over into the next world
             FLOWS.clear();
+            VolcanoSigns.clear();
             heardIn = null;
             fog = 0;
             com.jeladastudios.ftsgeology.compat.dh.DhAshFog.update(0.0);
@@ -138,9 +139,11 @@ public final class ClientEruptions {
         if (level != heardIn) {
             ACTIVE.clear();
             FLOWS.clear();
+            VolcanoSigns.clear();
             heardIn = level;
         }
         if (mc.isPaused()) return;
+        VolcanoSigns.tick(level);
         if (ACTIVE.isEmpty() && FLOWS.isEmpty()) {
             fog = Math.max(0.0, fog - 0.015);
             com.jeladastudios.ftsgeology.compat.dh.DhAshFog.update(fog);

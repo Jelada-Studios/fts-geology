@@ -45,6 +45,54 @@ final class VolcanoSigns {
         }
     }
 
+    /** A burst's air wave on its way to the viewer: when it is there, where from, and how big the burst was. */
+    private record Wave(long at, double sx, double sy, double sz, boolean cannon, double size) {}
+
+    private static final java.util.ArrayList<Wave> WAVES = new java.util.ArrayList<>();
+    /** The most waves kept on their way at once. */
+    private static final int WAVES_MOST = 32;
+
+    /** Nothing carries over into another world. */
+    static void clear() {
+        WAVES.clear();
+    }
+
+    /**
+     * The waves of bursts that have reached the viewer by now (BurstWave): a deep roll from the mountain's side, under
+     * the bang the game has held back as long, and the view rattled lightly. By where the viewer stands now.
+     */
+    static void tick(ClientLevel level) {
+        if (WAVES.isEmpty()) return;
+        long now = level.getGameTime();
+        Vec3 eye = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        for (java.util.Iterator<Wave> it = WAVES.iterator(); it.hasNext(); ) {
+            Wave w = it.next();
+            // A clock set back (a world's time changed by hand) lets them go at once.
+            if (now < w.at() && w.at() - now < 20 * 60) continue;
+            it.remove();
+            double dx = w.sx() - eye.x, dy = w.sy() - eye.y, dz = w.sz() - eye.z;
+            double dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            float loud = com.jeladastudios.ftsgeology.volcano.BurstWave.loud(dist, w.cannon(), w.size());
+            if (loud <= 0.0f) continue;
+            // From a few blocks off towards the crater, so it has a side to come from and loses little on the way.
+            double k = dist < 1 ? 0 : ROLL_OFF / dist;
+            double x = eye.x + dx * k, y = eye.y + dy * k, z = eye.z + dz * k;
+            RandomSource rng = level.random;
+            if (w.cannon()) {
+                level.playLocalSound(x, y, z, com.jeladastudios.ftsgeology.registry.ModSounds.CALDERA_BLAST.get(),
+                        net.minecraft.sounds.SoundSource.BLOCKS, loud, 0.7f + rng.nextFloat() * 0.1f, false);
+            }
+            level.playLocalSound(x, y, z, net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER, net.minecraft.sounds.SoundSource.BLOCKS,
+                    loud * (w.cannon() ? 0.6f : 0.5f), (w.cannon() ? 0.5f : 0.65f) + rng.nextFloat() * 0.08f, false);
+            float rattle = com.jeladastudios.ftsgeology.volcano.BurstWave.rattle(dist, w.cannon(), w.size());
+            if (rattle > 0.02f) ClientShake.add(rattle, w.cannon() ? 16 : 8, 3.0f);
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.debug("Burst wave from {} blocks off: roll {}, rattle {}", (int) dist, loud, rattle);
+        }
+    }
+
+    /** How far from the viewer, towards the crater, a wave's roll is played, blocks. */
+    private static final double ROLL_OFF = 3.0;
+
     /**
      * A burst of an erupting volcano (EruptionStyle), told by the core as it throws its bombs. A Strombolian burst: a
      * spray of glowing lava thrown up some tens of blocks with a sharp bang and a small dark puff. A Vulcanian blast: a
@@ -62,6 +110,10 @@ final class VolcanoSigns {
                 (float) ((cannon ? 36 : 14) * size), (cannon ? 0.45f : 0.8f) + rng.nextFloat() * 0.1f, true);
         double felt = cannon ? 320 : 120;
         if (dist < felt) ClientShake.add((float) ((cannon ? 0.9 : 0.4) * size * (1 - dist / felt)), cannon ? 24 : 10, 2.0f);
+        // Its air wave, there when the bang is (BurstWave).
+        if (dist < com.jeladastudios.ftsgeology.volcano.BurstWave.heard(cannon) && WAVES.size() < WAVES_MOST) {
+            WAVES.add(new Wave(level.getGameTime() + com.jeladastudios.ftsgeology.volcano.BurstWave.delay(dist), sx, sy, sz, cannon, size));
+        }
         if (dist > drawn) return;
         double lod = setting * (dist < 128 ? 1 : dist < 400 ? 0.7 : 0.45);
         // Glowing lava thrown up and out: most of a Strombolian burst, the foot of a Vulcanian one.
