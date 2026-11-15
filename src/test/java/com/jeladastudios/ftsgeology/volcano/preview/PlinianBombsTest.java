@@ -36,6 +36,27 @@ class PlinianBombsTest {
     }
 
     @Test
+    void farForAsLongAsTheColumnStands() {
+        double ignition = EruptionProfile.PLINIAN.ignitionSeconds();
+        List<CalderaScene.Bomb> real = CalderaScene.plinian(7L, ignition, 1, false);
+        // After the opening blast: some land 400 blocks out and more in every minute of the column, to its end.
+        int[] farByMinute = new int[6];
+        int after = 0, far = 0;
+        for (CalderaScene.Bomb b : real) {
+            double since = b.start() - ignition;
+            if (since < 30) continue;
+            after++;
+            double[] down = b.at(b.flight());
+            if (Math.hypot(down[0], down[2]) < 400) continue;
+            far++;
+            int minute = (int) Math.min(5, since / 60);
+            farByMinute[minute]++;
+        }
+        assertTrue(far * 10 >= after * 3, far + " of " + after + " far after the opening");
+        for (int m = 0; m < 6; m++) assertTrue(farByMinute[m] > 0, "no far bomb in minute " + m);
+    }
+
+    @Test
     void theShowerIsThreeAndAHalfTimesAndTheSameEachTime() {
         double ignition = EruptionProfile.PLINIAN.ignitionSeconds();
         List<CalderaScene.Bomb> a = CalderaScene.plinian(7L, ignition, 1, true), b = CalderaScene.plinian(7L, ignition, 1, true);
