@@ -251,10 +251,11 @@ public final class CalderaScene {
      * <ul>
      *   <li>the opening blast, its first fifteen seconds: the plug of the vent and the dome over it torn apart, some
      *   250 bombs, big ones among them, far and not so steep, 250 to 1200 blocks out;</li>
-     *   <li>the column, from then for some six minutes, waning: blocks of the conduit's wall and clots of the magma
-     *   thrown out of the jet's foot, two a second at first, a third of one at the end, 120 to 600 blocks out, as many
-     *   far as near, 300 in all (they fell steeply, half of them within 165 blocks: on the summit's own flank, a little
-     *   under the vent, where from the country round nobody saw them land);</li>
+     *   <li>the column, from then for some six minutes, 300 in all: three fifths of them waning, blocks of the conduit's
+     *   wall and clots of the magma thrown out of the jet's foot, two a second at first, a third of one at the end, 120
+     *   to 600 blocks out; two fifths in volleys every 20 to 40 seconds to the column's end, each a few seconds of
+     *   bombs thrown low and far, 400 to 1200 blocks out (round 258: after the opening blast every bomb used to come
+     *   down within 600 blocks, so somebody running from the mountain was out of their reach in a minute);</li>
      *   <li>its collapses, as the column falls back into the currents running down the mountain: five bursts of 20
      *   between half a minute and two and a half minutes in, lower and wider, 200 to 700 blocks out.</li>
      * </ul>
@@ -276,10 +277,19 @@ public final class CalderaScene {
         }
         // The column, waning: its times spread as its rate falls (more of them early).
         int column = times((int) Math.round(300 * many), amount, ~s);
-        for (int k = 0; k < column; k++, n++) {
+        int far = (int) Math.round(column * FAR_SHARE);
+        for (int k = 0; k < column - far; k++, n++) {
             double t = ignition + 15 + 345 * (1 - Math.sqrt(1 - roll(s, n, 1)));
             out.add(thrownTo(s, n, t, 120 + 480 * roll(s, n, 2), 45, 70,
                     shower ? showerSize(roll(s, n, 3)) : 0.15 + 0.45 * roll(s, n, 3)));
+        }
+        // Its far volleys, to the column's end: the bombs shared out over them in turn.
+        List<Double> volleys = new ArrayList<>();
+        for (double at = ignition + 30; at < ignition + 345; at += 20 + 20 * roll(s, volleys.size(), 7)) volleys.add(at);
+        for (int k = 0; k < far; k++, n++) {
+            double t = volleys.get(k % volleys.size()) + 3 * roll(s, n, 1);
+            out.add(thrownTo(s, n, t, 400 + 800 * Math.pow(roll(s, n, 2), 1.2), 36, 52,
+                    shower ? showerSize(roll(s, n, 3)) : 0.25 + 0.55 * roll(s, n, 3)));
         }
         // The collapses.
         int each = times((int) Math.round(20 * many), amount, s ^ 0x5EL);
@@ -293,6 +303,9 @@ public final class CalderaScene {
         }
         return out;
     }
+
+    /** The share of a Plinian column's bombs thrown far, in volleys ({@link #plinian}). */
+    static final double FAR_SHARE = 0.4;
 
     private static double roll(long s, long n, int k) {
         return SeedHash.rand01(SeedHash.hash(s, (int) n, k, 0x91A1A9L));
