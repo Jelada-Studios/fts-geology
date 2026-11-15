@@ -23,7 +23,9 @@ import net.minecraft.util.RandomSource;
 public enum EruptionStyle {
     HAWAIIAN(2.0, 3.0, 0, 0, 0, 0, 0.25, false, 0.08, 0.25, 2.4, 0.4, 0.4),
     STROMBOLIAN(1.5, 1.0, 160, 400, 5, 20, 0.35, false, 0.3, 0.4, 1.0, 0.7, 2.0),
-    VULCANIAN(1.0, 0.5, 500, 900, 3, 8, 2.0, true, 1.0, 1.0, 0.6, 1.0, 0.5);
+    // Round 258: a Vulcanian eruption of one configured length (a minute) with a shot every 25 to 45 seconds went off
+    // twice and threw four to a dozen bombs: watched from a few hundred blocks it seemed not to erupt at all.
+    VULCANIAN(2.5, 0.5, 420, 700, 4, 10, 2.0, true, 1.0, 1.0, 0.6, 1.0, 1.0);
 
     /** A stratovolcano under this magnitude bursts as Stromboli does; from it up it goes off as Vulcano does. */
     public static final int VULCANIAN_FROM = 16;
