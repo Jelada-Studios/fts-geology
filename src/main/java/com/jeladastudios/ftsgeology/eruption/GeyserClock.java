@@ -85,6 +85,17 @@ public final class GeyserClock {
         return gameTime + (long) lead;
     }
 
+    /**
+     * How many times as fast as the game's a geyser's clock runs at a game time ({@link #clock}'s own rate): 1 with no
+     * window, before it and after it, up to {@link #UNREST_RATE} at its end on the caldera.
+     */
+    public static double rate(long key, long gameTime, Window w) {
+        if (w == null || gameTime <= w.from() || gameTime >= w.end() || w.end() <= w.from()) return 1.0;
+        int x = (int) (key >> 38), z = (int) (key << 26 >> 38);
+        double progress = (gameTime - w.from()) / (double) (w.end() - w.from());
+        return 1.0 + (UNREST_RATE - 1) * share(x + 0.5 - w.x(), z + 0.5 - w.z(), w.turn()) * progress;
+    }
+
     /** The quiet a cycle keeps at the least, ticks. */
     static final int LEAST_QUIET = 1800;
 

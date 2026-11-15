@@ -96,6 +96,21 @@ class GeyserClockUnrestTest {
         assertEquals(1_000, GeyserClock.finaleLeft(shortOne, 7875.5, 9055.5, 100_000));
     }
 
+    @Test
+    void theRateIsTheClocksOwn() {
+        long onIt = key(7875, 9055), farOff = key(7875 + 4000, 9055);
+        assertEquals(1.0, GeyserClock.rate(onIt, 9_000, W), 1e-9);
+        assertEquals(1.0, GeyserClock.rate(onIt, W.end() + 5, W), 1e-9);
+        assertEquals(1.0, GeyserClock.rate(onIt, 30_000, null), 1e-9);
+        assertEquals(1.0, GeyserClock.rate(farOff, 40_000, W), 1e-9);
+        assertEquals(GeyserClock.UNREST_RATE, GeyserClock.rate(onIt, W.end() - 1, W), 1e-3);
+        // What the clock gains over a stretch is its rate over it.
+        for (long t = 12_000; t < 56_000; t += 4_000) {
+            double gained = (GeyserClock.clock(onIt, t + 1_000, W) - GeyserClock.clock(onIt, t - 1_000, W)) / 2_000.0;
+            assertEquals(gained, GeyserClock.rate(onIt, t, W), 2e-3, "at " + t);
+        }
+    }
+
     private static int starts(long key, int cls, long from, long to) {
         int n = 0, before = GeyserClock.at(key, cls, from - 1)[0];
         for (long t = from; t < to; t++) {
