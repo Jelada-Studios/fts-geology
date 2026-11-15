@@ -578,7 +578,7 @@ public final class SurfaceFeatures {
         if (!cone) return ground - 1;
         BlockPos neck = new BlockPos(x, ground, z);
         if (!NaturalPipe.fits(level.getBlockState(neck))) return ground - 1;
-        level.setBlock(neck, Blocks.AIR.defaultBlockState(), FLAGS);
+        level.setBlock(neck, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(level.getBlockState(neck)));
         return ground;
     }
 

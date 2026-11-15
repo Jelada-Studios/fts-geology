@@ -167,7 +167,7 @@ public final class HotSpringShape {
                 BlockState s = level.getBlockState(p);
                 if (s.isAir()) continue;
                 if (EruptionHandler.isPlayerPlaced(s)) continue;
-                level.setBlock(p, Blocks.AIR.defaultBlockState(), FLAGS);
+                level.setBlock(p, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s));
             }
             // Floor up to the water line where the ground has fallen away below it.
             int g = TerrainProbe.groundY(level, cx, cz);
@@ -651,7 +651,7 @@ public final class HotSpringShape {
                 BlockState s = level.getBlockState(p);
                 if (EruptionHandler.isPlayerPlaced(s)) continue;
                 // Water left standing here is taken up first: calcite set into it pushed it out over the rim (Flowing Fluids).
-                if (!s.getFluidState().isEmpty()) level.setBlock(p, Blocks.AIR.defaultBlockState(), FLAGS);
+                if (!s.getFluidState().isEmpty()) level.setBlock(p, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s));
                 level.setBlock(p, Blocks.CALCITE.defaultBlockState(), FLAGS);
             }
         }

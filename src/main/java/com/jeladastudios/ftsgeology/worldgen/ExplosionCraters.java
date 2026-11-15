@@ -491,7 +491,7 @@ public final class ExplosionCraters {
                 for (int y = water + 1; y <= top; y++) {
                     BlockState s = level.getBlockState(m.set(x, y, z));
                     if (!s.isAir() && !s.is(Blocks.BEDROCK) && !EruptionHandler.isPlayerPlaced(s)) {
-                        level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
+                        level.setBlock(m, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s));
                     }
                 }
                 // A tree over it, which only a crater laid into a live world finds (the generator's comes before trees).

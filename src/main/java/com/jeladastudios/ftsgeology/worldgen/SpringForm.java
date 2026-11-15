@@ -568,7 +568,7 @@ public final class SpringForm {
         // Straight over the water where the crust takes its place (FlowingFluidsRivers.crustTakesWater); otherwise the water
         // is taken up first, so Flowing Fluids has none to push aside.
         if (!at.getFluidState().isEmpty() && !com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.crustTakesWater()) {
-            level.setBlock(p, Blocks.AIR.defaultBlockState(), FLAGS);
+            level.setBlock(p, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.takeUpFlags());
         }
         level.setBlock(p, state, FLAGS);
     }
@@ -583,7 +583,9 @@ public final class SpringForm {
         BlockState s = level.getBlockState(p);
         if (s.isAir() || s.is(Blocks.BEDROCK) || s.hasBlockEntity()) return;
         if (EruptionHandler.isPlayerPlaced(s) && s.getFluidState().isEmpty()) return;
-        level.setBlock(p, Blocks.AIR.defaultBlockState(), FLAGS);
+        // Water over the pool (what ran back over it) is taken up, not pushed up out of the way (takeUpFlags).
+        level.setBlock(p, Blocks.AIR.defaultBlockState(), s.getFluidState().isEmpty() ? FLAGS
+                : com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.takeUpFlags());
     }
 
     /** Nothing to hold water up: air, water or a plant. */
@@ -728,7 +730,8 @@ public final class SpringForm {
             // Over the pipe (pipeX, pipeZ; MIN_VALUE for none) the heat sits off to a corner of it, out of its water.
             if (p.getX() == pipeX && p.getZ() == pipeZ) heat = heat.offset(1, 0, 1);
             if (!EruptionHandler.isPlayerPlaced(level.getBlockState(heat)) && !level.getBlockState(heat).hasBlockEntity()) {
-                if (!level.getBlockState(heat).getFluidState().isEmpty()) level.setBlock(heat, Blocks.AIR.defaultBlockState(), FLAGS);
+                if (!level.getBlockState(heat).getFluidState().isEmpty()) level.setBlock(heat, Blocks.AIR.defaultBlockState(),
+                        com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(level.getBlockState(heat)));
                 level.setBlock(heat, Blocks.MAGMA_BLOCK.defaultBlockState(), FLAGS);
                 MagmaSealing.seal(level, heat, false);
             }
