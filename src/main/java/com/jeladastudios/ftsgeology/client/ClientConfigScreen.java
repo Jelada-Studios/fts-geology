@@ -147,7 +147,7 @@ public final class ClientConfigScreen extends Screen {
         });
         y += gap;
         // A share of the usual distance, 25% to 200%: the slider's own zero is never reached.
-        slider("eruptionDetailDistance", x, y, w, (int) Math.round(ClientConfig.ERUPTION_DETAIL_DISTANCE.get() * 100), 200, "%", v -> {
+        slider("eruptionDetailDistance", x, y, w, (int) Math.round(ClientConfig.ERUPTION_DETAIL_DISTANCE.get() * 100), 25, 200, "%", v -> {
             ClientConfig.ERUPTION_DETAIL_DISTANCE.set(EruptionPreset.detail(v));
             ClientConfig.SPEC.save();
         });
@@ -157,6 +157,11 @@ public final class ClientConfigScreen extends Screen {
     }
 
     private void slider(String key, int x, int y, int w, int initial, int maximum, String suffix, IntConsumer change) {
+        slider(key, x, y, w, initial, 0, maximum, suffix, change);
+    }
+
+    /** A slider from 0 to {@code maximum} that stops at {@code minimum}: dragged under it, it goes back to the least. */
+    private void slider(String key, int x, int y, int w, int initial, int minimum, int maximum, String suffix, IntConsumer change) {
         AbstractSliderButton button = new AbstractSliderButton(x, y, w, 20,
                 Component.translatable(PREFIX + key, initial + suffix), initial / (double) maximum) {
             @Override
@@ -166,6 +171,7 @@ public final class ClientConfigScreen extends Screen {
 
             @Override
             protected void applyValue() {
+                value = Math.max(value, minimum / (double) maximum);
                 change.accept((int) Math.round(value * maximum));
             }
         };
