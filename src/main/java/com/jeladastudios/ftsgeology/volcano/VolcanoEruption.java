@@ -443,8 +443,9 @@ public final class VolcanoEruption {
         seen(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, at.x + 0.3, at.y + 0.9, at.z - 0.2, 0, 0.0, 1.0, 0.0, 0.045);
         BlockPos p = BlockPos.containing(at);
         level.playSound(null, p, SoundEvents.BASALT_BREAK, SoundSource.BLOCKS, 1.5f, 0.6f);
-        level.playSound(null, p, com.jeladastudios.ftsgeology.registry.ModSounds.CALDERA_BOMB_NEAR.get(), SoundSource.BLOCKS,
-                2.5f, 1.1f + level.random.nextFloat() * 0.2f);
+        // The game's own explosion, for a small eruption's bomb (the great eruptions' bombs keep their own sounds).
+        level.playSound(null, p, SoundEvents.GENERIC_EXPLODE, SoundSource.BLOCKS,
+                4.0f, 0.9f + level.random.nextFloat() * 0.2f);
         com.jeladastudios.ftsgeology.network.ModNetwork.shakeNear(level, p.getX(), p.getZ(), 20.0, 0.35f, 6);
     }
 
