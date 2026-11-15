@@ -681,8 +681,17 @@ public final class WorldgenRevision {
      * crossing and blocks over it, such a pair now meets at the crossing itself, on the line the two cells share there.
      */
     public static final int VALLEY_MEETS = 74;
+    /**
+     * A cored geyser's chamber under any of the land's own rock (SurfaceFeatures.columnIsCarvable). The chamber wants a
+     * cap of rock over it and took only stone and deepslate for one. Since the caldera's column was given its own rock
+     * (CALDERA_ROCK: altered rhyolite from the magma's lens up to the hot ground) every chamber under Yellowstone's
+     * basins stood under altered rhyolite and was refused: Old Faithful was not built in any world made since, nor one
+     * cored geyser of the four basins. The same held under any volcano's basalt and tuff. A full block of the land's
+     * own that holds no fluid and does not fall is a cap now.
+     */
+    public static final int GEYSER_CAPS = 75;
     /** What a world made now gets. */
-    public static final int CURRENT = 74;
+    public static final int CURRENT = 75;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

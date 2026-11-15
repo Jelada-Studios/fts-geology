@@ -476,11 +476,24 @@ public final class SurfaceFeatures {
             BlockState s = level.getBlockState(p);
             if (EruptionHandler.isPlayerPlaced(s)) return false; // respect player builds
             // Require solid-ish natural matrix around the chamber shell for realism.
-            if (dy == chamberH + 1 && !(s.is(Blocks.DEEPSLATE) || s.is(Blocks.STONE) || com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.isRock(s))) {
+            if (dy == chamberH + 1 && !(s.is(Blocks.DEEPSLATE) || s.is(Blocks.STONE) || com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.isRock(s)
+                    || capsSince(level, p, s))) {
                 return false; // need a real rock cap on top
             }
         }
         return true;
+    }
+
+    /**
+     * GEYSER_CAPS: any of the land's own rock caps a chamber, whatever it is called: a full block with no fluid in it
+     * that does not fall and holds nothing (no block entity). Under a caldera or a volcano the rock is altered rhyolite,
+     * basalt or tuff, and a chamber there was refused for the name of its cap.
+     */
+    private static boolean capsSince(ServerLevel level, BlockPos p, BlockState s) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_CAPS)) return false;
+        return s.isSolidRender(level, p) && s.getFluidState().isEmpty() && !s.hasBlockEntity()
+                && !(s.getBlock() instanceof net.minecraft.world.level.block.FallingBlock);
     }
 
     static void buildSystem(ServerLevel level, BlockPos core, int chamberH, int magnitude, RandomSource rng, boolean allowPackedMud) {
