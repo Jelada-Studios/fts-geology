@@ -18,9 +18,9 @@ public final class WinterClimate {
     public static final float TEMPERATURE_PER_DEGREE = 0.04f;
     /**
      * The share of the cold at the caldera that reaches everywhere, the cold at the caldera past which the far cold
-     * grows no more, degrees, and the distance the cold falls off over, blocks. The far cold is 2.5 degrees for any
-     * winter of {@link #FAR_NEAR} at the caldera or colder: what the whole world gets is the haze's own, and a colder
-     * setting is colder round the caldera only.
+     * grows no more, degrees, and the distance the cold falls off over, blocks. The far cold is 2.5 degrees at the worst
+     * of any winter set to {@link #FAR_NEAR} at the caldera or colder: what the whole world gets is the haze's own, and a
+     * colder setting is colder round the caldera only ({@link #farOf}).
      */
     static final double FAR_SHARE = 2.5 / 7.0, FAR_NEAR = 7.0, REACH = 16_000;
     /** Ticks the cold takes to build at the most, and the share of its length it holds at its worst. */
@@ -42,9 +42,14 @@ public final class WinterClimate {
         return far + (near - far) * Math.exp(-Math.max(0, distance) / REACH);
     }
 
-    /** The cold far off for a cold of {@code near} at the caldera. */
-    public static double farOf(double near) {
-        return Math.min(near, FAR_NEAR) * FAR_SHARE;
+    /**
+     * The cold far off for a cold of {@code near} at the caldera now, in a winter set to {@code configured} degrees at
+     * its worst: the old share of what the cold at the caldera would be now were the winter set to {@link #FAR_NEAR},
+     * where it is set colder. So the far cold builds and fades with the winter and a lesser winter's is lesser, as
+     * they were, whatever the setting.
+     */
+    public static double farOf(double near, double configured) {
+        return (configured > FAR_NEAR ? near * FAR_NEAR / configured : near) * FAR_SHARE;
     }
 
     /**
@@ -55,7 +60,7 @@ public final class WinterClimate {
      */
     public static double cropCooling(double distance, double near, double configured) {
         double as = configured > FAR_NEAR ? near * FAR_NEAR / configured : near;
-        return cooling(distance, as, farOf(as));
+        return cooling(distance, as, as * FAR_SHARE);
     }
 
     /** What the cold takes off a biome's temperature at a block. */
