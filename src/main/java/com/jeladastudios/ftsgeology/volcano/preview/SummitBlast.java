@@ -227,7 +227,21 @@ public final class SummitBlast {
         if (core == null) return true;
         it.unimi.dsi.fastutil.longs.LongOpenHashSet cells = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         BlockState lava = Blocks.LAVA.defaultBlockState();
-        for (int[] c : lakeColumns(b.top, b.depth, b.seed, b.x, b.z)) {
+        List<int[]> columns = lakeColumns(b.top, b.depth, b.seed, b.x, b.z);
+        // The lake's bed and shore as the world has them, not as the cut reckons them: a hollow the cut opened under
+        // the bowl, or ground that already lay lower than the cut at the lake's edge, is closed with tuff first, or
+        // the lava would run out of the crater.
+        LongSet in = new LongOpenHashSet();
+        for (int[] c : columns) in.add((long) c[0] << 32 | (c[1] & 0xFFFFFFFFL));
+        for (int[] c : columns) {
+            plug(level, m.set(c[0], c[2], c[1]));
+            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                int nx = c[0] + d[0], nz = c[1] + d[1];
+                if (in.contains((long) nx << 32 | (nz & 0xFFFFFFFFL))) continue;
+                for (int y = c[2] + 1; y <= line; y++) plug(level, m.set(nx, y, nz));
+            }
+        }
+        for (int[] c : columns) {
             for (int y = c[2] + 1; y <= line; y++) {
                 BlockState here = level.getBlockState(m.set(c[0], y, c[1]));
                 if (!here.isAir() && !here.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) continue;
@@ -242,6 +256,13 @@ public final class SummitBlast {
         core.setChanged();
         GeysersMod.LOGGER.info("Summit at {}, {}: its new crater's lava lake, {} cells at {}", b.x, b.z, cells.size(), line);
         return true;
+    }
+
+    /** Closes an empty place in the lava lake's bed or shore with tuff: air, or what gives way to a block (not lava). */
+    private static void plug(ServerLevel level, BlockPos p) {
+        BlockState here = level.getBlockState(p);
+        if (here.getFluidState().is(net.minecraft.tags.FluidTags.LAVA) || !(here.isAir() || here.canBeReplaced())) return;
+        level.setBlock(p, Blocks.TUFF.defaultBlockState(), Block.UPDATE_CLIENTS);
     }
 
     /** Whether a summit within a crater's width of x, z has been blown (or is to be): it is not raised again. */
