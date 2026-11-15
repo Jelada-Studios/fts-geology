@@ -208,7 +208,8 @@ public final class VolcanicWinter {
         // some season of its year melting (read from its own settings).
         boolean settles = GeyserConfig.VOLCANIC_WINTER_SNOW_SETTLES.get() && (ownThaw()
                 || !Double.isNaN(SereneSeasons.phase(level)) && SereneSeasons.keepsSnow(level));
-        WinterGate.server = new WinterGate.Snap(s.x + 0.5, s.z + 0.5, near, WinterClimate.farOf(near),
+        WinterGate.server = new WinterGate.Snap(s.x + 0.5, s.z + 0.5, near,
+                WinterClimate.farOf(near, GeyserConfig.VOLCANIC_WINTER_COOLING.get()),
                 GeyserConfig.VOLCANIC_WINTER_CROP_SLOWDOWN.get(), settles);
     }
 
@@ -456,7 +457,8 @@ public final class VolcanicWinter {
         double build = Math.min(WinterClimate.BUILD_MOST, s.length / 12.0);
         if (overworld && s.age < build) {
             double full = s.strength * GeyserConfig.VOLCANIC_WINTER_COOLING.get();
-            WinterGate.Snap whole = new WinterGate.Snap(s.x + 0.5, s.z + 0.5, full, WinterClimate.farOf(full),
+            WinterGate.Snap whole = new WinterGate.Snap(s.x + 0.5, s.z + 0.5, full,
+                    WinterClimate.farOf(full, GeyserConfig.VOLCANIC_WINTER_COOLING.get()),
                     GeyserConfig.VOLCANIC_WINTER_CROP_SLOWDOWN.get(), snap != null && snap.settles());
             double then = whole.cooling(here.getX() + 0.5, here.getZ() + 0.5);
             boolean snowThen = false;

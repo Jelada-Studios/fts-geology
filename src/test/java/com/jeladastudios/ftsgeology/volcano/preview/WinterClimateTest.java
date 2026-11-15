@@ -10,9 +10,13 @@ class WinterClimateTest {
     @org.junit.jupiter.api.Test
     void aColderSettingIsColderRoundTheCalderaOnly() {
         // The far cold stops at 2.5 degrees; under 7 at the caldera it is the old share of it.
-        org.junit.jupiter.api.Assertions.assertEquals(2.5, WinterClimate.farOf(18.0), 1e-9);
-        org.junit.jupiter.api.Assertions.assertEquals(2.5, WinterClimate.farOf(7.0), 1e-9);
-        org.junit.jupiter.api.Assertions.assertEquals(1.25, WinterClimate.farOf(3.5), 1e-9);
+        org.junit.jupiter.api.Assertions.assertEquals(2.5, WinterClimate.farOf(18.0, 18.0), 1e-9);
+        org.junit.jupiter.api.Assertions.assertEquals(2.5, WinterClimate.farOf(7.0, 7.0), 1e-9);
+        org.junit.jupiter.api.Assertions.assertEquals(1.25, WinterClimate.farOf(3.5, 7.0), 1e-9);
+        // Half built, or a lesser winter (a Plinian eruption's, 0.3 of it): the far cold as it was at 7.
+        org.junit.jupiter.api.Assertions.assertEquals(1.25, WinterClimate.farOf(9.0, 18.0), 1e-9);
+        org.junit.jupiter.api.Assertions.assertEquals(0.75, WinterClimate.farOf(0.3 * 18.0, 18.0), 1e-9);
+        org.junit.jupiter.api.Assertions.assertEquals(0.75, WinterClimate.farOf(0.3 * 7.0, 7.0), 1e-9);
         // At 18 degrees: snow on the plains (temperature 0.8, snow under 0.15) two kilometres out, in forest (0.7) five.
         double plains = (0.8 - 0.15) / WinterClimate.TEMPERATURE_PER_DEGREE, forest = (0.7 - 0.15) / WinterClimate.TEMPERATURE_PER_DEGREE;
         org.junit.jupiter.api.Assertions.assertTrue(WinterClimate.cooling(1_500, 18.0, 2.5) > plains);
@@ -31,7 +35,7 @@ class WinterClimateTest {
             org.junit.jupiter.api.Assertions.assertEquals(WinterClimate.cooling(d, 3.5, 1.25), WinterClimate.cropCooling(d, 9.0, 18.0), 1e-9);
         }
         // A winter set milder than 7 slows crops by its own cold.
-        org.junit.jupiter.api.Assertions.assertEquals(WinterClimate.cooling(0, 4.0, WinterClimate.farOf(4.0)),
+        org.junit.jupiter.api.Assertions.assertEquals(WinterClimate.cooling(0, 4.0, WinterClimate.farOf(4.0, 4.0)),
                 WinterClimate.cropCooling(0, 4.0, 4.0), 1e-9);
     }
 
@@ -39,7 +43,7 @@ class WinterClimateTest {
 
     @Test
     void coldestAtTheCalderaAndAThirdOfItFarOff() {
-        double far = WinterClimate.farOf(7.0);
+        double far = WinterClimate.farOf(7.0, 7.0);
         assertEquals(2.5, far, 1e-9);
         assertEquals(7.0, WinterClimate.cooling(0, 7.0, far), 1e-9);
         assertEquals(2.5, WinterClimate.cooling(1e7, 7.0, far), 1e-6);
