@@ -370,8 +370,10 @@ public final class ClientEruptions {
 
         // Only a Vulcanian eruption's column billows into cloud; a fountain's and a Strombolian's is a thin plume.
         boolean clouds = style == com.jeladastudios.ftsgeology.volcano.EruptionStyle.VULCANIAN && ClientConfig.ERUPTION_CLOUDS.get();
-        // From far off small puffs are specks: big ones hold the shape instead.
-        boolean big = clouds && dist > 256;
+        // From far off small puffs are specks: big ones hold the shape instead, where the shaded cloud draws the rest
+        // (smallEruptionClouds). Drawn with particles (the default), the column keeps its own puffs at any distance:
+        // the big ones alone left a short stub of a column under a lone puff.
+        boolean big = clouds && ClientConfig.SMALL_ERUPTION_CLOUDS.get() && dist > 256;
         // The throat, black and dense, so the column grows out of something already thick; thin over a lava fountain.
         if (!big) spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 6 * lod * Math.max(0.25, style.ash), sx, sy + 2.5, sz, 1.6, 1.2, rng, wx * 0.03, 0.22, wz * 0.03);
 
