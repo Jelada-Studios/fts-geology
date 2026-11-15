@@ -755,8 +755,9 @@ public final class GeyserConfig {
         YELLOWSTONE_ERUPTIONS = b
                 .comment("Let Yellowstone (relief worlds made since 0.12) erupt by itself, once in a world: days of",
                         "earthquake swarms under the caldera, then the super-eruption, which strips and buries the land",
-                        "for kilometres round it. Off, it erupts only by /geology yellowstone erupt. (On in test builds;",
-                        "the release has it off.)")
+                        "for kilometres round it. Off, it erupts only by command: /geology yellowstone erupt at once, or",
+                        "/geology yellowstone unrest <minutes> with its unrest first. (On in test builds; the release has",
+                        "it off.)")
                 .define("yellowstoneEruptions", true);
         STRATO_PLINIAN_CHANCE = b
                 .comment("OFF BY DEFAULT; turn it on if you want it. The share of a large stratovolcano's eruptions that",

@@ -84,14 +84,23 @@ public final class YellowstoneUnrest {
      * eruption so the geysers keep the lead they gained; none where the world has no Yellowstone or it is not to erupt.
      */
     static com.jeladastudios.ftsgeology.eruption.GeyserClock.Window window(ServerLevel level) {
-        if (!GeyserConfig.YELLOWSTONE_ERUPTIONS.get()) return null;
         ReliefYellowstone.Site site = ReliefYellowstone.site();
         if (site == null) return null;
         State s = state(level);
+        if (!runs(s)) return null;
         if (s.eruptAt == 0) return null;
         long from = s.manualLength > 0 ? s.manualFrom : s.eruptAt - unrestTicks();
         return new com.jeladastudios.ftsgeology.eruption.GeyserClock.Window(from, s.eruptAt, site.x(), site.z(),
                 (float) site.turn());
+    }
+
+    /**
+     * Whether the world's Yellowstone is on its way to an eruption: by the setting (yellowstoneEruptions), or by an
+     * unrest begun by command ({@link #hurry}), which runs whatever the setting says. With the setting off the command
+     * answered that the unrest had begun and nothing followed: no swarm, no signs, no eruption.
+     */
+    private static boolean runs(State s) {
+        return GeyserConfig.YELLOWSTONE_ERUPTIONS.get() || s.manualLength > 0;
     }
 
     /** The window given to this side's geyser clocks, and to every player when it has changed. */
@@ -123,11 +132,10 @@ public final class YellowstoneUnrest {
         if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
         if (!Level.OVERWORLD.equals(level.dimension()) || level.getGameTime() % EVERY != 0) return;
         sync(level);
-        if (!GeyserConfig.YELLOWSTONE_ERUPTIONS.get()) return;
         ReliefYellowstone.Site site = ReliefYellowstone.site();
         if (site == null) return;
         State s = state(level);
-        if (s.erupted) return;
+        if (!runs(s) || s.erupted) return;
         long now = level.getGameTime();
         if (s.eruptAt == 0) {
             // The day it erupts, drawn once from the world's seed between the config's bounds.
@@ -164,9 +172,10 @@ public final class YellowstoneUnrest {
 
     /** Local progress for loaded geysers, negative when no unrest reaches this place. */
     public static double progressAt(ServerLevel level, BlockPos pos) {
-        if (!Level.OVERWORLD.equals(level.dimension()) || !GeyserConfig.YELLOWSTONE_ERUPTIONS.get()) return -1;
+        if (!Level.OVERWORLD.equals(level.dimension())) return -1;
         if (ReliefYellowstone.site() == null || ReliefYellowstone.swellAt(pos.getX(), pos.getZ()) <= 0) return -1;
         State s = state(level);
+        if (!runs(s)) return -1;
         long from = s.manualLength > 0 ? s.manualFrom : s.eruptAt - unrestTicks();
         long now = level.getGameTime();
         if (s.erupted || s.eruptAt == 0 || now < from || now >= s.eruptAt) return -1;
@@ -243,8 +252,8 @@ public final class YellowstoneUnrest {
     /** {@code /geology yellowstone status}: where things stand. */
     public static Component status(ServerLevel level) {
         if (ReliefYellowstone.site() == null) return Component.translatable("command.fts_geology.yellowstone.none");
-        if (!GeyserConfig.YELLOWSTONE_ERUPTIONS.get()) return Component.translatable("command.fts_geology.yellowstone.off");
         State s = state(level);
+        if (!runs(s)) return Component.translatable("command.fts_geology.yellowstone.off");
         if (s.erupted) return Component.translatable("command.fts_geology.yellowstone.done");
         if (s.eruptAt == 0) return Component.translatable("command.fts_geology.yellowstone.unset");
         long now = level.getGameTime();
