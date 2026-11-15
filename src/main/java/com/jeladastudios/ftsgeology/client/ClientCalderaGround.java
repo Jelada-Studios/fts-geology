@@ -67,6 +67,38 @@ public final class ClientCalderaGround {
     private static int nearCeiling = Integer.MAX_VALUE;
 
     private static final Heights HEIGHTS = new Heights();
+    /**
+     * The skyline round the eye (HorizonSight), two of them: the one answered from, read whole, and the one being read a
+     * few directions a tick for where the eye is now. The answered one is kept until the new one is whole, so no puff
+     * falls back to the old test while a skyline is read again. With the scene and squares each was read for.
+     */
+    private static com.jeladastudios.ftsgeology.volcano.preview.HorizonSight shown =
+            new com.jeladastudios.ftsgeology.volcano.preview.HorizonSight(),
+            reading = new com.jeladastudios.ftsgeology.volcano.preview.HorizonSight();
+    private static long shownSeed = Long.MIN_VALUE, readingSeed = Long.MIN_VALUE, shownSince, readingSince, unknownSince;
+    private static int readingVersion = -1, shownVersion = -1;
+    /**
+     * How far the eye may move from where the skyline in use was read before another is read, blocks, along the ground and
+     * up; how far before the one in use is not answered from at all; and how long a skyline is kept anyway, ticks.
+     */
+    private static final double HORIZON_MOVE = 4, HORIZON_CLIMB = 1, HORIZON_TRUSTED = 24, HORIZON_TRUSTED_CLIMB = 6;
+    private static final int HORIZON_KEEP = 200;
+    /** Directions read a tick: the whole skyline in twelve ticks. */
+    private static final int HORIZON_BINS_A_TICK = 60;
+    /** Time a tick Distant Horizons may be asked for, nanoseconds; past it the coarse heights stand in until the next. */
+    private static final long DH_NANOS_A_TICK = 1_000_000;
+    /** What reading the skyline cost since the last report (eruptionCloudTimings). */
+    private static long horizonNanos, horizonRead, dhAsked;
+
+    /** The skyline's cost since the last time this was asked, for the timings line; and starts counting again. */
+    static String skylineReport() {
+        String r = String.format(java.util.Locale.ROOT, "skyline %.1f ms (%d directions, %d asks of Distant Horizons)",
+                horizonNanos / 1e6, horizonRead, dhAsked);
+        horizonNanos = 0;
+        horizonRead = 0;
+        dhAsked = 0;
+        return r;
+    }
     private static final BlockPos.MutableBlockPos AT = new BlockPos.MutableBlockPos();
 
     static {
@@ -99,13 +131,21 @@ public final class ClientCalderaGround {
         NEAR_SIGHT.clear();
         nearX = Double.NaN;
         nearCeiling = Integer.MAX_VALUE;
+        shown.restart(Double.NaN, 0, 0);
+        reading.restart(Double.NaN, 0, 0);
+        shownSeed = Long.MIN_VALUE;
+        readingSeed = Long.MIN_VALUE;
+        HEIGHTS.dhCells.clear();
+        HEIGHTS.dhUnknown.clear();
+        com.jeladastudios.ftsgeology.compat.dh.DhHeights.forget();
     }
 
     /**
      * Once a tick: the near walk's answers are kept while the eye stays within a block, and for a second at most; when
      * they are thrown away, the highest block round the eye is found again.
      */
-    static void tick(ClientLevel level, Vec3 eye, long gameTime) {
+    static void tick(ClientLevel level, Vec3 eye, long gameTime, long sceneSeed) {
+        tickHorizon(level, eye, gameTime, sceneSeed);
         double dx = eye.x - nearX, dy = eye.y - nearY, dz = eye.z - nearZ;
         if (Double.isNaN(nearX) || dx * dx + dy * dy + dz * dz > 0.75 * 0.75 || gameTime - nearSince >= 20
                 || gameTime < nearSince) {
@@ -116,6 +156,66 @@ public final class ClientCalderaGround {
             nearSince = gameTime;
             nearCeiling = ceiling(level, eye);
         }
+    }
+
+    /**
+     * Reads the skyline a few directions a tick: again from the start when the eye has moved, the squares of heights
+     * have come in, or it is some seconds old (the loaded ground changes, a bomb's crater, a chunk come in).
+     */
+    private static void tickHorizon(ClientLevel level, Vec3 eye, long gameTime, long sceneSeed) {
+        // The one in use is due another when the eye has moved off it, the squares or the scene changed, or it is old.
+        boolean due = Double.isNaN(shown.eyeX()) || moved(shown, eye, HORIZON_MOVE, HORIZON_CLIMB)
+                || sceneSeed != shownSeed || version != shownVersion || gameTime - shownSince >= HORIZON_KEEP
+                || gameTime < shownSince;
+        if (!due) return;
+        // The one being read is begun again only when it was read for somewhere else than near the eye, or for other
+        // squares: an eye that keeps moving still gets one whole, a little behind it.
+        boolean restart = Double.isNaN(reading.eyeX())
+                || moved(reading, eye, HORIZON_TRUSTED / 2, HORIZON_TRUSTED_CLIMB / 2)
+                || sceneSeed != readingSeed || version != readingVersion || gameTime < readingSince;
+        if (restart) {
+            reading.restart(eye.x, eye.y, eye.z);
+            readingSeed = sceneSeed;
+            readingVersion = version;
+            readingSince = gameTime;
+            // Distant Horizons fills its far ground in as it goes: a cell it had nothing for is asked again, now and then.
+            if (gameTime - unknownSince >= HORIZON_KEEP || gameTime < unknownSince) {
+                HEIGHTS.dhUnknown.clear();
+                unknownSince = gameTime;
+            }
+        }
+        HEIGHTS.use(level, sceneSeed);
+        HEIGHTS.dhUntil = System.nanoTime() + DH_NANOS_A_TICK;
+        HEIGHTS.dh = true;
+        long t0 = System.nanoTime();
+        try {
+            for (int n = 0; n < HORIZON_BINS_A_TICK; n++) {
+                int bin = reading.nextUnread();
+                if (bin < 0) break;
+                reading.readBin(bin, HEIGHTS);
+                horizonRead++;
+            }
+        } finally {
+            HEIGHTS.dh = false;
+        }
+        horizonNanos += System.nanoTime() - t0;
+        if (reading.complete()) {
+            com.jeladastudios.ftsgeology.volcano.preview.HorizonSight t = shown;
+            shown = reading;
+            reading = t;
+            shownSeed = readingSeed;
+            shownVersion = readingVersion;
+            shownSince = readingSince;
+            reading.restart(Double.NaN, 0, 0);
+            readingSeed = Long.MIN_VALUE;
+        }
+    }
+
+    /** Whether the eye is farther from where a skyline was read than this along the ground, or than that up or down. */
+    private static boolean moved(com.jeladastudios.ftsgeology.volcano.preview.HorizonSight h, Vec3 eye,
+                                 double along, double climb) {
+        double hx = eye.x - h.eyeX(), hz = eye.z - h.eyeZ();
+        return hx * hx + hz * hz > along * along || Math.abs(eye.y - h.eyeY()) > climb;
     }
 
     /**
@@ -159,6 +259,12 @@ public final class ClientCalderaGround {
         if (length < 1) return 1;
         float walk = nearSight(level, eye, dx / length, dy / length, dz / length, length);
         if (walk <= 0) return 0;
+        // The skyline read round the eye, where it answers for this eye's scene: the eye it was read from moves less than
+        // a few blocks before it is read again.
+        if (sceneSeed == shownSeed && shown.complete() && !moved(shown, eye, HORIZON_TRUSTED, HORIZON_TRUSTED_CLIMB)) {
+            float past = shown.visibility(x, y, z, radius, eye.x, eye.y, eye.z);
+            if (!Float.isNaN(past)) return walk * past;
+        }
         HEIGHTS.use(level, sceneSeed);
         boolean known = sceneSeed == seed && highest != Integer.MIN_VALUE;
         double ceiling = known ? highest + HEADROOM : level.getMaxBuildHeight();
@@ -222,7 +328,10 @@ public final class ClientCalderaGround {
         return shape.clip(from, to, at) != null;
     }
 
-    /** The heights the line is read against: a loaded chunk's own, else the near square's, else the far one's. */
+    /**
+     * The heights the line is read against: a loaded chunk's own, else (for the skyline alone) Distant Horizons' far
+     * ground, else the near square's, else the far one's.
+     */
     private static final class Heights implements CalderaSight.Ground {
         ClientLevel level;
         CalderaSight.Grid near, far;
@@ -234,10 +343,43 @@ public final class ClientCalderaGround {
             this.far = ours ? ClientCalderaGround.far : null;
         }
 
+        /**
+         * Distant Horizons' ground past the loaded chunks, by cells of {@link #FAR_CELL} blocks (its column at the
+         * cell's middle), once each: NaN kept as unknown. The far mountains a player sees are its, and a ridge falls
+         * between the coarse squares' heights sixty-four blocks apart.
+         */
+        final it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap dhCells = new it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap();
+        private static final int FAR_CELL = 8, FAR_KEPT = 400_000;
+        /** Cells Distant Horizons had nothing for: not asked again until the set is cleared, every few seconds. */
+        final it.unimi.dsi.fastutil.longs.LongOpenHashSet dhUnknown = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        /** Whether Distant Horizons is read: only while the skyline is read; landings and the current as before. */
+        boolean dh;
+        /** Until when this tick it may be asked (System.nanoTime). */
+        long dhUntil;
+
+        private double dh(int bx, int bz) {
+            int cx = Math.floorDiv(bx, FAR_CELL), cz = Math.floorDiv(bz, FAR_CELL);
+            long key = ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
+            if (dhCells.containsKey(key)) return dhCells.get(key);
+            if (dhUnknown.contains(key)) return Double.NaN;
+            // Over this tick's time: unknown for now, asked on a later reading.
+            if ((dhAsked & 15) == 0 && System.nanoTime() > dhUntil) return Double.NaN;
+            dhAsked++;
+            if (dhCells.size() > FAR_KEPT) dhCells.clear();
+            if (dhUnknown.size() > FAR_KEPT) dhUnknown.clear();
+            double h = com.jeladastudios.ftsgeology.compat.dh.DhHeights.top(level, cx * FAR_CELL + FAR_CELL / 2,
+                    cz * FAR_CELL + FAR_CELL / 2);
+            if (Double.isNaN(h)) dhUnknown.add(key);
+            else dhCells.put(key, (float) h);
+            return h;
+        }
+
         @Override
         public double at(double x, double z) {
             int bx = Mth.floor(x), bz = Mth.floor(z);
             if (level.hasChunk(bx >> 4, bz >> 4)) return level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
+            double d = dh ? dh(bx, bz) : Double.NaN;
+            if (!Double.isNaN(d)) return d;
             double g = near == null ? Double.NaN : near.at(x, z);
             if (Double.isNaN(g) && far != null) g = far.at(x, z);
             return g;
