@@ -54,6 +54,13 @@ class PlinianBombsTest {
         }
         assertTrue(far * 10 >= after * 3, far + " of " + after + " far after the opening");
         for (int m = 0; m < 6; m++) assertTrue(farByMinute[m] > 0, "no far bomb in minute " + m);
+        // Turned far down, the few far bombs are spread to the column's end, not all in its first volleys.
+        double lastFar = 0;
+        for (CalderaScene.Bomb b : CalderaScene.plinian(7L, ignition, 0.05, false)) {
+            double[] down = b.at(b.flight());
+            if (b.start() - ignition > 30 && Math.hypot(down[0], down[2]) >= 400) lastFar = Math.max(lastFar, b.start() - ignition);
+        }
+        assertTrue(lastFar > 240, "last far bomb at " + lastFar);
     }
 
     @Test

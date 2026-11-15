@@ -283,11 +283,12 @@ public final class CalderaScene {
             out.add(thrownTo(s, n, t, 120 + 480 * roll(s, n, 2), 45, 70,
                     shower ? showerSize(roll(s, n, 3)) : 0.15 + 0.45 * roll(s, n, 3)));
         }
-        // Its far volleys, to the column's end: the bombs shared out over them in turn.
+        // Its far volleys, to the column's end: the bombs shared out over them evenly, so the last volleys have theirs
+        // however few bombs there are (plinianBombAmount turned far down).
         List<Double> volleys = new ArrayList<>();
         for (double at = ignition + 30; at < ignition + 345; at += 20 + 20 * roll(s, volleys.size(), 7)) volleys.add(at);
         for (int k = 0; k < far; k++, n++) {
-            double t = volleys.get(k % volleys.size()) + 3 * roll(s, n, 1);
+            double t = volleys.get((int) ((long) k * volleys.size() / far)) + 3 * roll(s, n, 1);
             out.add(thrownTo(s, n, t, 400 + 800 * Math.pow(roll(s, n, 2), 1.2), 36, 52,
                     shower ? showerSize(roll(s, n, 3)) : 0.25 + 0.55 * roll(s, n, 3)));
         }
