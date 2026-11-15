@@ -561,9 +561,22 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
      * distance of a player (twelve chunks by default): a volcano woken by a command, an igniter or a walk past it stood
      * still the moment the player went a couple of hundred blocks off to watch, and never erupted while watched from
      * afar. Only while it is restless or erupting, some minutes; asleep, it keeps the old rule.
+     *
+     * <p>{@code distance} is the ticket's: its own chunk and those within {@code distance - 2} chunks tick their entities
+     * (a bomb in flight is a falling block), those within {@code distance - 1} their blocks (a current running down the
+     * mountain, lava spilling). Restless, 2: the core alone. Erupting, out as far as its bombs and currents go
+     * ({@link #eruptingHold}): held at 2, a bomb that left the core's chunk stood still in the air over the flank.</p>
      */
-    private static void holdGround(ServerLevel server, BlockPos pos) {
-        server.getChunkSource().addRegionTicket(HOLD, new net.minecraft.world.level.ChunkPos(pos), 2, pos.asLong());
+    private static void holdGround(ServerLevel server, BlockPos pos, int distance) {
+        server.getChunkSource().addRegionTicket(HOLD, new net.minecraft.world.level.ChunkPos(pos), distance, pos.asLong());
+    }
+
+    /**
+     * The ticket's distance while a volcano of this magnitude erupts: 10 at 16 (entities ticking 128 blocks round it,
+     * past the farthest Vulcanian bomb), up to 12 for the largest. Only for the minutes it erupts.
+     */
+    static int eruptingHold(int magnitude) {
+        return Math.max(6, Math.min(12, 6 + magnitude / 4));
     }
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, VolcanoCoreBlockEntity be) {
@@ -605,7 +618,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
 
         if (server.getGameTime() % 20L != 0L) return; // the cycle ticks once a second
         // Restless or erupting: its ground is held ticking, so it goes on when the player has gone off to watch it.
-        if (be.phase != Phase.DORMANT || be.restless) holdGround(server, pos);
+        if (be.phase == Phase.ERUPTING) holdGround(server, pos, eruptingHold(be.magnitude));
+        else if (be.phase != Phase.DORMANT || be.restless) holdGround(server, pos, 2);
         if (!be.soilFiled) be.fileSoil(server);
 
         switch (be.phase) {
