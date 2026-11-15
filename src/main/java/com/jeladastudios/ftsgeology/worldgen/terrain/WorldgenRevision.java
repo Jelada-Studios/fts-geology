@@ -690,8 +690,16 @@ public final class WorldgenRevision {
      * own that holds no fluid and does not fall is a cap now.
      */
     public static final int GEYSER_CAPS = 75;
+    /**
+     * Yellowstone's plateau clothed by the belts whatever biome another mod brings there (GeologyBiomeSource.foreignOnSite).
+     * Terralith's and TerraBlender mods' biomes come into the relief world with the climate's, and one of them (a
+     * desert, a canyon, a coloured hot-spring biome of its own) fell over the caldera and its basins, with its own
+     * ground and plants over the mod's hot springs. On the plateau a biome of another mod is the belt the ground stands
+     * in; vanilla's and the mod's own biomes are kept, and away from the plateau every mod's biome stays.
+     */
+    public static final int FOREIGN_SITES = 76;
     /** What a world made now gets. */
-    public static final int CURRENT = 75;
+    public static final int CURRENT = 76;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
