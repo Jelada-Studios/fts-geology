@@ -55,7 +55,12 @@ public final class ReliefDefault {
     public static String levelTypeFor(String written, String levelName) {
         if (written == null || otherTerrain()) return written;
         if (!isVanillaDefault(written)) return written;
-        if (Files.exists(Path.of(levelName, "level.dat"))) return written;
+        try {
+            if (Files.exists(Path.of(levelName, "level.dat"))) return written;
+        } catch (RuntimeException e) {
+            // A name the file system will not take: the server goes on as it would have.
+            return written;
+        }
         return LEVEL_TYPE;
     }
 
