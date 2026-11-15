@@ -72,6 +72,12 @@ public final class CalderaPreview {
                 }))
                 // The unrest from now, and the eruption that many minutes on: to watch it all without waiting days.
                 .then(Commands.literal("unrest").requires(s -> s.hasPermission(2))
+                        // Calls a commanded unrest off before its eruption.
+                        .then(Commands.literal("stop").executes(ctx -> {
+                            Component said = YellowstoneUnrest.calm(ctx.getSource().getServer().overworld());
+                            ctx.getSource().sendSuccess(() -> said, false);
+                            return 1;
+                        }))
                         .then(Commands.argument("minutes", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 24 * 60))
                                 .executes(ctx -> {
                                     Component said = YellowstoneUnrest.hurry(ctx.getSource().getServer().overworld(),

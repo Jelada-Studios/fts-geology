@@ -96,7 +96,7 @@ public final class YellowstoneUnrest {
 
     /**
      * Whether the world's Yellowstone is on its way to an eruption: by the setting (yellowstoneEruptions), or by an
-     * unrest begun by command ({@link #hurry}), which runs whatever the setting says. With the setting off the command
+     * unrest begun by command ({@link #hurry}, called off by {@link #calm}), which runs whatever the setting says. With the setting off the command
      * answered that the unrest had begun and nothing followed: no swarm, no signs, no eruption.
      */
     private static boolean runs(State s) {
@@ -290,5 +290,24 @@ public final class YellowstoneUnrest {
         YellowstoneSigns.reset();
         s.setDirty();
         return Component.translatable("command.fts_geology.yellowstone.hurried", minutes);
+    }
+
+    /**
+     * {@code /geology yellowstone unrest stop}: calls off an unrest begun by command, before its eruption. The world's
+     * eruption goes back to a day of its own, drawn anew from now where yellowstoneEruptions is on; where it is off
+     * nothing is left running.
+     */
+    public static Component calm(ServerLevel level) {
+        if (ReliefYellowstone.site() == null) return Component.translatable("command.fts_geology.yellowstone.none");
+        State s = state(level);
+        if (s.manualLength <= 0 || s.erupted) return Component.translatable("command.fts_geology.yellowstone.calm_none");
+        s.manualLength = 0;
+        s.manualFrom = 0;
+        s.eruptAt = 0;
+        s.told = false;
+        s.stages = 0;
+        YellowstoneSigns.reset();
+        s.setDirty();
+        return Component.translatable("command.fts_geology.yellowstone.calmed");
     }
 }
