@@ -88,12 +88,24 @@ public final class ClientCalderaGround {
     /** Time a tick Distant Horizons may be asked for, nanoseconds; past it the coarse heights stand in until the next. */
     private static final long DH_NANOS_A_TICK = 1_000_000;
     /** What reading the skyline cost since the last report (eruptionCloudTimings). */
-    private static long horizonNanos, horizonRead, dhAsked;
+    private static long horizonNanos, horizonRead, dhAsked, fromLoaded, fromDh, fromGrid, fromNone;
+
+    /**
+     * Whether the client holds a chunk with its blocks. Its own {@code hasChunk} says yes for one it does not hold, an
+     * empty chunk standing in, whose heightmap reads the bottom of the world: every hill past the loaded chunks was
+     * taken for a pit, and smoke behind a mountain out there showed through it.
+     */
+    static boolean loaded(ClientLevel level, int cx, int cz) {
+        var c = level.getChunkSource().getChunk(cx, cz, false);
+        return c != null && !(c instanceof net.minecraft.world.level.chunk.EmptyLevelChunk);
+    }
 
     /** The skyline's cost since the last time this was asked, for the timings line; and starts counting again. */
     static String skylineReport() {
-        String r = String.format(java.util.Locale.ROOT, "skyline %.1f ms (%d directions, %d asks of Distant Horizons)",
-                horizonNanos / 1e6, horizonRead, dhAsked);
+        String r = String.format(java.util.Locale.ROOT,
+                "skyline %.1f ms (%d directions, %d asks of Distant Horizons; heights from loaded chunks %d, Distant Horizons %d, squares %d, none %d)",
+                horizonNanos / 1e6, horizonRead, dhAsked, fromLoaded, fromDh, fromGrid, fromNone);
+        fromLoaded = fromDh = fromGrid = fromNone = 0;
         horizonNanos = 0;
         horizonRead = 0;
         dhAsked = 0;
@@ -299,7 +311,7 @@ public final class ClientCalderaGround {
                 continue;
             }
             if (by < level.getMinBuildHeight() || by >= level.getMaxBuildHeight()) continue;
-            if (!level.hasChunk(bx >> 4, bz >> 4)) break;
+            if (!loaded(level, bx >> 4, bz >> 4)) break;
             at.set(bx, by, bz);
             BlockState state = level.getBlockState(at);
             // Leaves hide too (round 258): under a shader pack, where the puffs are not tested against the game's
@@ -377,11 +389,21 @@ public final class ClientCalderaGround {
         @Override
         public double at(double x, double z) {
             int bx = Mth.floor(x), bz = Mth.floor(z);
-            if (level.hasChunk(bx >> 4, bz >> 4)) return level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
+            if (loaded(level, bx >> 4, bz >> 4)) {
+                if (dh) fromLoaded++;
+                return level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
+            }
             double d = dh ? dh(bx, bz) : Double.NaN;
-            if (!Double.isNaN(d)) return d;
+            if (!Double.isNaN(d)) {
+                fromDh++;
+                return d;
+            }
             double g = near == null ? Double.NaN : near.at(x, z);
             if (Double.isNaN(g) && far != null) g = far.at(x, z);
+            if (dh) {
+                if (Double.isNaN(g)) fromNone++;
+                else fromGrid++;
+            }
             return g;
         }
     }
