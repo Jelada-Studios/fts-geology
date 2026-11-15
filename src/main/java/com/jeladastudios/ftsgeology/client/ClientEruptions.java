@@ -405,7 +405,7 @@ public final class ClientEruptions {
                         sx + wx * lean, sy + t * height, sz + wz * lean, spread, height / (double) segments * 0.4,
                         rng, wx * drift, 0.02, wz * drift);
                 if (clouds) {
-                    spawn(level, ModParticles.VOLCANIC_PLUME.get(), 0.35 * setting * share, sx + wx * lean, sy + t * height, sz + wz * lean,
+                    spawn(level, ModParticles.VOLCANIC_PLUME.get(), 1.0 * setting * share, sx + wx * lean, sy + t * height, sz + wz * lean,
                             spread * 0.6, height / (double) segments * 0.4, rng, wx * drift, 0.01, wz * drift);
                 }
             }
