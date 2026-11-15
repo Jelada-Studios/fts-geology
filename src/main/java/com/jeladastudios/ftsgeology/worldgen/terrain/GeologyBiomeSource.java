@@ -368,6 +368,30 @@ public class GeologyBiomeSource extends BiomeSource {
 
     @Override
     public Holder<Biome> getNoiseBiome(int qx, int qy, int qz, Climate.Sampler sampler) {
+        return foreignOnSite(noiseBiome(qx, qy, qz, sampler), qx, qy, qz, sampler);
+    }
+
+    /** How fully a column has to be on Yellowstone's swell for its biome to be the plateau's (FOREIGN_SITES). */
+    private static final double ON_PLATEAU = 0.5;
+
+    /**
+     * Another mod's biome on Yellowstone's plateau, as the belt the ground stands in (FOREIGN_SITES): Terralith's and
+     * TerraBlender mods' biomes come in with the climate's, and one of them fell over the caldera and its basins with its
+     * own ground and plants. Vanilla's biomes and the mod's own are kept, so is a cave, a coast or a river, and away
+     * from the plateau every mod's biome stays. Asked only of another mod's biome, so a world without one is as it was.
+     */
+    private Holder<Biome> foreignOnSite(Holder<Biome> b, int qx, int qy, int qz, Climate.Sampler sampler) {
+        int kind = kindOf(b);
+        if ((kind & FOREIGN) == 0 || (kind & UNDERGROUND) != 0) return b;
+        if (!beltsOn() || !com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                || !WorldgenRevision.has(WorldgenRevision.FOREIGN_SITES)) return b;
+        if (TfcCompat.ocean(b) || TfcCompat.beach(b) || TfcCompat.river(b)) return b;
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.swellAt(QuartPos.toBlock(qx), QuartPos.toBlock(qz))
+                < ON_PLATEAU) return b;
+        return belts[beltAt(qx, qy, qz, sampler).ordinal()];
+    }
+
+    private Holder<Biome> noiseBiome(int qx, int qy, int qz, Climate.Sampler sampler) {
         Holder<Biome> base = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
                 ? reliefClimate(qx, qy, qz, sampler) : parent.getNoiseBiome(qx, qy, qz, sampler);
         int bx = QuartPos.toBlock(qx), bz = QuartPos.toBlock(qz);
@@ -849,7 +873,7 @@ public class GeologyBiomeSource extends BiomeSource {
         return (kindOf(biome) & FROZEN) != 0;
     }
 
-    private static final int UNDERGROUND = 1, FROZEN = 2, MOUNTAIN = 4, BASALT_CLIFFS = 8;
+    private static final int UNDERGROUND = 1, FROZEN = 2, MOUNTAIN = 4, BASALT_CLIFFS = 8, FOREIGN = 16;
 
     /** Whether a biome is one of vanilla's mountain ones, from the meadow up to the peaks. */
     private boolean mountain(Holder<Biome> biome) {
@@ -875,6 +899,9 @@ public class GeologyBiomeSource extends BiomeSource {
             if (p.startsWith("snowy") || p.startsWith("frozen") || p.startsWith("ice")
                     || p.equals("grove") || p.equals("jagged_peaks")) bits |= FROZEN;
             if (k.location().getNamespace().equals("terralith") && p.equals("basalt_cliffs")) bits |= BASALT_CLIFFS;
+            // Another mod's: neither vanilla's nor the mod's own.
+            if (!k.location().getNamespace().equals("minecraft")
+                    && !k.location().getNamespace().equals(com.jeladastudios.ftsgeology.GeysersMod.MODID)) bits |= FOREIGN;
             return bits;
         }).orElse(0);
         kinds.put(biome, kind);
