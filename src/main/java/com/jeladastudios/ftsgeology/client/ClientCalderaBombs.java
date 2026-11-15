@@ -551,7 +551,7 @@ final class ClientCalderaBombs {
      */
     private static double landing(ClientLevel level, double x, double ground, double z) {
         int bx = Mth.floor(x), bz = Mth.floor(z);
-        if (!level.hasChunk(bx >> 4, bz >> 4)) return ground;
+        if (!ClientCalderaGround.loaded(level, bx >> 4, bz >> 4)) return ground;
         net.minecraft.core.BlockPos.MutableBlockPos at = new net.minecraft.core.BlockPos.MutableBlockPos(bx, (int) ground - 1, bz);
         for (int k = 0; k < 24 && at.getY() > level.getMinBuildHeight(); k++) {
             net.minecraft.world.level.block.state.BlockState s = level.getBlockState(at);
@@ -597,7 +597,7 @@ final class ClientCalderaBombs {
         }
         if (!real || distance > 600) return;
         int bx = Mth.floor(x), bz = Mth.floor(z);
-        if (seen > 0.02f && level.hasChunk(bx >> 4, bz >> 4)) {
+        if (seen > 0.02f && ClientCalderaGround.loaded(level, bx >> 4, bz >> 4)) {
             net.minecraft.world.level.block.state.BlockState top = level.getBlockState(
                     new net.minecraft.core.BlockPos(bx, (int) ground - 1, bz));
             if (!top.isAir()) {
@@ -870,7 +870,7 @@ final class ClientCalderaBombs {
             double from = Math.hypot(x - ox, z - oz);
             if (from > front || from < front - 140) continue;      // just behind the front, where it has passed
             int bx = Mth.floor(x), bz = Mth.floor(z);
-            if (!level.hasChunk(bx >> 4, bz >> 4)) continue;
+            if (!ClientCalderaGround.loaded(level, bx >> 4, bz >> 4)) continue;
             // The ground's top, under any trees (the client has no heightmap without leaves).
             double y = landing(level, x, level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz), z) + 0.3;
             double ux = (x - ox) / Math.max(1, from), uz = (z - oz) / Math.max(1, from);
