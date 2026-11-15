@@ -78,11 +78,13 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
     }
 
     /**
-     * Starts a volcano the world raised at a random point of its quiet: found by a player, it is no more likely to be
-     * about to erupt than at any other time. One put down by a command or an igniter keeps the short first wait.
+     * Starts a volcano the world raised with a whole quiet ahead of it, as after an eruption. It used to start at a
+     * random point of its quiet, so one in ten was already restless the moment a player first came on it and went off
+     * within minutes: a mountain that erupted because somebody walked up to it. One put down by a command or an igniter
+     * keeps the short first wait.
      */
     public void wakeAtRandom(ServerLevel level) {
-        timer = 1 + level.random.nextInt(Math.max(1, GeyserConfig.VOLCANO_DORMANT_MAX_TICKS.get()));
+        timer = dormantRoll(level);
         setChanged();
     }
 
