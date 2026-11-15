@@ -16,8 +16,13 @@ public final class WinterClimate {
 
     /** A degree C in the game's biome temperature: the mod's thermometers read 25 C to the unit (Atmosphere). */
     public static final float TEMPERATURE_PER_DEGREE = 0.04f;
-    /** The share of the cold at the caldera that reaches everywhere, and the distance it falls off over, blocks. */
-    static final double FAR_SHARE = 2.5 / 7.0, REACH = 16_000;
+    /**
+     * The share of the cold at the caldera that reaches everywhere, the cold at the caldera past which the far cold
+     * grows no more, degrees, and the distance the cold falls off over, blocks. The far cold is 2.5 degrees for any
+     * winter of {@link #FAR_NEAR} at the caldera or colder: what the whole world gets is the haze's own, and a colder
+     * setting is colder round the caldera only.
+     */
+    static final double FAR_SHARE = 2.5 / 7.0, FAR_NEAR = 7.0, REACH = 16_000;
     /** Ticks the cold takes to build at the most, and the share of its length it holds at its worst. */
     static final double BUILD_MOST = 5.0 * AshSky.DAY, HOLD = 1.0 / 3.0;
     /** Crops never slower than this share of their pace. */
@@ -39,7 +44,18 @@ public final class WinterClimate {
 
     /** The cold far off for a cold of {@code near} at the caldera. */
     public static double farOf(double near) {
-        return near * FAR_SHARE;
+        return Math.min(near, FAR_NEAR) * FAR_SHARE;
+    }
+
+    /**
+     * The cold crops answer to, {@code distance} blocks from the caldera of a winter {@code near} degrees cold there now
+     * and set to {@code configured} degrees at its worst: the winter as it would be at {@link #FAR_NEAR} degrees, where
+     * it is set colder. The setting was raised so that rain falls as snow on the plains by the caldera; fields a day's
+     * walk away were not to stop growing for it.
+     */
+    public static double cropCooling(double distance, double near, double configured) {
+        double as = configured > FAR_NEAR ? near * FAR_NEAR / configured : near;
+        return cooling(distance, as, farOf(as));
     }
 
     /** What the cold takes off a biome's temperature at a block. */

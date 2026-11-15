@@ -7,6 +7,34 @@ import static org.junit.jupiter.api.Assertions.*;
 /** The numbers of a volcanic winter (round 244). */
 class WinterClimateTest {
 
+    @org.junit.jupiter.api.Test
+    void aColderSettingIsColderRoundTheCalderaOnly() {
+        // The far cold stops at 2.5 degrees; under 7 at the caldera it is the old share of it.
+        org.junit.jupiter.api.Assertions.assertEquals(2.5, WinterClimate.farOf(18.0), 1e-9);
+        org.junit.jupiter.api.Assertions.assertEquals(2.5, WinterClimate.farOf(7.0), 1e-9);
+        org.junit.jupiter.api.Assertions.assertEquals(1.25, WinterClimate.farOf(3.5), 1e-9);
+        // At 18 degrees: snow on the plains (temperature 0.8, snow under 0.15) two kilometres out, in forest (0.7) five.
+        double plains = (0.8 - 0.15) / WinterClimate.TEMPERATURE_PER_DEGREE, forest = (0.7 - 0.15) / WinterClimate.TEMPERATURE_PER_DEGREE;
+        org.junit.jupiter.api.Assertions.assertTrue(WinterClimate.cooling(1_500, 18.0, 2.5) > plains);
+        org.junit.jupiter.api.Assertions.assertTrue(WinterClimate.cooling(4_000, 18.0, 2.5) < plains);
+        org.junit.jupiter.api.Assertions.assertTrue(WinterClimate.cooling(5_000, 18.0, 2.5) > forest);
+        org.junit.jupiter.api.Assertions.assertTrue(WinterClimate.cooling(12_000, 18.0, 2.5) < forest);
+    }
+
+    @org.junit.jupiter.api.Test
+    void cropsKeepTheOldMeasure() {
+        for (double d : new double[]{0, 2_000, 10_000, 40_000}) {
+            double old = WinterClimate.cooling(d, 7.0, 2.5);
+            // Set to 18 and at its worst: as the 7-degree winter. Set to 7: itself. Half built: half of it.
+            org.junit.jupiter.api.Assertions.assertEquals(old, WinterClimate.cropCooling(d, 18.0, 18.0), 1e-9);
+            org.junit.jupiter.api.Assertions.assertEquals(old, WinterClimate.cropCooling(d, 7.0, 7.0), 1e-9);
+            org.junit.jupiter.api.Assertions.assertEquals(WinterClimate.cooling(d, 3.5, 1.25), WinterClimate.cropCooling(d, 9.0, 18.0), 1e-9);
+        }
+        // A winter set milder than 7 slows crops by its own cold.
+        org.junit.jupiter.api.Assertions.assertEquals(WinterClimate.cooling(0, 4.0, WinterClimate.farOf(4.0)),
+                WinterClimate.cropCooling(0, 4.0, 4.0), 1e-9);
+    }
+
     private static final double YEAR = 96.0 * AshSky.DAY, LENGTH = 3 * YEAR;
 
     @Test

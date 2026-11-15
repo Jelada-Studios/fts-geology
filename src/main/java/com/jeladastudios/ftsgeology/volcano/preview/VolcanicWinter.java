@@ -331,7 +331,8 @@ public final class VolcanicWinter {
         Block block = event.getState().getBlock();
         if (!(block instanceof CropBlock) && !(block instanceof StemBlock)) return;
         BlockPos pos = event.getPos();
-        double pace = WinterClimate.cropPace(s.cooling(pos.getX() + 0.5, pos.getZ() + 0.5), s.perDegree());
+        double pace = WinterClimate.cropPace(WinterClimate.cropCooling(Math.hypot(pos.getX() + 0.5 - s.x(), pos.getZ() + 0.5 - s.z()),
+                s.near(), GeyserConfig.VOLCANIC_WINTER_COOLING.get()), s.perDegree());
         cropsSeen++;
         // Under glass, or on ground a hot spring keeps warm, the cold does not reach the crop.
         if (pace < 1 && sheltered(level, pos)) {
@@ -439,7 +440,11 @@ public final class VolcanicWinter {
                 WinterGate.serverThread = was;
             }
         }
-        double pace = WinterClimate.cropPace(cold, GeyserConfig.VOLCANIC_WINTER_CROP_SLOWDOWN.get());
+        // Crops by the winter's old measure (WinterClimate.cropCooling), however cold it is set at the caldera.
+        double pace = WinterClimate.cropPace(snap == null ? 0 : WinterClimate.cropCooling(
+                        Math.hypot(here.getX() + 0.5 - snap.x(), here.getZ() + 0.5 - snap.z()), snap.near(),
+                        GeyserConfig.VOLCANIC_WINTER_COOLING.get()),
+                GeyserConfig.VOLCANIC_WINTER_CROP_SLOWDOWN.get());
         String year = String.format(Locale.ROOT, "%.2f", Math.max(0, s.age) / (double) s.year);
         String of = String.format(Locale.ROOT, "%.2f", s.length / (double) s.year);
         String c = String.format(Locale.ROOT, "%.1f", cold), w = String.format(Locale.ROOT, "%.1f", worst);
