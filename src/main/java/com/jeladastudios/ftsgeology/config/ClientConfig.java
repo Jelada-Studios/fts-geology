@@ -23,6 +23,7 @@ public final class ClientConfig {
     public static final ModConfigSpec.EnumValue<CloudQuality> ERUPTION_CLOUD_QUALITY;
     public static final ModConfigSpec.IntValue ERUPTION_CLOUD_BUDGET;
     public static final ModConfigSpec.BooleanValue ERUPTION_CLOUD_TIMINGS;
+    public static final ModConfigSpec.DoubleValue ERUPTION_DETAIL_DISTANCE;
     public static final ModConfigSpec.IntValue SOUND_STREAMS;
     public static final ModConfigSpec.DoubleValue GEYSER_STEAM_DENSITY;
     public static final ModConfigSpec.IntValue GEYSER_STEAM_MAX_PARTICLES;
@@ -94,6 +95,13 @@ public final class ClientConfig {
                         "graphics card's milliseconds a frame and the size the picture is drawn at. For a test or a report;",
                         "needs eruptionCloudBudget over 0.")
                 .define("eruptionCloudTimings", false);
+        ERUPTION_DETAIL_DISTANCE = b
+                .comment("How far off an eruption keeps its particles in full: its smoke, ash puffs, thrown lava and the cloud",
+                        "over a pyroclastic flow. 1 is the usual: all of them within about 100 blocks, half to 250, a third",
+                        "past that, and the small things (fumarole wisps, the lava fountain, thrown rock) within 250 to 400.",
+                        "0.5 halves those distances, for more frames near an eruption; 2 doubles them. The shader-drawn ash",
+                        "cloud is not changed by this (eruptionCloudQuality and eruptionCloudBudget are for that).")
+                .defineInRange("eruptionDetailDistance", 1.0, 0.25, 2.0);
         b.pop();
         b.push("geysers");
         GEYSER_STEAM_DENSITY = b

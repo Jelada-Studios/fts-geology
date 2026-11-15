@@ -115,7 +115,8 @@ final class VolcanoSigns {
             WAVES.add(new Wave(level.getGameTime() + com.jeladastudios.ftsgeology.volcano.BurstWave.delay(dist), sx, sy, sz, cannon, size));
         }
         if (dist > drawn) return;
-        double lod = setting * (dist < 128 ? 1 : dist < 400 ? 0.7 : 0.45);
+        double near = ClientEruptions.near(dist);
+        double lod = setting * (near < 128 ? 1 : near < 400 ? 0.7 : 0.45);
         // Glowing lava thrown up and out: most of a Strombolian burst, the foot of a Vulcanian one.
         int spray = (int) ((cannon ? 50 : 160) * size * lod);
         for (int i = 0; i < spray; i++) {
@@ -161,7 +162,8 @@ final class VolcanoSigns {
                 (float) (24 * size), 0.55f + rng.nextFloat() * 0.1f, true);
         if (dist < 200) ClientShake.add((float) (0.6 * size * (1 - dist / 200)), 18, 2.0f);
         if (dist > drawn) return;
-        double lod = setting * (dist < 128 ? 1 : dist < 400 ? 0.7 : 0.45);
+        double near = ClientEruptions.near(dist);
+        double lod = setting * (near < 128 ? 1 : near < 400 ? 0.7 : 0.45);
         // The jet: white steam and grey ash (cold: no glow of lava in it), fast, leaning with the wind as it slows.
         int jet = (int) (140 * size * lod);
         for (int i = 0; i < jet; i++) {
@@ -181,7 +183,7 @@ final class VolcanoSigns {
         }
         // Rock torn from the crater's floor, thrown out on arcs (seen near). Made without a speed and given its own after:
         // a particle made with one has it scaled down to a puff's.
-        if (dist < 400) {
+        if (near < 400) {
             BlockParticleOption rock = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.TUFF.defaultBlockState());
             net.minecraft.client.particle.ParticleEngine engine = net.minecraft.client.Minecraft.getInstance().particleEngine;
             int rocks = (int) (70 * size * setting);
