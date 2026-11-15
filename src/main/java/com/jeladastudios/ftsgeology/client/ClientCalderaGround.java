@@ -21,8 +21,8 @@ import net.minecraft.world.phys.Vec3;
  * far terrain is not in that depth, and a shader pack may leave a depth of its own, so smoke kilometres off showed
  * through the hills in front of it. Here the line from the eye to a puff is tested against the ground itself
  * ({@link CalderaSight}), whatever draws the terrain: near the eye block by block for walls and roofs (full blocks,
- * and slabs, stairs, walls and the like where the line passes through their own shape; glass and leaves let the sky
- * through), farther on against the heights.</p>
+ * and slabs, stairs, walls and the like where the line passes through their own shape, and leaves; glass lets the
+ * sky through), farther on against the heights.</p>
  *
  * <p>The block-by-block walk is the dear part, so it is kept by direction while the eye stays put, and it stops where
  * the line has risen over every block near by (the top of the highest part of the chunks round the eye, found again
@@ -196,7 +196,10 @@ public final class ClientCalderaGround {
             if (!level.hasChunk(bx >> 4, bz >> 4)) break;
             at.set(bx, by, bz);
             BlockState state = level.getBlockState(at);
-            if (state.isSolidRender(level, at) || state.canOcclude() && crosses(level, state, at, eye, ux, uy, uz, s)) {
+            // Leaves hide too (round 258): under a shader pack, where the puffs are not tested against the game's
+            // depth, smoke was drawn over the crown of a tree a few blocks off; a crown is mostly leaf from there.
+            if (state.isSolidRender(level, at) || state.is(net.minecraft.tags.BlockTags.LEAVES)
+                    || state.canOcclude() && crosses(level, state, at, eye, ux, uy, uz, s)) {
                 answer = 0;
                 break;
             }
