@@ -254,8 +254,15 @@ public final class YellowstoneUnrest {
                     String.format(java.util.Locale.ROOT, "%.1f", (from - now) / (double) DAY),
                     String.format(java.util.Locale.ROOT, "%.1f", (s.eruptAt - now) / (double) DAY));
         }
+        // The geysers' clocks as they run now in the caldera's middle, by the window they were last given (GeyserClock).
+        ReliefYellowstone.Site site = ReliefYellowstone.site();
+        var window = com.jeladastudios.ftsgeology.eruption.GeyserClock.window();
+        long middle = new net.minecraft.core.BlockPos(site.x(), 64, site.z()).asLong();
         return Component.translatable("command.fts_geology.yellowstone.progress",
-                (int) Math.round(100 * YellowstoneGeyserRules.progress(now, from, s.eruptAt)), Math.max(1, (s.eruptAt - now + 1_199) / 1_200));
+                (int) Math.round(100 * YellowstoneGeyserRules.progress(now, from, s.eruptAt)), Math.max(1, (s.eruptAt - now + 1_199) / 1_200),
+                String.format(java.util.Locale.ROOT, "%.2f", com.jeladastudios.ftsgeology.eruption.GeyserClock.rate(middle, now, window)),
+                String.format(java.util.Locale.ROOT, "%.1f",
+                        (com.jeladastudios.ftsgeology.eruption.GeyserClock.clock(middle, now, window) - now) / 1_200.0));
     }
 
     /**
