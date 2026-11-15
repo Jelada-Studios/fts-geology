@@ -251,7 +251,7 @@ final class MammothTerraces {
             BlockState t = level.getBlockState(m.set(px, y, pz));
             if (t.isAir()) continue;
             if (!TerrainProbe.isTreePart(t) && !TerrainProbe.isVegetation(t)) break;
-            level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
+            level.setBlock(m, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(t));
         }
     }
 

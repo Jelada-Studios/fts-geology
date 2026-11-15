@@ -92,8 +92,7 @@ public final class TerrainProbe {
             BlockPos p = new BlockPos(x, y, z);
             BlockState s = level.getBlockState(p);
             if (!isCrown(s) || crownHeld(level, p, s)) continue;
-            level.setBlock(p, Blocks.AIR.defaultBlockState(), net.minecraft.world.level.block.Block.UPDATE_CLIENTS
-                    | net.minecraft.world.level.block.Block.UPDATE_KNOWN_SHAPE);
+            level.setBlock(p, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s));
         }
     }
 

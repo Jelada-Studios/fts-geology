@@ -745,7 +745,7 @@ public final class HotSpringSites {
                     if (s.isAir()) continue;
                     if (!TerrainProbe.isTreePart(s) && !TerrainProbe.isVegetation(s)) break;   // something real: stop
                     if (s.is(net.minecraft.tags.BlockTags.LOGS) || s.is(Blocks.MUSHROOM_STEM)) trunks.add(columnKey(gx, gz));
-                    level.setBlock(p, Blocks.AIR.defaultBlockState(), FLAGS);
+                    level.setBlock(p, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s));
                 }
             }
         }

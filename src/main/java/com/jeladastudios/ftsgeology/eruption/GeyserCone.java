@@ -213,7 +213,8 @@ public final class GeyserCone {
      */
     private static void lay(ServerLevel level, BlockPos p, BlockState state) {
         BlockState was = level.getBlockState(p);
-        level.setBlock(p, state, FLAGS);
+        // Over water, laid as the water's own keeper would: a finite-water mod is not to push the water up (airFlags).
+        level.setBlock(p, state, com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(was));
         if (!(was.getBlock() instanceof net.minecraft.world.level.block.DoublePlantBlock) && !was.is(Blocks.SUGAR_CANE)
                 && !was.is(Blocks.BAMBOO) && !was.is(Blocks.CACTUS)) return;
         BlockPos.MutableBlockPos up = p.mutable();

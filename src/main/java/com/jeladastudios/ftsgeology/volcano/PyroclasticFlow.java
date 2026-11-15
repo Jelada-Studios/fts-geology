@@ -575,7 +575,7 @@ public final class PyroclasticFlow {
                 continue;
             }
             if (s.is(BlockTags.LEAVES) && y <= f.frontY + CLOUD + 16) {
-                level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                level.setBlock(m, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s));
                 f.leaves++;
             }
         }

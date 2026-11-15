@@ -590,7 +590,7 @@ public final class ExplosionCraters {
     private static void set(WorldGenLevel level, BlockPos p, BlockState s) {
         BlockState here = level.getBlockState(p);
         if (here.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(here)) return;
-        level.setBlock(p, s, FLAGS);
+        level.setBlock(p, s, com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(here));
     }
 
     // === For trying it out =====================================================
