@@ -162,8 +162,9 @@ public final class CalderaSight {
 
     /**
      * How far inside the ground current's cloud a point is, units (negative outside): caldera_cloud.fsh's surgeShape
-     * without its noise, its wall at its middling height and its rising thermals at two thirds of their most (at a
-     * third the drawn current stood well over this one, and a bomb's trail behind it was drawn on its face).
+     * without its noise, its wall's heads and its rising thermals at their tallest. Read at a middling height (and the
+     * thermals at two thirds), the drawn cloud stood over this one wherever its noise rose: a bomb behind it showed as
+     * soon as it climbed a little way out of the current's middle, through the billows that were still in front of it.
      */
     static double surge(double x, double y, double z, Current c, double unit) {
         double fx = c.frontX() / unit, fz = c.frontZ() / unit;
@@ -171,8 +172,8 @@ public final class CalderaSight {
         double qx = x * c.turnCos() - z * c.turnSin(), qz = x * c.turnSin() + z * c.turnCos();
         double e = Math.sqrt((qx / fx) * (qx / fx) + (qz / fz) * (qz / fz));
         if (e >= 1.0) return -10;
-        double wall = 0.06 + 0.20 * step(0.55, 0.97, e) * 1.03 + 0.08 * Math.min(1, fx / 2);
-        double lofting = 0.55 * 0.67 * step(0.25, 0.7, e) * (1 - step(0.8, 0.97, e)) * Math.min(1, fx / 1.5);
+        double wall = 0.06 + 0.20 * step(0.55, 0.97, e) * 1.35 + 0.08 * Math.min(1, fx / 2);
+        double lofting = 0.55 * step(0.25, 0.7, e) * (1 - step(0.8, 0.97, e)) * Math.min(1, fx / 1.5);
         wall *= c.left() * step(1.0, 0.78, e);
         lofting *= c.left();
         // Over the cloud's top wherever the ground under it stands: no need to ask for the ground.
