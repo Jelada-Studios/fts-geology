@@ -50,7 +50,10 @@ public final class FlowingFluidsRivers {
         return crustTakesWater;
     }
 
-    /** The blocks a spring lays where its old water stood: its two deposits, the yellow film on its shelf, its warm bed. */
+    /**
+     * The blocks a spring lays where its old water stood: its two deposits, the yellow and the orange film on its shelf
+     * (the orange a ringed pool's), its warm bed.
+     */
     private static void crustTakesWaterRegister() {
         try {
             Class<?> api = Class.forName("traben.flowing_fluids.api.FlowingFluidsAPI");
@@ -61,6 +64,7 @@ public final class FlowingFluidsRivers {
                     com.jeladastudios.ftsgeology.registry.ModBlocks.SINTER.get(),
                     com.jeladastudios.ftsgeology.registry.ModBlocks.TRAVERTINE.get(),
                     com.jeladastudios.ftsgeology.registry.ModBlocks.MICROBIAL_MAT_YELLOW.get(),
+                    com.jeladastudios.ftsgeology.registry.ModBlocks.MICROBIAL_MAT_ORANGE.get(),
                     com.jeladastudios.ftsgeology.registry.ModBlocks.HOT_SPRING.get()};
             for (net.minecraft.world.level.block.Block b : crust) {
                 register.invoke(instance, net.minecraft.world.level.material.Fluids.WATER, b);
@@ -71,6 +75,33 @@ public final class FlowingFluidsRivers {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             GeysersMod.LOGGER.warn("Flowing Fluids: could not list a hot spring's crust as pushing no water aside: {}", e.toString());
         }
+    }
+
+    /**
+     * The flags to take water up with, so that it is gone: the quiet pair the mod writes its blocks with
+     * (UPDATE_CLIENTS | UPDATE_KNOWN_SHAPE), and with Flowing Fluids here UPDATE_MOVE_BY_PISTON as well. That mod takes a
+     * block set with the quiet pair over water for a piston's push (a piston clears its way with the same two flags) and
+     * does not let the water go: it moves it up to the first free place over it, some blocks up, from where it falls
+     * back. A hot spring that emptied its pool to rebuild it after a quake so had the old pool's water come down on the
+     * new one a moment later, and it lay on the full pool and its rim as a film an eighth of a block deep for good; a
+     * sweep of that film (rounds 218 and 253) only threw it up again. With the third flag that mod leaves the water to
+     * whoever set the block. Without that mod the flags are the quiet pair as they always were.
+     */
+    public static int takeUpFlags() {
+        return takeUpFlags(com.jeladastudios.ftsgeology.eruption.EruptionHandler.hasFiniteWater());
+    }
+
+    /**
+     * The flags to set air with where this block stood: {@link #takeUpFlags()} where it holds a fluid (plain water, a
+     * waterlogged plant), the quiet pair where it does not, as before.
+     */
+    public static int airFlags(net.minecraft.world.level.block.state.BlockState was) {
+        return was.getFluidState().isEmpty() ? TakeUpFlags.QUIET : takeUpFlags();
+    }
+
+    /** {@link #takeUpFlags()} with or without a finite-water mod. */
+    public static int takeUpFlags(boolean finite) {
+        return TakeUpFlags.of(finite);
     }
 
     private static void crustTakesWaterOnce() {

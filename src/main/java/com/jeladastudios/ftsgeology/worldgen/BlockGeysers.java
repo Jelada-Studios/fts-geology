@@ -281,14 +281,17 @@ public final class BlockGeysers {
                 BlockState s = level.getBlockState(q);
                 if (!(s.isAir() || !s.getFluidState().isEmpty() || TerrainProbe.isVegetation(s))) continue;
                 if (s.hasBlockEntity() || EruptionHandler.isPlayerPlaced(s) && s.getFluidState().isEmpty()) continue;
-                if (!s.getFluidState().isEmpty()) level.setBlock(q, Blocks.AIR.defaultBlockState(), FLAGS);
+                if (!s.getFluidState().isEmpty()) level.setBlock(q, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s));
                 level.setBlock(q, skin, FLAGS);
             }
         }
         BlockState water = Blocks.WATER.defaultBlockState();
         for (int i = cells.size() - 1; i >= 0; i--) {
             BlockPos p = cells.get(i);
-            if (!level.getBlockState(p).getFluidState().isEmpty()) level.setBlock(p, Blocks.AIR.defaultBlockState(), FLAGS);
+            BlockState was = level.getBlockState(p);
+            // Its own still water stays as it is: taken up and laid again, a finite-water mod had it twice.
+            if (was.is(Blocks.WATER) && was.getFluidState().isSource()) continue;
+            if (!was.getFluidState().isEmpty()) level.setBlock(p, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(was));
             level.setBlock(p, water, FLAGS);
         }
     }

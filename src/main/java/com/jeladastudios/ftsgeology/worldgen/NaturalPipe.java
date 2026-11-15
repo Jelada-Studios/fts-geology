@@ -168,7 +168,8 @@ public final class NaturalPipe {
                 BlockState s = level.getBlockState(q);
                 if (!(s.isAir() || !s.getFluidState().isEmpty() || TerrainProbe.isVegetation(s))) continue;
                 if (s.hasBlockEntity() || EruptionHandler.isPlayerPlaced(s) && s.getFluidState().isEmpty()) continue;
-                if (!s.getFluidState().isEmpty()) level.setBlock(q, Blocks.AIR.defaultBlockState(), FLAGS);
+                if (!s.getFluidState().isEmpty()) level.setBlock(q, Blocks.AIR.defaultBlockState(),
+                        com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.takeUpFlags());
                 level.setBlock(q, skin, FLAGS);
             }
         }
@@ -177,7 +178,8 @@ public final class NaturalPipe {
         for (BlockPos p : laid) {
             BlockState s = level.getBlockState(p);
             if (s.is(Blocks.WATER) && s.getFluidState().isSource()) continue;
-            if (!s.getFluidState().isEmpty()) level.setBlock(p, Blocks.AIR.defaultBlockState(), FLAGS);
+            if (!s.getFluidState().isEmpty()) level.setBlock(p, Blocks.AIR.defaultBlockState(),
+                    com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.takeUpFlags());
             level.setBlock(p, water, FLAGS);
             set++;
         }

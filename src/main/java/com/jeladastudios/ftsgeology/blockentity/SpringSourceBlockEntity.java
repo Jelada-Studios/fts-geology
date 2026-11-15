@@ -533,7 +533,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
                 BlockPos p = new BlockPos(cx, y, cz);
                 if (level.getBlockState(p).getFluidState().isEmpty()) continue;
                 if (!ourWater(level, p)) continue;
-                level.setBlock(p, Blocks.AIR.defaultBlockState(), net.minecraft.world.level.block.Block.UPDATE_CLIENTS | net.minecraft.world.level.block.Block.UPDATE_KNOWN_SHAPE);
+                level.setBlock(p, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.takeUpFlags());
                 cleared++;
             }
         }
@@ -606,7 +606,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
                     body.sort((it.unimi.dsi.fastutil.longs.LongComparator) (a, b) -> Integer.compare(BlockPos.getY(b), BlockPos.getY(a)));
                     for (int i = 0; i < body.size(); i++) {
                         level.setBlock(BlockPos.of(body.getLong(i)), Blocks.AIR.defaultBlockState(),
-                                net.minecraft.world.level.block.Block.UPDATE_CLIENTS | net.minecraft.world.level.block.Block.UPDATE_KNOWN_SHAPE);
+                                com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.takeUpFlags());
                     }
                     taken += body.size();
                     bodies++;

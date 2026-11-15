@@ -619,11 +619,13 @@ public final class HotSpringSites {
                 BlockState ws = level.getBlockState(w);
                 if (!(ws.isAir() || !ws.getFluidState().isEmpty() || TerrainProbe.isVegetation(ws))) continue;
                 if (ws.hasBlockEntity() || EruptionHandler.isPlayerPlaced(ws) && ws.getFluidState().isEmpty()) continue;
-                if (!ws.getFluidState().isEmpty()) level.setBlock(w, Blocks.AIR.defaultBlockState(), FLAGS);
+                if (!ws.getFluidState().isEmpty()) level.setBlock(w, Blocks.AIR.defaultBlockState(),
+                        com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.takeUpFlags());
                 level.setBlock(w, skin, FLAGS);
             }
             if (s.is(Blocks.WATER) && s.getFluidState().isSource()) continue;
-            if (!s.getFluidState().isEmpty()) level.setBlock(p, Blocks.AIR.defaultBlockState(), FLAGS);
+            if (!s.getFluidState().isEmpty()) level.setBlock(p, Blocks.AIR.defaultBlockState(),
+                    com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.takeUpFlags());
             level.setBlock(p, water, FLAGS);
             set++;
         }
