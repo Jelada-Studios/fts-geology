@@ -374,10 +374,10 @@ public final class ClientEruptions {
             int segments = 6;
             for (int i = 0; i < segments; i++) {
                 double t = (i + 0.5) / segments;
-                double lean = t * t * height * 0.45;
+                double lean = t * t * height * LEAN;
                 double spread = 1.0 + t * height * 0.10;
                 boolean upper = t > 0.45;
-                double drift = 0.04 + 0.12 * t;
+                double drift = (0.04 + 0.12 * t) * DRIFT;
                 if (!big) spawn(level, upper ? ModParticles.ASH_CLOUD.get() : ModParticles.VOLCANIC_SMOKE.get(),
                         (upper ? 1.2 : 1.6) * lod,
                         sx + wx * lean, sy + t * height, sz + wz * lean, spread, height / (double) segments * 0.4,
@@ -414,6 +414,13 @@ public final class ClientEruptions {
     private static final int BOLT_EVERY = 50;
     /** How far from the crater a stroke in its column still lights the land round the viewer, blocks. */
     private static final double BOLT_LIGHTS = 480;
+
+    /**
+     * How far the wind leans a small eruption's column at its top, as a share of its height, and how many times as
+     * fast as it used to its smoke and its cloud drift off downwind: the column leaned 0.45 of its height and its smoke
+     * went out some forty blocks from it, a neat puff over the crater; it now trails well away from the mountain.
+     */
+    private static final double LEAN = 0.65, DRIFT = 1.7;
 
     /** How near a stroke of lightning is heard as a crack, blocks; further off only its roll comes. */
     private static final double THUNDER_CRACK = 160;
@@ -457,7 +464,7 @@ public final class ClientEruptions {
     /** The cloud off the top of the column, spreading all round it and carried off downwind. */
     private static void cloud(ClientLevel level, int height, double climbed, double sx, double sy, double sz, double wx, double wz,
                               double setting, RandomSource rng) {
-        double tx = sx + wx * height * 0.45, ty = sy + height, tz = sz + wz * height * 0.45;
+        double tx = sx + wx * height * LEAN, ty = sy + height, tz = sz + wz * height * LEAN;
         double out = 0.15 + height * 0.0012;
         double expected = 2.5 * setting * climbed;
         int n = (int) expected + (rng.nextDouble() < expected - (int) expected ? 1 : 0);
@@ -465,7 +472,7 @@ public final class ClientEruptions {
             double a = rng.nextDouble() * Math.PI * 2, o = out * Math.sqrt(rng.nextDouble());
             level.addParticle(ModParticles.VOLCANIC_PLUME.get(), true, tx + rng.nextGaussian() * height * 0.06,
                     ty + rng.nextGaussian() * height * 0.02, tz + rng.nextGaussian() * height * 0.06,
-                    Math.cos(a) * o + wx * 0.25, -0.004, Math.sin(a) * o + wz * 0.25);
+                    Math.cos(a) * o + wx * 0.25 * DRIFT, -0.004, Math.sin(a) * o + wz * 0.25 * DRIFT);
         }
     }
 
@@ -477,8 +484,8 @@ public final class ClientEruptions {
                              RandomSource rng, boolean drawn) {
         double t = 0.35 + rng.nextDouble() * 0.5;
         double spread = 1.0 + t * height * 0.10;
-        double x = sx + wx * t * t * height * 0.45 + rng.nextGaussian() * spread, y = sy + t * height,
-                z = sz + wz * t * t * height * 0.45 + rng.nextGaussian() * spread;
+        double x = sx + wx * t * t * height * LEAN + rng.nextGaussian() * spread, y = sy + t * height,
+                z = sz + wz * t * t * height * LEAN + rng.nextGaussian() * spread;
         double a = rng.nextDouble() * Math.PI * 2;
         double step = Math.max(1.5, dist * 0.012), size = step * 0.6;
         // As long as a good part of the column, however far off it is watched from.
