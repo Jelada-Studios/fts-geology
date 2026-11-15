@@ -320,7 +320,12 @@ public final class TectonicCommands {
                                                 .then(Commands.argument("step", IntegerArgumentType.integer(16, 1024))
                                                         .executes(ctx -> TerrainCommands.terrainBiomes(ctx,
                                                                 IntegerArgumentType.getInteger(ctx, "half"),
-                                                                IntegerArgumentType.getInteger(ctx, "step"))))))
+                                                                IntegerArgumentType.getInteger(ctx, "step"), false))
+                                                        // At the ground's own height (the relief world's map), not the sky's.
+                                                        .then(Commands.literal("ground")
+                                                                .executes(ctx -> TerrainCommands.terrainBiomes(ctx,
+                                                                        IntegerArgumentType.getInteger(ctx, "half"),
+                                                                        IntegerArgumentType.getInteger(ctx, "step"), true))))))
                                 .then(Commands.literal("rivers")
                                         // A fingerprint of the rivers round here: the same world, the same number.
                                         .then(Commands.literal("hash")

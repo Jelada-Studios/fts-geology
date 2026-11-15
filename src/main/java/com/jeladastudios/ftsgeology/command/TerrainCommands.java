@@ -427,7 +427,7 @@ public final class TerrainCommands {
         return 1;
     }
 
-    static int terrainBiomes(CommandContext<CommandSourceStack> ctx, int half, int step) {
+    static int terrainBiomes(CommandContext<CommandSourceStack> ctx, int half, int step, boolean ground) {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
         BlockPos at = BlockPos.containing(source.getPosition());
@@ -447,7 +447,12 @@ public final class TerrainCommands {
             for (int j = 0; j < n; j++) {
                 int x = at.getX() + (i - n / 2) * step, z = at.getZ() + (j - n / 2) * step;
                 int qx = net.minecraft.core.QuartPos.fromBlock(x), qz = net.minecraft.core.QuartPos.fromBlock(z);
-                var biome = biomes.getNoiseBiome(qx, qy, qz, sampler);
+                int askY = qy;
+                if (ground) {
+                    int top = com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.top(x, z);
+                    if (top != Integer.MIN_VALUE) askY = net.minecraft.core.QuartPos.fromBlock(top + 2);
+                }
+                var biome = biomes.getNoiseBiome(qx, askY, qz, sampler);
                 bands[i][j] = bands(sampler.sample(qx, qy, qz));
                 String b = biome.unwrapKey().map(k -> k.location().toString().replace("minecraft:", "")).orElse("?");
                 name[i][j] = b;
