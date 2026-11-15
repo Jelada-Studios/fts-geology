@@ -454,6 +454,12 @@ public final class VolcanoEruption {
                 p.getX() + 0.5, p.getY() + 1.1, p.getZ() + 0.5, 2, 0.25, 0.15, 0.25, 0.01);
     }
 
+    /** Idle smoke from a vent on the mountainside: fine and dark, a thin thread, not the lake's big puffs. */
+    public static void ventSmokeAt(ServerLevel level, BlockPos p) {
+        level.sendParticles(ParticleTypes.SMOKE,
+                p.getX() + 0.5, p.getY() + 1.1, p.getZ() + 0.5, 6, 0.12, 0.2, 0.12, 0.015);
+    }
+
     /** Seeps lava out of a surface vent during an eruption, with its own spatter and hiss. */
     public static void seepVent(ServerLevel level, BlockPos vent) {
         boolean opened = level.getBlockState(vent).isAir();
