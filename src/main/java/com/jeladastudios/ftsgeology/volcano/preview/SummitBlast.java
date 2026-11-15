@@ -54,6 +54,8 @@ public final class SummitBlast {
         long seed, at;
         final LongSet done = new LongOpenHashSet();
         boolean complete;
+        /** Whether the new crater has been given its lava lake ({@link #layLake}). */
+        boolean lake;
         /** The chunk being cut and the next row of it (not saved: a row cut again only reads what is already down). */
         long cursorKey = Long.MIN_VALUE;
         int cursorRow;
@@ -166,6 +168,82 @@ public final class SummitBlast {
         return cut(top, depthOf(seed), seed, x, z, 0, 0);
     }
 
+    /**
+     * How deep the lava stands over the new crater's lowest floor, how far from the vent its lake is looked for, blocks,
+     * and how long after the blast it wells up, ticks.
+     */
+    static final int LAKE_DEPTH = 2, LAKE_REACH = 26, LAKE_AFTER = 2400;
+
+    /**
+     * The columns of the lava lake a blown summit's crater gets, {x, z, floor} each: from the vent out over every
+     * column of the bowl whose floor lies under the lake's line ({@link #LAKE_DEPTH} over the floor at the vent), as
+     * far as they join. The bowl rises from its middle, so the lake is held by the ground all round it.
+     */
+    static List<int[]> lakeColumns(int top, int depth, long seed, int x, int z) {
+        int line = cut(top, depth, seed, x, z, 0, 0) + LAKE_DEPTH;
+        List<int[]> out = new ArrayList<>();
+        LongSet seen = new LongOpenHashSet();
+        java.util.ArrayDeque<int[]> queue = new java.util.ArrayDeque<>();
+        queue.add(new int[]{0, 0});
+        seen.add(0L);
+        while (!queue.isEmpty()) {
+            int[] c = queue.poll();
+            int g = cut(top, depth, seed, x + c[0], z + c[1], c[0], c[1]);
+            if (g >= line) continue;
+            out.add(new int[]{x + c[0], z + c[1], g});
+            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                int nx = c[0] + d[0], nz = c[1] + d[1];
+                if (nx * nx + nz * nz > LAKE_REACH * LAKE_REACH) continue;
+                if (seen.add((long) nx << 32 | (nz & 0xFFFFFFFFL))) queue.add(new int[]{nx, nz});
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The lava lake of a blown summit's new crater. The blast took the old crater and its lake with it and left the
+     * vent a single block of lava in the middle of a bare bowl of tuff, for good; a volcano that has blown its top
+     * off fills the bottom of the new crater with lava again as it settles. Laid once, {@link #LAKE_AFTER} after the
+     * blast, when the bowl is cut and its land loaded; only where a volcano's core stands under it, which keeps the
+     * lake's cells as its own lava from then on (they are filled again after a quake and not cooled with the rest).
+     *
+     * @return whether it is done with (laid, or nothing to lay); false to try again later
+     */
+    private static boolean layLake(ServerLevel level, Blown b) {
+        for (int cx = (b.x - LAKE_REACH) >> 4; cx <= (b.x + LAKE_REACH) >> 4; cx++) {
+            for (int cz = (b.z - LAKE_REACH) >> 4; cz <= (b.z + LAKE_REACH) >> 4; cz++) {
+                if (!b.complete && !b.done.contains((long) cx << 32 | (cz & 0xFFFFFFFFL))) return false;
+                if (level.getChunkSource().getChunkNow(cx, cz) == null) return false;
+            }
+        }
+        int floor = cut(b.top, b.depth, b.seed, b.x, b.z, 0, 0), line = floor + LAKE_DEPTH;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        net.minecraft.world.level.block.entity.BlockEntity core = null;
+        for (int y = floor; y > floor - 96 && y > level.getMinBuildHeight() && core == null; y--) {
+            var be = level.getBlockEntity(m.set(b.x, y, b.z));
+            if (be instanceof com.jeladastudios.ftsgeology.blockentity.VolcanoCoreBlockEntity) core = be;
+        }
+        // An eruption set off where no volcano stands leaves a bare bowl.
+        if (core == null) return true;
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet cells = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        BlockState lava = Blocks.LAVA.defaultBlockState();
+        for (int[] c : lakeColumns(b.top, b.depth, b.seed, b.x, b.z)) {
+            for (int y = c[2] + 1; y <= line; y++) {
+                BlockState here = level.getBlockState(m.set(c[0], y, c[1]));
+                if (!here.isAir() && !here.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) continue;
+                level.setBlock(m, lava, Block.UPDATE_CLIENTS);
+                cells.add(m.asLong());
+            }
+        }
+        CompoundTag kept = core.saveWithoutMetadata();
+        for (long c : kept.getLongArray("MoltenCells")) cells.add(c);
+        kept.putLongArray("MoltenCells", cells.toLongArray());
+        core.load(kept);
+        core.setChanged();
+        GeysersMod.LOGGER.info("Summit at {}, {}: its new crater's lava lake, {} cells at {}", b.x, b.z, cells.size(), line);
+        return true;
+    }
+
     /** Whether a summit within a crater's width of x, z has been blown (or is to be): it is not raised again. */
     public static boolean blown(ServerLevel level, int x, int z) {
         for (Blown b : Store.of(level).all) {
@@ -181,6 +259,8 @@ public final class SummitBlast {
             if (Math.hypot(b.x - x, b.z - z) >= CRATER) continue;
             b.done.clear();
             b.complete = false;
+            // Cut again, its lake goes with the cut: laid again after.
+            b.lake = false;
             s.setDirty();
         }
     }
@@ -191,6 +271,10 @@ public final class SummitBlast {
         if (s.all.isEmpty()) return;
         long now = level.getGameTime(), began = System.nanoTime();
         for (Blown b : s.all) {
+            if (!b.lake && now >= b.at + LAKE_AFTER && now % 20 == 0 && layLake(level, b)) {
+                b.lake = true;
+                s.setDirty();
+            }
             if (b.complete || now < b.at) continue;
             if (b.order == null) b.order = order(b);
             boolean left = false;
@@ -385,6 +469,7 @@ public final class SummitBlast {
                 b.seed = c.getLong("Seed");
                 b.at = c.getLong("At");
                 b.complete = c.getBoolean("Complete");
+                b.lake = c.getBoolean("Lake");
                 for (long k : c.getLongArray("Done")) b.done.add(k);
                 s.all.add(b);
             }
@@ -404,6 +489,7 @@ public final class SummitBlast {
                 c.putLong("Seed", b.seed);
                 c.putLong("At", b.at);
                 c.putBoolean("Complete", b.complete);
+                c.putBoolean("Lake", b.lake);
                 // Once complete its chunks are not needed: only that it was blown.
                 if (!b.complete) c.put("Done", new LongArrayTag(b.done.toLongArray()));
                 list.add(c);

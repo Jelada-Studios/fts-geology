@@ -36,6 +36,32 @@ class SummitBlastTest {
     }
 
     @Test
+    void theNewCratersLakeLiesInTheBowlAndIsHeldAllRound() {
+        java.util.List<int[]> lake = SummitBlast.lakeColumns(TOP, DEPTH, SEED, 1000, 2000);
+        int line = cut(0, 0) + SummitBlast.LAKE_DEPTH;
+        assertTrue(lake.size() >= 40, "a lake, not a puddle: " + lake.size());
+        java.util.Set<Long> in = new java.util.HashSet<>();
+        for (int[] c : lake) {
+            assertTrue(c[2] < line, "its floor under the line");
+            int dx = c[0] - 1000, dz = c[1] - 2000;
+            assertEquals(cut(dx, dz), c[2]);
+            // Well inside the reach it is looked for in, and inside the crater: the reach never cut it short.
+            assertTrue(dx * dx + dz * dz < (SummitBlast.LAKE_REACH - 2) * (SummitBlast.LAKE_REACH - 2), "at " + dx + "," + dz);
+            in.add((long) dx << 32 | (dz & 0xFFFFFFFFL));
+        }
+        assertTrue(in.contains(0L), "the vent is in it");
+        // Every column beside the lake that is not in it stands at the line or over it: the lava has nowhere to run.
+        for (int[] c : lake) {
+            int dx = c[0] - 1000, dz = c[1] - 2000;
+            for (int[] d : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                int nx = dx + d[0], nz = dz + d[1];
+                if (in.contains((long) nx << 32 | (nz & 0xFFFFFFFFL))) continue;
+                assertTrue(cut(nx, nz) >= line, "held at " + nx + "," + nz);
+            }
+        }
+    }
+
+    @Test
     void theSameColumnTheSameCut() {
         assertEquals(cut(13, -21), cut(13, -21));
         double a = SummitBlast.rough(SEED, 5, 9);
