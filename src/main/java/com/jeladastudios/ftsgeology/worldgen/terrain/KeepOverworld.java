@@ -31,10 +31,7 @@ public final class KeepOverworld {
         if (theirs.generator() instanceof GeologyChunkGenerator) return packs;
         BiomeSource parent = theirs.generator().getBiomeSource();
         if (parent instanceof GeologyBiomeSource g) parent = g.parent();
-        // The mod's source out of another mod's round it too: a world saved with Blueprint's source round the mod's came
-        // back, with such a pack, as the pack's biomes alone.
-        GeologyBiomeSource own = GeologyBiomeSource.within(mine.getBiomeSource());
-        BiomeSource biomes = own != null ? own.withParent(parent) : parent;
+        BiomeSource biomes = mine.getBiomeSource() instanceof GeologyBiomeSource g ? g.withParent(parent) : parent;
         // The same kind of generator as chosen: the relief world's own, rebuilt as the plain one, lost its fill and with it
         // its terrain's every setting, and ran on with none of them.
         GeologyChunkGenerator generator = mine instanceof com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator

@@ -75,14 +75,6 @@ public class GeologyBiomeSource extends BiomeSource {
     public static GeologyBiomeSource of(BiomeSource source) {
         // Only in a world made since (WRAPPED_SOURCES): an older one took its wrapped source for another's, and stays so.
         if (!WorldgenRevision.has(WorldgenRevision.WRAPPED_SOURCES)) return source instanceof GeologyBiomeSource ours ? ours : null;
-        return within(source);
-    }
-
-    /**
-     * {@link #of} whatever the world's revision: for where a world's dimensions are put together (KeepOverworld),
-     * before the world and its revision are there to ask.
-     */
-    static GeologyBiomeSource within(BiomeSource source) {
         for (int depth = 0; depth < 3 && source != null; depth++) {
             if (source instanceof GeologyBiomeSource ours) return ours;
             source = inner(source);
