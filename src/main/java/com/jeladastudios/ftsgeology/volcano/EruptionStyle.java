@@ -81,6 +81,14 @@ public enum EruptionStyle {
         };
     }
 
+    /**
+     * The chance a tick of its eruption lays ash: {@link #ash}, over the length a Vulcanian eruption's ash was written
+     * for (one configured eruption; round 258 made it two and a half), so its longer eruption lays as much as it did.
+     */
+    public double ashChance() {
+        return this == VULCANIAN ? ash / duration : ash;
+    }
+
     /** Whether it throws its bombs in bursts. */
     public boolean bursts() {
         return burstMost > 0;

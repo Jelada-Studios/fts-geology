@@ -51,7 +51,7 @@ public final class VolcanoEruption {
         if (clot) throwBomb(level, summit, magnitude, craterR, style.reach);
 
         // Ash by its style: a fountain of lava lays next to none.
-        if (level.random.nextDouble() < style.ash) ashfall(level, summit, magnitude);
+        if (level.random.nextDouble() < style.ashChance()) ashfall(level, summit, magnitude);
         if (eruptionTicks % 100 == 0) com.jeladastudios.ftsgeology.advancement.GeologyTrigger.awardNear(level, summit.getX(), summit.getZ(), 200, "eruption");
         // The mountain shakes while it is going off, and much less far out than a quake does: an
         // eruption is felt on its own slopes, not across a county.
