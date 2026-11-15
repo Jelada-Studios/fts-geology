@@ -96,6 +96,14 @@ public final class ClientEruptions {
         else ACTIVE.put(p.summit(), new Active(p, level.getGameTime() + Math.max(GRACE_TICKS, p.left()), level.getGameTime()));
     }
 
+    /**
+     * A distance as the detail by distance is chosen for it (eruptionDetailDistance): the blocks themselves at the
+     * setting's 1, twice as many at a half, so everything thins out at half the way.
+     */
+    static double near(double dist) {
+        return dist / ClientConfig.ERUPTION_DETAIL_DISTANCE.get();
+    }
+
     /** The player's particle setting as a share of the full show. */
     static double particleSetting(Minecraft mc) {
         return switch (mc.options.particles().get()) {
@@ -255,7 +263,8 @@ public final class ClientEruptions {
         Vec3 front = v.trail.peekLast();
         double dist = Math.hypot(eye.x - front.x, eye.z - front.z);
         if (dist > 640) return;
-        double lod = setting * (dist < 96 ? 1.0 : dist < 256 ? 0.55 : 0.3);
+        double near = near(dist);
+        double lod = setting * (near < 96 ? 1.0 : near < 256 ? 0.55 : 0.3);
         double w = v.width;
         if (!v.done) {
             Vec3 back = v.trail.size() > 2 ? (Vec3) v.trail.toArray()[v.trail.size() - 3] : front;
@@ -312,7 +321,8 @@ public final class ClientEruptions {
         double sx = p.summit().getX() + 0.5, sy = p.summit().getY() + 1.0, sz = p.summit().getZ() + 0.5;
         double dist = Math.hypot(eye.x - sx, eye.z - sz);
         if (dist > drawn) return;
-        double lod = setting * (dist < 96 ? 1.0 : dist < 256 ? 0.55 : 0.3);
+        double near = near(dist);
+        double lod = setting * (near < 96 ? 1.0 : near < 256 ? 0.55 : 0.3);
         double wx = p.windX(), wz = p.windZ();
         com.jeladastudios.ftsgeology.volcano.EruptionStyle style = p.eruptionStyle();
 
@@ -324,7 +334,7 @@ public final class ClientEruptions {
             double surge = (1 + 3 * u) * (p.plinian() && u > 0.8 ? 0.3 : 1);
             spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 1.2 * (1 + 2 * u) * lod, sx, sy + 1.5, sz, 0.8 + u, 0.5, rng,
                     wx * 0.02, 0.08 + 0.06 * u, wz * 0.02);
-            if (dist < 256) wisps(level, p, 1.2 * surge * lod, (float) (0.5 * u), rng);
+            if (near < 256) wisps(level, p, 1.2 * surge * lod, (float) (0.5 * u), rng);
             // A shield's waking shows no ash: its magma lets its gas go quietly.
             if (style != com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) VolcanoSigns.ashPuffs(level, p, sx, sy, sz, lod, setting, rng);
             return;
@@ -333,7 +343,7 @@ public final class ClientEruptions {
             // Rumbling: a dark throat and no column yet, the waking's last signs at their height (never less than its
             // last restless second): fumaroles hard at it (quiet before a Plinian eruption), ash puffing.
             spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 3.6 * lod, sx, sy + 1.5, sz, 1.8, 0.5, rng, wx * 0.02, 0.14, wz * 0.02);
-            if (dist < 256) wisps(level, p, 1.2 * (p.plinian() ? 0.3 : 4) * lod, 0.8f, rng);
+            if (near < 256) wisps(level, p, 1.2 * (p.plinian() ? 0.3 : 4) * lod, 0.8f, rng);
             if (style != com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) VolcanoSigns.ashPuffs(level, p, sx, sy, sz, lod, setting, rng);
             return;
         }
@@ -347,7 +357,7 @@ public final class ClientEruptions {
 
         // Between its blasts a Vulcanian vent still booms; the others are heard at their bursts, a fountain as a roar.
         if (style == com.jeladastudios.ftsgeology.volcano.EruptionStyle.VULCANIAN) boom(level, p, sx, sy, sz, dist, rng);
-        if (dist < 400) fountain(level, p, style, sx, sy, sz, lod, rng);
+        if (near < 400) fountain(level, p, style, sx, sy, sz, lod, rng);
 
         // It takes the column some twenty seconds to climb; how high is its style's.
         double full = columnFull(level, p);
@@ -379,7 +389,7 @@ public final class ClientEruptions {
             }
         }
 
-        if (dist < 256) {
+        if (near < 256) {
             for (long f : p.fumaroles()) {
                 BlockPos v = BlockPos.of(f);
                 // The chimney is three blocks of stack, so the smoke leaves from above the cap.

@@ -103,9 +103,10 @@ public final class CloudBudget {
             if (com.jeladastudios.ftsgeology.config.ClientConfig.ERUPTION_CLOUD_TIMINGS.get() && now - lastTold >= 5000) {
                 lastTold = now;
                 com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(
-                        "Eruption cloud: {} ms a frame on the graphics card, picture at {} of its quality's size; "
+                        "Eruption cloud: {} ms a frame on the graphics card, picture at {} of its quality's size; {} particles; "
                                 + "Distant Horizons' far terrain depth: {}",
                         String.format(java.util.Locale.ROOT, "%.2f", lastMs), String.format(java.util.Locale.ROOT, "%.2f", scale),
+                        net.minecraft.client.Minecraft.getInstance().particleEngine.countParticles(),
                         ShaderWater.packInUse() ? com.jeladastudios.ftsgeology.compat.dh.OculusDhDepth.state()
                                 : com.jeladastudios.ftsgeology.compat.dh.DhDepth.state());
             }
