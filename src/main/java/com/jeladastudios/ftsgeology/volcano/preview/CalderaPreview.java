@@ -323,9 +323,10 @@ public final class CalderaPreview {
         AshVeil.begin(level, origin, now + profile.ignition(), profile.veil(), profile.duration() - profile.ignition());
         // Kept with the world, so the land nobody had loaded while it went on is given its share when it is loaded
         // (a caldera's: a Plinian eruption's is not kept, and is not taken up again after a restart).
-        if (profile.kept()) CalderaAftermath.begin(level, packet);
-        // One not kept so is kept while it runs, to be taken up again after a restart.
-        if (profile.kept()) LiveEruption.end(level, null);
+        boolean kept = profile.kept() && CalderaAftermath.begin(level, packet);
+        // One not kept so (a caldera's with its impacts off too) is kept while it runs, to be taken up again after a
+        // restart.
+        if (kept) LiveEruption.end(level, null);
         else LiveEruption.begin(level, packet);
         return origin;
     }

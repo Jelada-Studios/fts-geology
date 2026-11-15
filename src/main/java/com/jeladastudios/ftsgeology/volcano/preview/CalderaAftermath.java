@@ -166,9 +166,12 @@ public final class CalderaAftermath {
         return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_caldera_aftermath");
     }
 
-    /** An eruption begins: kept with the world (with its impacts on), so land loaded after it is given its share. */
-    static void begin(ServerLevel level, CalderaPreviewPacket p) {
-        if (!GeyserConfig.CALDERA_PREVIEW_IMPACTS.get() || !Level.OVERWORLD.equals(level.dimension())) return;
+    /**
+     * An eruption begins: kept with the world (with its impacts on), so land loaded after it is given its share.
+     * Whether it was kept; one that was not is kept while it runs by LiveEruption instead.
+     */
+    static boolean begin(ServerLevel level, CalderaPreviewPacket p) {
+        if (!GeyserConfig.CALDERA_PREVIEW_IMPACTS.get() || !Level.OVERWORLD.equals(level.dimension())) return false;
         Store s = store(level);
         s.kept.removeIf(k -> k.is(p));
         Kept made = new Kept(p.origin(), p.seed(), p.startTick(), p.windX(), p.windZ(), p.ringScale(), (float) p.turn());
@@ -177,6 +180,7 @@ public final class CalderaAftermath {
         while (s.kept.size() > KEPT) s.kept.remove(0);
         publish(s);
         s.setDirty();
+        return true;
     }
 
     /** A part done for a chunk while the eruption ran (or here). */
