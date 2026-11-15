@@ -91,6 +91,13 @@ public final class ClientEruptions {
             Minecraft mc = Minecraft.getInstance();
             VolcanoSigns.burst(level, p, particleSetting(mc), Math.min(DRAW_RANGE, mc.gameRenderer.getDepthFar()));
         }
+        // The first eruption this player's game draws: one line telling where its settings are, once.
+        if (p.phase() == 2 && !ClientConfig.ERUPTION_HINT_SHOWN.get()) {
+            ClientConfig.ERUPTION_HINT_SHOWN.set(true);
+            ClientConfig.SPEC.save();
+            Minecraft.getInstance().gui.getChat().addMessage(net.minecraft.network.chat.Component.translatable(
+                    "message.fts_geology.eruption_settings_hint").withStyle(net.minecraft.ChatFormatting.GRAY));
+        }
         if (p.phase() == 0) ACTIVE.remove(p.summit());
         // The core stops beating when its chunk falls out of the range blocks tick in: the eruption it told of goes on.
         else ACTIVE.put(p.summit(), new Active(p, level.getGameTime() + Math.max(GRACE_TICKS, p.left()), level.getGameTime()));
@@ -149,6 +156,10 @@ public final class ClientEruptions {
             VolcanoSigns.clear();
             heardIn = level;
         }
+        // The eruptions' settings, by their own key (ClientSetup.ERUPTION_SETTINGS; unbound until the player binds it).
+        while (ClientSetup.ERUPTION_SETTINGS.consumeClick()) {
+            if (mc.screen == null) mc.setScreen(ClientConfigScreen.eruptions(null));
+        }
         if (mc.isPaused()) return;
         VolcanoSigns.tick(level);
         if (ACTIVE.isEmpty() && FLOWS.isEmpty()) {
@@ -188,7 +199,8 @@ public final class ClientEruptions {
      * others, and all of them with eruptionClouds off, keep their puffs.
      */
     private static void nameSummit(ClientLevel level, Vec3 eye, long now) {
-        if (!ClientConfig.ERUPTION_CLOUDS.get()) return;
+        // Only where the player has asked for it (smallEruptionClouds): particles are what most machines draw faster.
+        if (!ClientConfig.ERUPTION_CLOUDS.get() || !ClientConfig.SMALL_ERUPTION_CLOUDS.get()) return;
         // The two nearest of those that have a column to draw (ClientCalderaPreview.SUMMITS).
         Active best = null, next = null;
         double nearest = Double.MAX_VALUE, second = Double.MAX_VALUE;

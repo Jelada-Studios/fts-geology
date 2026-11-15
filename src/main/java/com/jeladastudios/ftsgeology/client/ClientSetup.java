@@ -97,6 +97,16 @@ public final class ClientSetup {
         event.register(SpinningPartRenderer.FLYWHEEL);
     }
 
+    /** Opens the eruptions' page of the settings (ClientConfigScreen); no key until the player gives it one. */
+    public static final net.minecraft.client.KeyMapping ERUPTION_SETTINGS = new net.minecraft.client.KeyMapping(
+            "key.fts_geology.eruption_settings", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue(),
+            "key.categories.fts_geology");
+
+    @SubscribeEvent
+    public static void registerKeys(net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent event) {
+        event.register(ERUPTION_SETTINGS);
+    }
+
     @SubscribeEvent
     public static void registerParticles(RegisterParticleProvidersEvent event) {
         event.registerSpriteSet(ModParticles.GEYSER_MIST.get(), GeothermalParticles.MistProvider::new);

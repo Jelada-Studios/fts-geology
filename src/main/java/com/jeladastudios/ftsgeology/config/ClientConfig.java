@@ -24,6 +24,8 @@ public final class ClientConfig {
     public static final ModConfigSpec.IntValue ERUPTION_CLOUD_BUDGET;
     public static final ModConfigSpec.BooleanValue ERUPTION_CLOUD_TIMINGS;
     public static final ModConfigSpec.DoubleValue ERUPTION_DETAIL_DISTANCE;
+    public static final ModConfigSpec.BooleanValue SMALL_ERUPTION_CLOUDS;
+    public static final ModConfigSpec.BooleanValue ERUPTION_HINT_SHOWN;
     public static final ModConfigSpec.IntValue SOUND_STREAMS;
     public static final ModConfigSpec.DoubleValue GEYSER_STEAM_DENSITY;
     public static final ModConfigSpec.IntValue GEYSER_STEAM_MAX_PARTICLES;
@@ -102,6 +104,16 @@ public final class ClientConfig {
                         "0.5 halves those distances, for more frames near an eruption; 2 doubles them. The shader-drawn ash",
                         "cloud is not changed by this (eruptionCloudQuality and eruptionCloudBudget are for that).")
                 .defineInRange("eruptionDetailDistance", 1.0, 0.25, 2.0);
+        SMALL_ERUPTION_CLOUDS = b
+                .comment("Draw the two nearest small eruptions (a volcano's own, not the great caldera's) with the great",
+                        "eruptions' shaded ash cloud in place of particles. Finer to look at and dearer: most machines draw",
+                        "the particles faster, so it is off. Needs eruptionClouds on. Also on the settings screen",
+                        "(Mods, FT's Geology, Config, Eruptions).")
+                .define("smallEruptionClouds", false);
+        ERUPTION_HINT_SHOWN = b
+                .comment("Whether the one line of chat telling where the eruption settings are has been shown, at the first",
+                        "eruption seen. Set it to false to see it once more.")
+                .define("eruptionHintShown", false);
         b.pop();
         b.push("geysers");
         GEYSER_STEAM_DENSITY = b
