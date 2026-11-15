@@ -548,6 +548,24 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         }
     }
 
+    /**
+     * How long a volcano's hold on its ground outlasts its last renewal, ticks: renewed every second while it is restless
+     * or erupting, it lets go a few seconds after it falls quiet.
+     */
+    private static final int HOLD_TICKS = 100;
+    private static final net.minecraft.server.level.TicketType<Long> HOLD = net.minecraft.server.level.TicketType.create(
+            "fts_geology_volcano_awake", Long::compareTo, HOLD_TICKS);
+
+    /**
+     * Keeps the core's chunk (and the ring round it) ticking. The game ticks a block entity only within the simulation
+     * distance of a player (twelve chunks by default): a volcano woken by a command, an igniter or a walk past it stood
+     * still the moment the player went a couple of hundred blocks off to watch, and never erupted while watched from
+     * afar. Only while it is restless or erupting, some minutes; asleep, it keeps the old rule.
+     */
+    private static void holdGround(ServerLevel server, BlockPos pos) {
+        server.getChunkSource().addRegionTicket(HOLD, new net.minecraft.world.level.ChunkPos(pos), 2, pos.asLong());
+    }
+
     public static void serverTick(Level level, BlockPos pos, BlockState state, VolcanoCoreBlockEntity be) {
         if (!(level instanceof ServerLevel server)) return;
         // A marker world generation left for a large volcano. It is not a volcano yet: it finishes the
@@ -586,6 +604,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         if ((be.phase != Phase.DORMANT || be.restless) && server.getGameTime() % 40L == 0L) be.broadcastEruption(server, summit);
 
         if (server.getGameTime() % 20L != 0L) return; // the cycle ticks once a second
+        // Restless or erupting: its ground is held ticking, so it goes on when the player has gone off to watch it.
+        if (be.phase != Phase.DORMANT || be.restless) holdGround(server, pos);
         if (!be.soilFiled) be.fileSoil(server);
 
         switch (be.phase) {
