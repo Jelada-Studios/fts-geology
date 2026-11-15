@@ -124,7 +124,9 @@ public final class VolcanicParticles {
             super.tick();
             float t = this.age / (float) this.lifetime;
             this.quadSize = this.baseSize * (1.0f + t * 0.6f);
-            this.alpha = (t < 0.15f ? t / 0.15f : 1.0f - (t - 0.15f) / 0.85f) * 0.75f;
+            // Thick for most of its life (round 258): it peaked at three quarters for a moment and thinned at once,
+            // so the column read as a see-through veil, worst at night.
+            this.alpha = (t < 0.1f ? t / 0.1f : t < 0.6f ? 1.0f : 1.0f - (t - 0.6f) / 0.4f) * 0.9f;
         }
 
         @Override
@@ -215,13 +217,15 @@ public final class VolcanicParticles {
             this.lifetime = 300 + this.random.nextInt(200);
             double far = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition().distanceTo(
                     new net.minecraft.world.phys.Vec3(x, y, z));
-            this.baseSize = (float) net.minecraft.util.Mth.clamp(far * 0.05, 8.0, 42.0) * (0.8f + this.random.nextFloat() * 0.4f);
+            // Smaller and more of them (round 258): from 8 to 42 blocks across, at a few hundred blocks they stood out
+            // as single round discs.
+            this.baseSize = (float) net.minecraft.util.Mth.clamp(far * 0.03, 5.0, 20.0) * (0.8f + this.random.nextFloat() * 0.4f);
             this.quadSize = this.baseSize;
             // The box is what the camera's view is tested against: as big as the quad at its biggest, or it pops off at the edge.
             this.setSize(this.baseSize * 3.6f, this.baseSize * 3.6f);
             float grey = 0.40f + this.random.nextFloat() * 0.14f;
             this.rCol = grey; this.gCol = grey * 0.97f; this.bCol = grey * 0.93f;
-            this.most = 0.55f + this.random.nextFloat() * 0.2f;
+            this.most = 0.8f + this.random.nextFloat() * 0.12f;
             this.alpha = 0.0f;
             this.pickSprite(sprites);
         }
