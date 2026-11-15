@@ -250,7 +250,7 @@ public final class TravertineTerraces {
                     if (s.isAir()) continue;
                     if (!TerrainProbe.isTreePart(s) && !TerrainProbe.isVegetation(s)) break;
                     if (s.is(BlockTags.LOGS) || s.is(Blocks.MUSHROOM_STEM)) trunks.add(key(px, pz));
-                    level.setBlock(m, air, FLAGS);
+                    level.setBlock(m, air, com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s));
                 }
             }
         }
