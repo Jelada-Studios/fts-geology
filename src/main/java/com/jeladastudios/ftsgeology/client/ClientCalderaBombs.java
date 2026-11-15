@@ -197,7 +197,7 @@ final class ClientCalderaBombs {
     static void tick(ClientLevel level, CalderaPreviewPacket scene, double seconds, Vec3 camera) {
         Vec3 eye = sightEye(camera);
         lastSightEye = eye;
-        ClientCalderaGround.tick(level, eye, level.getGameTime());
+        ClientCalderaGround.tick(level, eye, level.getGameTime(), scene.seed());
         cloudAt(level, scene, seconds);
         for (int i = PUFFS.size() - 1; i >= 0; i--) {
             Puff p = PUFFS.get(i);
