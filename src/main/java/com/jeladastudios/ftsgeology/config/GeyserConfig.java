@@ -802,10 +802,13 @@ public final class GeyserConfig {
                         "stop ends it.")
                 .defineInRange("volcanicWinterYears", 3, 0, 10);
         VOLCANIC_WINTER_COOLING = b
-                .comment("Degrees C colder at the caldera at the winter's worst; far off five fourteenths of it (2.5 at 7),",
+                .comment("Degrees C colder at the caldera at the winter's worst; far off 2.5 (five fourteenths of it under 7),",
                         "halfway some 11000 blocks out. The thermometers read it; where it brings the air under freezing,",
-                        "rain is drawn as snow, and with Serene Seasons the snow settles and water freezes until its thaw.")
-                .defineInRange("volcanicWinterCooling", 7.0, 0.0, 15.0);
+                        "rain is drawn as snow, and with Serene Seasons the snow settles and water freezes until its thaw.",
+                        "At 18 that is the plains for some two kilometres round the caldera and forest for five, taiga and",
+                        "mountains everywhere; at 7, as it was before 0.12, cool biomes only. Crops slow as at 7 whatever",
+                        "this is. A world made before 0.12 keeps the 7 written in its own config file.")
+                .defineInRange("volcanicWinterCooling", 18.0, 0.0, 25.0);
         VOLCANIC_WINTER_DAYS_PER_YEAR = b
                 .comment("Days in a year of a volcanic winter without Serene Seasons (its own year otherwise; twelve",
                         "eight-day sub-seasons are 96).")
