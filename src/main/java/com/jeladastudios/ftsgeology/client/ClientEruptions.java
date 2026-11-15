@@ -415,6 +415,9 @@ public final class ClientEruptions {
     /** How far from the crater a stroke in its column still lights the land round the viewer, blocks. */
     private static final double BOLT_LIGHTS = 480;
 
+    /** How near a stroke of lightning is heard as a crack, blocks; further off only its roll comes. */
+    private static final double THUNDER_CRACK = 160;
+
     /** The crater going off, heard long after it is seen by anyone far away: the game holds a sound back by distance. */
     private static void boom(ClientLevel level, EruptionPacket p, double sx, double sy, double sz, double dist, RandomSource rng) {
         if (level.getGameTime() % 30L != 0L) return;
@@ -487,8 +490,17 @@ public final class ClientEruptions {
             z += Math.sin(a) * step;
             y -= step * (0.2 + rng.nextDouble() * 0.8);
         }
-        level.playLocalSound(x, y, z, net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER, net.minecraft.sounds.SoundSource.WEATHER,
-                20.0f, 1.2f + rng.nextFloat() * 0.3f, true);
+        // Its thunder, heard as far as the column is seen (the game holds it back by how far it has to come): the
+        // crack for those near, and for every second stroke a low roll that carries. It was the crack alone, to 320
+        // blocks and among the weather's sounds: a stroke watched from the next hill was silent.
+        if (dist < THUNDER_CRACK) {
+            level.playLocalSound(x, y, z, net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER, net.minecraft.sounds.SoundSource.BLOCKS,
+                    (float) (THUNDER_CRACK * 2 / 16.0), 1.2f + rng.nextFloat() * 0.3f, true);
+        }
+        if (dist >= THUNDER_CRACK || rng.nextBoolean()) {
+            level.playLocalSound(x, y, z, net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER, net.minecraft.sounds.SoundSource.BLOCKS,
+                    (float) (DRAW_RANGE / 16.0), 0.55f + rng.nextFloat() * 0.2f, true);
+        }
         // Its light: for one near enough the sky and the land flash as under a thunderstorm's stroke (the game's own
         // flash, which the player's "hide lightning flashes" setting turns off). The stroke was a line of bright
         // points that lit nothing.
