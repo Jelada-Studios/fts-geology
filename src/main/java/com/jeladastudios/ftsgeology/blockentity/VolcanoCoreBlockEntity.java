@@ -814,14 +814,14 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         if (intensity >= 1.0f) {
             for (long v : surfaceVents) {
                 BlockPos vp = BlockPos.of(v);
-                VolcanoEruption.smokeAt(level, vp);
+                VolcanoEruption.ventSmokeAt(level, vp);
                 if (deposit) {
                     com.jeladastudios.ftsgeology.eruption.SulfurDeposits.depositAround(level, vp.above());
                 }
             }
         } else if (surfaceVents.length > 0 && level.random.nextInt(3) == 0) {
             BlockPos v = BlockPos.of(surfaceVents[level.random.nextInt(surfaceVents.length)]);
-            VolcanoEruption.smokeAt(level, v);
+            VolcanoEruption.ventSmokeAt(level, v);
             // Escaping gas oxidises at the opening and leaves a yellow sulfur crust behind.
             if (deposit) {
                 com.jeladastudios.ftsgeology.eruption.SulfurDeposits.depositAround(level, v.above());

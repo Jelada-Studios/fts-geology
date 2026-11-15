@@ -389,14 +389,9 @@ public final class ClientEruptions {
             }
         }
 
-        if (near < 256) {
-            for (long f : p.fumaroles()) {
-                BlockPos v = BlockPos.of(f);
-                // The chimney is three blocks of stack, so the smoke leaves from above the cap.
-                spawn(level, ModParticles.VENT_SMOKE.get(), 0.8 * lod, v.getX() + 0.5, v.getY() + 2.2, v.getZ() + 0.5,
-                        0.3, 0.2, rng, wx * 0.02, 0.18, wz * 0.02);
-            }
-        }
+        // The flank vents while it erupts: the same fine wisps as before it (wisps), thick and dark with ash; the big
+        // puffs they had here stood out coarse on a large mountain, where the vents are many and seen from near.
+        if (near < 256) wisps(level, p, 2.4 * lod, 0.9f, rng);
 
         if (p.ashfall()) {
             // Ash in the air around the viewer, heaviest in the downwind lobe the deposit follows.
