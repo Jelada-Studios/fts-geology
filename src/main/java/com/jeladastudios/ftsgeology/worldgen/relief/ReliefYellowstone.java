@@ -146,6 +146,8 @@ public final class ReliefYellowstone {
             site = null;
             forSeed = Long.MIN_VALUE;
         }
+        climate = null;
+        MEADOWS.clear();
         HotCrust.clear();
     }
 
@@ -279,6 +281,163 @@ public final class ReliefYellowstone {
         Site s = BUSY.get()[0] ? null : site();
         if (s == null) return 0;
         return swellWeight(s, x, z);
+    }
+
+    // === One climate over the swell (YELLOWSTONE_CLIMATE) =========================================================
+
+    /**
+     * The mean summer temperature on the caldera's floor, degrees Celsius: between the subalpine forest's (14) and the
+     * tree line's (10), so the floor and the swell round it are conifer forest, as the lodgepole pine of the real
+     * plateau is, its high walls thinning to the tree line and the meadow over it.
+     */
+    static final double FLOOR_SUMMER = 12.0;
+    /** The humidity the swell's climate is drawn to (-1 to 1): a forest's, neither the swamp's nor the steppe's. */
+    public static final double SITE_HUMIDITY = 0.1;
+    /**
+     * How far the climate's edge wanders in and out from the swell's own, blocks, over a long and a short wave (blocks
+     * across): drawn by the distance alone, the plateau's forest would end on a circle round its middle.
+     */
+    private static final double EDGE_WANDER = 320, EDGE_WANDER_FINE = 110, EDGE_WAVE = 1_400, EDGE_WAVE_FINE = 300;
+    /** The geyser basins' heat from which the ground is the geothermal basin's own biome, and not the forest's. */
+    static final double BASIN_BIOME = 0.45;
+    /**
+     * The heat over which the basin's surface rule lays no sheet of sinter (see {@link #basinSheetOff}): under the
+     * biome's own line, as the biome's edge is drawn a few blocks either way of it.
+     */
+    private static final double SHEET_OFF = 0.25;
+
+    /** A site's climate, worked out once: the temperature parameter its floor's summer is {@link #FLOOR_SUMMER} at. */
+    private record SiteClimate(Site site, double temperature) {}
+
+    private static volatile SiteClimate climate;
+
+    /** Whether the swell has its one climate: a world with a Yellowstone made since {@link WorldgenRevision#YELLOWSTONE_CLIMATE}. */
+    public static boolean climateOn() {
+        return enabled() && WorldgenRevision.has(WorldgenRevision.YELLOWSTONE_CLIMATE);
+    }
+
+    /**
+     * Whether this thread's answers about the site stand in for it rather than give it: the thread is searching for the
+     * site itself, or for the named mountains it keeps away from. A cache filled then would keep "no site" for good.
+     */
+    public static boolean unsure() {
+        if (BUSY.get()[0]) return true;
+        return Thread.holdsLock(LandmarkSites.class) && !(searched && forSeed == Relief.seed());
+    }
+
+    /**
+     * How fully a column takes the swell's own climate, 0 to 1 (YELLOWSTONE_CLIMATE): the swell's weight, its edge
+     * wandering in and out by two waves of noise. 0 with no site or in a world made before.
+     *
+     * <p>The plateau was picked by the land's shape alone, and the climate's temperature noise changed across its six
+     * kilometres: at ten metres a block the floor some eighty blocks over the sea is only five or six degrees cooler than
+     * the sea under it, and on the warm side the climate's own biome stood (a mangrove swamp on the caldera's floor)
+     * while the cold side was belted into snow. With one climate the whole of it is one country.</p>
+     */
+    public static double climateWeight(int x, int z) {
+        if (!climateOn()) return 0;
+        Site s = BUSY.get()[0] ? null : site();
+        if (s == null) return 0;
+        return climateWeight(s, Relief.seed(), x, z);
+    }
+
+    static double climateWeight(Site s, long seed, int x, int z) {
+        double d = Math.hypot(x - s.x(), z - s.z());
+        double wander = EDGE_WANDER + EDGE_WANDER_FINE;
+        if (d >= SWELL + SWELL_FADE + wander) return 0;
+        if (d <= SWELL - wander) return 1;
+        double jitter = EDGE_WANDER * Simplex.fbm(seed ^ 0x7E30L, x, z, EDGE_WAVE, 2, 0.5)
+                + EDGE_WANDER_FINE * Simplex.fbm(seed ^ 0x7E31L, x, z, EDGE_WAVE_FINE, 2, 0.5);
+        return 1 - ReliefGround.smooth((d + jitter - SWELL) / SWELL_FADE);
+    }
+
+    /**
+     * The climate's temperature parameter over the whole swell (YELLOWSTONE_CLIMATE): the one whose summer, cooled to
+     * the caldera's floor, is {@link #FLOOR_SUMMER}. NaN with no site.
+     */
+    public static double siteTemperature() {
+        Site s = BUSY.get()[0] ? null : site();
+        return s == null ? Double.NaN : siteTemperature(s);
+    }
+
+    private static double siteTemperature(Site s) {
+        SiteClimate c = climate;
+        if (c != null && c.site() == s) return c.temperature();
+        double t = siteTemperature(floorY(s), com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.metres());
+        climate = new SiteClimate(s, t);
+        return t;
+    }
+
+    /** The temperature parameter whose summer is {@link #FLOOR_SUMMER} at height {@code floorY}, {@code metres} a block. */
+    static double siteTemperature(double floorY, double metres) {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.temperatureForSummer(
+                com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.seaFor(FLOOR_SUMMER, floorY, ReliefGround.SEA, metres));
+    }
+
+    /**
+     * A column's climate temperature parameter with the swell's drawn over it, {@code t} the climate noise's own: as it
+     * was off the swell, the site's on it, the edge between in proportion (YELLOWSTONE_CLIMATE). The ground, the rivers
+     * and the lakes read the noise's own (Relief.aridity), and are as they were.
+     */
+    public static double temperature(int x, int z, double t) {
+        if (!climateOn()) return t;
+        Site s = BUSY.get()[0] ? null : site();
+        if (s == null) return t;
+        double w = climateWeight(s, Relief.seed(), x, z);
+        return w <= 0 ? t : ReliefGround.lerp(w, t, siteTemperature(s));
+    }
+
+    /** The geyser basins' own ground, in the geothermal basin's biome rather than the forest's (YELLOWSTONE_CLIMATE). */
+    public static boolean thermalBasin(int x, int z) {
+        return climateOn() && thermal(x, z) >= BASIN_BIOME;
+    }
+
+    /**
+     * Whether the basin's surface rule lays no sinter sheet here (YELLOWSTONE_CLIMATE). The geothermal basin's biome
+     * crusts all its floor over with sinter in the surface rules, and Yellowstone's basins have their own floor: the
+     * feature's patches of sinter, travertine, mud and acid ground (GeothermalBasin.paint, which leaves a column alone
+     * that is crust already), the hot crust's pockets and the springs' aprons. Laid first as a sheet, it took all of
+     * that's place, a white floor from wall to wall.
+     */
+    public static boolean basinSheetOff(int x, int z) {
+        return climateOn() && thermal(x, z) > SHEET_OFF;
+    }
+
+    /** How far from the river's line the wide valley floors reach, blocks, and how far that edge wanders. */
+    private static final double MEADOW_REACH = 250, MEADOW_RAGGED = 70, MEADOW_WAVE = 160;
+    /** Where the valley floors stop: up the wall's scarp (ring), up a dome's flank (metres), and onto hot ground. */
+    private static final double MEADOW_RING = 0.9, MEADOW_DOME = 100, MEADOW_HEAT = 0.3;
+    /** Each column's answer from {@link #valleyMeadow}; the biome source asks it at every height of a column. */
+    private static final com.jeladastudios.ftsgeology.util.ColumnCache<Boolean> MEADOWS =
+            new com.jeladastudios.ftsgeology.util.ColumnCache<>(13);
+
+    /**
+     * Whether a column is on the wide valley floor along the river between the lake and the wall, Hayden Valley's: an
+     * open meadow of grass and sage on the old lake beds, the forest standing back on the higher ground either side
+     * (YELLOWSTONE_CLIMATE). Off the lake, the domes, the scarp of the wall and the thermal ground; its edge wanders. A
+     * pure function of the column and the site.
+     */
+    public static boolean valleyMeadow(int x, int z) {
+        if (!climateOn()) return false;
+        double[] l = local(x, z);
+        if (l == null) return false;
+        long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(x, z);
+        Boolean hit = MEADOWS.get(key);
+        if (hit != null) return hit;
+        boolean m = meadowFloor(Relief.seed(), l[0], l[1], l[2], x, z) && thermal(x, z) < MEADOW_HEAT;
+        MEADOWS.put(key, m);
+        return m;
+    }
+
+    /** {@link #valleyMeadow} in the caldera's frame, but for the heat. */
+    static boolean meadowFloor(long seed, double u, double v, double e, int x, int z) {
+        if (e >= MEADOW_RING) return false;
+        double[] near = nearRiver(u, v);
+        // Over the floor only: past here the river leaves it for the canyon (see riverWith).
+        if (near[1] > TO_WALL - 60) return false;
+        if (outline(u, v) < 0) return false;
+        if (domes(u, v) > MEADOW_DOME) return false;
+        return near[0] < MEADOW_REACH + MEADOW_RAGGED * Simplex.fbm(seed ^ 0x7E32L, x, z, MEADOW_WAVE, 2, 0.5);
     }
 
     /**

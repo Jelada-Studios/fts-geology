@@ -59,13 +59,40 @@ public final class ColumnClimate {
 
     /** The climate the world's generator gives a column. */
     public static At at(ServerLevel level, int x, int z) {
-        return at(level.getChunkSource().randomState().sampler(), x, z);
+        return at(level.getChunkSource().randomState().sampler(), x, z, overworld(level));
     }
 
-    /** The climate a sampler gives a column. */
+    /**
+     * The climate a sampler gives a column: the overworld's, so over Yellowstone's swell the swell's own climate
+     * (YELLOWSTONE_CLIMATE, {@link #onSite}).
+     */
     public static At at(Climate.Sampler sampler, int x, int z) {
+        return at(sampler, x, z, true);
+    }
+
+    private static At at(Climate.Sampler sampler, int x, int z, boolean overworld) {
         Climate.TargetPoint p = sampler.sample(QuartPos.fromBlock(x), 0, QuartPos.fromBlock(z));
-        return new At(Climate.unquantizeCoord(p.temperature()), Climate.unquantizeCoord(p.humidity()));
+        At a = new At(Climate.unquantizeCoord(p.temperature()), Climate.unquantizeCoord(p.humidity()));
+        return overworld ? onSite(a, x, z) : a;
+    }
+
+    /**
+     * A column's climate with Yellowstone's drawn over it (YELLOWSTONE_CLIMATE): over the swell one temperature, its
+     * floor's summer between the subalpine forest's and the tree line's, and a forest's humidity; off it as it was, the
+     * edge between in proportion. So the belts, the snow and tree lines, the seasons' line and the soil all read one
+     * country there, as the biomes do. Every column's own, from the seed and its place.
+     */
+    static At onSite(At a, int x, int z) {
+        double w = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.climateWeight(x, z);
+        if (w <= 0) return a;
+        double t = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.siteTemperature();
+        if (Double.isNaN(t)) return a;
+        return new At(Mth.lerp(w, a.temperature(), t),
+                Mth.lerp(w, a.humidity(), com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.SITE_HUMIDITY));
+    }
+
+    private static boolean overworld(ServerLevel level) {
+        return level.dimension() == net.minecraft.world.level.Level.OVERWORLD;
     }
 
     /**
@@ -78,7 +105,12 @@ public final class ColumnClimate {
         int qx = QuartPos.fromBlock(pos.getX()), qz = QuartPos.fromBlock(pos.getZ()), sea = level.getSeaLevel();
         double t = level.getChunkSource().randomState().sampler().temperature().compute(
                 new net.minecraft.world.level.levelgen.DensityFunction.SinglePointContext(QuartPos.toBlock(qx), 0, QuartPos.toBlock(qz)));
-        At c = new At(Climate.unquantizeCoord(Climate.quantizeCoord((float) t)), 0);
+        double param = Climate.unquantizeCoord(Climate.quantizeCoord((float) t));
+        // Over Yellowstone's swell its own climate, as at() has it (YELLOWSTONE_CLIMATE).
+        if (overworld(level)) {
+            param = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.temperature(pos.getX(), pos.getZ(), param);
+        }
+        At c = new At(param, 0);
         double seaC = c.yearAtSea() + c.swing() * warmth + AltitudeBelts.waver(pos.getX(), pos.getZ());
         return AltitudeBelts.at(seaC, Math.max(pos.getY(), sea), sea, metres());
     }

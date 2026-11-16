@@ -698,8 +698,30 @@ public final class WorldgenRevision {
      * in; vanilla's and the mod's own biomes are kept, and away from the plateau every mod's biome stays.
      */
     public static final int FOREIGN_SITES = 76;
+    /**
+     * One climate over Yellowstone's swell (ReliefYellowstone.siteTemperature, read by ColumnClimate and the biome
+     * source's belt readers): the plateau was picked by the land's shape alone and the climate noise changed across its
+     * six kilometres, so one half came out vanilla's warm swamp and the other the snowy belts. Now the whole plateau is
+     * conifer forest at a summer of some twelve degrees on its floor, every surface biome there the belt it stands in
+     * (vanilla's too), the four thermal basins bare geothermal ground and the wide valley floors meadow, as in the real
+     * park. Ground, rivers and lakes are untouched.
+     */
+    public static final int YELLOWSTONE_CLIMATE = 77;
+    /**
+     * Hot springs spaced: the springs of neighbouring chunks never looked for each other, and in the crowded basins a
+     * later pool was built on an earlier one's crust a block higher, half of each cut into the other. A chunk's spring
+     * site, chance and precedence come from the seed now, so of two that would touch only one is built whatever order
+     * the chunks come in, and a pool is not laid over one already standing.
+     */
+    public static final int SPRING_SPACING = 78;
+    /**
+     * Natural crater lakes on extinct volcanoes: shallows round the shore, rock islets, now and then a small cone of its
+     * own in the water, a beach of gravel and black sand, and above the snow line ice and drifted snow rather than one
+     * flat white disc. A sleeping shield or caldera gets a shaped crater of its own as the stratovolcano does.
+     */
+    public static final int CRATER_LAKES = 79;
     /** What a world made now gets. */
-    public static final int CURRENT = 76;
+    public static final int CURRENT = 79;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

@@ -67,6 +67,32 @@ public final class AltitudeBelts {
         return year + Mth.clamp(11.0 - 0.3 * year, 2.0, 14.0);
     }
 
+    /**
+     * The climate's temperature parameter (-1 to 1) whose summer at the sea is {@code summerAtSea}, degrees Celsius: the
+     * way back from {@link #summer}({@link #seaLevel}(t)), for a place given a summer of its own rather than the noise's
+     * (Yellowstone's swell, YELLOWSTONE_CLIMATE). The two only ever climb with t, so it is found by halving the range
+     * until it is a hair wide; a summer out of the range the parameter can give is held at the end it passes.
+     */
+    public static double temperatureForSummer(double summerAtSea) {
+        double lo = -1.0, hi = 1.0;
+        if (summerAtSea <= summer(seaLevel(lo))) return lo;
+        if (summerAtSea >= summer(seaLevel(hi))) return hi;
+        for (int i = 0; i < 60; i++) {
+            double mid = 0.5 * (lo + hi);
+            if (summer(seaLevel(mid)) < summerAtSea) lo = mid;
+            else hi = mid;
+        }
+        return 0.5 * (lo + hi);
+    }
+
+    /**
+     * The temperature at the sea under a place that stands at {@code c} degrees at height {@code y}: the cooling with
+     * height taken back off, {@code metres} a block. {@link #at} the other way round, for a height between two blocks.
+     */
+    public static double seaFor(double c, double y, int sea, double metres) {
+        return c + LAPSE * (y - sea) * metres;
+    }
+
     /** The column's own wavering of the lines, in degrees. */
     public static double waver(int x, int z) {
         return WAVER * ValueNoise.noise(x + 7919, z - 3571, WAVE) + WAVER_FINE * ValueNoise.noise(x - 211, z + 1009, WAVE_FINE);

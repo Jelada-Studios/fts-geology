@@ -31,7 +31,8 @@ import net.minecraft.world.level.levelgen.SurfaceRules;
  *   still kept the tall world's line of bare rock at y 330 whatever the climate.</li>
  *   <li>{@code dry}: the climate is dry, near a desert's.</li>
  *   <li>{@code near_river}: a river's channel or the strip beside it its floods lay sand and gravel on.</li>
- *   <li>{@code basin_floor}: the floor of a geothermal basin, which its springs crust over with sinter.</li>
+ *   <li>{@code basin_floor}: the floor of a geothermal basin, which its springs crust over with sinter; not Yellowstone's
+ *   geyser basins, which lay a floor of their own (YELLOWSTONE_CLIMATE).</li>
  * </ul>
  */
 public record ColumnTestRule(Test test, SurfaceRules.RuleSource thenRun) implements SurfaceRules.RuleSource {
@@ -116,6 +117,8 @@ public record ColumnTestRule(Test test, SurfaceRules.RuleSource thenRun) impleme
                 }
                 case NEAR_RIVER -> RiverNetwork.at(x, z).within(FLOOD_STRIP * TerrainContext.params().horizontal());
                 case BASIN_FLOOR -> {
+                    // Yellowstone's geyser basins lay their own floor (YELLOWSTONE_CLIMATE): no sheet of sinter under it.
+                    if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.basinSheetOff(x, z)) yield false;
                     ServerLevel level = overworld();
                     yield level != null && com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.onFloor(level, x, z);
                 }
