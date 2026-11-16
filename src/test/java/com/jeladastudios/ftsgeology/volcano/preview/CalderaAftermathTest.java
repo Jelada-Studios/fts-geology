@@ -151,6 +151,44 @@ class CalderaAftermathTest {
     }
 
     @Test
+    void heldColumnsAreKeptWithTheWorld() {
+        CalderaAftermath.Store s = new CalderaAftermath.Store();
+        CalderaAftermath.Kept k = new CalderaAftermath.Kept(new net.minecraft.core.BlockPos(100, 70, -200), 11L, 500L,
+                0.5f, -0.5f, 1.2f, 4.07f);
+        s.kept.add(k);
+        long chunk = (long) -3 << 32 | (7 & 0xFFFFFFFFL);
+        int collapsed = CalderaAftermath.COLLAPSE | CalderaAftermath.CURRENT;
+        k.done.put(chunk, (byte) collapsed);
+        int[] cols = {CalderaCollapse.pack(0, 0), CalderaCollapse.pack(17, 1), CalderaCollapse.pack(255, 2)};
+        assertTrue(CalderaAftermath.setHeld(k, -3, 7, cols));
+        assertEquals(collapsed | CalderaAftermath.HELD, k.done.get(chunk) & 0xFF);
+        // The same again: nothing to save.
+        assertFalse(CalderaAftermath.setHeld(k, -3, 7, cols.clone()));
+
+        net.minecraft.nbt.CompoundTag saved = s.save(new net.minecraft.nbt.CompoundTag());
+        CalderaAftermath.Store back = CalderaAftermath.Store.load(saved);
+        CalderaAftermath.Kept b = back.kept.get(0);
+        assertArrayEquals(cols, b.held.get(chunk));
+        assertEquals(1, b.held.size());
+        assertEquals(collapsed | CalderaAftermath.HELD, b.done.get(chunk) & 0xFF);
+
+        // Saved without the bit (a record mended by hand): given it on load.
+        net.minecraft.nbt.CompoundTag e = (net.minecraft.nbt.CompoundTag) saved.getList("Eruptions",
+                net.minecraft.nbt.Tag.TAG_COMPOUND).get(0);
+        e.putByteArray("Parts", new byte[]{(byte) collapsed});
+        assertEquals(collapsed | CalderaAftermath.HELD, CalderaAftermath.Store.load(saved).kept.get(0).done.get(chunk) & 0xFF);
+
+        // All let down: the list and the bit go, the parts stay, and nothing is saved for it.
+        assertTrue(CalderaAftermath.setHeld(b, -3, 7, new int[0]));
+        assertNull(b.held.get(chunk));
+        assertEquals(collapsed, b.done.get(chunk) & 0xFF);
+        assertFalse(back.save(new net.minecraft.nbt.CompoundTag()).getList("Eruptions", net.minecraft.nbt.Tag.TAG_COMPOUND)
+                .getCompound(0).contains("Held"));
+        // An older record with none.
+        assertTrue(CalderaAftermath.Store.load(new net.minecraft.nbt.CompoundTag()).kept.isEmpty());
+    }
+
+    @Test
     void plinianEruptionsNeverPushACalderaOut() {
         java.util.List<CalderaAftermath.Kept> kept = new java.util.ArrayList<>();
         kept.add(new CalderaAftermath.Kept(net.minecraft.core.BlockPos.ZERO, 1L, 0L, 0, 0, 1, 0));

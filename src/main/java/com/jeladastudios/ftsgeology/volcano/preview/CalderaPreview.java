@@ -71,6 +71,8 @@ public final class CalderaPreview {
                     ctx.getSource().sendSuccess(() -> YellowstoneUnrest.status(ctx.getSource().getServer().overworld()), false);
                     return 1;
                 }))
+                // Pillars an older jar left standing on the sunken floor let down (CalderaAftermath.fixPillars).
+                .then(CalderaAftermath.fixPillarsCommand())
                 // The unrest from now, and the eruption that many minutes on: to watch it all without waiting days.
                 .then(Commands.literal("unrest").requires(s -> s.hasPermission(2))
                         // Calls a commanded unrest off before its eruption.

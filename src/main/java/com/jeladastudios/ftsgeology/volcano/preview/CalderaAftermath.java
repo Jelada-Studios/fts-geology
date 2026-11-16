@@ -46,6 +46,14 @@ public final class CalderaAftermath {
     /** The parts: the pressure wave, the current, the floor's collapse, the ash fall; and the water boiled off (bit 6). */
     static final int SHOCK = 1, CURRENT = 2, COLLAPSE = 4, ASH = 8, BOIL = 0x40;
     /**
+     * Not a part but a debt (bit 7): the collapse left columns of the chunk standing for a player's build on them
+     * (CalderaCollapse.lower), kept in {@link Kept#held}; the chunk is looked at again each time it is loaded, and the
+     * columns nothing holds any more go down the rest of the way ({@link #settleHeld}).
+     */
+    static final int HELD = 0x80;
+    /** No held columns. */
+    private static final int[] NONE = new int[0];
+    /**
      * Beside the parts, the collapse's jolts a chunk has had (0 to {@link CalderaCollapse#JOLTS}), in these bits: a chunk
      * let down partly while the eruption ran is let down only the rest of the way later, never twice.
      */
@@ -89,6 +97,11 @@ public final class CalderaAftermath {
          * swept later, not the whole chunk again. Not kept with the world (a restart sweeps such a chunk whole).
          */
         it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<java.util.BitSet> partly;
+        /**
+         * The columns the collapse left standing for a player's build, by chunk: each its place in the chunk and the
+         * jolts it has had (CalderaCollapse.pack). Saved as "Held"; a chunk with any has {@link #HELD} in its parts.
+         */
+        final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<int[]> held = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
 
         Kept(BlockPos origin, long seed, long start, float windX, float windZ, float scale, float turn) {
             this(EruptionProfile.Kind.CALDERA, origin, seed, start, windX, windZ, scale, turn);
@@ -222,6 +235,7 @@ public final class CalderaAftermath {
                 long[] keys = e.getLongArray("Chunks");
                 byte[] parts = e.getByteArray("Parts");
                 for (int i = 0; i < Math.min(keys.length, parts.length); i++) k.done.put(keys[i], parts[i]);
+                loadHeld(e.getList("Held", Tag.TAG_COMPOUND), k);
                 s.kept.add(k);
             }
             // In the order begun, as they are kept, the two lists read one after the other (a stable sort: records begun
@@ -271,12 +285,41 @@ public final class CalderaAftermath {
                 }
                 e.putLongArray("Chunks", keys);
                 e.putByteArray("Parts", parts);
+                if (!k.held.isEmpty()) e.put("Held", saveHeld(k));
                 (listOf(k.kind).equals("Eruptions") ? list : plinian).add(e);
             }
             tag.put("Eruptions", list);
             if (!plinian.isEmpty()) tag.put("Plinian", plinian);
             if (!stopped.isEmpty()) tag.putLongArray("Stopped", stopped.toLongArray());
             return tag;
+        }
+    }
+
+    /**
+     * A kept eruption's held columns as saved: a compound a chunk, "C" its key and "H" its columns (CalderaCollapse.pack,
+     * an int each), only chunks with any; a few hundred bytes for a caldera with a village or two on its floor.
+     */
+    static ListTag saveHeld(Kept k) {
+        ListTag out = new ListTag();
+        for (var en : k.held.long2ObjectEntrySet()) {
+            if (en.getValue().length == 0) continue;
+            CompoundTag c = new CompoundTag();
+            c.putLong("C", en.getLongKey());
+            c.putIntArray("H", en.getValue());
+            out.add(c);
+        }
+        return out;
+    }
+
+    /** Reads them back, each chunk with any marked {@link #HELD} (a record saved without the bit gets it here). */
+    static void loadHeld(ListTag list, Kept k) {
+        for (Tag t : list) {
+            CompoundTag c = (CompoundTag) t;
+            int[] cols = c.getIntArray("H");
+            if (cols.length == 0) continue;
+            long key = c.getLong("C");
+            k.held.put(key, cols);
+            k.done.put(key, (byte) (k.done.get(key) | HELD));
         }
     }
 
@@ -381,6 +424,62 @@ public final class CalderaAftermath {
         if (joltsOf(was) >= n) return;
         k.done.put(key, (byte) ((was & ~JOLT_MASK) | (Math.min(n, CalderaCollapse.JOLTS) << JOLT_SHIFT)));
         store(level).setDirty();
+    }
+
+    /** The columns of a chunk the collapse left standing for a player's build while the eruption ran (none if not kept). */
+    static int[] heldColumns(ServerLevel level, CalderaPreviewPacket p, int cx, int cz) {
+        Kept k = kept(level, p);
+        if (k == null) return NONE;
+        int[] h = k.held.get(key(cx, cz));
+        return h == null ? NONE : h;
+    }
+
+    /** The columns of a chunk held now, after a jolt or a look again: kept, or let go with the chunk's {@link #HELD}. */
+    static void holdColumns(ServerLevel level, CalderaPreviewPacket p, int cx, int cz, int[] held) {
+        Kept k = kept(level, p);
+        if (k == null) return;
+        if (setHeld(k, cx, cz, held)) store(level).setDirty();
+    }
+
+    /** The chunks with held columns, for the live look again once the last jolt is in (CalderaCollapse.settleNext). */
+    static it.unimi.dsi.fastutil.longs.LongArrayList heldChunks(ServerLevel level, CalderaPreviewPacket p) {
+        Kept k = kept(level, p);
+        return k == null ? new it.unimi.dsi.fastutil.longs.LongArrayList()
+                : new it.unimi.dsi.fastutil.longs.LongArrayList(k.held.keySet());
+    }
+
+    /** A chunk's held columns set, its {@link #HELD} with them; whether anything changed. */
+    static boolean setHeld(Kept k, int cx, int cz, int[] held) {
+        long key = key(cx, cz);
+        byte was = k.done.get(key);
+        int[] old = k.held.get(key);
+        if (held == null || held.length == 0) {
+            if (old == null && (was & HELD) == 0) return false;
+            k.held.remove(key);
+            if ((was & HELD) != 0) k.done.put(key, (byte) (was & ~HELD));
+            return true;
+        }
+        if (old != null && java.util.Arrays.equals(old, held) && (was & HELD) != 0) return false;
+        k.held.put(key, held);
+        k.done.put(key, (byte) (was | HELD));
+        return true;
+    }
+
+    /**
+     * A chunk's held columns looked at again (its ring loaded): each a build no longer holds goes down the jolts it
+     * missed and is floored if the chunk was, the rest kept.
+     */
+    private static void settleHeld(ServerLevel level, Store s, Kept k, int cx, int cz) {
+        long key = key(cx, cz);
+        int[] h = k.held.get(key);
+        int had = k.done.get(key);
+        if (h != null && h.length > 0 && k.profile().collapse()) {
+            h = CalderaCollapse.settle(level, cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.seed, k.scale, k.turn,
+                    joltsOf(had), (had & COLLAPSE) != 0, h);
+        } else {
+            h = NONE;
+        }
+        if (setHeld(k, cx, cz, h)) s.setDirty();
     }
 
     /**
@@ -571,6 +670,100 @@ public final class CalderaAftermath {
         return 1;
     }
 
+    /** How far round the command {@code /geology yellowstone fixpillars} looks by default, blocks; and the most. */
+    static final int PILLAR_RADIUS = 256, PILLAR_RADIUS_MOST = 1024;
+    /** Rounds of the pillar search: a pillar wider than two columns is let down from its corners in, a round each. */
+    private static final int PILLAR_ROUNDS = 3;
+
+    /** {@code /geology yellowstone fixpillars [radius]}, for an operator. */
+    static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> fixPillarsCommand() {
+        return net.minecraft.commands.Commands.literal("fixpillars").requires(s -> s.hasPermission(2))
+                .executes(ctx -> fixPillars(ctx.getSource(), PILLAR_RADIUS))
+                .then(net.minecraft.commands.Commands.argument("radius",
+                                com.mojang.brigadier.arguments.IntegerArgumentType.integer(16, PILLAR_RADIUS_MOST))
+                        .executes(ctx -> fixPillars(ctx.getSource(),
+                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "radius"))));
+    }
+
+    /**
+     * {@code /geology yellowstone fixpillars [radius]}: the pillars an older jar left standing on Yellowstone's sunken
+     * floor let down, for a world that has them. That jar held a column for good wherever any player's mark lay in its
+     * top fifty blocks (a torch down a mine, a block burnt off without a break), and single columns of the old ground
+     * stood thirty blocks over the floor. In the loaded chunks round the command whose collapse is done, inside the
+     * ring: the held columns kept with the world looked at again first ({@link #settleHeld}), then each column standing
+     * as a pillar over its eight neighbours (CalderaCollapse.fixPillars) and not held by a build of a player's let down
+     * to their ground, a few rounds. Only loaded land, each chunk with the ring round it loaded: nothing is loaded for it.
+     *
+     * @return the columns let down
+     */
+    static int fixPillars(net.minecraft.commands.CommandSourceStack source, int radius) {
+        ServerLevel level = source.getServer().overworld();
+        Store s = store(level);
+        Kept k = null;
+        for (int i = s.kept.size() - 1; i >= 0 && k == null; i--) {
+            if (s.kept.get(i).kind == EruptionProfile.Kind.CALDERA) k = s.kept.get(i);
+        }
+        if (k == null) {
+            source.sendFailure(net.minecraft.network.chat.Component.translatable("command.fts_geology.yellowstone.fixpillars.none"));
+            return 0;
+        }
+        if (!k.over(level.getGameTime())) {
+            source.sendFailure(net.minecraft.network.chat.Component.translatable("command.fts_geology.yellowstone.fixpillars.running"));
+            return 0;
+        }
+        double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5;
+        double px = source.getPosition().x, pz = source.getPosition().z;
+        int c0x = (int) Math.floor((px - radius) / 16), c1x = (int) Math.floor((px + radius) / 16);
+        int c0z = (int) Math.floor((pz - radius) / 16), c1z = (int) Math.floor((pz + radius) / 16);
+        it.unimi.dsi.fastutil.longs.LongArrayList chunks = new it.unimi.dsi.fastutil.longs.LongArrayList();
+        for (int cx = c0x; cx <= c1x; cx++) {
+            for (int cz = c0z; cz <= c1z; cz++) {
+                if (Math.hypot(cx * 16 + 8 - px, cz * 16 + 8 - pz) > radius + 12) continue;
+                if ((k.done.get(key(cx, cz)) & COLLAPSE) == 0) continue;
+                if (!CalderaCollapse.reaches(cx, cz, ox, oz, k.scale, k.turn) || !Back.ringLoaded(level, cx, cz)) continue;
+                chunks.add(key(cx, cz));
+            }
+        }
+        long began = System.nanoTime();
+        LongOpenHashSet changed = new LongOpenHashSet();
+        int lowered = 0, held = 0;
+        for (int round = 0; round < PILLAR_ROUNDS; round++) {
+            int got = 0;
+            held = 0;
+            for (int i = 0; i < chunks.size(); i++) {
+                long key = chunks.getLong(i);
+                int cx = (int) (key >> 32), cz = (int) key;
+                if (round == 0 && (k.done.get(key) & HELD) != 0) {
+                    int[] before = k.held.get(key);
+                    settleHeld(level, s, k, cx, cz);
+                    int[] after = k.held.get(key);
+                    int was = before == null ? 0 : before.length, now = after == null ? 0 : after.length;
+                    if (now < was) {
+                        got += was - now;
+                        changed.add(key);
+                    }
+                }
+                int[] r = CalderaCollapse.fixPillars(level, cx, cz, ox, oz, k.seed, k.scale, k.turn);
+                got += r[0];
+                held += r[1];
+                if (r[0] > 0) changed.add(key);
+            }
+            lowered += got;
+            if (got == 0) break;
+        }
+        // Distant Horizons' far view drawn again where the ground changed.
+        for (long key : changed) {
+            net.minecraft.world.level.chunk.LevelChunk c = level.getChunkSource().getChunkNow((int) (key >> 32), (int) key);
+            if (c != null) com.jeladastudios.ftsgeology.compat.dh.DhChunkRefresh.refresh(level, c);
+        }
+        int n = lowered, h = held, all = chunks.size();
+        GeysersMod.LOGGER.info("Yellowstone fixpillars at {}, {} (radius {}): {} columns let down in {} chunks, {} left on players' builds, {} ms",
+                (int) px, (int) pz, radius, n, all, h, (System.nanoTime() - began) / 1_000_000);
+        source.sendSuccess(() -> net.minecraft.network.chat.Component.translatable(
+                "command.fts_geology.yellowstone.fixpillars.done", n, all, h), true);
+        return n;
+    }
+
     private static long key(int cx, int cz) {
         return (long) cx << 32 | (cz & 0xFFFFFFFFL);
     }
@@ -643,8 +836,9 @@ public final class CalderaAftermath {
         long now = level.getGameTime();
         for (Kept k : s.kept) {
             if (!k.over(now) || !k.active()) continue;
-            int want = parts(k, cx, cz);
-            if (want == 0 || (k.done.get(key(cx, cz)) & want) == want) continue;
+            int want = parts(k, cx, cz), had = k.done.get(key(cx, cz));
+            // Done, unless columns of it were left standing for a build: looked at again at each load.
+            if ((want == 0 || (had & want) == want) && (had & HELD) == 0) continue;
             long key = key(cx, cz);
             QUEUED.add(key);
             return;
@@ -725,20 +919,27 @@ public final class CalderaAftermath {
 
     /**
      * What a kept eruption still owes a loaded chunk (its ring loaded), given and marked. One kept again by hand
-     * ({@link Kept#repair}) takes a chunk mostly under ash already for one its scene went over, and only marks it.
+     * ({@link Kept#repair}) takes a chunk mostly under ash already for one its scene went over, and only marks it. A
+     * chunk with columns left standing for a build ({@link #HELD}) has them looked at again.
      */
     private static void finish(ServerLevel level, Store s, Kept k, int cx, int cz) {
         long key = key(cx, cz);
         int want = parts(k, cx, cz), had = k.done.get(key);
-        int todo = want & ~had;
-        if (todo == 0) return;
-        if (!(k.repair && looksDone(level, cx, cz))) {
-            apply(level, k, cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, todo, joltsOf(had));
+        int todo = want & ~had & ~HELD;
+        boolean held = (had & HELD) != 0;
+        if (todo == 0 && !held) return;
+        if (todo != 0) {
+            if (!(k.repair && looksDone(level, cx, cz))) {
+                apply(level, k, cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, todo, joltsOf(had));
+            }
+            // Read again: the collapse (apply) keeps the columns it held, and the chunk's HELD with them.
+            int now2 = k.done.get(key) | todo;
+            if ((todo & COLLAPSE) != 0) now2 = (now2 & ~JOLT_MASK) | (CalderaCollapse.JOLTS << JOLT_SHIFT);
+            k.done.put(key, (byte) now2);
+            s.setDirty();
         }
-        int now2 = had | todo;
-        if ((todo & COLLAPSE) != 0) now2 = (now2 & ~JOLT_MASK) | (CalderaCollapse.JOLTS << JOLT_SHIFT);
-        k.done.put(key, (byte) now2);
-        s.setDirty();
+        // Held before, and not just let down with the rest of the chunk (which looked at them again itself).
+        if (held && (todo & COLLAPSE) == 0) settleHeld(level, s, k, cx, cz);
     }
 
     /** Columns of a chunk looked at for ash by {@link #looksDone}, on a grid this many blocks apart, and the fewest on land. */
@@ -1057,7 +1258,7 @@ public final class CalderaAftermath {
             int had = k.done.get(key(cx, cz));
             int want = parts(k, cx, cz);
             // In a player's view the eruption's own live work does it; anything else, loaded or not, is done here.
-            if ((want & ~had) == 0 || seen(level, cx, cz)) return -1;
+            if ((want & ~had) == 0 && (had & HELD) == 0 || seen(level, cx, cz)) return -1;
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
                     byte st = status.get(net.minecraft.world.level.ChunkPos.asLong(cx + dx, cz + dz));
@@ -1151,7 +1352,9 @@ public final class CalderaAftermath {
             CalderaFallout.sweepRest(level, cx, cz, ox, oz, finalFront(p), p.space(), k.turn, swept, rng);
         }
         if ((todo & COLLAPSE) != 0) {
-            CalderaCollapse.sinkWhole(level, cx, cz, ox, oz, k.seed, k.scale, k.turn, jolts);
+            int[] held = k.held.get(key(cx, cz));
+            setHeld(k, cx, cz, CalderaCollapse.sinkWhole(level, cx, cz, ox, oz, k.seed, k.scale, k.turn, jolts,
+                    held == null ? NONE : held));
         }
         // After the collapse, which carries the water down with the ground, and before the ash, laid on the dry bed.
         if ((todo & BOIL) != 0) CalderaBoil.boil(level, cx, cz, ox, oz, k.scale, k.turn, false);
