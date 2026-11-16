@@ -160,12 +160,48 @@ public final class CalderaAftermath {
         }
     }
 
+    /**
+     * The list a record is saved under: a caldera's in "Eruptions", any other kind's (a Plinian one's) in "Plinian". A
+     * jar from before kinds were kept reads every record of "Eruptions" as a caldera's, and a Plinian eruption read so
+     * was given a caldera's ring collapse and its boiled rivers; it never reads "Plinian". Records this jar's last
+     * versions saved with their kind inside "Eruptions" are still read as what they are.
+     */
+    static String listOf(EruptionProfile.Kind kind) {
+        return kind == EruptionProfile.Kind.CALDERA ? "Eruptions" : "Plinian";
+    }
+
+    /** Eruptions stopped by hand or cut off by another, kept so that none of them is kept again by hand. */
+    static final int STOPPED_KEPT = 16;
+
     static final class Store extends SavedData {
         final List<Kept> kept = new ArrayList<>();
+        /**
+         * The eruptions stopped by hand or cut off by another while they ran, as seed and start tick in turn, the
+         * latest {@link #STOPPED_KEPT}: {@code /geology plinian aftermath} refuses them. Their record was let go, but
+         * SummitBlast's of the summit stayed, and the aftermath of an eruption that never ran its course was rebuilt.
+         */
+        final it.unimi.dsi.fastutil.longs.LongArrayList stopped = new it.unimi.dsi.fastutil.longs.LongArrayList();
+
+        /** Notes an eruption as stopped, the oldest note let go past {@link #STOPPED_KEPT}. */
+        void stopped(long seed, long start) {
+            if (wasStopped(seed, start)) return;
+            stopped.add(seed);
+            stopped.add(start);
+            while (stopped.size() > 2 * STOPPED_KEPT) stopped.removeElements(0, 2);
+        }
+
+        boolean wasStopped(long seed, long start) {
+            for (int i = 0; i + 1 < stopped.size(); i += 2) {
+                if (stopped.getLong(i) == seed && stopped.getLong(i + 1) == start) return true;
+            }
+            return false;
+        }
 
         static Store load(CompoundTag tag) {
             Store s = new Store();
-            for (Tag t : tag.getList("Eruptions", Tag.TAG_COMPOUND)) {
+            List<Tag> all = new ArrayList<>(tag.getList("Eruptions", Tag.TAG_COMPOUND));
+            all.addAll(tag.getList("Plinian", Tag.TAG_COMPOUND));
+            for (Tag t : all) {
                 CompoundTag e = (CompoundTag) t;
                 EruptionProfile.Kind kind = kindOf(e);
                 if (kind == null) continue;
@@ -188,13 +224,18 @@ public final class CalderaAftermath {
                 for (int i = 0; i < Math.min(keys.length, parts.length); i++) k.done.put(keys[i], parts[i]);
                 s.kept.add(k);
             }
+            // In the order begun, as they are kept, the two lists read one after the other (a stable sort: records begun
+            // at the same tick keep their order).
+            s.kept.sort(java.util.Comparator.comparingLong(k -> k.start));
+            long[] stopped = tag.getLongArray("Stopped");
+            for (int i = 0; i + 1 < stopped.length; i += 2) s.stopped(stopped[i], stopped[i + 1]);
             publish(s);
             return s;
         }
 
         @Override
         public CompoundTag save(CompoundTag tag) {
-            ListTag list = new ListTag();
+            ListTag list = new ListTag(), plinian = new ListTag();
             for (Kept k : kept) {
                 CompoundTag e = new CompoundTag();
                 e.putString("Kind", k.kind.name());
@@ -230,9 +271,11 @@ public final class CalderaAftermath {
                 }
                 e.putLongArray("Chunks", keys);
                 e.putByteArray("Parts", parts);
-                list.add(e);
+                (listOf(k.kind).equals("Eruptions") ? list : plinian).add(e);
             }
             tag.put("Eruptions", list);
+            if (!plinian.isEmpty()) tag.put("Plinian", plinian);
+            if (!stopped.isEmpty()) tag.putLongArray("Stopped", stopped.toLongArray());
             return tag;
         }
     }
@@ -451,10 +494,11 @@ public final class CalderaAftermath {
     static void forget(ServerLevel level, CalderaPreviewPacket p) {
         if (!Level.OVERWORLD.equals(level.dimension())) return;
         Store s = store(level);
-        if (s.kept.removeIf(k -> k.is(p))) {
-            s.setDirty();
-            publish(s);
-        }
+        boolean was = s.kept.removeIf(k -> k.is(p));
+        // Noted whether it was kept or not (a Plinian one with plinianAftermath off): never to be kept again by hand.
+        s.stopped(p.seed(), p.startTick());
+        s.setDirty();
+        if (was) publish(s);
     }
 
     /**
@@ -491,6 +535,11 @@ public final class CalderaAftermath {
             return 0;
         }
         Store s = store(level);
+        // Stopped by hand or cut off by another before it ran its course: it left no aftermath to rebuild.
+        if (s.wasStopped(best.seed, start)) {
+            source.sendFailure(net.minecraft.network.chat.Component.translatable("command.fts_geology.plinian.aftermath.stopped", x, z));
+            return 0;
+        }
         for (Kept k : s.kept) {
             if (k.seed == best.seed && k.start == start) {
                 source.sendFailure(net.minecraft.network.chat.Component.translatable("command.fts_geology.plinian.aftermath.kept", x, z));
@@ -506,6 +555,11 @@ public final class CalderaAftermath {
         while (at > 0 && s.kept.get(at - 1).start > start) at--;
         s.kept.add(at, made);
         evict(s.kept, made.kind);
+        // Older than the Plinian eruptions kept: let go again at once, nothing changed.
+        if (!s.kept.contains(made)) {
+            source.sendFailure(net.minecraft.network.chat.Component.translatable("command.fts_geology.plinian.aftermath.old", x, z, KEPT));
+            return 0;
+        }
         publish(s);
         s.setDirty();
         considerLoaded(level);
@@ -728,9 +782,15 @@ public final class CalderaAftermath {
      */
     private static void background(ServerLevel level) {
         double budget = GeyserConfig.CALDERA_BACKGROUND_WORK.get();
-        if (budget <= 0) return;
+        if (budget <= 0) {
+            dropBack(level);
+            return;
+        }
         Store s = store(level);
-        if (s.kept.isEmpty()) return;
+        if (s.kept.isEmpty()) {
+            dropBack(level);
+            return;
+        }
         long now = level.getGameTime();
         // Once the scene is over, as for land loaded later: while one runs, its own work goes on round the players.
         for (Kept c : s.kept) {
@@ -743,7 +803,10 @@ public final class CalderaAftermath {
             Kept c = s.kept.get(i);
             if (!c.backDone && c.active()) k = c;
         }
-        if (k == null) return;
+        if (k == null) {
+            dropBack(level);
+            return;
+        }
         Back b = BACK.get(level);
         if (b == null || b.k != k) {
             if (b != null) b.letGo(level);
@@ -759,6 +822,16 @@ public final class CalderaAftermath {
             GeysersMod.LOGGER.info("{} at {}: all its land gone through in the background, {} of {} chunks finished",
                     k.what(), k.origin, b.done, b.order.size());
         }
+    }
+
+    /**
+     * The background work let go when there is none left to do (its eruption forgotten, let go past the kept ones, or
+     * the work switched off): its tickets taken back and its chunks no longer counted as held, which kept them out of
+     * the paced queue (Back.holds) for as long as the server ran.
+     */
+    private static void dropBack(ServerLevel level) {
+        Back b = BACK.remove(level);
+        if (b != null) b.letGo(level);
     }
 
     private static final java.util.Map<ServerLevel, Back> BACK = new java.util.WeakHashMap<>();

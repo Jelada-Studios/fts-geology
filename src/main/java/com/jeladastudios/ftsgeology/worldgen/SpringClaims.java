@@ -28,11 +28,19 @@ public final class SpringClaims {
     private static final long SALT = 0x5BAC1A17L;
 
     /**
-     * How many chunks each way a chunk looks for a neighbour that would touch it. Sites keep to the middle twelve blocks of
-     * their chunk, so two sites four chunks apart are at least 53 blocks apart, past the widest pair of reaches
-     * ({@link #gap} of two stage four pools, 52).
+     * How many chunks each way a chunk, or a terrace or twin of its system, looks for a neighbour that would touch it.
+     * Sites keep to the middle twelve blocks of their chunk, so two sites six chunks apart are at least 85 blocks apart,
+     * and a site six chunks from any block of a pool's chunk at least 83: past the widest system's reach with a stage
+     * four pool's and the margin ({@link #MAX_SYSTEM} + 24 + 4 = 74). Three, while a claim was its pool's reach alone
+     * (the widest pair 52); the claims come out the same for those, a neighbour four or more chunks off never touching.
      */
-    static final int SCAN = 3;
+    static final int SCAN = 5;
+
+    /**
+     * The most a spring system's reach ({@link Chunks#systemReach}) may be, blocks: a terrace chain's farthest pool
+     * within the ground held round its chunk and that pool's reach (some 30 and 16), a twin's (23 and 16) under it.
+     */
+    static final int MAX_SYSTEM = 46;
 
     /** Blocks kept between two springs' reaches, edge and apron each. */
     static final int MARGIN = 4;
@@ -105,6 +113,16 @@ public final class SpringClaims {
         int[] site(int cx, int cz);
 
         int stage(int cx, int cz);
+
+        /**
+         * How far from its site everything the chunk's spring system may build reaches: its pool's reach, or, where the
+         * system may lay a chain of terraces down a slope or a twin beside its pool, the farthest of those and its reach,
+         * never past {@link #MAX_SYSTEM}. A later neighbour keeps that far off, so whatever the system builds is clear of
+         * it without the neighbour reading a block. By itself, the pool's reach.
+         */
+        default int systemReach(int cx, int cz) {
+            return reach(stage(cx, cz));
+        }
     }
 
     /** The plain dice of a world: sites in the middle twelve, the ordinary country's stages. */
@@ -138,23 +156,76 @@ public final class SpringClaims {
     }
 
     /**
+     * Whether a pool here, reaching {@code reach}, comes within {@link #MARGIN} of anything chunk a's spring system may
+     * build: its site closer than a's {@link Chunks#systemReach}, this reach and the margin. With a's system its pool
+     * alone, {@link #touch}.
+     */
+    public static boolean keepsOff(Chunks c, int ax, int az, int x, int z, int reach) {
+        int[] a = c.site(ax, az);
+        long g = (long) c.systemReach(ax, az) + reach + MARGIN;
+        long dx = a[0] - x, dz = a[1] - z;
+        return dx * dx + dz * dz < g * g;
+    }
+
+    /**
      * Whether a chunk builds its spring: its roll fell under its chance, and no chunk within {@link #SCAN} whose roll fell
-     * lower would touch it. A neighbour's roll under this chunk's is under this chunk's chance too, which stands in for
-     * the neighbour's own: one more reading of its ground than the dice would cost a stack of generator columns.
+     * lower would touch it (its pool within the earlier one's system reach, {@link #keepsOff}). A neighbour's roll under
+     * this chunk's is under this chunk's chance too, which stands in for the neighbour's own: one more reading of its
+     * ground than the dice would cost a stack of generator columns.
      *
      * @param chance the chunk's chance of a spring
      */
     public static boolean claims(int cx, int cz, double chance, Chunks c) {
         if (!(c.roll(cx, cz) < chance)) return false;
+        int[] s = null;
+        int reach = 0;
         for (int dx = -SCAN; dx <= SCAN; dx++) {
             for (int dz = -SCAN; dz <= SCAN; dz++) {
                 if (dx == 0 && dz == 0) continue;
                 int nx = cx + dx, nz = cz + dz;
                 // The dice first: the site and stage are asked only of the few neighbours that went before.
                 if (!before(c, nx, nz, cx, cz)) continue;
-                if (touch(c, nx, nz, cx, cz)) return false;
+                if (s == null) {
+                    s = c.site(cx, cz);
+                    reach = reach(c.stage(cx, cz));
+                }
+                if (keepsOff(c, nx, nz, s[0], s[1], reach)) return false;
             }
         }
         return true;
+    }
+
+    /**
+     * Whether a later pool of chunk own's system (a terrace down the slope, a twin beside the first) may stand here,
+     * reaching {@code reach}: inside its own system's reach, which its later neighbours keep off, and off every system
+     * of a neighbour whose roll fell lower, as the first pool is by {@link #claims}. Pure of the seed and the places, so
+     * which of a terrace and a neighbour's pool is built no longer hangs on which chunk came first; of two built systems,
+     * whichever went first, no pool of one comes within {@link #MARGIN} of a pool of the other.
+     */
+    public static boolean allows(Chunks c, int ownX, int ownZ, int x, int z, int reach) {
+        int[] s = c.site(ownX, ownZ);
+        long room = (long) c.systemReach(ownX, ownZ) - reach;
+        long ox = s[0] - x, oz = s[1] - z;
+        if (room < 0 || ox * ox + oz * oz > room * room) return false;
+        int px = x >> 4, pz = z >> 4;
+        for (int dx = -SCAN; dx <= SCAN; dx++) {
+            for (int dz = -SCAN; dz <= SCAN; dz++) {
+                int nx = px + dx, nz = pz + dz;
+                if (nx == ownX && nz == ownZ) continue;
+                if (!before(c, nx, nz, ownX, ownZ)) continue;
+                if (keepsOff(c, nx, nz, x, z, reach)) return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The farthest a block of a square, {@code from} to {@code to} each way, is from a site, rounded up: how far a chain's
+     * terraces may wander from their first pool while they keep to the ground held round its chunk.
+     */
+    public static int boxReach(int sx, int sz, int fromX, int toX, int fromZ, int toZ) {
+        long dx = Math.max(Math.abs(fromX - sx), Math.abs(toX - sx));
+        long dz = Math.max(Math.abs(fromZ - sz), Math.abs(toZ - sz));
+        return (int) Math.ceil(Math.sqrt((double) (dx * dx + dz * dz)));
     }
 }

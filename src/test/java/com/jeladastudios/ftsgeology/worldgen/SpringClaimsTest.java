@@ -88,6 +88,108 @@ class SpringClaimsTest {
         // Two sites SCAN + 1 chunks apart are at least this far apart, so no neighbour further off can touch.
         int nearest = (SpringClaims.SCAN + 1) * 16 - (SpringClaims.SITE_SPAN - 1);
         assertTrue(nearest > SpringClaims.minGap(HotSpringShape.MAX_STAGE), "nearest " + nearest);
+        // A site SCAN + 1 chunks from a pool's chunk, wherever the pool stands in it: past the widest system and a pool.
+        int widest = SpringClaims.MAX_SYSTEM + SpringClaims.reach(HotSpringShape.MAX_STAGE) + SpringClaims.MARGIN;
+        int fromPool = (SpringClaims.SCAN + 1) * 16 + SpringClaims.SITE_FROM - 15;
+        assertTrue(fromPool >= widest, "from a pool " + fromPool + ", widest " + widest);
+    }
+
+    @Test
+    void aSystemsReachKeepsToTheMostAndCoversItsTerraces() {
+        // Every site, every stage, with chains: never past the most, never under its own pool's reach.
+        for (int cx = -20; cx <= 20; cx++) {
+            for (int cz = -20; cz <= 20; cz++) {
+                int[] s = SpringClaims.site(SEED, cx, cz);
+                for (int stage = 2; stage <= HotSpringShape.MAX_STAGE; stage++) {
+                    int r = HotSpringSites.systemReach(SEED, cx, cz, s, stage, true);
+                    assertTrue(r <= SpringClaims.MAX_SYSTEM, "reach " + r);
+                    assertTrue(r >= SpringClaims.reach(stage));
+                    // Unclamped: the farthest terrace's reach fits under the most, so no terrace the held ground lets
+                    // stand is cut by the cap.
+                    int box = SpringClaims.boxReach(s[0], s[1], cx * 16 - 8, cx * 16 + 23, cz * 16 - 8, cz * 16 + 23);
+                    assertTrue(box + SpringClaims.reach(Math.min(3, stage)) <= SpringClaims.MAX_SYSTEM, "box " + box);
+                    assertTrue(HotSpringSites.systemReach(SEED, cx, cz, s, stage, false) <= r);
+                }
+            }
+        }
+        // A twin's middle is the twin gap off, rounded to a block: inside the reach kept for it.
+        int twin = HotSpringSites.twinGap(HotSpringSites.TWIN_STAGE);
+        assertEquals(22, twin);
+        assertEquals(30, SpringClaims.boxReach(2, 2, -8, 23, -8, 23));
+        assertEquals(0, SpringClaims.boxReach(5, 5, 5, 5, 5, 5));
+    }
+
+    @Test
+    void withNoMoreThanItsPoolTheSystemsClaimIsTheOldOne() {
+        // The plain dice keep a system to its pool: the claims come out as they did with the pools alone.
+        SpringClaims.Chunks c = SpringClaims.seeded(SEED);
+        for (int cx = -15; cx <= 15; cx++) {
+            for (int cz = -15; cz <= 15; cz++) {
+                assertEquals(SpringClaims.reach(c.stage(cx, cz)), c.systemReach(cx, cz));
+                int[] s = c.site(cx, cz);
+                assertEquals(SpringClaims.touch(c, cx + 1, cz, cx, cz),
+                        SpringClaims.keepsOff(c, cx + 1, cz, s[0], s[1], SpringClaims.reach(c.stage(cx, cz))));
+            }
+        }
+    }
+
+    /** The seed's dice with every system given room for terraces, as outside the basins. */
+    private static SpringClaims.Chunks withChains(long seed) {
+        SpringClaims.Chunks plain = SpringClaims.seeded(seed);
+        return new SpringClaims.Chunks() {
+            @Override public double roll(int cx, int cz) { return plain.roll(cx, cz); }
+            @Override public long prio(int cx, int cz) { return plain.prio(cx, cz); }
+            @Override public int[] site(int cx, int cz) { return plain.site(cx, cz); }
+            @Override public int stage(int cx, int cz) { return plain.stage(cx, cz); }
+            @Override public int systemReach(int cx, int cz) {
+                return HotSpringSites.systemReach(seed, cx, cz, site(cx, cz), stage(cx, cz), true);
+            }
+        };
+    }
+
+    @Test
+    void noTerraceOfOneSystemTouchesAPoolOfAnotherWhateverTheOrder() {
+        SpringClaims.Chunks c = withChains(SEED);
+        int half = 24;
+        java.util.function.BiFunction<Integer, Integer, Double> chance = (cx, cz) ->
+                0.05 + 0.6 * com.jeladastudios.ftsgeology.util.SeedHash.rand01(
+                        com.jeladastudios.ftsgeology.util.SeedHash.hash(SEED, cx, cz, 0xC4A9CEL));
+        // Each claimed chunk's pools: its first at the site, then up to three terraces on the held ground, each kept
+        // if the claim allows it (a chain ends at the first it does not), drawn from dice of the chunk's own.
+        Map<Long, java.util.List<int[]>> pools = new HashMap<>();
+        for (int cx = -half; cx <= half; cx++) {
+            for (int cz = -half; cz <= half; cz++) {
+                if (!SpringClaims.claims(cx, cz, chance.apply(cx, cz), c)) continue;
+                java.util.List<int[]> mine = new java.util.ArrayList<>();
+                int stage = c.stage(cx, cz);
+                mine.add(new int[]{c.site(cx, cz)[0], c.site(cx, cz)[1], stage});
+                int chain = Math.min(3, stage);
+                for (int i = 1; i <= 3; i++) {
+                    long h = com.jeladastudios.ftsgeology.util.SeedHash.hash(SEED, cx, cz, 0x7E44ACEL + i);
+                    int px = cx * 16 - 8 + (int) ((h >>> 8) % 32), pz = cz * 16 - 8 + (int) ((h >>> 24) % 32);
+                    if (!SpringClaims.allows(c, cx, cz, px, pz, SpringClaims.reach(chain))) break;
+                    mine.add(new int[]{px, pz, chain});
+                }
+                pools.put(Given.key(cx, cz), mine);
+            }
+        }
+        assertTrue(pools.size() > 20, "systems " + pools.size());
+        int terraces = 0;
+        for (var a : pools.entrySet()) {
+            terraces += a.getValue().size() - 1;
+            for (var b : pools.entrySet()) {
+                if (a.getKey() >= b.getKey()) continue;
+                for (int[] p : a.getValue()) {
+                    for (int[] q : b.getValue()) {
+                        long dx = p[0] - q[0], dz = p[1] - q[1];
+                        long g = SpringClaims.reach(p[2]) + SpringClaims.reach(q[2]) + SpringClaims.MARGIN;
+                        assertTrue(dx * dx + dz * dz >= g * g, "pools at " + p[0] + "," + p[1] + " and " + q[0] + "," + q[1]);
+                    }
+                }
+            }
+        }
+        // Some terraces still stand: the rule settles them, it does not forbid them.
+        assertTrue(terraces > 10, "terraces " + terraces);
     }
 
     @Test

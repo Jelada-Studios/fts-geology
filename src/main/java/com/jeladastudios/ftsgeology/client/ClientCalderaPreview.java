@@ -242,12 +242,19 @@ public final class ClientCalderaPreview {
     /**
      * The level's depth as drawn, for puffs drawn after the level (ClientVolcanoBombs): the copy a cloud took this
      * stage, else one taken now, once a frame however many ask; 0 where none can be taken. Only in the late stage.
+     * The copy ends by binding framebuffer 0 (RenderTarget.copyDepthFrom), so the framebuffer that was bound before
+     * it, and the viewport, are put back as draw() puts them back: else the puffs drawn after it, and whatever the
+     * rest of the frame draws, went into framebuffer 0 rather than the target the stage had bound.
      */
     static int sceneDepthNow() {
         if (stageDepth != 0) return stageDepth;
         RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
         if (main.getDepthTextureId() <= 0) return 0;
+        int framebuffer = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
+        GL11.glGetIntegerv(GL11.GL_VIEWPORT, VIEWPORT);
         stageDepth = snapshotDepth(main);
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
+        GlStateManager._viewport(VIEWPORT[0], VIEWPORT[1], VIEWPORT[2], VIEWPORT[3]);
         return stageDepth;
     }
 

@@ -83,4 +83,14 @@ class BombFlightTest {
         assertTrue((cells - 1) / 2 * SummitGround.CELL >= 60 + SummitGround.MARGIN);
         assertEquals(SummitGround.MOST_CELLS, SummitGround.cells(100_000));
     }
+
+    @Test
+    void aSummitsSquareGoesStaleOnceTheEruptionHasBeenQuiet() {
+        // Told of every tick while it erupts: kept.
+        assertFalse(SummitGround.stale(1000, 999));
+        assertFalse(SummitGround.stale(1200, 1000));
+        // Quiet past the keeping, or the clock set back: read again.
+        assertTrue(SummitGround.stale(1201, 1000));
+        assertTrue(SummitGround.stale(500, 1000));
+    }
 }

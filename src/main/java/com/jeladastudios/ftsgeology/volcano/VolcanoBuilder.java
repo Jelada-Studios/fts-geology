@@ -297,6 +297,18 @@ public final class VolcanoBuilder {
             return new MapCone(ground + rise, false, Integer.MIN_VALUE, VolcanoGround.tephra(c, x, z) > MAP_ASH, true);
         }
         boolean crater = dist <= craterEdge(c, ang);
+        // A sleeping large shield's or caldera's drained pit (CRATER_LAKES, DormantCrater.pitDepth): its crust, the shore
+        // round it and the rises on it stand as the summit job sinks them, not level with the rim. The far view drew the
+        // crater full to the brim where the chunks had a pit three to six blocks deep.
+        int pit = DormantCrater.pitDepth(c);
+        if (pit > 0) {
+            CraterFloor.Shape s = DormantCrater.shape(c);
+            int pdx = x - DormantCrater.centreX(c), pdz = z - DormantCrater.centreZ(c);
+            if (CraterFloor.inLake(s, pdx, pdz)) {
+                top = DormantCrater.floorY(c) + (DormantCrater.shaped(c) ? CraterFloor.rise(s, pdx, pdz) : 0);
+                crater = true;
+            }
+        }
         boolean live = c.activity != VolcanoActivity.EXTINCT;
         boolean bare = VolcanoGround.bare(c, x, z, top) || VolcanoGround.bareFlank(c) || VolcanoGround.tephra(c, x, z) > MAP_ASH;
         int lake = crater && !live ? craterLakeY(c) : Integer.MIN_VALUE;
@@ -514,7 +526,9 @@ public final class VolcanoBuilder {
         if (!com.jeladastudios.ftsgeology.config.GeyserConfig.LARGE_SUMMIT_LOADS_GROUND.get() && !loaded(level, c.x, c.z, area)) return;
         if (com.jeladastudios.ftsgeology.quake.QuakeQuiet.isQuiet(level, marker)) return;
 
-        VolcanoJob job = new VolcanoJob(level, "large " + c.type + " summit @ " + c.x + "," + c.z).area(c.x, c.z, area);
+        // Dropped unfinished (its ground gone for good), it is no longer being finished: the marker may ask again.
+        VolcanoJob job = new VolcanoJob(level, "large " + c.type + " summit @ " + c.x + "," + c.z).area(c.x, c.z, area)
+                .onDropped(() -> FINISHING.remove(key));
         if (c.type.excavates()) job.add(lvl -> collectCalderaLake(lvl, c));
         addSummit(job, c);
         addCraterClearing(job, c);

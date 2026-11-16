@@ -116,6 +116,8 @@
   "command.fts_geology.plinian.aftermath.running": "The Plinian eruption of the summit at %s, %s is still going on: it is kept with the world as it runs.",
   "command.fts_geology.plinian.aftermath.none": "No blown summit is kept in this world.",
   "command.fts_geology.plinian.aftermath.off": "The aftermath is off here: it needs calderaPreviewImpacts and plinianAftermath on, and works in the overworld only.",
+  "command.fts_geology.plinian.aftermath.stopped": "The Plinian eruption of the summit at %s, %s was stopped or cut off before it ran its course: it left no aftermath to keep again.",
+  "command.fts_geology.plinian.aftermath.old": "The Plinian eruption of the summit at %s, %s is older than the %s Plinian eruptions the world keeps: it is not kept again.",
   "message.fts_geology.plinian.coming": "The great volcano at %s, %s is waking: the ground swells and shakes under it. A great eruption is coming; keep well away.",
   "command.fts_geology.caldera_preview.stop": "Caldera preview stopped.",
   "command.fts_geology.yellowstone.where": "Yellowstone: the caldera's middle is at %s, %s, %s blocks from here.",

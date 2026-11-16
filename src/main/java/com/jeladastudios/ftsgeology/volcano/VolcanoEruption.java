@@ -345,6 +345,15 @@ public final class VolcanoEruption {
     /** Bombs in the air, held here to tell of their flight: FallingBlockEntity offers no hook. */
     private static final java.util.Map<FallingBlockEntity, Flying> IN_FLIGHT = new java.util.LinkedHashMap<>();
 
+    /**
+     * A player gone to another level or respawned: no bomb counted as told to them, so one still in the air is told
+     * again if they are near it (and its summit's ground first, SummitGround.forgetPlayer).
+     */
+    public static void forgetPlayer(net.minecraft.server.level.ServerPlayer player) {
+        int id = player.getId();
+        for (Flying f : IN_FLIGHT.values()) f.told.remove(id);
+    }
+
     /** A world closed: the bombs still in its air let go. */
     public static void forgetBombs() {
         IN_FLIGHT.clear();

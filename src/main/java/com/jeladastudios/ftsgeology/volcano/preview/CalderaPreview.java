@@ -429,7 +429,22 @@ public final class CalderaPreview {
 
     @SubscribeEvent
     public static void onDimensionChange(PlayerEvent.PlayerChangedDimensionEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) sync(player);
+        if (event.getEntity() instanceof ServerPlayer player) {
+            forgetTold(player);
+            sync(player);
+        }
+    }
+
+    /** Respawned: the client may have a new level, and lets go what the server counted as told to it. */
+    @SubscribeEvent
+    public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) forgetTold(player);
+    }
+
+    /** The small eruptions' summit squares and bombs no longer counted as told to this player (they keep their id). */
+    private static void forgetTold(ServerPlayer player) {
+        com.jeladastudios.ftsgeology.volcano.SummitGround.forgetPlayer(player);
+        com.jeladastudios.ftsgeology.volcano.VolcanoEruption.forgetPlayer(player);
     }
 
     /** Bombs that have struck, per scene. */

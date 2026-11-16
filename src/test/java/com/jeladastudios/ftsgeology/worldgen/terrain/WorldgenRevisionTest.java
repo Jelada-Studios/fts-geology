@@ -57,6 +57,23 @@ class WorldgenRevisionTest {
     }
 
     @Test
+    void aCorruptOrHugeStampLoadsAndAsksTheOldWay() {
+        // A revision of a billion made a table too big to hold; one under nought, a table of negative length.
+        assertEquals(WorldgenRevision.CURRENT + 1, WorldgenRevision.tableOf(Integer.MAX_VALUE, new int[0]).length);
+        assertEquals(1, WorldgenRevision.tableOf(-5, new int[0]).length);
+        WorldgenRevision.setForTests(Integer.MAX_VALUE, new int[]{52, WorldgenRevision.CURRENT + 3});
+        assertTrue(WorldgenRevision.has(WorldgenRevision.CRATER_LAKES));
+        assertFalse(WorldgenRevision.has(52));
+        // Numbers past this jar's: under the revision and not left out.
+        assertTrue(WorldgenRevision.has(WorldgenRevision.CURRENT + 2));
+        assertFalse(WorldgenRevision.has(WorldgenRevision.CURRENT + 3));
+        assertFalse(WorldgenRevision.has(-1));
+        WorldgenRevision.setForTests(-5, new int[0]);
+        assertFalse(WorldgenRevision.has(WorldgenRevision.SPRING_FORM));
+        assertFalse(WorldgenRevision.has(WorldgenRevision.CURRENT + 1));
+    }
+
+    @Test
     void theStampKeepsTheListAndOldStampsReadEmpty() {
         WorldgenRevision.Stamp s = new WorldgenRevision.Stamp();
         s.revision = 53;

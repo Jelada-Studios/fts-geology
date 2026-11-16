@@ -95,9 +95,59 @@ class CalderaAftermathTest {
         old.putString("Kind", "SOMETHING_NEW");
         assertNull(CalderaAftermath.kindOf(old));
         net.minecraft.nbt.CompoundTag saved = s.save(new net.minecraft.nbt.CompoundTag());
-        ((net.minecraft.nbt.CompoundTag) saved.getList("Eruptions", net.minecraft.nbt.Tag.TAG_COMPOUND).get(1))
+        ((net.minecraft.nbt.CompoundTag) saved.getList("Plinian", net.minecraft.nbt.Tag.TAG_COMPOUND).get(0))
                 .putString("Kind", "SOMETHING_NEW");
         assertEquals(1, CalderaAftermath.Store.load(saved).kept.size());
+    }
+
+    @Test
+    void aPlinianRecordIsSavedWhereAnOlderJarDoesNotReadIt() {
+        CalderaAftermath.Store s = new CalderaAftermath.Store();
+        s.kept.add(new CalderaAftermath.Kept(net.minecraft.core.BlockPos.ZERO, 11L, 500L, 0, 0, 1, 0));
+        s.kept.add(new CalderaAftermath.Kept(EruptionProfile.Kind.PLINIAN, net.minecraft.core.BlockPos.ZERO, 22L, 900L,
+                0, 0, 1, 0));
+        net.minecraft.nbt.CompoundTag saved = s.save(new net.minecraft.nbt.CompoundTag());
+        // The caldera's alone under the list an older jar reads, every one there taken for a caldera's.
+        assertEquals(1, saved.getList("Eruptions", net.minecraft.nbt.Tag.TAG_COMPOUND).size());
+        assertEquals(1, saved.getList("Plinian", net.minecraft.nbt.Tag.TAG_COMPOUND).size());
+        assertEquals("Eruptions", CalderaAftermath.listOf(EruptionProfile.Kind.CALDERA));
+        assertEquals("Plinian", CalderaAftermath.listOf(EruptionProfile.Kind.PLINIAN));
+
+        // Saved by the jar before, its kind inside "Eruptions", and begun before the caldera's: read as a Plinian one,
+        // the two in the order begun.
+        net.minecraft.nbt.CompoundTag before = saved.copy();
+        net.minecraft.nbt.CompoundTag p = (net.minecraft.nbt.CompoundTag) before.getList("Plinian",
+                net.minecraft.nbt.Tag.TAG_COMPOUND).get(0);
+        p.putLong("Start", 100L);
+        before.remove("Plinian");
+        before.getList("Eruptions", net.minecraft.nbt.Tag.TAG_COMPOUND).add(p);
+        CalderaAftermath.Store back = CalderaAftermath.Store.load(before);
+        assertEquals(2, back.kept.size());
+        assertEquals(EruptionProfile.Kind.PLINIAN, back.kept.get(0).kind);
+        assertEquals(100L, back.kept.get(0).start);
+        assertEquals(EruptionProfile.Kind.CALDERA, back.kept.get(1).kind);
+        // And saved again, each where it belongs.
+        net.minecraft.nbt.CompoundTag again = back.save(new net.minecraft.nbt.CompoundTag());
+        assertEquals(1, again.getList("Eruptions", net.minecraft.nbt.Tag.TAG_COMPOUND).size());
+        assertEquals(1, again.getList("Plinian", net.minecraft.nbt.Tag.TAG_COMPOUND).size());
+    }
+
+    @Test
+    void aStoppedEruptionIsRememberedWithTheWorld() {
+        CalderaAftermath.Store s = new CalderaAftermath.Store();
+        assertFalse(s.save(new net.minecraft.nbt.CompoundTag()).contains("Stopped"));
+        s.stopped(22L, 900L);
+        s.stopped(22L, 900L);
+        assertEquals(2, s.stopped.size());
+        CalderaAftermath.Store back = CalderaAftermath.Store.load(s.save(new net.minecraft.nbt.CompoundTag()));
+        assertTrue(back.wasStopped(22L, 900L));
+        assertFalse(back.wasStopped(22L, 901L));
+        assertFalse(back.wasStopped(23L, 900L));
+        // The latest few only.
+        for (int i = 0; i < CalderaAftermath.STOPPED_KEPT; i++) back.stopped(100L + i, i);
+        assertFalse(back.wasStopped(22L, 900L));
+        assertTrue(back.wasStopped(100L, 0L));
+        assertEquals(2 * CalderaAftermath.STOPPED_KEPT, back.stopped.size());
     }
 
     @Test

@@ -71,6 +71,11 @@ public final class SummitGround {
         long now = level.getGameTime();
         Key key = new Key(level.dimension(), summit.asLong());
         Square square = SQUARES.get(key);
+        // A square from an eruption of this summit gone quiet longer than KEPT is the ground as it was then: read again.
+        if (square != null && stale(now, square.lastNeeded)) {
+            SQUARES.remove(key);
+            square = null;
+        }
         if (square == null) {
             forgetOld(level, now);
             square = new Square(level, read(level, summit, cells(reach)));
@@ -96,12 +101,32 @@ public final class SummitGround {
         }
     }
 
+    /**
+     * Whether a square last needed then is past keeping now: not told of for {@link #KEPT} ticks, or from a time after
+     * now (the world's clock set back). A square was only let go when another summit's was made; the same volcano
+     * erupting again later took up its old heights, the ground its last eruption had changed unread, and the players
+     * told then were not told again.
+     */
+    static boolean stale(long now, long lastNeeded) {
+        return now - lastNeeded > KEPT || now < lastNeeded;
+    }
+
     /** Lets go the squares of this level's eruptions not told of for {@link #KEPT} ticks. */
     private static void forgetOld(ServerLevel level, long now) {
         for (Iterator<Square> it = SQUARES.values().iterator(); it.hasNext(); ) {
             Square s = it.next();
-            if (s.level == level && (now - s.lastNeeded > KEPT || now < s.lastNeeded)) it.remove();
+            if (s.level == level && stale(now, s.lastNeeded)) it.remove();
         }
+    }
+
+    /**
+     * A player gone to another level or respawned: no longer counted as having any square. The client lets its squares
+     * go when its level changes and keeps only a few, while the server remembered by the player's id, which a respawn
+     * and a change of dimension keep; such a player was never sent the square again.
+     */
+    public static void forgetPlayer(ServerPlayer player) {
+        int id = player.getId();
+        for (Square s : SQUARES.values()) s.told.remove(id);
     }
 
     /** A world closed: every square let go. */
