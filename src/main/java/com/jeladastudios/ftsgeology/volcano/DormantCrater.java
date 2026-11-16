@@ -28,9 +28,14 @@ final class DormantCrater {
     private static final double REACH = 1.3;
     private static final int DOWN = 16, BARE = 3;
 
+    /**
+     * Whether a crater is gone over as a cold one: a sleeping stratovolcano's funnel (DORMANT_CRATERS), and since
+     * CRATER_LAKES a sleeping large shield's or caldera's drained pit ({@link #pitDepth}), which had only a level disc of
+     * crust before.
+     */
     static boolean applies(Ctx c) {
-        return c.activity == VolcanoActivity.DORMANT && c.type.summitStyle() == VolcanoType.SummitStyle.FUNNEL_PIT
-                && WorldgenRevision.has(WorldgenRevision.DORMANT_CRATERS);
+        if (c.activity != VolcanoActivity.DORMANT || !WorldgenRevision.has(WorldgenRevision.DORMANT_CRATERS)) return false;
+        return funnel(c) || pitDepth(c) > 0;
     }
 
     /** Whether its inside is shaped as well: rises and talus on the crust, its walls roughened, a field of fumaroles (CRATER_DOMES). */
@@ -38,8 +43,125 @@ final class DormantCrater {
         return applies(c) && WorldgenRevision.has(WorldgenRevision.CRATER_DOMES);
     }
 
+    /** A stratovolcano's funnel, the crater this was first written for. */
+    private static boolean funnel(Ctx c) {
+        return c.type.summitStyle() == VolcanoType.SummitStyle.FUNNEL_PIT;
+    }
+
+    /** A caldera's pool, by its ring fault rather than in the caldera's middle. */
+    private static boolean caldera(Ctx c) {
+        return c.type.summitStyle() == VolcanoType.SummitStyle.COLLAPSE_FLOOR;
+    }
+
+    /**
+     * How far a sleeping large shield's lava lake or caldera's pool has drained down into a pit under where it stood
+     * (CRATER_LAKES), blocks; 0 for every other crater. Its crust, its vent and the core under that all stand that much
+     * lower, so the core's seal is still the crust and opens as it did, and nothing is cut out from under the vent.
+     */
+    static int pitDepth(Ctx c) {
+        // On land only: an island's summit and a flooded caldera are built by the ocean's own steps, the sea round them.
+        if (c.activity != VolcanoActivity.DORMANT || c.size != VolcanoSize.LARGE || c.isle != null) return 0;
+        VolcanoType.SummitStyle style = c.type.summitStyle();
+        boolean pit = style == VolcanoType.SummitStyle.LAVA_LAKE || style == VolcanoType.SummitStyle.COLLAPSE_FLOOR && c.lakeR > 0;
+        if (!pit || !WorldgenRevision.has(WorldgenRevision.DORMANT_CRATERS) || !WorldgenRevision.has(WorldgenRevision.CRATER_LAKES)) return 0;
+        return CraterFloor.pitDepth(c.x, c.z);
+    }
+
+    /** The middle of the crater's floor: the volcano's own, or a caldera's pool's. */
+    static int centreX(Ctx c) {
+        return caldera(c) ? (int) Math.round(c.lakeX) : c.x;
+    }
+
+    static int centreZ(Ctx c) {
+        return caldera(c) ? (int) Math.round(c.lakeZ) : c.z;
+    }
+
+    /** The level of the crust: the funnel's floor, or a pit's. */
+    static int floorY(Ctx c) {
+        if (funnel(c)) return c.summitY - VolcanoSummit.funnelDepth(c);
+        return rimY(c) - 1 - pitDepth(c);
+    }
+
+    /** The level the crater opens at: the summit, or a caldera's floor round its pool. */
+    static int rimY(Ctx c) {
+        return caldera(c) ? c.calderaFloorY : c.summitY;
+    }
+
     static CraterFloor.Shape shape(Ctx c) {
-        return CraterFloor.of(c.x, c.z, VolcanoSummit.funnelPoolR(c), VolcanoSummit.funnelDepth(c));
+        if (funnel(c)) return CraterFloor.of(c.x, c.z, VolcanoSummit.funnelPoolR(c), VolcanoSummit.funnelDepth(c));
+        int depth = pitDepth(c) + 1;
+        if (caldera(c)) return CraterFloor.ring(centreX(c), centreZ(c), c.lakeR, depth);
+        return CraterFloor.lobed(c.x, c.z, c.craterR, VolcanoSummit.LAKE_LOBE_2, c.phaseA, VolcanoSummit.LAKE_LOBE_5, c.phaseC, depth);
+    }
+
+    /** How wide a band round a pit's floor is its wall, gone over with the floor, blocks. */
+    static final double PIT_WALL = 4.0;
+
+    /**
+     * How far out the crater's wall is reckoned to reach at a column: a funnel's rim, or a pit's floor and its wall's
+     * band, following the floor's own lobes.
+     */
+    private static double wallR(Ctx c, CraterFloor.Shape s, int dx, int dz) {
+        return funnel(c) ? c.craterR * 1.18 : s.edgeAt(dx, dz) + PIT_WALL;
+    }
+
+    /** A column a tree stands on: left as it is, or its trunk would be left standing on nothing. */
+    private static boolean wooded(ServerLevel level, int x, int y, int z) {
+        BlockState over = level.getBlockState(new BlockPos(x, y + 1, z));
+        return com.jeladastudios.ftsgeology.worldgen.TerrainProbe.isTreePart(over);
+    }
+
+    /**
+     * One cell of a sleeping caldera's crusted pool sunk into its pit (CRATER_LAKES): cut out from the crust down, and a
+     * new crust laid at the pit's floor on basalt. The new cell is the one listed for the seal.
+     */
+    static BlockPos sink(ServerLevel level, BlockPos crust, int pit) {
+        for (int y = crust.getY() + 1; y > crust.getY() - pit; y--) {
+            VolcanoSummit.clearNatural(level, new BlockPos(crust.getX(), y, crust.getZ()));
+        }
+        BlockPos floor = crust.below(pit);
+        VolcanoSummit.setRock(level, floor, Blocks.BLACKSTONE.defaultBlockState());
+        VolcanoSummit.setRock(level, floor.below(), Blocks.BASALT.defaultBlockState());
+        return floor;
+    }
+
+    /**
+     * The rest of a sleeping caldera's pit (CRATER_LAKES), once its crust is sunk: the ring of shore round the crust cut
+     * down level with it, and the wall round that made solid from under the floor to the caldera's own floor, so the
+     * lake that comes back when it wakes has rock on every side.
+     */
+    static void wallPit(ServerLevel level, Ctx c, int pit) {
+        int floorY = c.calderaFloorY - 1 - pit, top = c.calderaFloorY;
+        int r = (int) Math.ceil(c.lakeR + 2.5);
+        int lx = (int) Math.round(c.lakeX), lz = (int) Math.round(c.lakeZ);
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dx = -r; dx <= r; dx++) {
+            for (int dz = -r; dz <= r; dz++) {
+                int x = lx + dx, z = lz + dz;
+                if (CalderaEdifice.inLake(c, x, z)) continue;
+                double d = Math.hypot(x - c.lakeX, z - c.lakeZ);
+                if (d > c.lakeR + 2.5) continue;
+                if (d <= c.lakeR + 1.0) {
+                    // The shore: open from the floor up, and what grew on it goes with it.
+                    for (int y = top + 12; y > floorY; y--) {
+                        BlockState s = level.getBlockState(m.set(x, y, z));
+                        if (y > top && !(com.jeladastudios.ftsgeology.worldgen.TerrainProbe.isTreePart(s)
+                                || com.jeladastudios.ftsgeology.worldgen.TerrainProbe.isVegetation(s) || s.is(Blocks.SNOW))) continue;
+                        VolcanoSummit.clearNatural(level, m.immutable());
+                    }
+                    VolcanoSummit.setRock(level, new BlockPos(x, floorY, z), Blocks.BASALT.defaultBlockState());
+                    if (level.getBlockState(m.set(x, floorY - 1, z)).isAir()) VolcanoSummit.setRock(level, m.immutable(), Blocks.BASALT.defaultBlockState());
+                    continue;
+                }
+                // The wall: nothing open in it between the pit's floor and the caldera's.
+                for (int y = floorY - 1; y < top; y++) {
+                    BlockState s = level.getBlockState(m.set(x, y, z));
+                    if (s.isAir() || !s.getFluidState().isEmpty() && !s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA)) {
+                        VolcanoSummit.setRock(level, m.immutable(), Blocks.BASALT.defaultBlockState());
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -49,12 +171,12 @@ final class DormantCrater {
     static void shapeRow(ServerLevel level, Ctx c, int dx) {
         if (!shaped(c)) return;
         CraterFloor.Shape s = shape(c);
-        int r = shapeReach(c), floorY = c.summitY - VolcanoSummit.funnelDepth(c);
+        int r = shapeReach(c), floorY = floorY(c);
         if (Math.abs(dx) > r) return;
         boolean cold = cold(level, c, floorY);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int dz = -r; dz <= r; dz++) {
-            int x = c.x + dx, z = c.z + dz;
+            int x = centreX(c) + dx, z = centreZ(c) + dz;
             if (!CraterFloor.inLake(s, dx, dz)) {
                 // Where the funnel's lowest step lobes out past the lake's shore it was cut a block under the floor, a
                 // moat at the wall's foot: filled level with fallen rock.
@@ -86,6 +208,7 @@ final class DormantCrater {
 
     /** How far from the crater's middle its floor is shaped: the lake, its shore, and the lobes of the funnel's lowest step. */
     static int shapeReach(Ctx c) {
+        if (!funnel(c)) return (int) Math.ceil(shape(c).reach()) + 2;
         return (int) Math.ceil((VolcanoSummit.funnelPoolR(c) + 1) * 1.18) + 2;
     }
 
@@ -100,16 +223,18 @@ final class DormantCrater {
     static void roughRow(ServerLevel level, Ctx c, int dx) {
         if (!shaped(c)) return;
         CraterFloor.Shape s = shape(c);
-        double rimR = c.craterR * 1.18;
-        int r = roughReach(c), floorY = c.summitY - VolcanoSummit.funnelDepth(c);
+        int r = roughReach(c), floorY = floorY(c), rimY = rimY(c);
         if (Math.abs(dx) > r) return;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int dz = -r; dz <= r; dz++) {
-            int by = CraterFloor.rough(s, dx, dz, rimR), cap = CraterFloor.cap(s, dx, dz);
+            int by = CraterFloor.rough(s, dx, dz, wallR(c, s, dx, dz)), cap = CraterFloor.cap(s, dx, dz);
             // Nothing asked of a column neither roughened nor near enough the lake to stand over the slope.
-            if (by == 0 && (cap == Integer.MAX_VALUE || cap >= c.summitY + 2 - floorY)) continue;
-            int x = c.x + dx, z = c.z + dz, y = c.summitY + 2;
+            if (by == 0 && (cap == Integer.MAX_VALUE || cap >= rimY + 2 - floorY)) continue;
+            int x = centreX(c) + dx, z = centreZ(c) + dz, y = rimY + 2;
             while (y > floorY && level.getBlockState(m.set(x, y, z)).isAir()) y--;
+            // A pit's wall is the summit or the caldera's floor, where trees may stand: a column one stands on is left.
+            if (!funnel(c) && (com.jeladastudios.ftsgeology.worldgen.TerrainProbe.isTreePart(level.getBlockState(m.set(x, y, z)))
+                    || wooded(level, x, y, z))) continue;
             // A layer of snow or a plant on the wall goes with what is done to it.
             if (y > floorY && level.getBlockState(m.set(x, y, z)).canBeReplaced()) {
                 VolcanoSummit.clearNatural(level, m.immutable());
@@ -129,7 +254,7 @@ final class DormantCrater {
             }
             if (by == 0) continue;
             if (by > 0) {
-                for (int k = 1; k <= by && y + k <= c.summitY + 1; k++) {
+                for (int k = 1; k <= by && y + k <= rimY + 1; k++) {
                     VolcanoSummit.setRock(level, m.set(x, y + k, z).immutable(), Blocks.BLACKSTONE.defaultBlockState());
                 }
             } else {
@@ -140,7 +265,14 @@ final class DormantCrater {
 
     /** How far from the crater's middle its wall is roughened: its rim and a little of the flank outside it. */
     static int roughReach(Ctx c) {
+        if (!funnel(c)) return (int) Math.ceil(shape(c).reach() + PIT_WALL) + 3;
         return (int) Math.ceil(c.craterR * 1.18) + 3;
+    }
+
+    /** How far from the crater's middle it is gone over ({@link #dressRow}): a funnel and its rim, or a pit and its wall. */
+    static int dressReach(Ctx c) {
+        if (!funnel(c)) return (int) Math.ceil(shape(c).reach() + PIT_WALL);
+        return (int) Math.ceil(c.craterR * REACH);
     }
 
     /**
@@ -150,7 +282,8 @@ final class DormantCrater {
     static void vents(ServerLevel level, Ctx c) {
         if (!shaped(c) || c.seal.isEmpty()) return;
         CraterFloor.Shape s = shape(c);
-        int floorY = c.summitY - VolcanoSummit.funnelDepth(c), pool = s.poolR();
+        int floorY = floorY(c), pool = s.poolR();
+        boolean pit = !funnel(c);
         net.minecraft.util.RandomSource rng = com.jeladastudios.ftsgeology.util.SiteDice.of(level);
         int wanted = Math.min(FIELD_MOST, 4 + pool / 4), placed = 0;
         // A field a third of the way out, on the side its first talus fan does not stand.
@@ -158,11 +291,24 @@ final class DormantCrater {
         double spread = Math.max(2.5, pool * 0.3);
         java.util.List<BlockPos> mine = new java.util.ArrayList<>();
         for (int i = 0; i < wanted * 16 && placed < wanted; i++) {
-            // Wider with every try that found no bare crust: the field's own place may lie under a rise.
-            double a = rng.nextDouble() * Math.PI * 2, d = Math.sqrt(rng.nextDouble()) * spread * (1.0 + i / (double) (wanted * 4));
-            int dx = (int) Math.round(fx + Math.cos(a) * d), dz = (int) Math.round(fz + Math.sin(a) * d);
-            if (dx == 0 && dz == 0 || dx * dx + dz * dz > pool * pool || CraterFloor.rise(s, dx, dz) != 0) continue;
-            BlockPos floor = new BlockPos(c.x + dx, floorY, c.z + dz);
+            int dx, dz;
+            if (pit) {
+                // A pit steams from the foot of its walls, as Halema'uma'u's do: a few blocks in from the floor's edge,
+                // round it, so the steam goes up the face. Further in with every try that found no bare crust.
+                double a = rng.nextDouble() * Math.PI * 2, in = 1.5 + rng.nextDouble() * 2.5 * (1.0 + i / (double) (wanted * 4));
+                double e = s.edge(a) - in;
+                if (e < 1.0) continue;
+                dx = (int) Math.round(Math.cos(a) * e);
+                dz = (int) Math.round(Math.sin(a) * e);
+                if (dx == 0 && dz == 0 || !CraterFloor.inLake(s, dx, dz) || CraterFloor.rise(s, dx, dz) != 0) continue;
+            } else {
+                // Wider with every try that found no bare crust: the field's own place may lie under a rise.
+                double a = rng.nextDouble() * Math.PI * 2, d = Math.sqrt(rng.nextDouble()) * spread * (1.0 + i / (double) (wanted * 4));
+                dx = (int) Math.round(fx + Math.cos(a) * d);
+                dz = (int) Math.round(fz + Math.sin(a) * d);
+                if (dx == 0 && dz == 0 || dx * dx + dz * dz > pool * pool || CraterFloor.rise(s, dx, dz) != 0) continue;
+            }
+            BlockPos floor = new BlockPos(centreX(c) + dx, floorY, centreZ(c) + dz);
             boolean near = false;
             for (BlockPos f : mine) near |= f.distManhattan(floor) < FIELD_APART;
             if (near || !level.getBlockState(floor.above()).isAir() || !paintable(level.getBlockState(floor))) continue;
@@ -179,16 +325,28 @@ final class DormantCrater {
     /** One row of the crater gone over, {@code dx} from its middle. Run after the crater is sealed. */
     static void dressRow(ServerLevel level, Ctx c, int dx) {
         if (!applies(c)) return;
-        double reach = c.craterR * REACH;
-        int r = (int) Math.ceil(reach), floorY = c.summitY - VolcanoSummit.funnelDepth(c);
+        boolean pit = !funnel(c);
+        CraterFloor.Shape s = pit ? shape(c) : null;
+        double reach = pit ? s.reach() + PIT_WALL : c.craterR * REACH;
+        int r = (int) Math.ceil(reach), floorY = floorY(c);
         boolean cold = cold(level, c, floorY);
         for (int dz = -r; dz <= r; dz++) {
-            if (dx * dx + dz * dz > reach * reach) continue;
-            int x = c.x + dx, z = c.z + dz, exposed = 0;
+            if (pit ? Math.hypot(dx, dz) > s.edgeAt(dx, dz) + PIT_WALL : dx * dx + dz * dz > reach * reach) continue;
+            int x = centreX(c) + dx, z = centreZ(c) + dz, exposed = 0;
             BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-            int y = c.summitY + 1;
+            int y = rimY(c) + 1;
             // Down from over the rim to the first solid block, then on down while the blocks have air beside them.
             while (y > floorY && level.getBlockState(m.set(x, y, z)).isAir()) y--;
+            if (pit) {
+                // A pit's wall is open ground: a plant on it goes, a layer of snow is stepped under, and a column a tree
+                // stands on is left.
+                BlockState on = level.getBlockState(m.set(x, y, z));
+                if (com.jeladastudios.ftsgeology.worldgen.TerrainProbe.isTreePart(on) || wooded(level, x, y, z)) continue;
+                if (on.canBeReplaced() && on.getFluidState().isEmpty()) {
+                    if (!on.is(Blocks.SNOW)) VolcanoSummit.clearNatural(level, m.immutable());
+                    y--;
+                }
+            }
             for (int d = 0; d < DOWN && y - d >= floorY - 1; d++) {
                 m.set(x, y - d, z);
                 if (d > 0 && !besideAir(level, m)) {
@@ -305,10 +463,10 @@ final class DormantCrater {
     }
 
     private static void paint(ServerLevel level, Ctx c, BlockPos p, boolean top, boolean cold, int floorY) {
-        if (p.getX() == c.x && p.getZ() == c.z || !paintable(level.getBlockState(p))) return;
+        if (p.getX() == centreX(c) && p.getZ() == centreZ(c) || !paintable(level.getBlockState(p))) return;
         if (shaped(c)) {
             CraterFloor.Shape s = shape(c);
-            int dx = p.getX() - c.x, dz = p.getZ() - c.z;
+            int dx = p.getX() - centreX(c), dz = p.getZ() - centreZ(c);
             // What stands on the crust is its own rock from top to foot; the wall over it is the wall's.
             if (CraterFloor.inLake(s, dx, dz) && p.getY() > floorY && p.getY() <= floorY + CraterFloor.rise(s, dx, dz)) {
                 VolcanoSummit.setRock(level, p, floorState(s, p, dx, dz, top, cold, floorY));
@@ -343,8 +501,9 @@ final class DormantCrater {
 
     private static BlockState wallRock(Ctx c, BlockPos p, boolean top, boolean cold) {
         // Streaks down the wall, drawn out along the way down it rather than round it: bands round it drew rings.
-        double ang = Math.atan2(p.getZ() - c.z, p.getX() - c.x);
-        int along = (int) Math.round(ang * c.craterR * 1.2);
+        // Round a caldera's pool by the pool's own size, not the caldera's.
+        double ang = Math.atan2(p.getZ() - centreZ(c), p.getX() - centreX(c));
+        int along = (int) Math.round(ang * (caldera(c) ? Math.max(2.0, c.lakeR) : c.craterR) * 1.2);
         double streak = ValueNoise.noise(along, p.getY() / 6, 6.0), patch = ValueNoise.noise3D(p.getX(), p.getY(), p.getZ(), 14.0, 5.0);
         if (cold && top && streak > -0.2) return Blocks.SNOW_BLOCK.defaultBlockState();
         if (streak > 0.3) return (patch > 0.35 ? Blocks.RED_TERRACOTTA : Blocks.BROWN_TERRACOTTA).defaultBlockState();

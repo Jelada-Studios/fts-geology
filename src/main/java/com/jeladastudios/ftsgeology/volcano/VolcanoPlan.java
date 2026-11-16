@@ -111,6 +111,12 @@ public final class VolcanoPlan {
         int craterVents, craterRise;
         /** How many of its fumaroles have had the ground round them bleached (CRATER_DOMES). */
         int dressed;
+        /**
+         * An extinct crater's lake (CRATER_LAKES), worked out on first asking (VolcanoEdifice.lakeOf), and whether it is
+         * frozen: 0 not yet asked, 1 frozen, -1 open water. The same answer whichever thread asks first.
+         */
+        CraterLake.Lake craterLake;
+        byte craterIce;
     }
 
     /** Why the last volcano asked for on this thread could not be laid out; {@link Refusal#NONE} when it could. */

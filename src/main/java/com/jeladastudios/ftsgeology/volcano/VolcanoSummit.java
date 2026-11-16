@@ -155,6 +155,9 @@ public final class VolcanoSummit {
     /** How far a shield's lava lake lobes out, as shares of its crater radius: twice round and five times round. */
     static final double LAKE_LOBE_2 = 0.38, LAKE_LOBE_5 = 0.20;
 
+    /** How thick a sleeping shield's pit wall is made solid where its lobes run out over the flank (CRATER_LAKES), blocks. */
+    static final double PIT_WALL = 1.5;
+
     /** The farthest a shield's lava lake and its rim reach from the centre. */
     static int lakeReach(Ctx c) {
         return (int) Math.ceil(c.craterR * (1.0 + LAKE_LOBE_2 + LAKE_LOBE_5)) + 1;
@@ -165,21 +168,41 @@ public final class VolcanoSummit {
      * it is physically incapable of spilling down the flanks.
      */
     static void carveLavaLake(ServerLevel level, Ctx c) {
-        int lakeY = c.summitY - 1;
+        // A sleeping shield's lake has drained down into a pit (CRATER_LAKES, DormantCrater.pitDepth): the lake, its vent
+        // and the core under it all stand that much lower, its old rim the pit's shore, and the pit's wall round it.
+        int pit = DormantCrater.pitDepth(c);
+        int lakeY = c.summitY - 1 - pit;
         // As far as the lake's widest lobe. Only the crater and three over were walked, so a lobe past that was cut
         // off square at the lava with no rim, and the summit sweep, capped at forty blocks, never reached it on the
         // tall world's big shields: the lake ran down the flank.
-        int reach = lakeReach(c);
+        int reach = lakeReach(c) + (pit > 0 ? 2 : 0);
         for (int dx = -reach; dx <= reach; dx++) {
             for (int dz = -reach; dz <= reach; dz++) {
                 double dist = Math.sqrt(dx * dx + dz * dz);
                 double ang = Math.atan2(dz, dx);
                 double rr = c.craterR * (1.0 + LAKE_LOBE_2 * Math.sin(2 * ang + c.phaseA)
                         + LAKE_LOBE_5 * Math.sin(5 * ang + c.phaseC));
+                if (pit > 0 && dist > rr && dist <= rr + PIT_WALL) {
+                    // The pit's wall: solid from under its floor to the summit, where a lobe runs out over the flank.
+                    for (int y = lakeY - 1; y <= c.summitY; y++) {
+                        BlockPos w = new BlockPos(c.x + dx, y, c.z + dz);
+                        BlockState ws = level.getBlockState(w);
+                        if (ws.isAir() || !ws.getFluidState().isEmpty() && !ws.getFluidState().is(FluidTags.LAVA)
+                                || TerrainProbe.isVegetation(ws)) setRock(level, w, Blocks.BASALT.defaultBlockState());
+                    }
+                    continue;
+                }
                 if (dist > rr) continue;
                 BlockPos surf = new BlockPos(c.x + dx, lakeY, c.z + dz);
                 setRock(level, surf.below(), Blocks.BASALT.defaultBlockState());
-                if (dist > rr - 1.4) {
+                if (pit > 0) {
+                    // Open from the lake to the summit: the drained pit.
+                    for (int y = lakeY + 1; y <= c.summitY; y++) clearNatural(level, new BlockPos(c.x + dx, y, c.z + dz));
+                }
+                if (pit > 0 && dist > rr - 1.4) {
+                    // The old rim, the pit's shore: level with the crust.
+                    setRock(level, surf, Blocks.BASALT.defaultBlockState());
+                } else if (dist > rr - 1.4) {
                     // Low rim, one block proud of the lake.
                     setRock(level, surf, Blocks.BASALT.defaultBlockState());
                     setRock(level, surf.above(), Blocks.BASALT.defaultBlockState());
@@ -238,8 +261,9 @@ public final class VolcanoSummit {
             vx = c.x + (int) Math.round(Math.cos(c.lakeAngle) * r);
             vz = c.z + (int) Math.round(Math.sin(c.lakeAngle) * r);
         }
-        // One below the floor, matching the recessed lake, so the core sits under lava.
-        BlockPos p = new BlockPos(vx, c.calderaFloorY - 1, vz);
+        // One below the floor, matching the recessed lake, so the core sits under lava; at the floor of its pit where a
+        // sleeping caldera's pool has sunk (CRATER_LAKES, VolcanoBuilder.collectCalderaLake).
+        BlockPos p = new BlockPos(vx, c.calderaFloorY - 1 - DormantCrater.pitDepth(c), vz);
         setRock(level, p.below(), Blocks.BASALT.defaultBlockState());
         setRock(level, p, Blocks.LAVA.defaultBlockState());
         clearNatural(level, p.above());
