@@ -42,8 +42,11 @@ public final class SpringClaims {
      */
     static final int MAX_SYSTEM = 46;
 
-    /** Blocks kept between two springs' reaches, edge and apron each. */
-    static final int MARGIN = 4;
+    /**
+     * Blocks kept between two springs' reaches, edge and apron each: one, so that a crowded basin's pools stand nearly
+     * rim to rim as in the real basins, without one cutting into another (four kept half of them out, round 260).
+     */
+    static final int MARGIN = 1;
 
     /** The first and last block of a chunk a site may take, each way: its middle twelve, as before. */
     static final int SITE_FROM = 2, SITE_SPAN = 12;

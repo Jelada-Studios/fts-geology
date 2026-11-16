@@ -74,12 +74,12 @@ class SpringClaimsTest {
         assertEquals(8, SpringClaims.reach(2));
         assertEquals(16, SpringClaims.reach(3));
         assertEquals(24, SpringClaims.reach(4));
-        assertEquals(20, SpringClaims.minGap(2));
-        assertEquals(36, SpringClaims.minGap(3));
-        assertEquals(52, SpringClaims.minGap(4));
+        assertEquals(17, SpringClaims.minGap(2));
+        assertEquals(33, SpringClaims.minGap(3));
+        assertEquals(49, SpringClaims.minGap(4));
         assertEquals(SpringClaims.gap(2, 4), SpringClaims.gap(4, 2));
         for (int s = 1; s <= HotSpringShape.MAX_STAGE; s++) {
-            assertEquals(2 * (HotSpringSites.crackClearance(s) + SpringForm.apronReach(s)) + 4, SpringClaims.minGap(s));
+            assertEquals(2 * (HotSpringSites.crackClearance(s) + SpringForm.apronReach(s)) + SpringClaims.MARGIN, SpringClaims.minGap(s));
         }
     }
 
