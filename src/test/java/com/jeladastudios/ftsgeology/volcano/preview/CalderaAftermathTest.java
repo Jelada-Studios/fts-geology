@@ -24,6 +24,109 @@ class CalderaAftermathTest {
     }
 
     @Test
+    void aPlinianEruptionsPartsReachItsOwnSize() {
+        EruptionProfile p = EruptionProfile.PLINIAN;
+        int shock = CalderaAftermath.SHOCK, current = CalderaAftermath.CURRENT, ash = CalderaAftermath.ASH;
+        // At the vent: the wave, the current and the ash, and never a collapse or a boiling ring.
+        assertEquals(shock | current | ash, CalderaAftermath.parts(0, 0, 8, 8, 1, 0, true, p));
+        // The wave out to 350 blocks only.
+        assertTrue((CalderaAftermath.parts(21, 0, 8, 8, 1, 0, true, p) & shock) != 0, "330 blocks east");
+        assertEquals(0, CalderaAftermath.parts(25, 0, 8, 8, 1, 0, true, p) & shock, "390 blocks east");
+        // Its current 1925 blocks out along its long way, 1050 across: 1500 east is in it, 1200 north is not.
+        assertEquals(current | ash, CalderaAftermath.parts(93, 0, 8, 8, 1, 0, true, p));
+        assertEquals(ash, CalderaAftermath.parts(0, -75, 8, 8, 1, 0, true, p));
+        // Two kilometres east: past its current and its ash (1750); a caldera's still reaches there.
+        assertEquals(0, CalderaAftermath.parts(125, 0, 8, 8, 1, 0, true, p));
+        assertEquals(shock | current | ash, CalderaAftermath.parts(125, 0, 8, 8, 1, 0, true, EruptionProfile.CALDERA));
+        // Turned with its scene: the long way north instead.
+        assertTrue((CalderaAftermath.parts(0, -93, 8, 8, 1, Math.PI / 2, true, p) & current) != 0);
+        assertEquals(0, CalderaAftermath.parts(93, 0, 8, 8, 1, Math.PI / 2, true, p) & current);
+    }
+
+    @Test
+    void theFinalFrontIsTheEruptionsSpace() {
+        assertEquals(1.0, CalderaAftermath.finalFront(EruptionProfile.CALDERA), 1e-9);
+        assertEquals(0.35, CalderaAftermath.finalFront(EruptionProfile.PLINIAN), 1e-9);
+        double front = CalderaAftermath.finalFront(EruptionProfile.PLINIAN);
+        assertTrue(CalderaFallout.inCurrent(1_900, 0, front, 0) < 1);
+        assertTrue(CalderaFallout.inCurrent(1_950, 0, front, 0) > 1);
+        assertTrue(CalderaFallout.inCurrent(0, 1_040, front, 0) < 1);
+        assertTrue(CalderaFallout.inCurrent(0, 1_060, front, 0) > 1);
+    }
+
+    @Test
+    void onlyACalderaIsTakenUpAgainFromTheAftermath() {
+        assertTrue(EruptionProfile.CALDERA.aftermath());
+        assertTrue(EruptionProfile.CALDERA.resumesFromAftermath());
+        assertTrue(EruptionProfile.PLINIAN.aftermath());
+        assertFalse(EruptionProfile.PLINIAN.resumesFromAftermath());
+        assertFalse(EruptionProfile.summit(300).aftermath());
+    }
+
+    @Test
+    void theKindIsKeptWithTheWorld() {
+        CalderaAftermath.Store s = new CalderaAftermath.Store();
+        CalderaAftermath.Kept caldera = new CalderaAftermath.Kept(new net.minecraft.core.BlockPos(100, 70, -200), 11L, 500L,
+                0.5f, -0.5f, 1.2f, 4.07f);
+        CalderaAftermath.Kept plinian = new CalderaAftermath.Kept(EruptionProfile.Kind.PLINIAN,
+                new net.minecraft.core.BlockPos(-3000, 180, 4000), 22L, 90_000L, 0.1f, 0.2f, 1f, 0f);
+        plinian.repair = true;
+        plinian.done.put(12345L, (byte) CalderaAftermath.CURRENT);
+        s.kept.add(caldera);
+        s.kept.add(plinian);
+        CalderaAftermath.Store back = CalderaAftermath.Store.load(s.save(new net.minecraft.nbt.CompoundTag()));
+        assertEquals(2, back.kept.size());
+        assertEquals(EruptionProfile.Kind.CALDERA, back.kept.get(0).kind);
+        assertFalse(back.kept.get(0).repair);
+        CalderaAftermath.Kept p = back.kept.get(1);
+        assertEquals(EruptionProfile.Kind.PLINIAN, p.kind);
+        assertTrue(p.repair);
+        assertEquals(22L, p.seed);
+        assertEquals(90_000L, p.start);
+        assertEquals(new net.minecraft.core.BlockPos(-3000, 180, 4000), p.origin);
+        assertEquals(CalderaAftermath.CURRENT, p.done.get(12345L));
+        assertSame(EruptionProfile.PLINIAN, p.profile());
+
+        // Saved before kinds were kept: a caldera's. A kind never kept, or one this jar does not know: let go.
+        net.minecraft.nbt.CompoundTag old = new net.minecraft.nbt.CompoundTag();
+        assertEquals(EruptionProfile.Kind.CALDERA, CalderaAftermath.kindOf(old));
+        old.putString("Kind", "SUMMIT");
+        assertNull(CalderaAftermath.kindOf(old));
+        old.putString("Kind", "SOMETHING_NEW");
+        assertNull(CalderaAftermath.kindOf(old));
+        net.minecraft.nbt.CompoundTag saved = s.save(new net.minecraft.nbt.CompoundTag());
+        ((net.minecraft.nbt.CompoundTag) saved.getList("Eruptions", net.minecraft.nbt.Tag.TAG_COMPOUND).get(1))
+                .putString("Kind", "SOMETHING_NEW");
+        assertEquals(1, CalderaAftermath.Store.load(saved).kept.size());
+    }
+
+    @Test
+    void plinianEruptionsNeverPushACalderaOut() {
+        java.util.List<CalderaAftermath.Kept> kept = new java.util.ArrayList<>();
+        kept.add(new CalderaAftermath.Kept(net.minecraft.core.BlockPos.ZERO, 1L, 0L, 0, 0, 1, 0));
+        for (int i = 0; i < 6; i++) {
+            kept.add(new CalderaAftermath.Kept(EruptionProfile.Kind.PLINIAN, net.minecraft.core.BlockPos.ZERO, 10L + i,
+                    100L * (i + 1), 0, 0, 1, 0));
+            CalderaAftermath.evict(kept, EruptionProfile.Kind.PLINIAN);
+        }
+        assertEquals(5, kept.size());
+        assertEquals(EruptionProfile.Kind.CALDERA, kept.get(0).kind);
+        // The oldest Plinian ones let go: those of seeds 10 and 11.
+        assertEquals(12L, kept.get(1).seed);
+        assertEquals(15L, kept.get(4).seed);
+    }
+
+    @Test
+    void aChunkMostlyUnderAshIsTakenForDone() {
+        assertTrue(CalderaAftermath.mostAshed(16, 9));
+        assertFalse(CalderaAftermath.mostAshed(16, 8));
+        assertTrue(CalderaAftermath.mostAshed(4, 3));
+        // Too little land looked at to tell (a chunk mostly under water): done again.
+        assertFalse(CalderaAftermath.mostAshed(3, 3));
+        assertFalse(CalderaAftermath.mostAshed(0, 0));
+    }
+
+    @Test
     void theCollapseReachesEveryChunkWithAColumnInTheRing() {
         // Turned and scaled as Yellowstone's: any chunk with a column under 1 (the outer step) is let in.
         double scale = 1.2, turn = 4.07;

@@ -32,6 +32,13 @@ import java.util.List;
  * tick, from what the chunk itself holds (nothing read or written outside it).
  *
  * <p>Each part a chunk has had, live or here, is marked for it, so nothing is done twice.</p>
+ *
+ * <p>A large stratovolcano's Plinian eruption (EruptionProfile.PLINIAN, plinianAftermath) is kept so too: its current
+ * runs out some two kilometres by one down the mountain, five times as far as a player's view, and without this the land
+ * past the view was left green for good, a straight edge of chunks on its flank. Each kept eruption knows its kind, and
+ * every reach, the current's front and its ash are its own profile's ({@link #parts}, {@link #apply}); what only a
+ * caldera has (its floor's collapse, the water boiled off its ring, its scene taken up again after a restart, the magma
+ * field's spent reservoir, Yellowstone's command) is read from a caldera's record only.</p>
  */
 @Mod.EventBusSubscriber(modid = GeysersMod.MODID)
 public final class CalderaAftermath {
@@ -57,11 +64,19 @@ public final class CalderaAftermath {
 
     private CalderaAftermath() {}
 
-    /** One eruption kept: where, its seed, when it started, its wind; and what each chunk of it has had. */
+    /** One eruption kept: what kind, where, its seed, when it started, its wind; and what each chunk of it has had. */
     static final class Kept {
+        /** A caldera's (Yellowstone's, the preview's) or a stratovolcano's Plinian one: saved as "Kind". */
+        final EruptionProfile.Kind kind;
         final BlockPos origin;
         final long seed, start;
         final float windX, windZ, scale, turn;
+        /**
+         * Kept again by hand after the eruption ran with a jar that did not keep it ({@code /geology plinian
+         * aftermath}): what each chunk had live is not known, so a chunk whose ground is mostly under ash already is
+         * taken for done ({@link #looksDone}).
+         */
+        boolean repair;
         /** Made with the larger, turned current of round 229; false for an eruption saved by an older jar. */
         boolean turnedCurrent = true;
         /** The bombs marked by hand it began with (BombMarks), for its scene taken up again after a restart. */
@@ -76,6 +91,12 @@ public final class CalderaAftermath {
         it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<java.util.BitSet> partly;
 
         Kept(BlockPos origin, long seed, long start, float windX, float windZ, float scale, float turn) {
+            this(EruptionProfile.Kind.CALDERA, origin, seed, start, windX, windZ, scale, turn);
+        }
+
+        Kept(EruptionProfile.Kind kind, BlockPos origin, long seed, long start, float windX, float windZ, float scale,
+             float turn) {
+            this.kind = kind;
             this.origin = origin;
             this.seed = seed;
             this.start = start;
@@ -88,6 +109,55 @@ public final class CalderaAftermath {
         boolean is(CalderaPreviewPacket p) {
             return p.seed() == seed && p.startTick() == start;
         }
+
+        /** Its sizes and clock. */
+        EruptionProfile profile() {
+            return EruptionProfile.of(kind);
+        }
+
+        /** Whether its scene is over by the world's clock {@code now}. */
+        boolean over(long now) {
+            return now >= start + profile().duration();
+        }
+
+        /** Whether it is worked on at all: a Plinian one's only with plinianAftermath on. */
+        boolean active() {
+            return kind == EruptionProfile.Kind.CALDERA || GeyserConfig.PLINIAN_AFTERMATH.get();
+        }
+
+        /** Its name in the log. */
+        String what() {
+            return kind == EruptionProfile.Kind.PLINIAN ? "Plinian eruption" : "Caldera eruption";
+        }
+    }
+
+    /**
+     * The kind of a saved eruption: a caldera's for one saved before kinds were kept (all were then); null for one this
+     * jar does not know, or one that is never kept (a summit's), which is let go rather than taken for a caldera's.
+     */
+    static EruptionProfile.Kind kindOf(CompoundTag e) {
+        if (!e.contains("Kind")) return EruptionProfile.Kind.CALDERA;
+        try {
+            EruptionProfile.Kind kind = EruptionProfile.Kind.valueOf(e.getString("Kind"));
+            return EruptionProfile.of(kind).aftermath() ? kind : null;
+        } catch (IllegalArgumentException ex) {
+            return null;
+        }
+    }
+
+    /**
+     * The oldest of a kind let go past {@link #KEPT} of it: each kind counted alone, so a run of Plinian eruptions never
+     * pushes Yellowstone's record out (nor the other way round).
+     */
+    static void evict(List<Kept> kept, EruptionProfile.Kind kind) {
+        int n = 0;
+        for (Kept k : kept) if (k.kind == kind) n++;
+        for (java.util.Iterator<Kept> it = kept.iterator(); it.hasNext() && n > KEPT; ) {
+            if (it.next().kind == kind) {
+                it.remove();
+                n--;
+            }
+        }
     }
 
     static final class Store extends SavedData {
@@ -97,10 +167,13 @@ public final class CalderaAftermath {
             Store s = new Store();
             for (Tag t : tag.getList("Eruptions", Tag.TAG_COMPOUND)) {
                 CompoundTag e = (CompoundTag) t;
-                Kept k = new Kept(BlockPos.of(e.getLong("Origin")), e.getLong("Seed"), e.getLong("Start"),
+                EruptionProfile.Kind kind = kindOf(e);
+                if (kind == null) continue;
+                Kept k = new Kept(kind, BlockPos.of(e.getLong("Origin")), e.getLong("Seed"), e.getLong("Start"),
                         e.getFloat("WindX"), e.getFloat("WindZ"), e.contains("Scale") ? e.getFloat("Scale") : 1f, e.getFloat("Turn"));
                 k.turnedCurrent = e.getBoolean("Current2");
                 k.backDone = e.getBoolean("BackDone");
+                k.repair = e.getBoolean("Repair");
                 List<CalderaPreviewPacket.Mark> marks = new ArrayList<>();
                 for (Tag mt : e.getList("Marks", Tag.TAG_COMPOUND)) {
                     CompoundTag m = (CompoundTag) mt;
@@ -124,6 +197,7 @@ public final class CalderaAftermath {
             ListTag list = new ListTag();
             for (Kept k : kept) {
                 CompoundTag e = new CompoundTag();
+                e.putString("Kind", k.kind.name());
                 e.putLong("Origin", k.origin.asLong());
                 e.putLong("Seed", k.seed);
                 e.putLong("Start", k.start);
@@ -133,6 +207,7 @@ public final class CalderaAftermath {
                 e.putFloat("Turn", k.turn);
                 e.putBoolean("Current2", k.turnedCurrent);
                 e.putBoolean("BackDone", k.backDone);
+                if (k.repair) e.putBoolean("Repair", true);
                 if (!k.marks.isEmpty()) {
                     ListTag marks = new ListTag();
                     for (CalderaPreviewPacket.Mark m : k.marks) {
@@ -172,12 +247,15 @@ public final class CalderaAftermath {
      */
     static boolean begin(ServerLevel level, CalderaPreviewPacket p) {
         if (!GeyserConfig.CALDERA_PREVIEW_IMPACTS.get() || !Level.OVERWORLD.equals(level.dimension())) return false;
+        if (!p.profile().aftermath()) return false;
+        if (p.kind() == EruptionProfile.Kind.PLINIAN && !GeyserConfig.PLINIAN_AFTERMATH.get()) return false;
         Store s = store(level);
         s.kept.removeIf(k -> k.is(p));
-        Kept made = new Kept(p.origin(), p.seed(), p.startTick(), p.windX(), p.windZ(), p.ringScale(), (float) p.turn());
+        Kept made = new Kept(p.kind(), p.origin(), p.seed(), p.startTick(), p.windX(), p.windZ(), p.ringScale(),
+                (float) p.turn());
         made.marks = p.marks();
         s.kept.add(made);
-        while (s.kept.size() > KEPT) s.kept.remove(0);
+        evict(s.kept, made.kind);
         publish(s);
         s.setDirty();
         return true;
@@ -212,8 +290,12 @@ public final class CalderaAftermath {
     static double[] last(ServerLevel level, int x, int z) {
         if (!Level.OVERWORLD.equals(level.dimension())) return null;
         List<Kept> all = store(level).kept;
-        if (all.isEmpty()) return null;
-        Kept k = all.get(all.size() - 1);
+        // A caldera's: the command reads the caldera's current.
+        Kept k = null;
+        for (int i = all.size() - 1; i >= 0 && k == null; i--) {
+            if (all.get(i).kind == EruptionProfile.Kind.CALDERA) k = all.get(i);
+        }
+        if (k == null) return null;
         return new double[]{k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.turn, k.start, k.done.get(key(x >> 4, z >> 4))};
     }
 
@@ -268,6 +350,8 @@ public final class CalderaAftermath {
         if (s.kept.isEmpty()) return false;
         long now = level.getGameTime();
         for (Kept k : s.kept) {
+            // A caldera's only: a stratovolcano's boils no ring, and its rivers run on.
+            if (!k.profile().boil()) continue;
             // From the main blast: before the water is boiled off, nothing is to lay it again there.
             if (now < k.start + CalderaTimeline.IGNITION_TICK) continue;
             double dx = x + 0.5 - (k.origin.getX() + 0.5), dz = z + 0.5 - (k.origin.getZ() + 0.5);
@@ -277,20 +361,21 @@ public final class CalderaAftermath {
     }
 
     /**
-     * The kept eruptions' places and starts ({x, z, start} in turn), for readers off the server's thread: written on it
-     * whenever the record changes, read without waiting on it.
+     * The kept calderas' places and starts ({x, z, start} in turn), for readers off the server's thread: written on it
+     * whenever the record changes, read without waiting on it. A Plinian eruption's is not among them: no caldera's
+     * reservoir was emptied by it.
      */
     private static volatile long[] ERUPTED = new long[0];
 
     private static void publish(Store s) {
-        long[] e = new long[s.kept.size() * 3];
-        for (int i = 0; i < s.kept.size(); i++) {
-            Kept k = s.kept.get(i);
-            e[i * 3] = k.origin.getX();
-            e[i * 3 + 1] = k.origin.getZ();
-            e[i * 3 + 2] = k.start;
+        it.unimi.dsi.fastutil.longs.LongArrayList e = new it.unimi.dsi.fastutil.longs.LongArrayList();
+        for (Kept k : s.kept) {
+            if (k.kind != EruptionProfile.Kind.CALDERA) continue;
+            e.add(k.origin.getX());
+            e.add(k.origin.getZ());
+            e.add(k.start);
         }
-        ERUPTED = e;
+        ERUPTED = e.toLongArray();
     }
 
     @SubscribeEvent
@@ -352,7 +437,9 @@ public final class CalderaAftermath {
         long now = level.getGameTime();
         Kept found = null;
         for (Kept k : store(level).kept) {
-            if (now >= k.start && now < k.start + CalderaTimeline.DURATION) found = k;
+            // A caldera's only: a Plinian one's scene comes back from LiveEruption, as what it is.
+            if (!k.profile().resumesFromAftermath()) continue;
+            if (now >= k.start && !k.over(now)) found = k;
         }
         if (found == null) return null;
         return new CalderaPreviewPacket(level.dimension().location(), found.origin, found.start, found.seed,
@@ -368,6 +455,66 @@ public final class CalderaAftermath {
             s.setDirty();
             publish(s);
         }
+    }
+
+    /**
+     * {@code /geology plinian aftermath}: the Plinian eruption of the blown summit nearest the command kept with the
+     * world again, for a world where it ran with a jar that did not keep it, so its current and ash were left on only the
+     * land round the players, a straight edge of green past their view. Rebuilt from SummitBlast's record of the summit
+     * (its place, the eruption's seed, the main blast's tick: the scene began its ignition earlier; never scaled, never
+     * turned), its wind the weather's then. What each chunk had live is not known: one mostly under ash already is taken
+     * for done ({@link Kept#repair}); the rest is finished as it is loaded, and in the background.
+     *
+     * @return 1 if it was kept, else 0
+     */
+    public static int repairPlinian(net.minecraft.commands.CommandSourceStack source) {
+        ServerLevel level = source.getLevel();
+        if (!Level.OVERWORLD.equals(level.dimension()) || !GeyserConfig.CALDERA_PREVIEW_IMPACTS.get()
+                || !GeyserConfig.PLINIAN_AFTERMATH.get()) {
+            source.sendFailure(net.minecraft.network.chat.Component.translatable("command.fts_geology.plinian.aftermath.off"));
+            return 0;
+        }
+        double px = source.getPosition().x, pz = source.getPosition().z;
+        SummitBlast.Blown best = null;
+        for (SummitBlast.Blown b : SummitBlast.Store.of(level).all) {
+            if (best == null || Math.hypot(b.x - px, b.z - pz) < Math.hypot(best.x - px, best.z - pz)) best = b;
+        }
+        if (best == null) {
+            source.sendFailure(net.minecraft.network.chat.Component.translatable("command.fts_geology.plinian.aftermath.none"));
+            return 0;
+        }
+        EruptionProfile p = EruptionProfile.PLINIAN;
+        long start = best.at - p.ignition(), now = level.getGameTime();
+        int x = best.x, z = best.z;
+        if (now < start + p.duration()) {
+            source.sendFailure(net.minecraft.network.chat.Component.translatable("command.fts_geology.plinian.aftermath.running", x, z));
+            return 0;
+        }
+        Store s = store(level);
+        for (Kept k : s.kept) {
+            if (k.seed == best.seed && k.start == start) {
+                source.sendFailure(net.minecraft.network.chat.Component.translatable("command.fts_geology.plinian.aftermath.kept", x, z));
+                return 0;
+            }
+        }
+        double[] wind = com.jeladastudios.ftsgeology.weather.Atmosphere.windAt(level, x, z, start);
+        Kept made = new Kept(EruptionProfile.Kind.PLINIAN, new BlockPos(x, best.top, z), best.seed, start,
+                (float) wind[0], (float) wind[1], 1f, 0f);
+        made.repair = true;
+        // In the order begun, as they are kept.
+        int at = s.kept.size();
+        while (at > 0 && s.kept.get(at - 1).start > start) at--;
+        s.kept.add(at, made);
+        evict(s.kept, made.kind);
+        publish(s);
+        s.setDirty();
+        considerLoaded(level);
+        int far = (int) Math.round(Math.hypot(x - px, z - pz));
+        GeysersMod.LOGGER.info("Plinian eruption at {} kept again by hand for its aftermath: begun at tick {}, seed {}",
+                made.origin, start, best.seed);
+        source.sendSuccess(() -> net.minecraft.network.chat.Component.translatable(
+                "command.fts_geology.plinian.aftermath.start", x, z, far), true);
+        return 1;
     }
 
     private static long key(int cx, int cz) {
@@ -386,23 +533,42 @@ public final class CalderaAftermath {
 
     /** The same, with an eruption saved by an older jar ({@code turned} false) kept to its own current. */
     static int parts(int cx, int cz, double ox, double oz, double scale, double turn, boolean turned) {
+        return parts(cx, cz, ox, oz, scale, turn, turned, EruptionProfile.CALDERA);
+    }
+
+    /**
+     * The same for an eruption of the profile's kind: its pressure wave out to its own reach, its current to its own
+     * front, its ash to {@link #ASH_REACH} times its space; the collapse and the boiling only for one that has them (a
+     * caldera's).
+     */
+    static int parts(int cx, int cz, double ox, double oz, double scale, double turn, boolean turned, EruptionProfile p) {
         // The chunk's nearest corner to the vent.
         double nx = Math.max(cx * 16 - ox, Math.min(0, cx * 16 + 15 - ox));
         double nz = Math.max(cz * 16 - oz, Math.min(0, cz * 16 + 15 - oz));
+        double near = Math.hypot(nx, nz);
         int parts = 0;
-        if (Math.hypot(nx, nz) <= CalderaShock.REACH) parts |= SHOCK;
+        if (near <= p.shockReach()) parts |= SHOCK;
         // Out to where its wall touched: the edge it burnt and did not bury is the current's too.
-        if (turned ? CalderaFallout.reaches(cx, cz, ox, oz, finalFront(), turn)
-                : CalderaFallout.legacyReaches(nx, nz, finalFront())) parts |= CURRENT;
+        if (turned ? CalderaFallout.reaches(cx, cz, ox, oz, finalFront(p), turn)
+                : CalderaFallout.legacyReaches(nx, nz, finalFront(p))) parts |= CURRENT;
         // The collapse wherever any column of the chunk may lie inside the ring (its outer step too).
-        if (CalderaCollapse.reaches(cx, cz, ox, oz, scale, turn)) parts |= COLLAPSE;
-        if (Math.hypot(nx, nz) <= ASH_REACH) parts |= ASH;
-        if (CalderaBoil.reaches(cx, cz, ox, oz, scale, turn)) parts |= BOIL;
+        if (p.collapse() && CalderaCollapse.reaches(cx, cz, ox, oz, scale, turn)) parts |= COLLAPSE;
+        if (near <= ASH_REACH * p.space()) parts |= ASH;
+        if (p.boil() && CalderaBoil.reaches(cx, cz, ox, oz, scale, turn)) parts |= BOIL;
         return parts;
     }
 
-    private static double finalFront() {
-        return CalderaTimeline.at(CalderaTimeline.DURATION).front();
+    /** The parts a chunk lies in reach of for a kept eruption. */
+    private static int parts(Kept k, int cx, int cz) {
+        return parts(cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.scale, k.turn, k.turnedCurrent, k.profile());
+    }
+
+    /**
+     * The current's front at the end of the scene, as the live sweep had it: the caldera's full reach (1) times the
+     * eruption's space.
+     */
+    static double finalFront(EruptionProfile p) {
+        return CalderaTimeline.at(CalderaTimeline.DURATION).front() * p.space();
     }
 
     @SubscribeEvent
@@ -422,8 +588,8 @@ public final class CalderaAftermath {
         if (s.kept.isEmpty()) return;
         long now = level.getGameTime();
         for (Kept k : s.kept) {
-            if (now < k.start + CalderaTimeline.DURATION) continue;
-            int want = parts(cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.scale, k.turn, k.turnedCurrent);
+            if (!k.over(now) || !k.active()) continue;
+            int want = parts(k, cx, cz);
             if (want == 0 || (k.done.get(key(cx, cz)) & want) == want) continue;
             long key = key(cx, cz);
             QUEUED.add(key);
@@ -495,20 +661,59 @@ public final class CalderaAftermath {
         Store s = store(level);
         long now = level.getGameTime();
         for (Kept k : s.kept) {
-            if (now < k.start + CalderaTimeline.DURATION) continue;
-            double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5;
-            int want = parts(cx, cz, ox, oz, k.scale, k.turn, k.turnedCurrent), had = k.done.get(key);
-            int todo = want & ~had;
-            if (todo == 0) continue;
-            apply(level, k, cx, cz, ox, oz, todo, joltsOf(had));
-            int now2 = had | todo;
-            if ((todo & COLLAPSE) != 0) now2 = (now2 & ~JOLT_MASK) | (CalderaCollapse.JOLTS << JOLT_SHIFT);
-            k.done.put(key, (byte) now2);
-            s.setDirty();
+            if (!k.over(now) || !k.active()) continue;
+            finish(level, s, k, cx, cz);
         }
         long took = System.nanoTime() - began;
         boolean behind = level.getServer().getAverageTickTime() > PACE_MSPT;
         rest = (int) Math.min(behind ? 100 : 40, took / (behind ? 1_000_000L : 5_000_000L));
+    }
+
+    /**
+     * What a kept eruption still owes a loaded chunk (its ring loaded), given and marked. One kept again by hand
+     * ({@link Kept#repair}) takes a chunk mostly under ash already for one its scene went over, and only marks it.
+     */
+    private static void finish(ServerLevel level, Store s, Kept k, int cx, int cz) {
+        long key = key(cx, cz);
+        int want = parts(k, cx, cz), had = k.done.get(key);
+        int todo = want & ~had;
+        if (todo == 0) return;
+        if (!(k.repair && looksDone(level, cx, cz))) {
+            apply(level, k, cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, todo, joltsOf(had));
+        }
+        int now2 = had | todo;
+        if ((todo & COLLAPSE) != 0) now2 = (now2 & ~JOLT_MASK) | (CalderaCollapse.JOLTS << JOLT_SHIFT);
+        k.done.put(key, (byte) now2);
+        s.setDirty();
+    }
+
+    /** Columns of a chunk looked at for ash by {@link #looksDone}, on a grid this many blocks apart, and the fewest on land. */
+    private static final int LOOK_STEP = 4, LOOK_LAND = 4;
+
+    /**
+     * Whether most of a chunk's ground is under volcanic ash already: an eruption kept again by hand takes it for one
+     * its scene went over live. Sixteen columns on a grid, each its ground and the block over it; only this chunk read.
+     */
+    private static boolean looksDone(ServerLevel level, int cx, int cz) {
+        net.minecraft.world.level.block.Block ash = com.jeladastudios.ftsgeology.registry.ModBlocks.VOLCANIC_ASH.get();
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        int land = 0, ashed = 0;
+        for (int dx = LOOK_STEP / 2; dx < 16; dx += LOOK_STEP) {
+            for (int dz = LOOK_STEP / 2; dz < 16; dz += LOOK_STEP) {
+                int x = cx * 16 + dx, z = cz * 16 + dz;
+                if (TerrainProbe.hasFluidAbove(level, x, z)) continue;
+                int g = TerrainProbe.groundY(level, x, z);
+                if (g == Integer.MIN_VALUE) continue;
+                land++;
+                if (level.getBlockState(m.set(x, g, z)).is(ash) || level.getBlockState(m.set(x, g + 1, z)).is(ash)) ashed++;
+            }
+        }
+        return mostAshed(land, ashed);
+    }
+
+    /** Whether {@code ashed} of {@code land} columns looked at is most of them, with enough land looked at to tell. */
+    static boolean mostAshed(int land, int ashed) {
+        return land >= LOOK_LAND && ashed * 2 > land;
     }
 
     // === The caldera finished while no one is there =====================================================================
@@ -527,10 +732,18 @@ public final class CalderaAftermath {
         Store s = store(level);
         if (s.kept.isEmpty()) return;
         long now = level.getGameTime();
-        // The eruption begun last whose floor is down.
-        Kept k = s.kept.get(s.kept.size() - 1);
-        // Once the scene is over, as for land loaded later: while it runs, its own work goes on round the players.
-        if (now < k.start + CalderaTimeline.DURATION || k.backDone) return;
+        // Once the scene is over, as for land loaded later: while one runs, its own work goes on round the players.
+        for (Kept c : s.kept) {
+            if (!c.over(now)) return;
+        }
+        // The eruption begun last not yet gone through (a caldera's or a Plinian one's: one begun after another waits
+        // its turn, not lost).
+        Kept k = null;
+        for (int i = s.kept.size() - 1; i >= 0 && k == null; i--) {
+            Kept c = s.kept.get(i);
+            if (!c.backDone && c.active()) k = c;
+        }
+        if (k == null) return;
         Back b = BACK.get(level);
         if (b == null || b.k != k) {
             if (b != null) b.letGo(level);
@@ -543,8 +756,8 @@ public final class CalderaAftermath {
         if (b.built && b.next >= b.order.size() && b.held.isEmpty()) {
             k.backDone = true;
             s.setDirty();
-            GeysersMod.LOGGER.info("Caldera eruption at {}: all its land gone through in the background, {} of {} chunks finished",
-                    k.origin, b.done, b.order.size());
+            GeysersMod.LOGGER.info("{} at {}: all its land gone through in the background, {} of {} chunks finished",
+                    k.what(), k.origin, b.done, b.order.size());
         }
     }
 
@@ -578,12 +791,14 @@ public final class CalderaAftermath {
         void order(ServerLevel level) {
             double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5;
             LongOpenHashSet regions = regions(level);
+            // A stratovolcano's has no ring: its current's land only (grow).
+            boolean ringed = k.profile().collapse();
             double reach = CalderaCollapse.RADIUS_X * k.scale + 32;
             int c0x = (int) Math.floor((ox - reach) / 16), c1x = (int) Math.floor((ox + reach) / 16);
             int c0z = (int) Math.floor((oz - reach) / 16), c1z = (int) Math.floor((oz + reach) / 16);
             java.util.List<double[]> ring = new ArrayList<>();
             LongOpenHashSet inRing = new LongOpenHashSet();
-            for (int cx = c0x; cx <= c1x; cx++) {
+            for (int cx = c0x; cx <= c1x && ringed; cx++) {
                 for (int cz = c0z; cz <= c1z; cz++) {
                     if (!saved(regions, cx, cz) || !CalderaCollapse.reaches(cx, cz, ox, oz, k.scale, k.turn)) continue;
                     ring.add(new double[]{CalderaCollapse.inRing(cx * 16 + 8 - ox, cz * 16 + 8 - oz, k.scale, k.turn), cx, cz});
@@ -617,7 +832,9 @@ public final class CalderaAftermath {
             if (built) return;
             double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5;
             int vx = (int) Math.floor(ox / 16), vz = (int) Math.floor(oz / 16);
-            int last = (int) Math.ceil((Math.max(CalderaTimeline.FRONT_X, CalderaTimeline.FRONT_Z) + 32) / 16) + 1;
+            // Out to the current's own reach: a third of the caldera's for a Plinian eruption.
+            double front = finalFront(k.profile());
+            int last = (int) Math.ceil((Math.max(CalderaTimeline.FRONT_X, CalderaTimeline.FRONT_Z) * front + 32) / 16) + 1;
             int looked = 0;
             while (looked < 16_000 && grown < last) {
                 int r = ++grown;
@@ -628,7 +845,7 @@ public final class CalderaAftermath {
                         looked++;
                         int cx = vx + dx, cz = vz + dz;
                         if (!saved(regions, cx, cz) || inRing.contains(net.minecraft.world.level.ChunkPos.asLong(cx, cz))) continue;
-                        if (!CalderaFallout.reaches(cx, cz, ox, oz, 1, k.turn)) continue;
+                        if (!CalderaFallout.reaches(cx, cz, ox, oz, front, k.turn)) continue;
                         order.add(net.minecraft.world.level.ChunkPos.asLong(cx, cz));
                     }
                 }
@@ -642,8 +859,8 @@ public final class CalderaAftermath {
         }
 
         private void log() {
-            GeysersMod.LOGGER.info("Caldera eruption at {}: {} chunks of its ring and {} under its current to finish while no one is there",
-                    k.origin, ringSize, order.size() - ringSize);
+            GeysersMod.LOGGER.info("{} at {}: {} chunks of its ring and {} under its current to finish while no one is there",
+                    k.what(), k.origin, ringSize, order.size() - ringSize);
         }
 
         /** Whether the background holds a chunk loaded (or one round it) for its own work on it. */
@@ -716,8 +933,8 @@ public final class CalderaAftermath {
             int holding = 0;
             for (long v : held.values()) if (v >= 0) holding++;
             if (now % 6000 == 0 && next < order.size()) {
-                GeysersMod.LOGGER.info("Caldera eruption at {}: chunks looked at {} of {}, finished in the background {}",
-                        k.origin, next, order.size(), done);
+                GeysersMod.LOGGER.info("{} at {}: chunks looked at {} of {}, finished in the background {}",
+                        k.what(), k.origin, next, order.size(), done);
             }
             int steps = 0;
             while (holding < 3 && next < order.size() && steps++ < 1024) {
@@ -757,7 +974,7 @@ public final class CalderaAftermath {
                 e.setValue(-(now + 100));
                 done++;
                 rest = now + (long) Math.ceil(took / (budget * 1_000_000.0));
-                if (done % 100 == 0) GeysersMod.LOGGER.info("Caldera eruption at {}: {} of {} chunks finished in the background", k.origin, done, order.size());
+                if (done % 100 == 0) GeysersMod.LOGGER.info("{} at {}: {} of {} chunks finished in the background", k.what(), k.origin, done, order.size());
                 break;
             }
         }
@@ -765,8 +982,7 @@ public final class CalderaAftermath {
         /** 1 to hold a chunk, -1 to pass it by, 0 to wait for its ring's status. */
         private int verdict(ServerLevel level, long key, int cx, int cz) {
             int had = k.done.get(key(cx, cz));
-            double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5;
-            int want = parts(cx, cz, ox, oz, k.scale, k.turn, k.turnedCurrent);
+            int want = parts(k, cx, cz);
             // In a player's view the eruption's own live work does it; anything else, loaded or not, is done here.
             if ((want & ~had) == 0 || seen(level, cx, cz)) return -1;
             for (int dx = -1; dx <= 1; dx++) {
@@ -780,17 +996,7 @@ public final class CalderaAftermath {
         }
 
         private void finish(ServerLevel level, int cx, int cz) {
-            Store s = store(level);
-            long key = key(cx, cz);
-            double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5;
-            int want = parts(cx, cz, ox, oz, k.scale, k.turn, k.turnedCurrent), had = k.done.get(key);
-            int todo = want & ~had;
-            if (todo == 0) return;
-            apply(level, k, cx, cz, ox, oz, todo, joltsOf(had));
-            int now2 = had | todo;
-            if ((todo & COLLAPSE) != 0) now2 = (now2 & ~JOLT_MASK) | (CalderaCollapse.JOLTS << JOLT_SHIFT);
-            k.done.put(key, (byte) now2);
-            s.setDirty();
+            CalderaAftermath.finish(level, store(level), k, cx, cz);
         }
 
         private void renew(ServerLevel level, long key) {
@@ -864,10 +1070,12 @@ public final class CalderaAftermath {
     /** What the eruption left on a chunk, the parts asked for, in the order it came: wave, current, collapse, ash. */
     private static void apply(ServerLevel level, Kept k, int cx, int cz, double ox, double oz, int todo, int jolts) {
         RandomSource rng = level.getRandom();
-        if ((todo & SHOCK) != 0) CalderaShock.sweep(level, cx, cz, ox, oz);
+        EruptionProfile p = k.profile();
+        // The wave's own zones (a Plinian one's fells to 150 blocks, not the caldera's 900), as the live wave had them.
+        if ((todo & SHOCK) != 0) CalderaShock.sweep(level, cx, cz, ox, oz, p);
         if ((todo & CURRENT) != 0) {
             java.util.BitSet swept = k.partly != null ? k.partly.remove(key(cx, cz)) : null;
-            CalderaFallout.sweepRest(level, cx, cz, ox, oz, finalFront(), k.turn, swept, rng);
+            CalderaFallout.sweepRest(level, cx, cz, ox, oz, finalFront(p), p.space(), k.turn, swept, rng);
         }
         if ((todo & COLLAPSE) != 0) {
             CalderaCollapse.sinkWhole(level, cx, cz, ox, oz, k.seed, k.scale, k.turn, jolts);
@@ -875,10 +1083,11 @@ public final class CalderaAftermath {
         // After the collapse, which carries the water down with the ground, and before the ash, laid on the dry bed.
         if ((todo & BOIL) != 0) CalderaBoil.boil(level, cx, cz, ox, oz, k.scale, k.turn, false);
         if ((todo & ASH) != 0 && GeyserConfig.VOLCANIC_ASHFALL.get()) {
-            // The umbrella's middle carried downwind as it was while it rained ash, and its full reach.
-            double drift = 4_000;
+            // The umbrella's middle carried downwind as it was while it rained ash, and its full reach (both the
+            // eruption's own size).
+            double drift = 4_000 * p.space();
             double ux = ox + k.windX * drift * 0.55, uz = oz + k.windZ * drift * 0.55;
-            double umbrella = CalderaTimeline.UMBRELLA_RADIUS * CalderaTimeline.at(CalderaTimeline.DURATION).umbrella();
+            double umbrella = CalderaTimeline.UMBRELLA_RADIUS * CalderaTimeline.at(CalderaTimeline.DURATION).umbrella() * p.space();
             for (int dx = 0; dx < 16; dx++) {
                 for (int dz = 0; dz < 16; dz++) {
                     int x = cx * 16 + dx, z = cz * 16 + dz;

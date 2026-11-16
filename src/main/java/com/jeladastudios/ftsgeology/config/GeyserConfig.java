@@ -38,6 +38,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue CALDERA_FAR_VILLAGES;        // default true
     public static final ForgeConfigSpec.BooleanValue CALDERA_RUINS;               // default true
     public static final ForgeConfigSpec.DoubleValue CALDERA_BACKGROUND_WORK;      // default 1.5 ms a tick; 0 = off
+    public static final ForgeConfigSpec.BooleanValue PLINIAN_AFTERMATH;           // default true
     public static final ForgeConfigSpec.DoubleValue CALDERA_BOMB_AMOUNT;          // default 2; 1 = the eruption's own
     public static final ForgeConfigSpec.DoubleValue PLINIAN_BOMB_AMOUNT;          // default 1
     public static final ForgeConfigSpec.IntValue CALDERA_BOMB_SCAR_HEAL_DAYS;   // default 4; 0 = the scars never heal
@@ -710,6 +711,13 @@ public final class GeyserConfig {
                         "(Distant Horizons' far view too). Only land already made and saved is touched; nothing is generated.",
                         "0 leaves it to when a player goes there.")
                 .defineInRange("calderaBackgroundWork", 1.5, 0.0, 20.0);
+        PLINIAN_AFTERMATH = b
+                .comment("Keep a stratovolcano's Plinian eruption with the world, as the caldera's is: its current runs out some",
+                        "two kilometres down the mountain's flanks, far past any player's view, and the land it went over that",
+                        "nobody had loaded is given what it did there (trees burnt and thrown down, the ground bedded in ash, the",
+                        "ash fall downwind) when it is loaded, or in the background (calderaBackgroundWork). Off, only the land",
+                        "round the players while it runs is touched, and a straight edge of green is left where their view ended.")
+                .define("plinianAftermath", true);
         CALDERA_RUINS = b
                 .comment("What the caldera's current razes leaves the foot of its stone walls standing, nought to three blocks",
                         "high and broken, as Pompeii's walls stand; timber and roofs are gone. Off, nothing built is left standing.")
