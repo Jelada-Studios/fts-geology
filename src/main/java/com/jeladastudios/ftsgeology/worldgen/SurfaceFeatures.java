@@ -182,9 +182,19 @@ public final class SurfaceFeatures {
         // A basin's giant pool, where its middle is in this chunk (GIANT_POOLS): before the chunk's own spring, its own dice.
         GiantPools.tryChunk(level, cp);
         yellowstoneSpots(level, cp, minY, chamberH, maxY, rng);
-        if (rng.nextDouble() < springChance && waterAllows(level, centreX, centreZ, rng)) {
-            if (yellowstone > 0) yellowstoneSpring(level, cp, rng);
-            else generateHotSpring(level, cp, rng);
+        if (!spaced()) {
+            if (rng.nextDouble() < springChance && waterAllows(level, centreX, centreZ, rng)) {
+                if (yellowstone > 0) yellowstoneSpring(level, cp, rng);
+                else generateHotSpring(level, cp, rng);
+            }
+        } else {
+            // SPRING_SPACING: the chunk's old dice are thrown as they were and let go, so the volcano's and the geyser's
+            // rolls after them fall as before; the spring itself comes of the seed's dice and its neighbours' claims.
+            if (rng.nextDouble() < springChance && waterAllows(level, centreX, centreZ, rng)) {
+                if (yellowstone > 0) yellowstoneDraws(cp, rng);
+                else hotSpringDraws(cp, rng);
+            }
+            spacedSpring(level, cp, springChance, yellowstone > 0);
         }
         // A warm spring's travertine stair on a limestone or marble slope (TRAVERTINE_TERRACES): dice of its own, the
         // chunk's untouched.
@@ -248,6 +258,12 @@ public final class SurfaceFeatures {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_FIELDS)
                 && BlockGeysers.mapSpread(level, corePos.getX(), corePos.getZ(),
                 com.jeladastudios.ftsgeology.eruption.GeyserCone.reach(magnitude) + CORED_SLOPE_PAST) > CORED_SLOPE_MOST) return 0;
+        // SPRING_SPACING: not with its cone or its flat over a pool already standing there.
+        if (spaced() && HotSpringSites.springBuiltNear(level, corePos.getX(), corePos.getZ(), geyserReach(magnitude) + 2,
+                com.jeladastudios.ftsgeology.eruption.GeyserCone.reach(magnitude), List.of())) {
+            HotSpringSites.geyserRefused(corePos.getX(), corePos.getZ(), "built pool near");
+            return 0;
+        }
         // Natural packed mud under a natural geyser's flat and cone counts as ground in worlds made with GEYSER_MUD.
         buildSystem(level, corePos, chamberH, magnitude, rng, com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_MUD));
@@ -371,6 +387,134 @@ public final class SurfaceFeatures {
 
     /** Places in a chunk tried for the one nearest a rift's crack, when the chunk is on the axis. */
     private static final int AXIS_SPRING_TRIES = 6;
+
+    // === Spaced springs (SPRING_SPACING) ====================================
+
+    /** Whether a world's springs are spaced by the seed's claims and kept off pools already standing (SPRING_SPACING). */
+    static boolean spaced() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SPRING_SPACING);
+    }
+
+    /**
+     * The chunk's dice {@link #yellowstoneSpring} threw before SPRING_SPACING, thrown the same way and let go: the place,
+     * and the stage where the place was not on the named ground.
+     */
+    private static void yellowstoneDraws(ChunkPos cp, RandomSource rng) {
+        int x = cp.getMinBlockX() + rng.nextInt(12) + 2, z = cp.getMinBlockZ() + rng.nextInt(12) + 2;
+        if (!com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.reserved(x, z, 10)) rng.nextFloat();
+    }
+
+    /**
+     * The chunk's dice {@link #generateHotSpring} threw before SPRING_SPACING, thrown the same way and let go: the place,
+     * and on a rift's axis the places tried for the one nearest its crack.
+     */
+    private static void hotSpringDraws(ChunkPos cp, RandomSource rng) {
+        int x = cp.getMinBlockX() + rng.nextInt(12) + 2, z = cp.getMinBlockZ() + rng.nextInt(12) + 2;
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_ECHELON)
+                && com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(x, z) > 0) {
+            for (int i = 0; i < AXIS_SPRING_TRIES; i++) {
+                rng.nextInt(12);
+                rng.nextInt(12);
+            }
+        }
+    }
+
+    /** Whether a chunk's spring is one of a Yellowstone basin's, by its middle: pure of where it is, so a neighbour can ask. */
+    private static boolean basinChunk(ServerLevel level, int cx, int cz) {
+        return net.minecraft.world.level.Level.OVERWORLD.equals(level.dimension())
+                && com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.thermal(cx * 16 + 8, cz * 16 + 8) > 0;
+    }
+
+    /**
+     * What the claims ask of any chunk in this world (SPRING_SPACING): the seed's roll and rank; the site, moved on a
+     * rift's axis to the nearest of the chunk's places to the crack as {@link #generateHotSpring} moves it; the stage, a
+     * basin's two or three or the country's two to four. Every answer is the generator's arithmetic and the seed's, never
+     * the blocks, so it is the same asked of a chunk not yet built.
+     */
+    static SpringClaims.Chunks claimChunks(ServerLevel level) {
+        long seed = level.getSeed();
+        return new SpringClaims.Chunks() {
+            @Override public double roll(int cx, int cz) { return SpringClaims.roll(seed, cx, cz); }
+            @Override public long prio(int cx, int cz) { return SpringClaims.prio(seed, cx, cz); }
+            @Override public int[] site(int cx, int cz) { return basinChunk(level, cx, cz) ? SpringClaims.site(seed, cx, cz) : spacedSite(seed, cx, cz); }
+            @Override public int stage(int cx, int cz) {
+                return basinChunk(level, cx, cz) ? SpringClaims.basinStage(seed, cx, cz) : SpringClaims.stage(seed, cx, cz);
+            }
+        };
+    }
+
+    /**
+     * A chunk's spring site outside the basins (SPRING_SPACING): the seed's, or on a continental rift's axis the nearest
+     * of the chunk's places to the crack, no nearer than the widest pool reaches, as {@link #generateHotSpring} picks it
+     * from the chunk's dice.
+     */
+    private static int[] spacedSite(long seed, int cx, int cz) {
+        int[] s = SpringClaims.site(seed, cx, cz);
+        if (!com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_ECHELON)
+                || com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(s[0], s[1]) <= 0) return s;
+        double clear = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FISSURE_LEVELS)
+                ? HotSpringSites.crackClearance(HotSpringShape.MAX_STAGE) : 0;
+        double best = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.stripDistance(s[0], s[1], 64.0);
+        if (best < 0) best = 64.0;
+        else if (best < clear) best = Double.MAX_VALUE;
+        for (int i = 1; i <= AXIS_SPRING_TRIES; i++) {
+            int[] c = SpringClaims.candidate(seed, cx, cz, i);
+            double d = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.stripDistance(c[0], c[1], 64.0);
+            if (d >= clear && d < best) {
+                best = d;
+                s = c;
+            }
+        }
+        return s;
+    }
+
+    /**
+     * The chunk's spring in worlds made since SPRING_SPACING: built only where its roll fell under its chance and no
+     * neighbour's spring that went before would touch it ({@link SpringClaims#claims}), at the claim's site and stage, so
+     * whichever of two chunks is built first the same one of their springs stands. The ground is asked only then.
+     */
+    private static void spacedSpring(ServerLevel level, ChunkPos cp, double springChance, boolean basin) {
+        long seed = level.getSeed();
+        if (!(SpringClaims.roll(seed, cp.x, cp.z) < springChance)) return;
+        SpringClaims.Chunks chunks = claimChunks(level);
+        int[] s = chunks.site(cp.x, cp.z);
+        if (!SpringClaims.claims(cp.x, cp.z, springChance, chunks)) {
+            HotSpringSites.refused(s[0], s[1], "spacing");
+            return;
+        }
+        if (!waterAllows(level, cp.getMinBlockX() + 8, cp.getMinBlockZ() + 8, SpringClaims.waterDie(seed, cp.x, cp.z))) return;
+        int stage = chunks.stage(cp.x, cp.z);
+        if (basin) {
+            if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.reserved(s[0], s[1], 10)) return;
+            HotSpringSites.placeHotSpringAt(level, s[0], s[1], stage, stage);
+        } else {
+            if (onNamedMountain(level, s[0], s[1])) return;
+            HotSpringSites.placeHotSpringAt(level, s[0], s[1], HotSpringShape.MAX_STAGE, stage);
+        }
+    }
+
+    /** {@link #waterAllows(ServerLevel, int, int, RandomSource)} with a die of the chunk's own rather than its dice. */
+    private static boolean waterAllows(ServerLevel level, int x, int z, double die) {
+        if (!GeyserConfig.WATER_TABLE_ENABLED.get()) return true;
+        com.jeladastudios.ftsgeology.hydrology.WaterTable.Sample table =
+                com.jeladastudios.ftsgeology.hydrology.WaterTable.sampleCached(level, x, z);
+        if (table.isSpringLine(level.getSeaLevel())) return true;
+        return die < net.minecraft.util.Mth.clamp(1.0 - table.depthToWater() / 24.0, 0.3, 1.0);
+    }
+
+    /** How far from a cored geyser's mouth its cone and its flat reach, blocks, the flat drawn out downhill at its widest. */
+    static int geyserReach(int magnitude) {
+        int flat = GeyserPlatform.radius(GeyserPlatform.sizeClass(magnitude)) + 1;
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CONE_SHAPES)) {
+            flat = (int) Math.ceil(flat * (1.0 + GeyserPlatform.REACH_PAST));
+        }
+        return Math.max(com.jeladastudios.ftsgeology.eruption.GeyserCone.reach(magnitude), flat);
+    }
 
     /**
      * Attempts a natural volcano in this chunk. Only called where the tectonic model generates magma,

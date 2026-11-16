@@ -152,6 +152,19 @@ public final class SpringForm {
     }
 
     /**
+     * How far from its vent a pool's own water may stand when it is built at this stage (SPRING_SPACING), blocks: the
+     * widest wobbled edge of the stage it grows from and a block more, or, built again at the stage it stands at (after a
+     * quake, a refill), of that stage. Water further out is a neighbour's, never taken up into this pool or turned to its
+     * crust. A pool arrives and grows with its trees cleared and is built again without, which is how the two are told
+     * apart ({@link HotSpringShape#build}).
+     *
+     * @param growing whether the pool is coming up or growing a stage, rather than built again as it was
+     */
+    static int ownReach(int stage, boolean growing) {
+        return (int) Math.ceil(HotSpringShape.radiusFor(growing ? stage - 1 : stage) * MAX_WOBBLE) + 1;
+    }
+
+    /**
      * Water blocks in one column of a pool: a block on the shelf, deeper towards the funnel's middle, each step down a
      * ring a block narrower; never deeper than a block in the row along the edge, so the shelf goes all the way round.
      *
@@ -276,7 +289,9 @@ public final class SpringForm {
         int apron = apronReach(stage);
         if (clearTrees) HotSpringSites.clearCanopy(level, x, z, radius + apron + 12);
 
-        List<BlockPos> pool = HotSpringShape.fillHoles(poolCells(level, x, z, radius, w), w);
+        // SPRING_SPACING: how far from the vent this pool's own water may stand; everywhere before.
+        int ownReach = SurfaceFeatures.spaced() ? ownReach(stage, clearTrees) : Integer.MAX_VALUE / 2;
+        List<BlockPos> pool = HotSpringShape.fillHoles(poolCells(level, x, z, radius, w, ownReach), w);
         if (pool.size() < 4) return refuse(x, z, stage, "nowhere to put a pool", w, pool.size());
 
         // A grid round the pool, out as far as its colours reach.
@@ -319,7 +334,7 @@ public final class SpringForm {
         }
 
         // 1. Water an earlier stage left outside this one, on its own crust, is taken up first.
-        clearStray(level, x, z, radius, w, g);
+        clearStray(level, x, z, radius, w, g, ownReach);
 
         // 2. Over the pool and its bank, the ground is opened to the water line.
         for (BlockPos p : pool) {
@@ -602,7 +617,11 @@ public final class SpringForm {
      * Whether a column holds this spring's own water: plain water standing on its crust, its surface within the funnel's
      * reach of the line. A lake beside it stands on sand or soil.
      */
-    private static boolean ownWater(ServerLevel level, int x, int z, int w) {
+    private static boolean ownWater(ServerLevel level, int x, int z, int w, int ventX, int ventZ, int ownReach) {
+        // SPRING_SPACING: only as far from the vent as this pool's own water stood, so a neighbour's pool a block under
+        // or over this one's line is never taken for it, flooded through or turned to crust.
+        long fx = x - ventX, fz = z - ventZ;
+        if (fx * fx + fz * fz > (long) ownReach * ownReach) return false;
         int g = TerrainProbe.groundY(level, x, z);
         if (g == Integer.MIN_VALUE || g < w - FUNNEL_CAP - 2 || g > w + 1) return false;
         BlockState over = level.getBlockState(new BlockPos(x, g + 1, z));
@@ -628,7 +647,7 @@ public final class SpringForm {
      * Takes up plain water an earlier, other-shaped stage of this pool left round it: on the spring's crust, at its line or
      * a block under, and joined to the new pool through such water, so a neighbour's pool is never drained.
      */
-    private static void clearStray(ServerLevel level, int x, int z, int radius, int w, Grid g) {
+    private static void clearStray(ServerLevel level, int x, int z, int radius, int w, Grid g, int ownReach) {
         int r = (int) Math.ceil(radius * MAX_WOBBLE) + 2;
         Set<Long> seen = new HashSet<>();
         Deque<int[]> queue = new ArrayDeque<>();
@@ -643,7 +662,7 @@ public final class SpringForm {
                 if (Math.abs(cx - x) > r || Math.abs(cz - z) > r) continue;
                 if (g.inside(cx, cz) && g.in[g.at(cx, cz)]) continue;
                 if (!seen.add(BlockPos.asLong(cx, 0, cz))) continue;
-                if (!ownWater(level, cx, cz, w)) continue;
+                if (!ownWater(level, cx, cz, w, x, z, ownReach)) continue;
                 stray.add(new int[]{cx, cz});
                 queue.add(new int[]{cx, cz});
             }
@@ -666,7 +685,7 @@ public final class SpringForm {
     }
 
     /** The pool as one connected region at the water line: a flood fill to a wobbled edge. */
-    private static List<BlockPos> poolCells(ServerLevel level, int x, int z, int radius, int w) {
+    private static List<BlockPos> poolCells(ServerLevel level, int x, int z, int radius, int w, int ownReach) {
         double phaseA = SiteDice.of(level).nextDouble() * Math.PI * 2;
         double phaseB = SiteDice.of(level).nextDouble() * Math.PI * 2;
         boolean pipes = HotSpringSites.pipes();
@@ -689,7 +708,7 @@ public final class SpringForm {
             // Nor does the walk stop on the neck when that is gone: it runs down the pipe to the source at its foot.
             boolean noGround = gy == Integer.MIN_VALUE || pipes && dist <= VENT_CLEAR && w - gy > 6;
             if (noGround && !(pipes && dist <= VENT_CLEAR)) continue;
-            boolean own = !noGround && ownWater(level, cx, cz, w);
+            boolean own = !noGround && ownWater(level, cx, cz, w, x, z, ownReach);
             // The land rises, or a hollow too deep to floor: the pool ends. Its own water is never either.
             boolean unfit = noGround || !own && (gy > w + 2 || w - gy > 6);
             if (unfit && dist > VENT_CLEAR) continue;

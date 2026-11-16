@@ -64,10 +64,16 @@ public final class HotSpringSites {
     }
 
     /** Says at debug level why a site was turned down, so a country with no springs can be read from the log. */
-    private static boolean refused(int x, int z, String why) {
+    static boolean refused(int x, int z, String why) {
         com.jeladastudios.ftsgeology.GeysersMod.LOGGER.debug("Hot spring site at {},{} refused: {}", x, z, why);
         REFUSALS.computeIfAbsent(why.startsWith("relief") ? "relief" : why, k -> new java.util.concurrent.atomic.LongAdder()).increment();
         return false;
+    }
+
+    /** A natural cored geyser turned down for what stands round it (SPRING_SPACING), counted with the springs' refusals. */
+    static void geyserRefused(int x, int z, String why) {
+        com.jeladastudios.ftsgeology.GeysersMod.LOGGER.debug("Geyser site at {},{} refused: {}", x, z, why);
+        REFUSALS.computeIfAbsent("geyser: " + why, k -> new java.util.concurrent.atomic.LongAdder()).increment();
     }
 
     /** Counted for the cost readout: why the sites asked were turned down, and how many got a spring. */
@@ -87,14 +93,23 @@ public final class HotSpringSites {
      *              SEEDED_SITES the system is built with dice of its own, from the world's seed and where it is.
      */
     public static boolean placeHotSpringAt(ServerLevel level, int x, int z, int stage) {
+        return placeHotSpringAt(level, x, z, stage, 0);
+    }
+
+    /**
+     * {@link #placeHotSpringAt(ServerLevel, int, int, int)} at a stage the chunk's claim fixed (SPRING_SPACING), its
+     * neighbours having kept their distance from that stage's reach; the system's own dice still roll a stage where they
+     * did, and it is let go, so the rest of them fall as before. 0: the stage the dice give.
+     */
+    static boolean placeHotSpringAt(ServerLevel level, int x, int z, int stage, int fixedStage) {
         if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEEDED_SITES)) {
-            return placeSystem(level, x, z, stage);
+            return placeSystem(level, x, z, stage, fixedStage);
         }
         net.minecraft.util.RandomSource before = SiteDice.hold(SiteDice.seeded(level.getSeed(), x, z, SPRING_DICE));
         boolean placed;
         try {
-            placed = placeSystem(level, x, z, stage);
+            placed = placeSystem(level, x, z, stage, fixedStage);
         } finally {
             SiteDice.release(before);
         }
@@ -137,7 +152,8 @@ public final class HotSpringSites {
      * The twin of the pool at x, z: as big, across the way the first spills, its edge a few blocks off the first one's
      * widest so the two never run into each other; on the same level of ground, or none.
      */
-    private static SpringSourceBlockEntity twin(ServerLevel level, int x, int z, int centre, int stage) {
+    private static SpringSourceBlockEntity twin(ServerLevel level, int x, int z, int centre, int stage,
+                                                List<SpringSourceBlockEntity> own) {
         double side = (SeedHash.hash(level.getSeed(), x, z, TWIN_SALT + 1) & 1) == 0 ? Math.PI / 2 : -Math.PI / 2;
         double b = SpringForm.flowBearing(level, x, z, stage) + side;
         int gap = 2 * (int) Math.ceil(HotSpringShape.radiusFor(stage) * 1.34) + 2;
@@ -153,12 +169,16 @@ public final class HotSpringSites {
                 : (ExplosionCraters.near(level, tx, tz, crackClearance(stage) + CRATER_GAP) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, tx, tz, crackClearance(stage) + CRATER_GAP)) ? "a crater"
                 : GiantPools.near(level, tx, tz, crackClearance(stage) + CRATER_GAP) ? "a giant pool"
                 : com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.reserved(tx, tz, crackClearance(stage)) ? "Yellowstone's named ground"
+                // SPRING_SPACING: not on a neighbour's pool, its first's left out.
+                : SurfaceFeatures.spaced() && springBuiltNear(level, tx, tz, spacingReach(stage), crackClearance(stage), own) ? "built pool near"
                 : null;
         SpringSourceBlockEntity be = why == null ? openSpringAt(level, tx, tz, stage, stage) : null;
         if (be == null) com.jeladastudios.ftsgeology.util.Diagnostics.info("Twin hot pool at {},{} beside {},{} turned down: {}", tx, tz, x, z,
                 why == null ? "no pool could be built" : why);
+        if (be == null && "built pool near".equals(why)) refused(tx, tz, why);
         (be != null ? TWINS : TWINS_REFUSED).increment();
-        if (be != null) com.jeladastudios.ftsgeology.util.Diagnostics.info("Twin hot pool at {},{} beside {},{}, stage {}", tx, tz, x, z, stage);
+        if (be != null) com.jeladastudios.ftsgeology.util.Diagnostics.info("Twin hot pool at {},{} beside {},{}, stage {}; vent {}, water {}, built stage {}",
+                tx, tz, x, z, stage, be.vent(), be.waterLine(), be.stage());
         return be;
     }
 
@@ -250,13 +270,17 @@ public final class HotSpringSites {
         int reach = crackClearance(stage) + 4;
         if (lavaNear(level, x, centre, z, LAVA_CLEARANCE)) return refused(x, z, "giant: lava near");
         if ((ExplosionCraters.near(level, x, z, reach) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, x, z, reach))) return refused(x, z, "giant: an explosion crater");
+        // SPRING_SPACING: not over a pool already standing. The springs round keep off a giant's ground whether it is built
+        // or not (GiantPools.near), so this finds only what came of something else.
+        if (SurfaceFeatures.spaced() && springBuiltNear(level, x, z, spacingReach(stage), crackClearance(stage), List.of()))
+            return refused(x, z, "built pool near");
         SpringSourceBlockEntity be = openSpringAt(level, x, z, stage, stage);
         if (be == null) return false;
         int rills = layRills(level, List.of(be));
         PLACED.increment();
         GIANTS.increment();
-        com.jeladastudios.ftsgeology.util.Diagnostics.info("Giant hot pool at {},{}: {} cells, water {}, relief {}, {} running on into water",
-                x, z, be.poolCells().length, be.waterLine(), best, rills);
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("Giant hot pool at {},{}: {} cells, water {}, relief {}, {} running on into water; vent {}, stage {}",
+                x, z, be.poolCells().length, be.waterLine(), best, rills, be.vent(), be.stage());
         return true;
     }
 
@@ -279,7 +303,7 @@ public final class HotSpringSites {
                 && (pz - reach) >> 4 >= cz - SURFACE_REACH && (pz + reach) >> 4 <= cz + SURFACE_REACH;
     }
 
-    private static boolean placeSystem(ServerLevel level, int x, int z, int stage) {
+    private static boolean placeSystem(ServerLevel level, int x, int z, int stage, int fixedStage) {
         // Refuse unsuitable ground outright: shorelines, open water, cliff edges.
         int centre = TerrainProbe.groundY(level, x, z);
         if (centre == Integer.MIN_VALUE) return refused(x, z, "no ground");
@@ -335,6 +359,8 @@ public final class HotSpringSites {
         // A finished system comes out at stage two, three or four, three in ten, four in ten and three in ten (SPRING_FORM):
         // always four, every pool in a country was the same wide one.
         if (HotSpringShape.springForm() && stage == HotSpringShape.MAX_STAGE) stage = rollStage(SiteDice.of(level));
+        // SPRING_SPACING: the stage the chunk's claim was made for, its neighbours spaced by it.
+        if (fixedStage > 0) stage = fixedStage;
         // How old a pool here may get; the chain spacing comes from the same number, so terraces never overlap.
         int chainStage = terraced ? Math.min(3, stage) : stage;
         int matureR = HotSpringShape.radiusFor(chainStage);
@@ -343,6 +369,7 @@ public final class HotSpringSites {
         boolean held = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEEDED_SITES);
         List<SpringSourceBlockEntity> built = new java.util.ArrayList<>();
+        boolean spaced = SurfaceFeatures.spaced();
         for (int i = 0; i < terraces; i++) {
             if (held && !onHeldGround(x, z, px, pz)) { why = "the edge of the ground held for it"; break; }
             // A pool that would reach into an unloaded chunk ends the chain rather than loading it.
@@ -352,6 +379,12 @@ public final class HotSpringSites {
             if ((ExplosionCraters.near(level, px, pz, crackClearance(chainStage) + CRATER_GAP) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, px, pz, crackClearance(chainStage) + CRATER_GAP))) { why = "an explosion crater"; break; }
             // Nor onto a giant pool's ground (GIANT_POOLS), built or not, so neither depends on which came first.
             if (GiantPools.near(level, px, pz, crackClearance(chainStage) + CRATER_GAP)) { why = "a giant pool"; break; }
+            // SPRING_SPACING: nor onto a pool already standing, a neighbour's or one a quake opened; the chain's own are
+            // left out.
+            if (spaced && springBuiltNear(level, px, pz, spacingReach(chainStage), crackClearance(chainStage), built)) {
+                why = "built pool near";
+                break;
+            }
             // Every pool is a mineral water line run to maturity: the same builder as after a quake.
             SpringSourceBlockEntity be = openSpringAt(level, px, pz, chainStage, stage);
             if (be != null) {
@@ -376,17 +409,20 @@ public final class HotSpringSites {
         // Now and then a big pool in a basin gets a twin beside it, across its overflow (TWIN_POOLS), as Doublet Pool.
         SpringSourceBlockEntity twin = null;
         if (placed == 1 && !terraced && chainStage == TWIN_STAGE && twinsOn() && twinRoll(level.getSeed(), x, z) && built.get(0).vent() != null) {
-            twin = twin(level, x, z, centre, chainStage);
+            twin = twin(level, x, z, centre, chainStage, built);
             if (twin != null) placed++;
         }
         int rills = layRills(level, built);
         // The twin's overflow on its own: as one chain the first pool's would be aimed at it.
         if (twin != null) rills += layRills(level, List.of(twin));
         PLACED.increment();
-        // Logged so the stage distribution can be counted.
+        // Logged so the stage distribution can be counted; the first pool's vent, water line and the stage it grew to after,
+        // so two pools cutting into each other can be found from the log.
+        SpringSourceBlockEntity first = built.get(0);
         com.jeladastudios.ftsgeology.util.Diagnostics.info(
-                "Hot spring at {},{}: {} pool(s), stage {}, relief {}, basin {}, {} running on into water",
-                x, z, placed, chainStage, relief, String.format("%.2f", basinHere), rills);
+                "Hot spring at {},{}: {} pool(s), stage {}, relief {}, basin {}, {} running on into water; vent {}, water {}, built stage {}",
+                x, z, placed, chainStage, relief, String.format("%.2f", basinHere), rills,
+                first.vent(), first.waterLine(), first.stage());
         return true;
     }
 
@@ -440,6 +476,64 @@ public final class HotSpringSites {
     /** How far a pool of this stage reaches from its centre, blocks: its widest wobbled edge and a block of rim. */
     public static int crackClearance(int stage) {
         return (int) Math.ceil(HotSpringShape.radiusFor(stage) * 1.34) + 2;
+    }
+
+    /**
+     * How far round a pool of this stage the ground is looked over for a pool already standing (SPRING_SPACING): its
+     * widest wobbled edge, its apron and two blocks more.
+     */
+    static int spacingReach(int stage) {
+        return crackClearance(stage) + SpringForm.apronReach(stage) + 2;
+    }
+
+    /**
+     * Whether a pool already stands round here (SPRING_SPACING), so one built here would be laid on its crust: a warm bed
+     * at or a block or two under the top of a column, water standing on a spring's own crust, a small geyser's nozzle, all
+     * read on every second column within {@code reach}; or a spring's source (a line a quake seated and not yet up, or one
+     * whose pool has gone) within {@code sourceReach}, which would open its pool here later. The pools of {@code own}, a
+     * system's own earlier terraces or a twin's first, and their sources are left out. A neighbour's colours alone are
+     * not a pool: two basins' mats may run into each other.
+     *
+     * <p>Run from the surface pass on the server thread, after the chunk has loaded: what is read is the chunk being built
+     * and those round it already standing, and a chunk not loaded is not read. The reads are bounded: some
+     * {@code pi * reach^2 / 4} columns, a few blocks each, and the block entities of the chunks under the source reach.</p>
+     */
+    static boolean springBuiltNear(ServerLevel level, int x, int z, int reach, int sourceReach, List<SpringSourceBlockEntity> own) {
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet mine = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        for (SpringSourceBlockEntity be : own) {
+            for (long k : be.poolCells()) mine.add(k);
+        }
+        // The sources first: a few block entities a chunk, no block read.
+        for (int cx = (x - sourceReach) >> 4; cx <= (x + sourceReach) >> 4; cx++) {
+            for (int cz = (z - sourceReach) >> 4; cz <= (z + sourceReach) >> 4; cz++) {
+                net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) continue;
+                for (net.minecraft.world.level.block.entity.BlockEntity e : chunk.getBlockEntities().values()) {
+                    if (!(e instanceof SpringSourceBlockEntity s) || own.contains(s)) continue;
+                    long dx = e.getBlockPos().getX() - x, dz = e.getBlockPos().getZ() - z;
+                    if (dx * dx + dz * dz <= (long) sourceReach * sourceReach) return true;
+                }
+            }
+        }
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        Block bed = ModBlocks.HOT_SPRING.get(), nozzle = ModBlocks.GEYSER_NOZZLE.get();
+        for (int dx = -reach; dx <= reach; dx += 2) {
+            for (int dz = -reach; dz <= reach; dz += 2) {
+                if (dx * dx + dz * dz > reach * reach) continue;
+                int px = x + dx, pz = z + dz;
+                if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, px, pz)) continue;
+                if (mine.contains((((long) px) << 32) ^ (pz & 0xFFFFFFFFL))) continue;
+                int g = TerrainProbe.groundY(level, px, pz);
+                if (g == Integer.MIN_VALUE) continue;
+                BlockState top = level.getBlockState(m.set(px, g, pz));
+                if (top.is(nozzle)) return true;
+                for (int y = g - 2; y <= g; y++) {
+                    if (level.getBlockState(m.set(px, y, pz)).is(bed)) return true;
+                }
+                if (SpringForm.isOwnCrust(top) && level.getBlockState(m.set(px, g + 1, pz)).is(Blocks.WATER)) return true;
+            }
+        }
+        return false;
     }
 
     /** The stage a finished system comes out at (SPRING_FORM): 2, 3 or 4, three, four and three in ten. */
