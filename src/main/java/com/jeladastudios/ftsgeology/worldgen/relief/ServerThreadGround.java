@@ -2,7 +2,6 @@ package com.jeladastudios.ftsgeology.worldgen.relief;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
 import net.minecraft.server.MinecraftServer;
-import net.neoforged.neoforge.event.CommandEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -43,8 +42,13 @@ public final class ServerThreadGround {
     private static final int STEP = ReliefGround.CSTEP, N = ReliefGround.CN;
     private static final int KEPT = 4096;
 
-    /** Set while a command runs, till the end of the tick it ran in. */
-    private static volatile boolean exact;
+    /**
+     * How many commands are running on the server's thread now, one inside another (an {@code /execute ... run}): kept
+     * by a mixin round {@code Commands.performCommand} (CommandExactGroundMixin), and set back at each tick's start for
+     * a command cut short by an error. Only while one runs is the ground worked out in full; it used to be till the end
+     * of the tick any command ran in, and a repeating command block then kept the light tiles off for good.
+     */
+    private static int commandDepth;
 
     private static final LongAdder BUILT = new LongAdder(), NANOS = new LongAdder();
 
@@ -72,6 +76,16 @@ public final class ServerThreadGround {
         if (isServerThread()) exactDepth++;
     }
 
+    /** A command starts on the server's thread: see {@link #commandDepth}. */
+    public static void enterCommand() {
+        if (isServerThread()) commandDepth++;
+    }
+
+    /** It is done. */
+    public static void exitCommand() {
+        if (isServerThread() && commandDepth > 0) commandDepth--;
+    }
+
     public static void exitExact() {
         if (isServerThread() && exactDepth > 0) exactDepth--;
     }
@@ -97,7 +111,7 @@ public final class ServerThreadGround {
 
     /** Whether this is the server's own thread, outside a command and a search for the true ground. */
     static boolean blunt() {
-        if (exact || exactDepth > 0) return false;
+        if (commandDepth > 0 || exactDepth > 0) return false;
         MinecraftServer s = ServerLifecycleHooks.getCurrentServer();
         return s != null && s.isSameThread();
     }
@@ -125,7 +139,7 @@ public final class ServerThreadGround {
      */
     static boolean searchPoint(int x, int z) {
         if (forcedSearch && isServerThread()) return true;
-        if (forced || exact || exactDepth == 0 || !isServerThread()) return false;
+        if (forced || commandDepth > 0 || exactDepth == 0 || !isServerThread()) return false;
         return ReliefGround.builtTile(x, z) == null;
     }
 
@@ -209,20 +223,10 @@ public final class ServerThreadGround {
     }
 
     @SubscribeEvent
-    public static void onCommand(CommandEvent event) {
-        exact = true;
-    }
-
-    @SubscribeEvent
     public static void onServerTickStart(ServerTickEvent.Pre event) {
-        exact = false;
-        // A search cut short by an exception never left its scope.
+        // A search or a command cut short by an exception never left its scope.
         exactDepth = 0;
-    }
-
-    @SubscribeEvent
-    public static void onServerTickEnd(ServerTickEvent.Post event) {
-        exact = false;
+        commandDepth = 0;
     }
 
     @SubscribeEvent

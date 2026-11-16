@@ -422,19 +422,34 @@ public final class Weathering {
         }
 
         // The whole stack comes down together, in order, so it lands the same way up, what anything in it holds with it.
+        // Whatever was lifted and, for any reason, never laid again -- an error part way, a block that did not land --
+        // is dropped where it is, not lost: where the block landed if it did, where it stood if not.
         BlockState[] stack = new BlockState[height];
         net.minecraft.nbt.CompoundTag[] held = new net.minecraft.nbt.CompoundTag[height];
-        for (int i = 0; i < height; i++) {
-            stack[i] = level.getBlockState(m.set(x, base + i, z));
-            if (stack[i].hasBlockEntity()) held[i] = QuakeWrites.lift(level, m.immutable());
-        }
-        for (int i = 0; i < height; i++) {
-            QuakeWrites.set(level, new BlockPos(x, base + i, z), Blocks.AIR.defaultBlockState());
-        }
-        for (int i = 0; i < height; i++) {
-            BlockPos to = new BlockPos(x, g + 1 + i, z);
-            QuakeWrites.set(level, to, stack[i]);
-            QuakeWrites.lay(level, to, held[i]);
+        boolean[] landed = new boolean[height];
+        try {
+            for (int i = 0; i < height; i++) {
+                stack[i] = level.getBlockState(m.set(x, base + i, z));
+                if (stack[i].hasBlockEntity()) held[i] = QuakeWrites.lift(level, m.immutable());
+            }
+            for (int i = 0; i < height; i++) {
+                QuakeWrites.set(level, new BlockPos(x, base + i, z), Blocks.AIR.defaultBlockState());
+            }
+            for (int i = 0; i < height; i++) {
+                BlockPos to = new BlockPos(x, g + 1 + i, z);
+                landed[i] = QuakeWrites.set(level, to, stack[i]);
+                QuakeWrites.lay(level, to, stack[i], held[i]);
+                held[i] = null;
+            }
+        } finally {
+            for (int i = 0; i < height; i++) {
+                if (held[i] == null) continue;
+                try {
+                    QuakeWrites.spill(level, new BlockPos(x, landed[i] ? g + 1 + i : base + i, z), stack[i], held[i]);
+                } catch (RuntimeException e) {
+                    com.jeladastudios.ftsgeology.GeysersMod.LOGGER.warn("Quake: could not drop what a lifted block held: {}", e.toString());
+                }
+            }
         }
         // A puff of dust where a stack lands, for a drop worth seeing and only sometimes.
         if (drop >= 2 && level.random.nextInt(24) == 0) {

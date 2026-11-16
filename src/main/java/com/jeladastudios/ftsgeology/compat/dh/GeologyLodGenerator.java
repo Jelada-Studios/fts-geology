@@ -57,7 +57,11 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
     private static final EDhApiWorldGenerationStep STEP = EDhApiWorldGenerationStep.LIGHT;
 
     private static final LongAdder SOURCES = new LongAdder(), COLUMNS = new LongAdder(), NANOS = new LongAdder();
-    /** For the readout: the sources asked for, by place and detail, how many of them were asked for again, and at what detail. */
+    /**
+     * For the readout: the sources asked for, by place and detail, how many of them were asked for again, and at what
+     * detail. The set of places asked is kept only while the verbose log is on: it is a concurrent set every worker of
+     * Distant Horizons adds to for every source, and a player's game never reads it.
+     */
     private static final java.util.Set<Long> ASKED = ConcurrentHashMap.newKeySet();
     private static final LongAdder AGAIN = new LongAdder();
     private static final LongAdder[] BY_DETAIL = new LongAdder[COARSEST + 1];
@@ -118,8 +122,10 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
             if (measured) DhGenerationStats.enter(stats);
             try {
             if (!RawGround.ready()) throw new IllegalStateException("the terrain is not wired yet");
-            if (ASKED.size() > 200_000) ASKED.clear();
-            if (!ASKED.add(((long) (chunkMinX & 0xFFFFFF) << 32) | ((long) (chunkMinZ & 0xFFFFFF) << 8) | (detail & 0xFF))) AGAIN.increment();
+            if (com.jeladastudios.ftsgeology.util.Diagnostics.on()) {
+                if (ASKED.size() > 200_000) ASKED.clear();
+                if (!ASKED.add(((long) (chunkMinX & 0xFFFFFF) << 32) | ((long) (chunkMinZ & 0xFFFFFF) << 8) | (detail & 0xFF))) AGAIN.increment();
+            }
             BY_DETAIL[Math.max(0, Math.min(COARSEST, detail))].increment();
             fill(chunkMinX * 16, chunkMinZ * 16, detail, source);
             // Never kept past this call: Distant Horizons reuses the object.

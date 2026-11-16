@@ -29,6 +29,7 @@
     "SurfaceContextAccessor",
     "ChunkStatusFeaturesMixin",
     "StructureSearchExactMixin",
+    "CommandExactGroundMixin",
     "BiomeFilterMixin",
     "AbstractFurnaceAccessor",
     "NoiseGeneratorFluidAccessor",

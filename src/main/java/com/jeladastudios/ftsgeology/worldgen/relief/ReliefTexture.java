@@ -47,8 +47,14 @@ final class ReliefTexture {
      */
     private static final java.util.Set<String> SPECIAL = java.util.Set.of("F39", "H32", "SF33", "G49", "L33", "ISL", "SB49");
 
+    /**
+     * Whether the texture is in the jar, read the first time it is asked. Once read, the answer comes from the two
+     * volatile flags without the lock: every column of every chunk asks it, from every worker thread at once, and the
+     * lock round {@link #load} made them queue. {@code loaded} is written last in {@link #load}, after the tables, so a
+     * thread that sees it set sees the tables too.
+     */
     static boolean available() {
-        load();
+        if (!loaded && !missing) load();
         return !missing;
     }
 

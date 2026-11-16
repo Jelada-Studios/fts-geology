@@ -156,12 +156,19 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         // Built with the fill.
     }
 
-    /** Where the surface rules stop going down a column on this thread, while one of the relief world's is built. */
-    private static final ThreadLocal<int[]> FLOOR = ThreadLocal.withInitial(() -> new int[] {Integer.MIN_VALUE});
+    /**
+     * Where the surface rules stop going down a column on this thread, while one of the relief world's is built; and
+     * whether SurfaceFloorMixin asked for it since the chunk's surface started.
+     */
+    private static final ThreadLocal<int[]> FLOOR = ThreadLocal.withInitial(() -> new int[] {Integer.MIN_VALUE, 0});
+    /** Said once: the surface ran without its floor. */
+    private static volatile boolean floorMissed;
 
     /** The lowest block the surface rules are asked about in the chunk being built here; the bottom of the world else. */
     public static int surfaceFloor() {
-        return FLOOR.get()[0];
+        int[] held = FLOOR.get();
+        held[1] = 1;
+        return held[0];
     }
 
     private net.minecraft.world.level.biome.BiomeManager surface(ChunkAccess chunk, RandomState random, StructureManager structures,
@@ -180,11 +187,20 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
                 net.minecraft.world.level.biome.BiomeManager.obfuscateSeed(Relief.seed()));
         int[] held = FLOOR.get();
         held[0] = floor;
+        held[1] = 0;
         try {
             buildSurface(chunk, new net.minecraft.world.level.levelgen.WorldGenerationContext(this, chunk), random,
                     structures, new ColumnBiomes(biomes, chunk.getPos()), registry, Blender.empty());
         } finally {
             held[0] = Integer.MIN_VALUE;
+        }
+        // The floor is optional (another mod may have changed the walk down a column): without it the surface is the
+        // same, only slower, and a log should say why.
+        if (held[1] == 0 && !floorMissed) {
+            floorMissed = true;
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.warn("The relief world's surface ran without its floor"
+                    + " (SurfaceFloorMixin did not apply; another mod changed SurfaceSystem.buildSurface?):"
+                    + " chunks are built as before, but their surface takes longer");
         }
         SURFACE_NANOS.add(System.nanoTime() - t0);
         return biomes;
