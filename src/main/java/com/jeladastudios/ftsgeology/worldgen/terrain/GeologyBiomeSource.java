@@ -381,6 +381,7 @@ public class GeologyBiomeSource extends BiomeSource {
      * from the plateau every mod's biome stays. Asked only of another mod's biome, so a world without one is as it was.
      */
     private Holder<Biome> foreignOnSite(Holder<Biome> b, int qx, int qy, int qz, Climate.Sampler sampler) {
+        if (WorldgenRevision.has(WorldgenRevision.YELLOWSTONE_CLIMATE)) return onPlateau(b, qx, qy, qz, sampler);
         int kind = kindOf(b);
         if ((kind & FOREIGN) == 0 || (kind & UNDERGROUND) != 0) return b;
         if (!beltsOn() || !com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
@@ -389,6 +390,51 @@ public class GeologyBiomeSource extends BiomeSource {
         if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.swellAt(QuartPos.toBlock(qx), QuartPos.toBlock(qz))
                 < ON_PLATEAU) return b;
         return belts[beltAt(qx, qy, qz, sampler).ordinal()];
+    }
+
+    /** What a quart column of Yellowstone's plateau is (YELLOWSTONE_CLIMATE): off it, the forest's, a geyser basin, a valley meadow. */
+    private static final byte OFF_PLATEAU = 0, PLATEAU = 1, PLATEAU_BASIN = 2, PLATEAU_MEADOW = 3;
+    /** Each quart column's answer, the same at every height of it. */
+    private final com.jeladastudios.ftsgeology.util.ColumnCache<Byte> plateau = new com.jeladastudios.ftsgeology.util.ColumnCache<>(14);
+
+    /**
+     * Yellowstone's plateau as one country (YELLOWSTONE_CLIMATE): every biome of its surface, vanilla's as well as
+     * another mod's, the belt the ground stands in under the swell's own climate, so the lodgepole forest of the real
+     * plateau, thinning to the tree line on the high walls; the four geyser basins the geothermal basin's own bare
+     * ground, with no snow; the wide valley floors along the river between the lake and the wall (Hayden Valley's) the
+     * alpine meadow. Vanilla's biomes were kept on it before (FOREIGN_SITES): on the climate's warm side the caldera's
+     * floor was a mangrove swamp, on its cold side the belts' snow. A cave, the sea, a beach and a river keep their
+     * biome, and the mod's own biomes too but in a basin or a meadow.
+     */
+    private Holder<Biome> onPlateau(Holder<Biome> b, int qx, int qy, int qz, Climate.Sampler sampler) {
+        if (!beltsOn() || !com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) return b;
+        byte ground = plateauAt(qx, qz);
+        if (ground == OFF_PLATEAU) return b;
+        int kind = kindOf(b);
+        if ((kind & UNDERGROUND) != 0) return b;
+        if (TfcCompat.ocean(b) || TfcCompat.beach(b) || TfcCompat.river(b)) return b;
+        if (ground == PLATEAU_BASIN) {
+            Holder<Biome> basin = roles[Role.GEOTHERMAL_BASIN.ordinal()];
+            if (basin != null) return basin;
+        }
+        if (ground == PLATEAU_MEADOW) return belts[AltitudeBelts.Belt.MEADOW.ordinal()];
+        if ((kind & OWN) != 0) return b;
+        return belts[beltAt(qx, qy, qz, sampler).ordinal()];
+    }
+
+    /** {@link #onPlateau}'s question of a quart column, once worked out (not kept where the site is not yet known). */
+    private byte plateauAt(int qx, int qz) {
+        long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(qx, qz);
+        Byte hit = plateau.get(key);
+        if (hit != null) return hit;
+        int x = QuartPos.toBlock(qx), z = QuartPos.toBlock(qz);
+        byte g;
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.climateWeight(x, z) < ON_PLATEAU) g = OFF_PLATEAU;
+        else if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.thermalBasin(x, z)) g = PLATEAU_BASIN;
+        else if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.valleyMeadow(x, z)) g = PLATEAU_MEADOW;
+        else g = PLATEAU;
+        if (!com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.unsure()) plateau.put(key, g);
+        return g;
     }
 
     private Holder<Biome> noiseBiome(int qx, int qy, int qz, Climate.Sampler sampler) {
@@ -540,7 +586,7 @@ public class GeologyBiomeSource extends BiomeSource {
             h = (double) Climate.unquantizeCoord(p.humidity());
             humidity.put(key, h);
             if (seaLevel.get(key) == null) {
-                double t = Climate.unquantizeCoord(p.temperature());
+                double t = siteClimate(qx, qz, Climate.unquantizeCoord(p.temperature()));
                 seaLevel.put(key, AltitudeBelts.summer(AltitudeBelts.seaLevel(t))
                         + AltitudeBelts.waver(QuartPos.toBlock(qx), QuartPos.toBlock(qz)));
             }
@@ -566,12 +612,22 @@ public class GeologyBiomeSource extends BiomeSource {
         return summer >= FOOT_WARMTH ? -1 : AltitudeBelts.belt(summer).ordinal();
     }
 
+    /**
+     * A quart column's climate temperature parameter, {@code t} the noise's, with Yellowstone's swell's own drawn over
+     * it (YELLOWSTONE_CLIMATE, ReliefYellowstone.temperature): the belts, the foot of a climate's own country and the
+     * dry test all read the one climate there, as ColumnClimate does for the lines and the soil. The relief world's
+     * overworld only: this source is the overworld's.
+     */
+    private static double siteClimate(int qx, int qz, double t) {
+        return com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.temperature(QuartPos.toBlock(qx), QuartPos.toBlock(qz), t);
+    }
+
     /** The summer temperature at the sea under a column, with its wavering, once worked out. */
     private double summerAtSea(int qx, int qz, Climate.Sampler sampler) {
         long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(qx, qz);
         Double c = seaLevel.get(key);
         if (c == null) {
-            double t = Climate.unquantizeCoord(sampler.sample(qx, 0, qz).temperature());
+            double t = siteClimate(qx, qz, Climate.unquantizeCoord(sampler.sample(qx, 0, qz).temperature()));
             c = AltitudeBelts.summer(AltitudeBelts.seaLevel(t)) + AltitudeBelts.waver(QuartPos.toBlock(qx), QuartPos.toBlock(qz));
             seaLevel.put(key, c);
         }
@@ -583,7 +639,7 @@ public class GeologyBiomeSource extends BiomeSource {
         long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(qx, qz);
         Double c = seaLevel.get(key);
         if (c == null) {
-            double t = Climate.unquantizeCoord(sampler.sample(qx, 0, qz).temperature());
+            double t = siteClimate(qx, qz, Climate.unquantizeCoord(sampler.sample(qx, 0, qz).temperature()));
             c = AltitudeBelts.summer(AltitudeBelts.seaLevel(t)) + AltitudeBelts.waver(QuartPos.toBlock(qx), QuartPos.toBlock(qz));
             seaLevel.put(key, c);
         }
@@ -873,7 +929,7 @@ public class GeologyBiomeSource extends BiomeSource {
         return (kindOf(biome) & FROZEN) != 0;
     }
 
-    private static final int UNDERGROUND = 1, FROZEN = 2, MOUNTAIN = 4, BASALT_CLIFFS = 8, FOREIGN = 16;
+    private static final int UNDERGROUND = 1, FROZEN = 2, MOUNTAIN = 4, BASALT_CLIFFS = 8, FOREIGN = 16, OWN = 32;
 
     /** Whether a biome is one of vanilla's mountain ones, from the meadow up to the peaks. */
     private boolean mountain(Holder<Biome> biome) {
@@ -902,6 +958,8 @@ public class GeologyBiomeSource extends BiomeSource {
             // Another mod's: neither vanilla's nor the mod's own.
             if (!k.location().getNamespace().equals("minecraft")
                     && !k.location().getNamespace().equals(com.jeladastudios.ftsgeology.GeysersMod.MODID)) bits |= FOREIGN;
+            // The mod's own (YELLOWSTONE_CLIMATE keeps them on the plateau).
+            if (k.location().getNamespace().equals(com.jeladastudios.ftsgeology.GeysersMod.MODID)) bits |= OWN;
             return bits;
         }).orElse(0);
         kinds.put(biome, kind);
