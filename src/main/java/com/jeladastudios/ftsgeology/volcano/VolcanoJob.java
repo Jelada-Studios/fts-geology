@@ -49,6 +49,10 @@ public final class VolcanoJob {
     private ServerLevel held;
     private long heldId;
     private int heldSince;
+    /** The tick the ticket was last taken again, and the tick a started job first found its ground gone (-1: not gone). */
+    private int heldRenewed, unloadedSince = -1;
+    /** Run when the job is dropped unfinished, so whoever queued it may ask for it again; none, nothing. */
+    private Runnable dropped;
 
     public VolcanoJob(ServerLevel level, String label) {
         this.dimension = level.dimension();
@@ -83,6 +87,16 @@ public final class VolcanoJob {
         return this;
     }
 
+    /**
+     * What to do if the job is dropped after it has started, before it is done (its ground gone for good): a large summit
+     * clears its place in VolcanoBuilder's list of summits being finished, so its marker asks for it again soon rather
+     * than waiting out the retry time for a job that is no longer in the queue.
+     */
+    public VolcanoJob onDropped(Runnable r) {
+        this.dropped = r;
+        return this;
+    }
+
     // === The queue ==========================================================
 
     private static final List<VolcanoJob> QUEUE = new ArrayList<>();
@@ -92,6 +106,13 @@ public final class VolcanoJob {
     /** How long a job waits for its ground to load before it is given up; the ticket drops itself a little after. */
     private static final int WAIT_TICKS = 2400;
     private static final TicketType<Long> TICKET = TicketType.create("fts_geology_volcano", Long::compareTo, WAIT_TICKS + 600);
+    /**
+     * Ticks between takings of the same ticket again while the job holds it. The ticket drops itself WAIT_TICKS + 600
+     * after it was last taken; a large summit that took longer than that (a slow server, many queued jobs ahead of it)
+     * lost its ground half way, and having started it never expired: it held a place in the queue for ever. Taking
+     * the same ticket again (same id) only sets its time anew, as CalderaAftermath's background work does.
+     */
+    private static final int RENEW_TICKS = 200;
     private static long nextTicket;
 
     /** Hands a finished plan to the tick loop. Refused if the queue is already backed up. */
@@ -125,9 +146,43 @@ public final class VolcanoJob {
             held = level;
             heldId = nextTicket++;
             heldSince = level.getServer().getTickCount();
+            heldRenewed = heldSince;
             level.getChunkSource().addRegionTicket(TICKET, new ChunkPos(areaX >> 4, areaZ >> 4), ticketRadius(), heldId);
         }
         return VolcanoBuilder.loaded(level, areaX, areaZ, areaReach);
+    }
+
+    /** Takes the held ticket again (same id, so the same ticket with its time set anew) once RENEW_TICKS have passed. */
+    private void renew(int now) {
+        if (held == null || now - heldRenewed < RENEW_TICKS) return;
+        heldRenewed = now;
+        held.getChunkSource().addRegionTicket(TICKET, new ChunkPos(areaX >> 4, areaZ >> 4), ticketRadius(), heldId);
+    }
+
+    /**
+     * Whether a job that has started has found its ground gone for longer than WAIT_TICKS: dropped then, as one that
+     * never started is. With the ticket renewed the ground comes back unless something else is wrong (the level
+     * unloading, a chunk that will not load), and a job waiting for ever only blocks the others.
+     */
+    private boolean lost(int now, boolean ready) {
+        if (done == 0 || ready) {
+            unloadedSince = -1;
+            return false;
+        }
+        if (unloadedSince < 0) unloadedSince = now;
+        return now - unloadedSince > WAIT_TICKS;
+    }
+
+    /** Lets the ground go and tells whoever queued the job that it is gone unfinished. */
+    private void drop() {
+        release();
+        if (dropped != null) {
+            try {
+                dropped.run();
+            } catch (Exception e) {
+                GeysersMod.LOGGER.warn("Volcano drop hook failed ({}): {}", label, e.toString());
+            }
+        }
     }
 
     /** Chunks the ticket loads round the middle, enough for the whole reach and the blocks beside it. */
@@ -154,6 +209,9 @@ public final class VolcanoJob {
     public static void drain(MinecraftServer server, long budgetNanos) {
         if (QUEUE.isEmpty() || server == null) return;
         long deadline = System.nanoTime() + budgetNanos;
+        int now = server.getTickCount();
+        // Every held ticket kept alive, those of jobs further down the queue too: they wait their turn on loaded ground.
+        for (VolcanoJob j : QUEUE) j.renew(now);
 
         while (!QUEUE.isEmpty() && System.nanoTime() < deadline) {
             VolcanoJob job = null;
@@ -163,11 +221,19 @@ public final class VolcanoJob {
                 ServerLevel l = server.getLevel(j.dimension);
                 if (l == null || j.expired(l)) {
                     if (l != null) GeysersMod.LOGGER.warn("Volcano given up, its ground never loaded: {}", j.label);
+                    // As before: its marker tries again after the retry time, not at once on ground that will not load.
                     j.release();
                     QUEUE.remove(i);
                     continue;
                 }
-                if (j.ready(l)) {
+                boolean ready = j.ready(l);
+                if (j.lost(now, ready)) {
+                    GeysersMod.LOGGER.warn("Volcano given up after {} of its steps, its ground gone: {}", j.done, j.label);
+                    j.drop();
+                    QUEUE.remove(i);
+                    continue;
+                }
+                if (ready) {
                     job = j;
                     level = l;
                     break;

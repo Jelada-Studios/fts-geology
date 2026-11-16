@@ -442,6 +442,11 @@ public final class SurfaceFeatures {
             @Override public int stage(int cx, int cz) {
                 return basinChunk(level, cx, cz) ? SpringClaims.basinStage(seed, cx, cz) : SpringClaims.stage(seed, cx, cz);
             }
+            // The room its terraces and twin may take (HotSpringSites.systemReach): chains outside the basins only.
+            @Override public int systemReach(int cx, int cz) {
+                boolean basin = basinChunk(level, cx, cz);
+                return HotSpringSites.systemReach(seed, cx, cz, site(cx, cz), stage(cx, cz), !basin);
+            }
         };
     }
 
@@ -488,12 +493,14 @@ public final class SurfaceFeatures {
         }
         if (!waterAllows(level, cp.getMinBlockX() + 8, cp.getMinBlockZ() + 8, SpringClaims.waterDie(seed, cp.x, cp.z))) return;
         int stage = chunks.stage(cp.x, cp.z);
+        // Its terraces and twin held to the claim, as its first pool is (HotSpringSites.Claim).
+        HotSpringSites.Claim claim = new HotSpringSites.Claim(chunks, cp.x, cp.z, !basinChunk(level, cp.x, cp.z));
         if (basin) {
             if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.reserved(s[0], s[1], 10)) return;
-            HotSpringSites.placeHotSpringAt(level, s[0], s[1], stage, stage);
+            HotSpringSites.placeHotSpringAt(level, s[0], s[1], stage, stage, claim);
         } else {
             if (onNamedMountain(level, s[0], s[1])) return;
-            HotSpringSites.placeHotSpringAt(level, s[0], s[1], HotSpringShape.MAX_STAGE, stage);
+            HotSpringSites.placeHotSpringAt(level, s[0], s[1], HotSpringShape.MAX_STAGE, stage, claim);
         }
     }
 

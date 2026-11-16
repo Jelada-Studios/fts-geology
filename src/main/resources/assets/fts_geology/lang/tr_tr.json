@@ -115,6 +115,8 @@
   "command.fts_geology.plinian.aftermath.running": "%s, %s zirvesinin Plinius patlaması hâlâ sürüyor: sürerken dünyaya kaydediliyor.",
   "command.fts_geology.plinian.aftermath.none": "Bu dünyada kayıtlı, patlamış bir zirve yok.",
   "command.fts_geology.plinian.aftermath.off": "Patlama sonrası burada kapalı: calderaPreviewImpacts ve plinianAftermath açık olmalı; yalnızca Overworld'de çalışır.",
+  "command.fts_geology.plinian.aftermath.stopped": "%s, %s zirvesinin Plinius patlaması tamamlanmadan durduruldu ya da kesildi: yeniden kaydedilecek bir patlama sonrası bırakmadı.",
+  "command.fts_geology.plinian.aftermath.old": "%s, %s zirvesinin Plinius patlaması dünyanın sakladığı %s Plinius patlamasından daha eski: yeniden kaydedilmedi.",
   "message.fts_geology.plinian.coming": "%s, %s konumundaki büyük volkan uyanıyor: altında zemin kabarıyor ve sarsılıyor. Büyük bir patlama geliyor; uzak dur.",
   "command.fts_geology.yellowstone.where": "Yellowstone: kalderanın ortası %s, %s; buradan %s blok.",
   "command.fts_geology.yellowstone.none": "Bu dünyada Yellowstone yok (yalnız bu sürümle açılan relief dünyalarında).",

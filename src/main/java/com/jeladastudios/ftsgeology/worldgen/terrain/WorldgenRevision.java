@@ -739,8 +739,13 @@ public final class WorldgenRevision {
      */
     private static volatile boolean[] table = tableOf(CURRENT, ABSENT);
 
-    private static boolean[] tableOf(int r, int[] missing) {
-        boolean[] t = new boolean[Math.max(0, r) + 1];
+    /**
+     * The table for a revision, no longer than this jar's own: a stamp corrupt or written by a much later jar (a
+     * revision of a billion, or the int's top, whose length overflowed below nought) made a table too big to hold or
+     * one of negative length, and the world failed to load. A number past the table is asked the old way in {@link #has}.
+     */
+    static boolean[] tableOf(int r, int[] missing) {
+        boolean[] t = new boolean[Math.min(Math.max(0, r), CURRENT) + 1];
         java.util.Arrays.fill(t, true);
         for (int n : missing) if (n >= 0 && n < t.length) t[n] = false;
         return t;
@@ -755,7 +760,11 @@ public final class WorldgenRevision {
     /** Whether the world running is made with this change. */
     public static boolean has(int change) {
         boolean[] t = table;
-        return change >= 0 && change < t.length && t[change];
+        if (change >= 0 && change < t.length) return t[change];
+        // Past this jar's numbers (a stamp from a later jar): under the world's revision and not left out of it.
+        if (change < 0 || change > revision) return false;
+        for (int n : without) if (n == change) return false;
+        return true;
     }
 
     public static int revision() {
