@@ -22,7 +22,16 @@ import java.util.Map;
  * sinks, in three jolts some minutes after the blast, {@link #DEPTH} blocks in all, with a stepped scarp at the ring.
  * Only ground loaded round the players, a chunk every other tick; each column is let down whole, everything from some
  * way under its surface up, so the land keeps its shape and simply stands lower. A column with something a player
- * built in it is left standing.
+ * built on it is left standing ({@link #holds}, {@link #rootFor}); one with a player's mine or cellar deep under its
+ * ground is let down above it only, the room below left as it was.
+ *
+ * <p>A column held so is kept with the world, by chunk, with the jolts it has had (CalderaAftermath's held columns),
+ * and looked at again later, when its chunk is next loaded and once the last jolt is in round the players
+ * ({@link #settle}): a build taken down since, or a mark that no longer has a build under it, and the column goes down
+ * the rest of the way it missed. Before this every mark a player ever left in a column, a torch in a mine forty blocks
+ * down, a block burnt or blown away without a break, held it for good, and the sunken floor stood full of single
+ * pillars of the old ground; {@code /geology yellowstone fixpillars} lets those of a world that has them down
+ * ({@link #fixPillars}).</p>
  */
 public final class CalderaCollapse {
 
@@ -51,6 +60,11 @@ public final class CalderaCollapse {
         final LongSet queued = new LongOpenHashSet();
         /** How many jolts each chunk has had. */
         final Long2IntOpenHashMap done = new Long2IntOpenHashMap();
+        /**
+         * The chunks with held columns, to be looked at again once the last jolt is in round the players (null till
+         * then): taken from the kept record once, then one every other tick, while nothing else waits.
+         */
+        it.unimi.dsi.fastutil.longs.LongArrayList pass;
     }
 
     private CalderaCollapse() {}
@@ -180,7 +194,11 @@ public final class CalderaCollapse {
                 }
             }
         }
-        if (level.getGameTime() % 2 != 0 || state.queue.isEmpty()) return;
+        if (level.getGameTime() % 2 != 0) return;
+        if (state.queue.isEmpty()) {
+            settleNext(level, scene, state, ox, oz);
+            return;
+        }
         long key = state.queue.dequeueLong();
         state.queued.remove(key);
         int cx = (int) (key >> 32), cz = (int) key;
@@ -197,13 +215,36 @@ public final class CalderaCollapse {
         // A chunk come to after the current went by (or loaded while it ran elsewhere): burnt and bedded first.
         CalderaFallout.catchUp(level, scene, cx, cz, ox, oz,
                 CalderaTimeline.at(level.getGameTime() - scene.startTick()).front());
-        lower(level, cx, cz, ox, oz, had, state.jolt, scene.ringScale(), scene.turn());
+        // The columns held at an earlier jolt are let down from where they stood, if nothing holds them now.
+        int[] held = lower(level, cx, cz, ox, oz, had, state.jolt, scene.ringScale(), scene.turn(),
+                CalderaAftermath.heldColumns(level, scene, cx, cz));
         state.done.put(key, state.jolt);
         CalderaAftermath.jolted(level, scene, cx, cz, state.jolt);
         if (state.jolt == JOLTS) {
             floor(level, cx, cz, ox, oz, scene.seed(), scene.ringScale(), scene.turn());
             CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.COLLAPSE);
         }
+        CalderaAftermath.holdColumns(level, scene, cx, cz, held);
+    }
+
+    /**
+     * Once the last jolt is in round the players and nothing waits in line: the chunks with held columns looked at
+     * again, one every other tick, each once (a build taken down while the floor went down, a mark burnt off by the
+     * current). A chunk not loaded now is looked at when it is (CalderaAftermath).
+     */
+    private static void settleNext(ServerLevel level, CalderaPreviewPacket scene, State state, double ox, double oz) {
+        if (state.jolt < JOLTS) return;
+        if (state.pass == null) state.pass = CalderaAftermath.heldChunks(level, scene);
+        if (state.pass.isEmpty()) return;
+        long key = state.pass.removeLong(state.pass.size() - 1);
+        int cx = (int) (key >> 32), cz = (int) key;
+        if (!level.hasChunk(cx, cz) || !CalderaAftermath.ringLoaded(level, cx, cz)) return;
+        int[] held = CalderaAftermath.heldColumns(level, scene, cx, cz);
+        if (held.length == 0) return;
+        held = settle(level, cx, cz, ox, oz, scene.seed(), scene.ringScale(), scene.turn(),
+                CalderaAftermath.jolts(level, scene, cx, cz),
+                CalderaAftermath.has(level, scene, cx, cz, CalderaAftermath.COLLAPSE), held);
+        CalderaAftermath.holdColumns(level, scene, cx, cz, held);
     }
 
     /**
@@ -216,71 +257,88 @@ public final class CalderaCollapse {
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
         net.minecraft.util.RandomSource rng = level.getRandom();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        BlockState tuff = Blocks.TUFF.defaultBlockState(), crust = com.jeladastudios.ftsgeology.registry.ModBlocks.COOLING_LAVA_CRUST.get().defaultBlockState();
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
-                int x = cx * 16 + dx, z = cz * 16 + dz;
-                double ring = inRing(x + 0.5 - ox, z + 0.5 - oz, scale, turn);
-                if (ring >= 0.96) continue;
-                int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
-                // Off with what stood on it: trees, plants, snow.
-                int y = top;
-                for (; y > top - 40; y--) {
-                    BlockState s = level.getBlockState(m.set(x, y, z));
-                    if (built.contains(m.asLong())) break;
-                    if (s.isAir() || !s.getFluidState().isEmpty()) continue;
-                    if (com.jeladastudios.ftsgeology.worldgen.TerrainProbe.isTreePart(s) || s.canBeReplaced()) {
-                        level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-                        continue;
-                    }
-                    break;
-                }
-                if (built.contains(m.asLong())) continue;
-                // Lava in the vents along the ring.
-                double vent = Double.MAX_VALUE;
-                for (int i = 0; i < CalderaScene.VENTS; i++) {
-                    double[] v = CalderaScene.vent(seed, i, scale, turn);
-                    vent = Math.min(vent, Math.hypot(x + 0.5 - ox - v[0], z + 0.5 - oz - v[1]));
-                }
-                double pool = 34 + 10 * Math.sin(Math.atan2(z - oz, x - ox) * 5 + seed);
-                if (vent < pool) {
-                    level.setBlock(m.set(x, y, z), Blocks.LAVA.defaultBlockState(), Block.UPDATE_CLIENTS);
-                    // At the vent's throat the lava goes on down: a pipe of it to the conduit the magma rose by
-                    // (ReliefMagma, under each of the ring's vents in Yellowstone's worlds), met within some fifty blocks.
-                    if (vent < THROAT) {
-                        boolean own = false;
-                        for (int d = 1; d <= THROAT_DEPTH && !own; d++) own = built.contains(BlockPos.asLong(x, y - d, z));
-                        // Down through solid rock only: it stops at a cave or a room (open space), at anything with
-                        // contents, in a box an addon keeps from the quakes, and never where a player has built under it.
-                        for (int d = 1; d <= THROAT_DEPTH && !own; d++) {
-                            BlockState s = level.getBlockState(m.set(x, y - d, z));
-                            if (s.is(Blocks.LAVA) || s.is(Blocks.BEDROCK) || s.isAir() || s.hasBlockEntity()
-                                    || !s.getFluidState().isEmpty()
-                                    || com.jeladastudios.ftsgeology.quake.QuakeShelters.covers(level, m)) break;
-                            level.setBlock(m, Blocks.LAVA.defaultBlockState(), Block.UPDATE_CLIENTS);
-                        }
-                        continue;
-                    }
-                    level.setBlock(m.set(x, y - 1, z), Blocks.MAGMA_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS);
-                    continue;
-                }
-                // Hot ash and pumice over the broken floor.
-                BlockState cover = vent < pool + 30 || rng.nextFloat() < 0.06f ? crust
-                        : rng.nextFloat() < 0.5f ? tuff : com.jeladastudios.ftsgeology.registry.ModBlocks.VOLCANIC_ASH.get().defaultBlockState();
-                level.setBlock(m.set(x, y, z), cover.hasProperty(com.jeladastudios.ftsgeology.block.VolcanicAshBlock.LAYERS)
-                        ? tuff : cover, Block.UPDATE_CLIENTS);
-                if (rng.nextFloat() < 0.5f) com.jeladastudios.ftsgeology.volcano.VolcanoEruption.layAsh(level, x, y, z, 1 + rng.nextInt(4));
+                floorColumn(level, built, cx * 16 + dx, cz * 16 + dz, ox, oz, seed, scale, turn, rng, m);
             }
         }
     }
 
     /**
-     * A chunk sunk the rest of the way and floored at once, as the collapse left it: for land loaded after the eruption,
-     * {@code from} the jolts it had while the eruption ran.
+     * One column of the sunken floor ({@link #floor}): what stood on it taken off, then lava in a vent, or the hot ash
+     * and pumice over the rest. Left as it is where a player's block holds it ({@link #holds}); a mark with no build
+     * under it any more (its block burnt, blown off, now ash) is dropped and the column floored as any other.
      */
-    static void sinkWhole(ServerLevel level, int cx, int cz, double ox, double oz, long seed, double scale, double turn, int from) {
-        lower(level, cx, cz, ox, oz, Math.max(0, Math.min(JOLTS, from)), JOLTS, scale, turn);
+    private static void floorColumn(ServerLevel level, LongSet built, int x, int z, double ox, double oz, long seed,
+                                    double scale, double turn, net.minecraft.util.RandomSource rng, BlockPos.MutableBlockPos m) {
+        double ring = inRing(x + 0.5 - ox, z + 0.5 - oz, scale, turn);
+        if (ring >= 0.96) return;
+        BlockState tuff = Blocks.TUFF.defaultBlockState(), crust = com.jeladastudios.ftsgeology.registry.ModBlocks.COOLING_LAVA_CRUST.get().defaultBlockState();
+        int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+        // Off with what stood on it: trees, plants, snow.
+        int y = top;
+        for (; y > top - 40; y--) {
+            BlockState s = level.getBlockState(m.set(x, y, z));
+            if (built.contains(m.asLong())) {
+                if (holds(s)) return;
+                PlayerBuilt.unmark(level, m);
+                built.remove(m.asLong());
+            }
+            if (s.isAir() || !s.getFluidState().isEmpty()) continue;
+            if (com.jeladastudios.ftsgeology.worldgen.TerrainProbe.isTreePart(s) || s.canBeReplaced()) {
+                level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                continue;
+            }
+            break;
+        }
+        // Lava in the vents along the ring.
+        double vent = Double.MAX_VALUE;
+        for (int i = 0; i < CalderaScene.VENTS; i++) {
+            double[] v = CalderaScene.vent(seed, i, scale, turn);
+            vent = Math.min(vent, Math.hypot(x + 0.5 - ox - v[0], z + 0.5 - oz - v[1]));
+        }
+        double pool = 34 + 10 * Math.sin(Math.atan2(z - oz, x - ox) * 5 + seed);
+        if (vent < pool) {
+            level.setBlock(m.set(x, y, z), Blocks.LAVA.defaultBlockState(), Block.UPDATE_CLIENTS);
+            // At the vent's throat the lava goes on down: a pipe of it to the conduit the magma rose by
+            // (ReliefMagma, under each of the ring's vents in Yellowstone's worlds), met within some fifty blocks.
+            if (vent < THROAT) {
+                boolean own = false;
+                for (int d = 1; d <= THROAT_DEPTH && !own; d++) {
+                    own = built.contains(BlockPos.asLong(x, y - d, z)) && holds(level.getBlockState(m.set(x, y - d, z)));
+                }
+                // Down through solid rock only: it stops at a cave or a room (open space), at anything with
+                // contents, in a box an addon keeps from the quakes, and never where a player has built under it.
+                for (int d = 1; d <= THROAT_DEPTH && !own; d++) {
+                    BlockState s = level.getBlockState(m.set(x, y - d, z));
+                    if (s.is(Blocks.LAVA) || s.is(Blocks.BEDROCK) || s.isAir() || s.hasBlockEntity()
+                            || !s.getFluidState().isEmpty()
+                            || com.jeladastudios.ftsgeology.quake.QuakeShelters.covers(level, m)) break;
+                    level.setBlock(m, Blocks.LAVA.defaultBlockState(), Block.UPDATE_CLIENTS);
+                }
+                return;
+            }
+            level.setBlock(m.set(x, y - 1, z), Blocks.MAGMA_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS);
+            return;
+        }
+        // Hot ash and pumice over the broken floor.
+        BlockState cover = vent < pool + 30 || rng.nextFloat() < 0.06f ? crust
+                : rng.nextFloat() < 0.5f ? tuff : com.jeladastudios.ftsgeology.registry.ModBlocks.VOLCANIC_ASH.get().defaultBlockState();
+        level.setBlock(m.set(x, y, z), cover.hasProperty(com.jeladastudios.ftsgeology.block.VolcanicAshBlock.LAYERS)
+                ? tuff : cover, Block.UPDATE_CLIENTS);
+        if (rng.nextFloat() < 0.5f) com.jeladastudios.ftsgeology.volcano.VolcanoEruption.layAsh(level, x, y, z, 1 + rng.nextInt(4));
+    }
+
+    /**
+     * A chunk sunk the rest of the way and floored at once, as the collapse left it: for land loaded after the eruption,
+     * {@code from} the jolts it had while the eruption ran, each column held before from where it stood. The columns
+     * still held after it ({@link #lower}).
+     */
+    static int[] sinkWhole(ServerLevel level, int cx, int cz, double ox, double oz, long seed, double scale, double turn,
+                           int from, int[] held) {
+        int[] still = lower(level, cx, cz, ox, oz, Math.max(0, Math.min(JOLTS, from)), JOLTS, scale, turn, held);
         floor(level, cx, cz, ox, oz, seed, scale, turn);
+        return still;
     }
 
     /**
@@ -300,34 +358,316 @@ public final class CalderaCollapse {
         if (chunk.setBlockState(at, to, true) != null) level.getChunkSource().blockChanged(at);
     }
 
-    /** Lets each column of a chunk down from where {@code from} jolts had left it to where {@code to} put it. */
-    private static void lower(ServerLevel level, int cx, int cz, double ox, double oz, int from, int to, double scale, double turn) {
+    /**
+     * Lets each column of a chunk down from where {@code from} jolts had left it to where {@code to} put it; a column
+     * of {@code held} (held at an earlier jolt, packed by {@link #pack}) from where it stood. The columns held now, with
+     * the jolts each has had, for the kept record (CalderaAftermath.holdColumns): looked at again later.
+     */
+    private static int[] lower(ServerLevel level, int cx, int cz, double ox, double oz, int from, int to, double scale,
+                               double turn, int[] held) {
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
         net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunk(cx, cz);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos(), s = new BlockPos.MutableBlockPos();
         int floor = level.getMinBuildHeight() + 2;
+        byte[] own = new byte[256];
+        java.util.Arrays.fill(own, (byte) -1);
+        for (int e : held) own[colOf(e)] = (byte) hadOf(e);
+        it.unimi.dsi.fastutil.ints.IntArrayList still = new it.unimi.dsi.fastutil.ints.IntArrayList();
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int col = dx << 4 | dz;
+                int had = own[col] >= 0 ? Math.min(own[col], from) : from;
+                int x = cx * 16 + dx, z = cz * 16 + dz;
+                double ring = inRing(x + 0.5 - ox, z + 0.5 - oz, scale, turn);
+                double rough = rough(x, z);
+                int k = sunk(ring, to, rough) - sunk(ring, had, rough);
+                if (k <= 0) continue;
+                int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
+                int root = rootOf(level, built, x, z, Math.max(floor, top - ROOT), top, k, s);
+                if (root == HELD) {
+                    still.add(pack(col, had));
+                    continue;
+                }
+                lowerColumn(level, chunk, x, z, root, top, k, m, s);
+            }
+        }
+        return still.toIntArray();
+    }
+
+    /** One column let down {@code k} blocks: everything from {@code root} to {@code top} takes what stood k over it. */
+    private static void lowerColumn(ServerLevel level, net.minecraft.world.level.chunk.LevelChunk chunk, int x, int z,
+                                    int root, int top, int k, BlockPos.MutableBlockPos m, BlockPos.MutableBlockPos s) {
+        for (int y = root; y <= top; y++) {
+            BlockState above = level.getBlockState(s.set(x, y + k, z));
+            BlockState here = level.getBlockState(m.set(x, y, z));
+            if (here == above || here.is(Blocks.BEDROCK)) continue;
+            move(level, chunk, m, here, above);
+        }
+        // The players' marks over the slab taken out go down with their blocks, lowest first so none lands on another
+        // not yet moved.
+        LongSet built = com.jeladastudios.ftsgeology.quake.PlayerBuilt.inChunk(level, x >> 4, z >> 4);
+        if (built != null && !built.isEmpty()) {
+            for (int y = root + k; y <= top + k; y++) {
+                long at = BlockPos.asLong(x, y, z);
+                if (built.contains(at)) com.jeladastudios.ftsgeology.quake.PlayerBuilt.move(level, at, new BlockPos(x, y - k, z));
+            }
+        }
+    }
+
+    // === Columns players have built in ================================================================================
+
+    /** {@link #rootFor}'s answer for a column a player's build holds where it stands. */
+    static final int HELD = Integer.MIN_VALUE;
+    /** Blocks of ground left over a player's mine or cellar when the column above it is let down. */
+    static final int UNDER = 4;
+
+    /**
+     * Whether a block a player's mark is on is still a build of theirs, one that holds its column up: PlayerBuilt keeps
+     * places, not blocks, and a mark outlives its block where the block went without a break (burnt, blown up, fallen,
+     * washed away, set by an addon or a fake player). Not air or a plant's or snow's place (what a block can be put
+     * into), not water or lava standing there, not fire, and not what the eruption itself laid: its ash, its hot crust.
+     */
+    static boolean holds(BlockState s) {
+        if (s.isAir() || s.canBeReplaced()) return false;
+        Block b = s.getBlock();
+        if (b instanceof net.minecraft.world.level.block.LiquidBlock || b instanceof net.minecraft.world.level.block.BaseFireBlock
+                || b == Blocks.BUBBLE_COLUMN) return false;
+        // A fluid with no block of its own round it (not a waterlogged stair or slab, which is a build).
+        if (!s.getFluidState().isEmpty()
+                && !s.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED)) return false;
+        return b != com.jeladastudios.ftsgeology.registry.ModBlocks.VOLCANIC_ASH.get()
+                && b != com.jeladastudios.ftsgeology.registry.ModBlocks.COOLING_LAVA_CRUST.get();
+    }
+
+    /**
+     * Where a column is let down from, given the heights of the players' blocks in it that hold ({@link #holds}):
+     * {@code root} where there are none between root and {@code top}; {@link #HELD} where one stands over the column's
+     * ground (a house, a path, a fence: left standing); and where the highest is under the ground (a mine, a cellar, a
+     * ladder down a shaft roofed over), {@link #UNDER} blocks over it, so the room is left as it was and the land over
+     * it still goes down, held only if that leaves fewer than {@code k} blocks to take out over it.
+     *
+     * @param ground the column's ground: its highest block that is not air, water, a plant, a tree, nor a player's
+     */
+    static int rootFor(int root, int ground, int top, int k, int[] marks, int n) {
+        int below = Integer.MIN_VALUE;
+        for (int i = 0; i < n; i++) {
+            int y = marks[i];
+            if (y < root || y > top) continue;
+            if (y > ground) return HELD;
+            below = Math.max(below, y);
+        }
+        if (below == Integer.MIN_VALUE) return root;
+        // Under the ground a build goes down with the land round it, as the ground sinks whole: the slab taken out is
+        // the column's lowest, under the mine or the cellar, which keeps its shape, its marks carried down with it
+        // (lowerColumn). Held only where a mark is in that lowest slab itself (round 260 owner: a mine's torch kept
+        // the whole column standing as a pillar over the sunk floor).
+        int lowest = Integer.MAX_VALUE;
+        for (int i = 0; i < n; i++) if (marks[i] >= root && marks[i] <= ground) lowest = Math.min(lowest, marks[i]);
+        return lowest >= root + k ? root : HELD;
+    }
+
+    /**
+     * {@link #rootFor} in the world: the marks between root and top read, those with no build under them any more
+     * dropped (here, from the copy, and from PlayerBuilt, so the chunk saves without them), the ground found under
+     * whatever stands on it.
+     */
+    private static int rootOf(ServerLevel level, LongSet built, int x, int z, int root, int top, int k, BlockPos.MutableBlockPos s) {
+        if (built.isEmpty()) return root;
+        int[] marks = null;
+        int n = 0;
+        for (int y = root; y <= top; y++) {
+            long at = BlockPos.asLong(x, y, z);
+            if (!built.contains(at)) continue;
+            if (!holds(level.getBlockState(s.set(x, y, z)))) {
+                PlayerBuilt.unmark(level, s);
+                built.remove(at);
+                continue;
+            }
+            if (marks == null) marks = new int[8];
+            else if (n == marks.length) marks = java.util.Arrays.copyOf(marks, 2 * n);
+            marks[n++] = y;
+        }
+        if (n == 0) return root;
+        return rootFor(root, groundOf(level, built, x, z, root, top, s), top, k, marks, n);
+    }
+
+    /**
+     * A column's ground for {@link #rootFor}: down from its top past air, water, plants, trees, fire, ash and the
+     * players' own blocks, the first block left; under {@code root} if there is none down to it.
+     */
+    private static int groundOf(ServerLevel level, LongSet built, int x, int z, int root, int top, BlockPos.MutableBlockPos s) {
+        for (int y = top - 1; y >= root; y--) {
+            if (built.contains(BlockPos.asLong(x, y, z))) continue;
+            if (cover(level.getBlockState(s.set(x, y, z)))) continue;
+            return y;
+        }
+        return root - 1;
+    }
+
+    /** What lies on a column's ground rather than being it: air, fluids, plants, trees, fire, the eruption's ash. */
+    private static boolean cover(BlockState s) {
+        return s.isAir() || !s.getFluidState().isEmpty() || s.canBeReplaced()
+                || com.jeladastudios.ftsgeology.worldgen.TerrainProbe.isTreePart(s)
+                || s.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock
+                || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.VOLCANIC_ASH.get());
+    }
+
+    /** A held column as kept: its place in the chunk ({@code dx << 4 | dz}) and the jolts it has had. */
+    static int pack(int col, int had) {
+        return (col & 0xFF) | (Math.max(0, Math.min(JOLTS, had)) << 8);
+    }
+
+    static int colOf(int packed) {
+        return packed & 0xFF;
+    }
+
+    static int hadOf(int packed) {
+        return (packed >> 8) & 0x3;
+    }
+
+    /**
+     * The completion pass: a chunk's held columns ({@link #lower}) looked at again, each let down from where it stood
+     * to where {@code to} jolts put the chunk round it, where nothing holds it now, and floored if the chunk was
+     * ({@code floored}) and the column is not already. The columns still held.
+     */
+    static int[] settle(ServerLevel level, int cx, int cz, double ox, double oz, long seed, double scale, double turn,
+                        int to, boolean floored, int[] held) {
+        if (held.length == 0) return held;
+        LongSet built = PlayerBuilt.inChunk(level, cx, cz);
+        net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunk(cx, cz);
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos(), s = new BlockPos.MutableBlockPos();
+        net.minecraft.util.RandomSource rng = level.getRandom();
+        int floor = level.getMinBuildHeight() + 2;
+        it.unimi.dsi.fastutil.ints.IntArrayList still = new it.unimi.dsi.fastutil.ints.IntArrayList();
+        for (int e : held) {
+            int col = colOf(e), had = hadOf(e);
+            if (had >= to) continue;
+            int x = cx * 16 + (col >> 4), z = cz * 16 + (col & 15);
+            double ring = inRing(x + 0.5 - ox, z + 0.5 - oz, scale, turn);
+            double rough = rough(x, z);
+            int k = sunk(ring, to, rough) - sunk(ring, had, rough);
+            if (k <= 0) continue;
+            int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
+            int root = rootOf(level, built, x, z, Math.max(floor, top - ROOT), top, k, s);
+            if (root == HELD) {
+                still.add(e);
+                continue;
+            }
+            lowerColumn(level, chunk, x, z, root, top, k, m, s);
+            if (floored && !floored(level, x, z, m)) floorColumn(level, built, x, z, ox, oz, seed, scale, turn, rng, m);
+        }
+        return still.toIntArray();
+    }
+
+    /**
+     * Whether a column wears the sunken floor's cover already (its ground tuff, hot crust, lava or the magma under a
+     * vent's lava): a column the floor was laid on before it was held only because of a mine under it.
+     */
+    private static boolean floored(ServerLevel level, int x, int z, BlockPos.MutableBlockPos m) {
+        int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+        for (int y = top; y > top - 8; y--) {
+            BlockState s = level.getBlockState(m.set(x, y, z));
+            if (s.is(Blocks.LAVA)) return true;
+            if (cover(s)) continue;
+            return flooredBy(s);
+        }
+        return false;
+    }
+
+    /** The blocks the sunken floor lays as its ground ({@link #floorColumn}). */
+    private static boolean flooredBy(BlockState s) {
+        return s.is(Blocks.TUFF) || s.is(Blocks.MAGMA_BLOCK) || s.is(Blocks.LAVA)
+                || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.COOLING_LAVA_CRUST.get());
+    }
+
+    // === Pillars left standing by an older jar ========================================================================
+
+    /** The least a column must stand over its neighbours to be a pillar left standing, blocks; and the least sinking. */
+    static final int PILLAR_LEAST = 3, PILLAR_SUNK = 4;
+    /** A column standing this far over the floor's depth above its neighbours is not one the collapse left: a spire. */
+    static final int PILLAR_MOST = DEPTH + 16;
+
+    /**
+     * How far a column stands over the median of its eight neighbours' ground, if it is a pillar the collapse left
+     * standing ({@code /geology yellowstone fixpillars}): at least seven tenths of how far the floor sank there
+     * ({@code sunk}), and never less than {@link #PILLAR_LEAST}; 0 if it is not one, or a ground round it is not known
+     * ({@code Integer.MIN_VALUE}). Two pillars side by side are each still found (the median is of the eight: five of
+     * them lower); a block of three by three is found from its corners inwards, a round at a time.
+     *
+     * @param grid ground heights, {@code w} a row, the column at {@code i, j} with a ring of neighbours round it
+     */
+    static int pillarDrop(int[] grid, int w, int i, int j, int sunk) {
+        if (sunk < PILLAR_SUNK) return 0;
+        int g = grid[i * w + j];
+        if (g == Integer.MIN_VALUE) return 0;
+        int[] n = new int[8];
+        int c = 0;
+        for (int di = -1; di <= 1; di++) {
+            for (int dj = -1; dj <= 1; dj++) {
+                if (di == 0 && dj == 0) continue;
+                int v = grid[(i + di) * w + j + dj];
+                if (v == Integer.MIN_VALUE) return 0;
+                n[c++] = v;
+            }
+        }
+        java.util.Arrays.sort(n);
+        int rise = g - Math.floorDiv(n[3] + n[4], 2);
+        if (rise > PILLAR_MOST) return 0;
+        return rise >= Math.max(PILLAR_LEAST, Math.ceil(0.7 * sunk)) ? rise : 0;
+    }
+
+    /** A column's ground for the pillars: down from its top past air, water, plants, trees and ash (not players' blocks). */
+    private static int surface(ServerLevel level, int x, int z, BlockPos.MutableBlockPos m) {
+        int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1, least = level.getMinBuildHeight();
+        for (int y = top; y > Math.max(least, top - 64); y--) {
+            if (cover(level.getBlockState(m.set(x, y, z)))) continue;
+            return y;
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    /**
+     * {@code /geology yellowstone fixpillars}, one chunk of a sunken floor (its ring loaded): each column standing as a
+     * pillar over the ground round it ({@link #pillarDrop}), its top not the floor's own cover, and not held by a
+     * player's build ({@link #rootFor}), let down to its neighbours' median ground the way a jolt lets it down, and
+     * floored. Reads the ground of the chunks round it (loaded) for its edge columns.
+     *
+     * @return {columns let down, columns left standing on a player's build}
+     */
+    static int[] fixPillars(ServerLevel level, int cx, int cz, double ox, double oz, long seed, double scale, double turn) {
+        final int w = 18;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos(), s = new BlockPos.MutableBlockPos();
+        int[] grid = new int[w * w];
+        for (int i = 0; i < w; i++) {
+            for (int j = 0; j < w; j++) grid[i * w + j] = surface(level, cx * 16 - 1 + i, cz * 16 - 1 + j, m);
+        }
+        LongSet built = PlayerBuilt.inChunk(level, cx, cz);
+        net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunk(cx, cz);
+        net.minecraft.util.RandomSource rng = level.getRandom();
+        int floor = level.getMinBuildHeight() + 2;
+        int lowered = 0, held = 0;
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int x = cx * 16 + dx, z = cz * 16 + dz;
                 double ring = inRing(x + 0.5 - ox, z + 0.5 - oz, scale, turn);
-                double rough = rough(x, z);
-                int k = sunk(ring, to, rough) - sunk(ring, from, rough);
+                if (ring >= 0.96) continue;
+                int i = dx + 1, j = dz + 1;
+                int k = pillarDrop(grid, w, i, j, sunk(ring, JOLTS, rough(x, z)));
                 if (k <= 0) continue;
+                // Its ground the floor's own: it went down with the rest (a crag, a cliff's corner), not a pillar.
+                if (flooredBy(level.getBlockState(m.set(x, grid[i * w + j], z)))) continue;
                 int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
-                int root = Math.max(floor, top - ROOT);
-                boolean player = false;
-                // A player's block, if one is still there (a razed one's mark may linger till its chunk is saved).
-                for (int y = root; y <= top && !player; y++) {
-                    player = built.contains(BlockPos.asLong(x, y, z)) && !level.getBlockState(s.set(x, y, z)).isAir();
+                int root = rootOf(level, built, x, z, Math.max(floor, top - ROOT), top, k, s);
+                if (root == HELD) {
+                    held++;
+                    continue;
                 }
-                if (player) continue;
-                for (int y = root; y <= top; y++) {
-                    BlockState above = level.getBlockState(s.set(x, y + k, z));
-                    BlockState here = level.getBlockState(m.set(x, y, z));
-                    if (here == above || here.is(Blocks.BEDROCK)) continue;
-                    move(level, chunk, m, here, above);
-                }
+                lowerColumn(level, chunk, x, z, root, top, k, m, s);
+                floorColumn(level, built, x, z, ox, oz, seed, scale, turn, rng, m);
+                grid[i * w + j] = surface(level, x, z, m);
+                lowered++;
             }
         }
+        return new int[]{lowered, held};
     }
 }

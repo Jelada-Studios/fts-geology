@@ -60,7 +60,7 @@ public final class PlayerBuilt {
     }
 
     /** A placed block moved: by liquefaction settling its column, say. */
-    static void move(ServerLevel level, long from, BlockPos to) {
+    public static void move(ServerLevel level, long from, BlockPos to) {
         LongSet set = PLACED.get(key(level, BlockPos.getX(from) >> 4, BlockPos.getZ(from) >> 4));
         if (set != null) {
             synchronized (set) {
