@@ -732,12 +732,30 @@ public final class WorldgenRevision {
     private static volatile int revision = CURRENT;
     /** The numbers under its revision the running world was made without (see {@link #ABSENT}); empty for older worlds. */
     private static volatile int[] without = ABSENT.clone();
+    /**
+     * Which changes the running world has, by number, worked out once whenever the revision is set: {@link #has} is asked
+     * for every block the rock is chosen for, and walking the missing numbers each time took some fifteen per cent of the
+     * generator's time under a pre-generator (round 260).
+     */
+    private static volatile boolean[] table = tableOf(CURRENT, ABSENT);
+
+    private static boolean[] tableOf(int r, int[] missing) {
+        boolean[] t = new boolean[Math.max(0, r) + 1];
+        java.util.Arrays.fill(t, true);
+        for (int n : missing) if (n >= 0 && n < t.length) t[n] = false;
+        return t;
+    }
+
+    private static void set(int r, int[] missing) {
+        revision = r;
+        without = missing;
+        table = tableOf(r, missing);
+    }
 
     /** Whether the world running is made with this change. */
     public static boolean has(int change) {
-        if (revision < change) return false;
-        for (int n : without) if (n == change) return false;
-        return true;
+        boolean[] t = table;
+        return change >= 0 && change < t.length && t[change];
     }
 
     public static int revision() {
@@ -746,14 +764,12 @@ public final class WorldgenRevision {
 
     /** For the unit tests: the revision a world in them is made with, so frozen numbers stay a revision's own. */
     public static void setForTests(int r) {
-        revision = r;
-        without = ABSENT.clone();
+        set(r, ABSENT.clone());
     }
 
     /** For the unit tests: a world's stamp as read from its file. */
     static void setForTests(int r, int[] missing) {
-        revision = r;
-        without = missing.clone();
+        set(r, missing.clone());
     }
 
     static final class Stamp extends SavedData {
@@ -791,8 +807,7 @@ public final class WorldgenRevision {
     /** Before the levels are made: from TerrainContext, with the rest of what the terrain needs to know. */
     static void open(MinecraftServer server) {
         if (!server.getWorldData().overworldData().isInitialized()) {
-            revision = CURRENT;
-            without = ABSENT.clone();
+            set(CURRENT, ABSENT.clone());
             RiverSystem.set(RiverSystem.forNewWorld());
             GeysersMod.LOGGER.info("A new world, made with worldgen revision {} and {} rivers", revision,
                     RiverSystem.current() == RiverSystem.Kind.STREAMS ? "Streams Reflowing's" : "the mod's own");
@@ -839,8 +854,7 @@ public final class WorldgenRevision {
                         + "(a copy is at {}). Stop the server and put back a readable copy of it.", file, failed.toString(), copy);
             }
         }
-        revision = r;
-        without = missing;
+        set(r, missing);
         RiverSystem.set(rivers);
     }
 
