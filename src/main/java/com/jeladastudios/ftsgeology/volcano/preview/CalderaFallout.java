@@ -530,8 +530,17 @@ public final class CalderaFallout {
     /** The same, past the columns already swept while the eruption ran ({@code swept}, or none). */
     static void sweepRest(ServerLevel level, int cx, int cz, double ox, double oz, double front, double turn,
                           java.util.BitSet swept, RandomSource rng) {
+        sweepRest(level, cx, cz, ox, oz, front, 1, turn, swept, rng);
+    }
+
+    /**
+     * The same for an eruption whose current's full reach is {@code full} (its space: a Plinian one's a third of the
+     * caldera's), so its rim, its bed's thinning and its felling band lie where the live sweep put them.
+     */
+    static void sweepRest(ServerLevel level, int cx, int cz, double ox, double oz, double front, double full, double turn,
+                          java.util.BitSet swept, RandomSource rng) {
         // Long after: the edge's fires long out, it is settled now.
-        sweep(level, cx, cz, ox, oz, front, 1, turn, swept != null ? swept : new java.util.BitSet(ALL), rng, true);
+        sweep(level, cx, cz, ox, oz, front, full, turn, swept != null ? swept : new java.util.BitSet(ALL), rng, true);
         slay(level, cx, cz, ox, oz, front, turn);
     }
 

@@ -7,10 +7,11 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.SavedData;
 
 /**
- * An eruption that is not kept with the world for its aftermath (a Plinian one: EruptionProfile.kept false), kept just
- * while its scene runs, so that a server stopped in the middle takes it up again where it was, its cloud, its bombs
- * and its current going on (a caldera's comes back through CalderaAftermath's record). One a level; the land it did
- * not reach while it ran is not finished after (its summit is: SummitBlast keeps its own record).
+ * An eruption whose scene is not taken up again from the aftermath's record (a Plinian one, and a caldera's not kept:
+ * EruptionProfile.resumesFromAftermath false), kept just while its scene runs, so that a server stopped in the middle
+ * takes it up again where it was, as what it is, its cloud, its bombs and its current going on (a caldera's comes back
+ * through CalderaAftermath's record). One a level. The land a Plinian one did not reach while it ran is finished after
+ * by CalderaAftermath, which keeps it too (plinianAftermath); its summit by SummitBlast, which keeps its own record.
  */
 final class LiveEruption {
     private LiveEruption() {}

@@ -15,11 +15,14 @@ package com.jeladastudios.ftsgeology.volcano.preview;
  * <p>Its bombs are the caldera's main blast's, carried over by the scaling that keeps a thrown body's arc the same
  * shape: their places times {@link #space}, their speeds times its square root, their flights as much shorter (the
  * ring vents' own bombs are not thrown, there being no ring). A Plinian eruption has no ring of vents, no caldera
- * floor sinking and no boiling ring, does not reach far villages, is not kept with the world to finish later, and its
- * pressure wave strips leaves, grass and snow near the summit and lays the trees there flat.</p>
+ * floor sinking and no boiling ring, does not reach far villages, and its pressure wave strips leaves, grass and snow
+ * near the summit and lays the trees there flat. Like the caldera's it is kept with the world to finish later
+ * ({@link #aftermath}): its current runs out far past any player's view, and the land it went over is given its share
+ * when it is loaded (CalderaAftermath). Only its scene, after a restart, is taken up again from LiveEruption's own
+ * record, not the aftermath's ({@link #resumesFromAftermath}).</p>
  */
 public record EruptionProfile(Kind kind, double space, double time, boolean ringVents, boolean collapse, boolean boil,
-                              boolean villages, boolean kept, double shockFell, double shockStrip, double shockReach,
+                              boolean villages, boolean aftermath, double shockFell, double shockStrip, double shockReach,
                               double shockHurt, float veil, double bombShare, double columnBase, double jetTop,
                               double lobeScale, double glowSlack) {
 
@@ -40,7 +43,16 @@ public record EruptionProfile(Kind kind, double space, double time, boolean ring
      * and the glow of its vent kept to its crater.
      */
     public static final EruptionProfile PLINIAN = new EruptionProfile(Kind.PLINIAN, 0.35, 0.4, false, false, false,
-            false, false, 150, 150, 350, 0.2, 0.3f, 0.6, 0.10, 0.5, 2.0, 40.0 / 350);
+            false, true, 150, 150, 350, 0.2, 0.3f, 0.6, 0.10, 0.5, 2.0, 40.0 / 350);
+
+    /**
+     * Whether a scene the server stopped in the middle of is taken up again from the aftermath's record
+     * (CalderaAftermath.resume): a caldera's only. That record knows nothing of a Plinian scene's vent drop or its bomb
+     * amount and would bring it back as a caldera's, ring, collapse and all; a Plinian one comes back from LiveEruption.
+     */
+    public boolean resumesFromAftermath() {
+        return aftermath && kind == Kind.CALDERA;
+    }
 
     public static EruptionProfile of(Kind kind) {
         return kind == Kind.PLINIAN ? PLINIAN : kind == Kind.SUMMIT ? summit(300) : CALDERA;

@@ -92,11 +92,14 @@ public final class CalderaPreview {
      * blown open, a column, an umbrella, its bombs, a current down its flanks: EruptionProfile.PLINIAN), searched for
      * off the server thread as {@code /geology find volcano} does, its summit blown off for good (SummitBlast);
      * {@code here [seconds]} at the ground where the command is given, for a shot anywhere, the land there left whole.
-     * Refused while an eruption runs in the level.
+     * Refused while an eruption runs in the level. {@code aftermath}: the eruption of the nearest blown summit kept
+     * with the world again, for one that ran with a jar that did not keep it (CalderaAftermath.repairPlinian).
      */
     public static LiteralArgumentBuilder<CommandSourceStack> plinian() {
         return Commands.literal("plinian").requires(s -> s.hasPermission(2))
                 .executes(ctx -> plinianNearest(ctx.getSource(), 0))
+                // A Plinian eruption run with a jar that did not keep it: kept again, its land finished after all.
+                .then(Commands.literal("aftermath").executes(ctx -> CalderaAftermath.repairPlinian(ctx.getSource())))
                 .then(Commands.argument("seconds", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0,
                                 EruptionProfile.PLINIAN.duration() / 20 - 1))
                         .executes(ctx -> plinianNearest(ctx.getSource(),
@@ -328,11 +331,12 @@ public final class CalderaPreview {
         // The fine ash it puts high into the air, which stays in the sky for weeks after the scene (AshVeil).
         AshVeil.begin(level, origin, now + profile.ignition(), profile.veil(), profile.duration() - profile.ignition());
         // Kept with the world, so the land nobody had loaded while it went on is given its share when it is loaded
-        // (a caldera's: a Plinian eruption's is not kept, and is not taken up again after a restart).
-        boolean kept = profile.kept() && CalderaAftermath.begin(level, packet);
-        // One not kept so (a caldera's with its impacts off too) is kept while it runs, to be taken up again after a
-        // restart.
-        if (kept) LiveEruption.end(level, null);
+        // (a caldera's, and a Plinian one's with plinianAftermath).
+        boolean kept = profile.aftermath() && CalderaAftermath.begin(level, packet);
+        // A caldera's kept so is taken up again after a restart from that record. Any other (a Plinian one's, kept or
+        // not, and a caldera's with its impacts off) is kept while it runs by LiveEruption, which knows its kind, its
+        // vent drop and its bombs, to be taken up again as what it is.
+        if (kept && profile.resumesFromAftermath()) LiveEruption.end(level, null);
         else LiveEruption.begin(level, packet);
         return origin;
     }
