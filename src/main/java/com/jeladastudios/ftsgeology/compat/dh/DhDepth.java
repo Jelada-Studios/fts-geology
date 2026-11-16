@@ -88,11 +88,15 @@ public final class DhDepth {
             if (texture == null || !texture.success || texture.payload == null || texture.payload <= 0) {
                 return none("no depth texture" + (texture != null && texture.message != null ? " (" + texture.message + ")" : ""));
             }
-            // The depth in the texture runs with 1/distance either way (whatever its clip range): only which end is near
-            // matters.
             float reversed = proxy.getDepthDirection() == EDhApiDepthDirection.REVERSE_Z ? 1f : 0f;
             float[] r = row;
             if (r == null) return none("its projection could not be read");
+            // Drawn reversed, it draws with a clip range of nought to one (that is what reversing is for), so its texture
+            // holds the clip depth itself; the shaders read a depth as the game's, the clip depth's half plus a half. Read
+            // that way, every far mountain came out nearer than the eye and the ash in front of it was wiped out: the
+            // cloud's foot ended in the air where Distant Horizons' terrain began behind it (round 260). The rows are
+            // turned so that the game's reading gives back the right distance: 2(az+b)/(cz+d) - 1.
+            if (reversed > 0) r = new float[]{2f * r[0] - r[2], 2f * r[1] - r[3], r[2], r[3]};
             state = "read, planes " + n + " to " + f + (reversed > 0 ? ", reversed" : "") + ", depth row " + r[0] + " " + r[1]
                     + " " + r[2] + " " + r[3];
             return new float[]{texture.payload, n, f, reversed, r[0], r[1], r[2], r[3]};
