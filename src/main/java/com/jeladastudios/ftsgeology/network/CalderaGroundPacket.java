@@ -13,8 +13,12 @@ import java.util.function.Supplier;
  * square of smooth country goes in about a byte a height. A height not worked out yet is CalderaGround.UNKNOWN; a
  * square is sent again once more of it is known.
  *
- * @param seed    the scene's seed, so the client knows which preview it belongs to
- * @param layer   which of the squares: 0 the near one, 1 the far one
+ * <p>The same square is sent for a small eruption's summit ({@link #SUMMIT}, volcano.SummitGround): the ground round
+ * the erupting mountain, out past where its bombs come down, so a hill out there past the chunks a player holds hides
+ * a bomb's trail behind it as the caldera's ground hides the great eruptions' bombs.</p>
+ *
+ * @param seed    the scene's seed, so the client knows which preview it belongs to; a summit's square, its key
+ * @param layer   which of the squares: 0 the near one, 1 the far one, {@link #SUMMIT} a small eruption's summit's
  * @param originX the vent's x, the square's middle
  * @param originZ the vent's z
  * @param cells   heights a side
@@ -25,6 +29,8 @@ public record CalderaGroundPacket(long seed, int layer, int originX, int originZ
 
     /** The most heights a side a packet is read with: no client makes room for more. */
     public static final int MOST_CELLS = 256;
+    /** The layer of a small eruption's summit's square. */
+    public static final int SUMMIT = 2;
 
     public static void encode(CalderaGroundPacket p, FriendlyByteBuf buf) {
         buf.writeLong(p.seed);
@@ -47,7 +53,7 @@ public record CalderaGroundPacket(long seed, int layer, int originX, int originZ
         int layer = buf.readByte();
         int ox = buf.readInt(), oz = buf.readInt();
         int cells = buf.readVarInt(), cell = buf.readVarInt();
-        if (cells < 1 || cells > MOST_CELLS || cell < 1 || layer < 0 || layer > 1) throw new IllegalArgumentException("caldera ground " + cells);
+        if (cells < 1 || cells > MOST_CELLS || cell < 1 || layer < 0 || layer > SUMMIT) throw new IllegalArgumentException("caldera ground " + cells);
         short[] heights = new short[cells * cells];
         int before = 0;
         for (int i = 0; i < heights.length; i++) {

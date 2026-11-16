@@ -13,9 +13,10 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * What the caldera preview's bombs and dust are hidden behind, on the client: the coarse ground round the vent the
- * server sends (CalderaGround, a near square and a wider far one, each sent again as more of it is worked out), the
- * loaded chunks' own heights where there are any, and the blocks right round the viewer.
+ * What the caldera preview's bombs and dust are hidden behind, on the client, and the small eruptions' bombs too
+ * (ClientVolcanoBombs): the coarse ground the server sends (CalderaGround round a caldera's vent, a near square and a
+ * wider far one, each sent again as more of it is worked out; SummitGround round an erupting summit, out past where
+ * its bombs come down), the loaded chunks' own heights where there are any, and the blocks right round the viewer.
  *
  * <p>The puffs are drawn after the level and tested against the depth the game leaves there; but Distant Horizons'
  * far terrain is not in that depth, and a shader pack may leave a depth of its own, so smoke kilometres off showed
@@ -27,6 +28,11 @@ import net.minecraft.world.phys.Vec3;
  * <p>The block-by-block walk is the dear part, so it is kept by direction while the eye stays put, and it stops where
  * the line has risen over every block near by (the top of the highest part of the chunks round the eye, found again
  * each time the eye moves).</p>
+ *
+ * <p>The squares are kept each by its own key (the caldera's seed and layer, a summit's place) and read finest first
+ * where no chunk is loaded: one ground, whichever eruption's bombs are tested against it, so the skyline and the walk
+ * are worked out once a tick for all of them. A caldera's squares go when its scene does or another's come; a summit's
+ * are kept, the last {@link #SUMMIT_SQUARES} of them, until the player leaves the world they were sent in.</p>
  */
 public final class ClientCalderaGround {
 
@@ -39,24 +45,51 @@ public final class ClientCalderaGround {
     /** Ground the heights do not show may stand this far over their highest, blocks. */
     private static final int HEADROOM = 48;
 
-    private static long seed = Long.MIN_VALUE;
-    /** The near square and the far one, each null till it comes. */
-    private static CalderaSight.Grid near, far;
-    /** Counts the squares come in, so what is drawn from them is made again when one does. */
+    /** One square of heights the server sent, by its key: its seed (a summit's, its place) and its layer. */
+    private record Square(long seed, int layer, int cell, CalderaSight.Grid grid) {}
+
+    /** The squares held, finest first (the near caldera square before its far one, a summit's before either). */
+    private static final java.util.List<Square> SQUARES = new java.util.ArrayList<>();
+    /** At most this many summits' squares are kept, the latest. */
+    private static final int SUMMIT_SQUARES = 4;
+    /** The caldera scene the caldera squares held are for. */
+    private static long calderaSeed = Long.MIN_VALUE;
+    /** The level the squares held were sent in: another (a world left, another dimension) has none of them. */
+    private static ClientLevel squaresLevel;
+    /** Counts the squares come in or gone, so what is drawn or read from them is made again when one does. */
     private static int version;
+    /** The game tick and level the ground was last ticked for: once a tick, whoever asks. */
+    private static long tickedAt = Long.MIN_VALUE;
+    private static ClientLevel tickedLevel;
 
     static int version() {
         return version;
     }
 
-    /** The ground's height the squares give here, the near one first; NaN where neither knows it. */
+    /**
+     * The ground's height a caldera's squares give here, the near one first; NaN where neither knows it. For the
+     * eruptions' clouds' coarse mask (ClientCalderaPreview.refreshCoarse), which lays its ground as it always has: a
+     * summit's square is for the bombs' sight lines.
+     */
     static double heightAt(double x, double z) {
-        CalderaSight.Grid n = near, f = far;
-        double h = n == null ? Double.NaN : n.at(x, z);
-        if (Double.isNaN(h) && f != null) h = f.at(x, z);
-        return h;
+        return heightAt(x, z, false);
     }
-    /** The highest either square knows, or Integer.MIN_VALUE. */
+
+    /** The ground's height the squares give here, the finest first, a summit's with them or not; NaN where none knows. */
+    private static double heightAt(double x, double z, boolean summits) {
+        for (int i = 0; i < SQUARES.size(); i++) {
+            Square s = SQUARES.get(i);
+            if (!summits && s.layer() == CalderaGroundPacket.SUMMIT) continue;
+            double h = s.grid().at(x, z);
+            if (!Double.isNaN(h)) return h;
+        }
+        return Double.NaN;
+    }
+    /**
+     * The highest any square knows while a caldera's are held (they reach some kilometres every way), or
+     * Integer.MIN_VALUE: a summit's square alone says nothing of the hills past it, and the line is then read up to the
+     * top of the world.
+     */
     private static int highest = Integer.MIN_VALUE;
 
     /** The near walk's answers by direction, for the eye where it was when they were found. */
@@ -70,12 +103,12 @@ public final class ClientCalderaGround {
     /**
      * The skyline round the eye (HorizonSight), two of them: the one answered from, read whole, and the one being read a
      * few directions a tick for where the eye is now. The answered one is kept until the new one is whole, so no puff
-     * falls back to the old test while a skyline is read again. With the scene and squares each was read for.
+     * falls back to the old test while a skyline is read again. With the squares each was read for.
      */
     private static com.jeladastudios.ftsgeology.volcano.preview.HorizonSight shown =
             new com.jeladastudios.ftsgeology.volcano.preview.HorizonSight(),
             reading = new com.jeladastudios.ftsgeology.volcano.preview.HorizonSight();
-    private static long shownSeed = Long.MIN_VALUE, readingSeed = Long.MIN_VALUE, shownSince, readingSince;
+    private static long shownSince, readingSince;
     private static int readingVersion = -1, shownVersion = -1;
     /**
      * How far the eye may move from where the skyline in use was read before another is read, blocks, along the ground and
@@ -116,42 +149,91 @@ public final class ClientCalderaGround {
 
     private ClientCalderaGround() {}
 
-    /** The heights of the preview with this seed have come. */
+    /**
+     * A square of heights has come: a caldera's (another scene's, and the last scene's go), or a summit's (the oldest
+     * of them going past {@link #SUMMIT_SQUARES}). One with the same key as one held takes its place.
+     */
     public static void receive(CalderaGroundPacket packet) {
-        if (packet.seed() != seed) {
-            seed = packet.seed();
-            near = null;
-            far = null;
+        ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
+        if (level != squaresLevel) {
+            SQUARES.clear();
+            calderaSeed = Long.MIN_VALUE;
+            squaresLevel = level;
         }
+        boolean summit = packet.layer() == CalderaGroundPacket.SUMMIT;
+        if (!summit && packet.seed() != calderaSeed) {
+            SQUARES.removeIf(s -> s.layer() != CalderaGroundPacket.SUMMIT);
+            calderaSeed = packet.seed();
+        }
+        SQUARES.removeIf(s -> s.seed() == packet.seed() && s.layer() == packet.layer());
         CalderaSight.Grid g = new CalderaSight.Grid(packet.originX(), packet.originZ(), packet.cells(), packet.cell(),
                 packet.heights());
-        if (packet.layer() == 0) near = g;
-        else far = g;
-        version++;
-        highest = Math.max(near == null ? Integer.MIN_VALUE : near.highest(),
-                far == null ? Integer.MIN_VALUE : far.highest());
+        SQUARES.add(new Square(packet.seed(), packet.layer(), packet.cell(), g));
+        if (summit) {
+            int summits = 0;
+            for (Square s : SQUARES) if (s.layer() == CalderaGroundPacket.SUMMIT) summits++;
+            for (int i = 0; i < SQUARES.size() && summits > SUMMIT_SQUARES; i++) {
+                if (SQUARES.get(i).layer() != CalderaGroundPacket.SUMMIT) continue;
+                SQUARES.remove(i--);
+                summits--;
+            }
+        }
+        // Finest first; as they came among the same.
+        SQUARES.sort(java.util.Comparator.comparingInt(Square::cell));
+        squaresChanged();
     }
 
+    /** The squares changed: counted, and the highest a caldera's say worked out again. */
+    private static void squaresChanged() {
+        version++;
+        boolean caldera = false;
+        int top = Integer.MIN_VALUE;
+        for (Square s : SQUARES) {
+            top = Math.max(top, s.grid().highest());
+            if (s.layer() != CalderaGroundPacket.SUMMIT) caldera = true;
+        }
+        highest = caldera ? top : Integer.MIN_VALUE;
+    }
+
+    /** The caldera scene is over or the player left it: its squares go, and the walk and the skyline start again. */
     static void clear() {
-        seed = Long.MIN_VALUE;
-        near = null;
-        far = null;
-        highest = Integer.MIN_VALUE;
+        SQUARES.removeIf(s -> s.layer() != CalderaGroundPacket.SUMMIT);
+        calderaSeed = Long.MIN_VALUE;
+        squaresChanged();
         NEAR_SIGHT.clear();
         nearX = Double.NaN;
         nearCeiling = Integer.MAX_VALUE;
         shown.restart(Double.NaN, 0, 0);
         reading.restart(Double.NaN, 0, 0);
-        shownSeed = Long.MIN_VALUE;
-        readingSeed = Long.MIN_VALUE;
+        tickedAt = Long.MIN_VALUE;
+    }
+
+    /** The player left the world: every square goes, the summits' too. */
+    static void forgetAll() {
+        clear();
+        SQUARES.clear();
+        squaresLevel = null;
+        tickedLevel = null;
+        squaresChanged();
     }
 
     /**
      * Once a tick: the near walk's answers are kept while the eye stays within a block, and for a second at most; when
-     * they are thrown away, the highest block round the eye is found again.
+     * they are thrown away, the highest block round the eye is found again. Asked again in the same tick (the caldera's
+     * bombs and the small eruptions' both test against this ground), it does nothing more.
      */
-    static void tick(ClientLevel level, Vec3 eye, long gameTime, long sceneSeed) {
-        tickHorizon(level, eye, gameTime, sceneSeed);
+    static void tick(ClientLevel level, Vec3 eye, long gameTime) {
+        if (gameTime == tickedAt && level == tickedLevel) return;
+        tickedAt = gameTime;
+        tickedLevel = level;
+        if (level != squaresLevel && squaresLevel != null) {
+            // Another world: the squares were the last one's.
+            SQUARES.clear();
+            calderaSeed = Long.MIN_VALUE;
+            squaresLevel = null;
+            squaresChanged();
+        }
+        tickHorizon(level, eye, gameTime);
         double dx = eye.x - nearX, dy = eye.y - nearY, dz = eye.z - nearZ;
         if (Double.isNaN(nearX) || dx * dx + dy * dy + dz * dz > 0.75 * 0.75 || gameTime - nearSince >= 20
                 || gameTime < nearSince) {
@@ -168,24 +250,23 @@ public final class ClientCalderaGround {
      * Reads the skyline a few directions a tick: again from the start when the eye has moved, the squares of heights
      * have come in, or it is some seconds old (the loaded ground changes, a bomb's crater, a chunk come in).
      */
-    private static void tickHorizon(ClientLevel level, Vec3 eye, long gameTime, long sceneSeed) {
-        // The one in use is due another when the eye has moved off it, the squares or the scene changed, or it is old.
+    private static void tickHorizon(ClientLevel level, Vec3 eye, long gameTime) {
+        // The one in use is due another when the eye has moved off it, the squares changed, or it is old.
         boolean due = Double.isNaN(shown.eyeX()) || moved(shown, eye, HORIZON_MOVE, HORIZON_CLIMB)
-                || sceneSeed != shownSeed || version != shownVersion || gameTime - shownSince >= HORIZON_KEEP
+                || version != shownVersion || gameTime - shownSince >= HORIZON_KEEP
                 || gameTime < shownSince;
         if (!due) return;
         // The one being read is begun again only when it was read for somewhere else than near the eye, or for other
         // squares: an eye that keeps moving still gets one whole, a little behind it.
         boolean restart = Double.isNaN(reading.eyeX())
                 || moved(reading, eye, HORIZON_TRUSTED / 2, HORIZON_TRUSTED_CLIMB / 2)
-                || sceneSeed != readingSeed || version != readingVersion || gameTime < readingSince;
+                || version != readingVersion || gameTime < readingSince;
         if (restart) {
             reading.restart(eye.x, eye.y, eye.z);
-            readingSeed = sceneSeed;
             readingVersion = version;
             readingSince = gameTime;
         }
-        HEIGHTS.use(level, sceneSeed);
+        HEIGHTS.use(level);
         HEIGHTS.counting = true;
         long t0 = System.nanoTime();
         try {
@@ -203,11 +284,9 @@ public final class ClientCalderaGround {
             com.jeladastudios.ftsgeology.volcano.preview.HorizonSight t = shown;
             shown = reading;
             reading = t;
-            shownSeed = readingSeed;
             shownVersion = readingVersion;
             shownSince = readingSince;
             reading.restart(Double.NaN, 0, 0);
-            readingSeed = Long.MIN_VALUE;
         }
     }
 
@@ -243,8 +322,8 @@ public final class ClientCalderaGround {
      * The ground's top at a column, as a heightmap has it: the loaded chunk's own where it is loaded, the coarse
      * ground's elsewhere; NaN where neither is known.
      */
-    static double ground(ClientLevel level, long sceneSeed, double x, double z) {
-        HEIGHTS.use(level, sceneSeed);
+    static double ground(ClientLevel level, double x, double z) {
+        HEIGHTS.use(level);
         return HEIGHTS.at(x, z);
     }
 
@@ -253,20 +332,20 @@ public final class ClientCalderaGround {
      *
      * @param radius how far the puff reaches each way from the point, blocks
      */
-    static float sight(ClientLevel level, long sceneSeed, Vec3 eye, double x, double y, double z, double radius) {
+    static float sight(ClientLevel level, Vec3 eye, double x, double y, double z, double radius) {
         double dx = x - eye.x, dy = y - eye.y, dz = z - eye.z;
         double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (length < 1) return 1;
         float walk = nearSight(level, eye, dx / length, dy / length, dz / length, length);
         if (walk <= 0) return 0;
-        // The skyline read round the eye, where it answers for this eye's scene: the eye it was read from moves less than
-        // a few blocks before it is read again.
-        if (sceneSeed == shownSeed && shown.complete() && !moved(shown, eye, HORIZON_TRUSTED, HORIZON_TRUSTED_CLIMB)) {
+        // The skyline read round the eye, where it answers: the eye it was read from moves less than a few blocks before
+        // it is read again.
+        if (shown.complete() && !moved(shown, eye, HORIZON_TRUSTED, HORIZON_TRUSTED_CLIMB)) {
             float past = shown.visibility(x, y, z, radius, eye.x, eye.y, eye.z);
             if (!Float.isNaN(past)) return walk * past;
         }
-        HEIGHTS.use(level, sceneSeed);
-        boolean known = sceneSeed == seed && highest != Integer.MIN_VALUE;
+        HEIGHTS.use(level);
+        boolean known = highest != Integer.MIN_VALUE;
         double ceiling = known ? highest + HEADROOM : level.getMaxBuildHeight();
         return walk * CalderaSight.visibility(HEIGHTS, ceiling, eye.x, eye.y, eye.z, x, y, z, NEAR, radius);
     }
@@ -329,18 +408,15 @@ public final class ClientCalderaGround {
     }
 
     /**
-     * The heights the line is read against: a loaded chunk's own, else the near square's, else the far one's. (Distant
-     * Horizons' far ground was tried in round 259: asked on the render thread, its column reads froze the client.)
+     * The heights the line is read against: a loaded chunk's own, else the finest square's that covers the point.
+     * (Distant Horizons' far ground was tried in round 259: asked on the render thread, its column reads froze the
+     * client.)
      */
     private static final class Heights implements CalderaSight.Ground {
         ClientLevel level;
-        CalderaSight.Grid near, far;
 
-        void use(ClientLevel level, long sceneSeed) {
+        void use(ClientLevel level) {
             this.level = level;
-            boolean ours = sceneSeed == seed;
-            this.near = ours ? ClientCalderaGround.near : null;
-            this.far = ours ? ClientCalderaGround.far : null;
         }
 
         /** Whether what is read is counted for the timings line: while the skyline is read. */
@@ -353,8 +429,8 @@ public final class ClientCalderaGround {
                 if (counting) fromLoaded++;
                 return level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
             }
-            double g = near == null ? Double.NaN : near.at(x, z);
-            if (Double.isNaN(g) && far != null) g = far.at(x, z);
+            // The squares sent in another world are not this one's.
+            double g = level == squaresLevel ? heightAt(x, z, true) : Double.NaN;
             if (counting) {
                 if (Double.isNaN(g)) fromNone++;
                 else fromGrid++;

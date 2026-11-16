@@ -181,6 +181,8 @@ public final class ClientCalderaPreview {
         java.util.Arrays.fill(summit, null);
         releaseDepth();
         ClientCalderaBombs.clear();
+        ClientVolcanoBombs.clear();
+        ClientCalderaGround.forgetAll();
     }
 
     /** The bombs' trails and the wave's dust, a game tick at a time. */
@@ -230,9 +232,26 @@ public final class ClientCalderaPreview {
 
     @SubscribeEvent
     public static void render(RenderLevelStageEvent event) {
-        if (AshDebug.off(16)) return;
         stageDepth = 0;
         maskFresh = false;
+        if (!AshDebug.off(16)) renderClouds(event);
+        // The small eruptions' bombs, after any cloud of this stage: over the ash, as the caldera's bombs are.
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) ClientVolcanoBombs.render(event);
+    }
+
+    /**
+     * The level's depth as drawn, for puffs drawn after the level (ClientVolcanoBombs): the copy a cloud took this
+     * stage, else one taken now, once a frame however many ask; 0 where none can be taken. Only in the late stage.
+     */
+    static int sceneDepthNow() {
+        if (stageDepth != 0) return stageDepth;
+        RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+        if (main.getDepthTextureId() <= 0) return 0;
+        stageDepth = snapshotDepth(main);
+        return stageDepth;
+    }
+
+    private static void renderClouds(RenderLevelStageEvent event) {
         boolean late = event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL;
         if (active != null) {
             draw(event, active, -1, true);
