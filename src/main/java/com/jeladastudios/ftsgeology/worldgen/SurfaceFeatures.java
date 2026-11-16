@@ -483,6 +483,8 @@ public final class SurfaceFeatures {
      * whichever of two chunks is built first the same one of their springs stands. The ground is asked only then.
      */
     private static void spacedSpring(ServerLevel level, ChunkPos cp, double springChance, boolean basin) {
+        // The spacing keeps out a good share of the springs rolled: more are rolled for it (round 260).
+        springChance = Math.min(0.95, springChance * SPACED_CHANCE);
         long seed = level.getSeed();
         if (!(SpringClaims.roll(seed, cp.x, cp.z) < springChance)) return;
         SpringClaims.Chunks chunks = claimChunks(level);
@@ -561,6 +563,8 @@ public final class SurfaceFeatures {
      */
     /** The chance of a hot spring, and of a cored geyser, a chunk has in the middle of a Yellowstone geyser basin. */
     static final double YELLOWSTONE_SPRINGS = 0.3, YELLOWSTONE_GEYSERS = 0.55;
+    /** How many more springs are rolled where they are spaced (SPRING_SPACING), for those the spacing keeps out. */
+    static final double SPACED_CHANCE = 1.5;
 
     /**
      * A spring in one of Yellowstone's basins: small pools mostly (stage two, now and then three), so the named great
