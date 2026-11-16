@@ -260,11 +260,13 @@ public final class VolcanoBuilder {
      * whether the column is in its crater, the surface of the lake a dead crater holds there (MIN_VALUE where none) and
      * whether its ground is bare: crater and rim, young lava, a dry highland shield's flank or thick fresh tephra, as
      * {@link VolcanoGround} lays them; and whether the column is past the cone on its apron, which keeps the rivers'
-     * channels through it.
+     * channels through it. In a world made since CRATER_LAKES, whether a dead crater's lake is frozen over at the column,
+     * and the block its top shows as the chunks lay it: the ice, snow or packed ice of a frozen lake, the gravel, black
+     * sand and tuff of its shelf and strand, a cinder cone's scoria; null where the map's own choice stands.
      */
-    public record MapCone(int top, boolean crater, int lake, boolean bare, boolean apron, boolean cold) {
+    public record MapCone(int top, boolean crater, int lake, boolean bare, boolean apron, boolean cold, boolean iced, String face) {
         MapCone(int top, boolean crater, int lake, boolean bare, boolean apron) {
-            this(top, crater, lake, bare, apron, false);
+            this(top, crater, lake, bare, apron, false, false, null);
         }
     }
 
@@ -297,7 +299,22 @@ public final class VolcanoBuilder {
         boolean crater = dist <= craterEdge(c, ang);
         boolean live = c.activity != VolcanoActivity.EXTINCT;
         boolean bare = VolcanoGround.bare(c, x, z, top) || VolcanoGround.bareFlank(c) || VolcanoGround.tephra(c, x, z) > MAP_ASH;
-        return new MapCone(top, crater, crater && !live ? craterLakeY(c) : Integer.MIN_VALUE, bare, false, DormantCrater.applies(c));
+        int lake = crater && !live ? craterLakeY(c) : Integer.MIN_VALUE;
+        // A dead crater's lake as the chunks lay it (CRATER_LAKES): its ice and snow, its shelf and strand.
+        boolean iced = false;
+        String face = null;
+        if (lake != Integer.MIN_VALUE && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CRATER_LAKES)) {
+            iced = top < lake && craterLakeIced(level, c);
+            net.minecraft.world.level.block.state.BlockState shown = iced
+                    ? lakeIce(CraterLake.ice(lakeOf(c), x, z, ang, lake - top))
+                    : craterSkin(c, x, z, top, dist, ang, null);
+            if (shown != null) {
+                var key = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(shown.getBlock());
+                face = key == null ? null : key.toString();
+            }
+        }
+        return new MapCone(top, crater, lake, bare, false, DormantCrater.applies(c), iced, face);
     }
 
     /** Forgets the map's plans: the server is stopping, and the next world may be another. */
@@ -517,7 +534,7 @@ public final class VolcanoBuilder {
             job.add(lvl -> DormantCrater.vents(lvl, c));
         }
         if (DormantCrater.applies(c)) {
-            int across = (int) Math.ceil(c.craterR * 1.3);
+            int across = DormantCrater.dressReach(c);
             for (int dx = -across; dx <= across; dx++) {
                 final int row = dx;
                 job.add(lvl -> DormantCrater.dressRow(lvl, c, row));
@@ -561,16 +578,20 @@ public final class VolcanoBuilder {
     static void collectCalderaLake(ServerLevel level, Ctx c) {
         int r = (int) Math.ceil(c.lakeR) + 1;
         int lx = (int) Math.round(c.lakeX), lz = (int) Math.round(c.lakeZ);
+        // A sleeping caldera's pool has sunk into a pit of its own (CRATER_LAKES): each crust cell goes down with it, and
+        // it is the sunk cell that is listed, for the seal and for the lava when it wakes.
+        int pit = DormantCrater.pitDepth(c);
         for (int dx = -r; dx <= r; dx++) {
             for (int dz = -r; dz <= r; dz++) {
                 if (!inLake(c, lx + dx, lz + dz)) continue;
                 BlockPos p = new BlockPos(lx + dx, c.calderaFloorY - 1, lz + dz);
                 // A dormant lake was laid as crust, so it is listed by its shape for the seal.
                 if (c.activity == VolcanoActivity.DORMANT || level.getBlockState(p).getFluidState().is(FluidTags.LAVA)) {
-                    c.molten.add(p);
+                    c.molten.add(pit > 0 ? DormantCrater.sink(level, p, pit) : p);
                 }
             }
         }
+        if (pit > 0) DormantCrater.wallPit(level, c, pit);
     }
 
     /** True when every chunk within {@code radius} blocks is loaded. */

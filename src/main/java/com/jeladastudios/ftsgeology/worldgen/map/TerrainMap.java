@@ -250,6 +250,16 @@ public final class TerrainMap {
         if (top < sea - 1) water = sea;
         // A dead crater holds a lake.
         if (cone != null && cone.lake() != Integer.MIN_VALUE && cone.lake() > top) water = cone.lake() + 1;
+        // Over the snow line frozen (CRATER_LAKES): the far view shows its ice and drifted snow at the water's top as the
+        // chunks lay them, not open water, nor one flat white plate.
+        boolean frozen = cone != null && cone.iced() && cone.face() != null && cone.lake() != Integer.MIN_VALUE && cone.lake() > top;
+        if (frozen) {
+            top = clamp(cone.lake());
+            ground = cone.lake() + 0.5;
+            water = Float.NaN;
+        }
+        // The shelf, strand and cinder cone of a dead crater's lake (CRATER_LAKES), as the chunks lay them.
+        String craterFace = cone != null && cone.lake() != Integer.MIN_VALUE ? cone.face() : null;
         // A cone buries the country it is built over, its rivers and lakes with it; its apron leaves the rivers their channels.
         if ((cone == null || cone.apron()) && RiverNetwork.ready()) {
             RiverNetwork.At a = RiverNetwork.at(x, z);
@@ -271,8 +281,11 @@ public final class TerrainMap {
                 .map(r -> r.location().getPath()).orElse("");
         boolean wet = !Float.isNaN(water) && water > top + 1;
         String surface, soil = "minecraft:dirt", cover = null;
-        if (wet) {
-            surface = water - top > 6 ? "minecraft:gravel" : "minecraft:sand";
+        if (frozen) {
+            surface = cone.face();
+            soil = "minecraft:ice";
+        } else if (wet) {
+            surface = craterFace != null ? craterFace : water - top > 6 ? "minecraft:gravel" : "minecraft:sand";
             soil = surface;
         } else if (cone != null && cone.crater() && cone.lake() == Integer.MIN_VALUE && !cone.cold()) {
             // A live crater is hot rock, snow line or not.
@@ -284,6 +297,9 @@ public final class TerrainMap {
             String face = Double.isNaN(tan) ? null : faceOr(x, z, tan, null);
             surface = face != null ? face : bareRock(x, z, top);
             soil = "minecraft:stone";
+        } else if (craterFace != null) {
+            surface = craterFace;
+            soil = "minecraft:tuff";
         } else if (cone != null && cone.bare()) {
             // A volcano's bare ground: its crater, young lava and fresh ash, where nothing grows yet.
             surface = cone.crater() ? "minecraft:basalt" : "fts_geology:volcanic_black_sand";

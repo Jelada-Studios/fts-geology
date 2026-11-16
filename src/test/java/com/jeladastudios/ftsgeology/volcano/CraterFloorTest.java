@@ -129,6 +129,76 @@ class CraterFloorTest {
     }
 
     @Test
+    void aRoundFloorIsTheOneItAlwaysWas() {
+        // CRATER_LAKES gave the floor an outline of its own; a stratovolcano's stays the circle it was, to the block.
+        for (int i = 0; i < 30; i++) {
+            int poolR = 2 + i % 20;
+            CraterFloor.Shape s = crater(i, poolR, 6 + i % 9);
+            assertTrue(!s.lobed());
+            assertEquals(poolR + 1.0, s.edge(1.234));
+            for (int dx = -poolR - 3; dx <= poolR + 3; dx++) {
+                for (int dz = -poolR - 3; dz <= poolR + 3; dz++) {
+                    assertEquals(dx * dx + dz * dz <= (poolR + 1) * (poolR + 1), CraterFloor.inLake(s, dx, dz));
+                }
+            }
+        }
+    }
+
+    @Test
+    void aSleepingShieldsOrCalderasPitIsThreeToSixDeep() {
+        int[] seen = new int[CraterFloor.PIT_DEEPEST + 1];
+        for (int i = 0; i < 400; i++) {
+            int d = CraterFloor.pitDepth(1000 + i * 7919, -4000 + i * 104729);
+            assertTrue(d >= CraterFloor.PIT_SHALLOWEST && d <= CraterFloor.PIT_DEEPEST, "a pit " + d + " deep");
+            assertEquals(d, CraterFloor.pitDepth(1000 + i * 7919, -4000 + i * 104729));
+            seen[d]++;
+        }
+        for (int d = CraterFloor.PIT_SHALLOWEST; d <= CraterFloor.PIT_DEEPEST; d++) assertTrue(seen[d] > 40, "depth " + d + " seen " + seen[d]);
+    }
+
+    @Test
+    void aShieldsPitFollowsItsLakesLobes() {
+        for (int i = 0; i < 30; i++) {
+            int radius = 8 + i % 25, depth = CraterFloor.PIT_SHALLOWEST + 1 + i % 4;
+            double p2 = i * 0.71, p5 = i * 1.93;
+            CraterFloor.Shape s = CraterFloor.lobed(5000 + i * 331, 700 - i * 977, radius, 0.38, p2, 0.20, p5, depth);
+            int reach = (int) Math.ceil(s.reach()) + 3;
+            assertTrue(s.reach() >= radius * 1.57);
+            for (int dx = -reach; dx <= reach; dx++) {
+                for (int dz = -reach; dz <= reach; dz++) {
+                    double ang = Math.atan2(dz, dx), d = Math.hypot(dx, dz);
+                    // The lake's own outline, as VolcanoSummit.carveLavaLake cuts it.
+                    double rr = radius * (1.0 + 0.38 * Math.sin(2 * ang + p2) + 0.20 * Math.sin(5 * ang + p5));
+                    if (d <= rr - 1e-6) assertTrue(CraterFloor.inLake(s, dx, dz), "a cell of the lake off its floor");
+                    if (d > rr + 1e-6) assertTrue(!CraterFloor.inLake(s, dx, dz), "a cell of the wall on the floor");
+                    int rise = CraterFloor.rise(s, dx, dz);
+                    assertTrue(rise >= 0 && rise <= Math.max(1, depth - CraterFloor.RIM_CLEAR), "rise " + rise + " in a pit " + depth + " deep");
+                    if (!CraterFloor.inLake(s, dx, dz)) assertEquals(0, rise);
+                    int cap = CraterFloor.cap(s, dx, dz);
+                    assertTrue(cap >= 1, "the wall cut to the floor");
+                    if (d < 0.75 * s.edge(ang)) assertEquals(Integer.MAX_VALUE, cap);
+                }
+            }
+        }
+    }
+
+    @Test
+    void aCalderasPitCoversItsPool() {
+        for (int i = 0; i < 30; i++) {
+            double lakeR = 3.2 + i * 0.37;
+            CraterFloor.Shape s = CraterFloor.ring(-900 + i * 613, 300 + i * 271, lakeR, 5);
+            int r = (int) Math.ceil(lakeR) + 3;
+            for (int dx = -r; dx <= r; dx++) {
+                for (int dz = -r; dz <= r; dz++) {
+                    double d = Math.hypot(dx, dz);
+                    if (d <= lakeR + 1.0) assertTrue(CraterFloor.inLake(s, dx, dz), "the pool off its pit's floor at " + d);
+                    else assertTrue(!CraterFloor.inLake(s, dx, dz));
+                }
+            }
+        }
+    }
+
+    @Test
     void theWallIsRoughenedAndTheLakeAndTheFlankAreNot() {
         int up = 0, down = 0;
         for (int i = 0; i < 20; i++) {

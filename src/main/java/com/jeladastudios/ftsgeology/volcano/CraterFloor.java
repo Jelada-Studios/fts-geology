@@ -46,12 +46,41 @@ final class CraterFloor {
      * @param fans    how many talus fans stand round the wall
      * @param phase   where round the wall the first stands
      * @param tallest the most any column may rise
+     * @param edgeR   how far its level floor reaches, the lake and the ring of shore round it: {@code poolR + 1} for a
+     *                stratovolcano's round lake; a shield's lobed lake and a caldera's pool have their own (CRATER_LAKES)
+     * @param lobe2,phase2,lobe5,phase5 how far that edge lobes out twice and five times round, as shares of it, and
+     *                where; nothing for a round one
      */
-    record Shape(int cx, int cz, int poolR, double swell, int fans, double phase, int tallest) {
+    record Shape(int cx, int cz, int poolR, double swell, int fans, double phase, int tallest,
+                 double edgeR, double lobe2, double phase2, double lobe5, double phase5) {
 
         /** The most blocks any column of it stands over the crust. */
         int highest() {
             return Math.min(tallest, Math.max(RISE_TALLEST, TALUS_TALLEST) + 1);
+        }
+
+        /** Whether its edge lobes round the circle, as a shield's lava lake does. */
+        boolean lobed() {
+            return lobe2 != 0.0 || lobe5 != 0.0;
+        }
+
+        /**
+         * How far its level floor reaches on a bearing: the same all the way round for a round one, which is
+         * {@code poolR + 1} to the block for a stratovolcano's, so its floor is what it always was.
+         */
+        double edge(double ang) {
+            if (!lobed()) return edgeR;
+            return edgeR * (1.0 + lobe2 * Math.sin(2 * ang + phase2) + lobe5 * Math.sin(5 * ang + phase5));
+        }
+
+        /** The farthest its edge reaches on any bearing. */
+        double reach() {
+            return edgeR * (1.0 + Math.abs(lobe2) + Math.abs(lobe5));
+        }
+
+        /** How far its edge reaches on the bearing of a column. */
+        double edgeAt(int dx, int dz) {
+            return lobed() ? edge(Math.atan2(dz, dx)) : edgeR;
         }
     }
 
@@ -62,7 +91,41 @@ final class CraterFloor {
         // raised others whole. Never so small that they read as speckle.
         double swell = Math.max(5.0, Math.min(11.0, poolR * (0.26 + 0.1 * unit(h))));
         return new Shape(cx, cz, poolR, swell, 2 + (int) Math.floorMod(h >>> 9, 3), unit(h >>> 48) * Math.PI * 2,
-                Math.max(1, depth - RIM_CLEAR));
+                Math.max(1, depth - RIM_CLEAR), poolR + 1.0, 0.0, 0.0, 0.0, 0.0);
+    }
+
+    /**
+     * A sleeping shield's drained lake (CRATER_LAKES): its floor the lobed outline its lava lake had, {@code radius}
+     * lobed out by {@code lobe2} twice round and {@code lobe5} five times round, and {@code depth} blocks from that floor
+     * up to the summit round it. The ring of rim the lake had is the floor's shore now.
+     */
+    static Shape lobed(int cx, int cz, int radius, double lobe2, double phase2, double lobe5, double phase5, int depth) {
+        Shape round = of(cx, cz, Math.max(2, radius - 1), depth);
+        return new Shape(cx, cz, round.poolR(), round.swell(), round.fans(), round.phase(), round.tallest(),
+                Math.max(2.0, radius), lobe2, phase2, lobe5, phase5);
+    }
+
+    /**
+     * A sleeping caldera's sunken pool (CRATER_LAKES): a round crust of {@code radius}, not a whole number of blocks,
+     * with a ring of shore round it, {@code depth} blocks under the caldera's floor.
+     */
+    static Shape ring(int cx, int cz, double radius, int depth) {
+        Shape round = of(cx, cz, Math.max(2, (int) Math.floor(radius)), depth);
+        return new Shape(cx, cz, round.poolR(), round.swell(), round.fans(), round.phase(), round.tallest(),
+                Math.max(2.0, radius) + 1.0, 0.0, 0.0, 0.0, 0.0);
+    }
+
+    /** The least and most a sleeping shield's or caldera's lake has sunk under where it stood (CRATER_LAKES), blocks. */
+    static final int PIT_SHALLOWEST = 3, PIT_DEEPEST = 6;
+
+    /**
+     * How far a sleeping shield's or caldera's lake has drained down under where it stood, by the place: a pit crater,
+     * as on Kilauea and the summit pits of the other Hawaiian shields, where the lava withdrew and the floor sank after
+     * it.
+     */
+    static int pitDepth(int cx, int cz) {
+        long h = mix(cx * 0x2545F4914F6CDD1DL ^ cz * 0x9E3779B97F4A7C15L ^ 0x51DE11L);
+        return PIT_SHALLOWEST + (int) Math.floorMod(h >>> 17, PIT_DEEPEST - PIT_SHALLOWEST + 1);
     }
 
     /** How many blocks stand on the crust at a column, {@code dx}, {@code dz} from the crater's middle. */
@@ -105,14 +168,15 @@ final class CraterFloor {
         // Fans: tall and wide at some bearings, next to nothing between them.
         double fan = fan(s, ang);
         double width = 1.2 + s.poolR * TALUS_WIDTH * fan, tall = 1.0 + (TALUS_TALLEST - 1) * fan;
-        double in = (s.poolR + 1.0 - d) / width;
+        double in = (s.edge(ang) - d) / width;
         double h = in >= 1 ? 0 : tall * Math.pow(1.0 - Math.max(0.0, in), 1.4) + 0.4 * ValueNoise.noise(at, az, 3.0);
         return (int) Math.max(0, Math.min(Math.min(s.tallest, TALUS_TALLEST), Math.round(h)));
     }
 
     /** The crusted lake and the ring of shore round it: the level ground the funnel's walls stand on. */
     static boolean inLake(Shape s, int dx, int dz) {
-        return dx * dx + dz * dz <= (s.poolR + 1) * (s.poolR + 1);
+        double e = s.edgeAt(dx, dz);
+        return dx * dx + dz * dz <= e * e;
     }
 
     /**
@@ -121,7 +185,7 @@ final class CraterFloor {
      * wall, and fading out past the rim at {@code rimR} so the mountain's flank outside is left as it is.
      */
     static int rough(Shape s, int dx, int dz, double rimR) {
-        double d = Math.hypot(dx, dz), from = s.poolR + 2.0;
+        double d = Math.hypot(dx, dz), from = s.edgeAt(dx, dz) + 1.0;
         if (d <= from || d >= rimR + 3.0) return 0;
         double in = Math.min(1.0, (d - from) / 2.5), out = Math.min(1.0, (rimR + 3.0 - d) / 3.0);
         int x = s.cx + dx, z = s.cz + dz;
@@ -138,8 +202,8 @@ final class CraterFloor {
      * and there; where the wall is lower than that already it is left.
      */
     static int cap(Shape s, int dx, int dz) {
-        double d = Math.hypot(dx, dz), out = Math.max(0.0, d - (s.poolR + 1.0));
-        if (d < 0.75 * (s.poolR + 1.0)) return Integer.MAX_VALUE;
+        double e = s.edgeAt(dx, dz), d = Math.hypot(dx, dz), out = Math.max(0.0, d - e);
+        if (d < 0.75 * e) return Integer.MAX_VALUE;
         double ang = Math.atan2(dz, dx);
         // By the bearing, read round a ring so that it has no seam: mostly gentle, a crag where the noise peaks.
         double n = 0.5 + 0.5 * ValueNoise.noise(s.cx + (int) Math.round(Math.cos(ang) * 37), s.cz + (int) Math.round(Math.sin(ang) * 37), 11.0);

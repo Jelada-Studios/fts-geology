@@ -54,7 +54,10 @@ public final class VolcanoEdifice {
             // shallow bowl, whose middle would otherwise stand out of the lake.
             double rough = surfaceNoise(c, gx, gz)
                     * Math.min(Math.min(3.0, 1.0 + c.coneHeight * 0.02), 0.4 * (depth - 4.0));
-            return c.summitY - (int) Math.round(depth * (1.0 - s * s) - rough);
+            int bowl = c.summitY - (int) Math.round(depth * (1.0 - s * s) - rough);
+            // Its lake shelves at the shore and stands islets, and one in three or so has a cinder cone (CRATER_LAKES).
+            if (!WorldgenRevision.has(WorldgenRevision.CRATER_LAKES)) return bowl;
+            return CraterLake.top(lakeOf(c), gx, gz, s, bowl);
         }
         double t = (dist - innerR) / Math.max(1.0, baseR - innerR);
         double frac = Math.pow(1.0 - t, c.flankExponent);
@@ -94,6 +97,66 @@ public final class VolcanoEdifice {
      */
     static int craterLakeY(Ctx c) {
         return c.summitY - 4;
+    }
+
+    /** An extinct crater's lake (CRATER_LAKES), worked out once a plan. */
+    static CraterLake.Lake lakeOf(Ctx c) {
+        CraterLake.Lake l = c.craterLake;
+        if (l == null || l.lakeY() != craterLakeY(c)) {
+            l = CraterLake.of(c.x, c.z, c.summitY, craterLakeY(c), craterBowlDepth(c), c.craterR, c.type == VolcanoType.STRATOVOLCANO);
+            c.craterLake = l;
+        }
+        return l;
+    }
+
+    /**
+     * Whether an extinct crater's lake is frozen (CRATER_LAKES): its water at or over the snow line, as the belts' climate
+     * draws it at the crater's middle (SnowCover's own line where the world has no climate line), as for a sleeping
+     * crater's floor (DormantCrater). Read from the climate alone and once for the whole lake, never from a biome a
+     * chunk may or may not have painted yet, so every chunk of it agrees and the far view with them. Only in the mod's
+     * own world, where the snow lies by that line; anywhere else the lake freezes as vanilla freezes any water.
+     */
+    static boolean craterLakeIced(LevelAccessor level, Ctx c) {
+        byte known = c.craterIce;
+        if (known != 0) return known > 0;
+        boolean iced = false;
+        if (level instanceof net.minecraft.world.level.WorldGenLevel w) {
+            ServerLevel server = w.getLevel();
+            if (com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(server)) {
+                int line = com.jeladastudios.ftsgeology.worldgen.SnowCover.isClimateLine()
+                        ? com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.at(server, c.x, c.z).snowLine(c.x, c.z, server.getSeaLevel())
+                        : com.jeladastudios.ftsgeology.worldgen.SnowCover.line();
+                iced = craterLakeY(c) >= line;
+            }
+        }
+        c.craterIce = (byte) (iced ? 1 : -1);
+        return iced;
+    }
+
+    /**
+     * The top of a column of an extinct crater as its lake lays it (CRATER_LAKES): the shelf's gravel and black sand,
+     * the strand, a cinder cone's scoria; {@code rock} wherever the lake leaves the cone's own skin.
+     */
+    static BlockState craterSkin(Ctx c, int gx, int gz, int top, double dist, double ang, BlockState rock) {
+        if (c.activity != VolcanoActivity.EXTINCT || dist > craterEdge(c, ang)
+                || !WorldgenRevision.has(WorldgenRevision.CRATER_LAKES)) return rock;
+        return switch (CraterLake.ground(lakeOf(c), gx, gz, top)) {
+            case CraterLake.GRAVEL -> Blocks.GRAVEL.defaultBlockState();
+            case CraterLake.BLACK_SAND -> ModBlocks.VOLCANIC_BLACK_SAND.get().defaultBlockState();
+            case CraterLake.TUFF -> Blocks.TUFF.defaultBlockState();
+            case CraterLake.BLACKSTONE -> Blocks.BLACKSTONE.defaultBlockState();
+            case CraterLake.BASALT -> Blocks.BASALT.defaultBlockState();
+            default -> rock;
+        };
+    }
+
+    /** The block a frozen crater lake's top cell is, by {@link CraterLake#ice}. */
+    static BlockState lakeIce(byte kind) {
+        return switch (kind) {
+            case CraterLake.SNOW -> Blocks.SNOW_BLOCK.defaultBlockState();
+            case CraterLake.PACKED_ICE -> Blocks.PACKED_ICE.defaultBlockState();
+            default -> Blocks.ICE.defaultBlockState();
+        };
     }
 
     /**
@@ -276,6 +339,8 @@ public final class VolcanoEdifice {
                 BlockState rock = coneRock(rng, c, gx, target, gz);
                 if (c.type == VolcanoType.STRATOVOLCANO) rock = stratoSurface(rng, c, gx, target, gz, rock);
                 else if (c.type == VolcanoType.SHIELD) rock = shieldSurface(rng, c, gx, target, gz, rock);
+                // A dead crater's shelf, strand and cinder cone (CRATER_LAKES), the dice above thrown all the same.
+                rock = craterSkin(c, gx, gz, target, dist, ang, rock);
                 setRock(level, new BlockPos(gx, target, gz), rock);
                 // The hole under it roofed: three courses under the new surface.
                 if (cutRoof) {
@@ -289,7 +354,19 @@ public final class VolcanoEdifice {
                 craterLake(level, c, gx, gz, target, dist, ang);
                 return;
             }
-            if (worldgen && !underWater) craterLake(level, c, gx, gz, ground, dist, ang);
+            if (worldgen && !underWater) {
+                // Ground already at the profile in a dead crater is laid as its lake lays it, as cut ground is.
+                if (ground == target && c.activity == VolcanoActivity.EXTINCT) {
+                    BlockPos at = new BlockPos(gx, ground, gz);
+                    BlockState was = level.getBlockState(at);
+                    BlockState skin = craterSkin(c, gx, gz, ground, dist, ang, was);
+                    if (skin != was) {
+                        setRock(level, at, skin);
+                        clearCover(level, gx, ground, gz);
+                    }
+                }
+                craterLake(level, c, gx, gz, ground, dist, ang);
+            }
             return;
         }
 
@@ -303,6 +380,7 @@ public final class VolcanoEdifice {
                 else if (flow) rock = flowRock(c);
                 else if (c.type == VolcanoType.STRATOVOLCANO) rock = shoreSkin(level, rng, gx, y, gz, stratoSurface(rng, c, gx, y, gz, rock));
                 else if (c.type == VolcanoType.SHIELD) rock = shoreSkin(level, rng, gx, y, gz, shieldSurface(rng, c, gx, y, gz, rock));
+                if (worldgen && !underWater) rock = craterSkin(c, gx, gz, y, dist, ang, rock);
             }
             setRock(level, new BlockPos(gx, y, gz), rock);
         }
@@ -327,13 +405,20 @@ public final class VolcanoEdifice {
 
     /**
      * Rain standing in an extinct cone's crater over this column's top. The bowl deepens steadily to its middle and its
-     * rim stands at the summit, so the columns round the lake are at or over its level and hold it in.
+     * rim stands at the summit, so the columns round the lake are at or over its level and hold it in. Over the snow line
+     * (CRATER_LAKES) its top freezes as a lake's does, ice and drifted snow and pressure ridges ({@link CraterLake#ice}),
+     * and its shallows to their bed; vanilla's freezing then finds no open water on it to lay its one flat plate over.
      */
     private static void craterLake(LevelAccessor level, Ctx c, int gx, int gz, int top, double dist, double ang) {
         if (c.activity != VolcanoActivity.EXTINCT || dist > craterEdge(c, ang) || top >= craterLakeY(c)) return;
         clearCover(level, gx, top, gz);
-        for (int y = top + 1; y <= craterLakeY(c); y++) {
-            setRock(level, new BlockPos(gx, y, gz), Blocks.WATER.defaultBlockState());
+        int lakeY = craterLakeY(c), depth = lakeY - top;
+        boolean frozen = WorldgenRevision.has(WorldgenRevision.CRATER_LAKES) && craterLakeIced(level, c);
+        BlockState water = Blocks.WATER.defaultBlockState();
+        BlockState under = frozen && depth <= CraterLake.FROZEN_SOLID ? Blocks.ICE.defaultBlockState() : water;
+        for (int y = top + 1; y <= lakeY; y++) {
+            BlockState s = !frozen ? water : y == lakeY ? lakeIce(CraterLake.ice(lakeOf(c), gx, gz, ang, depth)) : under;
+            setRock(level, new BlockPos(gx, y, gz), s);
         }
     }
 
