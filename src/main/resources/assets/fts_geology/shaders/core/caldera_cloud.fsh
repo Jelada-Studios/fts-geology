@@ -104,6 +104,12 @@ vec3 waveC[4];
 float shapeUmbrella;
 float shapeVent;
 float umbrellaUnder;
+// And how far out to the umbrella's rim the point sits by its outline (1 on the rim, 10 with no umbrella), for the
+// thinning of the ash at the rim's outermost edge (density).
+float umbrellaEdge;
+// Half the width of the box the march stands in (main), units: the ash fades out a little inside its faces (density),
+// so where the box cuts a cloud there is no hard straight line.
+float boxReach = 1.0e9;
 // Left by the last density: how far out on its lobes the point sits, 1 on a lobe's crown, about 0.4 deep in the crease
 // between lobes, where less of the sky reaches it.
 float lobeOpen;
@@ -179,6 +185,13 @@ float sat(float v) {
 
 float remap(float v, float low, float high) {
     return sat((v - low) / max(high - low, 0.0001));
+}
+
+// The lesser of a and b, rounded where they come within k of each other (a polynomial smooth minimum): never more than
+// min(a, b), so a shape's distance stays on the safe side for the march's strides.
+float smoothMin(float a, float b, float k) {
+    float h = max(k - abs(a - b), 0.0) / k;
+    return min(a, b) - h * h * k * 0.25;
 }
 
 // A round hump over each cell's point from inverted cellular noise (which is a cone): 1 on the point, 0 from
@@ -359,6 +372,12 @@ float umbrellaRho(vec2 m, float lobed) {
     float a = atan(q.y, q.x);
     float lobes = 0.085 * sin(3.0 * a + Seed * 6.1) + 0.06 * sin(5.0 * a - Seed * 9.7 + 1.3)
             + 0.035 * sin(8.0 * a + Seed * 3.3 + 0.5);
+    // Three smooth waves round the rim alone made an outline as regular as a cog's, and from under the umbrella its
+    // long straight-looking stretches read as the sides of a square. Bays and bulges a few kilometres across break it:
+    // one read of the cube's smooth swirl at a coarse level (a small cube, cheap to read), seven hundredths of the rho
+    // at most either way, fixed in the umbrella's own frame so they spread out with it. Client only, like the waves.
+    float bays = textureLod(Noise, vec3(q * 0.09, Seed * 1.3 + 0.61), 2.0).a;
+    lobes += 0.07 * clamp(2.4 * (bays - SWIRL_MEAN), -1.0, 1.0);
     // None on a cloud just born, and none at its middle, where the bearing means nothing.
     return rho / (1.0 + lobed * lobes * smoothstep(0.15, 0.8, Shape.w) * smoothstep(0.0, 0.3 * Shape.w, rho));
 }
@@ -366,19 +385,29 @@ float umbrellaRho(vec2 m, float lobed) {
 float umbrellaShape(vec3 p, out float size) {
     size = 0.3;
     umbrellaUnder = 0.0;
+    umbrellaEdge = 10.0;
     float u = Shape.w;
     if (u <= 0.02) return -10.0;
     vec2 middle = p.xz - Drift * 0.55;
     float rho = umbrellaRho(middle, 1.0);
     float e = rho / u;
+    umbrellaEdge = e;
     float th = 0.16 + 0.30 * sqrt(max(0.0, 1.0 - e * e)) * min(1.0, u * 1.5);
-    float mid = NEUTRAL + 0.15 * (1.0 - min(e, 1.0));
-    size = th * 1.4;
+    // The rim's ash curls up a little as it runs out against the air over it, a few tens of blocks.
+    float mid = NEUTRAL + 0.15 * (1.0 - min(e, 1.0)) + 0.06 * smoothstep(0.8, 1.0, e);
+    // How deep the lobes go. Tied to the slab's thickness alone, they were shallowest at the rim, where the slab is
+    // thinnest, and the rim stood out from under the umbrella as a thin flat plate with a smooth edge, the outline's
+    // long stretches as straight as a square's sides. Out at the rim the lobes go as deep as the umbrella is big (a
+    // few hundred blocks): the rim billows out and in, its foot hanging lower here and higher there. Eased in over a
+    // tenth of the radius, so no seam shows where the deeper lobes begin.
+    size = mix(th * 1.4, max(th * 1.4, 0.45 + 0.03 * u), smoothstep(0.7, 0.8, e));
     // The lower half of the umbrella away from its rim: the rim stands up as a wall and is lit as one.
     umbrellaUnder = sat((mid - p.y) / th) * (1.0 - smoothstep(0.7, 0.95, e));
     // No pouches (mammatus) hang from the underside: tried as one more read of the noise in the layer under the
     // umbrella, they cost a fifth of the frame looking up from under it and could hardly be told from the lobes.
-    return min(th - abs(p.y - mid), (u - rho) * 0.7);
+    // The slab's top and foot meet the rim's wall in a rounded crease (a smooth minimum, some eighty blocks round), not
+    // the sharp corner of a plate's edge.
+    return smoothMin(th - abs(p.y - mid), (u - rho) * 0.7, 0.08);
 }
 
 float surgeShape(vec3 p, float ground, out float e, out float size) {
@@ -500,11 +529,27 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
     // The middle lobes swell and sink back, at a phase that runs out from each big lobe's middle: the surface
     // boils, new lobes pushing up where the last ones sank. No extra read of the noise.
     float swell = 1.0 + 0.18 * sin(Clock.x * 0.21 + big * 8.0 + Seed * 6.283);
-    float s = sd + min(0.6 / LobeScale, size * 0.8) * (1.0 - 0.4 * lowWeight) * (big - 0.4)
-            + min(0.25 / LobeScale, size * 0.8) * (mid - 0.4) * swell;
+    float ramp = 0.05 + 0.05 * size;
+    // A current thinning as the eruption wanes (Linger.y) is no thicker than the ramp in from its surface: it never
+    // came to its full density and went thin and grey all over long before it went. While it thins, its ramp is no
+    // more than half its thickness, so what is left of it stays solid ash. A full current is as before.
+    ramp = mix(ramp, min(ramp, max(0.5 * size, 0.012)), lowWeight * (1.0 - smoothstep(0.5, 1.0, Linger.y)));
+    // The current's skirt: its lowest forty blocks, inside the shape, where the lobes are kept from cutting in. The
+    // creases between the lobes ran down to the ground there, and from afar the current's foot stood on the land as a
+    // row of separate heaps with the land showing between them, easy to lose against the far terrain. In the skirt a
+    // lobe may push the surface out but not in, and the ash starts already inside the ramp, so the foot is a solid
+    // sheet on the ground. Faded out at the rim's last few hundredths, where the current slopes down to nothing, and
+    // near the eye, where its lobes are seen as they are.
+    float skirt = 0.0;
+    if (lowWeight > 0.0) {
+        skirt = lowWeight * (1.0 - smoothstep(0.0, 40.0 / UnitBlocks, p.y - ground)) * (1.0 - smoothstep(0.94, 1.0, e))
+                * smoothstep(0.0, 15.0 / UnitBlocks, sd) * smoothstep(0.5, 2.0, length(p - Eye));
+    }
+    float lobeBig = min(0.6 / LobeScale, size * 0.8) * (1.0 - 0.4 * lowWeight) * (big - 0.4);
+    float lobeMid = min(0.25 / LobeScale, size * 0.8) * (mid - 0.4) * swell;
+    float s = sd + mix(lobeBig, max(lobeBig, 0.0), skirt) + mix(lobeMid, max(lobeMid, 0.0), skirt) + skirt * ramp;
     // In the crease where lobes meet the sky is half shut out; on a crown it is all there.
     lobeOpen = (0.5 + 0.5 * mid) * (0.72 + 0.28 * big);
-    float ramp = 0.05 + 0.05 * size;
     if (quality >= 2) {
         // Only near the surface: deeper in, or further out, than the small lobes and billows can reach, they change
         // nothing that is seen, and are not read.
@@ -514,7 +559,8 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
         if (s > -edge && s < ramp + edge) {
             float small = flowChannel(2, p * (1.25 * LobeScale) + vec3(0.71, 0.23, Seed), flow * (1.7 * 1.25 * LobeScale),
                     max(levelFor(1.25 * LobeScale, CUBE), level), 1, PUFF_MEAN);
-            s += smallDepth * (small - 0.5);
+            float smallPush = smallDepth * (small - 0.5);
+            s += mix(smallPush, max(smallPush, 0.0), skirt);
             // Close by, the finest billows too, from their own small cube: they round the lobes' edges into heads.
             float leastEdge = 0.55 * leastDepth;
             if (s > -leastEdge && s < ramp + leastEdge) {
@@ -528,6 +574,13 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
     lobeOpen = min(lobeOpen, 1.0);
     shell = s;
     float d = smoothstep(0.0, ramp, s);
+    // The umbrella's outermost rim, past nine tenths of the way out by its outline, thins to a third: the last of the
+    // ash spreading into the clear air, so its edge against the sky is soft and not a hard opaque line.
+    d *= mix(1.0, mix(0.35, 1.0, 1.0 - smoothstep(0.92, 1.08, umbrellaEdge)), shapeUmbrella);
+    // And all of it fades out over the last two hundred blocks inside the box's side faces: where the box cuts into a
+    // far lobe the cut is soft, never a straight line drawn on the sky.
+    // (A fifth of a unit: two hundred blocks at the caldera's.)
+    d *= smoothstep(0.0, 0.2, boxReach - max(abs(p.x), abs(p.z)));
     if (quality <= 0 || d <= 0.0) return d;
 
     // Where the fire shows through: only low down, where there is fire to show.
@@ -861,8 +914,11 @@ void main() {
             if (DhDepthParams.w > 0.5 ? dh <= 0.000001 : dh >= 0.999999) skyKnown = true;
             else far = length(pointAtDhDepth(dh));
         }
-        // A summit's current on the surface this ray meets (a smaller unit than the caldera's).
-        if (far < 59.0 && UnitBlocks < 999.0) {
+        // A summit's current on the surface this ray meets (a smaller unit than the caldera's). The caldera's too,
+        // past the game's own terrain: there the coarse ground is all it knew, forty-eight blocks a texel and nothing
+        // past six kilometres, and the far current lay under the hills Distant Horizons drew or floated over its
+        // valleys, cut off along their skylines. Nearer, the game's own chunks are in the mask and it lies right.
+        if (far < 59.0 && (UnitBlocks < 999.0 || far > Reach * 0.9)) {
             hitKnown = true;
             hitAt = Eye + ray * far;
         }
@@ -878,10 +934,19 @@ void main() {
     float top = max(max(Shape.x, Shape.w > 0.02 ? NEUTRAL + 0.6 : 0.0), 2.3) + 0.7;
     // The umbrella's own reach: drawn out downwind by the wind's share and lobed (umbrellaRho).
     float windShare = drift > 1.0e-4 && Shape.w > 0.0 ? min(1.0, drift / (0.35 * Shape.w)) : 0.0;
-    float reach = max(max(Shape.w * (1.0 + 0.8 * windShare) * 1.19 + drift * 0.55, max(Shape.y, Shape.z)), RING * 1.15 + 0.5);
+    // Its waves and bays push the rim out by a quarter at most (1.26), and the rim's deep lobes push it out further
+    // still, by as far as lobes of the rim's size can reach (umbrellaShape, lobeReach) over the outline's own slope
+    // (0.7): left out, the box cut the outermost lobes off along a straight line.
+    float rimPush = Shape.w > 0.02 ? lobeReach(0.45 + 0.03 * Shape.w) / 0.7 : 0.0;
+    float reach = max(max((Shape.w + rimPush) * (1.0 + 0.8 * windShare) * 1.26 + drift * 0.55, max(Shape.y, Shape.z)),
+            RING * 1.15 + 0.5);
     reach = max(reach, (ColumnBase + 0.15 * Shape.x) * 1.5 + drift * 0.5) + 0.1;
+    boxReach = reach;
     // Under the vent: the caldera's own allowance; a summit's (a smaller unit) down to the lowest ground groundAt allows.
-    float floorY = UnitBlocks > 999.0 ? -0.04 : GroundLow - 30.0 / UnitBlocks;
+    // The caldera's, where this ray's depth is known, down to the lowest ground too: its current runs out over land
+    // lower than the vent, and a floor forty blocks under the vent cut it off in the far valleys. A ray that knows no
+    // depth (the sky pass) keeps the shallow floor, or the current would be drawn under the hills it runs behind.
+    float floorY = UnitBlocks > 999.0 ? (far < 59.0 ? GroundLow - 0.03 : -0.04) : GroundLow - 30.0 / UnitBlocks;
     vec3 low = vec3(-reach, min(-0.3, floorY - 0.05), -reach), high = vec3(reach, top, reach);
     vec3 inverse = 1.0 / mix(vec3(0.00001), ray, greaterThan(abs(ray), vec3(0.00001)));
     vec3 a = (low - Eye) * inverse, b = (high - Eye) * inverse;
@@ -1017,6 +1082,11 @@ void main() {
                     * mix(1.0, open, 0.7) * (1.0 - 0.55 * under * umbrellaShare);
             vec3 ambient = sky * skyShare + vec3(0.045, 0.042, 0.04) * (0.5 + 0.5 * open);
             vec3 albedo = ashColour(p, lowWeight, ventShare, umbrellaShare, under, groundY);
+            // The current's low body, kilometres off: dense ash in its own shade, darker than the sunlit lobes over
+            // it. Lit as the column is, its brown came out much as light as the far land round it under the ash fog,
+            // and the current could hardly be told from the terrain it ran over. Near the eye, as it was.
+            float body = lowWeight * (1.0 - smoothstep(0.02, 0.15, p.y - groundY)) * smoothstep(1.0, 5.0, at);
+            albedo *= 1.0 - 0.22 * body;
             vec3 c = albedo * (SunColor * sun * phase * powder + ambient) + FIRE * fire;
             // Lit from below by the fire at the vents: close round them, and by day hardly at all; after dark the glow
             // climbs a little higher up the column.
@@ -1036,7 +1106,13 @@ void main() {
             // Air between: far cloud fades into the haze, the game's own fog colour once it is known (so the far
             // cloud greys as the far terrain does, warm at sunset, dark in rain), and under a fog closing in it is
             // lost in that fog as the terrain is.
-            c = mix(c, haze, max(1.0 - exp(-at * UnitBlocks * 0.00006), gameFog(at)));
+            // The current's low body takes less of the haze. The haze is the ash fog's own colour, the one Distant
+            // Horizons' fog lays on the far terrain behind it, and at fifteen kilometres the current was more than
+            // half that colour: by day it stood on the land with nothing to tell the two apart. Its low body hazes
+            // at a little over half the rate (the lofting clouds over it as the rest of the cloud), so it keeps its
+            // own darker brown against the fogged land. A real fog closing in (gameFog) covers it as before.
+            float hazeRate = 0.00006 * (1.0 - 0.45 * lowWeight * (1.0 - smoothstep(0.15, 0.5, p.y - groundY)));
+            c = mix(c, haze, max(1.0 - exp(-at * UnitBlocks * hazeRate), gameFog(at)));
             float alpha = 1.0 - exp(-d * SIGMA * seg);
             colour += c * alpha * transmittance;
             transmittance *= 1.0 - alpha;
