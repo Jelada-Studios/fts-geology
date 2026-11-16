@@ -93,7 +93,13 @@ public class GasManager {
     private final Long2ObjectOpenHashMap<GasChunkData> chunks = new Long2ObjectOpenHashMap<>();
     private final List<Deflagration> deflagrations = new ArrayList<>();
     private final List<Deflagration> newDeflagrations = new ArrayList<>();
-    private final ArrayDeque<GasChunkData> seedQueue = new ArrayDeque<>();
+    /**
+     * Chunks still to be seeded, by position, oldest first. Positions, not the chunks: a queue of the chunks themselves
+     * kept every new chunk (and its holder) in memory until it was seeded, eight a tick, and a chunk that unloaded
+     * first stayed in it for good; under a pre-generator (Chunky) that was tens of thousands of chunks and the game
+     * ran out of memory (round 262). A chunk unloaded leaves the queue; it is queued again when it loads unseeded.
+     */
+    private final it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet seedQueue = new it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet();
     private final List<PendingRelease> pending = new ArrayList<>();
     private final List<ScheduledIgnition> scheduledIgnitions = new ArrayList<>();
     private final LongArrayList sweep = new LongArrayList();
@@ -159,12 +165,15 @@ public class GasManager {
     // ------------------------------------------------------------------ chunk lifecycle
 
     public void onChunkLoad(GasChunkData data) {
-        chunks.put(data.chunk.getPos().toLong(), data);
-        if (!data.seeded) seedQueue.add(data);
+        long key = data.chunk.getPos().toLong();
+        chunks.put(key, data);
+        if (!data.seeded) seedQueue.add(key);
     }
 
     public void onChunkUnload(LevelChunk chunk) {
-        chunks.remove(chunk.getPos().toLong());
+        long key = chunk.getPos().toLong();
+        chunks.remove(key);
+        seedQueue.remove(key);
     }
 
     // ------------------------------------------------------------------ cell access
@@ -521,10 +530,12 @@ public class GasManager {
     }
 
     private void seedChunks() {
-        for (int i = 0; i < 8 && !seedQueue.isEmpty(); i++) {
-            GasChunkData d = seedQueue.poll();
-            if (d.seeded || chunks.get(d.chunk.getPos().toLong()) != d) continue;
+        int seeded = 0;
+        while (seeded < 8 && !seedQueue.isEmpty()) {
+            GasChunkData d = chunks.get(seedQueue.removeFirstLong());
+            if (d == null || d.seeded) continue;
             GasWorldGen.seed(this, d);
+            seeded++;
         }
     }
 
