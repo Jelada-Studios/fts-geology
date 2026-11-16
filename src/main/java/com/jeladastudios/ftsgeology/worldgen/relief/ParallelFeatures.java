@@ -16,7 +16,9 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -42,12 +44,25 @@ public final class ParallelFeatures {
     }
 
     private static final AtomicInteger THREADS = new AtomicInteger();
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(
-            Math.max(2, Runtime.getRuntime().availableProcessors() - 2), r -> {
-                Thread t = new Thread(r, "FTsGeology features " + THREADS.incrementAndGet());
-                t.setDaemon(true);
-                return t;
-            });
+    /** How long a thread of the pool waits for work before it ends: the pool is empty when no chunk is being made. */
+    private static final long KEEP_ALIVE_SECONDS = 30;
+    /**
+     * The pool's threads: a little below normal priority, so the server's own thread and the client's are served
+     * first on a machine short of cores, and gone again half a minute after the last chunk was decorated.
+     */
+    private static final ExecutorService POOL = pool(Math.max(2, Runtime.getRuntime().availableProcessors() - 2));
+
+    private static ExecutorService pool(int threads) {
+        ThreadPoolExecutor p = new ThreadPoolExecutor(threads, threads, KEEP_ALIVE_SECONDS, TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(), r -> {
+                    Thread t = new Thread(r, "FTsGeology features " + THREADS.incrementAndGet());
+                    t.setDaemon(true);
+                    t.setPriority(Thread.NORM_PRIORITY - 1);
+                    return t;
+                });
+        p.allowCoreThreadTimeOut(true);
+        return p;
+    }
 
     private static final EnumSet<Heightmap.Types> POST = EnumSet.of(Heightmap.Types.MOTION_BLOCKING,
             Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, Heightmap.Types.OCEAN_FLOOR, Heightmap.Types.WORLD_SURFACE);
@@ -62,14 +77,40 @@ public final class ParallelFeatures {
      */
     private static final int AUTO_THREADS = 12;
 
+    /**
+     * The mod ids C2ME has on Forge: its Forge build names itself twice. With it in the game AUTO stays off: C2ME already
+     * spreads the world's generation over the cores, and features of other mods that keep state of their own in static
+     * fields -- written for vanilla's one chunk at a time -- were then run from two schedulers at once.
+     */
+    private static final String[] C2ME_IDS = {"c2me", "c2meforge"};
+    private static volatile Boolean c2me;
+
     /** Whether this world's features go side by side. */
     public static boolean on(ChunkGenerator generator) {
         if (!(generator instanceof ReliefChunkGenerator) || !Relief.active()) return false;
         return switch (com.jeladastudios.ftsgeology.config.GeyserConfig.RELIEF_PARALLEL_FEATURES.get()) {
             case ON -> true;
             case OFF -> false;
-            case AUTO -> Runtime.getRuntime().availableProcessors() >= AUTO_THREADS;
+            case AUTO -> autoOn(Runtime.getRuntime().availableProcessors(), c2meLoaded());
         };
+    }
+
+    /** AUTO's answer: cores to spare, and C2ME not in the game. */
+    static boolean autoOn(int processors, boolean c2meLoaded) {
+        return !c2meLoaded && processors >= AUTO_THREADS;
+    }
+
+    private static boolean c2meLoaded() {
+        Boolean known = c2me;
+        if (known == null) {
+            boolean found = false;
+            net.minecraftforge.fml.ModList mods = net.minecraftforge.fml.ModList.get();
+            if (mods != null) {
+                for (String id : C2ME_IDS) found |= mods.isLoaded(id);
+            }
+            c2me = known = found;
+        }
+        return known;
     }
 
     /**

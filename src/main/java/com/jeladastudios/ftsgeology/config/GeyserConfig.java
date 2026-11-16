@@ -1073,8 +1073,11 @@ public final class GeyserConfig {
                         "one at a time for the whole world, as C2ME does: chunks far enough apart not to touch are",
                         "decorated at once. Vanilla's one queue is what limits how fast the world generates, but",
                         "only a machine with cores to spare gains from leaving it. AUTO turns it on with twelve",
-                        "or more processor threads (about eight cores); ON and OFF force it. A mod whose own",
-                        "features are not written to run side by side could break with it on: set OFF then.")
+                        "or more processor threads (about eight cores), and leaves it off when C2ME is installed:",
+                        "C2ME spreads the generation over the cores already, and features of other mods that keep",
+                        "their own state between chunks were then run from two schedulers at once. ON and OFF",
+                        "force it. A mod whose own features are not written to run side by side could break with",
+                        "it on: set OFF then.")
                 .defineEnum("reliefParallelFeatures", com.jeladastudios.ftsgeology.worldgen.relief.ParallelFeatures.Mode.AUTO);
         DEEP_STRUCTURE_ENABLED = b
                 .comment("Generate deep geology in worlds the mod did not make: a descending slab and magma",

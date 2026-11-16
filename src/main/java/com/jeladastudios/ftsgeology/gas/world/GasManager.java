@@ -9,6 +9,7 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
@@ -96,6 +97,12 @@ public class GasManager {
     private final List<PendingRelease> pending = new ArrayList<>();
     private final List<ScheduledIgnition> scheduledIgnitions = new ArrayList<>();
     private final LongArrayList sweep = new LongArrayList();
+    /**
+     * The chunks this round's sweep goes through, those near a player. A cell in a chunk outside them is not simulated
+     * this round, so to a cell inside it is as good as asleep: the inside cell handles the face between them itself,
+     * where between two awake cells it would have left it to the one on the positive side.
+     */
+    private final LongOpenHashSet sweptChunks = new LongOpenHashSet();
     private int sweepIndex;
     private long lastSweepStart = -1000;
     private boolean reverseSweep;
@@ -123,7 +130,7 @@ public class GasManager {
      * changing beside them, or a neighbour moving gas into them, wake them, and every sleeping cell near a player is
      * looked at again every {@link #AUDIT} sweeps in turn, for what changed without a word (a torch set by a command).
      */
-    private static final int QUIET_SWEEPS = 16, AUDIT = 64;
+    static final int QUIET_SWEEPS = 16, AUDIT = 64;
     private static final double QUIET_SHARE = 0.002, QUIET_AIR = 1.0e-5, QUIET_REL = 1.0e-4;
     /** The most of the mod's tick budget the sweeps take (see TickBudget). */
     private static final double BUDGET_SHARE = 0.3;
@@ -580,6 +587,7 @@ public class GasManager {
 
     private void rebuildSweep() {
         sweep.clear();
+        sweptChunks.clear();
         sweepIndex = 0;
         reverseSweep = !reverseSweep;
         sweepCount++;
@@ -601,6 +609,7 @@ public class GasManager {
                 }
             }
             if (!near) continue;
+            sweptChunks.add(e.getLongKey());
             // The cells still settling, and in turn a few of the sleeping ones, looked at again: a sleeping cell is
             // woken by whatever stirs it, but not everything that changes a block says so.
             if (d.awake.size() < d.cells.size()) {
@@ -682,8 +691,10 @@ public class GasManager {
             int nkey = GasChunkData.key(nx, ny, nz);
             GasMix other = nd.cells.get(nkey);
             boolean positive = d.getAxisDirection() == Direction.AxisDirection.POSITIVE;
-            boolean asleep = other != null && !nd.awake.contains(nkey);
-            // Between two awake cells the positive one handles the pair; a sleeping one is handled from here.
+            boolean asleep = other != null && (!nd.awake.contains(nkey)
+                    || nd != cd && !sweptChunks.contains(ChunkPos.asLong(nx >> 4, nz >> 4)));
+            // Between two awake cells the positive one handles the pair; a sleeping one is handled from here, and so is
+            // one in a chunk this round does not go through (see sweptChunks).
             if (!positive && other != null && !asleep) continue;
             npos.set(nx, ny, nz);
             if (!canFlow(state, cpos, ns, npos, d)) continue;

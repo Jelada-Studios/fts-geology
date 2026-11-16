@@ -28,8 +28,16 @@ public final class WrapMemo {
     private static final ThreadLocal<ArrayDeque<IdentityHashMap<Object, DensityFunction>>> SCOPES =
             ThreadLocal.withInitial(ArrayDeque::new);
 
+    /**
+     * Whether a noise chunk's set-up has ever started here, and whether the log was told it had not: the bracket's two
+     * mixins are optional, and where the one that starts it was left out (another mod changed the noise chunk) the
+     * memo never works, and chunks cost what they did without it.
+     */
+    private static volatile boolean began, told;
+
     /** A noise chunk starts to set up. */
     public static void begin() {
+        if (!began) began = true;
         ArrayDeque<IdentityHashMap<Object, DensityFunction>> s = SCOPES.get();
         // Set-ups do not nest this deep: what is left over is from ones that threw and never ended.
         if (s.size() >= 16) s.clear();
@@ -55,7 +63,17 @@ public final class WrapMemo {
 
     private static IdentityHashMap<Object, DensityFunction> scope(DensityFunction.Visitor visitor) {
         ArrayDeque<IdentityHashMap<Object, DensityFunction>> s = SCOPES.get();
-        if (s.isEmpty()) return null;
+        if (s.isEmpty()) {
+            // A noise chunk wraps outside its set-up too (its climate sampler, later), but only after one was set up;
+            // its wrapping seen before any set-up ever started means the start was never hooked.
+            if (!began && !told && visitor.getClass().getName().startsWith(NOISE_CHUNK)) {
+                told = true;
+                com.jeladastudios.ftsgeology.GeysersMod.LOGGER.warn("The noise chunks' wrap memo is not active"
+                        + " (NoiseChunkWrapMixin did not apply; another mod changed NoiseChunk?): chunks are the same,"
+                        + " only their set-up costs what it did without it");
+            }
+            return null;
+        }
         // The noise chunk's own wrapping is a method reference of its; any other visitor walks on as it always did.
         return visitor.getClass().getName().startsWith(NOISE_CHUNK) ? s.peek() : null;
     }

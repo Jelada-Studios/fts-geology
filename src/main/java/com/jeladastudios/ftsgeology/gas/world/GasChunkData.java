@@ -108,6 +108,10 @@ public class GasChunkData implements ICapabilitySerializable<CompoundTag> {
                 if (v > 0 && Float.isFinite(v)) mix.m[map[s]] = v;
             }
             if (mix.total() > 1e-6) {
+                // Awake, to be looked at once, but nearly asleep: a cell that does not change on its first sweep
+                // sleeps again, as one the audit looks at does. Woken in full, every cell of a cave's settled cloud
+                // was swept sixteen times over each time its chunk was loaded.
+                mix.quiet = GasManager.QUIET_SWEEPS - 1;
                 cells.put(keys[i], mix);
                 awake.add(keys[i]);
             }

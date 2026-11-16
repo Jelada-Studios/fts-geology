@@ -31,6 +31,7 @@
     "ChunkStatusFeaturesMixin",
     "IOWorkerLoadCopyMixin",
     "StructureSearchExactMixin",
+    "CommandExactGroundMixin",
     "StructurePaletteMixin",
     "BiomeFilterMixin",
     "AbstractFurnaceAccessor",
