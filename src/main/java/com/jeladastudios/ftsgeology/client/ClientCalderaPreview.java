@@ -609,9 +609,15 @@ public final class ClientCalderaPreview {
 
     /** Copy before sampling so the draw never reads the depth attachment it is drawing into. */
     private static int snapshotDepth(RenderTarget main) {
-        if (depthCopy == null || depthCopy.width != main.width || depthCopy.height != main.height) {
+        // The copy is a blit, which copies nothing unless both depth buffers are of one format: a mod that gives the
+        // game's target a stencil (Forge's enableStencil) made it depth and stencil, the copy plain depth, and the copy
+        // stayed as cleared. Under a shader pack that read as ground right in front of the eye everywhere and the whole
+        // cloud was gone; without one as open sky, and hills hid nothing (round 260, the owner's pack).
+        if (depthCopy == null || depthCopy.width != main.width || depthCopy.height != main.height
+                || depthCopy.isStencilEnabled() != main.isStencilEnabled()) {
             if (depthCopy != null) depthCopy.destroyBuffers();
             depthCopy = new TextureTarget(main.width, main.height, true, Minecraft.ON_OSX);
+            if (main.isStencilEnabled()) depthCopy.enableStencil();
         }
         depthCopy.copyDepthFrom(main);
         return depthCopy.getDepthTextureId();
