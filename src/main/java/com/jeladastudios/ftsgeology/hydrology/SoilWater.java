@@ -380,6 +380,11 @@ public final class SoilWater {
             if (c != null && now - c.last < EVERY) continue;
             LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
             if (chunk == null) continue;
+            // Not while a neighbour is missing: a puddle or a pond laid at the chunk's edge tells the block beside it,
+            // and a neighbour not loaded was then loaded, or made, on the spot, on the server thread. Under a
+            // pre-generator's front (Chunky) that was every chunk at its edge: the server stood waiting on chunk after
+            // chunk, and the chunks so held piled up in memory (round 260).
+            if (!neighboursLoaded(level, cx, cz)) continue;
             if (c == null) {
                 c = new Cells();
                 CELLS.put(key, c);
@@ -388,6 +393,16 @@ public final class SoilWater {
             looked++;
         }
         nanos += System.nanoTime() - started;
+    }
+
+    /** Whether the eight chunks round one are loaded (asked without loading any). */
+    private static boolean neighboursLoaded(ServerLevel level, int cx, int cz) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if ((dx != 0 || dz != 0) && level.getChunkSource().getChunkNow(cx + dx, cz + dz) == null) return false;
+            }
+        }
+        return true;
     }
 
     /** Brings a chunk's cells up to now: the weather since the last look, or the average of it for a long gap. */
