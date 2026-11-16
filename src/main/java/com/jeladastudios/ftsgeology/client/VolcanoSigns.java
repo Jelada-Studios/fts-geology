@@ -123,8 +123,12 @@ final class VolcanoSigns {
         if (dist > drawn) return;
         double near = ClientEruptions.near(dist);
         double lod = setting * (near < 128 ? 1 : near < 400 ? 0.7 : 0.45);
-        // Glowing lava thrown up and out: most of a Strombolian burst, the foot of a Vulcanian one.
-        int spray = (int) ((cannon ? 50 : 160) * size * lod);
+        // Glowing lava thrown up and out: most of a Strombolian burst, the foot of a Vulcanian one. Not where the vent is
+        // out of sight: the game's particles are hidden only by the terrain it drew itself, and past the chunks held, or
+        // behind Distant Horizons' hills, the glowing spray stood in front of the hill it was behind. One test of the
+        // line to the vent, against the ground the bombs' trails are hidden behind (ClientVolcanoBombs).
+        boolean ventSeen = ClientVolcanoBombs.inSight(level, sx, sy + 2, sz, 3) > 0.15f;
+        int spray = ventSeen ? (int) ((cannon ? 50 : 160) * size * lod) : 0;
         for (int i = 0; i < spray; i++) {
             double a = rng.nextDouble() * Math.PI * 2, out = (0.04 + 0.16 * rng.nextDouble()) * size;
             level.addParticle(ModParticles.LAVA_SPATTER.get(), true, sx + rng.nextGaussian() * 1.2, sy + rng.nextDouble() * 2,

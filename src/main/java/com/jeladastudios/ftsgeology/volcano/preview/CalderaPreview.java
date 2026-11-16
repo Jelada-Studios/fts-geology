@@ -383,6 +383,8 @@ public final class CalderaPreview {
         CalderaBoil.forgetAll();
         CalderaVillages.forgetAll();
         CalderaGround.forgetGiven();
+        com.jeladastudios.ftsgeology.volcano.SummitGround.forgetAll();
+        com.jeladastudios.ftsgeology.volcano.VolcanoEruption.forgetBombs();
     }
 
     private static void let(CalderaPreviewPacket scene) {

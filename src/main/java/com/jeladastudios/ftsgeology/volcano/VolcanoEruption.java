@@ -48,7 +48,9 @@ public final class VolcanoEruption {
         // The fountain, the smoke column and the booms are the client's, from the state the core sends; see ClientEruptions.
 
         boolean clot = bombs && !style.bursts() && eruptionTicks % SPATTER_EVERY == 0;
-        if (clot) throwBomb(level, summit, magnitude, craterR, style.reach);
+        if (clot) throwBomb(level, summit, magnitude, craterR, style.reach, style.ordinal());
+        // The ground round the summit, out past where its bombs come down, for the clients to hide the trails behind.
+        SummitGround.erupting(level, summit, bombReach(magnitude, craterR, style.reach));
 
         // Ash by its style: a fountain of lava lays next to none.
         if (level.random.nextDouble() < style.ashChance()) ashfall(level, summit, magnitude);
@@ -71,7 +73,7 @@ public final class VolcanoEruption {
      * Vulcanian blast, and the mountain jolted. The client draws and sounds it from the core's count of them.
      */
     public static void burst(ServerLevel level, BlockPos summit, int magnitude, int craterR, EruptionStyle style, int n) {
-        for (int i = 0; i < n; i++) throwBomb(level, summit, magnitude, craterR, style.reach);
+        for (int i = 0; i < n; i++) throwBomb(level, summit, magnitude, craterR, style.reach, style.ordinal());
         com.jeladastudios.ftsgeology.network.ModNetwork.shakeNear(level, summit.getX(), summit.getZ(), 60 + magnitude * 8.0,
                 (float) ((0.6f + magnitude / 18.0f) * style.shake), 14);
     }
@@ -263,8 +265,21 @@ public final class VolcanoEruption {
 
     /** The same, its reach past the rim {@code reach} times as far (EruptionStyle). */
     public static void throwBomb(ServerLevel level, BlockPos summit, int magnitude, int craterR, double reach) {
+        throwBomb(level, summit, magnitude, craterR, reach, com.jeladastudios.ftsgeology.network.VolcanoBombPacket.NO_STYLE);
+    }
+
+    /**
+     * How far from the vent a volcano's bombs come down at the most, blocks: past the crater's rim by its magnitude, the
+     * configured reach and its style's ({@code reach}).
+     */
+    public static double bombReach(int magnitude, int craterR, double reach) {
+        return craterR + 4 + Math.max(3.0, BOMB_REACH * (6 + magnitude) * GeyserConfig.VOLCANO_BOMB_REACH.get() * reach);
+    }
+
+    /** The same, thrown by an eruption of this style (EruptionStyle's ordinal, or VolcanoBombPacket.NO_STYLE). */
+    public static void throwBomb(ServerLevel level, BlockPos summit, int magnitude, int craterR, double reach, int style) {
         double inner = craterR + 4;
-        double outer = inner + Math.max(3.0, BOMB_REACH * (6 + magnitude) * GeyserConfig.VOLCANO_BOMB_REACH.get() * reach);
+        double outer = bombReach(magnitude, craterR, reach);
         double d = inner + (outer - inner) * Math.pow(level.random.nextDouble(), 1.5);
         double a = level.random.nextDouble() * Math.PI * 2;
         int tx = summit.getX() + (int) Math.round(Math.cos(a) * d);
@@ -285,17 +300,20 @@ public final class VolcanoEruption {
                     summit.getX() + (int) Math.round(dx * r), summit.getZ() + (int) Math.round(dz * r)));
         }
         for (double rise = 0.9 + level.random.nextDouble() * 0.6; rise <= BOMB_RISE; rise += 0.1) {
-            int ticks = flight(from.getY(), tg + 1.0, rise);
+            int ticks = BombFlight.ticksToGround(from.getY(), tg + 1.0, rise, BOMB_FLIGHT);
             if (ticks < 0) continue;
-            double push = d / ((1 - Math.pow(0.98, ticks)) / 0.02);
-            if (!clears(from.getY(), rise, push, Math.max(1, craterR - 4), craterR + 6, rim + 2)) continue;
+            double push = d / BombFlight.carry(ticks);
+            if (!BombFlight.clears(from.getY(), rise, push, Math.max(1, craterR - 4), craterR + 6, rim + 2, BOMB_FLIGHT)) continue;
             // Thrown where nothing moves, it would hang in the air over the crater: none is thrown there.
             if (!level.isPositionEntityTicking(from)) return;
             FallingBlockEntity bomb = FallingBlockEntity.fall(level, from, Blocks.BASALT.defaultBlockState());
             bomb.setDeltaMovement(new Vec3(dx * push, rise, dz * push));
             bomb.setHurtsEntities(3.0f, 12);
             bomb.hurtMarked = true;
-            IN_FLIGHT.put(bomb, summit);
+            Flying flying = new Flying(summit, level.getGameTime() + ticks, tg + 1.0, magnitude, style);
+            IN_FLIGHT.put(bomb, flying);
+            // Told to the clients near enough to see it, which fly it and draw its trail themselves.
+            tell(level, bomb, flying);
             THROWN++;
             return;
         }
@@ -305,41 +323,63 @@ public final class VolcanoEruption {
     private static final double BOMB_RISE = 3.0;
 
     /**
-     * Ticks a bomb thrown up at {@code rise} from {@code y} takes to come back down to {@code ground}, or -1 if it never
-     * gets that high.
+     * A bomb in the air: the vent it came from, the game tick it is expected down and the height it comes down at, its
+     * eruption's magnitude and style for the size of its smoke, and the players it has been told to.
      */
-    private static int flight(double y, double ground, double rise) {
-        double v = rise;
-        for (int t = 1; t <= BOMB_FLIGHT; t++) {
-            v -= 0.04;
-            y += v;
-            v *= 0.98;
-            if (v < 0 && y <= ground) return t;
+    private static final class Flying {
+        final BlockPos summit;
+        final long landsAt;
+        final double landY;
+        final int size, style;
+        final it.unimi.dsi.fastutil.ints.IntOpenHashSet told = new it.unimi.dsi.fastutil.ints.IntOpenHashSet(4);
+
+        Flying(BlockPos summit, long landsAt, double landY, int size, int style) {
+            this.summit = summit;
+            this.landsAt = landsAt;
+            this.landY = landY;
+            this.size = size;
+            this.style = style;
         }
-        return -1;
     }
 
-    /** Whether a bomb thrown up at {@code rise} and out at {@code push} is over {@code rimY} from {@code in} out to {@code out}. */
-    private static boolean clears(double y, double rise, double push, double in, double out, int rimY) {
-        double v = rise, h = 0;
-        for (int t = 1; t <= BOMB_FLIGHT && h < out; t++) {
-            v -= 0.04;
-            y += v;
-            h += push;
-            v *= 0.98;
-            push *= 0.98;
-            if (h >= in && y < rimY) return false;
-        }
-        return h >= out;
-    }
+    /** Bombs in the air, held here to tell of their flight: FallingBlockEntity offers no hook. */
+    private static final java.util.Map<FallingBlockEntity, Flying> IN_FLIGHT = new java.util.LinkedHashMap<>();
 
-    /** Bombs in the air and the vents they came from, held here to draw their trail: FallingBlockEntity offers no hook. */
-    private static final java.util.Map<FallingBlockEntity, BlockPos> IN_FLIGHT = new java.util.LinkedHashMap<>();
+    /** A world closed: the bombs still in its air let go. */
+    public static void forgetBombs() {
+        IN_FLIGHT.clear();
+        bombTick = -1;
+    }
 
     /**
-     * Every tick while bombs are in the air, eruption or not: smoke and fire off the back of each, so it reads as thrown
-     * rock and not a gliding block; a bomb about to come down in lava sinks into it instead of setting there as a block,
-     * or a crater lake filled up with its own bombs; and the thud and dust of one landing.
+     * Tells a bomb's flight as it stands now (where it is, what it carries, how much longer it is expected to fly) to
+     * every player within {@link #BOMB_SEEN} of it not yet told: as it is thrown, and every second after to whoever has
+     * come near. A player near who has not had the summit's ground is sent that first (SummitGround).
+     */
+    private static void tell(ServerLevel level, FallingBlockEntity b, Flying f) {
+        com.jeladastudios.ftsgeology.network.ModNetwork.sendBombNear(level, b.getX(), b.getY(), b.getZ(), BOMB_SEEN, () -> {
+            Vec3 v = b.getDeltaMovement();
+            return com.jeladastudios.ftsgeology.network.VolcanoBombPacket.launch(b.getId(), b.getX(), b.getY(), b.getZ(),
+                    v.x, v.y, v.z, (int) Math.max(1, f.landsAt - level.getGameTime()), f.landY, f.size, f.style);
+        }, f.told, p -> SummitGround.offer(level, f.summit, p));
+    }
+
+    /** Tells every player a bomb was told to how it ended (VolcanoBombPacket's LANDED, MELTED or LOST), and where. */
+    private static void ended(ServerLevel level, FallingBlockEntity b, Flying f, byte how) {
+        if (f.told.isEmpty()) return;
+        com.jeladastudios.ftsgeology.network.VolcanoBombPacket packet =
+                com.jeladastudios.ftsgeology.network.VolcanoBombPacket.end(how, b.getId(), b.getX(), b.getY(), b.getZ());
+        for (net.minecraft.server.level.ServerPlayer p : level.players()) {
+            if (f.told.contains(p.getId())) com.jeladastudios.ftsgeology.network.ModNetwork.sendTo(p, packet);
+        }
+    }
+
+    /**
+     * Every tick while bombs are in the air, eruption or not: a bomb about to come down in lava sinks into it instead of
+     * setting there as a block, or a crater lake filled up with its own bombs; the whistle of one on its way down; the
+     * thud of one landing; and the clients told of each one's flight and of its end. Its smoke and fire are the
+     * clients' own (ClientVolcanoBombs), drawn from what they are told: sent as particles, a trail showed through every
+     * hill the game had not drawn itself.
      */
     public static void tickBombs(ServerLevel level) {
         if (IN_FLIGHT.isEmpty()) return;
@@ -347,31 +387,38 @@ public final class VolcanoEruption {
         if (level.getGameTime() == bombTick) return;
         bombTick = level.getGameTime();
         boolean melt = GeyserConfig.VOLCANO_BOMBS_MELT_IN_LAVA.get();
-        for (java.util.Iterator<java.util.Map.Entry<FallingBlockEntity, BlockPos>> it = IN_FLIGHT.entrySet().iterator(); it.hasNext(); ) {
-            java.util.Map.Entry<FallingBlockEntity, BlockPos> e = it.next();
+        for (java.util.Iterator<java.util.Map.Entry<FallingBlockEntity, Flying>> it = IN_FLIGHT.entrySet().iterator(); it.hasNext(); ) {
+            java.util.Map.Entry<FallingBlockEntity, Flying> e = it.next();
             FallingBlockEntity b = e.getKey();
+            Flying f = e.getValue();
             if (b.level() != level) continue;
             if (!b.isAlive() || b.isRemoved()) {
                 it.remove();
+                // Gone with its chunk, or to another world, it has not come down: no thud where nobody is.
+                net.minecraft.world.entity.Entity.RemovalReason why = b.getRemovalReason();
+                if (why != null && why != net.minecraft.world.entity.Entity.RemovalReason.KILLED
+                        && why != net.minecraft.world.entity.Entity.RemovalReason.DISCARDED) {
+                    ended(level, b, f, com.jeladastudios.ftsgeology.network.VolcanoBombPacket.LOST);
+                    continue;
+                }
+                ended(level, b, f, com.jeladastudios.ftsgeology.network.VolcanoBombPacket.LANDED);
                 landed(level, b.position());
                 LANDED++;
-                LANDED_AT += Math.hypot(b.getX() - e.getValue().getX() - 0.5, b.getZ() - e.getValue().getZ() - 0.5);
+                LANDED_AT += Math.hypot(b.getX() - f.summit.getX() - 0.5, b.getZ() - f.summit.getZ() - 0.5);
                 continue;
             }
             if (melt && headsIntoLava(level, b)) {
                 level.sendParticles(ParticleTypes.LAVA, b.getX(), b.getY(), b.getZ(), 10, 0.4, 0.2, 0.4, 0.1);
                 level.playSound(null, b.blockPosition(), SoundEvents.LAVA_POP, SoundSource.BLOCKS, 1.5f, 0.7f);
+                ended(level, b, f, com.jeladastudios.ftsgeology.network.VolcanoBombPacket.MELTED);
                 b.discard();
                 it.remove();
                 MELTED++;
                 continue;
             }
-            seen(level, ParticleTypes.LARGE_SMOKE, b.getX(), b.getY() + 0.2, b.getZ(), 2, 0.12, 0.12, 0.12, 0.01);
-            seen(level, ParticleTypes.FLAME, b.getX(), b.getY() + 0.2, b.getZ(), 2, 0.18, 0.18, 0.18, 0.005);
-            // Glowing drops off it now and then, and a whistle once it is on its way down.
-            if ((level.getGameTime() + b.getId()) % 3 == 0) {
-                seen(level, ParticleTypes.LAVA, b.getX(), b.getY() + 0.2, b.getZ(), 1, 0.1, 0.1, 0.1, 0.0);
-            }
+            // Whoever has come near since it was thrown, once a second.
+            if ((level.getGameTime() + b.getId()) % 20 == 0) tell(level, b, f);
+            // Its whistle once it is on its way down.
             if (b.getDeltaMovement().y < WHISTLE_FALL && !b.getPersistentData().getBoolean(WHISTLED)) {
                 b.getPersistentData().putBoolean(WHISTLED, true);
                 level.playSound(null, b.getX(), b.getY(), b.getZ(), com.jeladastudios.ftsgeology.registry.ModSounds.CALDERA_BOMB_WHISTLE.get(),
@@ -381,23 +428,15 @@ public final class VolcanoEruption {
     }
 
     /**
-     * How far off a player still sees a bomb's fire and the dust of its landing, blocks. The game shows a server's
-     * particles to 32 blocks: from further off a bomb was a block gliding through the air, and an eruption threw
-     * nothing that looked dangerous.
+     * How far off a player is told of a bomb, to see its fire and the dust of its landing, blocks. The game shows a
+     * server's particles to 32 blocks: from further off a bomb was a block gliding through the air, and an eruption threw
+     * nothing that looked dangerous. 192 while its trail was sent as particles, a few packets a tick; told as two small
+     * packets a bomb, twice as far.
      */
-    private static final double BOMB_SEEN = 192.0;
+    public static final double BOMB_SEEN = 384.0;
     /** How fast a bomb has to be falling for its whistle to start, blocks a tick, and the mark of one that has whistled. */
     private static final double WHISTLE_FALL = -0.45;
     private static final String WHISTLED = "fts_whistled";
-
-    /** Particles sent to every player within {@link #BOMB_SEEN} of them, drawn however far off that player stands. */
-    private static <T extends net.minecraft.core.particles.ParticleOptions> void seen(ServerLevel level, T type, double x, double y,
-                                                                                    double z, int count, double dx, double dy,
-                                                                                    double dz, double speed) {
-        for (net.minecraft.server.level.ServerPlayer p : level.players()) {
-            if (p.distanceToSqr(x, y, z) <= BOMB_SEEN * BOMB_SEEN) level.sendParticles(p, type, true, x, y, z, count, dx, dy, dz, speed);
-        }
-    }
 
     private static long bombTick = -1;
 
@@ -428,19 +467,15 @@ public final class VolcanoEruption {
     }
 
     /**
-     * The thud and the dust of a bomb coming down: sparks, a puff, chips of rock thrown out and smoke that stands over
-     * the place a while, seen from as far as the bomb was; the crack of rock and a heavy thud near by, and the ground
-     * jolted for whoever stands within a few blocks.
+     * The thud of a bomb coming down: sparks and chips of rock thrown out, seen near by as the game shows any particle;
+     * the crack of rock and a heavy thud, and the ground jolted for whoever stands within a few blocks. The dust and
+     * the smoke that stands over the place, seen from as far as the bomb was, are the clients' (ClientVolcanoBombs),
+     * hidden behind the hills in front of them.
      */
     private static void landed(ServerLevel level, Vec3 at) {
-        seen(level, ParticleTypes.LAVA, at.x, at.y + 0.3, at.z, 12, 0.5, 0.2, 0.5, 0.05);
-        seen(level, ParticleTypes.LARGE_SMOKE, at.x, at.y + 0.8, at.z, 8, 0.4, 0.3, 0.4, 0.03);
-        seen(level, new net.minecraft.core.particles.BlockParticleOption(ParticleTypes.BLOCK, Blocks.BASALT.defaultBlockState()),
+        level.sendParticles(ParticleTypes.LAVA, at.x, at.y + 0.3, at.z, 12, 0.5, 0.2, 0.5, 0.05);
+        level.sendParticles(new net.minecraft.core.particles.BlockParticleOption(ParticleTypes.BLOCK, Blocks.BASALT.defaultBlockState()),
                 at.x, at.y + 0.4, at.z, 24, 0.6, 0.3, 0.6, 0.2);
-        seen(level, ParticleTypes.EXPLOSION, at.x, at.y + 0.7, at.z, 1, 0.0, 0.0, 0.0, 0.0);
-        // A count of none sends the three numbers as the way it moves: the smoke rises.
-        seen(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, at.x, at.y + 0.6, at.z, 0, 0.0, 1.0, 0.0, 0.06);
-        seen(level, ParticleTypes.CAMPFIRE_COSY_SMOKE, at.x + 0.3, at.y + 0.9, at.z - 0.2, 0, 0.0, 1.0, 0.0, 0.045);
         BlockPos p = BlockPos.containing(at);
         level.playSound(null, p, SoundEvents.BASALT_BREAK, SoundSource.BLOCKS, 1.5f, 0.6f);
         // The game's own explosion, for a small eruption's bomb (the great eruptions' bombs keep their own sounds).

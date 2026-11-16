@@ -31,7 +31,7 @@ public final class ModNetwork {
 
     private ModNetwork() {}
 
-    private static final String VERSION = "23";
+    private static final String VERSION = "24";
 
     /** Registers every packet, on the mod bus. */
     public static void register(RegisterPayloadHandlersEvent event) {
@@ -54,6 +54,35 @@ public final class ModNetwork {
         r.playToClient(AshVeilPacket.TYPE, AshVeilPacket.STREAM_CODEC, AshVeilPacket::handle);
         r.playToClient(GeyserUnrestPacket.TYPE, GeyserUnrestPacket.STREAM_CODEC, GeyserUnrestPacket::handle);
         r.playToClient(VolcanicWinterPacket.TYPE, VolcanicWinterPacket.STREAM_CODEC, VolcanicWinterPacket::handle);
+        r.playToClient(VolcanoBombPacket.TYPE, VolcanoBombPacket.STREAM_CODEC, VolcanoBombPacket::handle);
+    }
+
+    /**
+     * Tells a small eruption's bomb to every player within {@code range} of it (blocks, every way) not yet in
+     * {@code told}, and adds them there; null {@code told}: to all within range. {@code first}, if not null, is done for
+     * each of them just before (the summit's ground sent to one who lacks it). Returns how many were told.
+     */
+    public static int sendBombNear(ServerLevel level, double x, double y, double z, double range,
+                                   java.util.function.Supplier<VolcanoBombPacket> packet,
+                                   it.unimi.dsi.fastutil.ints.IntSet told,
+                                   java.util.function.Consumer<ServerPlayer> first) {
+        double r2 = range * range;
+        int n = 0;
+        VolcanoBombPacket made = null;
+        for (ServerPlayer p : level.players()) {
+            if (p.distanceToSqr(x, y, z) > r2) continue;
+            if (told != null && !told.add(p.getId())) continue;
+            if (made == null) made = packet.get();
+            if (first != null) first.accept(p);
+            PacketDistributor.sendToPlayer(p, made);
+            n++;
+        }
+        return n;
+    }
+
+    /** Sends one player one of the channel's packets. */
+    public static void sendTo(ServerPlayer player, net.minecraft.network.protocol.common.custom.CustomPacketPayload packet) {
+        PacketDistributor.sendToPlayer(player, packet);
     }
 
     /** How far away an eruption is still worth drawing: a column hundreds of blocks tall, with a cloud off its top. */

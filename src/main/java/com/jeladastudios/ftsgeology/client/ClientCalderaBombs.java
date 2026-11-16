@@ -1,32 +1,19 @@
 package com.jeladastudios.ftsgeology.client;
 
-import com.jeladastudios.ftsgeology.client.particle.GeothermalParticles;
+import com.jeladastudios.ftsgeology.client.PuffLayer.Puff;
 import com.jeladastudios.ftsgeology.network.CalderaPreviewPacket;
 import com.jeladastudios.ftsgeology.volcano.preview.CalderaScene;
 import com.jeladastudios.ftsgeology.volcano.preview.CalderaSight;
 import com.jeladastudios.ftsgeology.volcano.preview.CalderaTimeline;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
-import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexFormat;
-import com.mojang.blaze3d.vertex.VertexSorting;
 import net.minecraft.client.Camera;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.texture.TextureAtlas;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
-import org.joml.Vector3f;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
@@ -56,11 +43,12 @@ import java.util.List;
  * .throughCloud), the ground current's dark billows too; and the game's fog, where it closes in well short of the render
  * distance, lies over them as over the terrain.</p>
  *
- * <p>The puffs are this class's own, drawn after the level with the camera's own view, not handed to the particle
- * engine: renderers that cull particles by the chunks in sight (Embeddium) dropped trails hanging over chunks not in
- * view, so a trail broke off as the head turned; and a shader pack's view of the late pass put them in the wrong place.
- * The mist's sprites give them their shape. They are drawn farthest first, so the see-through ones do not flicker as
- * the order they were made in changes.</p>
+ * <p>The puffs are this class's own list (a {@link PuffLayer}, which the small eruptions' bombs draw theirs with too),
+ * drawn after the level with the camera's own view, not handed to the particle engine: renderers that cull particles
+ * by the chunks in sight (Embeddium) dropped trails hanging over chunks not in view, so a trail broke off as the head
+ * turned; and a shader pack's view of the late pass put them in the wrong place. The mist's sprites give them their
+ * shape. They are drawn farthest first, so the see-through ones do not flicker as the order they were made in
+ * changes.</p>
  */
 final class ClientCalderaBombs {
 
@@ -105,61 +93,13 @@ final class ClientCalderaBombs {
         return was + (now - was) * (now > was ? FADE : FADE_OUT);
     }
 
-    /**
-     * The eye the bombs' sight lines are drawn from: on the ground, the camera's; in a jump (a short time in the air,
-     * not far over where the player last stood), the last eye on the ground at the camera's x and z, so a jump does not
-     * lift the lines over a hill and back; in a long fall or flight, the camera's.
-     */
-    private static Vec3 sightEye(Vec3 eye) {
-        net.minecraft.client.player.LocalPlayer player = net.minecraft.client.Minecraft.getInstance().player;
-        boolean steady = player == null || player.onGround() || player.isInWater() || player.getAbilities().flying
-                || player.isPassenger();
-        if (steady) {
-            groundEye = eye.y;
-            airTicks = 0;
-            return eye;
-        }
-        airTicks++;
-        if (!Double.isNaN(groundEye) && airTicks <= 30 && Math.abs(eye.y - groundEye) <= 2) {
-            return new Vec3(eye.x, groundEye, eye.z);
-        }
-        return eye;
-    }
-
-    private static double groundEye = Double.NaN;
     /** This tick's sight eye, for the wave's dust drawn after the bombs. */
     private static Vec3 lastSightEye;
-    private static int airTicks;
     /** A puff grows to at most this many blocks each way from its middle. */
     private static final float NEAR_GROWN = 40f;
-    /** A puff drawn smaller than this many pixels across is drawn this big, and as much fainter as it was smaller. */
-    private static final float LEAST_PIXELS = 2f;
-
-    private static final class Puff {
-        double x, y, z, vx, vy, vz;
-        float from, to, hot;
-        int age, life, variant;
-        /** The wave's darker smoke. */
-        boolean dark;
-        /** A strike's ring of pale dust, its little shock wave, seen from afar. */
-        boolean pale;
-        /** One of the shower's short streaks, counted apart from the trails. */
-        boolean streak;
-        /** A bomb's smoke trail, counted apart from the strikes' rings and dust. */
-        boolean trail;
-        /** How much of it is in sight, as drawn and as last tested. */
-        float vis = 1, seen = 1;
-        /**
-         * Its bomb's best sight so far (that array at that index), over which a test never raises it: a trail laid
-         * while its bomb was hidden shows once the bomb has been seen, and a landing's dust no more than its bomb was.
-         */
-        float[] capOf;
-        int capAt;
-        /** How thick it is drawn, of the usual. */
-        float strength = 1;
-    }
-
-    private static final List<Puff> PUFFS = new ArrayList<>();
+    /** The puffs, drawn by the one way all bombs' puffs are (PuffLayer). */
+    private static final PuffLayer LAYER = new PuffLayer(MOST);
+    private static final List<Puff> PUFFS = LAYER.puffs;
     private static int streaks, trails;
     /** Where the real bombs' and the shower's trails go on from next tick, so each bomb in the air gets its share. */
     private static int realCursor, showerCursor;
@@ -186,7 +126,7 @@ final class ClientCalderaBombs {
         streaks = 0;
         trails = 0;
         lastSightEye = null;
-        groundEye = Double.NaN;
+        PuffLayer.forgetEye();
         LANDED.clear();
         WHISTLED.clear();
         SHOWER_LANDED.clear();
@@ -195,9 +135,9 @@ final class ClientCalderaBombs {
     }
 
     static void tick(ClientLevel level, CalderaPreviewPacket scene, double seconds, Vec3 camera) {
-        Vec3 eye = sightEye(camera);
+        Vec3 eye = PuffLayer.sightEye(camera, level.getGameTime());
         lastSightEye = eye;
-        ClientCalderaGround.tick(level, eye, level.getGameTime(), scene.seed());
+        ClientCalderaGround.tick(level, eye, level.getGameTime());
         cloudAt(level, scene, seconds);
         for (int i = PUFFS.size() - 1; i >= 0; i--) {
             Puff p = PUFFS.get(i);
@@ -216,7 +156,6 @@ final class ClientCalderaBombs {
             p.vz *= 0.92;
             p.vis = fade(p.vis, p.seen);
         }
-        long seed = scene.seed();
         // Some of the puffs' lines tested again, in turn round the list; those not worth a test do not count.
         int tests = Math.min(SIGHT_TESTS, PUFFS.size());
         for (int k = 0, looked = 0; k < tests && looked < PUFFS.size(); looked++) {
@@ -226,7 +165,7 @@ final class ClientCalderaBombs {
             if (p.life <= 2 || p.streak) continue;
             k++;
             float size = Mth.lerp((float) Math.sqrt(Math.min(1f, (float) p.age / p.life)), p.from, p.to);
-            float test = ClientCalderaGround.sight(level, seed, eye, p.x, p.y + size * 0.35, p.z, size * 0.5)
+            float test = ClientCalderaGround.sight(level, eye, p.x, p.y + size * 0.35, p.z, size * 0.5)
                     * cloud(eye, p.x, p.y + size * 0.35, p.z);
             p.seen = p.capOf == null ? test : Math.min(test, p.capOf[p.capAt]);
         }
@@ -286,7 +225,7 @@ final class ClientCalderaBombs {
                 // Its dust and ring only for a bomb seen coming down, on ground that is known: a bomb hidden in the
                 // cloud or behind a ridge to the end threw up dust out of nowhere. Heard and felt all the same.
                 boolean shown = level.getGameTime() - listSeenAt[n] <= RECENT && knownGround(level, scene, x, z);
-                float seen = !shown ? 0 : Math.min(listBest[n], ClientCalderaGround.sight(level, scene.seed(), eye, x,
+                float seen = !shown ? 0 : Math.min(listBest[n], ClientCalderaGround.sight(level, eye, x,
                         floor + size, z, size) * cloud(eye, x, floor + size, z));
                 for (int k = 0; seen > 0.02f && k < 6; k++) {
                     Puff p = seen(add(x, floor + size * 0.4, z, rng, size * 1.4f, grown(size * 1.4f, size * 5f, far),
@@ -361,7 +300,7 @@ final class ClientCalderaBombs {
                 // Only for one seen coming down, on ground that is known (not the vent's height, where none is).
                 if (level.getGameTime() - showerSeenAt[n] > RECENT || !knownGround(level, scene, x, z)) continue;
                 double floor = landing(level, x, ground, z);
-                float seen = Math.min(showerBest[n], ClientCalderaGround.sight(level, scene.seed(), eye, x, floor + size, z,
+                float seen = Math.min(showerBest[n], ClientCalderaGround.sight(level, eye, x, floor + size, z,
                         size) * cloud(eye, x, floor + size, z));
                 if (seen <= 0.02f) continue;
                 if (smoky) {
@@ -463,7 +402,7 @@ final class ClientCalderaBombs {
         float was = sights[n];
         int every = distance < NEAR_BOMB ? 1 : 3;
         if (!Float.isNaN(was) && ((n + level.getGameTime()) & every) != 0) return was;
-        float now = ClientCalderaGround.sight(level, scene.seed(), eye, x, y, z, size * 0.6) * cloud(eye, x, y, z);
+        float now = ClientCalderaGround.sight(level, eye, x, y, z, size * 0.6) * cloud(eye, x, y, z);
         float seen = Float.isNaN(was) ? now : fade(was, now);
         sights[n] = seen;
         // Its best sight so far, which its puffs are capped at, and when it was last well in sight.
@@ -483,7 +422,7 @@ final class ClientCalderaBombs {
 
     /** Whether the ground under a point is known: a loaded chunk, or a coarse height the server sent. */
     private static boolean knownGround(ClientLevel level, CalderaPreviewPacket scene, double x, double z) {
-        return !Double.isNaN(ClientCalderaGround.ground(level, scene.seed(), x, z));
+        return !Double.isNaN(ClientCalderaGround.ground(level, x, z));
     }
 
     /** The cloud's shapes this tick, blocks from the main vent: its column's top, how much of it is left, the
@@ -513,12 +452,11 @@ final class ClientCalderaBombs {
         ventX = scene.origin().getX() + 0.5;
         ventY = scene.origin().getY();
         ventZ = scene.origin().getZ() + 0.5;
-        long seed = scene.seed();
         double vx = ventX, vy = ventY, vz = ventZ;
         cloudCurrent = frame.front() <= 0 || frame.currentLeft() <= 0 ? null : new CalderaSight.Current(
                 CalderaTimeline.FRONT_X * frame.front(), CalderaTimeline.FRONT_Z * frame.front(), frame.currentLeft(),
                 Math.cos(scene.turn()), Math.sin(scene.turn()),
-                (x, z) -> ClientCalderaGround.ground(level, seed, vx + x, vz + z) - vy,
+                (x, z) -> ClientCalderaGround.ground(level, vx + x, vz + z) - vy,
                 scene.profile().ringVents() ? -200 : ClientCalderaPreview.groundLowBlocks(), scene.profile().ringVents());
     }
 
@@ -540,7 +478,7 @@ final class ClientCalderaBombs {
 
     /** The ground's top under a point: the loaded chunk's, else the coarse ground's the server sent, else the vent's. */
     private static double groundAt(ClientLevel level, CalderaPreviewPacket scene, double x, double z, double fallback) {
-        double g = ClientCalderaGround.ground(level, scene.seed(), x, z);
+        double g = ClientCalderaGround.ground(level, x, z);
         return Double.isNaN(g) ? fallback : g;
     }
 
@@ -649,7 +587,7 @@ final class ClientCalderaBombs {
             double y = groundAt(level, scene, x, z, oy);
             double distance = Math.sqrt(eye.distanceToSqr(x, y, z));
             float size = 6 * (0.7f + rng.nextFloat() * 0.6f) * fade;
-            float seen = ClientCalderaGround.sight(level, scene.seed(), eye, x, y + size, z, size * 0.5);
+            float seen = ClientCalderaGround.sight(level, eye, x, y + size, z, size * 0.5);
             if (seen <= 0.02f) continue;
             Puff p = seen(add(x, y + size * 0.5, z, rng, size, grown(size, size * 3f, distance), 40 + rng.nextInt(30), 0f, 0),
                     seen);
@@ -665,189 +603,18 @@ final class ClientCalderaBombs {
 
     private static Puff add(double x, double y, double z, RandomSource rng, float from, float to, int life, float hot,
                             double spread) {
-        if (PUFFS.size() >= MOST) return null;
-        Puff p = new Puff();
-        p.x = x;
-        p.y = y;
-        p.z = z;
-        p.vx = (rng.nextDouble() - 0.5) * spread * from;
-        p.vy = 0.015 * from;
-        p.vz = (rng.nextDouble() - 0.5) * spread * from;
-        p.from = from;
-        p.to = to;
-        p.hot = hot;
-        p.life = life;
-        p.variant = rng.nextInt(6);
-        PUFFS.add(p);
-        return p;
+        return LAYER.add(x, y, z, rng, from, to, life, hot, spread);
     }
 
-    /** The puffs to draw this frame, farthest first: each its squared distance's bits over its index. */
-    private static long[] order = new long[0];
-
     /**
-     * Draws the puffs, after the level, with the camera's own turn and the level's projection: the view the ash cloud
-     * is drawn with too, whatever a shader pack does to the late pass. Farthest first, the ones beyond the level's
-     * far plane before the rest, so each see-through puff is laid over what is behind it.
+     * Draws the puffs, after the level (PuffLayer.render).
      *
-     * @param daylight how much the sun lights the smoke, 0 to 1
-     */
-    /**
+     * @param daylight   how much the sun lights the smoke, 0 to 1
      * @param sceneDepth the level's depth as drawn (ClientCalderaPreview's snapshot of it): Distant Horizons' far
      *                   terrain hides a puff only where the game itself drew no terrain
      */
     static void render(Camera camera, Matrix4f projection, float partial, float daylight, int sceneDepth) {
-        if (PUFFS.isEmpty() || GeothermalParticles.mistSprite(0) == null) return;
-        Vec3 eye = camera.getPosition();
-        Matrix4f view = new Matrix4f()
-                .rotationZ((float) Math.toRadians(ClientShake.roll()))
-                .rotateX((float) Math.toRadians(camera.getXRot()))
-                .rotateY((float) Math.toRadians(camera.getYRot() + 180));
-        Vector3f right = camera.rotation().transform(new Vector3f(1, 0, 0));
-        Vector3f up = camera.rotation().transform(new Vector3f(0, 1, 0));
-        Vector3f look = camera.getLookVector();
-        // Lit by the day, and darkened under the ash as the land under it is: in the dark under the umbrella a trail
-        // stood out pale against the black.
-        float smoke = (0.22f + 0.78f * daylight) * (1 - 0.75f * ClientAshSky.darkness(partial));
-        // The game's fog, as it lay on the terrain, where it closes in well short of the render distance (a mist,
-        // blindness, a mod's thick fog): as the ash cloud takes it (caldera_cloud.fsh, gameFog). The ordinary fog at
-        // the render distance would have washed out every trail past it. Not under a shader pack, whose fog is its own.
-        float[] fog = ClientCalderaPreview.fog();
-        float reach = net.minecraft.client.Minecraft.getInstance().options.getEffectiveRenderDistance() * 16f;
-        float fogThick = ShaderWater.packInUse() || fog[4] <= 0 ? 0
-                : 0.85f * (1 - smoothstep(0.2f, 0.35f, fog[4] / Math.max(reach, 1)));
-        // Pixels across a block one block ahead: for the puffs too small to draw whole.
-        float pixels = projection.m11() * 0.5f * net.minecraft.client.Minecraft.getInstance().getWindow().getHeight();
-        // Drawn with the mod's own puff shader, which hides them behind Distant Horizons' far terrain where its depth
-        // can be read; under a shader pack with the game's own, as before (the pack replaces it), whose cut-off at a
-        // tenth of full alpha drops the faintest: those are kept at that.
-        boolean own = !ShaderWater.packInUse() && CalderaCloudShader.puff() != null;
-        float[] dh = own ? com.jeladastudios.ftsgeology.compat.dh.DhDepth.now() : null;
-        // The level's projection stops at its far plane, a few chunks past the render distance: puffs beyond it are
-        // drawn with the far plane pushed out, and with no depth test (no terrain the game draws stands out there).
-        float far = projection.m32() / (projection.m22() + 1);
-        float edge = far * 0.9f;
-        Matrix4f distant = new Matrix4f(projection);
-        // Their depth pinned just short of the far plane: anything the game drew in front of them, a wall, a tree, a
-        // hill, still hides them; only where nothing is drawn (the sky) do they show.
-        distant.m02(0).m12(0).m22(-0.99999f).m32(0);
-        // Farthest first. Those out of sight, behind the eye or behind the ground, are left out.
-        if (order.length < PUFFS.size()) order = new long[PUFFS.size() + 512];
-        int count = 0;
-        for (int i = 0; i < PUFFS.size(); i++) {
-            Puff p = PUFFS.get(i);
-            if (p.vis <= 0.01f) continue;
-            float x = (float) (p.x + p.vx * partial - eye.x), y = (float) (p.y + p.vy * partial - eye.y);
-            float z = (float) (p.z + p.vz * partial - eye.z);
-            float d2 = x * x + y * y + z * z;
-            // Behind the eye, by more than the puff's own size.
-            float ahead = x * look.x + y * look.y + z * look.z;
-            if (ahead < -Math.max(p.from, p.to) * 1.5f) continue;
-            order[count++] = (long) Float.floatToIntBits(d2) << 32 | i;
-        }
-        if (count == 0) return;
-        Arrays.sort(order, 0, count);
-        for (int pass = 0; pass < 2; pass++) {
-            // The ones beyond the far plane first: they are the farther.
-            boolean outer = pass == 0;
-            BufferBuilder buffer = Tesselator.getInstance().getBuilder();
-            buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-            int quads = 0;
-            for (int k = count - 1; k >= 0; k--) {
-                Puff p = PUFFS.get((int) order[k]);
-                float x = (float) (p.x + p.vx * partial - eye.x), y = (float) (p.y + p.vy * partial - eye.y);
-                float z = (float) (p.z + p.vz * partial - eye.z);
-                if (x * x + y * y + z * z > edge * edge != outer) continue;
-                float t = Math.min(1, (p.age + partial) / p.life);
-                float size = Mth.lerp((float) Math.sqrt(t), p.from, p.to);
-                float glow = p.hot >= 1 ? 1 : Math.max(0, 1 - t / Math.max(0.001f, p.hot));
-                float tone = p.dark ? 0.6f : p.pale ? 1.5f : 1f;
-                float r = Mth.lerp(glow, 0.46f * smoke * tone, 1.0f);
-                float g = Mth.lerp(glow * glow, 0.43f * smoke * tone, 0.62f);
-                float b = Mth.lerp(glow * glow, 0.40f * smoke * tone, 0.22f);
-                float a = p.hot >= 1 ? 1.0f : 0.62f * (t < 0.45f ? 1 : 1 - (t - 0.45f) / 0.55f);
-                a *= p.strength * Mth.clamp(p.vis, 0, 1);
-                if (fogThick > 0) {
-                    // The terrain's fog is a cylinder: its distance the farther of the level one and the height.
-                    float f = fogThick * smoothstep(fog[3], Math.max(fog[4], fog[3] + 1),
-                            Math.max((float) Math.sqrt(x * x + z * z), Math.abs(y)));
-                    r = Mth.lerp(f, r, fog[0]);
-                    g = Mth.lerp(f, g, fog[1]);
-                    b = Mth.lerp(f, b, fog[2]);
-                    a *= 1 - f;
-                }
-                // Too small to draw whole: drawn at the least size, as much fainter.
-                float across = 2 * size * pixels / Math.max(1f, (float) Math.sqrt(x * x + y * y + z * z));
-                if (across < LEAST_PIXELS) {
-                    float share = Math.max(0.05f, across / LEAST_PIXELS);
-                    size /= share;
-                    a = own ? a * share * share : Math.max(a * share * share, Math.min(a, 0.12f));
-                }
-                if (a <= 0.004f) continue;
-                TextureAtlasSprite sprite = GeothermalParticles.mistSprite(1 + p.variant * 4 + Math.min(3, (int) (t * 4)));
-                float rx = right.x * size, ry = right.y * size, rz = right.z * size;
-                float ux = up.x * size, uy = up.y * size, uz = up.z * size;
-                buffer.vertex(view, x - rx - ux, y - ry - uy, z - rz - uz).uv(sprite.getU1(), sprite.getV1()).color(r, g, b, a).endVertex();
-                buffer.vertex(view, x - rx + ux, y - ry + uy, z - rz + uz).uv(sprite.getU1(), sprite.getV0()).color(r, g, b, a).endVertex();
-                buffer.vertex(view, x + rx + ux, y + ry + uy, z + rz + uz).uv(sprite.getU0(), sprite.getV0()).color(r, g, b, a).endVertex();
-                buffer.vertex(view, x + rx - ux, y + ry - uy, z + rz - uz).uv(sprite.getU0(), sprite.getV1()).color(r, g, b, a).endVertex();
-                quads++;
-            }
-            if (quads == 0) {
-                buffer.end().release();
-                continue;
-            }
-            draw(buffer, outer ? distant : projection, own, dh, sceneDepth);
-        }
-    }
-
-    private static float smoothstep(float a, float b, float x) {
-        float t = Mth.clamp((x - a) / (b - a), 0f, 1f);
-        return t * t * (3 - 2 * t);
-    }
-
-    /**
-     * @param own drawn with the mod's puff shader (else the game's own)
-     * @param dh  Distant Horizons' depth (DhDepth.now), its far terrain then hiding the puffs behind it; null for none
-     */
-    private static void draw(BufferBuilder buffer, Matrix4f projection, boolean own, float[] dh, int sceneDepth) {
-        RenderSystem.backupProjectionMatrix();
-        RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
-        PoseStack modelView = RenderSystem.getModelViewStack();
-        modelView.pushPose();
-        modelView.setIdentity();
-        RenderSystem.applyModelViewMatrix();
-        net.minecraft.client.renderer.ShaderInstance puff = own ? CalderaCloudShader.puff() : null;
-        if (puff != null) {
-            // Without Distant Horizons' depth both samplers are the scene's, never read past the switch.
-            puff.setSampler("SceneDepth", sceneDepth);
-            puff.setSampler("DhDepth", dh != null ? (int) dh[0] : sceneDepth);
-            puff.safeGetUniform("DhDepthParams").set(dh != null ? 1f : 0f, dh != null ? dh[1] : 0f,
-                    dh != null ? dh[2] : 1f, dh != null ? dh[3] : 0f);
-            if (dh != null) puff.safeGetUniform("DhDepthRow").set(dh[4], dh[5], dh[6], dh[7]);
-            RenderSystem.setShader(() -> puff);
-        } else {
-            RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
-        }
-        RenderSystem.setShaderTexture(0, TextureAtlas.LOCATION_PARTICLES);
-        // The blending set here kept through the shader's own (CalderaCloudShader.settleBlend).
-        CalderaCloudShader.settleBlend();
-        RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
-        RenderSystem.enableDepthTest();
-        RenderSystem.depthMask(false);
-        RenderSystem.disableCull();
-        try {
-            BufferUploader.drawWithShader(buffer.end());
-        } finally {
-            RenderSystem.enableCull();
-            RenderSystem.enableDepthTest();
-            RenderSystem.depthMask(true);
-            RenderSystem.disableBlend();
-            modelView.popPose();
-            RenderSystem.applyModelViewMatrix();
-            RenderSystem.restoreProjectionMatrix();
-        }
+        LAYER.render(camera, projection, partial, daylight, sceneDepth);
     }
 
     /**
