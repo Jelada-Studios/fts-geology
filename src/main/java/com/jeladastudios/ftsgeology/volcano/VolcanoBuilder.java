@@ -492,7 +492,9 @@ public final class VolcanoBuilder {
             return;
         }
         int area = Math.max(c.liveReach, (int) Math.ceil(c.lakeOuter)) + 8;
-        if (!loaded(level, c.x, c.z, area)) return;
+        // The work below asks for its own ground round the crater (VolcanoJob.area) and waits for it; with that off it
+        // waits for players to have loaded all of it, which a short view distance may never do.
+        if (!com.jeladastudios.ftsgeology.config.GeyserConfig.LARGE_SUMMIT_LOADS_GROUND.get() && !loaded(level, c.x, c.z, area)) return;
         if (com.jeladastudios.ftsgeology.quake.QuakeQuiet.isQuiet(level, marker)) return;
 
         VolcanoJob job = new VolcanoJob(level, "large " + c.type + " summit @ " + c.x + "," + c.z).area(c.x, c.z, area);

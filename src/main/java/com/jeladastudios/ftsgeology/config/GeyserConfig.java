@@ -112,6 +112,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.IntValue VOLCANO_RESERVOIR_RADIUS;  // deep magma-chamber radius
     public static final ForgeConfigSpec.DoubleValue VOLCANO_BOMB_REACH;
     public static final ForgeConfigSpec.BooleanValue VOLCANO_BOMBS_MELT_IN_LAVA;
+    public static final ForgeConfigSpec.BooleanValue LARGE_SUMMIT_LOADS_GROUND; // a large summit loads its own ground to be finished
     public static final ForgeConfigSpec.IntValue VOLCANO_CRATER_RADIUS;     // summit crater/lava-pool radius
     public static final ForgeConfigSpec.IntValue VOLCANO_LAVA_BUDGET;       // lava cells per eruption
     public static final ForgeConfigSpec.IntValue VOLCANO_LAVA_COOL_SECONDS; // seconds a flow runs before its front freezes
@@ -523,6 +524,13 @@ public final class GeyserConfig {
                 .comment("A bomb that comes down in lava, such as the volcano's own crater lake, sinks into it",
                         "instead of setting there as a block of basalt.")
                 .define("volcanoBombsMeltInLava", true);
+        LARGE_SUMMIT_LOADS_GROUND = b
+                .comment("A large volcano's summit (its crater, lava lake or sleeping crust) is finished after the world",
+                        "makes the mountain, once a player has been near it. On: the work loads the ground it needs round the",
+                        "crater itself, for a minute or two, so it is finished on a server with a short view distance too.",
+                        "Off: it waits until players have loaded all of it, which with a view distance under about ten chunks",
+                        "may never happen, and the crater stays a flat white disc.")
+                .define("largeSummitLoadsGround", true);
         VOLCANO_RESERVOIR_RADIUS = b
                 .comment("Radius of the deep magma chamber carved under a volcano.")
                 .defineInRange("volcanoReservoirRadius", 10, 2, 24);
