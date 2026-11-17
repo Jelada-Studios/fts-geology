@@ -1178,7 +1178,11 @@ public final class CalderaAftermath {
         /** A chunk the queue of loaded land let go unloaded before doing it: gone through again after the rest. */
         static void dropped(ServerLevel level, int cx, int cz) {
             Back b = BACK.get(level);
-            if (b != null) b.later.add(net.minecraft.world.level.ChunkPos.asLong(cx, cz));
+            if (b == null) return;
+            // Only one still owed something: the chunks round those the background held come and go by the hundred.
+            int had = b.k.done.get(key(cx, cz));
+            if ((parts(b.k, cx, cz) & ~had) == 0 && (had & HELD) == 0) return;
+            b.later.add(net.minecraft.world.level.ChunkPos.asLong(cx, cz));
         }
 
         /** Whether the background holds a chunk loaded (or one round it) for its own work on it. */
@@ -1311,7 +1315,18 @@ public final class CalderaAftermath {
             if (now < againAt) return true;
             rounds++;
             againAt = -1;
-            for (long key : later) order.add(key);
+            for (long key : later) {
+                // A chunk or one round it read as not saved whole (or still being asked) is asked again: it may have been
+                // made and saved since, by a player flying past, and would be passed by again for good.
+                int cx = net.minecraft.world.level.ChunkPos.getX(key), cz = net.minecraft.world.level.ChunkPos.getZ(key);
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        long n = net.minecraft.world.level.ChunkPos.asLong(cx + dx, cz + dz);
+                        if (status.get(n) != 2) status.remove(n);
+                    }
+                }
+                order.add(key);
+            }
             later.clear();
             return true;
         }
