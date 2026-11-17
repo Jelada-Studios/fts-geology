@@ -35,6 +35,8 @@ public final class PrismaticFan {
     public static void paintChunk(ServerLevel level, ChunkPos cp, int gx, int gz) {
         double off = Math.hypot(cp.getMiddleBlockX() - gx, cp.getMiddleBlockZ() - gz);
         if (off > MOST + 12 || off < FROM - 24) return;
+        boolean colours = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FAN_COLOURS);
         long seed = level.getSeed();
         // The way the fan runs furthest: the world's, for this pool.
         double downhill = SeedHash.rand01(SeedHash.hash(seed, gx, gz, 0x9F4A1L)) * Math.PI * 2;
@@ -61,6 +63,12 @@ public final class PrismaticFan {
                     paint(level, m, x, z, sinter, true);
                     continue;
                 }
+                // FAN_COLOURS: the runoff's own colours, orange and brown, streak by streak and browner further out; the
+                // yellow is the pool's rim only.
+                if (colours) {
+                    paint(level, m, x, z, streak < 0.55 - 0.35 * t ? orange : brown, true);
+                    continue;
+                }
                 paint(level, m, x, z, t < 0.28 ? yellow : t < 0.65 ? orange : brown, true);
             }
         }
@@ -78,13 +86,24 @@ public final class PrismaticFan {
         if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FAN_CLOSES)) return;
         BlockState yellow = ModBlocks.MICROBIAL_MAT_YELLOW.get().defaultBlockState();
+        BlockState orange = ModBlocks.MICROBIAL_MAT_ORANGE.get().defaultBlockState();
+        BlockState brown = ModBlocks.MICROBIAL_MAT_BROWN.get().defaultBlockState();
+        // FAN_COLOURS: brown, the pool's outermost ring carried on, with the odd orange streak; yellow laid a second ring.
+        boolean colours = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FAN_COLOURS);
+        long seed = level.getSeed();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = gx - FROM; x <= gx + FROM; x++) {
             for (int z = gz - FROM; z <= gz + FROM; z++) {
                 double d = Math.hypot(x - gx, z - gz);
                 if (d < NEAR || d >= FROM) continue;
                 if (level.getChunkSource().getChunkNow(x >> 4, z >> 4) == null) continue;
-                paint(level, m, x, z, yellow, false);
+                BlockState to = yellow;
+                if (colours) {
+                    int wedge = (int) Math.floor((Math.atan2(z - gz, x - gx) + Math.PI) / (Math.PI * 2) * 72);
+                    to = SeedHash.rand01(SeedHash.hash(seed, gx + wedge, gz, 0x9F4A2L)) < 0.3 ? orange : brown;
+                }
+                paint(level, m, x, z, to, false);
             }
         }
     }
