@@ -811,6 +811,21 @@ public final class CalderaAftermath {
         return parts;
     }
 
+    /**
+     * Whether the umbrella's ash fell anywhere on a chunk (with its ashfall on), as {@link #apply} lays it: its nearest
+     * corner under the umbrella at its fullest, carried downwind.
+     */
+    static boolean ashes(Kept k, int cx, int cz) {
+        if (!GeyserConfig.VOLCANIC_ASHFALL.get() || (parts(k, cx, cz) & ASH) == 0) return false;
+        EruptionProfile p = k.profile();
+        double drift = 4_000 * p.space();
+        double ux = k.origin.getX() + 0.5 + k.windX * drift * 0.55, uz = k.origin.getZ() + 0.5 + k.windZ * drift * 0.55;
+        double umbrella = CalderaTimeline.UMBRELLA_RADIUS * CalderaTimeline.at(CalderaTimeline.DURATION).umbrella() * p.space();
+        double nx = Math.max(cx * 16 - ux, Math.min(0, cx * 16 + 15 - ux));
+        double nz = Math.max(cz * 16 - uz, Math.min(0, cz * 16 + 15 - uz));
+        return AshSky.umbrellaDistance(nx, nz, k.windX * drift, k.windZ * drift, umbrella) < umbrella;
+    }
+
     /** The parts a chunk lies in reach of for a kept eruption. */
     private static int parts(Kept k, int cx, int cz) {
         return parts(cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.scale, k.turn, k.turnedCurrent, k.profile());
@@ -865,6 +880,9 @@ public final class CalderaAftermath {
             // there and then; it waits.
             if (!level.hasChunk(cx, cz)) {
                 it.remove();
+                // Let go before its turn came (a player flying on faster than the queue went): the background's, if it
+                // runs, to go through again; else it waits for the chunk's next load.
+                Back.dropped(level, cx, cz);
                 continue;
             }
             if (!Back.ringLoaded(level, cx, cz)) continue;
@@ -1023,6 +1041,8 @@ public final class CalderaAftermath {
         if (b.order == null) b.order(level);
         b.grow(level);
         b.tick(level, budget, now);
+        // The chunks passed by in a player's view or given up on, gone through once more after the rest, a while later.
+        if (b.built && b.next >= b.order.size() && b.held.isEmpty() && b.again(now)) return;
         if (b.built && b.next >= b.order.size() && b.held.isEmpty()) {
             k.backDone = true;
             s.setDirty();
@@ -1058,6 +1078,15 @@ public final class CalderaAftermath {
         final it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap held = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
         /** Saved chunks asked about at once (most of a far ring was never made: those answer at once). */
         static final int ASKS = 32;
+        /**
+         * Chunks passed by in a player's view, or given up on as too slow to load, to be gone through again once the
+         * rest is done ({@link #again}); and how many times that has been done, and the tick before which it waits.
+         */
+        final LongOpenHashSet later = new LongOpenHashSet();
+        int rounds;
+        long againAt = -1;
+        /** How many times the chunks passed by are gone through again, and how long it waits before each, ticks. */
+        static final int ROUNDS = 4, AGAIN_WAIT = 1200;
 
         Back(Kept k) {
             this.k = k;
@@ -1112,9 +1141,12 @@ public final class CalderaAftermath {
             if (built) return;
             double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5;
             int vx = (int) Math.floor(ox / 16), vz = (int) Math.floor(oz / 16);
-            // Out to the current's own reach: a third of the caldera's for a Plinian eruption.
+            // Out to the current's own reach (a third of the caldera's for a Plinian eruption), and to where the
+            // umbrella's ash fell: past the current its thin ash lay only on the land the players loaded, square to their
+            // view, a hard edge in the grey a long way round (round 263).
             double front = finalFront(k.profile());
-            int last = (int) Math.ceil((Math.max(CalderaTimeline.FRONT_X, CalderaTimeline.FRONT_Z) * front + 32) / 16) + 1;
+            int last = (int) Math.ceil((Math.max(Math.max(CalderaTimeline.FRONT_X, CalderaTimeline.FRONT_Z) * front,
+                    ASH_REACH * k.profile().space()) + 32) / 16) + 1;
             int looked = 0;
             while (looked < 16_000 && grown < last) {
                 int r = ++grown;
@@ -1125,7 +1157,7 @@ public final class CalderaAftermath {
                         looked++;
                         int cx = vx + dx, cz = vz + dz;
                         if (!saved(regions, cx, cz) || inRing.contains(net.minecraft.world.level.ChunkPos.asLong(cx, cz))) continue;
-                        if (!CalderaFallout.reaches(cx, cz, ox, oz, front, k.turn)) continue;
+                        if (!CalderaFallout.reaches(cx, cz, ox, oz, front, k.turn) && !ashes(k, cx, cz)) continue;
                         order.add(net.minecraft.world.level.ChunkPos.asLong(cx, cz));
                     }
                 }
@@ -1141,6 +1173,12 @@ public final class CalderaAftermath {
         private void log() {
             GeysersMod.LOGGER.info("{} at {}: {} chunks of its ring and {} under its current to finish while no one is there",
                     k.what(), k.origin, ringSize, order.size() - ringSize);
+        }
+
+        /** A chunk the queue of loaded land let go unloaded before doing it: gone through again after the rest. */
+        static void dropped(ServerLevel level, int cx, int cz) {
+            Back b = BACK.get(level);
+            if (b != null) b.later.add(net.minecraft.world.level.ChunkPos.asLong(cx, cz));
         }
 
         /** Whether the background holds a chunk loaded (or one round it) for its own work on it. */
@@ -1240,9 +1278,10 @@ public final class CalderaAftermath {
                 if (e.getLongValue() < 0) continue;
                 long key = e.getLongKey();
                 int cx = net.minecraft.world.level.ChunkPos.getX(key), cz = net.minecraft.world.level.ChunkPos.getZ(key);
-                // Taking too long (a slow disk, a server behind): given up, the aftermath does it when a player comes.
+                // Taking too long (a slow disk, a server behind): given up for now, and tried again after the rest.
                 if (now - e.getLongValue() > 1200) {
                     e.setValue(-now);
+                    later.add(key);
                     continue;
                 }
                 if (!ringLoaded(level, cx, cz) || !level.areEntitiesLoaded(key)) continue;
@@ -1259,12 +1298,39 @@ public final class CalderaAftermath {
             }
         }
 
+        /**
+         * Whether the chunks passed by (in a player's view, or given up on) are gone through again now: once the rest is
+         * done, a minute after the last time, a few times at most. Whether it was (the work is not over yet).
+         */
+        boolean again(long now) {
+            if (later.isEmpty() || rounds >= ROUNDS) return false;
+            if (againAt < 0) {
+                againAt = now + AGAIN_WAIT;
+                return true;
+            }
+            if (now < againAt) return true;
+            rounds++;
+            againAt = -1;
+            for (long key : later) order.add(key);
+            later.clear();
+            return true;
+        }
+
         /** 1 to hold a chunk, -1 to pass it by, 0 to wait for its ring's status. */
         private int verdict(ServerLevel level, long key, int cx, int cz) {
             int had = k.done.get(key(cx, cz));
             int want = parts(k, cx, cz);
-            // In a player's view the eruption's own live work does it; anything else, loaded or not, is done here.
-            if ((want & ~had) == 0 && (had & HELD) == 0 || seen(level, cx, cz)) return -1;
+            if ((want & ~had) == 0 && (had & HELD) == 0) return -1;
+            // In a player's view the queue of loaded land does it, once the chunk and its ring are loaded: it is put in
+            // that queue, and looked at again after the rest in case it was let go unloaded first. One at the view's
+            // edge never has its ring loaded while the player stays, and the queue cannot do it; passed by here as the
+            // rest of the view was, it was never done, and a player's way through the ash left a straight strip of green
+            // one chunk wide along it (round 263). It is held and done here as any other.
+            if (seen(level, cx, cz) && ringLoaded(level, cx, cz)) {
+                QUEUED.add(key(cx, cz));
+                later.add(key);
+                return -1;
+            }
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
                     byte st = status.get(net.minecraft.world.level.ChunkPos.asLong(cx + dx, cz + dz));
