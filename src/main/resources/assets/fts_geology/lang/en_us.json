@@ -156,6 +156,7 @@
   "command.fts_geology.yellowstone.calm_none": "Yellowstone: no unrest begun by command is running.",
   "command.fts_geology.yellowstone.fixpillars.none": "No Yellowstone eruption is kept in this world: no sunken floor to mend.",
   "command.fts_geology.yellowstone.fixpillars.running": "Yellowstone is still erupting: wait until its floor has gone down.",
+  "command.fts_geology.yellowstone.fixpillars.overworld": "Yellowstone's sunken floor is in the Overworld: run this there, near the floor.",
   "command.fts_geology.yellowstone.fixpillars.done": "Yellowstone: %s columns left standing let down in %s chunks of the sunken floor; %s left standing on players' builds.",
   "command.fts_geology.ashveil.none": "No ash veil hangs over this dimension.",
   "command.fts_geology.ashveil.status": "Ash veil from the caldera at %s, %s: %s days since the blast, its edge %s blocks out; %s%% thick here (thick for %s days, then thin for %s).",

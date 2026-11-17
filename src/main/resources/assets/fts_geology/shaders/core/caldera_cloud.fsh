@@ -382,6 +382,13 @@ float umbrellaRho(vec2 m, float lobed) {
     return rho / (1.0 + lobed * lobes * smoothstep(0.15, 0.8, Shape.w) * smoothstep(0.0, 0.3 * Shape.w, rho));
 }
 
+// How deep the rim's lobes go on an umbrella of radius u, units: a few hundred blocks on a grown one, and never
+// more than half the umbrella's own radius, so a young small umbrella's rim does not billow out several times as far
+// as the umbrella reaches. The box's reach (main) is worked out from the same.
+float rimLobe(float u) {
+    return min(0.45 + 0.03 * u, 0.5 * u);
+}
+
 float umbrellaShape(vec3 p, out float size) {
     size = 0.3;
     umbrellaUnder = 0.0;
@@ -400,7 +407,7 @@ float umbrellaShape(vec3 p, out float size) {
     // long stretches as straight as a square's sides. Out at the rim the lobes go as deep as the umbrella is big (a
     // few hundred blocks): the rim billows out and in, its foot hanging lower here and higher there. Eased in over a
     // tenth of the radius, so no seam shows where the deeper lobes begin.
-    size = mix(th * 1.4, max(th * 1.4, 0.45 + 0.03 * u), smoothstep(0.7, 0.8, e));
+    size = mix(th * 1.4, max(th * 1.4, rimLobe(u)), smoothstep(0.7, 0.8, e));
     // The lower half of the umbrella away from its rim: the rim stands up as a wall and is lit as one.
     umbrellaUnder = sat((mid - p.y) / th) * (1.0 - smoothstep(0.7, 0.95, e));
     // No pouches (mammatus) hang from the underside: tried as one more read of the noise in the layer under the
@@ -577,10 +584,11 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
     // The umbrella's outermost rim, past nine tenths of the way out by its outline, thins to a third: the last of the
     // ash spreading into the clear air, so its edge against the sky is soft and not a hard opaque line.
     d *= mix(1.0, mix(0.35, 1.0, 1.0 - smoothstep(0.92, 1.08, umbrellaEdge)), shapeUmbrella);
-    // And all of it fades out over the last two hundred blocks inside the box's side faces: where the box cuts into a
-    // far lobe the cut is soft, never a straight line drawn on the sky.
-    // (A fifth of a unit: two hundred blocks at the caldera's.)
-    d *= smoothstep(0.0, 0.2, boxReach - max(abs(p.x), abs(p.z)));
+    // And the umbrella fades out over the last two hundred blocks inside the box's side faces: where the box cuts
+    // into a far lobe the cut is soft, never a straight line drawn on the sky. (A fifth of a unit: two hundred blocks
+    // at the caldera's.) Not the current on the ground: the box reaches a tenth of a unit past its own end, and the
+    // fade, laid over all, thinned its tip, the far front grey and see-through where it runs out longest.
+    d *= mix(1.0, smoothstep(0.0, 0.2, boxReach - max(abs(p.x), abs(p.z))), shapeUmbrella * (1.0 - lowWeight));
     if (quality <= 0 || d <= 0.0) return d;
 
     // Where the fire shows through: only low down, where there is fire to show.
@@ -937,7 +945,7 @@ void main() {
     // Its waves and bays push the rim out by a quarter at most (1.26), and the rim's deep lobes push it out further
     // still, by as far as lobes of the rim's size can reach (umbrellaShape, lobeReach) over the outline's own slope
     // (0.7): left out, the box cut the outermost lobes off along a straight line.
-    float rimPush = Shape.w > 0.02 ? lobeReach(0.45 + 0.03 * Shape.w) / 0.7 : 0.0;
+    float rimPush = Shape.w > 0.02 ? lobeReach(rimLobe(Shape.w)) / 0.7 : 0.0;
     float reach = max(max((Shape.w + rimPush) * (1.0 + 0.8 * windShare) * 1.26 + drift * 0.55, max(Shape.y, Shape.z)),
             RING * 1.15 + 0.5);
     reach = max(reach, (ColumnBase + 0.15 * Shape.x) * 1.5 + drift * 0.5) + 0.1;
