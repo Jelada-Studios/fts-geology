@@ -725,8 +725,15 @@ public final class WorldgenRevision {
      * distance, and where the pool is narrower a band of bare basin floor cut its rings off from the fan.
      */
     public static final int FAN_CLOSES = 80;
+    /**
+     * A river a large cone was built over runs on through its flank in a gorge (VolcanoGorge): it ran up to the foot and
+     * stopped, and came out again on the far side. The gorge follows the river's course and water, with a low bank, a
+     * wall steep at its foot and gentler above, a rounded brink, the cone's beds in its walls and gravel on its floor;
+     * where the flank stands more than 128 blocks over the water it runs under the cone in a tunnel instead.
+     */
+    public static final int GORGES = 81;
     /** What a world made now gets. */
-    public static final int CURRENT = 80;
+    public static final int CURRENT = 81;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

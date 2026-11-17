@@ -1,0 +1,211 @@
+package com.jeladastudios.ftsgeology.volcano;
+
+import com.jeladastudios.ftsgeology.hydrology.RiverNetwork;
+import com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+
+/**
+ * A river the cone was built over runs on through its flank in a gorge of its own (GORGES). The network that lays the
+ * rivers knows nothing of the volcanoes, so a large cone stood on a river's course and buried it: the river ran up to
+ * the foot and stopped, and came out again on the far side. A river that was there before the mountain cuts down as the
+ * mountain grows, and keeps its course through it in a steep valley, as the Columbia does through the Cascades.
+ *
+ * <p>The gorge follows the river's own course, its bends and its widths, since it is read off the network column by
+ * column; its water is the network's, level with the river up and down stream. Its channel is left as the river laid
+ * it; a low bank of a couple of blocks runs beside the water, then the wall rises steeply at first and more gently
+ * higher up, so a deep gorge is wider at the top than a shallow one, and it meets the flank with a rounded brink, not a
+ * hard edge. Its walls show the cone's beds, lava and ash in turn lying parallel to the flank, and its floor is gravel
+ * and rock. Only the column's own numbers are read, so every chunk builds its part of it in any order.</p>
+ */
+final class VolcanoGorge {
+    private VolcanoGorge() {}
+
+    /** What {@link #cap} gives for a column in the river's own channel: the cone is not built there at all. */
+    static final int CHANNEL = Integer.MIN_VALUE + 1;
+    /**
+     * What {@link #cap} gives for a column of the channel where the flank stands more than {@link #DEEPEST} over the
+     * water: the river runs on under the cone in a tunnel, roofed a few blocks over its water.
+     */
+    static final int TUNNEL = Integer.MIN_VALUE + 2;
+    /**
+     * The deepest a gorge is cut, blocks from the water to the flank. A river passing near a big cone's summit would
+     * have needed a slot four hundred blocks deep; there it goes under the mountain instead, as a river does through a
+     * lava tube or under a lava dam, and the gorge ends at a headwall over the tunnel's mouth.
+     */
+    static final int DEEPEST = 128;
+    /** The low bank between the water and the wall, blocks out from the channel's edge. */
+    static final double BANK = 2.0;
+    /** The wall's rise, blocks up a block out: steep in its lower part, gentler above. */
+    static final double STEEP = 1.6, GENTLE = 0.9;
+    /** How high the steep lower part reaches over the bank, blocks. */
+    static final double INNER = 12.0;
+    /** How far the brink is rounded where the wall meets the flank, blocks. */
+    static final double BRINK = 7.0;
+    /** The sea's level the river network lays its rivers down to: a mouth at the sea needs no gorge. */
+    private static final int RIVER_SEA = 63;
+    /** How near the crater's edge a river is left buried: the summit is its own work. */
+    static final double SUMMIT_KEEP = 1.3;
+
+    /**
+     * The cone's profile {@code target} at a column held down to the gorge of a river running near it; the profile as
+     * it was where none does; {@link #CHANNEL} in the river's own channel.
+     */
+    static int cap(VolcanoPlan.Ctx c, int gx, int gz, double dist, double ang, int target) {
+        return cap(shape(c, gx, gz, dist, ang), target);
+    }
+
+    /** The same from the gorge's {@link #shape} at the column (null where there is none). */
+    static int cap(double[] g, int target) {
+        if (g == null) return target;
+        boolean deep = (g.length > 3 ? g[3] : target - g[1]) > DEEPEST;
+        if (g[0] == CHANNEL) return deep ? TUNNEL : CHANNEL;
+        if (deep) return target;
+        double wall = g[0], brink = BRINK;
+        if (g.length > 2) {
+            wall = Math.max(wall, g[1] + reachFloor(target - g[1], g[2]));
+            // The brink's rounding gone by the reach's end, so the flank past it carries on level with it.
+            brink = BRINK * (1.0 - Math.min(1.0, g[2]));
+        }
+        if (wall >= target || brink < 0.5) return Math.min(target, (int) Math.round(wall));
+        return Math.min(target, (int) Math.round(smoothMin(target, wall, brink)));
+    }
+
+    /**
+     * The gorge at a column: {the highest its ground may stand, the water's top block, the share of the way out to the
+     * river's reach, the smooth flank's height over the water}, or in its channel {CHANNEL, the water's top block, the
+     * share of the way to the channel's edge, the same height}; null
+     * where no river runs near enough under the cone to cut one.
+     */
+    static double[] shape(VolcanoPlan.Ctx c, int gx, int gz, double dist, double ang) {
+        if (!WorldgenRevision.has(WorldgenRevision.GORGES) || !com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                || !RiverNetwork.ready()) return null;
+        if (dist <= VolcanoEdifice.craterEdge(c, ang) * SUMMIT_KEEP) return null;
+        RiverNetwork.At a = RiverNetwork.at(gx, gz);
+        if (a.distance() == Double.MAX_VALUE || a.lake() || a.sunk()) return null;
+        int w = (int) Math.floor(a.water());
+        if (w <= RIVER_SEA) return null;
+        double over = a.distance() - a.halfWidth();
+        // How deep the cone stands over the water here, smooth (no roughness, no ridges): whether the river runs in a gorge
+        // or under the cone is chosen by it, so neighbouring columns and the two banks agree.
+        double smooth = VolcanoEdifice.coneSmoothY(c, dist, ang, w);
+        double depth = Double.isNaN(smooth) ? 0.0 : smooth - w;
+        if (over <= 0) return new double[]{CHANNEL, w, a.distance() / Math.max(0.5, a.halfWidth()), depth};
+        // The river is found only so far from its middle: the wall has met the flank by then, however deep the gorge.
+        double most = RiverNetwork.queryReach() - a.halfWidth() - EDGE;
+        if (over >= most) return null;
+        return new double[]{w + rise(over, wallNoise(c, gx, gz), slopeNoise(c, gx, gz)), w, over / most, depth};
+    }
+
+    /**
+     * How high a tunnel's roof stands over the water's top block at a share {@code across} (0 to 1) of the way from
+     * the channel's middle to its edge: an arch, six blocks clear in the middle and three at the sides.
+     */
+    static int roof(double across) {
+        double a = Math.min(1.0, Math.max(0.0, across));
+        return (int) Math.round(6.0 - 3.0 * a * a);
+    }
+
+    /** How far inside the river's reach the gorge's wall has met the flank, blocks. */
+    static final double EDGE = 3.0;
+
+    /**
+     * The least the wall stands at a share {@code t} (0 to 1) of the way out to the river's reach, for a flank
+     * {@code depth} blocks over the water: rising to the flank itself by the reach's end. Without it a deep gorge ended
+     * where the river could no longer be found, sixty blocks out, in a wall fifty blocks high.
+     */
+    static double reachFloor(double depth, double t) {
+        if (depth <= 0) return 0.0;
+        double s = Math.min(1.0, Math.max(0.0, t));
+        return depth * s * s * (3.0 - 2.0 * s);
+    }
+
+    /**
+     * How high over the water's top block the ground may stand {@code over} blocks out from the channel's edge: the
+     * bank level with the water, then the wall, steep and then gentler; {@code rough} in -1..1 roughens it, {@code lean}
+     * in -1..1 makes it a little steeper or gentler along the river.
+     */
+    static double rise(double over, double rough, double lean) {
+        double out = over - BANK;
+        if (out <= 0) return 0.0;
+        double steep = STEEP * (1.0 + 0.25 * lean), gentle = GENTLE * (1.0 + 0.25 * lean);
+        double inner = INNER / steep;
+        double h = out <= inner ? out * steep : INNER + (out - inner) * gentle;
+        // Rougher up the wall than at its foot, where the river keeps it clean.
+        return Math.max(0.0, h + rough * Math.min(2.5, 0.25 * h));
+    }
+
+    /**
+     * The smaller of two heights with the corner between them rounded over {@code k} blocks: the brink where the
+     * gorge's wall meets the flank.
+     */
+    static double smoothMin(double a, double b, double k) {
+        double h = Math.max(k - Math.abs(a - b), 0.0) / k;
+        return Math.min(a, b) - h * h * k * 0.25;
+    }
+
+    private static double wallNoise(VolcanoPlan.Ctx c, int gx, int gz) {
+        return VolcanoEdifice.surfaceNoise(c, gx + 911, gz - 577);
+    }
+
+    private static double slopeNoise(VolcanoPlan.Ctx c, int gx, int gz) {
+        return com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx + (int) (c.phaseB * 4096), gz - 4099, 48.0 * c.scale);
+    }
+
+    /**
+     * The rock of a gorge's wall at height {@code y}: the cone's beds, lying parallel to its flank ({@code profile},
+     * the flank's height over this column), lava (basalt, smooth basalt) and cinders (blackstone) a few blocks thick,
+     * ash (tuff) and andesite in beds of two at most between them. The game's springs of water and lava sit only in a
+     * rock it knows (stone, andesite, tuff...) with that rock over and under them: thick soft beds in a fresh wall a
+     * hundred blocks high drew lava falls down it into the forest, and sheets of water over its foot.
+     */
+    static BlockState bed(VolcanoPlan.Ctx c, int gx, int gz, int y, int profile) {
+        double down = profile - y + 2.5 * VolcanoEdifice.surfaceNoise(c, gx - 233, gz + 419);
+        int layer = (int) Math.floor(down / 4.0);
+        long h = com.jeladastudios.ftsgeology.util.SeedHash.mix((long) layer * 0x9E3779B97F4A7C15L ^ (long) (c.phaseA * 1.0e6));
+        int pick = (int) Math.floorMod(h, 20L);
+        boolean upper = down - layer * 4.0 < 2.0;
+        if (pick < 6) return Blocks.BASALT.defaultBlockState();
+        if (pick < 9) return Blocks.SMOOTH_BASALT.defaultBlockState();
+        if (pick < 12) return Blocks.BLACKSTONE.defaultBlockState();
+        // A soft bed: its upper half the lava that came down over it.
+        if (pick < 17) return (upper ? Blocks.BASALT : Blocks.TUFF).defaultBlockState();
+        return (upper ? Blocks.BLACKSTONE : Blocks.ANDESITE).defaultBlockState();
+    }
+
+    /**
+     * The top block of a column of the gorge at {@code y}, the flank's height over it {@code profile} and the water's top
+     * block {@code water}: its floor beside the water, gravel and rock; its wall bare, the cone's beds; its brink, held
+     * down little, the flank's own {@code skin}.
+     */
+    static BlockState top(net.minecraft.util.RandomSource rng, VolcanoPlan.Ctx c, int gx, int gz, int y, int profile, int water,
+                          BlockState skin) {
+        if (y <= water + 1) return floor(rng);
+        if (profile - y >= 3) return bed(c, gx, gz, y, profile);
+        return skin;
+    }
+
+    /** How far under a gorge column's top the ground's water is sealed with rock, blocks. */
+    static final int SEAL = 6;
+
+    /**
+     * Water in the ground under a column of the gorge's wall turned to the cone's rock, down {@link #SEAL} blocks from
+     * {@code top}: a pocket of the country's ground water the wall was cut down beside ran out of its face and down the
+     * wall as a sheet, and lay at its foot as a square of water.
+     */
+    static void seal(net.minecraft.world.level.LevelAccessor level, VolcanoPlan.Ctx c, int gx, int gz, int top, int profile) {
+        net.minecraft.core.BlockPos.MutableBlockPos m = new net.minecraft.core.BlockPos.MutableBlockPos();
+        for (int y = top - 1; y >= top - SEAL; y--) {
+            net.minecraft.world.level.material.FluidState f = level.getBlockState(m.set(gx, y, gz)).getFluidState();
+            // The river's own water is left: only the ground's.
+            if (f.isEmpty() || f.getType() instanceof com.jeladastudios.ftsgeology.fluid.RiverWaterFluid) continue;
+            level.setBlock(m, bed(c, gx, gz, y, profile), 2);
+        }
+    }
+
+    /** The floor of the gorge beside the water: gravel, with rock showing through. */
+    static BlockState floor(net.minecraft.util.RandomSource rng) {
+        int r = rng.nextInt(10);
+        return (r < 6 ? Blocks.GRAVEL : r < 8 ? Blocks.COBBLESTONE : Blocks.STONE).defaultBlockState();
+    }
+}

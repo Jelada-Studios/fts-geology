@@ -39,6 +39,20 @@ public final class VolcanoEdifice {
      * Measured from the column's own ground, so the cone adds a decreasing amount of rock, and the flank
      * falls to {@link #seamHeight} at the foot rather than to zero, so it meets the apron without a gap.
      */
+    /**
+     * The cone's flank over a column without its roughness and ridges, for ground {@code localGround}: a smooth height
+     * a river's gorge or tunnel is chosen by (VolcanoGorge), the same on both banks; NaN inside the crater or past the foot.
+     */
+    static double coneSmoothY(Ctx c, double dist, double ang, int localGround) {
+        if (c.coneHeight <= 0) return Double.NaN;
+        double baseR = coneRadius(c, ang), innerR = craterEdge(c, ang);
+        if (dist >= baseR || dist <= innerR) return Double.NaN;
+        double t = (dist - innerR) / Math.max(1.0, baseR - innerR);
+        double seam = seamHeight(c);
+        double span = Math.max(0.0, c.baseY - localGround + c.coneHeight - seam);
+        return localGround + span * Math.pow(1.0 - t, c.flankExponent) + seam;
+    }
+
     static int coneTargetY(Ctx c, int gx, int gz, int localGround, double dist, double ang) {
         if (c.coneHeight <= 0) return Integer.MIN_VALUE;
         double baseR = coneRadius(c, ang);
@@ -293,6 +307,22 @@ public final class VolcanoEdifice {
                 if (target == Integer.MIN_VALUE) return;
             }
         }
+        // A river under the cone keeps its course through the flank in a gorge (GORGES): its channel is not built over,
+        // and beside it the flank is held down to the gorge's walls, which show the cone's beds; its floor is gravel.
+        int profile = target;
+        double[] gorge = worldgen ? VolcanoGorge.shape(c, gx, gz, dist, ang) : null;
+        // Every column near the river is sealed, not only those the gorge holds down: their ground water ran out of
+        // the wall where the column beside them was cut lower.
+        boolean seal = gorge != null;
+        if (gorge != null) {
+            target = VolcanoGorge.cap(gorge, target);
+            if (target == VolcanoGorge.CHANNEL) return;
+            if (target == VolcanoGorge.TUNNEL) {
+                tunnelColumn(level, c, gx, gz, (int) gorge[1], VolcanoGorge.roof(gorge[2]), profile, rng);
+                return;
+            }
+            if (target >= profile) gorge = null;
+        }
         // Where the mountain cuts the country down to its profile, a hole's rim is cut down with the ground round it and
         // the hole roofed just under the profile. Roofed at the rim, the column stood as a pillar where its neighbours
         // were cut: one block across, up to seventy blocks over a dead cone's flank.
@@ -341,7 +371,9 @@ public final class VolcanoEdifice {
                 else if (c.type == VolcanoType.SHIELD) rock = shieldSurface(rng, c, gx, target, gz, rock);
                 // A dead crater's shelf, strand and cinder cone (CRATER_LAKES), the dice above thrown all the same.
                 rock = craterSkin(c, gx, gz, target, dist, ang, rock);
+                if (gorge != null) rock = VolcanoGorge.top(rng, c, gx, gz, target, profile, (int) gorge[1], rock);
                 setRock(level, new BlockPos(gx, target, gz), rock);
+                if (seal) VolcanoGorge.seal(level, c, gx, gz, target, profile);
                 // The hole under it roofed: three courses under the new surface.
                 if (cutRoof) {
                     for (int y = target - 1; y >= target - 3; y--) {
@@ -354,6 +386,7 @@ public final class VolcanoEdifice {
                 craterLake(level, c, gx, gz, target, dist, ang);
                 return;
             }
+            if (seal && !underWater) VolcanoGorge.seal(level, c, gx, gz, ground, profile);
             if (worldgen && !underWater) {
                 // Ground already at the profile in a dead crater is laid as its lake lays it, as cut ground is.
                 if (ground == target && c.activity == VolcanoActivity.EXTINCT) {
@@ -381,14 +414,40 @@ public final class VolcanoEdifice {
                 else if (c.type == VolcanoType.STRATOVOLCANO) rock = shoreSkin(level, rng, gx, y, gz, stratoSurface(rng, c, gx, y, gz, rock));
                 else if (c.type == VolcanoType.SHIELD) rock = shoreSkin(level, rng, gx, y, gz, shieldSurface(rng, c, gx, y, gz, rock));
                 if (worldgen && !underWater) rock = craterSkin(c, gx, gz, y, dist, ang, rock);
+                if (gorge != null && !underWater) rock = VolcanoGorge.top(rng, c, gx, gz, y, profile, (int) gorge[1], rock);
+            } else if (seal) {
+                rock = VolcanoGorge.bed(c, gx, gz, y, profile);
             }
             setRock(level, new BlockPos(gx, y, gz), rock);
         }
+        if (seal && !underWater) VolcanoGorge.seal(level, c, gx, gz, ground, profile);
         soilUnder(level, gx, target, gz, level.getBlockState(new BlockPos(gx, target, gz)), ground);
         if (worldgen && !underWater) {
             clearCover(level, gx, target, gz);
             craterLake(level, c, gx, gz, target, dist, ang);
         }
+    }
+
+    /**
+     * A column of a river's tunnel under the cone (GORGES, deeper than a gorge is cut): its water and bed left as the
+     * river laid them, the air kept clear {@code roof} blocks over the water's top block {@code water}, and the cone's
+     * rock from there up to its {@code profile}.
+     */
+    private static void tunnelColumn(LevelAccessor level, Ctx c, int gx, int gz, int water, int roof, int profile, RandomSource rng) {
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        int top = water + roof;
+        for (int y = water + 1; y <= top; y++) {
+            if (level.getBlockState(m.set(gx, y, gz)).getFluidState().isEmpty()) {
+                level.setBlock(m, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+            }
+        }
+        for (int y = top + 1; y <= profile; y++) {
+            BlockState rock = y < profile ? VolcanoGorge.bed(c, gx, gz, y, profile) : coneRock(rng, c, gx, y, gz);
+            if (y == profile && c.type == VolcanoType.STRATOVOLCANO) rock = stratoSurface(rng, c, gx, y, gz, rock);
+            else if (y == profile && c.type == VolcanoType.SHIELD) rock = shieldSurface(rng, c, gx, y, gz, rock);
+            setRock(level, m.set(gx, y, gz), rock);
+        }
+        clearCover(level, gx, profile, gz);
     }
 
     /**
