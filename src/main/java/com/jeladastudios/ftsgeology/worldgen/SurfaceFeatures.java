@@ -597,8 +597,11 @@ public final class SurfaceFeatures {
             }
             if (at[0] >> 4 != cp.x || at[1] >> 4 != cp.z) continue;
             boolean built = switch (which) {
-                case com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.GRAND_PRISMATIC ->
-                        HotSpringSites.placeGiantAt(level, at[0], at[1], true);
+                case com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.GRAND_PRISMATIC -> {
+                    boolean laid = HotSpringSites.placeGiantAt(level, at[0], at[1], true);
+                    if (laid) PrismaticFan.closeGap(level, at[0], at[1]);
+                    yield laid;
+                }
                 default -> {
                     BlockPos core = new BlockPos(at[0], minY + 1, at[1]);
                     if (core.getY() + chamberH >= maxY || !columnIsCarvable(level, core, chamberH, maxY)) yield false;
