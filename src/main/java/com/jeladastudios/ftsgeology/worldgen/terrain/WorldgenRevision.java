@@ -732,8 +732,14 @@ public final class WorldgenRevision {
      * where the flank stands more than 128 blocks over the water it runs under the cone in a tunnel instead.
      */
     public static final int GORGES = 81;
+    /**
+     * A river's channel is cut down to its bed however little its gorge allowance is (RiverNetwork.shaveAt), up to
+     * forty-eight blocks: where a side river met the main one their allowances were blended, and a ridge of raw ground
+     * stood in the channel between their waters with the side river held back behind it.
+     */
+    public static final int CHANNEL_FLOORS = 82;
     /** What a world made now gets. */
-    public static final int CURRENT = 81;
+    public static final int CURRENT = 82;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

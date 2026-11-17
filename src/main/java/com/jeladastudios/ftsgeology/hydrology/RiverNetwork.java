@@ -928,9 +928,19 @@ public final class RiverNetwork {
     public static double shaveAt(int x, int z, double least, double lakeLeast) {
         At a = at(x, z);
         if (a.lake) return inStrait(x, z) ? STRAIT_SHAVE : lakeLeast;
-        if (a.cut <= 0) return least;
-        return Math.max(least, a.cut - RiverPieces.WALL * Math.max(0.0, a.distance - a.halfWidth));
+        // Inside the channel itself (CHANNEL_FLOORS) the water's bed is cut to, however little the gorge allows: where a
+        // side river meets the main one the allowances of the two lengths were blended, and a ridge of raw ground stood
+        // in the main channel between their waters, sixteen blocks high, the side river held back behind it.
+        boolean floors = !a.sunk && a.distance != Double.MAX_VALUE && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CHANNEL_FLOORS);
+        // Out past the channel's edge the allowance steps down at the wall's own slope, so the bank is not a cliff.
+        double shave = a.cut <= 0 ? least : Math.max(least, a.cut - RiverPieces.WALL * Math.max(0.0, a.distance - a.halfWidth));
+        if (!floors) return shave;
+        return Math.max(shave, CHANNEL_SHAVE - RiverPieces.WALL * Math.max(0.0, a.distance - a.halfWidth));
     }
+
+    /** How far under its raw ground a column inside a river's channel may always be cut (CHANNEL_FLOORS), blocks. */
+    static final double CHANNEL_SHAVE = 48.0;
 
     /**
      * The water of a lake this column stands in a gap of, or NaN. A lake's extent is worked out on a grid, from the raw
