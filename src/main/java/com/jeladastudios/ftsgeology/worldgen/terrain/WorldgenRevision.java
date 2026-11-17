@@ -738,8 +738,14 @@ public final class WorldgenRevision {
      * stood in the channel between their waters with the side river held back behind it.
      */
     public static final int CHANNEL_FLOORS = 82;
+    /**
+     * Grand Prismatic's fan in the colours of its runoff: orange and brown streaks over white sinter, and the gap round
+     * the pool brown, carrying on its outermost ring. The gap was laid yellow and the fan began yellow again past it, so
+     * the pool's colours ran from yellow to brown twice, a second ring round the first.
+     */
+    public static final int FAN_COLOURS = 83;
     /** What a world made now gets. */
-    public static final int CURRENT = 82;
+    public static final int CURRENT = 83;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
