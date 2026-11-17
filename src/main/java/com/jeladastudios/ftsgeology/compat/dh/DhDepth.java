@@ -91,15 +91,27 @@ public final class DhDepth {
             float reversed = proxy.getDepthDirection() == EDhApiDepthDirection.REVERSE_Z ? 1f : 0f;
             float[] r = row;
             if (r == null) return none("its projection could not be read");
-            // Drawn reversed, it draws with a clip range of nought to one (that is what reversing is for), so its texture
-            // holds the clip depth itself; the shaders read a depth as the game's, the clip depth's half plus a half. Read
-            // that way, every far mountain came out nearer than the eye and the ash in front of it was wiped out: the
-            // cloud's foot ended in the air where Distant Horizons' terrain began behind it (round 260). The rows are
-            // turned so that the game's reading gives back the right distance: 2(az+b)/(cz+d) - 1.
-            if (reversed > 0) r = new float[]{2f * r[0] - r[2], 2f * r[1] - r[3], r[2], r[3]};
-            state = "read, planes " + n + " to " + f + (reversed > 0 ? ", reversed" : "") + ", depth row " + r[0] + " " + r[1]
+            // Where it draws with a clip range of nought to one, its texture holds the clip depth itself, and the shaders,
+            // which read a depth as the game's (the clip depth's half plus a half), have the rows turned so that their
+            // reading gives back the right distance: 2(az+b)/(cz+d) - 1. Only there: reversed or not, it draws with the
+            // game's range of minus one to one where the card cannot change it (vanilla on the owner's card: far land at
+            // 0.50 to 0.52 in its texture). Turned there too, every far hill read as under two hundred blocks off, the ash
+            // the late pass lays in front of it stopped short, and its far terrain stood in front of the eruption (round
+            // 263; the rows had been turned for any reversed depth since round 260).
+            boolean zeroToOne = zeroToOne(proxy);
+            if (zeroToOne) r = new float[]{2f * r[0] - r[2], 2f * r[1] - r[3], r[2], r[3]};
+            state = "read, planes " + n + " to " + f + (reversed > 0 ? ", reversed" : "") + (zeroToOne ? ", 0 to 1" : ", -1 to 1") + ", depth row " + r[0] + " " + r[1]
                     + " " + r[2] + " " + r[3];
             return new float[]{texture.payload, n, f, reversed, r[0], r[1], r[2], r[3]};
+        }
+
+        /** Whether its depth's clip range is nought to one (else the game's, minus one to one); minus one to one if it cannot say. */
+        private static boolean zeroToOne(IDhApiRenderProxy proxy) {
+            try {
+                return proxy.getDepthRange() == com.seibel.distanthorizons.api.enums.config.EDhApiDepthRange.ZERO_TO_POS_ONE;
+            } catch (IllegalStateException e) {
+                return false;
+            }
         }
 
         /**
