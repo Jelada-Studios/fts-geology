@@ -720,8 +720,13 @@ public final class WorldgenRevision {
      * flat white disc. A sleeping shield or caldera gets a shaped crater of its own as the stratovolcano does.
      */
     public static final int CRATER_LAKES = 79;
+    /**
+     * Grand Prismatic's fan of mats starts where the pool's own coloured rings end, all round: it began at a fixed
+     * distance, and where the pool is narrower a band of bare basin floor cut its rings off from the fan.
+     */
+    public static final int FAN_CLOSES = 80;
     /** What a world made now gets. */
-    public static final int CURRENT = 79;
+    public static final int CURRENT = 80;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
