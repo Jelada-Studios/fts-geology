@@ -158,6 +158,7 @@
   "command.fts_geology.yellowstone.calm_none": "Yellowstone: komutla başlatılmış, süren bir huzursuzluk yok.",
   "command.fts_geology.yellowstone.fixpillars.none": "Bu dünyada kayıtlı bir Yellowstone patlaması yok: onarılacak çökmüş taban yok.",
   "command.fts_geology.yellowstone.fixpillars.running": "Yellowstone hâlâ patlıyor: tabanı çökene kadar bekleyin.",
+  "command.fts_geology.yellowstone.fixpillars.overworld": "Yellowstone'un çökmüş tabanı Overworld'de: komutu orada, tabanın yakınında çalıştırın.",
   "command.fts_geology.yellowstone.fixpillars.done": "Yellowstone: çökmüş tabanın %2$s chunk'ında ayakta kalan %1$s sütun indirildi; oyuncu yapılarının üzerindeki %3$s sütun yerinde bırakıldı.",
   "command.fts_geology.ashveil.none": "Bu boyutun gökyüzünde kül örtüsü yok.",
   "command.fts_geology.ashveil.status": "%s, %s konumundaki kalderanın kül örtüsü: patlamadan bu yana %s gün, kenarı %s blok uzakta; burada %%%s kalın (%s gün kalın, sonra %s gün ince).",

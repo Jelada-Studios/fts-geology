@@ -22,8 +22,10 @@ import java.util.Map;
  * sinks, in three jolts some minutes after the blast, {@link #DEPTH} blocks in all, with a stepped scarp at the ring.
  * Only ground loaded round the players, a chunk every other tick; each column is let down whole, everything from some
  * way under its surface up, so the land keeps its shape and simply stands lower. A column with something a player
- * built on it is left standing ({@link #holds}, {@link #rootFor}); one with a player's mine or cellar deep under its
- * ground is let down above it only, the room below left as it was.
+ * built on it is left standing ({@link #holds}, {@link #rootFor}); one with a player's mine or cellar under its ground
+ * goes down with the land, the mine in it, the slab of ground taken out from under the mine (or, where there is no room
+ * for it there, from between its levels or over it). What the blocks moved held goes with them (a chest's contents, a
+ * sign's words), and what lives in a mine moved down goes down with it ({@link #carry}).
  *
  * <p>A column held so is kept with the world, by chunk, with the jolts it has had (CalderaAftermath's held columns),
  * and looked at again later, when its chunk is next loaded and once the last jolt is in round the players
@@ -50,6 +52,11 @@ public final class CalderaCollapse {
     private static final int THROAT_DEPTH = 52;
     /** How deep under a column's surface the ground is let down from, blocks. */
     private static final int ROOT = 48;
+    /**
+     * How far over the world's foot the slab taken out of a column may lie at the lowest, blocks: over the bedrock's
+     * ragged layer, which a column let down keeps where it is (lowerColumn).
+     */
+    private static final int OVER_BEDROCK = 5;
 
     private static final Map<CalderaPreviewPacket, State> STATES = new HashMap<>();
 
@@ -368,7 +375,9 @@ public final class CalderaCollapse {
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
         net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunk(cx, cz);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos(), s = new BlockPos.MutableBlockPos();
-        int floor = level.getMinBuildHeight() + 2;
+        int floor = level.getMinBuildHeight() + 2, deepest = level.getMinBuildHeight() + OVER_BEDROCK;
+        Moved moved = new Moved();
+        int[][] marks = columns(built, cx, cz);
         byte[] own = new byte[256];
         java.util.Arrays.fill(own, (byte) -1);
         for (int e : held) own[colOf(e)] = (byte) hadOf(e);
@@ -383,34 +392,97 @@ public final class CalderaCollapse {
                 int k = sunk(ring, to, rough) - sunk(ring, had, rough);
                 if (k <= 0) continue;
                 int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
-                int root = rootOf(level, built, x, z, Math.max(floor, top - ROOT), top, k, s);
+                int root = rootOf(level, built, marks[col], x, z, Math.max(floor, top - ROOT), deepest, top, k, s);
                 if (root == HELD) {
                     still.add(pack(col, had));
                     continue;
                 }
-                lowerColumn(level, chunk, x, z, root, top, k, m, s);
+                lowerColumn(level, chunk, built, x, z, root, top, k, m, s);
+                moved.put(col, root, k, top);
             }
         }
+        carry(level, cx, cz, moved);
         return still.toIntArray();
     }
 
-    /** One column let down {@code k} blocks: everything from {@code root} to {@code top} takes what stood k over it. */
-    private static void lowerColumn(ServerLevel level, net.minecraft.world.level.chunk.LevelChunk chunk, int x, int z,
-                                    int root, int top, int k, BlockPos.MutableBlockPos m, BlockPos.MutableBlockPos s) {
+    /**
+     * One column let down {@code k} blocks: everything from {@code root} to {@code top} takes what stood k over it, the
+     * slab {@code root} to {@code root + k} taken out. A block with contents or settings (a chest, a shulker box, a
+     * sign, a machine) takes them with it: lifted out of its block entity before its block is written k lower, and laid
+     * into the new one there; where that cannot be done, what it held is dropped there (QuakeWrites.lay and spill), as
+     * is what a block of the slab taken out held (a dungeon's chest), never left to vanish in the rock. The players'
+     * marks over the slab go down with their blocks, in {@code built} (the caller's copy, which it reads on after) and
+     * in PlayerBuilt both.
+     */
+    private static void lowerColumn(ServerLevel level, net.minecraft.world.level.chunk.LevelChunk chunk, LongSet built,
+                                    int x, int z, int root, int top, int k, BlockPos.MutableBlockPos m,
+                                    BlockPos.MutableBlockPos s) {
         for (int y = root; y <= top; y++) {
             BlockState above = level.getBlockState(s.set(x, y + k, z));
             BlockState here = level.getBlockState(m.set(x, y, z));
-            if (here == above || here.is(Blocks.BEDROCK)) continue;
+            if (here.is(Blocks.BEDROCK)) continue;
+            // The same block over the same block is no write, unless it has contents: those still go down k.
+            if (here == above && !above.hasBlockEntity()) continue;
+            // Lowest first: a block over the slab had its contents lifted when it was written k lower, so writing over
+            // it drops nothing; one in the slab itself has its own still, and they are given back here.
+            net.minecraft.nbt.CompoundTag gone = y < root + k && here.hasBlockEntity()
+                    ? com.jeladastudios.ftsgeology.quake.QuakeWrites.lift(level, m) : null;
+            net.minecraft.nbt.CompoundTag carried = above.hasBlockEntity()
+                    ? com.jeladastudios.ftsgeology.quake.QuakeWrites.lift(level, s) : null;
             move(level, chunk, m, here, above);
+            if (gone != null) com.jeladastudios.ftsgeology.quake.QuakeWrites.spill(level, m, here, gone);
+            if (carried != null) com.jeladastudios.ftsgeology.quake.QuakeWrites.lay(level, m.immutable(), above, carried);
         }
         // The players' marks over the slab taken out go down with their blocks, lowest first so none lands on another
         // not yet moved.
-        LongSet built = com.jeladastudios.ftsgeology.quake.PlayerBuilt.inChunk(level, x >> 4, z >> 4);
-        if (built != null && !built.isEmpty()) {
-            for (int y = root + k; y <= top + k; y++) {
-                long at = BlockPos.asLong(x, y, z);
-                if (built.contains(at)) com.jeladastudios.ftsgeology.quake.PlayerBuilt.move(level, at, new BlockPos(x, y - k, z));
-            }
+        if (built.isEmpty()) return;
+        for (int y = root + k; y <= top + k; y++) {
+            long at = BlockPos.asLong(x, y, z);
+            if (!built.remove(at)) continue;
+            long down = BlockPos.asLong(x, y - k, z);
+            built.add(down);
+            PlayerBuilt.move(level, at, BlockPos.of(down));
+        }
+    }
+
+    /**
+     * Where each column of a chunk was let down, for {@link #carry}: the slab's foot ({@code from}), how far
+     * ({@code by}, 0 for a column not let down) and the column's top before.
+     */
+    private static final class Moved {
+        final int[] from = new int[256], by = new int[256], top = new int[256];
+        boolean any;
+
+        void put(int col, int root, int k, int top) {
+            from[col] = root + k;
+            by[col] = k;
+            this.top[col] = top;
+            any = true;
+        }
+    }
+
+    /**
+     * What lives in a chunk's columns let down goes down with the ground it stands in: a player, a villager, a mob in
+     * a mine or a cellar, or under a roof, moved down as far as its column went, so it is neither left in the air of a
+     * room that went from round it nor shut in the rock that came down over it. Only under the column's top (its head
+     * under the highest block): what stands on the open ground falls with it, as it would. One look for the chunk's
+     * living things, not one a column.
+     */
+    private static void carry(ServerLevel level, int cx, int cz, Moved moved) {
+        if (!moved.any) return;
+        net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(cx * 16, level.getMinBuildHeight(), cz * 16,
+                cx * 16 + 16, level.getMaxBuildHeight(), cz * 16 + 16);
+        for (net.minecraft.world.entity.LivingEntity e
+                : level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, box)) {
+            if (e.isPassenger() || !e.isAlive()) continue;
+            int bx = net.minecraft.util.Mth.floor(e.getX()), bz = net.minecraft.util.Mth.floor(e.getZ());
+            if (bx >> 4 != cx || bz >> 4 != cz) continue;
+            int col = (bx & 15) << 4 | (bz & 15), by = moved.by[col];
+            if (by <= 0 || e.getY() < moved.from[col] || e.getY() + e.getBbHeight() > moved.top[col] - 1) continue;
+            double y = e.getY() - by;
+            if (e instanceof ServerPlayer p) p.teleportTo(level, e.getX(), y, e.getZ(), p.getYRot(), p.getXRot());
+            else e.teleportTo(e.getX(), y, e.getZ());
+            e.resetFallDistance();
         }
     }
 
@@ -418,8 +490,6 @@ public final class CalderaCollapse {
 
     /** {@link #rootFor}'s answer for a column a player's build holds where it stands. */
     static final int HELD = Integer.MIN_VALUE;
-    /** Blocks of ground left over a player's mine or cellar when the column above it is let down. */
-    static final int UNDER = 4;
 
     /**
      * Whether a block a player's mark is on is still a build of theirs, one that holds its column up: PlayerBuilt keeps
@@ -440,55 +510,119 @@ public final class CalderaCollapse {
     }
 
     /**
-     * Where a column is let down from, given the heights of the players' blocks in it that hold ({@link #holds}):
-     * {@code root} where there are none between root and {@code top}; {@link #HELD} where one stands over the column's
-     * ground (a house, a path, a fence: left standing); and where the highest is under the ground (a mine, a cellar, a
-     * ladder down a shaft roofed over), {@link #UNDER} blocks over it, so the room is left as it was and the land over
-     * it still goes down, held only if that leaves fewer than {@code k} blocks to take out over it.
+     * Where a column is let down from: the foot of the slab of {@code k} blocks taken out of it, everything over the
+     * slab going down k (lowerColumn), given the heights of the players' blocks in it that hold ({@link #holds}).
+     * {@link #HELD} where one stands over the column's ground (a house, a path, a fence: left standing). Under the
+     * ground a build goes down with the land round it, as the ground sinks whole, and keeps its shape; the slab is put
+     * where no mark is in it, so no build is cut away, and where the column's surface still goes down the whole k:
+     * <ol>
+     *   <li>{@code root}, the column's own, where no mark is in the k blocks over it (no build, or one higher up);</li>
+     *   <li>else from under the column's mine: the k blocks under the lowest mark of the column's own window
+     *   ({@code root} up), or, where another mark is in them (a mine's lower level), under that one, and so on down,
+     *   no lower than {@code deepest}, the mine and all over it going down whole;</li>
+     *   <li>else from between two marks k or more apart over the window's lowest, the lowest such gap first, or over
+     *   the highest mark, the slab wholly in the ground (under {@code ground + 1});</li>
+     *   <li>else, where none of those is (a mine at the world's foot, a mark on every few blocks up to the ground),
+     *   from over the highest mark, the surface going down less than k; held only where fewer than k blocks stand over
+     *   that mark up to the top.</li>
+     * </ol>
+     * Until round 260 the slab was always the column's lowest, and a mark in it held the whole column: a mine's torch
+     * thirty blocks down, in the slab of a jolt's ten, kept the column standing as a pillar over the sunken floor.
      *
-     * @param ground the column's ground: its highest block that is not air, water, a plant, a tree, nor a player's
+     * @param root    the column's own root: {@link #ROOT} under its top, or the lowest a slab is taken from by default
+     * @param deepest the lowest the slab may lie (over the bedrock), at or under {@code root}
+     * @param ground  the column's ground: its highest block that is not air, water, a plant, a tree, nor a player's
+     * @param marks   the heights of the column's holding marks, all of them from {@code deepest} to {@code top}
      */
-    static int rootFor(int root, int ground, int top, int k, int[] marks, int n) {
-        int below = Integer.MIN_VALUE;
+    static int rootFor(int root, int deepest, int ground, int top, int k, int[] marks, int n) {
+        int[] under = new int[n];
+        int u = 0;
         for (int i = 0; i < n; i++) {
             int y = marks[i];
-            if (y < root || y > top) continue;
+            if (y < deepest || y > top) continue;
             if (y > ground) return HELD;
-            below = Math.max(below, y);
+            under[u++] = y;
         }
-        if (below == Integer.MIN_VALUE) return root;
-        // Under the ground a build goes down with the land round it, as the ground sinks whole: the slab taken out is
-        // the column's lowest, under the mine or the cellar, which keeps its shape, its marks carried down with it
-        // (lowerColumn). Held only where a mark is in that lowest slab itself (round 260 owner: a mine's torch kept
-        // the whole column standing as a pillar over the sunk floor).
-        int lowest = Integer.MAX_VALUE;
-        for (int i = 0; i < n; i++) if (marks[i] >= root && marks[i] <= ground) lowest = Math.min(lowest, marks[i]);
-        return lowest >= root + k ? root : HELD;
+        if (u == 0) return root;
+        java.util.Arrays.sort(under, 0, u);
+        if (clear(under, u, root, k)) return root;
+        // The lowest mark in the column's own window (there is one: the root's slab holds it).
+        int first = 0;
+        while (first < u && under[first] < root) first++;
+        // Under it, or under the next mark down where that one is in the way: the highest slab under the mine.
+        for (int j = first; j >= 0; j--) {
+            int r = under[j] - k;
+            if (r < deepest) break;
+            if (j == 0 || under[j - 1] < r) return r;
+        }
+        for (int i = first; i < u; i++) {
+            int r = under[i] + 1;
+            int next = i + 1 < u ? under[i + 1] : ground + 1;
+            if (r + k <= next && r + k <= ground + 1) return r;
+        }
+        int r = under[u - 1] + 1;
+        return top - r >= k ? r : HELD;
+    }
+
+    /** Whether no mark of {@code marks} lies in the slab {@code from} to {@code from + k}. */
+    private static boolean clear(int[] marks, int n, int from, int k) {
+        for (int i = 0; i < n; i++) if (marks[i] >= from && marks[i] < from + k) return false;
+        return true;
     }
 
     /**
-     * {@link #rootFor} in the world: the marks between root and top read, those with no build under them any more
-     * dropped (here, from the copy, and from PlayerBuilt, so the chunk saves without them), the ground found under
-     * whatever stands on it.
+     * The heights of the players' marks in each column of a chunk, sorted, from the chunk's copy of them ({@code
+     * built}): read once for the chunk, not by a look at each block of each column. Null for a column with none.
      */
-    private static int rootOf(ServerLevel level, LongSet built, int x, int z, int root, int top, int k, BlockPos.MutableBlockPos s) {
-        if (built.isEmpty()) return root;
-        int[] marks = null;
+    private static int[][] columns(LongSet built, int cx, int cz) {
+        int[][] out = new int[256][];
+        if (built.isEmpty()) return out;
+        int[] count = new int[256];
+        for (it.unimi.dsi.fastutil.longs.LongIterator it = built.iterator(); it.hasNext(); ) {
+            long p = it.nextLong();
+            int x = BlockPos.getX(p), z = BlockPos.getZ(p);
+            if (x >> 4 == cx && z >> 4 == cz) count[(x & 15) << 4 | (z & 15)]++;
+        }
+        for (int c = 0; c < 256; c++) {
+            if (count[c] > 0) out[c] = new int[count[c]];
+            count[c] = 0;
+        }
+        for (it.unimi.dsi.fastutil.longs.LongIterator it = built.iterator(); it.hasNext(); ) {
+            long p = it.nextLong();
+            int x = BlockPos.getX(p), z = BlockPos.getZ(p);
+            if (x >> 4 != cx || z >> 4 != cz) continue;
+            int c = (x & 15) << 4 | (z & 15);
+            out[c][count[c]++] = BlockPos.getY(p);
+        }
+        for (int[] ys : out) if (ys != null) java.util.Arrays.sort(ys);
+        return out;
+    }
+
+    /**
+     * {@link #rootFor} in the world: the column's marks ({@code ys}, from {@link #columns}) from {@code deepest} up to
+     * top read, those with no build under them any more dropped (here, from the copy, and from PlayerBuilt, so the
+     * chunk saves without them), the ground found under whatever stands on it.
+     */
+    private static int rootOf(ServerLevel level, LongSet built, int[] ys, int x, int z, int root, int deepest, int top,
+                              int k, BlockPos.MutableBlockPos s) {
+        if (ys == null) return root;
+        deepest = Math.min(deepest, root);
+        int[] marks = new int[ys.length];
         int n = 0;
-        for (int y = root; y <= top; y++) {
+        for (int y : ys) {
+            if (y < deepest || y > top) continue;
             long at = BlockPos.asLong(x, y, z);
+            // Gone since the chunk's marks were read (the floor's laying dropped it).
             if (!built.contains(at)) continue;
             if (!holds(level.getBlockState(s.set(x, y, z)))) {
                 PlayerBuilt.unmark(level, s);
                 built.remove(at);
                 continue;
             }
-            if (marks == null) marks = new int[8];
-            else if (n == marks.length) marks = java.util.Arrays.copyOf(marks, 2 * n);
             marks[n++] = y;
         }
         if (n == 0) return root;
-        return rootFor(root, groundOf(level, built, x, z, root, top, s), top, k, marks, n);
+        return rootFor(root, deepest, groundOf(level, built, x, z, root, top, s), top, k, marks, n);
     }
 
     /**
@@ -537,7 +671,9 @@ public final class CalderaCollapse {
         net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunk(cx, cz);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos(), s = new BlockPos.MutableBlockPos();
         net.minecraft.util.RandomSource rng = level.getRandom();
-        int floor = level.getMinBuildHeight() + 2;
+        int floor = level.getMinBuildHeight() + 2, deepest = level.getMinBuildHeight() + OVER_BEDROCK;
+        Moved moved = new Moved();
+        int[][] marks = columns(built, cx, cz);
         it.unimi.dsi.fastutil.ints.IntArrayList still = new it.unimi.dsi.fastutil.ints.IntArrayList();
         for (int e : held) {
             int col = colOf(e), had = hadOf(e);
@@ -548,14 +684,17 @@ public final class CalderaCollapse {
             int k = sunk(ring, to, rough) - sunk(ring, had, rough);
             if (k <= 0) continue;
             int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
-            int root = rootOf(level, built, x, z, Math.max(floor, top - ROOT), top, k, s);
+            int root = rootOf(level, built, marks[col], x, z, Math.max(floor, top - ROOT), deepest, top, k, s);
             if (root == HELD) {
                 still.add(e);
                 continue;
             }
-            lowerColumn(level, chunk, x, z, root, top, k, m, s);
+            // The marks in built go down with their blocks (lowerColumn), so the floor reads them where they are now.
+            lowerColumn(level, chunk, built, x, z, root, top, k, m, s);
+            moved.put(col, root, k, top);
             if (floored && !floored(level, x, z, m)) floorColumn(level, built, x, z, ox, oz, seed, scale, turn, rng, m);
         }
+        carry(level, cx, cz, moved);
         return still.toIntArray();
     }
 
@@ -586,33 +725,54 @@ public final class CalderaCollapse {
     static final int PILLAR_LEAST = 3, PILLAR_SUNK = 4;
     /** A column standing this far over the floor's depth above its neighbours is not one the collapse left: a spire. */
     static final int PILLAR_MOST = DEPTH + 16;
+    /**
+     * Of a column's eight neighbours, how many at the least wear the sunken floor's cover ({@link #floored}) for it to
+     * be a pillar on that floor: the five lower ones round a pillar, or round each of two side by side.
+     */
+    static final int PILLAR_FLOORED = 5;
+    /**
+     * How far over the floor's sinking there a column whose own top wears the floor's cover may stand and still be a
+     * pillar, blocks. A pillar the older jar held stood where the ground was before, the floor sunk round it, so it
+     * stands about as far over its neighbours as the floor sank, give or take the ground's own lie; a crag or a cliff's
+     * corner that went down with the floor stands as high as it happens to.
+     */
+    static final int PILLAR_SLACK = 8;
 
     /**
      * How far a column stands over the median of its eight neighbours' ground, if it is a pillar the collapse left
      * standing ({@code /geology yellowstone fixpillars}): at least seven tenths of how far the floor sank there
-     * ({@code sunk}), and never less than {@link #PILLAR_LEAST}; 0 if it is not one, or a ground round it is not known
-     * ({@code Integer.MIN_VALUE}). Two pillars side by side are each still found (the median is of the eight: five of
-     * them lower); a block of three by three is found from its corners inwards, a round at a time.
+     * ({@code sunk}), and never less than {@link #PILLAR_LEAST}, with at least {@link #PILLAR_FLOORED} of its
+     * neighbours floored; 0 if it is not one, or a ground round it is not known ({@code Integer.MIN_VALUE}). Its own top
+     * may be the floor's cover too: the floor was laid over the pillars of the older jar as over the rest (held by a
+     * torch deep down, the floor's laying never came to the mark). Such a one stands no more than {@link #PILLAR_SLACK}
+     * over the floor's sinking ({@code sunk}), one with a top of its own (grass, rock) up to {@link #PILLAR_MOST}. Two
+     * pillars side by side are each still found (the median is of the eight: five of them lower); a block of three by
+     * three is found from its corners inwards, a round at a time.
      *
-     * @param grid ground heights, {@code w} a row, the column at {@code i, j} with a ring of neighbours round it
+     * @param grid    ground heights, {@code w} a row, the column at {@code i, j} with a ring of neighbours round it
+     * @param floored whether each of them wears the floor's cover (null: all do)
      */
-    static int pillarDrop(int[] grid, int w, int i, int j, int sunk) {
+    static int pillarDrop(int[] grid, boolean[] floored, int w, int i, int j, int sunk) {
         if (sunk < PILLAR_SUNK) return 0;
         int g = grid[i * w + j];
         if (g == Integer.MIN_VALUE) return 0;
         int[] n = new int[8];
-        int c = 0;
+        int c = 0, covered = 0;
         for (int di = -1; di <= 1; di++) {
             for (int dj = -1; dj <= 1; dj++) {
                 if (di == 0 && dj == 0) continue;
-                int v = grid[(i + di) * w + j + dj];
+                int at = (i + di) * w + j + dj;
+                int v = grid[at];
                 if (v == Integer.MIN_VALUE) return 0;
                 n[c++] = v;
+                if (floored == null || floored[at]) covered++;
             }
         }
+        if (covered < PILLAR_FLOORED) return 0;
         java.util.Arrays.sort(n);
         int rise = g - Math.floorDiv(n[3] + n[4], 2);
-        if (rise > PILLAR_MOST) return 0;
+        boolean capped = floored == null || floored[i * w + j];
+        if (rise > (capped ? sunk + PILLAR_SLACK : PILLAR_MOST)) return 0;
         return rise >= Math.max(PILLAR_LEAST, Math.ceil(0.7 * sunk)) ? rise : 0;
     }
 
@@ -628,9 +788,13 @@ public final class CalderaCollapse {
 
     /**
      * {@code /geology yellowstone fixpillars}, one chunk of a sunken floor (its ring loaded): each column standing as a
-     * pillar over the ground round it ({@link #pillarDrop}), its top not the floor's own cover, and not held by a
-     * player's build ({@link #rootFor}), let down to its neighbours' median ground the way a jolt lets it down, and
-     * floored. Reads the ground of the chunks round it (loaded) for its edge columns.
+     * pillar over the floored ground round it ({@link #pillarDrop}), and not held by a player's build standing over
+     * its ground ({@link #rootFor}: a mine or a cellar in it goes down with it), let down to its neighbours' median
+     * ground the way a jolt lets it down, and floored. Reads the ground of the chunks round it (loaded) for its edge
+     * columns.
+     *
+     * <p>Until round 260 a column whose top wore the floor's cover was left as a crag that went down with the rest; but
+     * the floor was laid over the older jar's pillars too, and those stood on.</p>
      *
      * @return {columns let down, columns left standing on a player's build}
      */
@@ -638,13 +802,20 @@ public final class CalderaCollapse {
         final int w = 18;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos(), s = new BlockPos.MutableBlockPos();
         int[] grid = new int[w * w];
+        boolean[] laid = new boolean[w * w];
         for (int i = 0; i < w; i++) {
-            for (int j = 0; j < w; j++) grid[i * w + j] = surface(level, cx * 16 - 1 + i, cz * 16 - 1 + j, m);
+            for (int j = 0; j < w; j++) {
+                int x = cx * 16 - 1 + i, z = cz * 16 - 1 + j;
+                grid[i * w + j] = surface(level, x, z, m);
+                laid[i * w + j] = floored(level, x, z, m);
+            }
         }
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
         net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunk(cx, cz);
         net.minecraft.util.RandomSource rng = level.getRandom();
-        int floor = level.getMinBuildHeight() + 2;
+        int floor = level.getMinBuildHeight() + 2, deepest = level.getMinBuildHeight() + OVER_BEDROCK;
+        Moved moved = new Moved();
+        int[][] marks = columns(built, cx, cz);
         int lowered = 0, held = 0;
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
@@ -652,22 +823,24 @@ public final class CalderaCollapse {
                 double ring = inRing(x + 0.5 - ox, z + 0.5 - oz, scale, turn);
                 if (ring >= 0.96) continue;
                 int i = dx + 1, j = dz + 1;
-                int k = pillarDrop(grid, w, i, j, sunk(ring, JOLTS, rough(x, z)));
+                int k = pillarDrop(grid, laid, w, i, j, sunk(ring, JOLTS, rough(x, z)));
                 if (k <= 0) continue;
-                // Its ground the floor's own: it went down with the rest (a crag, a cliff's corner), not a pillar.
-                if (flooredBy(level.getBlockState(m.set(x, grid[i * w + j], z)))) continue;
                 int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
-                int root = rootOf(level, built, x, z, Math.max(floor, top - ROOT), top, k, s);
+                int root = rootOf(level, built, marks[dx << 4 | dz], x, z, Math.max(floor, top - ROOT), deepest, top, k, s);
                 if (root == HELD) {
                     held++;
                     continue;
                 }
-                lowerColumn(level, chunk, x, z, root, top, k, m, s);
+                // The marks in built go down with their blocks (lowerColumn), so the floor reads them where they are now.
+                lowerColumn(level, chunk, built, x, z, root, top, k, m, s);
+                moved.put(dx << 4 | dz, root, k, top);
                 floorColumn(level, built, x, z, ox, oz, seed, scale, turn, rng, m);
                 grid[i * w + j] = surface(level, x, z, m);
+                laid[i * w + j] = floored(level, x, z, m);
                 lowered++;
             }
         }
+        carry(level, cx, cz, moved);
         return new int[]{lowered, held};
     }
 }

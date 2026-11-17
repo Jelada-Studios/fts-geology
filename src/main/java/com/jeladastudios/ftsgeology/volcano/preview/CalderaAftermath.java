@@ -693,11 +693,17 @@ public final class CalderaAftermath {
      * ring: the held columns kept with the world looked at again first ({@link #settleHeld}), then each column standing
      * as a pillar over its eight neighbours (CalderaCollapse.fixPillars) and not held by a build of a player's let down
      * to their ground, a few rounds. Only loaded land, each chunk with the ring round it loaded: nothing is loaded for it.
+     * Only from the overworld, where the floor is: from another dimension its place would be read on the wrong land.
      *
      * @return the columns let down
      */
     static int fixPillars(net.minecraft.commands.CommandSourceStack source, int radius) {
         ServerLevel level = source.getServer().overworld();
+        // Yellowstone's floor is the overworld's: the command's place read in another dimension is not on it.
+        if (source.getLevel() != level) {
+            source.sendFailure(net.minecraft.network.chat.Component.translatable("command.fts_geology.yellowstone.fixpillars.overworld"));
+            return 0;
+        }
         Store s = store(level);
         Kept k = null;
         for (int i = s.kept.size() - 1; i >= 0 && k == null; i--) {
