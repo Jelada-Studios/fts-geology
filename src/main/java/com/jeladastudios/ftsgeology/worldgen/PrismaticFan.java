@@ -24,8 +24,8 @@ public final class PrismaticFan {
     /** Where the fan starts, past the pool's rings and apron, and how far it reaches at most, blocks. */
     static final int FROM = 44, MOST = 96;
     /**
-     * Where the fan starts in a world made since FAN_CLOSES: in from {@link #FROM}, filling with yellow mat the bare
-     * floor left between the pool's rings and the fan where the pool is narrower; what the pool laid is left alone.
+     * Where the gap between the pool's rings and the fan is closed from in a world made since FAN_CLOSES
+     * ({@link #closeGap}), blocks from the pool's place.
      */
     static final int NEAR = 20;
 
@@ -34,10 +34,7 @@ public final class PrismaticFan {
     /** Paints this chunk's share of the fan round the pool at {@code gx, gz}. */
     public static void paintChunk(ServerLevel level, ChunkPos cp, int gx, int gz) {
         double off = Math.hypot(cp.getMiddleBlockX() - gx, cp.getMiddleBlockZ() - gz);
-        boolean closes = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
-                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FAN_CLOSES);
-        int from = closes ? NEAR : FROM;
-        if (off > MOST + 12 || off < from - 24) return;
+        if (off > MOST + 12 || off < FROM - 24) return;
         long seed = level.getSeed();
         // The way the fan runs furthest: the world's, for this pool.
         double downhill = SeedHash.rand01(SeedHash.hash(seed, gx, gz, 0x9F4A1L)) * Math.PI * 2;
@@ -49,12 +46,7 @@ public final class PrismaticFan {
         for (int x = cp.getMinBlockX(); x <= cp.getMaxBlockX(); x++) {
             for (int z = cp.getMinBlockZ(); z <= cp.getMaxBlockZ(); z++) {
                 double dx = x - gx, dz = z - gz, d = Math.hypot(dx, dz);
-                if (d < from || d > MOST) continue;
-                // Between the pool's rings and the fan: the bare floor only, never the pool's sinter rim.
-                if (d < FROM) {
-                    paint(level, m, x, z, yellow, false);
-                    continue;
-                }
+                if (d < FROM || d > MOST) continue;
                 double angle = Math.atan2(dz, dx);
                 // Reaching furthest downhill, least uphill.
                 double reach = 62 + 30 * Math.cos(angle - downhill);
@@ -70,6 +62,29 @@ public final class PrismaticFan {
                     continue;
                 }
                 paint(level, m, x, z, t < 0.28 ? yellow : t < 0.65 ? orange : brown, true);
+            }
+        }
+    }
+
+    /**
+     * The gap between the pool's own rings and the fan closed (FAN_CLOSES), once the pool is laid, by the pool's own
+     * chunk (its ground round it is loaded, or it would not have been built): from {@link #NEAR} out to {@link #FROM},
+     * the floor left bare round the pool, its sinter apron's crust and gravel, turned to yellow mat; its rim, its water
+     * and the colours it laid are left. The fan began at a fixed distance, and where the pool is narrower a band of bare
+     * floor cut its rings off from the fan. Done after the pool by its own chunk, the same whatever order the chunks
+     * come in.
+     */
+    public static void closeGap(ServerLevel level, int gx, int gz) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FAN_CLOSES)) return;
+        BlockState yellow = ModBlocks.MICROBIAL_MAT_YELLOW.get().defaultBlockState();
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int x = gx - FROM; x <= gx + FROM; x++) {
+            for (int z = gz - FROM; z <= gz + FROM; z++) {
+                double d = Math.hypot(x - gx, z - gz);
+                if (d < NEAR || d >= FROM) continue;
+                if (level.getChunkSource().getChunkNow(x >> 4, z >> 4) == null) continue;
+                paint(level, m, x, z, yellow, false);
             }
         }
     }
