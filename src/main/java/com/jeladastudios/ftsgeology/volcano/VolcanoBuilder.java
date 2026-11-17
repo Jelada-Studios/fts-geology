@@ -291,6 +291,14 @@ public final class VolcanoBuilder {
         double dist = Math.sqrt(dx * dx + dz * dz), ang = Math.atan2(dz, dx);
         if (dist > Math.max(c.apronReach, c.coneBaseR) + 1) return null;
         int top = c.coneHeight > 0 ? coneTargetY(c, x, z, ground, dist, ang) : Integer.MIN_VALUE;
+        // A river's gorge through the flank, as the chunks cut it (GORGES): its channel is the map's own ground.
+        if (top != Integer.MIN_VALUE) {
+            double[] gorge = VolcanoGorge.shape(c, x, z, dist, ang);
+            int capped = VolcanoGorge.cap(gorge, top);
+            if (capped == VolcanoGorge.CHANNEL) return null;
+            // Its tunnel is under the cone: the map shows the cone over it.
+            if (capped != VolcanoGorge.TUNNEL) top = capped;
+        }
         if (top == Integer.MIN_VALUE) {
             int rise = ApronEdifice.mapRise(c, x, z, ground, level.getSeaLevel());
             if (rise <= 0) return null;
