@@ -23,13 +23,21 @@ public final class PrismaticFan {
 
     /** Where the fan starts, past the pool's rings and apron, and how far it reaches at most, blocks. */
     static final int FROM = 44, MOST = 96;
+    /**
+     * Where the fan starts in a world made since FAN_CLOSES: in from {@link #FROM}, filling with yellow mat the bare
+     * floor left between the pool's rings and the fan where the pool is narrower; what the pool laid is left alone.
+     */
+    static final int NEAR = 20;
 
     private PrismaticFan() {}
 
     /** Paints this chunk's share of the fan round the pool at {@code gx, gz}. */
     public static void paintChunk(ServerLevel level, ChunkPos cp, int gx, int gz) {
         double off = Math.hypot(cp.getMiddleBlockX() - gx, cp.getMiddleBlockZ() - gz);
-        if (off > MOST + 12 || off < FROM - 24) return;
+        boolean closes = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FAN_CLOSES);
+        int from = closes ? NEAR : FROM;
+        if (off > MOST + 12 || off < from - 24) return;
         long seed = level.getSeed();
         // The way the fan runs furthest: the world's, for this pool.
         double downhill = SeedHash.rand01(SeedHash.hash(seed, gx, gz, 0x9F4A1L)) * Math.PI * 2;
@@ -41,7 +49,12 @@ public final class PrismaticFan {
         for (int x = cp.getMinBlockX(); x <= cp.getMaxBlockX(); x++) {
             for (int z = cp.getMinBlockZ(); z <= cp.getMaxBlockZ(); z++) {
                 double dx = x - gx, dz = z - gz, d = Math.hypot(dx, dz);
-                if (d < FROM || d > MOST) continue;
+                if (d < from || d > MOST) continue;
+                // Between the pool's rings and the fan: the bare floor only, never the pool's sinter rim.
+                if (d < FROM) {
+                    paint(level, m, x, z, yellow, false);
+                    continue;
+                }
                 double angle = Math.atan2(dz, dx);
                 // Reaching furthest downhill, least uphill.
                 double reach = 62 + 30 * Math.cos(angle - downhill);
@@ -53,21 +66,24 @@ public final class PrismaticFan {
                 double t = (d - FROM) / Math.max(1, end - FROM);
                 // A scatter of white between the streaks, more of it towards the fan's end.
                 if (SeedHash.rand01(SeedHash.hash(seed, x, z, 0x9F4A3L)) < 0.08 + 0.25 * t * t) {
-                    paint(level, m, x, z, sinter);
+                    paint(level, m, x, z, sinter, true);
                     continue;
                 }
-                paint(level, m, x, z, t < 0.28 ? yellow : t < 0.65 ? orange : brown);
+                paint(level, m, x, z, t < 0.28 ? yellow : t < 0.65 ? orange : brown, true);
             }
         }
     }
 
-    /** One column's top, if it is the land's own soft ground or sinter, with what stood on it taken off. */
-    private static void paint(ServerLevel level, BlockPos.MutableBlockPos m, int x, int z, BlockState to) {
+    /**
+     * One column's top, if it is the land's own soft ground or sinter ({@code sinter}: the pool's rim is sinter, kept
+     * where the fan only fills a gap), with what stood on it taken off.
+     */
+    private static void paint(ServerLevel level, BlockPos.MutableBlockPos m, int x, int z, BlockState to, boolean sinter) {
         int g = TerrainProbe.groundY(level, x, z);
         if (g == Integer.MIN_VALUE || TerrainProbe.hasFluidAbove(level, x, z)) return;
         BlockState top = level.getBlockState(m.set(x, g, z));
         if (!(top.is(Blocks.GRASS_BLOCK) || top.is(Blocks.DIRT) || top.is(Blocks.COARSE_DIRT) || top.is(Blocks.PODZOL)
-                || top.is(Blocks.GRAVEL) || top.is(Blocks.SAND) || top.is(ModBlocks.SINTER.get())
+                || top.is(Blocks.GRAVEL) || top.is(Blocks.SAND) || sinter && top.is(ModBlocks.SINTER.get())
                 || top.is(ModBlocks.SINTER_CRUST.get()) || top.is(Blocks.MUD))) return;
         for (int y = g + 1; y < g + 30; y++) {
             BlockState s = level.getBlockState(m.set(x, y, z));
