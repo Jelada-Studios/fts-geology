@@ -62,10 +62,11 @@ public final class QuakePlanner {
     /** A fully planned earthquake, ready to be applied on the server thread. */
     public record Plan(BlockPos epicentre, FaultType type, double magnitude,
                        double depthMetres, int ruptureLength, List<Edit> edits, long[] wrecked,
-                       List<Isolation.Lift> lifts) {
+                       List<Isolation.Lift> lifts, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap moves) {
         public Plan(BlockPos epicentre, FaultType type, double magnitude,
                     double depthMetres, int ruptureLength, List<Edit> edits, long[] wrecked) {
-            this(epicentre, type, magnitude, depthMetres, ruptureLength, edits, wrecked, List.of());
+            this(epicentre, type, magnitude, depthMetres, ruptureLength, edits, wrecked, List.of(),
+                    new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap());
         }
     }
 
@@ -842,7 +843,12 @@ public final class QuakePlanner {
                 for (int layer = 1; layer <= c.steps(); layer++) emitLayer(c, layer, ordered);
             }
         }
-        return new Plan(epicentre, type, magnitude, depthMetres, length, List.copyOf(ordered), wrecked.toLongArray(), lifts);
+        // How far each column's ground goes up or down, for the rivers laid again over it (RiverRepair): {@code x << 32 | z}.
+        it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap moves = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+        for (ColumnPlan c : columns) {
+            if (c.delta() != 0) moves.put(((long) c.x() << 32) | (c.z() & 0xFFFFFFFFL), c.delta());
+        }
+        return new Plan(epicentre, type, magnitude, depthMetres, length, List.copyOf(ordered), wrecked.toLongArray(), lifts, moves);
     }
 
     /**

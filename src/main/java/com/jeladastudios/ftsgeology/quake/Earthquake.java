@@ -483,6 +483,8 @@ public final class Earthquake {
         Collapse.wreckColumns(level, run.plan.wrecked(), 200);
         // A building on seismic isolators moves whole with its ground.
         Isolation.lift(level, run.plan.lifts());
+        // How far the ground went down under each column, for the rivers laid again over it.
+        com.jeladastudios.ftsgeology.hydrology.RiverRepair.quakeMoves(level, run.plan.moves());
         // The corridor stays shut until that settling is done.
         QuakeQuiet.settling(level, run.plan.epicentre());
         // New springs are seeded now, but do not start climbing until the zone releases.
