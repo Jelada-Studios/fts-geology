@@ -761,8 +761,15 @@ public final class WorldgenRevision {
      * avalanche spread out beyond its foot.
      */
     public static final int SECTOR_COLLAPSE = 86;
+    /**
+     * A river through a large cone runs in a V valley (VolcanoGorge.valley): its sides rise at some forty degrees all the
+     * way to the flank, however deep, read from the river's course over the whole cone, not only the sixty blocks the
+     * network is asked over. The gorge's steep walls rose to the flank within those sixty blocks, and deeper than 128 the
+     * river ran under the mountain in a tunnel, coming out of a sheer wall; there is no tunnel any more.
+     */
+    public static final int GORGE_VALLEYS = 87;
     /** What a world made now gets. */
-    public static final int CURRENT = 86;
+    public static final int CURRENT = 87;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

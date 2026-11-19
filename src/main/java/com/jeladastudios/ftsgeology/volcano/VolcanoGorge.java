@@ -58,6 +58,12 @@ final class VolcanoGorge {
     /** The same from the gorge's {@link #shape} at the column (null where there is none). */
     static int cap(double[] g, int target) {
         if (g == null) return target;
+        // A V valley (GORGE_VALLEYS): its side, met by the flank in a rounded brink; never a tunnel.
+        if (g.length == 2) {
+            if (g[0] == CHANNEL) return CHANNEL;
+            // Rounded against the column's own top, ridges and all, so the side meets the flank without a step.
+            return Math.min(target, (int) Math.round(smoothMin(target, g[0], VALLEY_BRINK)));
+        }
         boolean deep = (g.length > 3 ? g[3] : target - g[1]) > DEEPEST;
         if (g[0] == CHANNEL) return deep ? TUNNEL : CHANNEL;
         if (deep) return target;
@@ -80,6 +86,7 @@ final class VolcanoGorge {
     static double[] shape(VolcanoPlan.Ctx c, int gx, int gz, double dist, double ang) {
         if (!WorldgenRevision.has(WorldgenRevision.GORGES) || !com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
                 || !RiverNetwork.ready()) return null;
+        if (WorldgenRevision.has(WorldgenRevision.GORGE_VALLEYS)) return valley(c, gx, gz, dist, ang);
         if (dist <= VolcanoEdifice.craterEdge(c, ang) * SUMMIT_KEEP) return null;
         RiverNetwork.At a = RiverNetwork.at(gx, gz);
         if (a.distance() == Double.MAX_VALUE || a.lake() || a.sunk()) return null;
@@ -95,6 +102,177 @@ final class VolcanoGorge {
         double most = RiverNetwork.queryReach() - a.halfWidth() - EDGE;
         if (over >= most) return null;
         return new double[]{w + rise(over, wallNoise(c, gx, gz), slopeNoise(c, gx, gz)), w, over / most, depth};
+    }
+
+    // === V valleys (GORGE_VALLEYS) =============================================================
+
+    /** A valley side's rise, blocks up a block out (about forty degrees), and how much it leans along the river. */
+    static final double VALLEY_SLOPE = 0.85, VALLEY_LEAN = 0.2;
+    /** How steep the valley's foot is over its first blocks past the bank, and how high that part reaches. */
+    static final double VALLEY_FOOT = 1.3, VALLEY_FOOT_H = 5.0;
+    /** How far the brink is rounded where a valley side meets the flank, blocks. */
+    static final double VALLEY_BRINK = 9.0;
+    /** How far over the flank's smooth profile a valley side is still given to the column, blocks. */
+    static final double VALLEY_OVER = 60.0;
+    /** The grid the river's course over a cone is read on, and how far past the cone's foot it is read, blocks. */
+    static final int GRID = 12, PAST_FOOT = 160;
+
+    /**
+     * How much steeper a valley's sides stand near the summit: 1 out from half the cone's reach, rising smoothly to
+     * {@code 1 + HEAD_STEEP} (some 68 degrees) at the summit kept round the crater.
+     */
+    static double headSteep(VolcanoPlan.Ctx c, double dist, double ang) {
+        double keep = VolcanoEdifice.craterEdge(c, ang) * SUMMIT_KEEP, head = VolcanoEdifice.coneReach(c) * HEAD_FROM;
+        if (head <= keep || dist >= head) return 1.0;
+        double t = Math.min(1.0, (head - dist) / (head - keep));
+        return 1.0 + HEAD_STEEP * t * t * (3.0 - 2.0 * t);
+    }
+
+    /**
+     * The narrowest channel that keeps its valley through a cone, half its width in blocks: a headwater creek narrower
+     * than this is built over, the cone's own flank its spring, and it comes out again at the foot, as streams do on a
+     * volcano. Every hillside of the relief world has one, and each would have opened a valley to the summit.
+     */
+    static final double CREEK_HALF = 2.0;
+
+    /** How much steeper a valley's sides grow at the summit, and from what share of the cone's reach inwards. */
+    static final double HEAD_STEEP = 2.0, HEAD_FROM = 0.5;
+
+    /** How high over the water a valley side stands {@code over} blocks out from the channel's edge (noise in -1..1). */
+    static double valleyRise(double over, double rough, double lean) {
+        double out = over - BANK;
+        if (out <= 0) return 0.0;
+        double slope = VALLEY_SLOPE * (1.0 + VALLEY_LEAN * lean);
+        double footRun = VALLEY_FOOT_H / VALLEY_FOOT;
+        double h = out <= footRun ? out * VALLEY_FOOT : VALLEY_FOOT_H + (out - footRun) * slope;
+        return Math.max(0.0, h + rough * Math.min(3.0, 0.08 * h));
+    }
+
+    /**
+     * The river's course over a cone, read once on a grid ({@link #GRID}) over the cone and {@link #PAST_FOOT} round it:
+     * at each grid point the height the valley's side stands to (the nearest channel's water and the rise out from it),
+     * and that water. Pure: every thread, chunk and the far view read the same.
+     */
+    record Course(int x0, int z0, int n, float[] side, float[] water) {
+        double sideAt(int x, int z) { return lerp(side, x, z); }
+        double waterAt(int x, int z) { return lerp(water, x, z); }
+
+        private double lerp(float[] f, int x, int z) {
+            double fx = (x - x0) / (double) GRID, fz = (z - z0) / (double) GRID;
+            int i = (int) Math.floor(fx), j = (int) Math.floor(fz);
+            if (i < 0 || j < 0 || i + 1 >= n || j + 1 >= n) return Double.NaN;
+            double u = fx - i, v = fz - j;
+            double a = f[i * n + j], b = f[(i + 1) * n + j], cc = f[i * n + j + 1], d = f[(i + 1) * n + j + 1];
+            if (Float.isNaN((float) a) || Float.isNaN((float) b) || Float.isNaN((float) cc) || Float.isNaN((float) d)) return Double.NaN;
+            return (a * (1 - u) + b * u) * (1 - v) + (cc * (1 - u) + d * u) * v;
+        }
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<Long, Course> COURSES = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Course NONE = new Course(0, 0, 0, new float[0], new float[0]);
+
+    /** Forgets the courses read: the server is stopping. */
+    static void clear() {
+        COURSES.clear();
+    }
+
+    /** A cone's river course, read on first asking (worked out, then put: never inside the table). */
+    static Course course(VolcanoPlan.Ctx c) {
+        long key = ((long) c.x << 32) ^ (c.z & 0xFFFFFFFFL) ^ ((long) c.coneBaseR << 52);
+        Course got = COURSES.get(key);
+        if (got != null) return got;
+        Course made = read(c);
+        Course had = COURSES.putIfAbsent(key, made);
+        return had != null ? had : made;
+    }
+
+    private static Course read(VolcanoPlan.Ctx c) {
+        int reach = VolcanoEdifice.coneReach(c) + PAST_FOOT;
+        int n = 2 * reach / GRID + 2;
+        int x0 = c.x - reach, z0 = c.z - reach;
+        // The channel's points: where the grid point is in a channel, its water and half width.
+        it.unimi.dsi.fastutil.floats.FloatArrayList px = new it.unimi.dsi.fastutil.floats.FloatArrayList(),
+                pz = new it.unimi.dsi.fastutil.floats.FloatArrayList(), pw = new it.unimi.dsi.fastutil.floats.FloatArrayList(),
+                ph = new it.unimi.dsi.fastutil.floats.FloatArrayList();
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                int x = x0 + i * GRID, z = z0 + j * GRID;
+                RiverNetwork.At a = RiverNetwork.at(x, z);
+                if (a.distance() == Double.MAX_VALUE || a.lake() || a.sunk() || a.halfWidth() < CREEK_HALF) continue;
+                // The channel's middle, from the point: its distance and the way across to it are not known, so the
+                // point itself stands for it, a little off; the exact river is read near the water (valley).
+                if (a.distance() > a.halfWidth() + GRID * 0.75) continue;
+                px.add(x);
+                pz.add(z);
+                pw.add((float) Math.floor(a.water()));
+                ph.add((float) Math.max(a.halfWidth(), a.distance()));
+            }
+        }
+        if (px.isEmpty()) return NONE;
+        float[] side = new float[n * n], water = new float[n * n];
+        java.util.Arrays.fill(side, Float.NaN);
+        java.util.Arrays.fill(water, Float.NaN);
+        int m = px.size();
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                int x = x0 + i * GRID, z = z0 + j * GRID;
+                double best = Double.MAX_VALUE;
+                int at = -1;
+                for (int k = 0; k < m; k++) {
+                    double dx = x - px.getFloat(k), dz = z - pz.getFloat(k);
+                    double over = Math.sqrt(dx * dx + dz * dz) - ph.getFloat(k);
+                    // The lowest side over all channels near: a valley is cut by its own river.
+                    double h = pw.getFloat(k) + valleyRise(Math.max(0.0, over), 0.0, 0.0);
+                    if (h < best) {
+                        best = h;
+                        at = k;
+                    }
+                }
+                side[i * n + j] = (float) best;
+                water[i * n + j] = pw.getFloat(at);
+            }
+        }
+        return new Course(x0, z0, n, side, water);
+    }
+
+    /**
+     * The valley at a column (GORGE_VALLEYS): {the height its side stands to there, the water's top block}, or in the
+     * river's channel {CHANNEL, the water's top block}; null where the valley stands over the cone, so the cone is built
+     * as it is.
+     */
+    static double[] valley(VolcanoPlan.Ctx c, int gx, int gz, double dist, double ang) {
+        if (dist <= VolcanoEdifice.craterEdge(c, ang) * SUMMIT_KEEP) return null;
+        RiverNetwork.At a = RiverNetwork.at(gx, gz);
+        double side = Double.NaN, water = Double.NaN;
+        if (a.distance() != Double.MAX_VALUE && !a.lake() && !a.sunk() && a.halfWidth() >= CREEK_HALF) {
+            int w = (int) Math.floor(a.water());
+            if (w <= RIVER_SEA) return null;
+            double over = a.distance() - a.halfWidth();
+            if (over <= 0) return new double[]{CHANNEL, w};
+            side = w + valleyRise(over, wallNoise(c, gx, gz), slopeNoise(c, gx, gz));
+            water = w;
+        }
+        Course course = course(c);
+        if (course.n > 0) {
+            double far = course.sideAt(gx, gz);
+            if (!Double.isNaN(far)) {
+                // Rough like the near side, so the two meet without a seam.
+                far += wallNoise(c, gx, gz) * Math.min(3.0, 0.08 * Math.max(0.0, far - course.waterAt(gx, gz)));
+                if (Double.isNaN(side) || far < side) {
+                    side = far;
+                    water = course.waterAt(gx, gz);
+                }
+            }
+        }
+        if (Double.isNaN(side) || water <= RIVER_SEA) return null;
+        // Towards the summit the sides steepen into a headwall, so a valley in the inner flank climbs to the crater's
+        // rim instead of leaving a wall where the summit is kept.
+        side = water + (side - water) * headSteep(c, dist, ang);
+        // Well over the cone's own flank here (by its smooth profile from the water): nothing of the valley shows. The
+        // flank's ridges stand over its smooth profile, so the side is kept well past it and met by the column's own top.
+        double flank = VolcanoEdifice.coneSmoothY(c, dist, ang, (int) Math.floor(water));
+        if (Double.isNaN(flank) || side >= flank + VALLEY_BRINK + VALLEY_OVER) return null;
+        return new double[]{side, Math.floor(water)};
     }
 
     /**

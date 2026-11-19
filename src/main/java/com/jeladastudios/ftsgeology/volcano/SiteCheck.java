@@ -83,8 +83,34 @@ final class SiteCheck {
             Site moved = check(level, sx, sz, type, seed, uncounted, structures);
             if (moved != null) return moved;
         }
+        // A river through the inner cone (GORGE_VALLEYS): a dry spot that wide is rarer than one clear of a village, so
+        // the ground round is searched closer, ring by ring, the network asked before anything is paid for.
+        if (riverInside(x, z, foot)) {
+            for (int ring = 1; ring <= RIVER_RINGS; ring++) {
+                double r = foot * RIVER_STEP * ring;
+                for (int k = 0; k < 8; k++) {
+                    double a = spin + Math.PI * 0.25 * k + (ring % 2 == 1 ? Math.PI * 0.125 : 0.0);
+                    int sx = x + (int) Math.round(Math.cos(a) * r), sz = z + (int) Math.round(Math.sin(a) * r);
+                    if (sx < minX || sx > maxX || sz < minZ || sz > maxZ) continue;
+                    if (riverInside(sx, sz, foot)) continue;
+                    if (fault == null) {
+                        if (HotspotMap.plumeStrength(level, sx, sz) < 0.4) continue;
+                    } else {
+                        PlateSample p = TectonicMap.sampleCached(level, sx, sz);
+                        if (VolcanoField.beltAt(p, sx, sz) != fault) continue;
+                    }
+                    if (centreWet(level, sx, sz)) continue;
+                    Site moved = check(level, sx, sz, type, seed, uncounted, structures);
+                    if (moved != null) return moved;
+                }
+            }
+        }
         return null;
     }
+
+    /** The closer search round a cone turned down for a river through it: how many rings, how far apart (share of foot). */
+    static final int RIVER_RINGS = 6;
+    static final double RIVER_STEP = 0.25;
 
     /**
      * A rift's stratovolcano (RIFT_STRATO) tried at a point on the rift's shoulder: {@link #check}, and for one turned
@@ -128,6 +154,39 @@ final class SiteCheck {
         if (probe == null) return false;
         double h = com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().horizontal();
         return r.faultDistance() - probe[0] >= VolcanoField.RIFT_AXIS_CLEAR * h;
+    }
+
+    /**
+     * How far out from the centre a large cone keeps rivers off, as a share of its foot (GORGE_VALLEYS). Further out a
+     * river's valley climbs to the summit at a headwall (VolcanoGorge.HEAD_STEEP); nearer it would have to cut through the
+     * crater's rim. Rivers in the relief world lie too close for a wider ring to be found dry.
+     */
+    static final double RIVER_FREE = 0.3;
+
+    /** Whether a river's channel runs within {@link #RIVER_FREE} of a cone's foot of its centre, asked of the river network. */
+    static boolean riverInside(int x, int z, int foot) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GORGE_VALLEYS)
+                || !com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                || !com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) return false;
+        boolean[] found = new boolean[1];
+        // The server's thread waits for the river squares too, so its answer is every thread's.
+        com.jeladastudios.ftsgeology.hydrology.RiverNetwork.mayWait(() -> {
+            // Rings a third of the way apart, their points at most ninety blocks apart: a channel crossing the inner half
+            // passes within forty-five blocks of one of them, and the network finds it that far.
+            for (int ring = 0; ring <= 3 && !found[0]; ring++) {
+                double r = foot * RIVER_FREE * ring / 3.0;
+                int count = ring == 0 ? 1 : Math.max(8, (int) Math.ceil(Math.PI * 2 * r / 90.0));
+                for (int i = 0; i < count && !found[0]; i++) {
+                    double a = Math.PI * 2 * i / count + ring * 0.39;
+                    var at = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(x + (int) Math.round(Math.cos(a) * r),
+                            z + (int) Math.round(Math.sin(a) * r));
+                    if (at.distance() != Double.MAX_VALUE && !at.lake() && !at.sunk()
+                            && at.halfWidth() >= VolcanoGorge.CREEK_HALF && at.distance() - at.halfWidth() <= 45.0) found[0] = true;
+                }
+            }
+        });
+        return found[0];
     }
 
     /** Water over the sea floor a live island needs at its centre, and a sunken one. */
@@ -361,6 +420,11 @@ final class SiteCheck {
         int foot = footAt(level, x, z, type, seed);
         if (foot <= 0) return refuse(refused, type, OTHER, x, z, "no plan");
         warm(level, gen, rs, x, z, foot);
+
+        // A river through the inner third of the cone (GORGE_VALLEYS): its valley would have to be cut down to the water
+        // through the summit itself, a wall of rock round the crater and the lava under it laid open. Asked of the river
+        // network, not the biome, which misses a narrow river: a volcano stands beside one, not on it.
+        if (riverInside(x, z, foot)) return refuse(refused, type, WATER, x, z, "river through the inner cone");
 
         // The centre, then eight points half way out and eight at the foot.
         int[] ground = new int[17];
