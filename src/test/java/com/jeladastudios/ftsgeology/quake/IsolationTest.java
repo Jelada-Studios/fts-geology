@@ -30,9 +30,9 @@ class IsolationTest {
     void touchingPatchesAreOneBuilding() {
         long[] iso = {at(0, 64, 0), at(5, 64, 0), at(10, 65, 0), at(40, 64, 40), at(0, 90, 0)};
         List<LongList> g = Isolation.groups(iso);
-        assertEquals(3, g.size(), "a row of three, one far off, one high over the row");
-        assertEquals(3, g.get(0).size());
-        assertEquals(25 * 3 - 0, Isolation.footprint(g.get(0)).size(), "three patches side by side, none shared");
+        assertEquals(2, g.size(), "a row of three with one high over it, and one far off");
+        assertEquals(4, g.get(0).size(), "an upper floor's isolator moves with the ones under it");
+        assertEquals(25 * 3, Isolation.footprint(g.get(0)).size(), "three patches side by side, none shared");
         assertEquals(64, Isolation.base(g.get(0)));
     }
 

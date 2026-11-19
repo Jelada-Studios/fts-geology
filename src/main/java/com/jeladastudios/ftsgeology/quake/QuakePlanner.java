@@ -577,7 +577,11 @@ public final class QuakePlanner {
                 if (QuakeShelters.coversColumn(level, cx, cz, 1)) return;
                 // The isolators of the chunk, so the planner can move the buildings on them whole.
                 if (snap.isolatorChunks.add(ck)) {
-                    for (long ip : Isolation.inChunk(level, cx >> 4, cz >> 4)) snap.isolators.add(ip);
+                    for (long ip : Isolation.inChunk(level, cx >> 4, cz >> 4)) {
+                        // Only one still standing: a stale entry would hold ground still for nothing.
+                        if (chunk.getBlockState(m.set(BlockPos.getX(ip), BlockPos.getY(ip), BlockPos.getZ(ip))).getBlock()
+                                instanceof com.jeladastudios.ftsgeology.block.SeismicIsolatorBlock) snap.isolators.add(ip);
+                    }
                 }
                 it.unimi.dsi.fastutil.longs.LongSet mine = placed.computeIfAbsent(ck,
                         k -> PlayerBuilt.inChunk(level, cx >> 4, cz >> 4));
