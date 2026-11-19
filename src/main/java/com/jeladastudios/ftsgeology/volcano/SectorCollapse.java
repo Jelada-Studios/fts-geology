@@ -175,7 +175,7 @@ public final class SectorCollapse {
         // reach before it meets the flank, scaled with the mountain: a fixed margin left a cliff behind the headwall of a
         // scaled cone.
         double s = c.scale;
-        double out = (DEPTH_MAX * c.coneHeight + TALUS_H * s) / WALL_SLOPE + (WALL_WANDER + WALL_ROUGH + TALUS_W) * s + BRINK + 2;
+        double out = (DEPTH_MAX * c.coneHeight + TALUS_H * s) / WALL_SLOPE + (WALL_WANDER + WALL_ROUGH + TALUS_W + GULLY) * s + BRINK + 2;
         if (u < -(b.headR + out) || Math.abs(v) > half(b, Math.max(u, 0)) + out + MARGIN_WOBBLE * s) return profile;
         double e = edge(c, b, gx, gz, u, v) + WALL_ROUGH * VolcanoEdifice.surfaceNoise(c, gx + 733, gz - 733);
         double f = floor(b, u) + FLOOR_ROLL * s * ValueNoise.noise(gx - b.salt, gz + b.salt * 3, 23.0 * s);

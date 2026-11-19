@@ -262,8 +262,10 @@ public final class RiverRepair {
      * with a pillar of water where the ground dropped. In memory only: after a restart a river is laid as before.
      */
     private static final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap MOVES = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
-    /** The most columns kept; a quake past it is laid as before. */
+    /** The most columns kept: past it the older quakes' moves are forgotten and their rivers laid as before. */
     private static final int MOVES_MOST = 400_000;
+    /** Counts the quakes kept, so a plan worked out while one settled is not kept with the old levels. */
+    private static volatile int movesSeen;
     /** How far round a column the ground's drop is averaged, and how far down the river the water looks ahead (blocks). */
     static final int SMOOTH = 12, AHEAD = 32, STEP = 4;
 
@@ -271,16 +273,27 @@ public final class RiverRepair {
     public static void quakeMoves(ServerLevel level, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap moves) {
         if (moves == null || moves.isEmpty() || !enabled(level)) return;
         it.unimi.dsi.fastutil.longs.LongOpenHashSet chunks = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        boolean forgot = false;
+        // The water looks this far round and ahead of a column, so the chunks that far from a moved one change too.
+        int ring = (SMOOTH + AHEAD + 15) >> 4;
         synchronized (MOVES) {
-            if (MOVES.size() + moves.size() > MOVES_MOST) MOVES.clear();
+            if (MOVES.size() + moves.size() > MOVES_MOST) {
+                MOVES.clear();
+                forgot = true;
+            }
             for (var e : moves.long2IntEntrySet()) {
                 long k = e.getLongKey();
                 MOVES.put(k, MOVES.get(k) + e.getIntValue());
-                chunks.add(ChunkPos.asLong(((int) (k >> 32)) >> 4, ((int) k) >> 4));
+                int cx = ((int) (k >> 32)) >> 4, cz = ((int) k) >> 4;
+                for (int dx = -ring; dx <= ring; dx++) {
+                    for (int dz = -ring; dz <= ring; dz++) chunks.add(ChunkPos.asLong(cx + dx, cz + dz));
+                }
             }
+            movesSeen++;
         }
-        // Plans worked out before the quake have the old levels: asked again.
-        for (long ck : chunks) PLANS.remove(ck);
+        // Plans worked out before the quake have the old levels: asked again (all of them, where older moves were forgotten).
+        if (forgot) PLANS.clear();
+        else for (long ck : chunks) PLANS.remove(ck);
     }
 
     /** The ground's drop round a column, averaged over a square {@link #SMOOTH} out, 0 where it rose or did not move. */
@@ -351,7 +364,10 @@ public final class RiverRepair {
         if (ASKED.putIfAbsent(key, Boolean.TRUE) != null) return;
         CompletableFuture.runAsync(() -> {
             try {
-                PLANS.put(key, plan(cx, cz, sea));
+                int seen = movesSeen;
+                Plan p = plan(cx, cz, sea);
+                // A quake settled while it was worked out: asked again with the moved ground.
+                if (seen == movesSeen) PLANS.put(key, p);
             } finally {
                 ASKED.remove(key);
             }
@@ -390,7 +406,8 @@ public final class RiverRepair {
                 }
                 if (a.floor() > w - 0.5 || w <= sea) continue;
                 // Over ground a quake let down, the water goes down with it, on a slope along its course.
-                int down = letDown(cx * 16 + lx, cz * 16 + lz, a.fx(), a.fz());
+                // A lake's surface stays level: it is laid as one water, not stepped across the moved ground.
+                int down = a.lake() ? 0 : letDown(cx * 16 + lx, cz * 16 + lz, a.fx(), a.fz());
                 if (down < 0) w = Math.max(sea + 1, w + down);
                 water[i] = w;
                 fall[i] = false;
