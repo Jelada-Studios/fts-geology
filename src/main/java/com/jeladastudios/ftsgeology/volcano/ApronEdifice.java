@@ -153,7 +153,7 @@ public final class ApronEdifice {
         }
         if (aboveSea < 3 && (lift == 0 || shore)) {
             thickness = (int) Math.round(thickness * Mth.clamp(aboveSea / 3.0, 0.0, 1.0));
-            top = thickness + lift;
+            top = thickness + lift + deposit;
             if (top == 0 && !flow && rng.nextDouble() > Mth.clamp(t * 1.7, 0.0, 1.0)) return;
         }
         if (!worldgen) TerrainProbe.clearVegetation(level, gx, ground, gz, 2);

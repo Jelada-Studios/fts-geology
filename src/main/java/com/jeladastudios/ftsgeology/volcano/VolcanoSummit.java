@@ -299,8 +299,8 @@ public final class VolcanoSummit {
         c.molten.add(c.vent);
         setRock(level, c.vent, Blocks.LAVA.defaultBlockState());
         setRock(level, c.vent.above(), Blocks.BLACKSTONE.defaultBlockState());
-        // A shaped crater sets out its own field once its floor stands (DormantCrater.vents).
-        if (DormantCrater.shaped(c)) return;
+        // A shaped crater sets out its own field once its floor stands (DormantCrater.vents); a lost flank's has none.
+        if (c.breach == null && DormantCrater.shaped(c)) return;
         // Fumaroles through the crater floor, crusted with sulfur.
         for (int i = 0, vents = 0; i < 24 && vents < 3 && !c.seal.isEmpty(); i++) {
             BlockPos floor = c.seal.get(SiteDice.of(level).nextInt(c.seal.size()));
@@ -846,7 +846,7 @@ public final class VolcanoSummit {
         VolcanoEruption.sealMoltenEdges(level, c.molten.stream().mapToLong(BlockPos::asLong).toArray(), c.vent, 0);
         // The summit and its throat, wide enough for a fissure's ponds, capped for a huge shield.
         int summitR = Math.min(Math.max(c.craterR + 5, c.coneBaseR + 4), 40);
-        int hiY = Math.max(c.summitY, c.vent.getY()) + 3;
+        int hiY = (c.breach != null ? c.vent.getY() + (int) Math.ceil(c.breach.domeH()) : Math.max(c.summitY, c.vent.getY())) + 3;
         sealBox(level, c, c.x, c.z, summitR, c.vent.getY() - 6, hiY);
         // Each flank outlet.
         for (BlockPos v : c.vents) {
@@ -899,7 +899,7 @@ public final class VolcanoSummit {
     static void verifyContainment(ServerLevel level, Ctx c) {
         if (c.vent == null) return;
         int radius = Math.min(Math.max(c.craterR + 6, c.coneBaseR + 4), 44);
-        int hiY = Math.max(c.summitY, c.vent.getY()) + 3;
+        int hiY = (c.breach != null ? c.vent.getY() + (int) Math.ceil(c.breach.domeH()) : Math.max(c.summitY, c.vent.getY())) + 3;
         checkBox(level, c.x, c.z, radius, c.vent.getY() - 8, hiY);
         for (BlockPos v : c.vents) {
             checkBox(level, v.getX(), v.getZ(), 5, v.getY() - 4, v.getY() + 4);

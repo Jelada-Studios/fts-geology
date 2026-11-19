@@ -234,12 +234,15 @@ final class FlankCones {
             double q = s / n.rc;
             q *= q;
             double rim = host + n.h;
-            v = Math.min(rim, n.floor + (rim - n.floor) * q);
+            // The floor as planned, but never over the rim this column's own flank gives it: the ridges and the ground
+            // under the cone put the real flank blocks off the smooth one the floor was set from.
+            double floor = Math.min(n.floor, rim - n.dep);
+            v = Math.min(rim, floor + (rim - floor) * q);
         }
         if (n.breached) {
             double phi = Math.atan2(across, along);
             if (Math.abs(phi) < BREACH_HALF && s <= n.rc + 0.6 * (n.r - n.rc)) {
-                double level = Math.max(host, n.floor - 1);
+                double level = Math.max(host, Math.min(n.floor, host + n.h - n.dep) - 1);
                 double w = phi / BREACH_HALF;
                 v = Math.min(v, level + w * w * (v - level));
             }
@@ -264,6 +267,8 @@ final class FlankCones {
     static boolean tongue(Ctx c, int gx, int gz) {
         Cone[] k = of(c);
         if (k.length == 0 || k[0].tongueLen <= 0 || c.activity == VolcanoActivity.EXTINCT) return false;
+        // Nothing of it where a lost flank's amphitheatre and avalanche cut it away (SECTOR_COLLAPSE).
+        if (c.breach != null && (SectorCollapse.inBand(c, gx, gz) || SectorCollapse.lobe(c, gx, gz) != null)) return false;
         Cone n = k[0];
         double qx = gx - n.x, qz = gz - n.z;
         double along = qx * n.outX + qz * n.outZ, across = -qx * n.outZ + qz * n.outX;
@@ -287,6 +292,7 @@ final class FlankCones {
     static boolean bare(Ctx c, int gx, int gz) {
         Cone[] k = of(c);
         if (k.length == 0 || c.activity == VolcanoActivity.EXTINCT) return false;
+        if (c.breach != null && SectorCollapse.inBand(c, gx, gz)) return false;
         if (tongue(c, gx, gz)) return true;
         Cone n = k[0];
         double lift = coneTop(n, gx, gz, 0.0);

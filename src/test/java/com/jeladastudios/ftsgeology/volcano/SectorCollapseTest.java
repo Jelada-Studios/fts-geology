@@ -108,6 +108,40 @@ class SectorCollapseTest {
     }
 
     @Test
+    void noCliffBehindTheHeadwallOfAScaledCone() {
+        // The relief and tall worlds scale a large volcano 2.5 times: the back must still come down to the flank in a wall,
+        // never step down at the edge of the breach's reach.
+        int seen = 0;
+        for (long s = 0; s < 3000 && seen < 60; s++) {
+            VolcanoPlan.Ctx c = plan(VolcanoActivity.DORMANT, s);
+            double k = 2.5;
+            c.scale = k;
+            c.craterR = (int) Math.round(c.craterR * k);
+            c.coneHeight = (int) Math.round(c.coneHeight * k);
+            c.coneBaseR = (int) Math.round(c.craterR + c.coneHeight * c.coneSlope);
+            c.summitY = c.baseY + c.coneHeight;
+            c.apronLen = Math.min(130.0 * k, c.coneBaseR * 0.45);
+            c.apronReach = (int) Math.ceil(c.coneBaseR * 1.21 + c.apronLen) + 1;
+            SectorCollapse.Breach b = SectorCollapse.plan(c, s * 17 + 1);
+            if (b == null) continue;
+            seen++;
+            c.breach = b;
+            int last = Integer.MIN_VALUE;
+            for (int u = 0; u <= (int) (c.coneBaseR * 0.9); u++) {
+                int gx = c.x - (int) Math.round(b.cos() * u), gz = c.z - (int) Math.round(b.sin() * u);
+                double dist = Math.hypot(gx - c.x, gz - c.z), ang = Math.atan2(gz - c.z, gx - c.x);
+                int profile = VolcanoEdifice.coneUnbrokenY(c, gx, gz, c.baseY, dist, ang);
+                if (profile == Integer.MIN_VALUE) continue;
+                int top = SectorCollapse.top(c, gx, gz, c.baseY, profile);
+                // Going outward the ground rises up the headwall and then falls with the flank, a few blocks a step at most.
+                if (last != Integer.MIN_VALUE) assertTrue(Math.abs(top - last) <= 6, "step " + (top - last) + " at " + u);
+                last = top;
+            }
+        }
+        assertTrue(seen > 20);
+    }
+
+    @Test
     void hummocksAreTheSameWhereverAsked() {
         VolcanoPlan.Ctx c = plan(VolcanoActivity.DORMANT, 5);
         SectorCollapse.Breach b = null;

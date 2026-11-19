@@ -140,7 +140,7 @@ public final class CalderaPreview {
                     int ventY = level.hasChunkAt(at)
                             ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                                     site.x(), site.z())
-                            : site.summitY();
+                            : com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.ventHeight(level, site);
                     // The summit blown off in the main blast, for good; not on a cone that has lost a flank (SECTOR_COLLAPSE).
                     plinianAt(source, at, ventY, seconds,
                             !com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.breached(level, site), site);

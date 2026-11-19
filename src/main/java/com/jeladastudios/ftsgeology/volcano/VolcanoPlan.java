@@ -120,7 +120,7 @@ public final class VolcanoPlan {
         /** Whether {@link #strikeX}/{@link #strikeZ} are a fault's strike, not the default. */
         boolean strikeKnown;
         /** The cinder cones on its flanks (FLANK_CONES), worked out on first asking (FlankCones.of); null not yet. */
-        FlankCones.Cone[] flankCones;
+        volatile FlankCones.Cone[] flankCones;
         /** Built again after a quake from fresh dice: no cones, which would stand somewhere else than the first ones. */
         boolean noFlankCones;
         /**
