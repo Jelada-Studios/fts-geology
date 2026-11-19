@@ -44,7 +44,7 @@ public final class CalderaPreview {
     public static LiteralArgumentBuilder<CommandSourceStack> yellowstone() {
         return Commands.literal("yellowstone")
                 .executes(ctx -> where(ctx.getSource()))
-                .then(Commands.literal("erupt").requires(s -> s.hasPermission(2)).executes(ctx -> {
+                .then(Commands.literal("erupt").requires(com.jeladastudios.ftsgeology.FunEdition::op).executes(ctx -> {
                     var site = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.site();
                     if (site == null) {
                         ctx.getSource().sendFailure(Component.translatable("command.fts_geology.yellowstone.none"));
@@ -73,7 +73,7 @@ public final class CalderaPreview {
                 // Pillars an older jar left standing on the sunken floor let down (CalderaAftermath.fixPillars).
                 .then(CalderaAftermath.fixPillarsCommand())
                 // The unrest from now, and the eruption that many minutes on: to watch it all without waiting days.
-                .then(Commands.literal("unrest").requires(s -> s.hasPermission(2))
+                .then(Commands.literal("unrest").requires(com.jeladastudios.ftsgeology.FunEdition::op)
                         // Calls a commanded unrest off before its eruption.
                         .then(Commands.literal("stop").executes(ctx -> {
                             Component said = YellowstoneUnrest.calm(ctx.getSource().getServer().overworld());
@@ -98,7 +98,7 @@ public final class CalderaPreview {
      * with the world again, for one that ran with a jar that did not keep it (CalderaAftermath.repairPlinian).
      */
     public static LiteralArgumentBuilder<CommandSourceStack> plinian() {
-        return Commands.literal("plinian").requires(s -> s.hasPermission(2))
+        return Commands.literal("plinian").requires(com.jeladastudios.ftsgeology.FunEdition::op)
                 .executes(ctx -> plinianNearest(ctx.getSource(), 0))
                 // A Plinian eruption run with a jar that did not keep it: kept again, its land finished after all.
                 .then(Commands.literal("aftermath").executes(ctx -> CalderaAftermath.repairPlinian(ctx.getSource())))
@@ -232,6 +232,12 @@ public final class CalderaPreview {
             CalderaGround.cone(seed, new CalderaGround.Cone(site.x(), site.z(), coneTop, site.baseY(),
                     (int) SummitBlast.CRATER, Math.max(64, site.edificeReach())));
         }
+    }
+
+    /** Whether an eruption's scene is running in a level now. */
+    static boolean running(ServerLevel level) {
+        CalderaPreviewPacket running = ACTIVE.get(level);
+        return running != null && level.getGameTime() - running.startTick() < running.profile().duration();
     }
 
     /** Whether an eruption is running in the level now: the command waits for it rather than cut it off. */

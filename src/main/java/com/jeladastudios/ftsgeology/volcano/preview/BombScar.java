@@ -307,7 +307,7 @@ public final class BombScar {
                             store.scars.size(), stages[0], stages[1], stages[2], stages[3])), false);
                     return store.scars.size();
                 })
-                .then(net.minecraft.commands.Commands.literal("age").requires(s -> s.hasPermission(2))
+                .then(net.minecraft.commands.Commands.literal("age").requires(com.jeladastudios.ftsgeology.FunEdition::op)
                         .then(net.minecraft.commands.Commands.argument("days",
                                         com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 3650))
                                 .executes(ctx -> {

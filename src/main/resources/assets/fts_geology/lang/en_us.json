@@ -1288,5 +1288,10 @@
   "command.fts_geology.surface.catchup.reason.empty": "no waiting chunks",
   "command.fts_geology.surface.catchup.reason.chunky": "Chunky running",
   "command.fts_geology.surface.catchup.reason.quiet": "waiting for 30 quiet seconds",
-  "command.fts_geology.surface.catchup.reason.ready": "ready"
+  "command.fts_geology.surface.catchup.reason.ready": "ready",
+  "fun.fts_geology.sea_barrage.island": "The sea shakes: the volcanic island out there is erupting! Bombs are coming down on your way.",
+  "fun.fts_geology.sea_barrage.new": "The sea boils: a new volcano is breaking the surface out there! Bombs are coming down on your way.",
+  "fun.fts_geology.sea_barrage.no_sea": "No volcanic island near and no open sea round here for a new volcano.",
+  "fun.fts_geology.sea_barrage.wait": "A volcano out at sea is already being looked for.",
+  "fun.fts_geology.sea_barrage.overworld": "Volcanoes rise out of the sea in the overworld only."
 }

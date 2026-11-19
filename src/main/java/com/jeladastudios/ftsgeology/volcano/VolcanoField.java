@@ -534,6 +534,31 @@ public final class VolcanoField {
         return d >= RIFT_SHOULDER_MIN * h && d <= RIFT_SHOULDER_MAX * h;
     }
 
+    /**
+     * Whether a column is volcanic ground, for the fun edition's ore (FunEdition): in a volcanic belt or a little round
+     * one (a rift or an arc, its fringe too), over a mantle plume, or on a large volcano's mountain.
+     */
+    public static boolean volcanicGround(ServerLevel level, int x, int z) {
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
+            if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.graben(x, z) >= BELT_ON * ORE_FRINGE
+                    || com.jeladastudios.ftsgeology.worldgen.relief.Relief.arc(x, z) >= BELT_ON * ORE_FRINGE) return true;
+        } else if (beltAt(com.jeladastudios.ftsgeology.tectonics.TectonicMap.sampleCached(level, x, z), x, z) != null) {
+            return true;
+        }
+        if (com.jeladastudios.ftsgeology.tectonics.HotspotMap.plumeStrength(level, x, z) >= 0.4) return true;
+        int size = cell(), cx = Math.floorDiv(x, size), cz = Math.floorDiv(z, size);
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                Site s = site(level, cx + dx, cz + dz);
+                if (s != null && s.chosen() && Math.hypot(s.x() - x, s.z() - z) <= s.edificeReach() + 64) return true;
+            }
+        }
+        return false;
+    }
+
+    /** How far below a belt's own threshold its fringe still counts as volcanic ground for ore. */
+    static final double ORE_FRINGE = 0.6;
+
     static FaultType beltAt(PlateSample s, int x, int z) {
         if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
             if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.graben(x, z) >= BELT_ON) return FaultType.DIVERGENT;

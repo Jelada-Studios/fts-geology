@@ -371,18 +371,18 @@ public final class VolcanicWinter {
     public static LiteralArgumentBuilder<CommandSourceStack> command() {
         return Commands.literal("winter")
                 .executes(ctx -> status(ctx.getSource()))
-                .then(Commands.literal("start").requires(s -> s.hasPermission(2))
+                .then(Commands.literal("start").requires(com.jeladastudios.ftsgeology.FunEdition::op)
                         .executes(ctx -> start(ctx.getSource(), GeyserConfig.VOLCANIC_WINTER_YEARS.get()))
                         .then(Commands.argument("years", DoubleArgumentType.doubleArg(0.05, 10))
                                 .executes(ctx -> start(ctx.getSource(), DoubleArgumentType.getDouble(ctx, "years")))))
-                .then(Commands.literal("stop").requires(s -> s.hasPermission(2)).executes(ctx -> {
+                .then(Commands.literal("stop").requires(com.jeladastudios.ftsgeology.FunEdition::op).executes(ctx -> {
                     ServerLevel level = ctx.getSource().getServer().overworld();
                     Store s = store(level);
                     if (s.active) end(level, s, false);
                     ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.stop"), false);
                     return 1;
                 }))
-                .then(Commands.literal("skip").requires(s -> s.hasPermission(2))
+                .then(Commands.literal("skip").requires(com.jeladastudios.ftsgeology.FunEdition::op)
                         .then(Commands.argument("days", IntegerArgumentType.integer(0, 10000)).executes(ctx -> {
                             ServerLevel level = ctx.getSource().getServer().overworld();
                             Store s = store(level);

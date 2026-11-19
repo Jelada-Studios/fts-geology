@@ -63,7 +63,7 @@ public final class TectonicCommands {
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(
                 Commands.literal("geology")
-                        .requires(src -> src.hasPermission(2))
+                        .requires(com.jeladastudios.ftsgeology.FunEdition::op)
                         .then(Commands.literal("plate").executes(InspectCommands::plate))
                         .then(com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.command())
                         .then(com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.yellowstone())
@@ -185,6 +185,10 @@ public final class TectonicCommands {
                                         .then(Commands.literal("medium").executes(ctx -> place(ctx,
                                                 StringArgumentType.getString(ctx, "feature"), 0,
                                                 VolcanoSize.MEDIUM)))
+                                        // The fun edition raises a large one where it is asked for (FunEdition).
+                                        .then(Commands.literal("large").requires(s -> com.jeladastudios.ftsgeology.FunEdition.ON)
+                                                .executes(ctx -> place(ctx, StringArgumentType.getString(ctx, "feature"), 0,
+                                                        VolcanoSize.LARGE)))
                                         // A hot spring can be built at one stage, to compare stages side by side.
                                         .then(Commands.argument("stage",
                                                         IntegerArgumentType.integer(1, HotSpringShape.MAX_STAGE))

@@ -413,8 +413,9 @@ public final class VolcanoEdifice {
             // raising every shallow column to the surface laid a flat shelf round a volcano at the sea.
             underWater = water > 0 && target <= surface + 3;
             if (underWater) target = Math.min(target, surface - 1);
-            // Higher up, a live build stops at the shore rather than walling a lake in.
-            else if (water > 0 && !worldgen) return;
+            // Higher up, a live build stops at the shore rather than walling a lake in; a large one raised live (the fun
+            // edition's command) buries the stream on its flank as the world's own do, rather than leaving a shaft.
+            else if (water > 0 && !worldgen && !buried) return;
         }
         if (ground >= target) {
             // A large cone buries the country under it: at generation, ground standing more than a couple of blocks

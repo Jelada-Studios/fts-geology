@@ -43,7 +43,7 @@ public final class GeyserCommands {
     public static void onRegisterCommands(RegisterCommandsEvent event) {
         event.getDispatcher().register(
                 Commands.literal("hydrogeyser")
-                        .requires(src -> src.hasPermission(2))
+                        .requires(com.jeladastudios.ftsgeology.FunEdition::op)
                         .then(Commands.literal("spawn")
                                 .executes(ctx -> spawn(ctx, -1))
                                 .then(Commands.argument("magnitude", IntegerArgumentType.integer(
