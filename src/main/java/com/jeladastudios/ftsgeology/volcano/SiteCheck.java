@@ -86,6 +86,50 @@ final class SiteCheck {
         return null;
     }
 
+    /**
+     * A rift's stratovolcano (RIFT_STRATO) tried at a point on the rift's shoulder: {@link #check}, and for one turned
+     * down for water or a structure, two points along the rift's strike either side, each still on the shoulder. Its
+     * whole footprint must keep {@link VolcanoField#RIFT_AXIS_CLEAR} from the axis, clear of the floor's lakes, heat and
+     * springs.
+     */
+    static Site checkRift(ServerLevel level, int x, int z, long seed, int[] refused, int minX, int minZ, int maxX, int maxZ,
+                          Map<StructureKey, Boolean> structures) {
+        VolcanoType type = VolcanoType.STRATOVOLCANO;
+        int b = type.ordinal() * REASONS;
+        if (!riftClear(level, x, z, seed)) return null;
+        int water = refused[b + WATER], structure = refused[b + STRUCTURE];
+        Site site = check(level, x, z, type, seed, refused, structures);
+        if (site != null) return site;
+        if (refused[b + WATER] == water && refused[b + STRUCTURE] == structure) return null;
+        PlateSample r = com.jeladastudios.ftsgeology.worldgen.relief.Relief.rift(x, z);
+        int foot = footAt(level, x, z, type, seed);
+        if (r == null || foot <= 0) return null;
+        double len = Math.hypot(r.faultStrikeX(), r.faultStrikeZ());
+        if (len < 1.0e-6) return null;
+        int[] uncounted = new int[refused.length];
+        for (int sign = -1; sign <= 1; sign += 2) {
+            int sx = x + (int) Math.round(sign * foot * 0.6 * r.faultStrikeX() / len);
+            int sz = z + (int) Math.round(sign * foot * 0.6 * r.faultStrikeZ() / len);
+            if (sx < minX || sx > maxX || sz < minZ || sz > maxZ) continue;
+            if (!VolcanoField.riftStrato(sx, sz) || !riftClear(level, sx, sz, seed) || centreWet(level, sx, sz)) continue;
+            Site moved = check(level, sx, sz, type, seed, uncounted, structures);
+            if (moved != null) return moved;
+        }
+        return null;
+    }
+
+    /** Whether a rift stratovolcano planned here keeps its whole footprint clear of the rift's axis. */
+    private static boolean riftClear(ServerLevel level, int x, int z, long seed) {
+        PlateSample r = com.jeladastudios.ftsgeology.worldgen.relief.Relief.rift(x, z);
+        if (r == null) return false;
+        int sea = level.getChunkSource().getGenerator().getSeaLevel();
+        int[] probe = VolcanoBuilder.largeFootprint(level, x, sea + 8, z, magnitudeAt(seed, x, z),
+                VolcanoType.STRATOVOLCANO, seed);
+        if (probe == null) return false;
+        double h = com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().horizontal();
+        return r.faultDistance() - probe[0] >= VolcanoField.RIFT_AXIS_CLEAR * h;
+    }
+
     /** Water over the sea floor a live island needs at its centre, and a sunken one. */
     static final int ISLAND_DEPTH = 8, SUNKEN_DEPTH = 12;
     /** How far along a plume's track its old islands begin; nearer the plume the live island stands. */

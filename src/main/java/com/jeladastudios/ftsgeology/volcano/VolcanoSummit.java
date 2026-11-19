@@ -388,6 +388,7 @@ public final class VolcanoSummit {
             core.setMagnitude(c.magnitude);
             core.setCraterRadius(c.coreCraterR);
             core.setKind(c.type);
+            core.setRift(c.rift);
             com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano core at {}: {} {}, magnitude {}, crater {}", corePos, c.size, c.type,
                     c.magnitude, c.coreCraterR);
             core.setMoltenCells(c.molten);

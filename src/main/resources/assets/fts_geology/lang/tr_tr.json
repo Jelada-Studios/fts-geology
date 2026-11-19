@@ -273,6 +273,7 @@
   "volcano.fts_geology.kind.shield": "kalkan volkan",
   "volcano.fts_geology.kind.fissure": "fissür",
   "volcano.fts_geology.kind.caldera": "kaldera",
+  "volcano.fts_geology.kind.stratovolcano_rift": "rift stratovolkanı",
   "volcano.fts_geology.kind.stratovolcano_island": "stratovolkan adası",
   "volcano.fts_geology.kind.shield_island": "kalkan volkan adası",
   "volcano.fts_geology.kind.caldera_island": "su basmış kaldera",

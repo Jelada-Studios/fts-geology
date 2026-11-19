@@ -744,8 +744,19 @@ public final class WorldgenRevision {
      * the pool's colours ran from yellow to brown twice, a second ring round the first.
      */
     public static final int FAN_COLOURS = 83;
+    /**
+     * Cinder cones on a large stratocone's or shield's flanks and a medium shield's (FlankCones): none to four, steep
+     * scoria cones with a crater, many breached downhill, the youngest of a live volcano with a short lava tongue.
+     */
+    public static final int FLANK_CONES = 84;
+    /**
+     * Stratovolcanoes beside rifts (VolcanoField.riftStrato), as Kilimanjaro, Mount Kenya and Hekla stand: on a rift's
+     * shoulder, clear of its floor's crack, lakes and springs, broad at the base with a steeper summit cone, many with a
+     * second summit and a line of cinder cones along the rift. A small volcano in a rift's valley follows the rift too.
+     */
+    public static final int RIFT_STRATO = 85;
     /** What a world made now gets. */
-    public static final int CURRENT = 83;
+    public static final int CURRENT = 85;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

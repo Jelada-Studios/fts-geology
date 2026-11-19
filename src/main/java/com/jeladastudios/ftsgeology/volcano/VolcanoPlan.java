@@ -117,6 +117,19 @@ public final class VolcanoPlan {
          */
         CraterLake.Lake craterLake;
         byte craterIce;
+        /** Whether {@link #strikeX}/{@link #strikeZ} are a fault's strike, not the default. */
+        boolean strikeKnown;
+        /** The cinder cones on its flanks (FLANK_CONES), worked out on first asking (FlankCones.of); null not yet. */
+        FlankCones.Cone[] flankCones;
+        /** Built again after a quake from fresh dice: no cones, which would stand somewhere else than the first ones. */
+        boolean noFlankCones;
+        /**
+         * A rift's stratovolcano (RIFT_STRATO, VolcanoField.riftStrato): broad at the base with a steeper summit cone,
+         * and in most of them a second, older summit (Mawenzi to Kilimanjaro's Kibo), worn and with no crater: its
+         * centre, its radius and its height as a share of the cone's (0 for none).
+         */
+        boolean rift;
+        double twinX, twinZ, twinR, twinShare;
     }
 
     /** Why the last volcano asked for on this thread could not be laid out; {@link Refusal#NONE} when it could. */
@@ -223,6 +236,9 @@ public final class VolcanoPlan {
         // Rain and ice have taken the top off a mountain that stopped growing.
         if (activity == VolcanoActivity.EXTINCT) c.coneHeight = (int) Math.round(c.coneHeight * 0.85);
         c.coneSlope = size.coneSlope(type);
+        // A rift's stratovolcano: its place alone says so, the same on every thread and in the far view.
+        c.rift = size == VolcanoSize.LARGE && type == VolcanoType.STRATOVOLCANO && VolcanoField.riftStrato(x, z);
+        if (c.rift) c.coneSlope = RIFT_SLOPE;
         int ceiling = level.getMaxBuildHeight() - 12;
         if (c.baseY + c.coneHeight >= ceiling) {
             // A giant on high ground is cut down to fit rather than lost, as long as most of it still
@@ -348,12 +364,47 @@ public final class VolcanoPlan {
             if (len > 1.0e-6) {
                 c.strikeX = plate.faultStrikeX() / len;
                 c.strikeZ = plate.faultStrikeZ() / len;
+                c.strikeKnown = true;
             }
         }
 
         c.ventCount = Math.max(3, (int) Math.round(
                 Mth.clamp(magnitude, 8, 22) * type.ventScale()));
+        if (c.rift) riftShape(c);
         return c;
+    }
+
+    /** A rift stratovolcano's slope: broader than an arc's (2.0), as Kilimanjaro's base is. */
+    static final double RIFT_SLOPE = 2.7;
+    /** How many rift stratovolcanoes have a second summit, where it stands (a share of the base radius), how wide and how high. */
+    static final double RIFT_TWIN_CHANCE = 0.6, RIFT_TWIN_AT = 0.50, RIFT_TWIN_R = 0.28, RIFT_TWIN_H = 0.62;
+
+    /**
+     * A rift stratovolcano's strike (its flank cones run along the rift) and its second summit: from a hash of the
+     * plan's own phases, never from the plan's random source, so every other draw is as it was.
+     */
+    private static void riftShape(Ctx c) {
+        com.jeladastudios.ftsgeology.tectonics.PlateSample r = com.jeladastudios.ftsgeology.worldgen.relief.Relief.rift(c.x, c.z);
+        if (r != null) {
+            double len = Math.hypot(r.faultStrikeX(), r.faultStrikeZ());
+            if (len > 1.0e-6) {
+                c.strikeX = r.faultStrikeX() / len;
+                c.strikeZ = r.faultStrikeZ() / len;
+                c.strikeKnown = true;
+            }
+        }
+        long h = com.jeladastudios.ftsgeology.util.SeedHash.hash(Double.doubleToLongBits(c.phaseC), c.x, c.z, 0x7311L);
+        if (com.jeladastudios.ftsgeology.util.SeedHash.rand01(h) >= RIFT_TWIN_CHANCE) return;
+        // Across the rift's trend or along it, as Kilimanjaro's centres stand in a line across the rift.
+        double aim = Math.atan2(c.strikeZ, c.strikeX)
+                + (com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.mix(h)) < 0.5 ? 0.0 : Math.PI / 2)
+                + (com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.mix(h + 1)) < 0.5 ? 0.0 : Math.PI)
+                + (com.jeladastudios.ftsgeology.util.SeedHash.rand01(com.jeladastudios.ftsgeology.util.SeedHash.mix(h + 2)) - 0.5) * 0.6;
+        double at = RIFT_TWIN_AT * c.coneBaseR;
+        c.twinX = c.x + Math.cos(aim) * at;
+        c.twinZ = c.z + Math.sin(aim) * at;
+        c.twinR = RIFT_TWIN_R * c.coneBaseR;
+        c.twinShare = RIFT_TWIN_H;
     }
 
     /**

@@ -42,7 +42,7 @@ public final class SummitBlast {
     /** How steeply the cut rises outward from the rim, over the flanks (blocks up a block out). */
     static final double SLOPE = 0.55;
     /** How far out from the summit anything is cut, at most, blocks. */
-    static final int REACH = 96;
+    public static final int REACH = 96;
     /** Nanoseconds a tick the cutting may take. */
     private static final long BUDGET = 2_000_000L;
 

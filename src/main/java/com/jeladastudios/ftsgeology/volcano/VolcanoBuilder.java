@@ -86,6 +86,7 @@ public final class VolcanoBuilder {
         if (size == VolcanoSize.LARGE) return false;
         Ctx c = layout(level, base, magnitude, type, size);
         if (c == null) return false;
+        c.noFlankCones = true;
 
         // Pin the profile to the original mountain instead of the fresh roll layout just made.
         if (summitY > c.baseY) {
@@ -236,6 +237,17 @@ public final class VolcanoBuilder {
     }
 
     /** Plans a large volcano from its field seed. The same site gives the same mountain on any thread. */
+    /**
+     * For the cone survey (round 267): how many cinder cones a site's plan sets on its flanks (FLANK_CONES), and whether
+     * it is a rift's stratovolcano with a second summit (RIFT_STRATO).
+     */
+    public static String flankSummary(ServerLevel level, VolcanoField.Site site) {
+        Ctx c = fieldCtx(level, site);
+        if (c == null) return "";
+        return " " + c.activity.name().toLowerCase(java.util.Locale.ROOT) + ", " + FlankCones.of(c).length + " flank cones"
+                + (c.rift ? c.twinShare > 0 ? ", rift, twin summit" : ", rift" : "");
+    }
+
     static Ctx fieldCtx(ServerLevel level, VolcanoField.Site site) {
         Ctx c = fieldPlan(level, site);
         if (c != null) c.natural = true;

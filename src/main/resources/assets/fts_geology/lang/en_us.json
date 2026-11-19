@@ -273,6 +273,7 @@
   "volcano.fts_geology.kind.shield": "shield volcano",
   "volcano.fts_geology.kind.fissure": "fissure",
   "volcano.fts_geology.kind.caldera": "caldera",
+  "volcano.fts_geology.kind.stratovolcano_rift": "rift stratovolcano",
   "volcano.fts_geology.kind.stratovolcano_island": "stratovolcano island",
   "volcano.fts_geology.kind.shield_island": "shield volcano island",
   "volcano.fts_geology.kind.caldera_island": "flooded caldera",

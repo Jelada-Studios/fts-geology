@@ -193,6 +193,13 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
      * pyroclastic flows down its flanks. Null on a core saved before it was kept, which is judged by its cone.
      */
     private com.jeladastudios.ftsgeology.volcano.VolcanoType kind;
+    /**
+     * A rift's stratovolcano (RIFT_STRATO): its basaltic to trachytic magma erupts as fire fountains and lava, the way
+     * Nyiragongo's and Hekla's do, and only seldom in a Plinian column.
+     */
+    private boolean rift;
+    /** How much rarer a rift stratovolcano's Plinian eruption is than an arc's. */
+    private static final double RIFT_PLINIAN_SHARE = 0.25;
     /** For a core without a kind: 1 steep enough to be explosive, -1 not, 0 not looked at yet. Not saved. */
     private int steep;
     /** Whether the unrest before this eruption has begun; not saved, so a reload only logs it again. */
@@ -221,7 +228,13 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
 
     /** How this volcano erupts: by its type and size. */
     private com.jeladastudios.ftsgeology.volcano.EruptionStyle style(ServerLevel level, BlockPos summit) {
+        if (rift) return com.jeladastudios.ftsgeology.volcano.EruptionStyle.STROMBOLIAN;
         return com.jeladastudios.ftsgeology.volcano.EruptionStyle.of(kind != null ? kind : type, magnitude, explosive(level, summit));
+    }
+
+    public void setRift(boolean rift) {
+        this.rift = rift;
+        setChanged();
     }
 
     public void setKind(com.jeladastudios.ftsgeology.volcano.VolcanoType k) {
@@ -899,6 +912,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         if (sealCells.length > 0) tag.putLongArray("SealCells", sealCells);
         if (type != null) tag.putString("Type", type.name());
         if (kind != null) tag.putString("Kind", kind.name());
+        if (rift) tag.putBoolean("Rift", true);
         if (flows > 0) tag.putInt("Flows", flows);
         if (originalBase != null) tag.putLong("OriginalBase", originalBase.asLong());
         tag.putInt("OriginalSummitY", originalSummitY);
@@ -928,6 +942,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         triggeredFor = tag.contains("TriggeredFor") ? tag.getLong("TriggeredFor") : Long.MIN_VALUE;
         flows = tag.getInt("Flows");
         kind = null;
+        rift = tag.getBoolean("Rift");
         if (tag.contains("Kind")) {
             try {
                 kind = com.jeladastudios.ftsgeology.volcano.VolcanoType.valueOf(tag.getString("Kind"));
@@ -963,7 +978,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
      * the level if so.
      */
     private boolean plinianDue(ServerLevel level, BlockPos summit) {
-        double chance = GeyserConfig.STRATO_PLINIAN_CHANCE.get();
+        double chance = GeyserConfig.STRATO_PLINIAN_CHANCE.get() * (rift ? RIFT_PLINIAN_SHARE : 1.0);
         if (chance <= 0 || kind != com.jeladastudios.ftsgeology.volcano.VolcanoType.STRATOVOLCANO || magnitude < 22) return false;
         if (com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.blown(level, summit.getX(), summit.getZ())) return false;
         long gap = (long) (GeyserConfig.STRATO_PLINIAN_GAP_DAYS.get() * 24_000);
