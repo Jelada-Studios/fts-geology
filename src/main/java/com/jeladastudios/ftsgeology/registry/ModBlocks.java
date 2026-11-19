@@ -142,6 +142,13 @@ public final class ModBlocks {
                     (net.minecraft.world.level.material.FlowingFluid) ModFluids.CRUDE_OIL.get(),
                     BlockBehaviour.Properties.ofLegacyCopy(Blocks.WATER).mapColor(MapColor.COLOR_BLACK).noLootTable()));
 
+    /** A seismic isolator: a rubber bearing a building is set on, which a quake does not shake it through. */
+    public static final DeferredHolder<Block, Block> SEISMIC_ISOLATOR = BLOCKS.register("seismic_isolator",
+            () -> new com.jeladastudios.ftsgeology.block.SeismicIsolatorBlock(BlockBehaviour.Properties.ofLegacyCopy(Blocks.IRON_BLOCK)
+                    .mapColor(MapColor.COLOR_GRAY)
+                    .strength(4.0F, 9.0F)
+                    .requiresCorrectToolForDrops()));
+
     /** Well casing: the steel pipe a turbine's well is lined with, down to the heat. */
     public static final DeferredHolder<Block, Block> WELL_CASING = BLOCKS.register("well_casing",
             () -> new com.jeladastudios.ftsgeology.block.WellCasingBlock(BlockBehaviour.Properties.ofLegacyCopy(Blocks.IRON_BARS)

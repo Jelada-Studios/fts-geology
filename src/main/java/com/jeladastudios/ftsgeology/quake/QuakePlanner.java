@@ -61,7 +61,13 @@ public final class QuakePlanner {
 
     /** A fully planned earthquake, ready to be applied on the server thread. */
     public record Plan(BlockPos epicentre, FaultType type, double magnitude,
-                       double depthMetres, int ruptureLength, List<Edit> edits, long[] wrecked) {}
+                       double depthMetres, int ruptureLength, List<Edit> edits, long[] wrecked,
+                       List<Isolation.Lift> lifts) {
+        public Plan(BlockPos epicentre, FaultType type, double magnitude,
+                    double depthMetres, int ruptureLength, List<Edit> edits, long[] wrecked) {
+            this(epicentre, type, magnitude, depthMetres, ruptureLength, edits, wrecked, List.of());
+        }
+    }
 
     /** How far apart the fault is re-sampled while tracing; between these the strike is lerped. */
     private static final int TRACE_STEP = 8;
@@ -338,6 +344,11 @@ public final class QuakePlanner {
         // makes do not each allocate a boxed Long.
         private final Long2ObjectMap<Column> columns = new Long2ObjectOpenHashMap<>();
 
+        /** The seismic isolators standing in the chunks read (Isolation), by block position. */
+        final LongOpenHashSet isolators = new LongOpenHashSet();
+        /** The chunks whose isolators have been looked for. */
+        private final LongOpenHashSet isolatorChunks = new LongOpenHashSet();
+
         private static long key(int x, int z) {
             return ((long) x & 0xFFFFFFFFL) | (((long) z & 0xFFFFFFFFL) << 32);
         }
@@ -564,6 +575,10 @@ public final class QuakePlanner {
                 }
                 // Under a box an addon asked the quakes to leave alone (QuakeShelters) the ground holds still.
                 if (QuakeShelters.coversColumn(level, cx, cz, 1)) return;
+                // The isolators of the chunk, so the planner can move the buildings on them whole.
+                if (snap.isolatorChunks.add(ck)) {
+                    for (long ip : Isolation.inChunk(level, cx >> 4, cz >> 4)) snap.isolators.add(ip);
+                }
                 it.unimi.dsi.fastutil.longs.LongSet mine = placed.computeIfAbsent(ck,
                         k -> PlayerBuilt.inChunk(level, cx >> 4, cz >> 4));
                 List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces = structures
@@ -793,6 +808,9 @@ public final class QuakePlanner {
         // Every tree moves with the ground its trunk stands on.
         alignTrees(snap, columns);
 
+        // A building on seismic isolators moves whole, by what the ground under them does, after the rest.
+        List<Isolation.Lift> lifts = isolate(snap, columns);
+
         // What stood on ground that moved goes down with it: those columns are wrecked once the ground has moved.
         it.unimi.dsi.fastutil.longs.LongArrayList wrecked = new it.unimi.dsi.fastutil.longs.LongArrayList();
         for (ColumnPlan c : columns) {
@@ -820,7 +838,32 @@ public final class QuakePlanner {
                 for (int layer = 1; layer <= c.steps(); layer++) emitLayer(c, layer, ordered);
             }
         }
-        return new Plan(epicentre, type, magnitude, depthMetres, length, List.copyOf(ordered), wrecked.toLongArray());
+        return new Plan(epicentre, type, magnitude, depthMetres, length, List.copyOf(ordered), wrecked.toLongArray(), lifts);
+    }
+
+    /**
+     * Takes the columns under every building on seismic isolators out of the plan, and says how far each building is
+     * to move instead: the mean of what the ground under its isolators was going to do. The building and the ground
+     * under its patch then move as one (Isolation.lift); a building whose ground was not going to move stays.
+     */
+    private static List<Isolation.Lift> isolate(Snapshot snap, List<ColumnPlan> columns) {
+        if (snap.isolators.isEmpty() || columns.isEmpty()) return List.of();
+        it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap delta = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+        for (ColumnPlan c : columns) delta.put(Snapshot.key(c.x(), c.z()), c.delta());
+        LongOpenHashSet carried = new LongOpenHashSet();
+        List<Isolation.Lift> lifts = new ArrayList<>();
+        for (it.unimi.dsi.fastutil.longs.LongList g : Isolation.groups(snap.isolators.toLongArray())) {
+            carried.addAll(Isolation.footprint(g));
+            int sum = 0;
+            for (int i = 0; i < g.size(); i++) {
+                long p = g.getLong(i);
+                sum += delta.get(Snapshot.key(BlockPos.getX(p), BlockPos.getZ(p)));
+            }
+            int d = Math.round((float) sum / g.size());
+            if (d != 0) lifts.add(new Isolation.Lift(g.toLongArray(), d));
+        }
+        columns.removeIf(c -> carried.contains(Snapshot.key(c.x(), c.z())));
+        return lifts;
     }
 
     /**

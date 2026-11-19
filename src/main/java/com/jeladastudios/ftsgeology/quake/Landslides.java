@@ -108,7 +108,7 @@ public final class Landslides {
                 if (down == null || drop < STEEP) continue;
                 if (cover(level, x, top, z) < 2 || nearWater(level, x, top, z)) continue;
                 LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
-                if (chunk == null || QuakeShelters.coversColumn(level, x, z, SHELTER_CLEAR) || built(PlayerBuilt.inChunk(level, x >> 4, z >> 4),
+                if (chunk == null || QuakeShelters.coversColumn(level, x, z, SHELTER_CLEAR) || Isolation.coversColumn(level, x, z, SHELTER_CLEAR) || built(PlayerBuilt.inChunk(level, x >> 4, z >> 4),
                         ShakingDamage.structureBoxes(level, chunk, level.getMinBuildHeight()), x, top, z)) continue;
                 double chance = RAIN_CHANCE * rate * rain * Math.min(3.0, drop / (double) STEEP);
                 chance *= SlopeSupport.at(level, x, top, z, down, true).left();
@@ -259,7 +259,7 @@ public final class Landslides {
                 }
                 if (down == null || drop < STEEP) continue;
                 if (cover(level, x, top, z) == 0 || built(placed, built, x, top, z) || nearWater(level, x, top, z)
-                        || QuakeShelters.coversColumn(level, x, z, SHELTER_CLEAR)) continue;
+                        || QuakeShelters.coversColumn(level, x, z, SHELTER_CLEAR) || Isolation.coversColumn(level, x, z, SHELTER_CLEAR)) continue;
                 // Steeper and harder shaken, likelier; a wet slope likelier still.
                 double chance = 0.04 * (strength + 0.5) * Math.min(3.0, drop / (double) STEEP);
                 int table = com.jeladastudios.ftsgeology.hydrology.WaterTable.tableYBefore(level, x, z, scanDeadline);

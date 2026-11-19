@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "III",
+    "CSC",
+    "III"
+  ],
+  "key": {
+    "I": { "item": "minecraft:iron_ingot" },
+    "C": { "item": "minecraft:copper_ingot" },
+    "S": { "item": "minecraft:slime_ball" }
+  },
+  "result": { "id": "fts_geology:seismic_isolator", "count": 2 }
+}

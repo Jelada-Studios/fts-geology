@@ -341,6 +341,9 @@ public final class ModItems {
     public static final DeferredHolder<Item, Item> WELL_CASING = ITEMS.register("well_casing",
             () -> new DescribedBlockItem(ModBlocks.WELL_CASING.get(), new Item.Properties(), 2));
 
+    public static final DeferredHolder<Item, Item> SEISMIC_ISOLATOR = ITEMS.register("seismic_isolator",
+            () -> new DescribedBlockItem(ModBlocks.SEISMIC_ISOLATOR.get(), new Item.Properties(), 3));
+
     public static final DeferredHolder<Item, Item> SEISMOGRAPH = ITEMS.register("seismograph",
             () -> new DescribedBlockItem(ModBlocks.SEISMOGRAPH.get(), new Item.Properties(), 3));
 

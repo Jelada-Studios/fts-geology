@@ -1,0 +1,37 @@
+{
+  "parent": "fts_geology:geology/seismogram",
+  "display": {
+    "icon": {
+      "id": "fts_geology:seismic_isolator"
+    },
+    "title": {
+      "translate": "advancements.fts_geology.safety_first.title"
+    },
+    "description": {
+      "translate": "advancements.fts_geology.safety_first.description"
+    },
+    "frame": "task",
+    "show_toast": true,
+    "announce_to_chat": true,
+    "hidden": false
+  },
+  "criteria": {
+    "isolator": {
+      "trigger": "minecraft:inventory_changed",
+      "conditions": {
+        "items": [
+          {
+            "items": [
+              "fts_geology:seismic_isolator"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "requirements": [
+    [
+      "isolator"
+    ]
+  ]
+}

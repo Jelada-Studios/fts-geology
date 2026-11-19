@@ -446,6 +446,8 @@ public final class Earthquake {
         CaveCollapse.enqueue(level, run.plan);
         // What stood on ground that moved comes down with it.
         Collapse.wreckColumns(level, run.plan.wrecked(), 200);
+        // A building on seismic isolators moves whole with its ground.
+        Isolation.lift(level, run.plan.lifts());
         // The corridor stays shut until that settling is done.
         QuakeQuiet.settling(level, run.plan.epicentre());
         // New springs are seeded now, but do not start climbing until the zone releases.
