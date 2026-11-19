@@ -792,10 +792,11 @@ public final class GeyserConfig {
                 .defineInRange("stratoPlinianUnrestMinutes", 10.0, 0.5, 240.0);
         YELLOWSTONE_ERUPTION_DAYS_MIN = b
                 .comment("The fewest and the most game days after the world first runs with its Yellowstone that it",
-                        "erupts by itself, the day drawn from the world's seed between them.")
-                .defineInRange("yellowstoneEruptionDaysMin", 30.0, 1.0, 100_000.0);
+                        "erupts by itself, the day drawn from the world's seed between them (60 to 200: two to seven",
+                        "months of play). A world that has drawn its day keeps it.")
+                .defineInRange("yellowstoneEruptionDaysMin", 60.0, 1.0, 100_000.0);
         YELLOWSTONE_ERUPTION_DAYS_MAX = b
-                .defineInRange("yellowstoneEruptionDaysMax", 60.0, 1.0, 100_000.0);
+                .defineInRange("yellowstoneEruptionDaysMax", 200.0, 1.0, 100_000.0);
         YELLOWSTONE_UNREST_DAYS = b
                 .comment("How many game days the earthquake swarms under Yellowstone go on before it erupts.")
                 .defineInRange("yellowstoneUnrestDays", 2.0, 0.05, 30.0);

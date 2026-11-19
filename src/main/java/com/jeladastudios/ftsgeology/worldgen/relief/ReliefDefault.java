@@ -61,7 +61,9 @@ public final class ReliefDefault {
             // A name the file system will not take: the server goes on as it would have.
             return written;
         }
-        return LEVEL_TYPE;
+        // Through levelType, so that an addon giving the relief world's place to its own (as FT's Deep Waters does)
+        // is asked here too, where a hosting panel wrote vanilla's default before the first start.
+        return levelType(written);
     }
 
     /** Whether a level-type as server.properties writes it is vanilla's default world. */
