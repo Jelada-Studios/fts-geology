@@ -210,6 +210,59 @@ public final class SpringForm {
         return -Math.PI + com.jeladastudios.ftsgeology.util.SeedHash.rand01(h) * Math.PI * 2;
     }
 
+    /**
+     * The ground heights of the untouched ring round a pool of this stage, sorted, or null when too little of it is read:
+     * read again after a quake, to tell a ring the fault split from one that moved as a block (round 267).
+     */
+    public static int[] ringHeights(ServerLevel level, int x, int z, int stage) {
+        int inner = ringInner(stage), outer = inner + 2;
+        it.unimi.dsi.fastutil.ints.IntArrayList heights = new it.unimi.dsi.fastutil.ints.IntArrayList();
+        for (int dx = -outer; dx <= outer; dx++) {
+            for (int dz = -outer; dz <= outer; dz++) {
+                int d2 = dx * dx + dz * dz;
+                if (d2 < inner * inner || d2 > outer * outer) continue;
+                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                if (g != Integer.MIN_VALUE) heights.add(g);
+            }
+        }
+        if (heights.size() < 8) return null;
+        int[] out = heights.toIntArray();
+        java.util.Arrays.sort(out);
+        return out;
+    }
+
+    /** How far apart the middle half of sorted heights stands, in blocks (the interquartile range). */
+    public static int spread(int[] sorted) {
+        return sorted[(sorted.length * 3) / 4] - sorted[sorted.length / 4];
+    }
+
+    /** The smallest step between two sides of a ring that counts as a fault through it, and the smaller side's least share. */
+    static final int SPLIT_STEP = 2;
+    static final double SPLIT_SHARE = 0.2;
+
+    /**
+     * A ring a fault cut in two, from its sorted heights: the median of the side the bigger share stands on, then of the
+     * other, or null when the ring is whole (no step of {@link #SPLIT_STEP} between neighbouring heights with at least
+     * {@link #SPLIT_SHARE} of the ring on either side). Where the two shares are near even (the fault runs by the vent),
+     * the lower side first: water goes to the low side.
+     */
+    public static int[] splitSides(int[] sorted) {
+        int n = sorted.length, at = -1, gap = SPLIT_STEP - 1;
+        for (int i = 1; i < n; i++) {
+            int g = sorted[i] - sorted[i - 1];
+            if (g > gap) {
+                gap = g;
+                at = i;
+            }
+        }
+        if (at < 0) return null;
+        int lowN = at, highN = n - at;
+        if (lowN < n * SPLIT_SHARE || highN < n * SPLIT_SHARE) return null;
+        int low = sorted[lowN / 2], high = sorted[at + highN / 2];
+        // The high side first only when it clearly holds the vent (65% or more of the ring); else the low.
+        return highN >= n * 0.65 ? new int[]{high, low} : new int[]{low, high};
+    }
+
     /** The ring's median ground and its lowest sixteenth (-1 on level ground), or null when too little of it is read. */
     private static int[] ring(ServerLevel level, int x, int z, int stage) {
         int inner = ringInner(stage), outer = inner + 2;

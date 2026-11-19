@@ -186,8 +186,8 @@ public final class RiverRepair {
         if (MOVED.isEmpty() && KEEP.isEmpty()) return;
         com.jeladastudios.ftsgeology.util.TickBudget.open(server.getTickCount());
         long deadline = System.nanoTime() + com.jeladastudios.ftsgeology.util.TickBudget.slice(0.1);
-        // Not while the ground is still moving: the settling would drop the water again.
-        if (com.jeladastudios.ftsgeology.quake.Earthquake.moving()) return;
+        // Not where the ground is still moving: the settling would drop the water again. Asked per chunk (round 267): a
+        // parked chunk of a rupture taken up again anywhere used to hold every river in the world.
         boolean had = !MOVED.isEmpty();
         drain(level, MOVED, true, deadline);
         if (had && MOVED.isEmpty()) com.jeladastudios.ftsgeology.util.Diagnostics.info("{}", summary());
@@ -207,11 +207,19 @@ public final class RiverRepair {
             // Only with the ground beside it there: a bank in a chunk not loaded holds nothing, and the column would be
             // passed over for good. It waits in the record till they are.
             if (full && !sidesLoaded(level, cx, cz)) continue;
-            if (full && (com.jeladastudios.ftsgeology.quake.Weathering.pendingNear(level, cx * 16 + 8, cz * 16 + 8, 24)
-                    || com.jeladastudios.ftsgeology.quake.QuakeQuiet.isQuiet(level, cx * 16 + 8, cz * 16 + 8))) {
+            if (com.jeladastudios.ftsgeology.quake.Earthquake.movingNear(level, cx * 16, cz * 16, cx * 16 + 15, cz * 16 + 15)) {
+                if (moved) queue.add(key);                            // the ground here is still moving
+                continue;
+            }
+            // Settling round it is waited on, but only so long (quakeRepairWaitSeconds): a corridor's slopes may go on
+            // shedding for minutes, and the river stood cut all that time.
+            if (full && (com.jeladastudios.ftsgeology.quake.QuakeQuiet.isQuiet(level, cx * 16 + 8, cz * 16 + 8)
+                    || (com.jeladastudios.ftsgeology.quake.Weathering.pendingNear(level, cx * 16 + 8, cz * 16 + 8, 24)
+                    && waitedLess(level, key)))) {
                 if (moved) queue.add(key);                            // the settling is not done here yet
                 continue;
             }
+            WAIT_SINCE.remove(key);
             Plan plan = PLANS.get(key);
             // Round a player, a chunk with none of the rivers' water in it or beside it has nothing to keep: the network
             // is not asked about it. A drained stretch still fills, from its ends inwards.
@@ -225,7 +233,21 @@ public final class RiverRepair {
             if (plan == DRY) continue;
             lay(level, chunk, plan, full);
             CHUNKS.increment();
+            if (full) com.jeladastudios.ftsgeology.compat.dh.QuakeFarView.markChunk(level, cx, cz);
         }
+    }
+
+    /** Per chunk waiting on settling round it after a quake, the tick it first waited (server ticks). */
+    private static final it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap WAIT_SINCE = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
+
+    /** Whether a chunk has waited on the settling round it for less than quakeRepairWaitSeconds. */
+    private static boolean waitedLess(ServerLevel level, long key) {
+        long now = level.getServer().getTickCount();
+        if (!WAIT_SINCE.containsKey(key)) {
+            if (WAIT_SINCE.size() > REMEMBERED) WAIT_SINCE.clear();
+            WAIT_SINCE.put(key, now);
+        }
+        return now - WAIT_SINCE.get(key) < GeyserConfig.QUAKE_REPAIR_WAIT_SECONDS.get() * 20L;
     }
 
     /** Whether a chunk and the four beside it are loaded. */

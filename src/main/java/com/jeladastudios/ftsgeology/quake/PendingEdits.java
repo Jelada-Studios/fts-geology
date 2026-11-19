@@ -179,6 +179,16 @@ public final class PendingEdits {
         return !READY.isEmpty();
     }
 
+    /** Whether a parked chunk of a rupture inside these chunk bounds (inclusive) is waiting to be written. */
+    public static boolean writingNear(ResourceKey<Level> dim, int cx0, int cz0, int cx1, int cz1) {
+        for (ReadyChunk rc : READY) {
+            if (!rc.dimension().equals(dim)) continue;
+            ChunkPos p = rc.pos();
+            if (p.x >= cx0 && p.x <= cx1 && p.z >= cz0 && p.z <= cz1) return true;
+        }
+        return false;
+    }
+
     /** A quake called off before its ground moved anywhere: its far chunks are not to move on their own. */
     public static void forget(MinecraftServer server, long seed) {
         WAITING.values().removeIf(l -> {

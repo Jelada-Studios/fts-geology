@@ -109,6 +109,41 @@ public final class Earthquake {
         return !ACTIVE.isEmpty() || !PREPARING.isEmpty() || !PLANNING.isEmpty() || PendingEdits.writing();
     }
 
+    /** How far past a rupture's trace its ground may be moving, blocks: the widest band a quake deforms, and a margin. */
+    private static final int MOVING_REACH = 192;
+
+    /**
+     * Whether ground in this box may still be moving: a quake being planned or applied whose trace comes within
+     * {@link #MOVING_REACH}, or a parked chunk of a rupture being written in or beside the box. Settling and repairs ask
+     * this rather than {@link #moving()}, which a parked chunk taken up again anywhere made true for the whole world.
+     */
+    public static boolean movingNear(ServerLevel level, int minX, int minZ, int maxX, int maxZ) {
+        ResourceKey<Level> dim = level.dimension();
+        for (Running r : ACTIVE) {
+            if (r.dimension.equals(dim) && traceNear(r.trace, r.epicentre, minX, minZ, maxX, maxZ)) return true;
+        }
+        for (Preparing p : PREPARING) {
+            if (p.dimension().equals(dim) && traceNear(p.trace(), p.epicentre(), minX, minZ, maxX, maxZ)) return true;
+        }
+        for (Preparing p : PLANNING) {
+            if (p.dimension().equals(dim) && traceNear(p.trace(), p.epicentre(), minX, minZ, maxX, maxZ)) return true;
+        }
+        return PendingEdits.writingNear(dim, (minX >> 4) - 1, (minZ >> 4) - 1, (maxX >> 4) + 1, (maxZ >> 4) + 1);
+    }
+
+    /** Whether a rupture's trace (or its epicentre, when it has none) comes within {@link #MOVING_REACH} of the box. */
+    private static boolean traceNear(List<QuakePlanner.TracePoint> trace, BlockPos epicentre, int minX, int minZ, int maxX, int maxZ) {
+        if (trace == null || trace.isEmpty()) {
+            return epicentre == null || (epicentre.getX() + MOVING_REACH >= minX && epicentre.getX() - MOVING_REACH <= maxX
+                    && epicentre.getZ() + MOVING_REACH >= minZ && epicentre.getZ() - MOVING_REACH <= maxZ);
+        }
+        for (QuakePlanner.TracePoint t : trace) {
+            if (t.x() + MOVING_REACH >= minX && t.x() - MOVING_REACH <= maxX
+                    && t.z() + MOVING_REACH >= minZ && t.z() - MOVING_REACH <= maxZ) return true;
+        }
+        return false;
+    }
+
     // === Public API =========================================================
 
     /** The depth, metres, the next quake set off breaks at in place of one rolled for its fault; NaN for a rolled one. */

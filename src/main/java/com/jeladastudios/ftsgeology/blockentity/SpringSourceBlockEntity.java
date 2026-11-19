@@ -59,6 +59,11 @@ public class SpringSourceBlockEntity extends BlockEntity {
 
     /** The most one earthquake may move a spring's datum, so no run of quakes can sink it. */
     private static final int MAX_DATUM_SHIFT = 10;
+    /** The same for a ring that moved as one block (round 267). */
+    private static final int QUAKE_DATUM_SHIFT = 24;
+    /** How long after a pool found no ground it tries again, ticks, and how many times for one quake. */
+    private static final long QUAKE_RETRY = 6000L;
+    private static final int QUAKE_RETRIES = 2;
     // --- state -------------------------------------------------------------
 
     /** The vent: where water issues. The warm bed sits one under it. */
@@ -96,6 +101,13 @@ public class SpringSourceBlockEntity extends BlockEntity {
 
     /** The last released quake this spring re-sited for, so the datum is re-measured once per quake. */
     private long resitedFor = Long.MIN_VALUE;
+    /**
+     * A pool a quake left no ground for tries again this long after (round 267), when the slopes round it have shed: the
+     * game time of that try (0 for none), the quake it is for, how many it has had for it, and what it had answered
+     * before it, put back so the quake is answered again.
+     */
+    private long retryAt, retryQuake, retryResite = Long.MIN_VALUE;
+    private int retries;
 
     /**
      * The original ground level at the outlet, measured once and kept. Pools are sited from this, not
@@ -202,6 +214,14 @@ public class SpringSourceBlockEntity extends BlockEntity {
         // the ground it failed on has changed.
         if (be.resiteAfterQuake(server)) return;
 
+        if (be.dormant && be.retryAt != 0 && server.getGameTime() >= be.retryAt) {
+            be.retryAt = 0;
+            be.dormant = false;
+            be.resitedFor = be.retryResite;
+            be.setChanged();
+            com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} tries again after its quake ({} of {})",
+                    be.siteX(), be.siteZ(), be.retries, QUAKE_RETRIES);
+        }
         if (be.dormant) return;
         if (be.adoptOldSave(server)) return;
         // Before the pool's health is read: a pool drawn dry is not a fouled one to be flushed back in.
@@ -271,18 +291,26 @@ public class SpringSourceBlockEntity extends BlockEntity {
         }
     }
 
-    /** The longest a spring waits on settling round it once its quake's zone is let go, in ticks. */
-    private static final long SETTLE_WAIT = 12_000L;      // ten minutes
+    /**
+     * The game time this spring began waiting on settling round it, or {@link Long#MIN_VALUE} while it waits on nothing.
+     * The wait is cut off at quakeRepairWaitSeconds from here (round 267): it used to be counted from the newest quake
+     * zone let go over the spring, ten minutes, and a corridor settled as one long job held a spring by the epicentre
+     * broken for as long. Not kept with the world: after a restart the wait starts again.
+     */
+    private long waitSince = Long.MIN_VALUE;
+    /** The quake the spring had last answered when that wait began: once it answers another, a new wait starts. */
+    private long waitAnswered;
 
     /**
-     * Whether landslide or cave settling is still queued over this pool's ground and its bank. Asked before any rebuild:
-     * a quake's corridor is settled for minutes after its zone is let go, and moves the ground round a pool built in
-     * that time. Waited on at most {@link #SETTLE_WAIT} after the newest quake released here; with none remembered, as
-     * long as it lasts (a rainy slope's slide is settled in seconds).
+     * Whether landslide or cave settling, or a parked rupture, is still queued over this pool's ground and its bank.
+     * Asked before any rebuild: a quake's corridor goes on settling after its zone is let go, and moves the ground round a
+     * pool built in that time. Waited on at most quakeRepairWaitSeconds from the first wait. A quake still to be answered
+     * also waits for every chunk its rebuild writes to be loaded, for as long as that takes.
      */
     private boolean settlingNear(ServerLevel level) {
         int r = HotSpringShape.radiusFor(Math.max(1, stage)) * 2 + 16;
         int x = siteX(), z = siteZ();
+        boolean held = false;
         // A quake still to be answered. Its rebuild reads and writes out to the end of the pool's streak: a chunk there
         // not loaded would be loaded by it, and the settling parked on it would run over the new rim. And a rupture
         // parked on a chunk that came back is written there only on its turn, under the new rim if that came first.
@@ -293,13 +321,24 @@ public class SpringSourceBlockEntity extends BlockEntity {
                     if (!com.jeladastudios.ftsgeology.util.Loaded.chunk(level, cx, cz)) return true;
                 }
             }
-            if (com.jeladastudios.ftsgeology.quake.PendingEdits.pendingNear(level, x, z, need)
-                    && QuakeQuiet.sinceReleased(level, x, z) < SETTLE_WAIT) return true;
+            held = com.jeladastudios.ftsgeology.quake.PendingEdits.pendingNear(level, x, z, need);
         }
-        if (!com.jeladastudios.ftsgeology.quake.Weathering.pendingNear(level, x, z, r)
-                && !com.jeladastudios.ftsgeology.quake.CaveCollapse.pendingNear(level, x, z, r)) return false;
-        long since = QuakeQuiet.sinceReleased(level, x, z);
-        return since < SETTLE_WAIT;
+        held |= com.jeladastudios.ftsgeology.quake.Weathering.pendingNear(level, x, z, r)
+                || com.jeladastudios.ftsgeology.quake.CaveCollapse.pendingNear(level, x, z, r);
+        if (!held) {
+            waitSince = Long.MIN_VALUE;
+            return false;
+        }
+        long now = level.getGameTime();
+        if (waitSince == Long.MIN_VALUE || waitAnswered != resitedFor) {
+            waitSince = now;
+            waitAnswered = resitedFor;
+        }
+        long cap = GeyserConfig.QUAKE_REPAIR_WAIT_SECONDS.get() * 20L;
+        if (now - waitSince < cap) return true;
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} waited {} s on the settling round it; going on",
+                x, z, (now - waitSince) / 20);
+        return false;
     }
 
     /** Blocks the wells round a spring may draw its water down before its pool goes dry, and under which it comes back. */
@@ -401,6 +440,11 @@ public class SpringSourceBlockEntity extends BlockEntity {
         long quake = QuakeQuiet.released(level, siteX(), siteZ());
         if (quake == 0L) return false;                     // no finished quake over this ground
         if (quake <= resitedFor) return false;             // already answered for this one
+        if (quake != retryQuake) {
+            retryQuake = quake;
+            retries = 0;
+            retryResite = resitedFor;
+        }
 
         if (!surfaced || stage <= 0) {                     // never had a pool; let it climb
             resitedFor = quake;
@@ -428,6 +472,16 @@ public class SpringSourceBlockEntity extends BlockEntity {
         int ref = form && ringY != Integer.MIN_VALUE && ringStage == stage ? ringY : datumY;
         int target = datumY + (ring - ref);
 
+        // A quake whose zone covered the spring but moved no ground under it (the ring stands where it stood) and left the
+        // pool whole: answered without draining and building it again (round 267).
+        if (Math.abs(ring - ref) <= 1 && !dormant && poolHealth(level) == HotSpringShape.Health.FINE) {
+            resitedFor = quake;
+            com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{}: the quake left its ground and pool as they were",
+                    siteX(), siteZ());
+            setChanged();
+            return false;
+        }
+
         // The ground moved, so a spring that had given up is worth another try.
         dormant = false;
         rebuilds = 0;
@@ -454,7 +508,12 @@ public class SpringSourceBlockEntity extends BlockEntity {
 
         // It has: follow it, capped per quake so no run of quakes can sink the spring.
         int wanted = target;
-        int capped = Mth.clamp(wanted, datumY - MAX_DATUM_SHIFT, datumY + MAX_DATUM_SHIFT);
+        // A ring that moved as one block (the whole of it within a couple of blocks) is followed further: the cap is
+        // there against walking a pool on broken ground, and a graben's floor drops more than ten in one quake.
+        int[] heights = form ? com.jeladastudios.ftsgeology.worldgen.SpringForm.ringHeights(level, siteX(), siteZ(), stage) : null;
+        int shift = heights != null && com.jeladastudios.ftsgeology.worldgen.SpringForm.spread(heights) <= 2
+                ? QUAKE_DATUM_SHIFT : MAX_DATUM_SHIFT;
+        int capped = Mth.clamp(wanted, datumY - shift, datumY + shift);
         int moved = capped - datumY;
         datumY = capped;
         if (!applyStage(level, stage)) {
@@ -479,6 +538,9 @@ public class SpringSourceBlockEntity extends BlockEntity {
     private boolean recoverPool(ServerLevel level, long quake, int target, int ring) {
         boolean form = HotSpringShape.springForm();
         resitedFor = quake;
+        // A fault through the pool: the ring stands at two levels, and the one its median gave would not hold a pool.
+        // The other side's level is tried (round 267).
+        if (form && trySides(level, ring)) return true;
         // On a volcano's own rock the basin is not cut back in: on a young cone that took half the cone away.
         boolean onRock = com.jeladastudios.ftsgeology.volcano.VolcanoSummit.standsOnVolcanicRock(level, siteX(), siteZ());
         if (!onRock && HotSpringShape.restoreBasin(level, poolCells, waterLine()) && applyStage(level, stage)) {
@@ -498,10 +560,42 @@ public class SpringSourceBlockEntity extends BlockEntity {
         }
         datumY = old;
         dormant = true;
-        com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} could not hold a pool after a quake; dormant until the ground moves again",
-                siteX(), siteZ());
+        if (retries < QUAKE_RETRIES) {
+            retries++;
+            retryAt = level.getGameTime() + QUAKE_RETRY;
+            com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} could not hold a pool after a quake; tries again in {} s",
+                    siteX(), siteZ(), QUAKE_RETRY / 20);
+        } else {
+            com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} could not hold a pool after a quake; dormant until the ground moves again",
+                    siteX(), siteZ());
+        }
         setChanged();
         return true;
+    }
+
+    /**
+     * For a ring a fault split in two (SpringForm.splitSides): the pool built at the level of the side its median did not
+     * give, then of the other, within the quake's shift cap; true if one held. The datum is put back if none did.
+     */
+    private boolean trySides(ServerLevel level, int ring) {
+        int[] heights = com.jeladastudios.ftsgeology.worldgen.SpringForm.ringHeights(level, siteX(), siteZ(), stage);
+        int[] sides = heights == null ? null : com.jeladastudios.ftsgeology.worldgen.SpringForm.splitSides(heights);
+        if (sides == null) return false;
+        int ref = ringY != Integer.MIN_VALUE && ringStage == stage ? ringY : datumY;
+        int old = datumY;
+        for (int side : new int[]{sides[0], sides[1]}) {
+            if (side == ring) continue;
+            datumY = Mth.clamp(old + (side - ref), old - QUAKE_DATUM_SHIFT, old + QUAKE_DATUM_SHIFT);
+            if (datumY != old && applyStage(level, stage)) {
+                ringAsBuilt(level, side);
+                com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{}: a fault split its ground ({} and {}); built on the side at {}, {} blocks",
+                        siteX(), siteZ(), sides[0], sides[1], side, datumY - old);
+                setChanged();
+                return true;
+            }
+        }
+        datumY = old;
+        return false;
     }
 
     /**
@@ -876,6 +970,12 @@ public class SpringSourceBlockEntity extends BlockEntity {
         tag.putInt("Rebuilds", rebuilds);
         tag.putLong("LastRebuild", lastRebuild);
         tag.putLong("ResitedFor", resitedFor);
+        if (retryAt != 0) {
+            tag.putLong("RetryAt", retryAt);
+            tag.putLong("RetryQuake", retryQuake);
+            tag.putLong("RetryResite", retryResite);
+            tag.putInt("Retries", retries);
+        }
     }
 
     @Override
@@ -906,6 +1006,10 @@ public class SpringSourceBlockEntity extends BlockEntity {
         rebuilds = tag.getInt("Rebuilds");
         lastRebuild = tag.contains("LastRebuild") ? tag.getLong("LastRebuild") : Long.MIN_VALUE;
         resitedFor = tag.contains("ResitedFor") ? tag.getLong("ResitedFor") : Long.MIN_VALUE;
+        retryAt = tag.getLong("RetryAt");
+        retryQuake = tag.getLong("RetryQuake");
+        retryResite = tag.contains("RetryResite") ? tag.getLong("RetryResite") : Long.MIN_VALUE;
+        retries = tag.getInt("Retries");
     }
 
     // === The pool's colour on the client ====================================

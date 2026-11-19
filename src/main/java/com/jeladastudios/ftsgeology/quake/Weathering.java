@@ -110,6 +110,13 @@ public final class Weathering {
 
         /** Bounding box, so {@link #pendingNear} does not walk every column each tick. Generous, never early. */
         final int minX, maxX, minZ, maxZ;
+        /**
+         * The whole rupture this tile of it belongs to, or null for settling queued on its own (a slide, a parked chunk
+         * taken up again, a sweep): the corridor's summary is logged when its last tile is done.
+         */
+        Corridor corridor;
+        /** When the last pass first waited on buildings still coming down, so that wait has an end. */
+        long collapseHeldSince;
 
         Job(ResourceKey<Level> dimension, long[] columns, Long2IntMap excavated) {
             this(dimension, columns, excavated, false);
@@ -137,6 +144,25 @@ public final class Weathering {
                     && z + radius >= minZ && z - radius <= maxZ;
         }
     }
+
+    /**
+     * One rupture's settling, cut into tiles: what the tiles did, summed, and how many are still to go. A corridor used
+     * to settle as one job, and everything on it waited for the whole of it: a spring by the epicentre and a river cut a
+     * few hundred blocks off stood broken for minutes after the ground round them had long been settled.
+     */
+    private static final class Corridor {
+        int tiles, columns, moved, felled, loose, debris, afloat, trees;
+        long nanos, worstNanos;
+    }
+
+    /** A corridor is settled in squares this many blocks a side (as a shift), the ones nearest the players first. */
+    static final int TILE_SHIFT = 6;
+
+    /**
+     * The longest a tile's last pass waits on buildings still coming down, in ticks. Collapse is asked as a whole, so a
+     * shaken town far off, or an aftershock's, would otherwise hold every tile's last pass.
+     */
+    private static final int COLLAPSE_WAIT = 600;
 
     private static final Deque<Job> QUEUE = new ArrayDeque<>();
 
@@ -204,11 +230,37 @@ public final class Weathering {
             }
         }
 
-        Job job = new Job(level.dimension(), seen.keySet().toLongArray(), seen);
-        job.quaked = new LongOpenHashSet(base.keySet());
-        QUEUE.add(job);
-        com.jeladastudios.ftsgeology.util.Diagnostics.info("weathering queued: {} columns ({} from {} edits, {} on the edge)",
-                seen.size(), base.size(), edits.size(), edge.size());
+        // Pass 4: cut into tiles. They share the floor hints and the set of moved columns; each settles on its own, so
+        // the ground round a player is done first and what stands on it is let go as soon as it is.
+        LongOpenHashSet quaked = new LongOpenHashSet(base.keySet());
+        List<long[]> tiles = tiles(seen.keySet().toLongArray());
+        Corridor corridor = new Corridor();
+        corridor.tiles = tiles.size();
+        for (long[] t : tiles) {
+            Job job = new Job(level.dimension(), t, seen);
+            job.quaked = quaked;
+            job.corridor = corridor;
+            QUEUE.add(job);
+        }
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("weathering queued: {} columns in {} tiles ({} from {} edits, {} on the edge)",
+                seen.size(), tiles.size(), base.size(), edits.size(), edge.size());
+    }
+
+    /**
+     * Columns ({@code x << 32 | z}) sorted into squares of {@code 1 << TILE_SHIFT} blocks, each column in exactly one;
+     * the order within a tile is the order given.
+     */
+    static List<long[]> tiles(long[] columns) {
+        it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap<it.unimi.dsi.fastutil.longs.LongArrayList> by =
+                new it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap<>();
+        for (long c : columns) {
+            int x = (int) (c >> 32), z = (int) c;
+            long t = ((long) (x >> TILE_SHIFT) << 32) | ((z >> TILE_SHIFT) & 0xFFFFFFFFL);
+            by.computeIfAbsent(t, k -> new it.unimi.dsi.fastutil.longs.LongArrayList()).add(c);
+        }
+        List<long[]> out = new java.util.ArrayList<>(by.size());
+        for (it.unimi.dsi.fastutil.longs.LongArrayList l : by.values()) out.add(l.toLongArray());
+        return out;
     }
 
     /** Drops everything still settling; used when a server stops or a command cancels. */
@@ -232,17 +284,72 @@ public final class Weathering {
         return false;
     }
 
+    /**
+     * The settling to work on this tick: of what is queued over ground that has stopped moving, the one nearest a player
+     * (whoever is watching sees the scarp shed and the river come back first), the oldest where nobody is near.
+     */
+    private static Job pick(MinecraftServer server) {
+        Job best = null;
+        double bestD = Double.MAX_VALUE;
+        for (Job job : QUEUE) {
+            ServerLevel level = server.getLevel(job.dimension);
+            if (level == null) return job;                      // taken off the queue by the caller
+            // One waiting for what fell to land holds nothing else up: each of the forty slides of a strong quake waited
+            // its three seconds in turn, and the corridor behind them minutes.
+            if (waitingToLand(level, job)) continue;
+            if (Earthquake.movingNear(level, job.minX, job.minZ, job.maxX, job.maxZ)) continue;
+            double cx = (job.minX + job.maxX) * 0.5, cz = (job.minZ + job.maxZ) * 0.5;
+            double d = Double.MAX_VALUE / 2;
+            for (net.minecraft.server.level.ServerPlayer p : level.players()) {
+                double dx = p.getX() - cx, dz = p.getZ() - cz;
+                d = Math.min(d, dx * dx + dz * dz);
+            }
+            if (d < bestD) {
+                bestD = d;
+                best = job;
+            }
+        }
+        return best;
+    }
+
+    /** A tile of a corridor is done: its share goes to the corridor's sums, logged with the last tile. */
+    private static void finished(ServerLevel level, Job job) {
+        Corridor c = job.corridor;
+        if (c == null) {
+            com.jeladastudios.ftsgeology.util.Diagnostics.info("weathering finished: {} blocks moved over {} columns, {} trees felled, {} loose branches and {} loose pieces of buildings taken down, {} pieces of ground and {} trees left in the air brought down, {} ms, longest tick {} ms",
+                    job.moved, job.columns.length, job.felledBase.size(), job.loose, job.debris, job.afloat, job.trees,
+                    job.nanos / 1_000_000, job.worstNanos / 1_000_000);
+            return;
+        }
+        c.columns += job.columns.length;
+        c.moved += job.moved;
+        c.felled += job.felledBase.size();
+        c.loose += job.loose;
+        c.debris += job.debris;
+        c.afloat += job.afloat;
+        c.trees += job.trees;
+        c.nanos += job.nanos;
+        c.worstNanos = Math.max(c.worstNanos, job.worstNanos);
+        c.tiles--;
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("weathering tile {},{} done: {} columns, {} blocks moved, {} ms; {} tiles to go",
+                job.minX >> TILE_SHIFT, job.minZ >> TILE_SHIFT, job.columns.length, job.moved, job.nanos / 1_000_000, c.tiles);
+        if (c.tiles > 0) return;
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("weathering finished: {} blocks moved over {} columns, {} trees felled, {} loose branches and {} loose pieces of buildings taken down, {} pieces of ground and {} trees left in the air brought down, {} ms, longest tick {} ms",
+                c.moved, c.columns, c.felled, c.loose, c.debris, c.afloat, c.trees, c.nanos / 1_000_000, c.worstNanos / 1_000_000);
+    }
+
     /** Settles a slice of the corridor, bounded by a column count and a wall-clock deadline. */
     public static void drain(MinecraftServer server, long budgetNanos) {
         if (QUEUE.isEmpty() || server == null) return;
-        // The ground settles once it has stopped moving. A landslide's settling run while the rupture was still
-        // lifting a forest took a tree half moved for one left hanging and felled it.
-        if (Earthquake.moving()) return;
         long deadline = System.nanoTime() + budgetNanos;
 
-        Job job = QUEUE.peek();
+        // The ground settles once it has stopped moving. A landslide's settling run while the rupture was still
+        // lifting a forest took a tree half moved for one left hanging and felled it. Only the ground that is moving
+        // holds its settling: a parked chunk taken up again far off held every corridor in the world (round 267).
+        Job job = pick(server);
+        if (job == null) return;
         ServerLevel level = server.getLevel(job.dimension);
-        if (level == null) { QUEUE.poll(); return; }
+        if (level == null) { QUEUE.remove(job); return; }
 
         int done = 0;
         long started = System.nanoTime();
@@ -251,16 +358,15 @@ public final class Weathering {
             if (job.cursor >= job.columns.length) {
                 job.cursor = 0;
                 if (++job.pass >= PASSES) {
-                    QUEUE.poll();
+                    QUEUE.remove(job);
                     if (job.sweep) {
                         if (job.debris + job.loose + job.felledBase.size() + job.afloat + job.trees > 0) com.jeladastudios.ftsgeology.util.Diagnostics.info("debris swept: {} loose pieces of buildings, {} loose branches and {} trees standing on nothing taken down, {} pieces of ground and {} trees left in the air brought down over {} columns", job.debris, job.loose, job.felledBase.size(), job.afloat, job.trees, job.columns.length);
                         return;
                     }
-                    com.jeladastudios.ftsgeology.util.Diagnostics.info("weathering finished: {} blocks moved over {} columns, {} trees felled, {} loose branches and {} loose pieces of buildings taken down, {} pieces of ground and {} trees left in the air brought down, {} ms, longest tick {} ms",
-                            job.moved, job.columns.length, job.felledBase.size(), job.loose, job.debris, job.afloat, job.trees,
-                            job.nanos / 1_000_000, job.worstNanos / 1_000_000);
-                    // The ground has settled: the rivers and lakes on it are laid again.
+                    finished(level, job);
+                    // The ground has settled: the rivers and lakes on it are laid again, and the far view drawn anew.
                     com.jeladastudios.ftsgeology.hydrology.RiverRepair.afterQuake(level, job.columns);
+                    com.jeladastudios.ftsgeology.compat.dh.QuakeFarView.markColumns(level, job.columns);
                     return;
                 }
             }
@@ -819,12 +925,24 @@ public final class Weathering {
     /** How long after the last building came down the last pass starts: what fell has landed by then. */
     private static final int LANDED_TICKS = 60;
 
-    private static boolean lastPassReady(ServerLevel level, Job job) {
-        if (Collapse.busy()) {
-            job.lastPassAt = 0;
-            return false;
-        }
+    /** Whether a job stands at its last pass, waiting on what is still coming down (see {@link #lastPassReady}). */
+    private static boolean waitingToLand(ServerLevel level, Job job) {
+        if (job.pass != PASSES - 1 || job.cursor != 0) return false;
         long now = level.getGameTime();
+        if (job.lastPassAt != 0 && now < job.lastPassAt) return true;
+        return Collapse.busy() && job.collapseHeldSince != 0 && now - job.collapseHeldSince < COLLAPSE_WAIT;
+    }
+
+    private static boolean lastPassReady(ServerLevel level, Job job) {
+        long now = level.getGameTime();
+        if (Collapse.busy()) {
+            if (job.collapseHeldSince == 0) job.collapseHeldSince = now;
+            // Not for ever: Collapse is asked as a whole, and a town shaken far off would hold this ground too.
+            if (now - job.collapseHeldSince < COLLAPSE_WAIT) {
+                job.lastPassAt = 0;
+                return false;
+            }
+        }
         if (job.lastPassAt == 0) job.lastPassAt = now + LANDED_TICKS;
         return now >= job.lastPassAt;
     }
