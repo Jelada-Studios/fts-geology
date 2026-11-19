@@ -152,7 +152,7 @@ public final class Collapse {
     public static boolean built(net.minecraft.world.level.BlockGetter level, BlockState s, BlockPos p, LongSet placed,
                          List<BoundingBox> pieces, boolean shelters) {
         // A box an addon has asked the quakes to leave alone (QuakeShelters) is no building to bring down.
-        if (shelters && level instanceof net.minecraft.world.level.Level lv && QuakeShelters.covers(lv, p)) return false;
+        if (shelters && level instanceof net.minecraft.world.level.Level lv && (QuakeShelters.covers(lv, p) || Isolation.covers(lv, p))) return false;
         if (s.isAir() || !s.getFluidState().isEmpty() && s.getBlock() == Blocks.WATER) return false;
         if (QuakePlanner.machinery(s)) return false;
         if (placed.contains(p.asLong())) return true;
@@ -187,7 +187,7 @@ public final class Collapse {
 
     /** As {@link #down(ServerLevel, BlockPos, BlockState, double, double)}; with {@code shelters} false inside a quake shelter too. */
     public static void down(ServerLevel level, BlockPos p, BlockState s, double pushX, double pushZ, boolean shelters) {
-        if (s.isAir() || QuakePlanner.machinery(s) || shelters && QuakeShelters.covers(level, p)) return;
+        if (s.isAir() || QuakePlanner.machinery(s) || shelters && (QuakeShelters.covers(level, p) || Isolation.covers(level, p))) return;
         if (level.getServer().getTickCount() != tick) {
             tick = level.getServer().getTickCount();
             shownThisTick = 0;

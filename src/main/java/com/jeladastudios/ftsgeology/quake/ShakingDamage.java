@@ -220,6 +220,7 @@ public final class ShakingDamage {
 
     private static void fall(ServerLevel level, BlockPos pos, BlockState state) {
         if (QuakeShelters.covers(level, pos)) return;   // a box an addon asked the quakes to leave alone
+        if (Isolation.covers(level, pos)) return;       // a building on seismic isolators
         com.jeladastudios.ftsgeology.util.Falls.shaken(level, pos);
         if (DynamicTreesFelling.isBranch(state)) {
             // Over the way the ground threw it: any side.
@@ -305,7 +306,8 @@ public final class ShakingDamage {
 
     /** A rock coming away from its face: pushed out over the drop and falling, with what grew on it. */
     private static void tumble(ServerLevel level, Rock r) {
-        if (QuakeShelters.coversColumn(level, r.pos().getX(), r.pos().getZ(), 2)) return;
+        if (QuakeShelters.coversColumn(level, r.pos().getX(), r.pos().getZ(), 2)
+                || Isolation.covers(level, r.pos())) return;
         BlockPos free = r.pos().relative(r.out());
         if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, free) || !level.getBlockState(free).isAir()) return;
         BlockPos above = r.pos().above();

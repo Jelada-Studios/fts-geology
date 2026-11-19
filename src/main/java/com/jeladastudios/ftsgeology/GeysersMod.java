@@ -199,6 +199,7 @@ public class GeysersMod {
             // The instruments belong with the tools, not with the terrain: they are the only
             // things in the mod a player is meant to carry.
             event.accept(ModItems.SEISMOGRAPH.get());
+            event.accept(ModItems.SEISMIC_ISOLATOR.get());
             event.accept(ModItems.WEATHER_TERMINAL.get());
             event.accept(ModItems.BAROMETER.get());
             event.accept(ModItems.ANEMOMETER.get());
