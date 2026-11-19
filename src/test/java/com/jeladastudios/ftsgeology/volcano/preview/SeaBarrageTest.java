@@ -39,4 +39,18 @@ class SeaBarrageTest {
         double[] s = SeaBarrage.target(t, 100, 0.7, 0.3, 0.5, SeaBarrage.LEAST);
         assertTrue(Math.hypot(s[0] - t.x, s[1] - t.z) >= SeaBarrage.LEAST - 1e-9);
     }
+
+    @Test
+    void someLandOnThem() {
+        SeaBarrage.Track t = new SeaBarrage.Track();
+        t.x = -40;
+        t.z = 300;
+        t.vx = -0.5;
+        t.vz = 0.2;
+        for (int i = 0; i < 100; i++) {
+            double[] s = SeaBarrage.onThem(t, 120, i / 100.0, (i * 7 % 100) / 100.0);
+            double off = Math.hypot(s[0] - (t.x + t.vx * 120), s[1] - (t.z + t.vz * 120));
+            assertTrue(off <= SeaBarrage.ON_THEM + 1e-9, "off their place: " + off);
+        }
+    }
 }

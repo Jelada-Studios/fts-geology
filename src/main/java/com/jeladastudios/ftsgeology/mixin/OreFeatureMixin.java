@@ -46,37 +46,6 @@ public abstract class OreFeatureMixin {
         throw new AssertionError();
     }
 
-    /**
-     * The fun edition's rule (FunEdition): in the overworld ore lies only in volcanic ground, the biomes of
-     * {@code #fts_geology:volcanic_ore_ground} as the surface over the vein has them; everywhere else no vein is placed.
-     */
-    @Inject(method = "place", at = @At("HEAD"), cancellable = true)
-    private void fts_geology$volcanicOnly(FeaturePlaceContext<OreConfiguration> context, CallbackInfoReturnable<Boolean> cir) {
-        if (!com.jeladastudios.ftsgeology.FunEdition.ON || !fts_geology$isOre(context.config())) return;
-        net.minecraft.world.level.WorldGenLevel level = context.level();
-        if (!net.minecraft.world.level.Level.OVERWORLD.equals(level.getLevel().dimension())) return;
-        BlockPos o = context.origin();
-        int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, o.getX(), o.getZ());
-        if (level.getBiome(new BlockPos(o.getX(), top, o.getZ())).is(FTS_GEOLOGY_VOLCANIC)) return;
-        if (!com.jeladastudios.ftsgeology.volcano.VolcanoField.volcanicGround(level.getLevel(), o.getX(), o.getZ())) {
-            cir.setReturnValue(false);
-        }
-    }
-
-    /** Whether a vein lays ore (the forge:ores tag, or a block named an ore), not a blob of dirt, gravel or granite. */
-    private static boolean fts_geology$isOre(OreConfiguration config) {
-        for (OreConfiguration.TargetBlockState t : config.targetStates) {
-            if (t.state.is(Tags.Blocks.ORES)) return true;
-            var key = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(t.state.getBlock());
-            if (key != null && key.getPath().endsWith("_ore")) return true;
-        }
-        return false;
-    }
-
-    private static final net.minecraft.tags.TagKey<net.minecraft.world.level.biome.Biome> FTS_GEOLOGY_VOLCANIC =
-            net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BIOME,
-                    new net.minecraft.resources.ResourceLocation("fts_geology", "volcanic_ore_ground"));
-
     @Inject(method = "place", at = @At("HEAD"))
     private void fts_geology$coalRoom(FeaturePlaceContext<OreConfiguration> context, CallbackInfoReturnable<Boolean> cir) {
         CoalGround.Room room = CoalGround.isCoalVein(context.config())

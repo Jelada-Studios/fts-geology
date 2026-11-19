@@ -1,9 +1,0 @@
-{
-  "replace": false,
-  "values": [
-    "fts_geology:volcanic_highland",
-    "fts_geology:geothermal_basin",
-    "fts_geology:rift_valley",
-    "fts_geology:oceanic_ridge"
-  ]
-}

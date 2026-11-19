@@ -95,8 +95,8 @@ public final class SurfaceCatchUp {
 
     @SubscribeEvent
     public static void commands(RegisterCommandsEvent event) {
-        event.getDispatcher().register(Commands.literal("geology").requires(com.jeladastudios.ftsgeology.FunEdition::op).then(Commands.literal("surface")
-                .requires(com.jeladastudios.ftsgeology.FunEdition::op).then(Commands.literal("catchup")
+        event.getDispatcher().register(Commands.literal("geology").requires(com.jeladastudios.ftsgeology.command.CommandAccess::op).then(Commands.literal("surface")
+                .requires(com.jeladastudios.ftsgeology.command.CommandAccess::op).then(Commands.literal("catchup")
                         .executes(context -> start(context.getSource()))
                         .then(Commands.literal("status").executes(context -> status(context.getSource())))
                         .then(Commands.literal("stop").executes(context -> stop(context.getSource()))))));

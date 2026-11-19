@@ -677,7 +677,7 @@ public final class CalderaAftermath {
 
     /** {@code /geology yellowstone fixpillars [radius]}, for an operator. */
     static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> fixPillarsCommand() {
-        return net.minecraft.commands.Commands.literal("fixpillars").requires(com.jeladastudios.ftsgeology.FunEdition::op)
+        return net.minecraft.commands.Commands.literal("fixpillars").requires(com.jeladastudios.ftsgeology.command.CommandAccess::op)
                 .executes(ctx -> fixPillars(ctx.getSource(), PILLAR_RADIUS))
                 .then(net.minecraft.commands.Commands.argument("radius",
                                 com.mojang.brigadier.arguments.IntegerArgumentType.integer(16, PILLAR_RADIUS_MOST))

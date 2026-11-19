@@ -16,9 +16,7 @@ plugins {
 
 version = '0.11.4'
 group = 'com.jeladastudios.ftsgeology'
-// The fun edition (gradlew build -Pfun): the same mod with the marker file that turns it on (FunEdition), under its own name.
-def funEdition = project.hasProperty('fun')
-archivesBaseName = funEdition ? 'fts-geology-fun' : 'fts-geology'
+archivesBaseName = 'fts-geology'
 
 apply plugin: 'org.spongepowered.mixin'
 
@@ -129,10 +127,4 @@ tasks.named('jar') {
     doFirst {
         delete fileTree(layout.buildDirectory.dir('libs')) { include '*.jar' }
     }
-}
-
-// The plain build leaves the fun edition's marker out.
-tasks.named('processResources') {
-    inputs.property('funEdition', funEdition)
-    if (!funEdition) exclude 'fts_geology_fun.marker'
 }

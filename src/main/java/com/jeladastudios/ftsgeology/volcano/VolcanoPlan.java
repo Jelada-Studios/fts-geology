@@ -187,7 +187,7 @@ public final class VolcanoPlan {
     static Ctx layout(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,
                               VolcanoSize size) {
         REFUSAL.set(Refusal.NONE);
-        // A large one raised after generation (the fun edition's command) keeps the table's size: scaled to the world's
+        // A large one raised after generation (/geology place ... large) keeps the table's size: scaled to the world's
         // mountains it would cover a square kilometre and more of land already played on.
         Ctx c = size == VolcanoSize.LARGE
                 ? plan(level, base.getX(), base.getY(), base.getZ(), magnitude, type, size, SiteDice.of(level),
@@ -451,7 +451,7 @@ public final class VolcanoPlan {
                 if (d2 > springRadius * springRadius) continue;
                 boolean inner = d2 <= radius * radius;
                 int sx = c.x + dx, sz = c.z + dz;
-                // A large one raised where it is asked for (the fun edition) reaches past the loaded ground: what is not
+                // A large one raised where it is asked for (/geology place ... large) reaches past the loaded ground: what is not
                 // loaded is not looked at.
                 if ((!inner || large) && !com.jeladastudios.ftsgeology.util.Loaded.chunk(level, sx >> 4, sz >> 4)) continue;
                 if (inner) samples++;

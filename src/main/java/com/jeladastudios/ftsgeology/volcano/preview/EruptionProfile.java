@@ -106,10 +106,16 @@ public record EruptionProfile(Kind kind, double space, double time, boolean ring
         return ignition() / 20.0;
     }
 
-    /** How far off the scene is drawn at all, blocks. */
+    /**
+     * How far off the scene is drawn at all, blocks. A caldera's column stands tens of kilometres high and is seen from
+     * anywhere in the world (Tambora's and Pinatubo's from hundreds of kilometres); the lesser ones within their own reach.
+     */
     public double sight() {
-        return CalderaTimeline.SIGHT * space;
+        return kind == Kind.CALDERA ? CALDERA_SIGHT : CalderaTimeline.SIGHT * space;
     }
+
+    /** How far off a caldera's eruption is drawn: farther than anyone plays from it. */
+    public static final double CALDERA_SIGHT = 1_000_000;
 
     /** Blocks in a unit of the cloud's shader (CalderaTimeline's 1000, times {@link #space}). */
     public double unitBlocks() {

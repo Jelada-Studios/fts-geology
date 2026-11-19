@@ -147,8 +147,8 @@ public final class VolcanoBuilder {
 
     private static boolean build(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,
                                  VolcanoSize size, boolean natural, Long dice, boolean fitted) {
-        // Large ones are raised only while new terrain generates; the fun edition raises one where it is asked for.
-        if (size == VolcanoSize.LARGE && !com.jeladastudios.ftsgeology.FunEdition.ON) return false;
+        // A large one is raised here only for /geology place ... large, at the table's size (VolcanoPlan.layout); the
+        // world's own are written while new terrain generates.
         Ctx c = fitted ? VolcanoPlan.layoutFitted(level, base, magnitude, type, size) : layout(level, base, magnitude, type, size);
         if (c == null) return false;
         c.natural = natural;

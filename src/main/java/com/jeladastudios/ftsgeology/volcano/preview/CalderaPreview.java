@@ -45,7 +45,7 @@ public final class CalderaPreview {
     public static LiteralArgumentBuilder<CommandSourceStack> yellowstone() {
         return Commands.literal("yellowstone")
                 .executes(ctx -> where(ctx.getSource()))
-                .then(Commands.literal("erupt").requires(com.jeladastudios.ftsgeology.FunEdition::op).executes(ctx -> {
+                .then(Commands.literal("erupt").requires(com.jeladastudios.ftsgeology.command.CommandAccess::op).executes(ctx -> {
                     var site = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.site();
                     if (site == null) {
                         ctx.getSource().sendFailure(Component.translatable("command.fts_geology.yellowstone.none"));
@@ -74,7 +74,7 @@ public final class CalderaPreview {
                 // Pillars an older jar left standing on the sunken floor let down (CalderaAftermath.fixPillars).
                 .then(CalderaAftermath.fixPillarsCommand())
                 // The unrest from now, and the eruption that many minutes on: to watch it all without waiting days.
-                .then(Commands.literal("unrest").requires(com.jeladastudios.ftsgeology.FunEdition::op)
+                .then(Commands.literal("unrest").requires(com.jeladastudios.ftsgeology.command.CommandAccess::op)
                         // Calls a commanded unrest off before its eruption.
                         .then(Commands.literal("stop").executes(ctx -> {
                             Component said = YellowstoneUnrest.calm(ctx.getSource().getServer().overworld());
@@ -99,7 +99,7 @@ public final class CalderaPreview {
      * with the world again, for one that ran with a jar that did not keep it (CalderaAftermath.repairPlinian).
      */
     public static LiteralArgumentBuilder<CommandSourceStack> plinian() {
-        return Commands.literal("plinian").requires(com.jeladastudios.ftsgeology.FunEdition::op)
+        return Commands.literal("plinian").requires(com.jeladastudios.ftsgeology.command.CommandAccess::op)
                 .executes(ctx -> plinianNearest(ctx.getSource(), 0))
                 // A Plinian eruption run with a jar that did not keep it: kept again, its land finished after all.
                 .then(Commands.literal("aftermath").executes(ctx -> CalderaAftermath.repairPlinian(ctx.getSource())))
