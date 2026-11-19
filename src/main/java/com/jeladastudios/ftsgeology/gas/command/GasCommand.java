@@ -119,7 +119,7 @@ public final class GasCommand {
         GasMix mix = new GasMix();
         mix.add(g, moles);
         boolean ok = GasManager.get(c.getSource().getLevel()).release(pos, mix);
-        if (ok) c.getSource().sendSuccess(() -> Component.translatable("commands.fts_geology.gas.add", GasText.mol(moles), g.displayName(), pos.toShortString()), true);
+        if (ok) c.getSource().sendSuccess(() -> Component.translatable("commands.fts_geology.gas.add", GasText.mol(moles), g.displayName(), pos.toShortString()), false);
         else c.getSource().sendFailure(Component.translatable("commands.fts_geology.gas.blocked"));
         return ok ? 1 : 0;
     }
@@ -160,13 +160,13 @@ public final class GasCommand {
             }
         }
         int n = filled;
-        c.getSource().sendSuccess(() -> Component.translatable("commands.fts_geology.gas.fill", n, g.displayName(), GasText.pct(f)), true);
+        c.getSource().sendSuccess(() -> Component.translatable("commands.fts_geology.gas.fill", n, g.displayName(), GasText.pct(f)), false);
         return n;
     }
 
     private static int clear(CommandContext<CommandSourceStack> c, int radius) {
         int n = GasManager.get(c.getSource().getLevel()).clearNear(BlockPos.containing(c.getSource().getPosition()), radius);
-        c.getSource().sendSuccess(() -> Component.translatable("commands.fts_geology.gas.clear", n), true);
+        c.getSource().sendSuccess(() -> Component.translatable("commands.fts_geology.gas.clear", n), false);
         return n;
     }
 
@@ -223,7 +223,7 @@ public final class GasCommand {
         // Whoever tapped it stands by the wellhead.
         if (c.getSource().getEntity() != null) c.getSource().getEntity().teleportTo(x + 0.5, ground + 1, z + 1.5);
         c.getSource().sendSuccess(() -> Component.literal("Tapped the gas cap at " + tx + " " + top + " " + tz
-                + ", a shaft up to " + shaft + "."), true);
+                + ", a shaft up to " + shaft + "."), false);
         return 1;
     }
 
@@ -270,7 +270,7 @@ public final class GasCommand {
         boolean ok = GasManager.get(c.getSource().getLevel()).igniteAround(pos, 1, c.getSource().getEntity());
         // Gas too rich to burn by the air: a standing flame where they meet.
         if (!ok) ok = GasManager.get(c.getSource().getLevel()).spark(pos, 1, c.getSource().getEntity(), new double[2]) == GasManager.Spark.LIT;
-        if (ok) c.getSource().sendSuccess(() -> Component.translatable("commands.fts_geology.gas.ignite"), true);
+        if (ok) c.getSource().sendSuccess(() -> Component.translatable("commands.fts_geology.gas.ignite"), false);
         else c.getSource().sendFailure(Component.translatable("commands.fts_geology.gas.not_flammable"));
         return ok ? 1 : 0;
     }

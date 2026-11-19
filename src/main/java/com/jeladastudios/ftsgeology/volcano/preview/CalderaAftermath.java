@@ -666,7 +666,7 @@ public final class CalderaAftermath {
         GeysersMod.LOGGER.info("Plinian eruption at {} kept again by hand for its aftermath: begun at tick {}, seed {}",
                 made.origin, start, best.seed);
         source.sendSuccess(() -> net.minecraft.network.chat.Component.translatable(
-                "command.fts_geology.plinian.aftermath.start", x, z, far), true);
+                "command.fts_geology.plinian.aftermath.start", x, z, far), false);
         return 1;
     }
 
@@ -766,7 +766,7 @@ public final class CalderaAftermath {
         GeysersMod.LOGGER.info("Yellowstone fixpillars at {}, {} (radius {}): {} columns let down in {} chunks, {} left on players' builds, {} ms",
                 (int) px, (int) pz, radius, n, all, h, (System.nanoTime() - began) / 1_000_000);
         source.sendSuccess(() -> net.minecraft.network.chat.Component.translatable(
-                "command.fts_geology.yellowstone.fixpillars.done", n, all, h), true);
+                "command.fts_geology.yellowstone.fixpillars.done", n, all, h), false);
         return n;
     }
 
