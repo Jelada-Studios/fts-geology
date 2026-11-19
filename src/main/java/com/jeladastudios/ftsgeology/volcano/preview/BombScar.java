@@ -317,7 +317,7 @@ public final class BombScar {
                                     for (int[] sc : store.scars) sc[5] = (int) ((sc[5] == Store.UNKNOWN ? today : sc[5]) - days);
                                     store.setDirty();
                                     ctx.getSource().sendSuccess(() -> net.minecraft.network.chat.Component.literal(
-                                            store.scars.size() + " bomb scars made " + days + " days older"), true);
+                                            store.scars.size() + " bomb scars made " + days + " days older"), false);
                                     return store.scars.size();
                                 })));
     }

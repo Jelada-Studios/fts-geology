@@ -379,7 +379,7 @@ public final class VolcanicWinter {
                     ServerLevel level = ctx.getSource().getServer().overworld();
                     Store s = store(level);
                     if (s.active) end(level, s, false);
-                    ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.stop"), true);
+                    ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.stop"), false);
                     return 1;
                 }))
                 .then(Commands.literal("skip").requires(s -> s.hasPermission(2))
@@ -397,7 +397,7 @@ public final class VolcanicWinter {
                             refresh(level, s);
                             broadcast(level);
                             String year = String.format(Locale.ROOT, "%.2f", s.age / (double) s.year);
-                            ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.skip", days, year), true);
+                            ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.skip", days, year), false);
                             return 1;
                         })));
     }
@@ -410,7 +410,7 @@ public final class VolcanicWinter {
         }
         begin(level, BlockPos.containing(source.getPosition()), level.getGameTime(), 1f, years);
         String y = String.format(Locale.ROOT, "%.2f", years);
-        source.sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.start", y), true);
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.start", y), false);
         return 1;
     }
 
