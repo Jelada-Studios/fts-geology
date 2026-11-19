@@ -300,6 +300,10 @@ public final class TerrainMap {
         } else if (craterFace != null) {
             surface = craterFace;
             soil = "minecraft:tuff";
+        } else if (cone != null && cone.face() != null && cone.lake() == Integer.MIN_VALUE) {
+            // A lost flank's debris (SECTOR_COLLAPSE), as the chunks lay it.
+            surface = cone.face();
+            soil = "minecraft:tuff";
         } else if (cone != null && cone.bare()) {
             // A volcano's bare ground: its crater, young lava and fresh ash, where nothing grows yet.
             surface = cone.crater() ? "minecraft:basalt" : "fts_geology:volcanic_black_sand";

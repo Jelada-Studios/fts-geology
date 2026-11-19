@@ -245,7 +245,9 @@ public final class VolcanoBuilder {
         Ctx c = fieldCtx(level, site);
         if (c == null) return "";
         return " " + c.activity.name().toLowerCase(java.util.Locale.ROOT) + ", " + FlankCones.of(c).length + " flank cones"
-                + (c.rift ? c.twinShare > 0 ? ", rift, twin summit" : ", rift" : "");
+                + (c.rift ? c.twinShare > 0 ? ", rift, twin summit" : ", rift" : "")
+                + (c.breach != null ? String.format(java.util.Locale.ROOT, ", breached towards %.0f deg%s",
+                SectorCollapse.bearingDegrees(c), c.breach.domeR() > 0 ? " with a dome" : "") : "");
     }
 
     static Ctx fieldCtx(ServerLevel level, VolcanoField.Site site) {
@@ -263,8 +265,16 @@ public final class VolcanoBuilder {
         if (c != null) {
             c.highland = highlandAt(level, site.x(), site.z());
             c.greenFlank = c.highland && VolcanoGround.greenArc(level, site.x(), site.z());
+            // A lost flank (SECTOR_COLLAPSE), from the site's seed alone.
+            if (c.isle == null) c.breach = SectorCollapse.plan(c, site.seed());
         }
         return c;
+    }
+
+    /** Whether a site's volcano has lost a flank (SECTOR_COLLAPSE): its Plinian eruption then cuts no second crater. */
+    public static boolean breached(ServerLevel level, VolcanoField.Site site) {
+        Ctx c = fieldCtx(level, site);
+        return c != null && c.breach != null;
     }
 
     /**
@@ -313,10 +323,17 @@ public final class VolcanoBuilder {
         }
         if (top == Integer.MIN_VALUE) {
             int rise = ApronEdifice.mapRise(c, x, z, ground, level.getSeaLevel());
+            if (rise > 0 && c.breach != null && SectorCollapse.lobe(c, x, z) != null) {
+                var shown = SectorCollapse.depositSkin(c, x, z);
+                var key = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(shown.getBlock());
+                return new MapCone(ground + rise, false, Integer.MIN_VALUE, VolcanoGround.bare(c, x, z, ground + rise), true,
+                        false, false, key == null ? null : key.toString());
+            }
             if (rise <= 0) return null;
             return new MapCone(ground + rise, false, Integer.MIN_VALUE, VolcanoGround.tephra(c, x, z) > MAP_ASH, true);
         }
-        boolean crater = dist <= craterEdge(c, ang);
+        // The amphitheatre of a lost flank is no crater full of hot rock (SECTOR_COLLAPSE).
+        boolean crater = dist <= craterEdge(c, ang) && !SectorCollapse.inBand(c, x, z);
         // A sleeping large shield's or caldera's drained pit (CRATER_LAKES, DormantCrater.pitDepth): its crust, the shore
         // round it and the rises on it stand as the summit job sinks them, not level with the rim. The far view drew the
         // crater full to the brim where the chunks had a pit three to six blocks deep.
@@ -554,7 +571,8 @@ public final class VolcanoBuilder {
         addCraterClearing(job, c);
         // A dormant volcano's lake has crusted over its vent.
         job.add(lvl -> sealCrater(lvl, c));
-        if (DormantCrater.shaped(c)) {
+        // A lost flank's amphitheatre has no funnel to shape (SECTOR_COLLAPSE): its vent is seated in its dome.
+        if (c.breach == null && DormantCrater.shaped(c)) {
             int wall = DormantCrater.roughReach(c);
             for (int dx = -wall; dx <= wall; dx++) {
                 final int row = dx;
@@ -567,7 +585,7 @@ public final class VolcanoBuilder {
             }
             job.add(lvl -> DormantCrater.vents(lvl, c));
         }
-        if (DormantCrater.applies(c)) {
+        if (c.breach == null && DormantCrater.applies(c)) {
             int across = DormantCrater.dressReach(c);
             for (int dx = -across; dx <= across; dx++) {
                 final int row = dx;

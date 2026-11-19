@@ -130,6 +130,8 @@ public final class VolcanoPlan {
          */
         boolean rift;
         double twinX, twinZ, twinR, twinShare;
+        /** A flank lost (SECTOR_COLLAPSE), set from the site's seed for a field volcano; null for an unbroken cone. */
+        SectorCollapse.Breach breach;
     }
 
     /** Why the last volcano asked for on this thread could not be laid out; {@link Refusal#NONE} when it could. */

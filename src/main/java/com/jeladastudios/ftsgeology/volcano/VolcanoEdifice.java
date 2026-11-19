@@ -50,7 +50,10 @@ public final class VolcanoEdifice {
         double t = (dist - innerR) / Math.max(1.0, baseR - innerR);
         double seam = seamHeight(c);
         double span = Math.max(0.0, c.baseY - localGround + c.coneHeight - seam);
-        return localGround + span * flankShare(c, t, c.x + Math.cos(ang) * dist, c.z + Math.sin(ang) * dist) + seam;
+        double smooth = localGround + span * flankShare(c, t, c.x + Math.cos(ang) * dist, c.z + Math.sin(ang) * dist) + seam;
+        // The gorge chooses gorge or tunnel against the opened flank (SECTOR_COLLAPSE).
+        if (c.breach != null) smooth = SectorCollapse.smoothTop(c, c.x + Math.cos(ang) * dist, c.z + Math.sin(ang) * dist, smooth, localGround);
+        return smooth;
     }
 
     /** A rift stratovolcano's profile: the height its shield-like base carries, where its summit cone's foot lies, its curve. */
@@ -88,6 +91,18 @@ public final class VolcanoEdifice {
     }
 
     private static int coneTargetY(Ctx c, int gx, int gz, int localGround, double dist, double ang, boolean cones) {
+        int profile = coneProfileY(c, gx, gz, localGround, dist, ang, cones);
+        // A lost flank (SECTOR_COLLAPSE): the amphitheatre cut into the profile, its deposit laid on its lower floor.
+        if (c.breach == null || profile == Integer.MIN_VALUE) return profile;
+        return SectorCollapse.top(c, gx, gz, localGround, profile);
+    }
+
+    /** {@link #coneTargetY} of the unbroken mountain: what a lost flank's amphitheatre is cut from. */
+    static int coneUnbrokenY(Ctx c, int gx, int gz, int localGround, double dist, double ang) {
+        return coneProfileY(c, gx, gz, localGround, dist, ang, true);
+    }
+
+    private static int coneProfileY(Ctx c, int gx, int gz, int localGround, double dist, double ang, boolean cones) {
         if (c.coneHeight <= 0) return Integer.MIN_VALUE;
         double baseR = coneRadius(c, ang);
         double innerR = craterEdge(c, ang);
@@ -348,6 +363,8 @@ public final class VolcanoEdifice {
             }
         }
         // How far a cinder cone on the flank (FLANK_CONES) raises this column over the flank's own top, and which cone.
+        // The mountain unbroken, where a lost flank's amphitheatre is cut (SECTOR_COLLAPSE): its skin is the breach's.
+        int unbroken = c.breach != null ? coneUnbrokenY(c, gx, gz, coneGround, dist, ang) : target;
         int coneLift = 0, coneIndex = -1;
         if (FlankCones.of(c).length > 0) {
             coneIndex = FlankCones.at(c, gx, gz);
@@ -460,6 +477,8 @@ public final class VolcanoEdifice {
             if (y == target) {
                 if (underWater) rock = seaBed(rng, gx, gz, surface - target, 1.0, rock);
                 else if (flow) rock = flowRock(c);
+                else if (c.breach != null && (target < unbroken - 1 || SectorCollapse.inBand(c, gx, gz))
+                        && SectorCollapse.skin(c, gx, gz, y, unbroken) != null) rock = SectorCollapse.skin(c, gx, gz, y, unbroken);
                 else if (coneLift > 0) rock = coneSkin(level, rng, c, gx, y, gz, coneIndex, coneLift, rock);
                 else if (c.type == VolcanoType.STRATOVOLCANO) rock = shoreSkin(level, rng, gx, y, gz, stratoSurface(rng, c, gx, y, gz, rock));
                 else if (c.type == VolcanoType.SHIELD) rock = shoreSkin(level, rng, gx, y, gz, shieldSurface(rng, c, gx, y, gz, rock));

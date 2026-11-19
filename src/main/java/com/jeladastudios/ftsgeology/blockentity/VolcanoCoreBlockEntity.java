@@ -198,6 +198,11 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
      * Nyiragongo's and Hekla's do, and only seldom in a Plinian column.
      */
     private boolean rift;
+    /**
+     * A lost flank (SECTOR_COLLAPSE): the bearing its amphitheatre opens on, radians, and half its opening, and the
+     * distances from the vent its floor is read over for a pyroclastic flow's way down; NaN when the cone is whole.
+     */
+    private float breachBearing = Float.NaN, breachHalf, breachFrom, breachTo;
     /** How much rarer a rift stratovolcano's Plinian eruption is than an arc's. */
     private static final double RIFT_PLINIAN_SHARE = 0.25;
     /** For a core without a kind: 1 steep enough to be explosive, -1 not, 0 not looked at yet. Not saved. */
@@ -230,6 +235,19 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
     private com.jeladastudios.ftsgeology.volcano.EruptionStyle style(ServerLevel level, BlockPos summit) {
         if (rift) return com.jeladastudios.ftsgeology.volcano.EruptionStyle.STROMBOLIAN;
         return com.jeladastudios.ftsgeology.volcano.EruptionStyle.of(kind != null ? kind : type, magnitude, explosive(level, summit));
+    }
+
+    public void setBreach(com.jeladastudios.ftsgeology.volcano.SectorCollapse.Breach b) {
+        this.breachBearing = (float) b.bearing();
+        this.breachHalf = (float) Math.atan2(b.midHalf(), b.midDist());
+        this.breachFrom = (float) Math.max(3.0, b.domeR() + 2);
+        this.breachTo = (float) (b.headR() + 10);
+        setChanged();
+    }
+
+    /** Whether this volcano has lost a flank: its eruptions come out of the amphitheatre, and cut no second crater. */
+    public boolean breached() {
+        return !Float.isNaN(breachBearing);
     }
 
     public void setRift(boolean rift) {
@@ -739,7 +757,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                     be.setChanged();
                     // The great eruption instead of its usual one: the scene, its summit blown off; then a long sleep.
                     // Not while another eruption's scene runs: then its usual one.
-                    if (com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.plinianNatural(server, summit)) {
+                    if (com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.plinianNatural(server, summit, !be.breached())) {
                         be.phase = Phase.DORMANT;
                         be.timer = Math.max(1, dormantRoll(server) * 3);
                         be.restless = false;
@@ -775,7 +793,13 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                     int spacing = Math.max(20, (int) (GeyserConfig.VOLCANO_ERUPT_TICKS.get() * style.duration) / (flowsDue + 1));
                     if (be.eruptionTicks >= spacing * (be.flows + 1)) {
                         be.flows++;
-                        com.jeladastudios.ftsgeology.volcano.PyroclasticFlow.start(server, summit, be.magnitude, be.craterR);
+                        // Down a lost flank's amphitheatre, the lowest of its floor (SECTOR_COLLAPSE); else over the rim's lowest notch.
+                        if (be.breached()) {
+                            com.jeladastudios.ftsgeology.volcano.PyroclasticFlow.startDown(server, summit, be.magnitude, be.craterR,
+                                    be.breachBearing, be.breachHalf, be.breachFrom, be.breachTo);
+                        } else {
+                            com.jeladastudios.ftsgeology.volcano.PyroclasticFlow.start(server, summit, be.magnitude, be.craterR);
+                        }
                     }
                 }
                 // Well lava up the crater, to a budget, so the flow is a tongue and not a flood.
@@ -913,6 +937,12 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         if (type != null) tag.putString("Type", type.name());
         if (kind != null) tag.putString("Kind", kind.name());
         if (rift) tag.putBoolean("Rift", true);
+        if (!Float.isNaN(breachBearing)) {
+            tag.putFloat("BreachBearing", breachBearing);
+            tag.putFloat("BreachHalf", breachHalf);
+            tag.putFloat("BreachFrom", breachFrom);
+            tag.putFloat("BreachTo", breachTo);
+        }
         if (flows > 0) tag.putInt("Flows", flows);
         if (originalBase != null) tag.putLong("OriginalBase", originalBase.asLong());
         tag.putInt("OriginalSummitY", originalSummitY);
@@ -943,6 +973,10 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         flows = tag.getInt("Flows");
         kind = null;
         rift = tag.getBoolean("Rift");
+        breachBearing = tag.contains("BreachBearing") ? tag.getFloat("BreachBearing") : Float.NaN;
+        breachHalf = tag.getFloat("BreachHalf");
+        breachFrom = tag.getFloat("BreachFrom");
+        breachTo = tag.getFloat("BreachTo");
         if (tag.contains("Kind")) {
             try {
                 kind = com.jeladastudios.ftsgeology.volcano.VolcanoType.valueOf(tag.getString("Kind"));

@@ -53,9 +53,11 @@ public final class ApronEdifice {
         if (dist <= localInner) return;
         double wobble = 0.84 + 0.16 * Math.sin(3 * ang + c.phaseC);
         double edge = c.type == VolcanoType.FISSURE ? reach * wobble : localInner + c.apronLen * wobble;
-        if (dist > edge || localInner >= edge) return;
+        // A lost flank's debris avalanche (SECTOR_COLLAPSE) runs on past the apron's own edge.
+        double[] lobe = c.breach != null ? SectorCollapse.lobe(c, gx, gz) : null;
+        if ((dist > edge || localInner >= edge) && lobe == null) return;
 
-        double t = 1.0 - (dist - localInner) / Math.max(1.0, edge - localInner);
+        double t = Math.max(0.0, 1.0 - (dist - localInner) / Math.max(1.0, edge - localInner));
         // Flows carry on across the apron rather than stopping on a contour.
         boolean flow = flowAt(c, ang, Math.sqrt((double) dx * dx + (double) dz * dz));
         double hill = foothillHeight(c, gx, gz, t);
@@ -77,7 +79,13 @@ public final class ApronEdifice {
         double nativeBand = c.type == VolcanoType.SHIELD ? 0.5 : 0.3;
         int thickness = Math.max(0, (int) Math.round(seamHeight(c) * Math.pow(1.0 - u, fade) * band));
         int lift = (int) Math.round(hill);
-        int top = thickness + lift;
+        // The deposit lies on the apron's sheet and buries its foothills, which come back at its edge.
+        int deposit = 0;
+        if (lobe != null) {
+            lift = (int) Math.round(hill * (1.0 - lobe[0]));
+            deposit = Math.max(0, (int) lobe[1] - lift);
+        }
+        int top = thickness + lift + deposit;
         // Where nothing is raised any more the apron only picks the ground's material, speckled towards the
         // edge so it dissolves into the land. A raised column is never skipped, or natural ground would be
         // left sunk between its neighbours.
@@ -100,7 +108,8 @@ public final class ApronEdifice {
                 if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.APRON_BANKS) && top > (int) off) {
                     lift = Math.min(lift, (int) off);
                     thickness = Math.min(thickness, (int) off - lift);
-                    top = thickness + lift;
+                    deposit = Math.min(deposit, Math.max(0, (int) off - lift - thickness));
+                    top = thickness + lift + deposit;
                     if (top == 0 && !flow) return;
                 }
             }
@@ -140,7 +149,7 @@ public final class ApronEdifice {
         // A foothill may stand no higher than half the ground's height over the sea, so it comes down to the shore.
         if (shore) {
             lift = Math.min(lift, Math.max(0, aboveSea) / 2);
-            top = thickness + lift;
+            top = thickness + lift + deposit;
         }
         if (aboveSea < 3 && (lift == 0 || shore)) {
             thickness = (int) Math.round(thickness * Mth.clamp(aboveSea / 3.0, 0.0, 1.0));
@@ -153,6 +162,9 @@ public final class ApronEdifice {
             int y = ground + h;
             BlockState b;
             if (flow && h == top) b = flowRock(c);
+            // The avalanche's deposit: carried rock of the old cone, its own skin on top.
+            else if (deposit > 0 && h > thickness + lift) b = h == top ? SectorCollapse.depositSkin(c, gx, gz)
+                    : SectorCollapse.depositRock(c, gx, y, gz);
             // A foothill is soil over rock, so the vegetation step grows grass and trees on it.
             else if (lift > 0 && h == top) b = Blocks.GRASS_BLOCK.defaultBlockState();
             else if (lift > 0 && h >= top - 2) b = Blocks.DIRT.defaultBlockState();
@@ -188,7 +200,8 @@ public final class ApronEdifice {
         if (dist <= localInner) return 0;
         double wobble = 0.84 + 0.16 * Math.sin(3 * ang + c.phaseC);
         double edge = c.type == VolcanoType.FISSURE ? c.apronReach * wobble : localInner + c.apronLen * wobble;
-        if (dist > edge || localInner >= edge) return 0;
+        double[] lobe = c.breach != null ? SectorCollapse.lobe(c, gx, gz) : null;
+        if ((dist > edge || localInner >= edge) && lobe == null) return 0;
         // Water in the map's own terms (TerrainMap.column): there the apron is a skin on the bed.
         if (ground < sea - 1) return 0;
         double bank = Double.MAX_VALUE;
@@ -200,7 +213,7 @@ public final class ApronEdifice {
                 if (bank <= 0.0) return 0;
             }
         }
-        double t = 1.0 - (dist - localInner) / Math.max(1.0, edge - localInner);
+        double t = Math.max(0.0, 1.0 - (dist - localInner) / Math.max(1.0, edge - localInner));
         double band = 1.0;
         if (hasRamparts(c)) {
             double along = dx * c.strikeX + dz * c.strikeZ;
@@ -212,16 +225,23 @@ public final class ApronEdifice {
         double fade = c.type == VolcanoType.SHIELD ? 2.5 : c.type == VolcanoType.FISSURE ? 2.2 : 1.5;
         int thickness = Math.max(0, (int) Math.round(seamHeight(c) * Math.pow(t, fade) * band));
         int lift = (int) Math.round(foothillHeight(c, gx, gz, t));
+        // A lost flank's deposit over it (SECTOR_COLLAPSE), as apronColumn lays it.
+        int deposit = 0;
+        if (lobe != null) {
+            lift = (int) Math.round(foothillHeight(c, gx, gz, t) * (1.0 - lobe[0]));
+            deposit = Math.max(0, (int) lobe[1] - lift);
+        }
         int aboveSea = ground - sea;
         boolean shore = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHORE_FOOTHILLS);
         if (shore) lift = Math.min(lift, Math.max(0, aboveSea) / 2);
         if (aboveSea < 3 && (lift == 0 || shore)) thickness = (int) Math.round(thickness * Mth.clamp(aboveSea / 3.0, 0.0, 1.0));
         // As the ground has it (apronColumn): the far view keeps to the bank too.
-        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.APRON_BANKS) && thickness + lift > (int) bank) {
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.APRON_BANKS) && thickness + lift + deposit > (int) bank) {
             lift = Math.min(lift, (int) bank);
             thickness = Math.min(thickness, (int) bank - lift);
+            deposit = Math.min(deposit, Math.max(0, (int) bank - lift - thickness));
         }
-        return thickness + lift;
+        return thickness + lift + deposit;
     }
 
     /** How deep under the sea the skirt's skin lies whole, in blocks, and over how much further it thins to nothing. */
