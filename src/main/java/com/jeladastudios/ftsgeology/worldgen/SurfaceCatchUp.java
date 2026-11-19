@@ -265,6 +265,9 @@ public final class SurfaceCatchUp {
         completedWorlds.clear();
         STUCK.clear();
         autoStarted = false;
+        FULL_SEEN.clear();
+        NOT_FULL.clear();
+        cacheDim = null;
     }
 
     private static void finish() {
@@ -279,21 +282,42 @@ public final class SurfaceCatchUp {
         active = null;
     }
 
+    /** Chunks seen saved FULL, kept across runs (the most recently used 16,384). */
+    private static final Map<Long, Boolean> FULL_SEEN = new LinkedHashMap<>(8192, 0.75F, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<Long, Boolean> entry) { return size() > 16_384; }
+    };
+    /** Chunks read as not FULL, with the server tick they were read: not read again for {@link #NOT_FULL_TICKS}. */
+    private static final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap NOT_FULL = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+    private static final int NOT_FULL_TICKS = 6000;
+    /** The dimension the two caches are of. */
+    private static net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> cacheDim;
+    /** The window's four corners and four edge middles, as multiples of its reach. */
+    private static final int[][] PROBES = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}, {0, -1}, {0, 1}, {-1, 0}, {1, 0}};
+
     private static final class Job {
         final ServerLevel level;
         final Store data;
         final long began = System.nanoTime();
-        // Neighbouring row windows reuse disk checks. The cache is bounded even for very large runs.
-        final Map<Long, Boolean> full = new LinkedHashMap<>(8192, 0.75F, true) {
-            @Override protected boolean removeEldestEntry(Map.Entry<Long, Boolean> entry) { return size() > 8192; }
-        };
+        // Neighbouring row windows reuse disk checks, and so does the next run (round 267): FULL_SEEN.
+        final Map<Long, Boolean> full = FULL_SEEN;
+        /** How many of the window's corners and edge middles have been looked at, before the rest of it. */
+        int probed;
         Long cursor;
         ChunkPos target;
         ChunkPos held;
         int started, checked, done, skipped;
         CompletableFuture<Optional<CompoundTag>> reading;
 
-        Job(ServerLevel level) { this.level = level; data = store(level); }
+        Job(ServerLevel level) {
+            this.level = level;
+            data = store(level);
+            // The caches hold one dimension's chunks.
+            if (!level.dimension().equals(cacheDim)) {
+                FULL_SEEN.clear();
+                NOT_FULL.clear();
+                cacheDim = level.dimension();
+            }
+        }
 
         void release() {
             if (held != null) {
@@ -302,7 +326,7 @@ public final class SurfaceCatchUp {
             }
         }
 
-        void skip() { skipped++; release(); target = null; reading = null; }
+        void skip() { skipped++; release(); target = null; reading = null; probed = 0; }
 
         void step(long deadline, int tick) {
             if (target == null) {
@@ -312,26 +336,29 @@ public final class SurfaceCatchUp {
                 target = new ChunkPos(next);
                 started = tick;
                 checked = 0;
+                probed = 0;
                 if (nearPlayer(level, target)) { skip(); return; }
             }
             int width = CHECK_REACH * 2 + 1;
+            // The window's corners and edge middles first: a chunk at the edge of the ground made so far has one of them
+            // missing, and was turned down only after reading most of a row of it (round 267). A chunk read as not FULL
+            // is remembered a while (NOT_FULL), across runs, so a run started again does not read it again.
+            while (probed < PROBES.length) {
+                int[] o = PROBES[probed];
+                ChunkPos pos = new ChunkPos(target.x + o[0] * CHECK_REACH, target.z + o[1] * CHECK_REACH);
+                Boolean present = present(pos, tick);
+                if (present == null) return;
+                if (!present) { skip(); return; }
+                probed++;
+            }
             // At most eight IO submissions per tick, with only one outstanding read.
             for (int scans = 0, reads = 0; checked < width * width && scans < 256 && reads < 8
                     && System.nanoTime() < deadline; scans++) {
                 ChunkPos pos = new ChunkPos(target.x + checked % width - CHECK_REACH,
                         target.z + checked / width - CHECK_REACH);
-                Boolean present = full.get(pos.toLong());
-                if (present == null) {
-                    if (reading == null) {
-                        reading = level.getChunkSource().chunkMap.read(pos);
-                        reads++;
-                    }
-                    if (!reading.isDone()) return;
-                    Optional<CompoundTag> tag = reading.join();
-                    reading = null;
-                    present = tag.isPresent() && "minecraft:full".equals(tag.get().getString("Status"));
-                    if (present) full.put(pos.toLong(), true);
-                }
+                if (!full.containsKey(pos.toLong()) && reading == null) reads++;
+                Boolean present = present(pos, tick);
+                if (present == null) return;
                 if (!present) { skip(); return; }
                 checked++;
             }
@@ -365,11 +392,45 @@ public final class SurfaceCatchUp {
             target = null;
         }
 
+        /**
+         * Whether a chunk is saved FULL: from the caches, or read from disk (one read outstanding); null while it is
+         * being read.
+         */
+        Boolean present(ChunkPos pos, int tick) {
+            long k = pos.toLong();
+            if (full.containsKey(k)) return Boolean.TRUE;
+            if (NOT_FULL.containsKey(k) && tick - NOT_FULL.get(k) < NOT_FULL_TICKS) return Boolean.FALSE;
+            if (reading == null) reading = level.getChunkSource().chunkMap.read(pos);
+            if (!reading.isDone()) return null;
+            Optional<CompoundTag> tag = reading.join();
+            reading = null;
+            boolean is = tag.isPresent() && "minecraft:full".equals(tag.get().getString("Status"));
+            if (is) {
+                full.put(k, true);
+                NOT_FULL.remove(k);
+            } else {
+                if (NOT_FULL.size() > 16_384) NOT_FULL.clear();
+                NOT_FULL.put(k, tick);
+            }
+            return is;
+        }
+
+        /** In the log at INFO only when a chunk was done since, or every ten minutes; else in the verbose log. */
+        int reportedDone = -1;
+        long reportedAt;
+
         void report() {
             double seconds = Math.max(0.001, (System.nanoTime() - began) / 1.0e9);
-            GeysersMod.LOGGER.info("Surface catch-up {}: {} done, {} left, {} deferred, {} chunks/s",
-                    level.dimension().location(), done, data.pending.size(), skipped,
-                    String.format(java.util.Locale.ROOT, "%.2f", done / seconds));
+            String line = String.format(java.util.Locale.ROOT, "Surface catch-up %s: %d done, %d left, %d deferred, %.2f chunks/s",
+                    level.dimension().location(), done, data.pending.size(), skipped, done / seconds);
+            long now = System.nanoTime();
+            if (done != reportedDone || now - reportedAt > 600_000_000_000L) {
+                reportedDone = done;
+                reportedAt = now;
+                GeysersMod.LOGGER.info(line);
+            } else {
+                com.jeladastudios.ftsgeology.util.Diagnostics.info(line);
+            }
         }
     }
 

@@ -89,6 +89,7 @@ public final class DhRefreshQueue {
 
     /** Asks for what is due, a few chunks a tick. */
     public static void tick(MinecraftServer server) {
+        QuakeFarView.tick(server);
         if (BOXES.isEmpty()) return;
         long now = server.getTickCount();
         int budget = PER_TICK;
@@ -121,6 +122,7 @@ public final class DhRefreshQueue {
 
     /** Lets go of everything waiting, as a server stops: each box's own ending is still run. */
     public static void clear() {
+        QuakeFarView.clear();
         for (Box b : BOXES) {
             if (b.after != null) {
                 try {

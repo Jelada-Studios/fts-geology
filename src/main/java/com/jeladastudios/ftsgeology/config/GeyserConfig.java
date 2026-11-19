@@ -220,6 +220,7 @@ public final class GeyserConfig {
     public static final ModConfigSpec.BooleanValue QUAKE_AFTERSHOCKS;
     public static final ModConfigSpec.BooleanValue QUAKE_LIQUEFACTION;
     public static final ModConfigSpec.BooleanValue QUAKE_LANDSLIDES;
+    public static final ModConfigSpec.IntValue QUAKE_REPAIR_WAIT_SECONDS; // most a spring/river waits on settling
     public static final ModConfigSpec.BooleanValue RAIN_LANDSLIDES;
     public static final ModConfigSpec.DoubleValue RAIN_LANDSLIDE_RATE;
     public static final ModConfigSpec.BooleanValue SLOPE_SUPPORT;          // retaining walls, anchors, drains, trees
@@ -1309,6 +1310,11 @@ public final class GeyserConfig {
                         "soil, scree, sand and snow slide down as one mass, trees and all, heap up at the foot and leave",
                         "a scar. Never on a slope a player or a village built on, never beside water.")
                 .define("quakeLandslides", true);
+        QUAKE_REPAIR_WAIT_SECONDS = b
+                .comment("After a quake, how long a hot spring or a river the ground moved under waits on the slopes round",
+                        "it to stop shedding before it is rebuilt anyway, in seconds of game time. Counted from when the",
+                        "ground stopped moving; a later quake that moves no ground under it does not start it again.")
+                .defineInRange("quakeRepairWaitSeconds", 180, 30, 1200);
         RAIN_LANDSLIDES = b
                 .comment("Steep natural slopes whose ground days of rain have soaked through can come down in a downpour,",
                         "with no quake: stones roll and the ground creaks first, then the slope goes, the wet soil as mud",
