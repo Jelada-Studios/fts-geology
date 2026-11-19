@@ -157,4 +157,26 @@ class SectorCollapseTest {
             }
         }
     }
+
+    @Test
+    void domeHasAPitAndATalusSkirt() {
+        int seen = 0;
+        for (long s = 0; s < 400 && seen < 20; s++) {
+            VolcanoPlan.Ctx c = plan(VolcanoActivity.ACTIVE, s);
+            SectorCollapse.Breach b = SectorCollapse.plan(c, s * 31 + 7);
+            if (b == null || b.domeR() <= 0) continue;
+            seen++;
+            double mid = SectorCollapse.dome(b, 0, 0);
+            double ring = 0;
+            for (int k = 0; k < 16; k++) {
+                double a = Math.PI * 2 * k / 16;
+                ring = Math.max(ring, SectorCollapse.dome(b, Math.cos(a) * b.domeR() * 0.4, Math.sin(a) * b.domeR() * 0.4));
+            }
+            assertTrue(mid < ring - 0.5, "the vent's pit lies under the dome's top");
+            // Past its lobed edge the dome falls away at the angle of repose, not at once.
+            double edge = SectorCollapse.dome(b, b.domeR() * 1.45, 0), out = SectorCollapse.dome(b, b.domeR() * 1.45 + 1, 0);
+            assertTrue(edge - out <= SectorCollapse.DOME_REPOSE + 1e-9);
+        }
+        assertTrue(seen > 5);
+    }
 }
