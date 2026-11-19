@@ -75,4 +75,31 @@ class VolcanoGorgeTest {
         assertEquals(6, VolcanoGorge.roof(0));
         assertEquals(3, VolcanoGorge.roof(1));
     }
+
+    @Test
+    void valleySideRisesFromTheBankAtItsSlope() {
+        assertEquals(0.0, VolcanoGorge.valleyRise(VolcanoGorge.BANK, 0, 0), 1e-9);
+        double prev = 0;
+        for (double o = 0; o < 200; o += 0.5) {
+            double h = VolcanoGorge.valleyRise(o, 0, 0);
+            assertTrue(h >= prev - 1e-9, "never falls going out: " + o);
+            prev = h;
+        }
+        double far = VolcanoGorge.valleyRise(VolcanoGorge.BANK + 101, 0, 0) - VolcanoGorge.valleyRise(VolcanoGorge.BANK + 100, 0, 0);
+        assertEquals(VolcanoGorge.VALLEY_SLOPE, far, 1e-9);
+    }
+
+    @Test
+    void valleyMeetsTheFlankWithoutAStep() {
+        // As the side's height passes the column's own top the capped top changes a block at a time, never a wall.
+        int target = 300, last = Integer.MIN_VALUE;
+        for (double side = 250; side <= 350; side += 0.5) {
+            int top = VolcanoGorge.cap(new double[]{side, 200}, target);
+            assertTrue(top <= target);
+            if (last != Integer.MIN_VALUE) assertTrue(Math.abs(top - last) <= 1, "step at side " + side);
+            last = top;
+        }
+        assertEquals(target, last);
+        assertEquals(VolcanoGorge.CHANNEL, VolcanoGorge.cap(new double[]{VolcanoGorge.CHANNEL, 200}, target));
+    }
 }

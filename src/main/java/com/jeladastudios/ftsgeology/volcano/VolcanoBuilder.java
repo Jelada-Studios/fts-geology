@@ -388,6 +388,7 @@ public final class VolcanoBuilder {
 
     /** Forgets the map's plans: the server is stopping, and the next world may be another. */
     public static void clearMapPlans() {
+        VolcanoGorge.clear();
         MAP_PLANS.clear();
     }
 
