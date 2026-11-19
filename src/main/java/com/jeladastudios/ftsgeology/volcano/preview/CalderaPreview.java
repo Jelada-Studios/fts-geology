@@ -141,8 +141,9 @@ public final class CalderaPreview {
                             ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                                     site.x(), site.z())
                             : site.summitY();
-                    // The summit blown off in the main blast, for good.
-                    plinianAt(source, at, ventY, seconds, true, site);
+                    // The summit blown off in the main blast, for good; not on a cone that has lost a flank (SECTOR_COLLAPSE).
+                    plinianAt(source, at, ventY, seconds,
+                            !com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.breached(level, site), site);
                 }, level.getServer());
         return 1;
     }
@@ -166,9 +167,17 @@ public final class CalderaPreview {
      * @return whether it began
      */
     public static boolean plinianNatural(ServerLevel level, BlockPos summit) {
+        return plinianNatural(level, summit, true);
+    }
+
+    /**
+     * {@link #plinianNatural}, its summit blown off only with {@code blast}: a cone that has lost a flank
+     * (SECTOR_COLLAPSE) erupts out of its open amphitheatre and is cut no second time.
+     */
+    public static boolean plinianNatural(ServerLevel level, BlockPos summit, boolean blast) {
         CalderaPreviewPacket running = ACTIVE.get(level);
         if (running != null && level.getGameTime() - running.startTick() < running.profile().duration()) return false;
-        BlockPos origin = beginPlinian(level, summit, summit.getY(), 0, true, null);
+        BlockPos origin = beginPlinian(level, summit, summit.getY(), 0, blast, null);
         // Its own lesser winter (its scene called off calls the winter off with it, as Yellowstone's).
         VolcanicWinter.beginPlinian(level, origin, level.getGameTime() + EruptionProfile.PLINIAN.ignition());
         GeysersMod.LOGGER.info("Plinian eruption of the volcano at {}", origin);

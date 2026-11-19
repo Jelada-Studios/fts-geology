@@ -176,8 +176,23 @@ public final class PyroclasticFlow {
      * its lowest points taken, so successive flows find different valleys.
      */
     public static void start(ServerLevel level, BlockPos summit, int magnitude, int craterR) {
+        startDown(level, summit, magnitude, craterR, Float.NaN, 0, 0, 0);
+    }
+
+    /**
+     * {@link #start}; for a cone that has lost a flank (SECTOR_COLLAPSE, {@code bearing} not NaN), down its amphitheatre:
+     * of the bearings within {@code half} of the breach's, the one whose floor between {@code from} and {@code to} blocks
+     * out stands lowest, every time. The rim scan found the dome's top all round, and sent three flows in four at the
+     * headwall.
+     */
+    public static void startDown(ServerLevel level, BlockPos summit, int magnitude, int craterR, float bearing, float half,
+                                 float from, float to) {
         if (GeyserConfig.PYROCLASTIC_FLOWS.get() <= 0 || FLOWS.size() >= MOST) return;
         if (QuakeQuiet.isQuiet(level, summit)) return;
+        if (!Float.isNaN(bearing)) {
+            breachFlow(level, summit, magnitude, craterR, bearing, half, from, to);
+            return;
+        }
         int bearings = 24;
         double[] a = new double[bearings];
         int[] g = new int[bearings], rims = new int[bearings];
@@ -210,22 +225,59 @@ public final class PyroclasticFlow {
         java.util.Arrays.sort(order, java.util.Comparator.comparingInt(i -> g[i]));
         int pick = order[level.random.nextInt(4)];
         if (g[pick] == Integer.MAX_VALUE) return;
-        double hx = Math.cos(a[pick]), hz = Math.sin(a[pick]);
+        launch(level, summit, magnitude, craterR, Math.cos(a[pick]), Math.sin(a[pick]), rims[pick], g[pick]);
+    }
+
+    /** A flow down a lost flank's amphitheatre (SECTOR_COLLAPSE): see {@link #startDown}. */
+    private static void breachFlow(ServerLevel level, BlockPos summit, int magnitude, int craterR, float bearing, float half,
+                                   float from, float to) {
+        int tries = 9;
+        double bestA = bearing;
+        int best = Integer.MAX_VALUE;
+        for (int i = 0; i < tries; i++) {
+            double a = bearing + half * (2.0 * i / (tries - 1) - 1.0) * 0.8;
+            int sum = 0, n = 0;
+            for (int r = (int) from; r <= (int) to; r += 3) {
+                int x = summit.getX() + (int) Math.round(Math.cos(a) * r), z = summit.getZ() + (int) Math.round(Math.sin(a) * r);
+                if (!ticking(level, x, z)) { n = 0; break; }
+                int y = TerrainProbe.groundY(level, x, z);
+                if (y == Integer.MIN_VALUE) continue;
+                sum += y;
+                n++;
+            }
+            if (n == 0) continue;
+            int mean = sum / n;
+            if (mean < best) {
+                best = mean;
+                bestA = a;
+            }
+        }
+        if (best == Integer.MAX_VALUE) return;
+        int r = Math.max(2, (int) from);
+        int x = summit.getX() + (int) Math.round(Math.cos(bestA) * r), z = summit.getZ() + (int) Math.round(Math.sin(bestA) * r);
+        int y = TerrainProbe.groundY(level, x, z);
+        if (y == Integer.MIN_VALUE) return;
+        launch(level, summit, magnitude, craterR, Math.cos(bestA), Math.sin(bestA), r, y);
+    }
+
+    /** Sends a flow off from {@code rim} blocks out along {@code hx, hz}, its front at {@code frontY}. */
+    private static void launch(ServerLevel level, BlockPos summit, int magnitude, int craterR, double hx, double hz, int rim,
+                               int frontY) {
         double fall = FALL + FALL_PER_MAGNITUDE * magnitude;
-        double top = Math.max(summit.getY(), g[pick]) + fall;
+        double top = Math.max(summit.getY(), frontY) + fall;
         double mountain = mountainHeight(level, summit, craterR, top);
         double volume = VOLUME * magnitude * Math.pow(mountain, HEIGHT_POWER) * GeyserConfig.PYROCLASTIC_FLOW_REACH.get();
         Flow f = new Flow(level.dimension(), nextId++, summit.immutable(), craterR, top, volume);
-        f.x = summit.getX() + 0.5 + hx * rims[pick];
-        f.z = summit.getZ() + 0.5 + hz * rims[pick];
+        f.x = summit.getX() + 0.5 + hx * rim;
+        f.z = summit.getZ() + 0.5 + hz * rim;
         f.hx = hx;
         f.hz = hz;
-        f.frontY = g[pick];
+        f.frontY = frontY;
         FLOWS.add(f);
 
-        level.playSound(null, summit.getX(), g[pick], summit.getZ(), SoundEvents.GENERIC_EXPLODE, SoundSource.BLOCKS,
+        level.playSound(null, summit.getX(), frontY, summit.getZ(), SoundEvents.GENERIC_EXPLODE, SoundSource.BLOCKS,
                 6.0f, 0.35f);
-        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, f.x, g[pick] + 2, f.z, 1, 0, 0, 0, 0);
+        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, f.x, frontY + 2, f.z, 1, 0, 0, 0, 0);
         // Everyone within reach is told which way it is coming down, as an observatory would.
         String way = com.jeladastudios.ftsgeology.instrument.Prospecting.bearingOf((int) Math.round(hx * 100),
                 (int) Math.round(hz * 100));

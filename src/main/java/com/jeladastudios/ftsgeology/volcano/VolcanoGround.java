@@ -61,6 +61,7 @@ public final class VolcanoGround {
     static boolean bare(Ctx c, int gx, int gz, int surfaceY) {
         if (c.activity == VolcanoActivity.EXTINCT) return false;
         if (FlankCones.bare(c, gx, gz)) return true;
+        if (SectorCollapse.bare(c, gx, gz)) return true;
         double d = Math.hypot(gx - c.x, gz - c.z);
         if (d <= c.craterR + c.rimWidth) return true;
         if (d > c.coneBaseR || c.size == VolcanoSize.SMALL) return false;

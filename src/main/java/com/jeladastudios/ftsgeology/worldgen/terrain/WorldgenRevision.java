@@ -755,8 +755,14 @@ public final class WorldgenRevision {
      * second summit and a line of cinder cones along the rift. A small volcano in a rift's valley follows the rift too.
      */
     public static final int RIFT_STRATO = 85;
+    /**
+     * Now and then a large stratovolcano on land has lost a flank (SectorCollapse), as Mount St Helens did in 1980: a
+     * horseshoe crater open down one side, a young lava dome in it on a live one, and the hummocky deposit of its debris
+     * avalanche spread out beyond its foot.
+     */
+    public static final int SECTOR_COLLAPSE = 86;
     /** What a world made now gets. */
-    public static final int CURRENT = 85;
+    public static final int CURRENT = 86;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

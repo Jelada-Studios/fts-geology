@@ -46,6 +46,11 @@ public final class VolcanoSummit {
      * a big stratocone's took 64 ms of a single tick.
      */
     static void addSummit(VolcanoJob job, Ctx c) {
+        // A lost flank's amphitheatre has no funnel: its vent is seated in its dome, or on its floor (SECTOR_COLLAPSE).
+        if (c.breach != null) {
+            job.add(lvl -> SectorCollapse.seatVent(lvl, c));
+            return;
+        }
         if (c.type.summitStyle() != VolcanoType.SummitStyle.FUNNEL_PIT) {
             job.add(lvl -> buildSummit(lvl, c));
             return;
@@ -223,6 +228,8 @@ public final class VolcanoSummit {
      * per step, since done in one on a big summit it stalled the tick.
      */
     static void addCraterClearing(VolcanoJob job, Ctx c) {
+        // Over a lost flank's amphitheatre there is nothing left of the old summit to clear.
+        if (c.breach != null) return;
         final double radius = switch (c.type.summitStyle()) {
             case FUNNEL_PIT -> c.craterR * 1.18 + 1.0;
             case LAVA_LAKE -> c.craterR * 1.58 + 1.0;
@@ -389,6 +396,7 @@ public final class VolcanoSummit {
             core.setCraterRadius(c.coreCraterR);
             core.setKind(c.type);
             core.setRift(c.rift);
+            if (c.breach != null) core.setBreach(c.breach);
             com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano core at {}: {} {}, magnitude {}, crater {}", corePos, c.size, c.type,
                     c.magnitude, c.coreCraterR);
             core.setMoltenCells(c.molten);
