@@ -71,6 +71,8 @@ public final class RiverRepair {
     private static final int RECUT = 15;
     /** How low a bank may be built up to hold the water, in blocks. */
     private static final int BANK_FILL = 2;
+    /** The same where a quake let the ground down (MOVES): the pool behind a fault's step is held. */
+    private static final int BANK_FILL_DROPPED = 4;
     /** How often the chunks round players are looked over, and how far round them, in chunks. */
     private static final int KEEP_EVERY = 200, KEEP_REACH = 4;
     /** The most chunks remembered. */
@@ -254,6 +256,66 @@ public final class RiverRepair {
         return now - WAIT_SINCE.get(key) < GeyserConfig.QUAKE_REPAIR_WAIT_SECONDS.get() * 20L;
     }
 
+    /**
+     * How far the last quakes moved the ground under each column ({@code x << 32 | z}), kept while their rivers are laid
+     * again: a river crossing a fault is laid over the moved ground on a smooth slope, not at its old level in steps,
+     * with a pillar of water where the ground dropped. In memory only: after a restart a river is laid as before.
+     */
+    private static final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap MOVES = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+    /** The most columns kept; a quake past it is laid as before. */
+    private static final int MOVES_MOST = 400_000;
+    /** How far round a column the ground's drop is averaged, and how far down the river the water looks ahead (blocks). */
+    static final int SMOOTH = 12, AHEAD = 32, STEP = 4;
+
+    /** Keeps a quake's moves for the rivers laid again over them, and forgets the plans of the chunks they lie in. */
+    public static void quakeMoves(ServerLevel level, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap moves) {
+        if (moves == null || moves.isEmpty() || !enabled(level)) return;
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet chunks = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        synchronized (MOVES) {
+            if (MOVES.size() + moves.size() > MOVES_MOST) MOVES.clear();
+            for (var e : moves.long2IntEntrySet()) {
+                long k = e.getLongKey();
+                MOVES.put(k, MOVES.get(k) + e.getIntValue());
+                chunks.add(ChunkPos.asLong(((int) (k >> 32)) >> 4, ((int) k) >> 4));
+            }
+        }
+        // Plans worked out before the quake have the old levels: asked again.
+        for (long ck : chunks) PLANS.remove(ck);
+    }
+
+    /** The ground's drop round a column, averaged over a square {@link #SMOOTH} out, 0 where it rose or did not move. */
+    static double drop(int x, int z) {
+        double sum = 0;
+        int n = 0;
+        synchronized (MOVES) {
+            if (MOVES.isEmpty()) return 0.0;
+            for (int dx = -SMOOTH; dx <= SMOOTH; dx += STEP) {
+                for (int dz = -SMOOTH; dz <= SMOOTH; dz += STEP) {
+                    sum += MOVES.get(((long) (x + dx) << 32) | ((z + dz) & 0xFFFFFFFFL));
+                    n++;
+                }
+            }
+        }
+        return Math.min(0.0, sum / n);
+    }
+
+    /**
+     * How far a river's water is let down at a column after a quake, blocks (0 or less): as far as the ground dropped
+     * round it, but never further than at any point {@link #AHEAD} blocks down the river, so the water falls along its
+     * course on a slope over a fault and never climbs. Where the ground dropped upstream of a fault the water stays at
+     * its level there, as a pool behind the step.
+     */
+    static int letDown(int x, int z, double fx, double fz) {
+        double len = Math.hypot(fx, fz);
+        if (len < 1e-6) return (int) Math.round(drop(x, z));
+        double ux = fx / len, uz = fz / len;
+        double most = Double.NEGATIVE_INFINITY;
+        for (int k = 0; k <= AHEAD; k += STEP) {
+            most = Math.max(most, drop((int) Math.round(x + ux * k), (int) Math.round(z + uz * k)));
+        }
+        return (int) Math.round(most);
+    }
+
     /** Whether a chunk and the four beside it are loaded. */
     private static boolean sidesLoaded(ServerLevel level, int cx, int cz) {
         if (level.getChunkSource().getChunkNow(cx, cz) == null) return false;
@@ -327,6 +389,9 @@ public final class RiverRepair {
                     continue;
                 }
                 if (a.floor() > w - 0.5 || w <= sea) continue;
+                // Over ground a quake let down, the water goes down with it, on a slope along its course.
+                int down = letDown(cx * 16 + lx, cz * 16 + lz, a.fx(), a.fz());
+                if (down < 0) w = Math.max(sea + 1, w + down);
                 water[i] = w;
                 fall[i] = false;
                 flow[i] = (byte) RiverWaterFluid.wayOf(a.fx(), a.fz());
@@ -422,7 +487,8 @@ public final class RiverRepair {
                     if (nc == null) continue;
                     int bank = ground(nc, bx, bz, m);
                     if (bank == Integer.MIN_VALUE) continue;
-                    if (bank < w && moved && w - bank <= BANK_FILL && buildBank(level, nc, bx, bz, bank, w, m)) bank = w;
+                    int fillUp = moved && drop(x, z) <= -1.0 ? BANK_FILL_DROPPED : BANK_FILL;
+                    if (bank < w && moved && w - bank <= fillUp && buildBank(level, nc, bx, bz, bank, w, m)) bank = w;
                     top = Math.min(top, bank);
                 }
                 if (top <= g || top - g > DEEPEST) continue;
@@ -781,5 +847,8 @@ public final class RiverRepair {
         KEEP.clear();
         DRIED.clear();
         WAIT_SINCE.clear();
+        synchronized (MOVES) {
+            MOVES.clear();
+        }
     }
 }
