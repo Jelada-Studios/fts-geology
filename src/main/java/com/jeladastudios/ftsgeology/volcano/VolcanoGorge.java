@@ -110,6 +110,8 @@ final class VolcanoGorge {
     static final double VALLEY_SLOPE = 0.85, VALLEY_LEAN = 0.2;
     /** How steep the valley's foot is over its first blocks past the bank, and how high that part reaches. */
     static final double VALLEY_FOOT = 1.3, VALLEY_FOOT_H = 5.0;
+    /** Over how many blocks short of the network's reach the exact side hands over to the course, blocks. */
+    static final double HAND_OVER = 24.0;
     /** How far the brink is rounded where a valley side meets the flank, blocks. */
     static final double VALLEY_BRINK = 9.0;
     /** How far over the flank's smooth profile a valley side is still given to the column, blocks. */
@@ -187,6 +189,13 @@ final class VolcanoGorge {
     }
 
     private static Course read(VolcanoPlan.Ctx c) {
+        // Every thread waits for the river squares it reads, so the course kept is every thread's.
+        Course[] out = new Course[1];
+        RiverNetwork.mayWait(() -> out[0] = readNow(c));
+        return out[0];
+    }
+
+    private static Course readNow(VolcanoPlan.Ctx c) {
         int reach = VolcanoEdifice.coneReach(c) + PAST_FOOT;
         int n = 2 * reach / GRID + 2;
         int x0 = c.x - reach, z0 = c.z - reach;
@@ -199,13 +208,13 @@ final class VolcanoGorge {
                 int x = x0 + i * GRID, z = z0 + j * GRID;
                 RiverNetwork.At a = RiverNetwork.at(x, z);
                 if (a.distance() == Double.MAX_VALUE || a.lake() || a.sunk() || a.halfWidth() < CREEK_HALF) continue;
-                // The channel's middle, from the point: its distance and the way across to it are not known, so the
-                // point itself stands for it, a little off; the exact river is read near the water (valley).
+                // The channel's middle, from the point: the way across to it is not known, so the point itself stands
+                // for it, off by its distance either way; the exact river is read near the water (valley).
                 if (a.distance() > a.halfWidth() + GRID * 0.75) continue;
                 px.add(x);
                 pz.add(z);
                 pw.add((float) Math.floor(a.water()));
-                ph.add((float) Math.max(a.halfWidth(), a.distance()));
+                ph.add((float) a.halfWidth());
             }
         }
         if (px.isEmpty()) return NONE;
@@ -243,8 +252,9 @@ final class VolcanoGorge {
     static double[] valley(VolcanoPlan.Ctx c, int gx, int gz, double dist, double ang) {
         if (dist <= VolcanoEdifice.craterEdge(c, ang) * SUMMIT_KEEP) return null;
         RiverNetwork.At a = RiverNetwork.at(gx, gz);
-        double side = Double.NaN, water = Double.NaN;
+        double side = Double.NaN, water = Double.NaN, near = Double.NaN;
         if (a.distance() != Double.MAX_VALUE && !a.lake() && !a.sunk() && a.halfWidth() >= CREEK_HALF) {
+            near = a.distance();
             int w = (int) Math.floor(a.water());
             if (w <= RIVER_SEA) return null;
             double over = a.distance() - a.halfWidth();
@@ -257,10 +267,19 @@ final class VolcanoGorge {
             double far = course.sideAt(gx, gz);
             if (!Double.isNaN(far)) {
                 // Rough like the near side, so the two meet without a seam.
-                far += wallNoise(c, gx, gz) * Math.min(3.0, 0.08 * Math.max(0.0, far - course.waterAt(gx, gz)));
-                if (Double.isNaN(side) || far < side) {
+                double farWater = course.waterAt(gx, gz);
+                far += wallNoise(c, gx, gz) * Math.min(3.0, 0.08 * Math.max(0.0, far - farWater));
+                if (Double.isNaN(side)) {
                     side = far;
-                    water = course.waterAt(gx, gz);
+                    water = farWater;
+                } else {
+                    // The exact river near its water, the course out where the network stops finding it, handed over
+                    // smoothly before that edge: no step where the exact side ends.
+                    double edge = RiverNetwork.queryReach();
+                    double t = Math.min(1.0, Math.max(0.0, (near - (edge - HAND_OVER)) / (HAND_OVER - 4.0)));
+                    t = t * t * (3.0 - 2.0 * t);
+                    side += (far - side) * t;
+                    water += (farWater - water) * t;
                 }
             }
         }
