@@ -187,8 +187,13 @@ public final class VolcanoPlan {
     static Ctx layout(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,
                               VolcanoSize size) {
         REFUSAL.set(Refusal.NONE);
-        Ctx c = plan(level, base.getX(), base.getY(), base.getZ(), magnitude, type, size,
-                SiteDice.of(level), TectonicMap.sample(level, base.getX(), base.getZ()));
+        // A large one raised after generation (the fun edition's command) keeps the table's size: scaled to the world's
+        // mountains it would cover a square kilometre and more of land already played on.
+        Ctx c = size == VolcanoSize.LARGE
+                ? plan(level, base.getX(), base.getY(), base.getZ(), magnitude, type, size, SiteDice.of(level),
+                        TectonicMap.sample(level, base.getX(), base.getZ()), VolcanoActivity.ACTIVE, 1.0)
+                : plan(level, base.getX(), base.getY(), base.getZ(), magnitude, type, size,
+                        SiteDice.of(level), TectonicMap.sample(level, base.getX(), base.getZ()));
         if (c != null) c.highland = VolcanoBuilder.highlandAt(level, base.getX(), base.getZ());
         // The site check scales with what we are actually about to occupy.
         return c != null && siteIsSuitable(level, c) ? c : null;
@@ -434,6 +439,7 @@ public final class VolcanoPlan {
         if (centre <= level.getMinBuildHeight() + 24) return refuse(Refusal.FLOOR, false);
 
         int radius = Math.max(8, c.coneBaseR);
+        boolean large = c.size == VolcanoSize.LARGE;
         // Springs are looked for out to the apron's edge: rock raised round a pool stops at its water and
         // leaves the pool as a pit in the mountain.
         int springRadius = Math.max(radius, c.apronReach);
@@ -445,7 +451,9 @@ public final class VolcanoPlan {
                 if (d2 > springRadius * springRadius) continue;
                 boolean inner = d2 <= radius * radius;
                 int sx = c.x + dx, sz = c.z + dz;
-                if (!inner && !com.jeladastudios.ftsgeology.util.Loaded.chunk(level, sx >> 4, sz >> 4)) continue;
+                // A large one raised where it is asked for (the fun edition) reaches past the loaded ground: what is not
+                // loaded is not looked at.
+                if ((!inner || large) && !com.jeladastudios.ftsgeology.util.Loaded.chunk(level, sx >> 4, sz >> 4)) continue;
                 if (inner) samples++;
                 int g = TerrainProbe.groundY(level, sx, sz);
                 if (g == Integer.MIN_VALUE) {
@@ -466,7 +474,8 @@ public final class VolcanoPlan {
         if (wet * 10 > samples * wetAllowed(c.type.excavates(), fitted)) return refuse(Refusal.WET, false);
         if (blank * 8 > samples) return refuse(Refusal.HOLLOW, false);      // riddled with voids: no
         // A caldera cuts a flat floor and wants even ground; the others grow out of a slope.
-        if (hi - lo > roughAllowed(c.type.excavates(), radius, fitted)) return refuse(Refusal.ROUGH, false);
+        // A large cone is built over the hills round it as the world's own are.
+        if (!large && hi - lo > roughAllowed(c.type.excavates(), radius, fitted)) return refuse(Refusal.ROUGH, false);
         return true;
     }
 }

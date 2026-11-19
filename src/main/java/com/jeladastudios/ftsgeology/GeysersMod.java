@@ -83,9 +83,15 @@ public class GeysersMod {
         // SERVER, not COMMON: every setting decides what the world does, and SERVER configs are synced
         // to clients on join. The file lives in <world>/serverconfig/fts_geology.toml; a file in the
         // instance's defaultconfigs/ folder is copied into each new world.
-        ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, GeyserConfig.SPEC, "fts_geology.toml");
-        // The gases' settings, beside it in the same folder.
-        ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, com.jeladastudios.ftsgeology.gas.GasConfig.SPEC, "fts_geology-gases.toml");
+        // The fun edition keeps them in memory at their defaults, with no file to change them by (FunEdition).
+        if (FunEdition.ON) {
+            FunEdition.settingsInMemory(GeyserConfig.SPEC);
+            FunEdition.settingsInMemory(com.jeladastudios.ftsgeology.gas.GasConfig.SPEC);
+        } else {
+            ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, GeyserConfig.SPEC, "fts_geology.toml");
+            // The gases' settings, beside it in the same folder.
+            ModLoadingContext.get().registerConfig(ModConfig.Type.SERVER, com.jeladastudios.ftsgeology.gas.GasConfig.SPEC, "fts_geology-gases.toml");
+        }
         // The player's own sound and sky settings, on their machine.
         ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, com.jeladastudios.ftsgeology.config.ClientConfig.SPEC, "fts_geology-client.toml");
         // and a screen for them behind the mod list's Config button.

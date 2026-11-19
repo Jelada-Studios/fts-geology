@@ -273,6 +273,14 @@ public final class OreOutcrops {
 
     // === Generation ==========================================================
 
+    /**
+     * Whether the fun edition leaves a body out (FunEdition): ore only where the ground is volcanic, so a gold reef in
+     * old country is not laid; a porphyry, the ore of a volcanic arc's roots, is.
+     */
+    static boolean funSkips(Body b) {
+        return com.jeladastudios.ftsgeology.FunEdition.ON && b.kind == Kind.REEF;
+    }
+
     public static int generate(WorldGenLevel level, ChunkPos cp) {
         ServerLevel world = level.getLevel();
         if (!active(world)) return 0;
@@ -280,7 +288,7 @@ public final class OreOutcrops {
         for (int cx = Math.floorDiv(c.x0 - BODY_REACH, CELL); cx <= Math.floorDiv(c.x0 + 15 + BODY_REACH, CELL); cx++) {
             for (int cz = Math.floorDiv(c.z0 - BODY_REACH, CELL); cz <= Math.floorDiv(c.z0 + 15 + BODY_REACH, CELL); cz++) {
                 Body b = body(world, cx, cz);
-                if (b == null || !c.reaches(b.x, b.z, b.reach())) continue;
+                if (b == null || !c.reaches(b.x, b.z, b.reach()) || funSkips(b)) continue;
                 if (c.holds(b.x, b.z)) {
                     Diagnostics.info("Ore body: {} at {} {} {}, {}", b.kind == Kind.PORPHYRY ? "porphyry copper" : "gold quartz reef",
                             b.x, b.ground, b.z, b.kind == Kind.PORPHYRY ? (int) (b.radius * 2) + " blocks across"
@@ -294,7 +302,7 @@ public final class OreOutcrops {
         for (int cx = Math.floorDiv(c.x0 - BODY_REACH - SLOPE, CELL); cx <= Math.floorDiv(c.x0 + 15 + BODY_REACH + SLOPE, CELL); cx++) {
             for (int cz = Math.floorDiv(c.z0 - BODY_REACH - SLOPE, CELL); cz <= Math.floorDiv(c.z0 + 15 + BODY_REACH + SLOPE, CELL); cz++) {
                 Body b = body(world, cx, cz);
-                if (b == null || !c.reaches(b.x, b.z, b.reach() + SLOPE)) continue;
+                if (b == null || !c.reaches(b.x, b.z, b.reach() + SLOPE) || funSkips(b)) continue;
                 slopes(c, b);
             }
         }
