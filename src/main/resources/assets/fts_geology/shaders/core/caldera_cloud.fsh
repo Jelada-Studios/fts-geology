@@ -888,7 +888,8 @@ void main() {
     warpNow = vec3(0.0);
     footprint = 0.0;
     vec3 ray = normalize(worldRay);
-    float far = 60.0;
+    // With no depth known (the sky), as far as a caldera's column can be seen: it is drawn from anywhere in the world.
+    float far = 400.0;
     if (Pass == 3 || Pass == 4) {
         // At the screen's own size, apart from the half-size ash: in that its derivatives and edges came out in rows.
         // Each pixel reads its own depth texel, no filtering, no derivatives.
@@ -1120,6 +1121,8 @@ void main() {
             // at a little over half the rate (the lofting clouds over it as the rest of the cloud), so it keeps its
             // own darker brown against the fogged land. A real fog closing in (gameFog) covers it as before.
             float hazeRate = 0.00006 * (1.0 - 0.45 * lowWeight * (1.0 - smoothstep(0.15, 0.5, p.y - groundY)));
+            // The haze lies low: a column standing kilometres up over it is seen from far further off than the land.
+            hazeRate *= mix(1.0, 0.25, smoothstep(1000.0, 6000.0, (p.y - groundY) * UnitBlocks));
             c = mix(c, haze, max(1.0 - exp(-at * UnitBlocks * hazeRate), gameFog(at)));
             float alpha = 1.0 - exp(-d * SIGMA * seg);
             colour += c * alpha * transmittance;

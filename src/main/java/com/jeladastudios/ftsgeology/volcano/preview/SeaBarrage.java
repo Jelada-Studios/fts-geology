@@ -1,6 +1,6 @@
 package com.jeladastudios.ftsgeology.volcano.preview;
 
-import com.jeladastudios.ftsgeology.FunEdition;
+import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.network.ModNetwork;
 import com.jeladastudios.ftsgeology.network.VolcanoBombPacket;
@@ -33,11 +33,11 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * The fun edition's danger at sea ({@link FunEdition}): players out on the open sea, swimming or aboard a ship (a boat,
+ * Danger at sea (seaEruptions): players out on the open sea, swimming or aboard a ship (a boat,
  * Small Ships' ships, anything they ride), now and then find a volcanic island near them erupting as a Plinian eruption
  * does -- or, with no island near, a new volcano breaking the surface of the sea, as Surtsey did in 1963 -- and while it
  * goes on, besides the eruption's own bombs, bombs come down on the way each of them is going: just ahead of where they
- * will be, or beside them, never on them, so a ship under way has to steer through the splashes.
+ * will be, beside them, and now and then on them, so a ship under way has to steer through the splashes.
  *
  * <p>A bomb is aimed from where the player will be when it lands, worked out from how fast and which way they have been
  * moving (read from their place, not their motion, so a ship the client steers is read as well as a swimmer). It is
@@ -53,23 +53,26 @@ public final class SeaBarrage {
 
     /** How often players are looked at, ticks; how long one has to be out at sea before an eruption may come. */
     static final int LOOK = 200, AT_SEA_FOR = 600;
-    /** The chance at each look, once due, that an eruption begins round a player out at sea. */
-    static final double CHANCE = 1.0 / 12.0;
+    /** Ticks after the half minute at sea the eruption comes, at most: a moment drawn for each stay at sea, not a dice
+     * thrown at every look, so a voyage that is long enough always meets one. */
+    static final int DUE_SPREAD = 3600;
     /** Ticks after one eruption at sea ends before another may begin. */
     static final long GAP = 24000;
     /** How near a volcanic island has to be to be the one that erupts, blocks; a new one rises this far out otherwise. */
-    static final int ISLAND_REACH = 1800, NEW_NEAR = 650, NEW_FAR = 1000;
+    static final int ISLAND_REACH = 2500, NEW_NEAR = 900, NEW_FAR = 1600;
     /** How far from the vent players are aimed at, blocks. */
-    static final int AIM_REACH = 2200;
+    static final int AIM_REACH = 3000;
     /** Ticks between the bombs aimed at one player, at least and at most. */
     static final int AIM_EVERY = 80, AIM_SPREAD = 80;
     /** Seconds after the main blast the aimed bombs begin, and before the scene's end they stop. */
     static final int AIM_FROM = 20, AIM_UNTIL = 90;
     /** How far ahead of or beside a player's coming place a bomb lands, blocks: never nearer than the least. */
     static final double LEAST = 7.0, AHEAD = 18.0, BESIDE = 16.0;
-    /** One bomb in {@link #GRAZE_ONE_IN} comes nearer, {@link #GRAZE} blocks at the least: close enough to rock a ship. */
-    static final int GRAZE_ONE_IN = 6;
-    static final double GRAZE = 4.0;
+    /**
+     * Of the bombs aimed at a player, the share that comes down on their coming place itself (within {@link #ON_THEM}
+     * blocks), and the share that grazes them, {@link #GRAZE} blocks off; the rest land ahead or beside.
+     */
+    static final double HIT_SHARE = 0.25, GRAZE_SHARE = 0.15, ON_THEM = 2.0, GRAZE = 4.0;
     /** The blast of a bomb coming down, as an explosion's power; it breaks no blocks. */
     static final float BLAST = 3.0f;
     /** A new vent's open sea: its own floor this far under the sea at least, and round it this much of the sea floor. */
@@ -78,7 +81,7 @@ public final class SeaBarrage {
     /** Where each player was, and how fast they have been going (blocks a tick), and since when they have been at sea. */
     static final class Track {
         double x, y, z, vx, vz;
-        long seen = -1, seaSince = -1, nextAim;
+        long seen = -1, seaSince = -1, nextAim, dueAt;
     }
 
     /** An eruption begun at sea: its vent, and the tick its scene began. */
@@ -99,7 +102,7 @@ public final class SeaBarrage {
 
     @SubscribeEvent
     public static void onLevelTick(TickEvent.LevelTickEvent event) {
-        if (!FunEdition.ON || event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)
+        if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)
                 || !Level.OVERWORLD.equals(level.dimension())) return;
         long now = level.getGameTime();
         strike(level, now);
@@ -114,11 +117,11 @@ public final class SeaBarrage {
             } else {
                 aimAll(level, b, now);
             }
-        } else if (now % LOOK == 0 && !searching && now - lastEnd >= GAP) {
+        } else if (now % LOOK == 0 && !searching && now - lastEnd >= GAP && GeyserConfig.SEA_ERUPTIONS.get()
+                && GeyserConfig.VOLCANO_ERUPTIONS.get()) {
             for (ServerPlayer p : level.players()) {
                 Track t = TRACKS.get(p.getUUID());
-                if (t == null || t.seaSince < 0 || now - t.seaSince < AT_SEA_FOR) continue;
-                if (level.random.nextDouble() >= CHANCE) continue;
+                if (t == null || t.seaSince < 0 || now < t.dueAt) continue;
                 begin(level, p, null);
                 break;
             }
@@ -146,7 +149,10 @@ public final class SeaBarrage {
             t.seen = now;
             boolean sea = atSea(level, root) && !p.isSpectator();
             if (!sea) t.seaSince = -1;
-            else if (t.seaSince < 0) t.seaSince = now;
+            else if (t.seaSince < 0) {
+                t.seaSince = now;
+                t.dueAt = now + AT_SEA_FOR + level.random.nextInt(DUE_SPREAD + 1);
+            }
         }
     }
 
@@ -204,7 +210,7 @@ public final class SeaBarrage {
                     } else {
                         // No island near and no open sea round: none this time, another look in five minutes.
                         lastEnd = level.getGameTime() - GAP + 6000;
-                        if (source != null) source.sendFailure(Component.translatable("fun.fts_geology.sea_barrage.no_sea"));
+                        if (source != null) source.sendFailure(Component.translatable("fts_geology.sea_eruption.no_sea"));
                         return;
                     }
                     // The island is left whole: its summit is not blown off at sea.
@@ -213,8 +219,8 @@ public final class SeaBarrage {
                     logged = 0;
                     GeysersMod.LOGGER.info("Eruption at sea at {} ({}), near {}", origin, site != null ? "an island" : "a new vent",
                             player.getName().getString());
-                    Component told = Component.translatable(site != null ? "fun.fts_geology.sea_barrage.island"
-                            : "fun.fts_geology.sea_barrage.new").withStyle(net.minecraft.ChatFormatting.GOLD);
+                    Component told = Component.translatable(site != null ? "fts_geology.sea_eruption.island"
+                            : "fts_geology.sea_eruption.new").withStyle(net.minecraft.ChatFormatting.GOLD);
                     for (ServerPlayer p : level.players()) {
                         if (p.distanceToSqr(origin.getX(), p.getY(), origin.getZ()) <= (double) AIM_REACH * AIM_REACH) {
                             p.sendSystemMessage(told);
@@ -228,10 +234,11 @@ public final class SeaBarrage {
     }
 
     /**
-     * Where a new volcano may rise out at sea near a player: to one side of their way, 650 to 1400 blocks out, over sea
+     * Where a new volcano may rise out at sea near a player: to one side of their way, some way out, over sea
      * floor well under the water, with open sea round it to a kilometre ({@link #OPEN_LAND_MOST} of sixteen points on
      * land at most), so its current runs over the water rather than over a coast someone lives on. Read from the
      * generator, loaded or not; null if no place will do. Off the server thread.
+     * Tried at 900 to 1600 blocks out first, then further.
      */
     static BlockPos openSea(ServerLevel level, int px, int pz, double heading, java.util.Random rng) {
         int sea = level.getSeaLevel();
@@ -293,8 +300,10 @@ public final class SeaBarrage {
         now.z = root.getZ();
         now.vx = t.vx;
         now.vz = t.vz;
-        double[] spot = target(now, ticks, r.nextDouble(), r.nextDouble(), r.nextDouble(),
-                r.nextInt(GRAZE_ONE_IN) == 0 ? GRAZE : LEAST);
+        double roll = r.nextDouble();
+        double[] spot = roll < HIT_SHARE
+                ? onThem(now, ticks, r.nextDouble(), r.nextDouble())
+                : target(now, ticks, r.nextDouble(), r.nextDouble(), r.nextDouble(), roll < HIT_SHARE + GRAZE_SHARE ? GRAZE : LEAST);
         double tx = spot[0], tz = spot[1];
         int bx = (int) Math.floor(tx), bz = (int) Math.floor(tz);
         double ty = level.hasChunk(bx >> 4, bz >> 4)
@@ -352,6 +361,12 @@ public final class SeaBarrage {
             z = off < 1e-6 ? cz + uz * least : cz + (z - cz) * k;
         }
         return new double[]{x, z};
+    }
+
+    /** A bomb on a player's coming place itself, within {@link #ON_THEM} blocks of it. */
+    static double[] onThem(Track t, int ticks, double a, double b) {
+        double ang = a * Math.PI * 2, r = ON_THEM * Math.sqrt(b);
+        return new double[]{t.x + t.vx * ticks + Math.cos(ang) * r, t.z + t.vz * ticks + Math.sin(ang) * r};
     }
 
     /**
@@ -412,16 +427,15 @@ public final class SeaBarrage {
 
     @SubscribeEvent
     public static void onCommands(RegisterCommandsEvent event) {
-        if (!FunEdition.ON) return;
-        event.getDispatcher().register(Commands.literal("geology").requires(FunEdition::op)
+        event.getDispatcher().register(Commands.literal("geology").requires(com.jeladastudios.ftsgeology.command.CommandAccess::op)
                 .then(Commands.literal("seabarrage").executes(ctx -> {
                     ServerPlayer p = ctx.getSource().getPlayerOrException();
                     if (!(p.level() instanceof ServerLevel level) || !Level.OVERWORLD.equals(level.dimension())) {
-                        ctx.getSource().sendFailure(Component.translatable("fun.fts_geology.sea_barrage.overworld"));
+                        ctx.getSource().sendFailure(Component.translatable("fts_geology.sea_eruption.overworld"));
                         return 0;
                     }
                     if (searching) {
-                        ctx.getSource().sendFailure(Component.translatable("fun.fts_geology.sea_barrage.wait"));
+                        ctx.getSource().sendFailure(Component.translatable("fts_geology.sea_eruption.wait"));
                         return 0;
                     }
                     begin(level, p, ctx.getSource());

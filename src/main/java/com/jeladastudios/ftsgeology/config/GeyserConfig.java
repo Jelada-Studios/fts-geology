@@ -126,6 +126,8 @@ public final class GeyserConfig {
     public static final ModConfigSpec.BooleanValue VOLCANO_GROUND_BIOME;
     public static final ModConfigSpec.BooleanValue ASHFALL_BURIES_CROPS;  // default ON
     public static final ModConfigSpec.BooleanValue VOLCANO_ERUPTIONS;     // off: volcanoes sleep for good
+    public static final ModConfigSpec.BooleanValue SEA_ERUPTIONS;         // volcanoes erupt at players out at sea (SeaBarrage)
+    public static final ModConfigSpec.BooleanValue COMMANDS_FOR_ALL;      // every player may use /geology (CommandAccess)
     public static final ModConfigSpec.BooleanValue VOLCANO_UNREST;        // swarm, warming springs before an eruption
     public static final ModConfigSpec.IntValue VOLCANO_UNREST_TICKS;
     public static final ModConfigSpec.BooleanValue FISSURE_ERUPTIONS;     // Reykjanes-style events on rifts
@@ -497,6 +499,16 @@ public final class GeyserConfig {
         b.pop();
 
         b.push("volcano");
+        SEA_ERUPTIONS = b
+                .comment("Volcanoes erupt at players out at sea: now and then, after half a minute on the open sea (swimming or",
+                        "aboard a boat or a ship), a volcanic island near them erupts as a Plinian eruption does, or a new volcano",
+                        "breaks the surface out at sea, and its bombs come down on the way they are going: ahead, beside, on them.")
+                .define("seaEruptions", true);
+        COMMANDS_FOR_ALL = b
+                .comment("Every player may use the /geology commands, not only operators: quakes, eruptions, the volcano's",
+                        "placing and the rest. Its replies go to the one who asked only, never to the other operators. A player",
+                        "sees the change when they join again.")
+                .define("geologyCommandsForAll", true);
         VOLCANO_ERUPTIONS = b
                 .comment("Volcanoes erupt. Off, every volcano sleeps for good, the ones already in the world too: no warning",
                         "signs, no eruption, no quake setting one off; they keep their lazy smoke and, with volcanicGas, the gas",
