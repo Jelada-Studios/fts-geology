@@ -1346,9 +1346,10 @@ public final class TerrainCommands {
             else if (mid > 0) middle++;
             else if (out > 0) outerOnly++;
             else none++;
-            each.append(String.format(java.util.Locale.ROOT, " %s %d,%d reach %d: inner %d, middle %d, outer %d, widest %.1f;",
+            each.append(String.format(java.util.Locale.ROOT, " %s %d,%d reach %d: inner %d, middle %d, outer %d, widest %.1f%s;",
                     s.type() == com.jeladastudios.ftsgeology.volcano.VolcanoType.SHIELD ? "shield" : "strato",
-                    s.x(), s.z(), r, in, mid, out, widest));
+                    s.x(), s.z(), r, in, mid, out, widest,
+                    com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.flankSummary(level, s)));
         }
         return String.format(java.util.Locale.ROOT,
                 "cones within %d of %d,%d: %d on land; no river under %d, in the outer fifth only %d, in the middle %d, in the "

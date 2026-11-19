@@ -23,7 +23,8 @@ public enum VolcanoActivity {
             case ISLAND -> type == VolcanoType.SHIELD ? ACTIVE : type == VolcanoType.CALDERA ? DORMANT
                     : roll(seed, x, z, 0.5, 0.3);
             case LAND -> switch (type) {
-                case STRATOVOLCANO -> roll(seed, x, z, 0.5, 0.3);
+                // A rift's stratovolcanoes: Nyiragongo and Hekla alive, Kilimanjaro asleep, Mount Kenya long dead.
+                case STRATOVOLCANO -> VolcanoField.riftStrato(x, z) ? roll(seed, x, z, 0.35, 0.35) : roll(seed, x, z, 0.5, 0.3);
                 case SHIELD -> roll(seed, x, z, 0.6, 0.2);
                 case CALDERA -> roll(seed, x, z, 0.4, 0.45);
                 // A fissure has no vent to seal: it is still erupting or long over.

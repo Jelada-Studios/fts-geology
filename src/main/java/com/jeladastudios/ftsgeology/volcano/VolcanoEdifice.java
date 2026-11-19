@@ -50,10 +50,44 @@ public final class VolcanoEdifice {
         double t = (dist - innerR) / Math.max(1.0, baseR - innerR);
         double seam = seamHeight(c);
         double span = Math.max(0.0, c.baseY - localGround + c.coneHeight - seam);
-        return localGround + span * Math.pow(1.0 - t, c.flankExponent) + seam;
+        return localGround + span * flankShare(c, t, c.x + Math.cos(ang) * dist, c.z + Math.sin(ang) * dist) + seam;
+    }
+
+    /** A rift stratovolcano's profile: the height its shield-like base carries, where its summit cone's foot lies, its curve. */
+    static final double RIFT_BASE_SHARE = 0.40, RIFT_SUMMIT_R = 0.55, RIFT_SUMMIT_POWER = 1.3;
+
+    /**
+     * How far up the cone a column of its flank stands, 0 at the foot to 1 at the rim, {@code t} the way from rim to
+     * foot: the cone's own curve, or for a rift's stratovolcano (RIFT_STRATO) a broad base carrying a steeper summit
+     * cone, as Kibo stands on Kilimanjaro's shield, with its second summit standing where it is higher.
+     */
+    static double flankShare(Ctx c, double t, double px, double pz) {
+        if (!c.rift) return Math.pow(1.0 - t, c.flankExponent);
+        double f = riftShare(t);
+        if (c.twinShare > 0) {
+            double d = Math.hypot(px - c.twinX, pz - c.twinZ);
+            if (d < c.twinR) f = Math.max(f, c.twinShare * Math.pow(1.0 - d / c.twinR, RIFT_SUMMIT_POWER));
+        }
+        return f;
+    }
+
+    /** The rift stratovolcano's profile without its second summit: 1 at the rim, 0 at the foot, falling all the way. */
+    static double riftShare(double t) {
+        double base = RIFT_BASE_SHARE * Math.pow(Math.max(0.0, 1.0 - t), 0.9);
+        double summit = (1.0 - RIFT_BASE_SHARE) * Math.pow(Math.max(0.0, 1.0 - t / RIFT_SUMMIT_R), RIFT_SUMMIT_POWER);
+        return base + summit;
     }
 
     static int coneTargetY(Ctx c, int gx, int gz, int localGround, double dist, double ang) {
+        return coneTargetY(c, gx, gz, localGround, dist, ang, true);
+    }
+
+    /** {@link #coneTargetY} without the cinder cones on the flank (FlankCones): the flank's own top. */
+    static int coneHostY(Ctx c, int gx, int gz, int localGround, double dist, double ang) {
+        return coneTargetY(c, gx, gz, localGround, dist, ang, false);
+    }
+
+    private static int coneTargetY(Ctx c, int gx, int gz, int localGround, double dist, double ang, boolean cones) {
         if (c.coneHeight <= 0) return Integer.MIN_VALUE;
         double baseR = coneRadius(c, ang);
         double innerR = craterEdge(c, ang);
@@ -74,7 +108,7 @@ public final class VolcanoEdifice {
             return CraterLake.top(lakeOf(c), gx, gz, s, bowl);
         }
         double t = (dist - innerR) / Math.max(1.0, baseR - innerR);
-        double frac = Math.pow(1.0 - t, c.flankExponent);
+        double frac = flankShare(c, t, gx, gz);
         // Roughness fades out at the rim so the edge still meets the apron cleanly.
         double rough = surfaceNoise(c, gx, gz) * Math.min(3.0, 1.0 + c.coneHeight * 0.02) * (1.0 - t);
         // Ridges and gullies down the flank, gone at the rim and at the foot.
@@ -82,6 +116,10 @@ public final class VolcanoEdifice {
         // From this column's own ground, so a volcano on a hill does not become a plateau.
         double seam = seamHeight(c);
         double span = Math.max(0.0, c.baseY - localGround + c.coneHeight - seam);
+        // The cinder cones on the flank (FLANK_CONES) stand on it; without any the sum is rounded as it always was.
+        if (cones && FlankCones.of(c).length > 0) {
+            return (int) Math.round(FlankCones.top(c, gx, gz, localGround + span * frac + seam + rough + ridges));
+        }
         return localGround + (int) Math.round(span * frac + seam + rough + ridges);
     }
 
@@ -298,6 +336,7 @@ public final class VolcanoEdifice {
         }
         int target = coneTargetY(c, gx, gz, base, dist, ang);
         if (target == Integer.MIN_VALUE) return;
+        int coneGround = base;
         // A channel cut in the ground under the cone is under the cone: laid from its cut bed the flank kept its dent, a
         // dry river's course going nowhere.
         if (coneOverRivers) {
@@ -305,7 +344,14 @@ public final class VolcanoEdifice {
             if (whole > base) {
                 target = coneTargetY(c, gx, gz, whole, dist, ang);
                 if (target == Integer.MIN_VALUE) return;
+                coneGround = whole;
             }
+        }
+        // How far a cinder cone on the flank (FLANK_CONES) raises this column over the flank's own top, and which cone.
+        int coneLift = 0, coneIndex = -1;
+        if (FlankCones.of(c).length > 0) {
+            coneIndex = FlankCones.at(c, gx, gz);
+            if (coneIndex >= 0) coneLift = Math.max(0, target - coneHostY(c, gx, gz, coneGround, dist, ang));
         }
         // A river under the cone keeps its course through the flank in a gorge (GORGES): its channel is not built over,
         // and beside it the flank is held down to the gorge's walls, which show the cone's beds; its floor is gravel.
@@ -406,11 +452,15 @@ public final class VolcanoEdifice {
         if (!worldgen && !underWater) TerrainProbe.clearVegetation(level, gx, ground, gz, 3);
         // A flow is a skin: only the top course is crust.
         boolean flow = !underWater && flowAt(c, ang, dist);
+        // A summit flow runs round a flank cone standing over it, not over it; the cone's own tongue is laid.
+        if (flow && coneLift > 1 && !FlankCones.tongue(c, gx, gz)) flow = false;
         for (int y = ground + 1; y <= target; y++) {
             BlockState rock = coneRock(rng, c, gx, y, gz);
+            if (coneLift > 0 && y > target - coneLift) rock = FlankCones.body(FlankCones.of(c)[coneIndex], gx, y, gz);
             if (y == target) {
                 if (underWater) rock = seaBed(rng, gx, gz, surface - target, 1.0, rock);
                 else if (flow) rock = flowRock(c);
+                else if (coneLift > 0) rock = coneSkin(level, rng, c, gx, y, gz, coneIndex, coneLift, rock);
                 else if (c.type == VolcanoType.STRATOVOLCANO) rock = shoreSkin(level, rng, gx, y, gz, stratoSurface(rng, c, gx, y, gz, rock));
                 else if (c.type == VolcanoType.SHIELD) rock = shoreSkin(level, rng, gx, y, gz, shieldSurface(rng, c, gx, y, gz, rock));
                 if (worldgen && !underWater) rock = craterSkin(c, gx, gz, y, dist, ang, rock);
@@ -557,12 +607,23 @@ public final class VolcanoEdifice {
         }
     }
 
+    /** The top of a column a flank cone stands over (FLANK_CONES): the cone's skin over the flank's at the flank's height. */
+    private static BlockState coneSkin(LevelAccessor level, RandomSource rng, Ctx c, int gx, int y, int gz, int index,
+                                       int lift, BlockState rock) {
+        double h = (y - lift - c.baseY) / (double) Math.max(1, c.coneHeight);
+        BlockState host = c.type == VolcanoType.STRATOVOLCANO ? stratoSkin(rng, c, gx, gz, h, rock)
+                : c.type == VolcanoType.SHIELD ? shieldSkin(rng, c, gx, gz, h, rock) : rock;
+        return shoreSkin(level, rng, gx, y, gz, FlankCones.skin(c, index, gx, gz, lift, host));
+    }
+
     /**
      * Is this column inside one of the frozen lava flows down the flanks? A pure function of bearing and
      * distance, so it drapes over the cone whatever order the columns are built in. Narrow near the vent
      * and widening at the toe, like an a'a flow.
      */
     static boolean flowAt(Ctx c, double ang, double dist) {
+        // The youngest flank cone's tongue, out of its breach (FLANK_CONES).
+        if (FlankCones.tongue(c, ang, dist)) return true;
         if (c.flows == 0) return false;
         // The crater is molten, not crusted; its own lava is placed by the summit step.
         if (dist < c.craterR * 0.9 || dist > c.flowReach) return false;

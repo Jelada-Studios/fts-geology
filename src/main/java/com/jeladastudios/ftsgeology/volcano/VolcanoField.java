@@ -70,6 +70,7 @@ public final class VolcanoField {
         /** The language key naming what this is: a stratovolcano, a shield island, an atoll. */
         public String kindKey() {
             String t = type.name().toLowerCase(java.util.Locale.ROOT);
+            if (setting == VolcanoSetting.LAND && type == VolcanoType.STRATOVOLCANO && riftStrato(x, z)) return t + "_rift";
             return switch (setting) {
                 case LAND -> t;
                 case ISLAND -> t + "_island";
@@ -504,6 +505,35 @@ public final class VolcanoField {
      * fields alone say, not the sample's own boundary: two and a half kilometres behind the trench the nearest
      * boundary is often another one. Elsewhere by the plate sample, as before.
      */
+    /**
+     * The band a rift's stratovolcanoes stand in, blocks from its axis (times the world's horizontal scale): on the
+     * shoulder, past the graben's walls, as Kilimanjaro and Mount Kenya stand beside the East African rift.
+     */
+    static final double RIFT_SHOULDER_MIN = 760.0, RIFT_SHOULDER_MAX = 1500.0;
+    /** How far a rift stratovolcano's apron keeps from the rift's axis, blocks: past the trough's heat (TROUGH_FAR 150). */
+    static final double RIFT_AXIS_CLEAR = 174.0;
+    /** The chance a try on a rift's shoulder is a stratovolcano (one per cell at most). */
+    static final double RIFT_STRATO_TRY = 0.12;
+
+    /**
+     * Whether a large stratovolcano planned at this point is a rift's (RIFT_STRATO): a relief world's own belts, no arc
+     * or graben under it (an arc's volcano stands where the arc is), and a rift's shoulder band, with the rift still
+     * there (not past a junction where it fades). A pure function of the place, so the plan, its activity, its footprint
+     * and the far view all agree on it.
+     */
+    public static boolean riftStrato(int x, int z) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_STRATO)
+                || !com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) return false;
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.graben(x, z) >= BELT_ON
+                || com.jeladastudios.ftsgeology.worldgen.relief.Relief.arc(x, z) >= BELT_ON) return false;
+        PlateSample r = com.jeladastudios.ftsgeology.worldgen.relief.Relief.rift(x, z);
+        if (r == null || r.beyond() > 0) return false;
+        double h = com.jeladastudios.ftsgeology.tectonics.GeologyParams.current().horizontal();
+        double d = r.faultDistance();
+        return d >= RIFT_SHOULDER_MIN * h && d <= RIFT_SHOULDER_MAX * h;
+    }
+
     static FaultType beltAt(PlateSample s, int x, int z) {
         if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
             if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.graben(x, z) >= BELT_ON) return FaultType.DIVERGENT;
@@ -673,12 +703,21 @@ public final class VolcanoField {
             if (s != null && !nearNamed(s)) return new Cell(s, refused);
         }
 
+        boolean riftTried = false;
         for (int i = 0; i < TRIES; i++) {
             int x = minX + (int) (rand01(hash(seed, i, 1, 0x71A1L)) * span);
             int z = minZ + (int) (rand01(hash(seed, i, 2, 0x71A2L)) * span);
             PlateSample s = TectonicMap.sampleCached(level, x, z);
             FaultType belt = beltAt(s, x, z);
-            if (belt == null) continue;
+            if (belt == null) {
+                // A try on a rift's shoulder may be a stratovolcano of the rift (RIFT_STRATO), one per cell at most.
+                if (!riftTried && riftStrato(x, z) && rand01(hash(seed, i, 7, 0x51A7EL)) < RIFT_STRATO_TRY) {
+                    riftTried = true;
+                    Site site = SiteCheck.checkRift(level, x, z, seed, refused, minX, minZ, maxX, maxZ, structures);
+                    if (site != null && !nearNamed(site)) return new Cell(site, refused);
+                }
+                continue;
+            }
             VolcanoType type = switch (belt) {
                 // A quarter of the arc volcanoes have blown their tops off, as at Crater Lake or Aso.
                 case CONVERGENT_SUBDUCTION -> rand01(hash(seed, i, 4, 0xCA2DL)) < 0.25

@@ -45,6 +45,13 @@ public enum VolcanoType {
         RING_FAULT
     }
 
+    /**
+     * A small volcano's rift rule (RIFT_STRATO): the graben over which it is a fissure (near the axis, with its crack,
+     * lakes and springs), from which it is the rift's, the share of those that are stratovolcanoes, and the arc over
+     * which a small one is a stratovolcano.
+     */
+    static final double SMALL_RIFT_AXIS = 0.85, SMALL_RIFT_GRABEN = 0.30, SMALL_RIFT_STRATO = 0.18, SMALL_ARC = 0.20;
+
     /** Picks the shape that belongs to this location, with a little variation inside each setting. */
     public static VolcanoType forLocation(ServerLevel level, int x, int z, int magnitude,
                                           RandomSource rng) {
@@ -52,6 +59,16 @@ public enum VolcanoType {
         if (hot.strength() > 0.0) {
             // A really large hotspot volcano has usually emptied its chamber at least once.
             return (magnitude >= 16 && rng.nextInt(3) == 0) ? CALDERA : SHIELD;
+        }
+        // In a relief world from RIFT_STRATO, by the world's own belts, as the large ones: a fissure near a rift's axis,
+        // now and then a stratovolcano out on its valley floor, a stratovolcano on an arc.
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIFT_STRATO)
+                && com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
+            double graben = com.jeladastudios.ftsgeology.worldgen.relief.Relief.graben(x, z);
+            if (graben > SMALL_RIFT_AXIS) return FISSURE;
+            if (graben >= SMALL_RIFT_GRABEN) return rng.nextDouble() < SMALL_RIFT_STRATO ? STRATOVOLCANO : FISSURE;
+            if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.arc(x, z) >= SMALL_ARC) return STRATOVOLCANO;
         }
         PlateSample s = TectonicMap.sample(level, x, z);
         return switch (s.faultType()) {
