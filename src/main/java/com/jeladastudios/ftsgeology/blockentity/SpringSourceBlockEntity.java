@@ -214,13 +214,19 @@ public class SpringSourceBlockEntity extends BlockEntity {
         // the ground it failed on has changed.
         if (be.resiteAfterQuake(server)) return;
 
-        if (be.dormant && be.retryAt != 0 && server.getGameTime() >= be.retryAt) {
+        if (be.retryAt != 0 && server.getGameTime() >= be.retryAt) {
             be.retryAt = 0;
-            be.dormant = false;
-            be.resitedFor = be.retryResite;
+            // Only for the quake it gave up on, still remembered and still its last answer: after a restart the zone is
+            // gone, and a pool woken then was dug out at its level before the quake. The check is given back, so the
+            // quake is answered again by resiteAfterQuake on the next one.
+            if (be.dormant && be.resitedFor == be.retryQuake && QuakeQuiet.released(server, be.siteX(), be.siteZ()) == be.retryQuake) {
+                be.dormant = false;
+                be.resitedFor = be.retryResite;
+                com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} tries again after its quake ({} of {})",
+                        be.siteX(), be.siteZ(), be.retries, QUAKE_RETRIES);
+            }
             be.setChanged();
-            com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} tries again after its quake ({} of {})",
-                    be.siteX(), be.siteZ(), be.retries, QUAKE_RETRIES);
+            return;
         }
         if (be.dormant) return;
         if (be.adoptOldSave(server)) return;
@@ -500,6 +506,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
             resitedFor = quake;
             // The ring it is set against stays as it was: a block the ground moved, let go now, still counts when the
             // next quake moves it another, or a run of quakes a block each would leave the pool standing over the ground.
+            farView(level);
             com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} rebuilt after a quake, same level",
                     siteX(), siteZ());
             setChanged();
@@ -522,7 +529,8 @@ public class SpringSourceBlockEntity extends BlockEntity {
         }
         resitedFor = quake;
         if (form) ringAsBuilt(level, ring);
-        com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} re-sited after a quake: ground moved {} blocks",
+        farView(level);
+            com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} re-sited after a quake: ground moved {} blocks",
                 siteX(), siteZ(), moved);
         setChanged();
         return true;
@@ -540,10 +548,11 @@ public class SpringSourceBlockEntity extends BlockEntity {
         resitedFor = quake;
         // A fault through the pool: the ring stands at two levels, and the one its median gave would not hold a pool.
         // The other side's level is tried (round 267).
-        if (form && trySides(level, ring)) return true;
+        if (form && Math.abs(target - datumY) > 1 && trySides(level, ring)) return true;
         // On a volcano's own rock the basin is not cut back in: on a young cone that took half the cone away.
         boolean onRock = com.jeladastudios.ftsgeology.volcano.VolcanoSummit.standsOnVolcanicRock(level, siteX(), siteZ());
         if (!onRock && HotSpringShape.restoreBasin(level, poolCells, waterLine()) && applyStage(level, stage)) {
+            farView(level);
             com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} restored its basin after a quake", siteX(), siteZ());
             // Back at its own level: the ring keeps the reading it had there, so a ground that did move is followed next time.
             setChanged();
@@ -552,6 +561,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
         int old = datumY;
         datumY = target;
         if (datumY != old && applyStage(level, stage)) {
+            farView(level);
             com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} followed the ground after a quake: {} blocks",
                     siteX(), siteZ(), datumY - old);
             if (form) ringAsBuilt(level, ring);
@@ -573,6 +583,13 @@ public class SpringSourceBlockEntity extends BlockEntity {
         return true;
     }
 
+    /** The chunks a pool rebuilt after a quake writes, drawn again in Distant Horizons' far view. */
+    private void farView(ServerLevel level) {
+        int reach = Math.max(HotSpringShape.radiusFor(Math.max(1, stage)) * 2 + 16,
+                HotSpringShape.springForm() ? com.jeladastudios.ftsgeology.worldgen.SpringForm.WRITE_REACH : 0);
+        com.jeladastudios.ftsgeology.compat.dh.QuakeFarView.markAround(level, siteX(), siteZ(), reach);
+    }
+
     /**
      * For a ring a fault split in two (SpringForm.splitSides): the pool built at the level of the side its median did not
      * give, then of the other, within the quake's shift cap; true if one held. The datum is put back if none did.
@@ -588,7 +605,8 @@ public class SpringSourceBlockEntity extends BlockEntity {
             datumY = Mth.clamp(old + (side - ref), old - QUAKE_DATUM_SHIFT, old + QUAKE_DATUM_SHIFT);
             if (datumY != old && applyStage(level, stage)) {
                 ringAsBuilt(level, side);
-                com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{}: a fault split its ground ({} and {}); built on the side at {}, {} blocks",
+                farView(level);
+            com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{}: a fault split its ground ({} and {}); built on the side at {}, {} blocks",
                         siteX(), siteZ(), sides[0], sides[1], side, datumY - old);
                 setChanged();
                 return true;

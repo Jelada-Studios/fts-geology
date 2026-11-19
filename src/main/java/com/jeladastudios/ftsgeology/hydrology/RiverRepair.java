@@ -216,10 +216,11 @@ public final class RiverRepair {
             if (full && (com.jeladastudios.ftsgeology.quake.QuakeQuiet.isQuiet(level, cx * 16 + 8, cz * 16 + 8)
                     || (com.jeladastudios.ftsgeology.quake.Weathering.pendingNear(level, cx * 16 + 8, cz * 16 + 8, 24)
                     && waitedLess(level, key)))) {
+                // Its plan asked for meanwhile, so the river is laid as soon as the wait is up.
+                if (PLANS.get(key) == null) ask(key, cx, cz, level.getSeaLevel());
                 if (moved) queue.add(key);                            // the settling is not done here yet
                 continue;
             }
-            WAIT_SINCE.remove(key);
             Plan plan = PLANS.get(key);
             // Round a player, a chunk with none of the rivers' water in it or beside it has nothing to keep: the network
             // is not asked about it. A drained stretch still fills, from its ends inwards.
@@ -229,7 +230,10 @@ public final class RiverRepair {
                 if (moved) queue.add(key);                            // back when the network has answered
                 continue;
             }
-            if (full) done(level, key);
+            if (full) {
+                done(level, key);
+                WAIT_SINCE.remove(key);
+            }
             if (plan == DRY) continue;
             lay(level, chunk, plan, full);
             CHUNKS.increment();
@@ -242,7 +246,7 @@ public final class RiverRepair {
 
     /** Whether a chunk has waited on the settling round it for less than quakeRepairWaitSeconds. */
     private static boolean waitedLess(ServerLevel level, long key) {
-        long now = level.getServer().getTickCount();
+        long now = level.getGameTime();
         if (!WAIT_SINCE.containsKey(key)) {
             if (WAIT_SINCE.size() > REMEMBERED) WAIT_SINCE.clear();
             WAIT_SINCE.put(key, now);
@@ -776,5 +780,6 @@ public final class RiverRepair {
         MOVED.clear();
         KEEP.clear();
         DRIED.clear();
+        WAIT_SINCE.clear();
     }
 }

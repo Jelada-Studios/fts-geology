@@ -311,6 +311,9 @@ public final class SurfaceCatchUp {
         Job(ServerLevel level) {
             this.level = level;
             data = store(level);
+            // What was not FULL may be by now (a pre-generator ran, a player went by): read again in each run, or a run
+            // started on fresh ground turned every target down at once and was marked stuck.
+            NOT_FULL.clear();
             // The caches hold one dimension's chunks.
             if (!level.dimension().equals(cacheDim)) {
                 FULL_SEEN.clear();

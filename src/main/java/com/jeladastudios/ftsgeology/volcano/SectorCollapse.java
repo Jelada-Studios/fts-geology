@@ -144,9 +144,12 @@ public final class SectorCollapse {
         Breach b = c.breach;
         double dx = gx - c.x, dz = gz - c.z;
         double u = dx * b.cos + dz * b.sin, v = -dx * b.sin + dz * b.cos;
-        // Cheap reject: behind the back wall and far to the side the profile stands.
-        if (u < -(b.headR + 40) || Math.abs(v) > half(b, Math.max(u, 0)) + 60 + MARGIN_WOBBLE * c.scale) return profile;
+        // Cheap reject: behind the back wall and far to the side the profile stands. As far out as the highest wall can
+        // reach before it meets the flank, scaled with the mountain: a fixed margin left a cliff behind the headwall of a
+        // scaled cone.
         double s = c.scale;
+        double out = (DEPTH_MAX * c.coneHeight + TALUS_H * s) / WALL_SLOPE + (WALL_WANDER + WALL_ROUGH + TALUS_W) * s + BRINK + 2;
+        if (u < -(b.headR + out) || Math.abs(v) > half(b, Math.max(u, 0)) + out + MARGIN_WOBBLE * s) return profile;
         double e = edge(c, b, gx, gz, u, v) + WALL_ROUGH * VolcanoEdifice.surfaceNoise(c, gx + 733, gz - 733);
         double f = floor(b, u) + FLOOR_ROLL * s * ValueNoise.noise(gx - b.salt, gz + b.salt * 3, 23.0 * s);
         double wall = e > 0 ? f + TALUS_H * s * Math.max(0.0, 1.0 - e / (TALUS_W * s))
@@ -155,10 +158,11 @@ public final class SectorCollapse {
         if (domeV > 0) domeV += 1.5 * ValueNoise.noise(gx + 71 + b.salt, gz - 71, 5.0);
         double cut = smoothMin(profile, wall + domeV, BRINK);
         cut = Math.max(cut, localGround + VolcanoEdifice.seamHeight(c));
-        // The deposit on the amphitheatre's lower floor, inside its walls only (none on their faces).
-        if (e > 0 && u >= b.lobeStartU) {
+        // The deposit on the amphitheatre's lower floor, inside its walls only (none on their faces): lobe() fades it at
+        // the walls' line the same way for the cone and the apron beyond its foot.
+        if (u >= b.lobeStartU) {
             double[] lobe = lobe(c, gx, gz);
-            if (lobe != null) cut += lobe[1] * Mth.clamp(e / (TALUS_W * s), 0.0, 1.0);
+            if (lobe != null) cut += lobe[1];
         }
         return (int) Math.round(cut);
     }
@@ -201,8 +205,9 @@ public final class SectorCollapse {
         double u = dx * b.cos + dz * b.sin, v = -dx * b.sin + dz * b.cos;
         if (u < b.lobeStartU) return null;
         double r = Math.hypot(dx, dz);
-        double ang = Math.atan2(dz, dx);
-        double toe = b.lobeEndR + TOE_WOBBLE * s * ValueNoise.noise((int) Math.round(ang * 160) + b.salt, 0, 9.0);
+        // By the bearing from the lobe's own axis, which never wraps (the lobe lies ahead of the vent).
+        double rel = Math.atan2(v, u);
+        double toe = b.lobeEndR + TOE_WOBBLE * s * ValueNoise.noise((int) Math.round(rel * 160) + b.salt, 0, 9.0);
         if (r > toe) return null;
         double width = (u < b.footU ? half(b, u) : half(b, b.footU) + (u - b.footU) * Math.tan(Math.toRadians(LOBE_SPREAD)))
                 + MARGIN_WOBBLE * s * ValueNoise.noise((int) Math.round(u) + b.salt * 3, 17, 11.0);
@@ -216,7 +221,13 @@ public final class SectorCollapse {
         if (rim < LEVEE_W * s) sheet += LEVEE * w * Math.sin(Math.PI * rim / (LEVEE_W * s));
         double down = Mth.clamp((u - b.lobeStartU) / Math.max(1.0, b.lobeEndR - b.lobeStartU), 0.0, 1.0);
         double hum = hummock(c, b, gx, gz, down);
-        return new double[]{w, Math.round(sheet + w * hum)};
+        // On the cone and just past its foot, held inside the amphitheatre's walls (none on their faces), easing out to
+        // the lobe's own width past the foot: the cone's and the apron's columns lay it by the same edge.
+        double hold = smooth((u - b.footU) / (20.0 * s));
+        double inWalls = Mth.clamp(edge(c, b, gx, gz, u, v) / (TALUS_W * s), 0.0, 1.0);
+        double lateral = Mth.lerp(hold, inWalls, 1.0);
+        if (lateral <= 0) return null;
+        return new double[]{w * lateral, Math.round((sheet + w * hum) * lateral)};
     }
 
     private static double smooth(double t) {
@@ -334,7 +345,8 @@ public final class SectorCollapse {
                 if (d > 2.6) continue;
                 int x = c.x + dx, z = c.z + dz;
                 int ground = com.jeladastudios.ftsgeology.worldgen.TerrainProbe.groundY(level, x, z);
-                for (int y = Math.min(ground, g - 2) + 1; y < g - 1; y++) {
+                if (ground == Integer.MIN_VALUE) ground = g - 2;
+                for (int y = Math.max(Math.min(ground, g - 2), g - 64) + 1; y < g - 1; y++) {
                     VolcanoSummit.setRock(level, new net.minecraft.core.BlockPos(x, y, z), Blocks.BASALT.defaultBlockState());
                 }
                 net.minecraft.core.BlockPos p = new net.minecraft.core.BlockPos(x, g, z);

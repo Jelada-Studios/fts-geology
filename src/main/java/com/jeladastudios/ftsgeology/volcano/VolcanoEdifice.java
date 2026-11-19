@@ -471,6 +471,8 @@ public final class VolcanoEdifice {
         boolean flow = !underWater && flowAt(c, ang, dist);
         // A summit flow runs round a flank cone standing over it, not over it; the cone's own tongue is laid.
         if (flow && coneLift > 1 && !FlankCones.tongue(c, gx, gz)) flow = false;
+        // The lost summit's flows are gone with it (SECTOR_COLLAPSE).
+        if (flow && c.breach != null && (target < unbroken - 1 || SectorCollapse.inBand(c, gx, gz))) flow = false;
         for (int y = ground + 1; y <= target; y++) {
             BlockState rock = coneRock(rng, c, gx, y, gz);
             if (coneLift > 0 && y > target - coneLift) rock = FlankCones.body(FlankCones.of(c)[coneIndex], gx, y, gz);

@@ -271,6 +271,13 @@ public final class VolcanoBuilder {
         return c;
     }
 
+    /** Where a site's vent will stand once built: its summit, or for a lost flank its dome's top (SECTOR_COLLAPSE). */
+    public static int ventHeight(ServerLevel level, VolcanoField.Site site) {
+        Ctx c = fieldCtx(level, site);
+        if (c == null || c.breach == null) return site.summitY();
+        return (int) Math.round(c.breach.floorY0() + c.breach.domeH());
+    }
+
     /** Whether a site's volcano has lost a flank (SECTOR_COLLAPSE): its Plinian eruption then cuts no second crater. */
     public static boolean breached(ServerLevel level, VolcanoField.Site site) {
         Ctx c = fieldCtx(level, site);
@@ -361,6 +368,19 @@ public final class VolcanoBuilder {
             if (shown != null) {
                 var key = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(shown.getBlock());
                 face = key == null ? null : key.toString();
+            }
+        }
+        // A flank cone's scoria (FLANK_CONES), as the chunks lay it over a grassed flank.
+        if (face == null && FlankCones.of(c).length > 0) {
+            int index = FlankCones.at(c, x, z);
+            if (index >= 0) {
+                int host = coneHostY(c, x, z, ground, dist, ang);
+                var shown = FlankCones.skin(c, index, x, z, Math.max(0, top - host),
+                        net.minecraft.world.level.block.Blocks.GRASS_BLOCK.defaultBlockState());
+                if (!shown.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK)) {
+                    var key = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(shown.getBlock());
+                    face = key == null ? null : key.toString();
+                }
             }
         }
         return new MapCone(top, crater, lake, bare, false, DormantCrater.applies(c), iced, face);
