@@ -28,6 +28,10 @@ mixin {
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
+// MixinExtras (MIT), packed inside the jar: Forge 1.20.1 does not bring it, and its injectors let two mods change the
+// same call in turn where a plain redirect would leave one of them out. Forge loads the newest copy any mod packs.
+jarJar.enable()
+
 minecraft {
     mappings channel: 'official', version: '1.20.1'
     // Opens vanilla's surface rule context to the lithology rule; see the file for exactly what.
@@ -60,6 +64,10 @@ repositories {
 dependencies {
     minecraft 'net.minecraftforge:forge:1.20.1-47.2.0'
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+    compileOnly(annotationProcessor('io.github.llamalad7:mixinextras-common:0.4.1'))
+    implementation(jarJar('io.github.llamalad7:mixinextras-forge:0.4.1')) {
+        jarJar.ranged(it, '[0.4.1,)')
+    }
     // The API of the Distant Horizons the mod is tested with (3.3.2); a copy in libs/ is used when there is one.
     def dhApi = file('libs/DistantHorizonsApi-7.2.0.jar')
     compileOnly dhApi.exists() ? files(dhApi) : 'maven.modrinth:DistantHorizonsApi:7.2.0'
@@ -84,6 +92,18 @@ dependencies {
 tasks.named('test') {
     useJUnitPlatform()
 }
+
+// The jar with MixinExtras inside is the one that ships, under the plain name; the jar without it is set aside.
+tasks.named('jar') {
+    archiveClassifier = 'slim'
+    destinationDirectory = layout.buildDirectory.dir('slim')
+}
+tasks.named('jarJar') {
+    archiveClassifier = ''
+    from('LICENSE') { rename { 'LICENSE_fts_geology' } }
+    finalizedBy 'reobfJarJar'
+}
+reobf { jarJar {} }
 
 tasks.named('jar') {
     // The licence goes with the jar, as the GPL asks of whoever passes the mod on.
