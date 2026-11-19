@@ -50,7 +50,9 @@ public final class SectorCollapse {
     /** The floor under the old summit at the vent, as a share of the cone's height; its curve down the axis. */
     static final double DEPTH_MIN = 0.50, DEPTH_MAX = 0.62, FLOOR_POWER = 0.7;
     /** Wall: blocks up per block out (about 65 degrees); the talus fan at its foot, high and wide (times the scale). */
-    static final double WALL_SLOPE = 2.2, TALUS_H = 5, TALUS_W = 9;
+    static final double WALL_SLOPE = 1.2, TALUS_H = 5, TALUS_W = 9;
+    /** Gullies down the walls: how far their notches cut in, blocks (times the scale), and how far apart they lie. */
+    static final double GULLY = 3.5, GULLY_SCALE = 11.0;
     /** How softly the walls meet the flank at their brink, and how much the wall's line wanders, blocks. */
     static final double BRINK = 4.0, WALL_ROUGH = 2.5;
     /**
@@ -118,22 +120,47 @@ public final class SectorCollapse {
 
     /** {@link #inside}, with the walls' line wandering in bays and spurs: what the skin and the gorge go by too. */
     static double edge(Ctx c, Breach b, double gx, double gz, double u, double v) {
-        return inside(b, u, v) + WALL_WANDER * c.scale
-                * ValueNoise.noise((int) Math.floor(gx) + b.salt * 5, (int) Math.floor(gz) - b.salt * 5, WANDER_SCALE * c.scale);
+        int x = (int) Math.floor(gx), z = (int) Math.floor(gz);
+        // Bays and spurs over tens of blocks, and gullies cut down the face a dozen blocks apart.
+        return inside(b, u, v) + WALL_WANDER * c.scale * ValueNoise.noise(x + b.salt * 5, z - b.salt * 5, WANDER_SCALE * c.scale)
+                + GULLY * c.scale * Math.abs(ValueNoise.noise(x - b.salt * 7, z + b.salt * 3, GULLY_SCALE * c.scale));
     }
 
-    /** The dome's height over the floor at a point, 0 off it (talus skirt included). */
+    /**
+     * The dome's height over the floor at a point, 0 off it: a steep-sided, flat-topped lobe of stiff lava, its outline
+     * lobed, a few spines standing out of its top and a shallow pit in its middle where the vent is, and round it the
+     * talus it sheds at the angle of repose (about 35 degrees). Not a smooth cylinder: St Helens' dome was a heap of
+     * lobes and blocks.
+     */
     static double dome(Breach b, double u, double v) {
         if (b.domeR <= 0) return 0.0;
-        double q = Math.hypot(u, v) / b.domeR;
-        if (q >= DOME_SKIRT) return 0.0;
-        if (q < 1.0) {
-            double top = b.domeH * Math.sqrt(Math.max(0.0, 1.0 - Math.pow(q, 2.5)));
-            double skirt = 0.25 * b.domeH * (DOME_SKIRT - q) / (DOME_SKIRT - 1.0);
-            return Math.max(top, skirt);
+        double r = Math.hypot(u, v), a = Math.atan2(v, u);
+        double lobe = 1.0 + 0.22 * Math.sin(3 * a + b.salt) + 0.12 * Math.sin(5 * a + b.salt * 0.7);
+        double ra = b.domeR * lobe;
+        double talus = DOME_TALUS_H * b.domeH - DOME_REPOSE * (r - DOME_TALUS_AT * ra);
+        double h = Math.max(0.0, Math.min(DOME_TALUS_H * b.domeH, talus));
+        double q = r / ra;
+        if (q < 1.0) h = Math.max(h, b.domeH * Math.sqrt(1.0 - q * q * q));
+        if (h <= 0) return 0.0;
+        // The pit the vent sits in.
+        double pit = DOME_PIT * ra;
+        if (r < pit) {
+            double t = r / pit;
+            h -= DOME_PIT_DEPTH * b.domeH * (1.0 - t * t);
         }
-        return 0.25 * b.domeH * (DOME_SKIRT - q) / (DOME_SKIRT - 1.0);
+        // Spines of solid lava pushed up through its top.
+        for (int k = 0; k < 3; k++) {
+            double sa = b.salt * 0.37 + k * 2.1, sr = (0.35 + 0.15 * k) * ra;
+            double d = Math.hypot(u - Math.cos(sa) * sr, v - Math.sin(sa) * sr);
+            if (d < DOME_SPINE_R) h = Math.max(h, b.domeH + DOME_SPINE_H * (1.0 - d / DOME_SPINE_R) * (1.0 - 0.3 * k));
+        }
+        return h;
     }
+
+    /** The dome's talus: how high on it (share of its height), from how far in (share of its radius), at what rise. */
+    static final double DOME_TALUS_H = 0.45, DOME_TALUS_AT = 0.85, DOME_REPOSE = 0.7;
+    /** The vent's pit: its radius (share of the dome's) and depth (share of its height); the spines' radius and height. */
+    static final double DOME_PIT = 0.28, DOME_PIT_DEPTH = 0.3, DOME_SPINE_R = 3.0, DOME_SPINE_H = 6.0;
 
     /**
      * The top of a cone column with the breach cut into it and the avalanche's deposit laid on its lower floor, given
@@ -155,7 +182,7 @@ public final class SectorCollapse {
         double wall = e > 0 ? f + TALUS_H * s * Math.max(0.0, 1.0 - e / (TALUS_W * s))
                 : f + TALUS_H * s + WALL_SLOPE * (-e);
         double domeV = dome(b, u, v);
-        if (domeV > 0) domeV += 1.5 * ValueNoise.noise(gx + 71 + b.salt, gz - 71, 5.0);
+        if (domeV > 0) domeV += 2.0 * ValueNoise.noise(gx + 71 + b.salt, gz - 71, 4.0);
         double cut = smoothMin(profile, wall + domeV, BRINK);
         cut = Math.max(cut, localGround + VolcanoEdifice.seamHeight(c));
         // The deposit on the amphitheatre's lower floor, inside its walls only (none on their faces): lobe() fades it at
@@ -337,32 +364,71 @@ public final class SectorCollapse {
      * cannot run out down the dome; natural blocks over it cleared. Its crater for the core is the pool.
      */
     static void seatVent(net.minecraft.server.level.ServerLevel level, Ctx c) {
-        int g = com.jeladastudios.ftsgeology.worldgen.TerrainProbe.groundY(level, c.x, c.z);
-        if (g == Integer.MIN_VALUE) g = (int) Math.round(c.breach.floorY0());
-        for (int dx = -3; dx <= 3; dx++) {
-            for (int dz = -3; dz <= 3; dz++) {
-                double d = Math.sqrt(dx * dx + dz * dz);
-                if (d > 2.6) continue;
-                int x = c.x + dx, z = c.z + dz;
-                int ground = com.jeladastudios.ftsgeology.worldgen.TerrainProbe.groundY(level, x, z);
-                if (ground == Integer.MIN_VALUE) ground = g - 2;
-                for (int y = Math.max(Math.min(ground, g - 2), g - 64) + 1; y < g - 1; y++) {
-                    VolcanoSummit.setRock(level, new net.minecraft.core.BlockPos(x, y, z), Blocks.BASALT.defaultBlockState());
-                }
-                net.minecraft.core.BlockPos p = new net.minecraft.core.BlockPos(x, g, z);
-                VolcanoSummit.setRock(level, p.below(), Blocks.BASALT.defaultBlockState());
-                if (d <= 1.5) {
-                    VolcanoSummit.setRock(level, p, Blocks.LAVA.defaultBlockState());
-                    c.molten.add(p);
-                } else {
-                    VolcanoSummit.setRock(level, p, Blocks.BLACKSTONE.defaultBlockState());
-                    VolcanoSummit.setRock(level, p.above(), Blocks.BLACKSTONE.defaultBlockState());
-                }
-                for (int y = g + (d <= 1.5 ? 1 : 2); y <= g + 4; y++) VolcanoSummit.clearNatural(level, new net.minecraft.core.BlockPos(x, y, z));
+        // The pool lies in the dome's pit (or on the amphitheatre's floor): at the lowest ground of its own cells, its
+        // outline wandering, the ground round it only built up where it stands lower than the pool, never raised over it.
+        int r0 = 4;
+        int[][] ground = new int[2 * r0 + 1][2 * r0 + 1];
+        int level0 = Integer.MAX_VALUE;
+        for (int dx = -r0; dx <= r0; dx++) {
+            for (int dz = -r0; dz <= r0; dz++) {
+                int g = com.jeladastudios.ftsgeology.worldgen.TerrainProbe.groundY(level, c.x + dx, c.z + dz);
+                ground[dx + r0][dz + r0] = g;
+                if (g != Integer.MIN_VALUE && poolAt(c, dx, dz)) level0 = Math.min(level0, g);
             }
         }
-        c.vent = new net.minecraft.core.BlockPos(c.x, g, c.z);
+        if (level0 == Integer.MAX_VALUE) level0 = (int) Math.round(c.breach.floorY0());
+        int L = level0;
+        for (int dx = -r0; dx <= r0; dx++) {
+            for (int dz = -r0; dz <= r0; dz++) {
+                int x = c.x + dx, z = c.z + dz;
+                int g = ground[dx + r0][dz + r0];
+                if (g == Integer.MIN_VALUE) g = L - 1;
+                boolean pool = poolAt(c, dx, dz);
+                boolean rim = !pool && (poolAt(c, dx + 1, dz) || poolAt(c, dx - 1, dz) || poolAt(c, dx, dz + 1) || poolAt(c, dx, dz - 1));
+                if (!pool && !rim) continue;
+                // Solid under the pool and its rim down to the ground, so no lava runs out under them.
+                for (int y = Math.max(g - 2, L - 6); y < L; y++) {
+                    net.minecraft.core.BlockPos q = new net.minecraft.core.BlockPos(x, y, z);
+                    if (!level.getBlockState(q).isSolid()) VolcanoSummit.setRock(level, q, Blocks.BASALT.defaultBlockState());
+                }
+                net.minecraft.core.BlockPos p = new net.minecraft.core.BlockPos(x, L, z);
+                if (pool) {
+                    VolcanoSummit.setRock(level, p.below(), Blocks.BASALT.defaultBlockState());
+                    VolcanoSummit.setRock(level, p, Blocks.LAVA.defaultBlockState());
+                    c.molten.add(p);
+                    for (int y = L + 1; y <= Math.max(L + 3, g); y++) VolcanoSummit.clearNatural(level, new net.minecraft.core.BlockPos(x, y, z));
+                } else if (g < L) {
+                    // A rim cell lower than the pool: built up to the pool's level and no higher.
+                    for (int y = g + 1; y <= L; y++) VolcanoSummit.setRock(level, new net.minecraft.core.BlockPos(x, y, z), Blocks.BLACKSTONE.defaultBlockState());
+                }
+            }
+        }
+        // The ground round a pool of lava is too warm to keep snow: bare rock a few blocks out.
+        for (int dx = -WARM_R; dx <= WARM_R; dx++) {
+            for (int dz = -WARM_R; dz <= WARM_R; dz++) {
+                if (dx * dx + dz * dz > WARM_R * WARM_R || poolAt(c, dx, dz)) continue;
+                int g = com.jeladastudios.ftsgeology.worldgen.TerrainProbe.groundY(level, c.x + dx, c.z + dz);
+                if (g == Integer.MIN_VALUE) continue;
+                for (int y = g; y <= g + 2; y++) {
+                    net.minecraft.core.BlockPos q = new net.minecraft.core.BlockPos(c.x + dx, y, c.z + dz);
+                    net.minecraft.world.level.block.state.BlockState s = level.getBlockState(q);
+                    if (s.is(Blocks.SNOW)) level.setBlock(q, Blocks.AIR.defaultBlockState(), 2);
+                    else if (s.is(Blocks.SNOW_BLOCK) || s.is(Blocks.POWDER_SNOW)) VolcanoSummit.setRock(level, q, Blocks.BLACKSTONE.defaultBlockState());
+                }
+            }
+        }
+        c.vent = new net.minecraft.core.BlockPos(c.x, L, c.z);
         c.coreCraterR = 2;
+    }
+
+    /** How far round the vent the ground is too warm for snow, blocks. */
+    static final int WARM_R = 7;
+
+    /** Whether a cell round the vent is the pool's: an outline wandering between one and three blocks out. */
+    static boolean poolAt(Ctx c, int dx, int dz) {
+        double r = Math.hypot(dx, dz), a = Math.atan2(dz, dx);
+        double edge = 2.2 + 0.7 * Math.sin(2 * a + c.breach.salt()) + 0.4 * Math.sin(3 * a - c.breach.salt() * 0.3);
+        return r <= edge;
     }
 
     /** For the cone survey and the core: the breach's bearing in degrees east of north-ish (atan2 of z, x), or NaN. */
