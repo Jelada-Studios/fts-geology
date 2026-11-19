@@ -59,6 +59,8 @@ public final class Isolation {
     static final int JOIN = 2 * REACH + 1;
     /** How high over an isolator a building is lifted with it at the most; anything over that stays. */
     static final int LIFT_HEIGHT = 96;
+    /** The most columns one lifted building may have; a larger one stays where it is, its ground with it. */
+    static final int LIFT_COLUMNS = 1024;
     /** Block changes made in moving the blocks: no neighbour updates, no drops, the clients told. */
     private static final int FLAGS = 2 | 16 | 32;
 
@@ -172,8 +174,8 @@ public final class Isolation {
     }
 
     /**
-     * The isolators, put into the buildings they carry together: two are one building when their patches touch and they
-     * stand within a few blocks of the same height. Pure.
+     * The isolators, put into the buildings they carry together: two are one building when their patches touch, at any
+     * height (a terrace's or an upper floor's isolators move with the ones under them, never twice). Pure.
      */
     static List<LongList> groups(long[] isolators) {
         List<LongList> out = new ArrayList<>();
@@ -188,8 +190,7 @@ public final class Isolation {
                 for (int j = 0; j < isolators.length; j++) {
                     if (taken[j]) continue;
                     long b = isolators[j];
-                    if (Math.abs(BlockPos.getX(a) - BlockPos.getX(b)) <= JOIN && Math.abs(BlockPos.getZ(a) - BlockPos.getZ(b)) <= JOIN
-                            && Math.abs(BlockPos.getY(a) - BlockPos.getY(b)) <= JOIN) {
+                    if (Math.abs(BlockPos.getX(a) - BlockPos.getX(b)) <= JOIN && Math.abs(BlockPos.getZ(a) - BlockPos.getZ(b)) <= JOIN) {
                         taken[j] = true;
                         g.add(b);
                     }
@@ -231,7 +232,9 @@ public final class Isolation {
      * Moves each lifted building with its ground, on the server thread once the rupture has written the rest. The
      * columns of its patch are shifted as one from its lowest isolator up: rising, the ground under it is filled with
      * what it stood on; dropping, it sinks into it. What has contents keeps them, and whoever stands on it moves with
-     * it. A building whose chunks are not all loaded stays as it was, its ground with it.
+     * it. A building whose chunks are not all loaded stays as it was, its ground with it; so does one taller than
+     * {@link #LIFT_HEIGHT} over its lowest isolator or wider than {@link #LIFT_COLUMNS} columns, and one whose
+     * isolators have all been taken away since the quake was planned.
      */
     public static void lift(ServerLevel level, List<Lift> lifts) {
         if (lifts == null) return;
@@ -247,8 +250,15 @@ public final class Isolation {
     private static void liftOne(ServerLevel level, Lift l) {
         int d = l.delta();
         if (d == 0 || l.isolators().length == 0) return;
-        LongArrayList group = new LongArrayList(l.isolators());
+        LongArrayList group = new LongArrayList();
+        for (long p : l.isolators()) {
+            BlockPos at = BlockPos.of(p);
+            if (level.getChunkSource().getChunkNow(at.getX() >> 4, at.getZ() >> 4) == null) return;
+            if (level.getBlockState(at).getBlock() instanceof com.jeladastudios.ftsgeology.block.SeismicIsolatorBlock) group.add(p);
+        }
+        if (group.isEmpty()) return;
         LongSet cols = footprint(group);
+        if (cols.size() > LIFT_COLUMNS) return;
         int base = base(group);
         int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
         for (long k : cols) {
@@ -262,12 +272,18 @@ public final class Isolation {
             }
         }
         if (base + d <= level.getMinBuildHeight() + 1 || base + LIFT_HEIGHT + d >= level.getMaxBuildHeight() - 1) return;
+        // Too tall to move whole: it stays, rather than be cut through.
+        for (long k : cols) {
+            int x = (int) k, z = (int) (k >>> 32);
+            LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+            if (chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15) > base + LIFT_HEIGHT) return;
+        }
         int highest = base;
         BlockPos.MutableBlockPos from = new BlockPos.MutableBlockPos(), to = new BlockPos.MutableBlockPos();
         for (long k : cols) {
             int x = (int) k, z = (int) (k >>> 32);
             LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
-            int top = Math.min(chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15), base + LIFT_HEIGHT);
+            int top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15);
             highest = Math.max(highest, top);
             BlockState under = level.getBlockState(from.set(x, base - 1, z));
             if (under.hasBlockEntity() || !under.getFluidState().isEmpty()) under = Blocks.STONE.defaultBlockState();
@@ -284,7 +300,8 @@ public final class Isolation {
         }
         // Whoever stands on it rides with it.
         AABB box = new AABB(minX, base - 1, minZ, maxX + 1, highest + 3, maxZ + 1);
-        for (Entity e : level.getEntities((Entity) null, box, e -> !e.isPassenger())) {
+        for (Entity e : level.getEntities((Entity) null, box,
+                e -> !e.isPassenger() && cols.contains(key(e.getBlockX(), e.getBlockZ())))) {
             if (e instanceof ServerPlayer sp) sp.teleportTo(level, sp.getX(), sp.getY() + d, sp.getZ(), sp.getYRot(), sp.getXRot());
             else e.setPos(e.getX(), e.getY() + d, e.getZ());
         }
