@@ -1634,9 +1634,10 @@ public final class GeyserConfig {
         TURBINE_GEYSER_FACTOR = b
                 .comment("How many wells at full heat a turbine capping the largest geyser (magnitude 20, an Old Faithful)",
                         "is worth. The smallest geyser (magnitude 5) is worth one; those between, straight between. What",
-                        "it makes also follows the geyser's pressure: nothing under the boil, a fifth at it, all of it once",
-                        "the chamber is at its hottest. A geyser a player built over lava is worth one well whatever its",
-                        "size. 1 makes every geyser worth one well, as before round 276.")
+                        "it makes also follows the geyser's pressure: a fifth at the boil, all of it once the chamber is at",
+                        "its hottest; a geyser the world made never gives less than one well, as every geyser did before",
+                        "round 276. A geyser a player built over lava is worth one well whatever its size, and nothing",
+                        "under the boil. 1 makes every natural geyser worth one well, as before round 276.")
                 .defineInRange("turbineLargestGeyserFactor", 3.0, 1.0, 10.0);
         WELL_PUMP_RATE = b
                 .comment("Millibuckets a tick a well pump lifts at most. What it lifts is also what the rock at its",

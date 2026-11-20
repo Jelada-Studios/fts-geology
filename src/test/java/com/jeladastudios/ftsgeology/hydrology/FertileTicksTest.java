@@ -22,7 +22,7 @@ class FertileTicksTest {
         assertEquals(7.5, FertileTicks.draws(3.0, 3, 20), EPS);
         assertEquals(0.0, FertileTicks.draws(1.0, 3, 20), EPS);
         assertEquals(0.0, FertileTicks.draws(0.5, 3, 20), EPS);
-        assertEquals(256.0, FertileTicks.draws(3.0, 200, 20), EPS);
+        assertEquals(FertileTicks.MOST_DRAWS, FertileTicks.draws(3.0, 200, 20), EPS);
     }
 
     @Test

@@ -52,6 +52,18 @@ public final class TurbineOutput {
     }
 
     /**
+     * How many wells at full heat a geyser sends through a turbine: its size times its steam share. One the world made
+     * ({@code natural}) never gives less than one well, as every geyser gave before round 276, so a turbine already
+     * capping a slow-heating geyser in a played world keeps what it made; its size and steam only add to that. A
+     * player's rig follows its steam alone, and a dead geyser ({@code dead}: buried, retired, switched off) gives none.
+     */
+    public static double geyserShare(double factor, double steam, boolean natural, boolean dead) {
+        if (dead) return 0;
+        double share = Math.max(0, factor) * Math.max(0, steam);
+        return natural ? Math.max(1.0, share) : share;
+    }
+
+    /**
      * How many wells at full heat a geyser of this magnitude is worth: one at the smallest, {@code largest} at the
      * largest, straight between, and clamped to those two outside them.
      */

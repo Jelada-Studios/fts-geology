@@ -583,6 +583,8 @@
   "message.fts_geology.pump.rock.clay": "kil",
   "message.fts_geology.turbine.geyser": "Gayzeri kapatıyor: buharı fışkırmak yerine türbini döndürüyor; gayzer ne kadar büyükse o kadar çok.",
   "message.fts_geology.turbine.geyser_cold": "Altındaki gayzer kaynama noktasının altında: henüz buhar yok.",
+  "message.fts_geology.turbine.geyser_cold_well": "Altındaki gayzer kaynama noktasının altında: ısınana kadar sıradan bir kuyu kadar verir.",
+  "message.fts_geology.turbine.geyser_dead": "Altındaki gayzer ölü (gömülü ya da kapalı): buhar yok.",
   "message.fts_geology.turbine.geyser_size": "Büyüklüğü %s olan gayzer (5 ile 20 arası): tam ısıdaki %s kuyu değerinde, buharı %%%s",
   "message.fts_geology.turbine.spring_stage": "Kuyu bir kaynağın haznesine ulaşıyor: kaynak %s/%s aşamada, büyümüş bir kaynağın gücünün %%%s kadarı",
   "message.fts_geology.turbine.region": "Buranın zemini: en iyi jeotermal zeminin %%%s kadarı",

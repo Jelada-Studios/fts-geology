@@ -214,12 +214,15 @@ public final class FertileTicks {
         Long g = PLAYER_GATES.get(p.getUUID());
         if (g != null && !stale(g, now)) return open(g);
         boolean open = false;
-        int px = p.getBlockX(), py = p.getBlockY(), pz = p.getBlockZ();
+        int px = p.getBlockX(), pz = p.getBlockZ();
         for (int i = -GRID_HALF; i <= GRID_HALF && !open; i++) {
             for (int j = -GRID_HALF; j <= GRID_HALF; j++) {
                 int x = px + i * GRID, z = pz + j * GRID;
                 if (!Loaded.at(level, x, z)) continue;
-                if (VolcanicSoil.rate(level, new BlockPos(x, py, z)) > 1.0) {
+                // At the ground, not the player's own height: biomes are three-dimensional, and a player mining under
+                // a volcanic vineyard would read a cave biome there and shut the gate for the plants above.
+                int gy = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+                if (VolcanicSoil.rate(level, new BlockPos(x, gy, z)) > 1.0) {
                     open = true;
                     break;
                 }
@@ -348,11 +351,16 @@ public final class FertileTicks {
 
     /**
      * Columns of a chunk to try per visit so that bound - 1 extra ticks fall on each column for each of the game's
-     * random ticks: the game gives a block speed / 4096 random ticks a tick, so speed * period / 4096 a visit.
+     * random ticks: the game gives a block speed / 4096 random ticks a tick, so speed * period / 4096 a visit. Held to
+     * {@link #MOST_DRAWS} a visit: at a raised randomTickSpeed the game's own ticks already grow plants fast, and the
+     * bonus falling short there costs less than thousands of columns a tick round every player.
      */
     static double draws(double bound, int speed, int period) {
-        return Math.min(256.0, 256.0 * Math.max(0.0, bound - 1.0) * speed * period / 4096.0);
+        return Math.min(MOST_DRAWS, 256.0 * Math.max(0.0, bound - 1.0) * speed * period / 4096.0);
     }
+
+    /** The most columns of a chunk tried in one visit; the default randomTickSpeed needs under ten. */
+    static final double MOST_DRAWS = 64.0;
 
     /** A whole count with the expectation given: the whole part, and one more with the fraction's chance. */
     static int count(double expected, double roll) {

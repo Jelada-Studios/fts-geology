@@ -151,4 +151,16 @@ class TurbineOutputTest {
             }
         }
     }
+
+    @Test
+    void naturalGeyserNeverUnderOneWell() {
+        assertEquals(1.0, TurbineOutput.geyserShare(3.0, 0.0, true, false), 1e-9);
+        assertEquals(1.0, TurbineOutput.geyserShare(3.0, 0.2, true, false), 1e-9);
+        assertEquals(3.0, TurbineOutput.geyserShare(3.0, 1.0, true, false), 1e-9);
+        assertEquals(1.0, TurbineOutput.geyserShare(1.0, 0.5, true, false), 1e-9);
+        // A player's rig follows its steam alone; a dead geyser gives nothing.
+        assertEquals(0.0, TurbineOutput.geyserShare(1.0, 0.0, false, false), 1e-9);
+        assertEquals(0.5, TurbineOutput.geyserShare(1.0, 0.5, false, false), 1e-9);
+        assertEquals(0.0, TurbineOutput.geyserShare(3.0, 1.0, true, true), 1e-9);
+    }
 }
