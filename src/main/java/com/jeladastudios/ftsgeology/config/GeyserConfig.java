@@ -1387,11 +1387,12 @@ public final class GeyserConfig {
                         "is less fault; a sleepier boundary less often, by its stress. Every stretch keeps its own clock",
                         "(quiet after it breaks, more and more likely to go the longer it holds), and sizes follow",
                         "Gutenberg-Richter up to the boundary's largest. Their shaking is felt as far as a real quake's: a",
-                        "magnitude 5 some hundred kilometres out. At 8: on a boundary a large quake is felt every few game",
-                        "days and shaking that does damage (Mercalli VI) comes about once a month of game days; a",
-                        "thousand blocks off they are felt as often and damage is rarer. The /geology quake command fires",
-                        "one at once.")
-                .defineInRange("quakeRecurrenceDays", 8.0, 0.01, 1000.0);
+                        "magnitude 5 some hundred kilometres out. At 16: on a boundary a large quake is felt every week or so",
+                        "of game days and shaking that does damage (Mercalli VI) comes about once in two months of game",
+                        "days; a thousand blocks off they are felt as often and damage is rarer. 16 since round 276 (8",
+                        "before, which was about three times as often as a real fault zone feels). The /geology quake",
+                        "command fires one at once.")
+                .defineInRange("quakeRecurrenceDays", 16.0, 0.01, 1000.0);
         SMALL_QUAKES = b
                 .comment("Small quakes, magnitude 2.5 to 5, on the boundaries between the larger ones: nothing breaks,",
                         "near the fault they are felt as a faint tremor and a low rumble, and the seismographs record",
@@ -1409,9 +1410,9 @@ public final class GeyserConfig {
                 .comment("How many small quakes there are: at 1, each 256 blocks of a fully stressed boundary has one",
                         "every forty game days in a world of 25 metres a block, and every eighty in the mod's 10-metre tall",
                         "and relief worlds (a sleepier one fewer, by its stress); sizes follow Gutenberg-Richter, most of",
-                        "them small. With the large quakes, a player living on a boundary feels about two quakes an hour",
-                        "of play, a third of them faintly; a thousand blocks off about one and a half.")
-                .defineInRange("smallQuakeRate", 1.0, 0.0, 50.0);
+                        "them small. At 0.5 (since round 276; 1 before), with the large quakes, a player living on a",
+                        "boundary feels about one quake an hour of play, a third of them faintly.")
+                .defineInRange("smallQuakeRate", 0.5, 0.0, 50.0);
         QUAKE_FELT_FLOOR = b
                 .comment("The faintest shaking felt, on the scale where 3 is a light quake felt indoors (Mercalli III):",
                         "between this and 3 a quake is only a faint tremor in the view and a far rumble, with nothing",
@@ -1634,8 +1635,9 @@ public final class GeyserConfig {
         TURBINE_WELL_DEPTH = b
                 .comment("How deep a turbine's well may run, in lengths of well casing. A hot spring's reservoir",
                         "sits thirty to sixty blocks under its pool; a natural geyser's chamber is down near the",
-                        "bottom of the world, out of reach unless this is raised.")
-                .defineInRange("turbineWellMaxDepth", 96, 1, 512);
+                        "bottom of the world. Yellowstone's spring chambers lie some 235 blocks down, so the default (256",
+                        "since round 276; 96 before) reaches them.")
+                .defineInRange("turbineWellMaxDepth", 256, 1, 512);
         TURBINE_GEYSER_FACTOR = b
                 .comment("How many wells at full heat a turbine capping the largest geyser (magnitude 20, an Old Faithful)",
                         "is worth. The smallest geyser (magnitude 5) is worth one; those between, straight between. What",
@@ -2010,16 +2012,18 @@ public final class GeyserConfig {
                         "soil (fts_geology:volcanic_fertile_soil), ripen on volcanic soil: on and round a large volcano,",
                         "in the volcanic highland and geothermal basin biomes, on Yellowstone's caldera, and wherever an",
                         "eruption's ash fell once the ash is two days old (fresh ash smothers a field: crops grow half as",
-                        "often). Warm ground over a geyser basin adds a quarter; never more than 3 times in all.",
-                        "1 grows them as anywhere else. Bone meal is not changed.")
-                .defineInRange("volcanicCropGrowth", 2.0D, 1.0D, 3.0D);
+                        "often). Warm ground over a geyser basin adds a quarter; never more than 4 times in all.",
+                        "1 grows them as anywhere else. Bone meal is not changed. 3 since round 276 (2 before): a world",
+                        "whose config file already holds a value keeps it.")
+                .defineInRange("volcanicCropGrowth", 3.0D, 1.0D, 4.0D);
         VOLCANIC_SOIL_EXTRA_TICKS = b
                 .comment("Plants of other mods that grow in their own random tick and never ask the game's crop event --",
                         "Vinery's grapes, Farm & Charm's lettuce, onions and tomatoes -- get as many more random ticks on",
                         "volcanic soil and the alluvial plain as the two settings above ask, in the chunks round players",
                         "where the soil is rich. Their own rules and Serene Seasons' seasons still apply. Such a plant",
-                        "under a solid roof, a glasshouse too, is not reached and grows at its own pace (plants that ask",
-                        "the crop event are sped up anywhere). Off: only plants that ask the crop event grow faster there.")
+                        "under a solid roof is not reached and grows at its own pace; under a glass roof (up to 16 blocks",
+                        "of glass and air) it is (plants that ask the crop event are sped up anywhere). Off: only plants",
+                        "that ask the crop event grow faster there.")
                 .define("volcanicSoilExtraTicks", true);
         ASH_FERTILISER_CHANCE = b
                 .comment("Volcanic ash used on a crop or a sapling is a weak fertiliser: the chance each handful",

@@ -46,7 +46,8 @@ class FertileTicksTest {
     @Test
     void bound() {
         assertEquals(2.5, FertileTicks.bound(1.5, 2.0), EPS);
-        assertEquals(3.0, FertileTicks.bound(1.5, 3.0), EPS);
+        assertEquals(3.75, FertileTicks.bound(1.5, 3.0), EPS);
+        assertEquals(4.0, FertileTicks.bound(1.5, 4.0), EPS);
         assertEquals(4.0, FertileTicks.bound(4.0, 2.0), EPS);
         assertEquals(1.0, FertileTicks.bound(1.0, 1.0), EPS);
         assertEquals(1.5, FertileTicks.bound(1.5, 1.0), EPS);

@@ -14,8 +14,10 @@ class VolcanicSoilTest {
         assertEquals(2.0, VolcanicSoil.multiplier(2.0, 1.0, false), 1e-12);
         assertEquals(1.5, VolcanicSoil.multiplier(2.0, 0.5, false), 1e-12);
         assertEquals(2.5, VolcanicSoil.multiplier(2.0, 1.0, true), 1e-12);
-        // The most is three, whatever is set and however warm.
-        assertEquals(VolcanicSoil.MOST, VolcanicSoil.multiplier(3.0, 1.0, true), 1e-12);
+        // The default 3 on warm ground: 3.75, under the cap of four.
+        assertEquals(3.75, VolcanicSoil.multiplier(3.0, 1.0, true), 1e-12);
+        // The most is four, whatever is set and however warm.
+        assertEquals(VolcanicSoil.MOST, VolcanicSoil.multiplier(4.0, 1.0, true), 1e-12);
     }
 
     @Test

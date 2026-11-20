@@ -56,7 +56,7 @@ public final class VolcanicSoil {
     private VolcanicSoil() {}
 
     /** Most times as fast a crop grows here, all told. */
-    public static final double MOST = 3.0;
+    public static final double MOST = 4.0;
     /** Warm ground's share on top: a quarter more. */
     static final double WARM = 1.25;
     /** Ash this young, ticks, still smothers a field: two game days. */
