@@ -174,6 +174,20 @@ public class SpringSourceBlockEntity extends BlockEntity {
         return HotSpringShape.waterY(datumY, Math.max(1, stage));
     }
 
+    /**
+     * Tells {@link com.jeladastudios.ftsgeology.heating.SpringHeat} this spring is flowing, for a heat exchanger set in
+     * its pool's floor (round 277): its outlet, water line, pool radius and age. Nothing while it is dormant, drawn dry
+     * by a well or a drought (its last known state: renewal switched off keeps it), boiled off by an eruption, or before
+     * its vent has reached daylight; the record then goes stale and the exchanger cold.
+     */
+    private void noteHeat(ServerLevel level) {
+        if (dormant || dry || !surfaced || outletY == Integer.MIN_VALUE) return;
+        if (com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.boiled(level, siteX(), siteZ())) return;
+        int waterY = datumY != Integer.MIN_VALUE ? waterLine() : outletY;
+        com.jeladastudios.ftsgeology.heating.SpringHeat.spring(level, worldPosition, outletX, outletZ, waterY,
+                HotSpringShape.radiusFor(Math.max(1, stage)), stage, maxStage);
+    }
+
     /** How old a spring this is, 0 before it reaches daylight. */
     public int stage() {
         return stage;
@@ -198,8 +212,11 @@ public class SpringSourceBlockEntity extends BlockEntity {
     public static void serverTick(Level level, BlockPos pos, BlockState state,
                                   SpringSourceBlockEntity be) {
         if (!(level instanceof ServerLevel server)) return;
-        if (!GeyserConfig.SPRING_RENEWAL_ENABLED.get()) return;
         if ((server.getGameTime() + pos.hashCode()) % CHECK_INTERVAL != 0) return;
+        // Before anything that may stop the check short: a heat exchanger in the pool's floor goes by this, and a spring
+        // still flowing through a quake, with renewal switched off or at the edge of the loaded ground is still warm.
+        be.noteHeat(server);
+        if (!GeyserConfig.SPRING_RENEWAL_ENABLED.get()) return;
         // A spring in the ground an eruption boiled off and let down: dry for good, not refilled at its old level.
         if (com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.boiled(server, be.siteX(), be.siteZ())) {
             // Kept with it: when the eruption is no more kept with the world, it does not wake at its old level.

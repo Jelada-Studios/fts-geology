@@ -247,30 +247,14 @@ public class GeothermalTurbineBlockEntity extends BlockEntity implements CrankDr
             geyserDead = geyser.turbineDead();
         }
         if (depth > 0) {
-            double bestSpring = -1;
             // Round the open foot of the string: the block under its last length, and two either way.
-            int fx = worldPosition.getX(), fy = worldPosition.getY() - depth - 1, fz = worldPosition.getZ();
-            for (int dx = -FOOT; dx <= FOOT; dx++) {
-                for (int dy = -FOOT; dy <= FOOT; dy++) {
-                    for (int dz = -FOOT; dz <= FOOT; dz++) {
-                        at.set(fx + dx, fy + dy, fz + dz);
-                        if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, at)) continue;
-                        BlockState s = level.getBlockState(at);
-                        if (isReservoir(s)) found = true;
-                        h += heatOf(s);
-                        // A spring's own chamber: the most grown of the springs in reach counts.
-                        if (s.is(ModBlocks.SPRING_SOURCE.get())
-                                && level.getBlockEntity(at) instanceof SpringSourceBlockEntity src) {
-                            double q = TurbineOutput.springShare(src.stage(), src.maxStage());
-                            if (q > bestSpring) {
-                                bestSpring = q;
-                                springStage = src.stage();
-                                springMax = src.maxStage();
-                                springShare = q;
-                            }
-                        }
-                    }
-                }
+            Foot foot = readFoot(level, worldPosition.getX(), worldPosition.getY() - depth - 1, worldPosition.getZ());
+            h = foot.heat();
+            if (foot.reservoir()) found = true;
+            if (foot.springMax() >= 0) {
+                springStage = foot.springStage();
+                springMax = foot.springMax();
+                springShare = foot.springShare();
             }
         }
         heat = h;
@@ -288,6 +272,46 @@ public class GeothermalTurbineBlockEntity extends BlockEntity implements CrankDr
         if (now != perTick) setChanged();
         perTick = now;
         energy.limit(TurbineOutput.pushLimit(perTick));
+    }
+
+    /**
+     * What the ground round a well's foot holds: the heat of its blocks, whether one of them is a reservoir, and the
+     * most grown of the springs whose chamber it reaches (stage and last stage -1, share 1, where it reaches none).
+     */
+    public record Foot(double heat, boolean reservoir, int springStage, int springMax, double springShare) {}
+
+    /**
+     * Reads the ground round a well's open foot at fx, fy, fz, {@link #FOOT} blocks either way (125 blocks), only in
+     * chunks that are in: what a turbine and a heat exchanger on a well both go by.
+     */
+    public static Foot readFoot(ServerLevel level, int fx, int fy, int fz) {
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        double h = 0, bestSpring = -1, share = 1.0;
+        boolean found = false;
+        int stage = -1, max = -1;
+        for (int dx = -FOOT; dx <= FOOT; dx++) {
+            for (int dy = -FOOT; dy <= FOOT; dy++) {
+                for (int dz = -FOOT; dz <= FOOT; dz++) {
+                    at.set(fx + dx, fy + dy, fz + dz);
+                    if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, at)) continue;
+                    BlockState s = level.getBlockState(at);
+                    if (isReservoir(s)) found = true;
+                    h += heatOf(s);
+                    // A spring's own chamber: the most grown of the springs in reach counts.
+                    if (s.is(ModBlocks.SPRING_SOURCE.get())
+                            && level.getBlockEntity(at) instanceof SpringSourceBlockEntity src) {
+                        double q = TurbineOutput.springShare(src.stage(), src.maxStage());
+                        if (q > bestSpring) {
+                            bestSpring = q;
+                            stage = src.stage();
+                            max = src.maxStage();
+                            share = q;
+                        }
+                    }
+                }
+            }
+        }
+        return new Foot(h, found, stage, max, share);
     }
 
     /** One of the mod's own hot water reservoirs or the ways up from them: what a well has to reach. */
@@ -327,24 +351,45 @@ public class GeothermalTurbineBlockEntity extends BlockEntity implements CrankDr
 
     /** Puts this turbine among those drawing on the ground, or takes it out. */
     private void drawing(ServerLevel level, boolean draws) {
+        drawing(level, worldPosition, draws);
+    }
+
+    /**
+     * Puts a block drawing on the ground at {@code pos} among those that cap a geyser's vent they stand over, or takes
+     * it out: a turbine, and since round 277 a heat exchanger set on a vent.
+     */
+    public static void drawing(ServerLevel level, BlockPos pos, boolean draws) {
         synchronized (PLACED) {
             LongOpenHashSet all = PLACED.computeIfAbsent(level.dimension(), k -> new LongOpenHashSet());
-            if (draws) all.add(worldPosition.asLong());
-            else all.remove(worldPosition.asLong());
+            if (draws) all.add(pos.asLong());
+            else all.remove(pos.asLong());
         }
     }
 
     /** Puts this turbine among those making anything now, which share a reservoir, or takes it out. */
     private void making(ServerLevel level, boolean makes) {
+        making(level, worldPosition, makes);
+    }
+
+    /**
+     * Puts a block at {@code pos} among those making anything now off a well or a geyser, which share a reservoir, or
+     * takes it out: a turbine, and since round 277 a heat exchanger on a well or a geyser's vent.
+     */
+    public static void making(ServerLevel level, BlockPos pos, boolean makes) {
         synchronized (PLACED) {
             LongOpenHashSet all = MAKING.computeIfAbsent(level.dimension(), k -> new LongOpenHashSet());
-            if (makes) all.add(worldPosition.asLong());
-            else all.remove(worldPosition.asLong());
+            if (makes) all.add(pos.asLong());
+            else all.remove(pos.asLong());
         }
     }
 
     /** How many turbines making anything, itself among them, stand near enough to share its reservoir. */
     private int neighbours(ServerLevel level) {
+        return neighbours(level, worldPosition);
+    }
+
+    /** How many of those making anything, the one at {@code pos} among them, stand near enough to share its reservoir. */
+    public static int neighbours(ServerLevel level, BlockPos pos) {
         int n = 0;
         int r2 = SHARE_RADIUS * SHARE_RADIUS;
         synchronized (PLACED) {
@@ -352,7 +397,27 @@ public class GeothermalTurbineBlockEntity extends BlockEntity implements CrankDr
             if (all == null) return 1;
             for (long l : all) {
                 BlockPos p = BlockPos.of(l);
-                if (p.distSqr(worldPosition) <= r2) n++;
+                if (p.distSqr(pos) <= r2) n++;
+            }
+        }
+        return Math.max(1, n);
+    }
+
+    /**
+     * How many of those making anything stand capping one geyser core's vent (the box {@link #capsVent} asks about),
+     * at least one: turbines and heat exchangers on one geyser divide its steam by what it is, not by distance.
+     */
+    public static int makingOver(ServerLevel level, BlockPos core, int mouthY) {
+        int n = 0;
+        synchronized (PLACED) {
+            LongOpenHashSet all = MAKING.get(level.dimension());
+            if (all == null) return 1;
+            for (long l : all) {
+                BlockPos p = BlockPos.of(l);
+                if (Math.abs(p.getX() - core.getX()) <= GeyserCoreBlockEntity.CAP_REACH
+                        && Math.abs(p.getZ() - core.getZ()) <= GeyserCoreBlockEntity.CAP_REACH
+                        && p.getY() >= mouthY - GeyserCoreBlockEntity.CAP_BELOW
+                        && p.getY() <= mouthY + GeyserCoreBlockEntity.CAP_ABOVE) n++;
             }
         }
         return Math.max(1, n);
@@ -482,11 +547,16 @@ public class GeothermalTurbineBlockEntity extends BlockEntity implements CrankDr
 
     private void forget() {
         if (level == null || level.isClientSide) return;
+        forget(level, worldPosition);
+    }
+
+    /** Takes the block at {@code pos} out of those drawing on the ground and making anything: it is gone or unloading. */
+    public static void forget(Level level, BlockPos pos) {
         synchronized (PLACED) {
             LongOpenHashSet all = PLACED.get(level.dimension());
-            if (all != null) all.remove(worldPosition.asLong());
+            if (all != null) all.remove(pos.asLong());
             LongOpenHashSet makes = MAKING.get(level.dimension());
-            if (makes != null) makes.remove(worldPosition.asLong());
+            if (makes != null) makes.remove(pos.asLong());
         }
     }
 

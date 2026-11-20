@@ -165,21 +165,8 @@ public class HotSpringBlockEntity extends BlockEntity {
         return null;
     }
 
-    /** Melts snow layers/blocks, ice, and powder snow within radius - a warm thawed patch. */
+    /** Melts snow layers/blocks, ice, and powder snow within radius - a warm thawed patch ({@link com.jeladastudios.ftsgeology.util.Thaw#box}). */
     private static void thawAround(ServerLevel level, BlockPos center, int r) {
-        // Not where the box (and the blocks round it that a melt updates) runs into ground still loading.
-        for (int sx = -1; sx <= 1; sx += 2) {
-            for (int sz = -1; sz <= 1; sz += 2) {
-                if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, center.getX() + sx * (r + 1), center.getZ() + sz * (r + 1))) return;
-            }
-        }
-        for (BlockPos p : BlockPos.betweenClosed(center.offset(-r, -1, -r), center.offset(r, 2, r))) {
-            BlockState s = level.getBlockState(p);
-            if (s.is(Blocks.SNOW) || s.is(Blocks.SNOW_BLOCK) || s.is(Blocks.POWDER_SNOW) || com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.meltsToAir(s)) {
-                level.setBlock(p.immutable(), Blocks.AIR.defaultBlockState(), 3);
-            } else if (s.is(Blocks.ICE) || s.is(Blocks.FROSTED_ICE) || com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.meltsToWater(s)) {
-                level.setBlock(p.immutable(), Blocks.WATER.defaultBlockState(), 3);
-            }
-        }
+        com.jeladastudios.ftsgeology.util.Thaw.box(level, center, r, -1, 2);
     }
 }

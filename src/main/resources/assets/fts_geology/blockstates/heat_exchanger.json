@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "lit=false": {
+      "model": "fts_geology:block/heat_exchanger"
+    },
+    "lit=true": {
+      "model": "fts_geology:block/heat_exchanger_hot"
+    }
+  }
+}
