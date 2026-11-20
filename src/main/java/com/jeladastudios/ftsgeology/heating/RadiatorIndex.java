@@ -75,8 +75,10 @@ public final class RadiatorIndex {
             Entry e = m.get(pos.asLong());
             if (!mayClaim(e != null, e == null ? NOBODY : e.owner(), e == null ? 0 : e.seen(), owner, now)) return false;
             m.put(pos.asLong(), new Entry((byte) Math.max(1, Math.min(2, heat)), owner, now));
-            // What nobody has said again for a while goes, so a chunk's map does not keep radiators long cold.
-            m.values().removeIf(x -> !fresh(now, x.seen()));
+            // What nobody has said again for a while goes, so a chunk's map does not keep radiators long cold: looked
+            // over only when a radiator is new to the map, not at every radiator's every survey. A stale entry left
+            // till then counts for nothing ({@link #fresh}), and a chunk's whole map goes when it unloads.
+            if (e == null) m.values().removeIf(x -> !fresh(now, x.seen()));
             return true;
         }
     }

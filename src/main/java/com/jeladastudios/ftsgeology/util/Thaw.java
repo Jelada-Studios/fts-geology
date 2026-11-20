@@ -2,13 +2,10 @@ package com.jeladastudios.ftsgeology.util;
 
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
 import com.jeladastudios.ftsgeology.quake.PlayerBuilt;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
-import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -51,7 +48,6 @@ public final class Thaw {
     public static int sample(ServerLevel level, BlockPos center, int r, int dyMin, int dyMax, int n, RandomSource rng) {
         if (r < 0 || n <= 0 || dyMax < dyMin) return 0;
         int span = 2 * r + 1, tall = dyMax - dyMin + 1;
-        Long2ObjectOpenHashMap<LongSet> placed = null;
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
         int reads = 0;
         for (int i = 0; i < n; i++) {
@@ -62,10 +58,8 @@ public final class Thaw {
             reads++;
             boolean air = meltsToAir(s), water = !air && meltsToWater(s);
             if (!air && !water) continue;
-            if (placed == null) placed = new Long2ObjectOpenHashMap<>();
-            LongSet built = placed.computeIfAbsent(ChunkPos.asLong(x >> 4, z >> 4),
-                    k -> PlayerBuilt.inChunk(level, x >> 4, z >> 4));
-            if (built.contains(at.asLong())) continue;
+            // One lookup, not a copy of the chunk's record: a radiator beside an igloo's walls hits them every survey.
+            if (PlayerBuilt.contains(level, at)) continue;
             if (air) {
                 level.setBlock(at.immutable(), Blocks.AIR.defaultBlockState(), 3);
                 continue;

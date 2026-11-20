@@ -41,13 +41,21 @@ public final class Loaded {
     }
 
     /**
-     * Whether the ground within {@code r} blocks of a column may be read (sixteen at most): other mods' blocks answer a
-     * neighbour's change by looking a few blocks further (a moss patch spreading), and a chunk still on its way in there
-     * would hold the server up.
+     * Whether the ground within {@code r} blocks of a column may be read: other mods' blocks answer a neighbour's
+     * change by looking a few blocks further (a moss patch spreading), and a chunk still on its way in there would hold
+     * the server up. Every chunk the square touches is asked, not only its corners: from nine blocks out the square
+     * can span three chunks a side, and the one in the middle of a side would be missed. Four lookups up to eight
+     * blocks out, nine at most up to sixteen.
      */
     public static boolean near(LevelReader level, int x, int z, int r) {
-        return chunk(level, x >> 4, z >> 4) && chunk(level, (x - r) >> 4, (z - r) >> 4) && chunk(level, (x + r) >> 4, (z - r) >> 4)
-                && chunk(level, (x - r) >> 4, (z + r) >> 4) && chunk(level, (x + r) >> 4, (z + r) >> 4);
+        int d = Math.max(0, r);
+        int cx0 = (x - d) >> 4, cx1 = (x + d) >> 4, cz0 = (z - d) >> 4, cz1 = (z + d) >> 4;
+        for (int cx = cx0; cx <= cx1; cx++) {
+            for (int cz = cz0; cz <= cz1; cz++) {
+                if (!chunk(level, cx, cz)) return false;
+            }
+        }
+        return true;
     }
 
     /**

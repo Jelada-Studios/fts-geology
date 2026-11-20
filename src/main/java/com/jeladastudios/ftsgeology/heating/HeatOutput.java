@@ -168,11 +168,42 @@ public final class HeatOutput {
      * breaks the crop on its own tick (nothing to give back: none). Anything else, none.
      */
     public static double outOfSeasonScale(int behaviour) {
+        return outOfSeasonScale(behaviour, false);
+    }
+
+    /**
+     * The same for one crop, {@code unbreakable} where it is in Serene Seasons' {@code unbreakable_infertile_crops}
+     * tag: at 2 the season does not break such a crop but holds it back as at 1, so all its ticks are given back.
+     */
+    public static double outOfSeasonScale(int behaviour, boolean unbreakable) {
         return switch (behaviour) {
             case 0 -> 5.0 / 6.0;
             case 1 -> 1.0;
+            case 2 -> unbreakable ? 1.0 : 0.0;
             default -> 0.0;
         };
+    }
+
+    /**
+     * How many times over a crop's share is given when an exchanger reads only {@code used} of the {@code draws}
+     * columns its radiators' ground is worth in a survey (its own cap): {@code draws / used}, 1 where none were left
+     * out, so a crop in a room of many radiators still grows at the pace of one by a few.
+     */
+    public static double columnBoost(int draws, int used) {
+        if (used <= 0 || draws <= used) return 1.0;
+        return draws / (double) used;
+    }
+
+    /**
+     * The ticks a crop is given for an expected {@code chance} of them (more than one where columns were left out,
+     * {@link #columnBoost}): the whole part, and one more with the chance of what is left, {@code roll} being a random
+     * number from 0 up to 1; never more than {@code most}.
+     */
+    public static int ticks(double chance, double roll, int most) {
+        if (!(chance > 0)) return 0;
+        int whole = (int) Math.floor(chance);
+        int n = whole + (roll < chance - whole ? 1 : 0);
+        return Math.max(0, Math.min(most, n));
     }
 
     /** How many of the radiators at {@code rx, rz} reach the column {@code x, z}, {@code reach} blocks across. */

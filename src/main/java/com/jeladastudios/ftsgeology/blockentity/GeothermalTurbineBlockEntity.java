@@ -6,6 +6,7 @@ import com.jeladastudios.ftsgeology.compat.ElectrodynamicsPower;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.registry.ModBlockEntities;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
+import com.jeladastudios.ftsgeology.util.Stagger;
 import com.jeladastudios.ftsgeology.tectonics.GeothermalSuitability;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
@@ -146,6 +147,8 @@ public class GeothermalTurbineBlockEntity extends BlockEntity implements CrankDr
     private int perTick;
     private int sharing = 1;
     private int nextSurvey;
+    /** Whether it has surveyed since it was loaded: the second survey waits a gap of its own ({@link Stagger}). */
+    private boolean surveyed;
     /** The geyser it caps: its magnitude (0 for none), how many wells its size is worth, and the share of its steam now. */
     private int geyserMagnitude;
     private double geyserFactor = 1.0, geyserSteam;
@@ -168,7 +171,8 @@ public class GeothermalTurbineBlockEntity extends BlockEntity implements CrankDr
     public static void serverTick(Level level, BlockPos pos, BlockState state, GeothermalTurbineBlockEntity be) {
         if (!(level instanceof ServerLevel server)) return;
         if (--be.nextSurvey <= 0) {
-            be.nextSurvey = SURVEY_EVERY;
+            be.nextSurvey = be.surveyed ? SURVEY_EVERY : Stagger.gap(pos.asLong(), SURVEY_EVERY);
+            be.surveyed = true;
             be.survey(server);
         }
         int made = Math.min(be.perTick, CAPACITY - be.energy.getEnergyStored());
@@ -407,26 +411,6 @@ public class GeothermalTurbineBlockEntity extends BlockEntity implements CrankDr
     }
 
     /**
-     * How many of those making anything stand capping one geyser core's vent (the box {@link #capsVent} asks about),
-     * at least one: turbines and heat exchangers on one geyser divide its steam by what it is, not by distance.
-     */
-    public static int makingOver(ServerLevel level, BlockPos core, int mouthY) {
-        int n = 0;
-        synchronized (PLACED) {
-            LongOpenHashSet all = MAKING.get(level.dimension());
-            if (all == null) return 1;
-            for (long l : all) {
-                BlockPos p = BlockPos.of(l);
-                if (Math.abs(p.getX() - core.getX()) <= GeyserCoreBlockEntity.CAP_REACH
-                        && Math.abs(p.getZ() - core.getZ()) <= GeyserCoreBlockEntity.CAP_REACH
-                        && p.getY() >= mouthY - GeyserCoreBlockEntity.CAP_BELOW
-                        && p.getY() <= mouthY + GeyserCoreBlockEntity.CAP_ABOVE) n++;
-            }
-        }
-        return Math.max(1, n);
-    }
-
-    /**
      * Hands stored energy to whatever takes it on its four sides and its top; its foot is the well. Only what is spare
      * leaves: a crankshaft on top takes no FE, and what it asked for is held back for it.
      */
@@ -534,6 +518,7 @@ public class GeothermalTurbineBlockEntity extends BlockEntity implements CrankDr
         super.onLoad();
         if (level == null || level.isClientSide) return;
         nextSurvey = 1;
+        surveyed = false;
     }
 
     @Override

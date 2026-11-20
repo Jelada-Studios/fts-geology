@@ -10,6 +10,7 @@ import com.jeladastudios.ftsgeology.registry.ModBlockEntities;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.tectonics.GeothermalSuitability;
 import com.jeladastudios.ftsgeology.util.Loaded;
+import com.jeladastudios.ftsgeology.util.Stagger;
 import com.jeladastudios.ftsgeology.util.Thaw;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
@@ -38,7 +39,7 @@ import java.util.Locale;
  *       within eight blocks of each other share one reservoir, the turbine's own rule.</li>
  *   <li><b>A geyser's vent.</b> Set where a turbine would cap the geyser ({@link GeyserCoreBlockEntity#under}), it caps
  *       it the same way, even while the geyser is cold, and takes its heat by the geyser's size and steam. Exchangers
- *       and turbines capping one geyser share it.</li>
+ *       and turbines making anything within eight blocks of it share it, the turbine's own rule.</li>
  *   <li><b>What it touches</b>, on its six faces: a hot spring's warm bed or its line's own block, or the pool's water
  *       under its water line (so set in the pool's floor, beside the bed, it takes nothing off the pool's surface); a
  *       steam vent or a mud pot the world made (one a player carried there and set down gives nothing). The best of
@@ -85,6 +86,8 @@ public class HeatExchangerBlockEntity extends BlockEntity {
     private long lastWalk = Long.MIN_VALUE / 2;
     private boolean wantWalk;
     private int nextSurvey = 1;
+    /** Whether it has surveyed since it was loaded: the second survey waits a gap of its own ({@link Stagger}). */
+    private boolean surveyed;
     private boolean counted;
 
     private Source source = Source.NONE;
@@ -115,7 +118,9 @@ public class HeatExchangerBlockEntity extends BlockEntity {
         long now = server.getGameTime();
         if ((now + (pos.asLong() & 7L)) % WALK_GAP == 0 && HeatNetwork.takeDirty(server, pos.asLong())) be.wantWalk = true;
         if (--be.nextSurvey <= 0) {
-            be.nextSurvey = SURVEY_EVERY;
+            // Exchangers loaded on one tick survey together once, then each at its own tick of the five seconds.
+            be.nextSurvey = be.surveyed ? SURVEY_EVERY : Stagger.gap(pos.asLong(), SURVEY_EVERY);
+            be.surveyed = true;
             be.survey(server, state);
         } else if (be.wantWalk && now - be.lastWalk >= WALK_GAP) {
             // A pipe or radiator changed: walk and serve again now, not at the next survey, so a broken pipe's far
@@ -224,7 +229,9 @@ public class HeatExchangerBlockEntity extends BlockEntity {
                     GeyserConfig.BOILING_POINT_C.get(), core.turbineDead(), per);
             source = warmth > 0 ? Source.GEYSER : Source.GEYSER_COLD;
             GeothermalTurbineBlockEntity.making(level, worldPosition, warmth > 0);
-            if (warmth > 0) sharing = GeothermalTurbineBlockEntity.makingOver(level, core.getBlockPos(), core.getVentMouthYRaw());
+            // Shared the turbine's way, by those making anything within eight blocks, so a turbine and an exchanger
+            // count each other alike whichever of them caps the geyser.
+            if (warmth > 0) sharing = GeothermalTurbineBlockEntity.neighbours(level, worldPosition);
             HeatNetwork.READS.addAndGet(reads);
             return;
         }
@@ -276,7 +283,7 @@ public class HeatExchangerBlockEntity extends BlockEntity {
                 }
             }
         }
-        sharing = HeatSources.draw(level, worldPosition.asLong(), warmth > 0 ? key : HeatSources.NONE);
+        sharing = HeatSources.draw(level, worldPosition.asLong(), warmth > 0 ? key : HeatSources.NONE, level.getGameTime());
         HeatNetwork.READS.addAndGet(reads);
     }
 
@@ -328,7 +335,9 @@ public class HeatExchangerBlockEntity extends BlockEntity {
             at[k] = rp;
             states[k] = rs;
             dist[k] = w.distances()[i];
-            was[k] = rs.getValue(RadiatorBlock.LIT);
+            // Hot from this exchanger: its own in the index, or lit with nobody's entry (saved lit, the index empty
+            // after a restart). Not one a higher exchanger keeps hot that this one takes over: the hold is for its own.
+            was[k] = holder == me || (holder == RadiatorIndex.NOBODY && rs.getValue(RadiatorBlock.LIT));
             holders[k] = holder;
             k++;
         }
@@ -352,12 +361,15 @@ public class HeatExchangerBlockEntity extends BlockEntity {
                 if (states[i].getValue(RadiatorBlock.LIT)) level.setBlock(rp, states[i].setValue(RadiatorBlock.LIT, false), RadiatorBlock.FLAGS);
             }
         }
-        // Those it kept hot that are no longer on its network (the pipe broken) or no longer its to keep.
+        // Those it kept hot that are no longer on its network (the pipe broken) or no longer its to keep. Another
+        // exchanger reaching one of them is told at once (map lookups only), so it takes it up within half a second
+        // rather than at its next survey, and the radiator does not go cold for the five seconds between.
         for (long l : hot) {
             if (now2.contains(l)) continue;
             BlockPos rp = BlockPos.of(l);
             RadiatorIndex.remove(level, rp, me);
             reads += coolIfNobodys(level, rp);
+            HeatNetwork.changed(level, rp);
         }
         hot.clear();
         hot.addAll(now2);
@@ -394,13 +406,14 @@ public class HeatExchangerBlockEntity extends BlockEntity {
 
     // === Going ==============================================================
 
-    /** Broken: its radiators go cold now rather than on their own random tick. */
+    /** Broken: its radiators go cold now rather than on their own random tick, and another exchanger may take them. */
     void broken(ServerLevel level) {
         long me = worldPosition.asLong();
         for (long l : hot) {
             BlockPos rp = BlockPos.of(l);
             RadiatorIndex.remove(level, rp, me);
             coolIfNobodys(level, rp);
+            HeatNetwork.changed(level, rp);
         }
         hot.clear();
         forget(level);
@@ -423,6 +436,7 @@ public class HeatExchangerBlockEntity extends BlockEntity {
         super.onLoad();
         // The first survey on the first tick, so a radiator saved lit is not let go cold and lit again.
         nextSurvey = 1;
+        surveyed = false;
     }
 
     @Override
