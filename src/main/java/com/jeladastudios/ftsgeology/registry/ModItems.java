@@ -330,7 +330,7 @@ public final class ModItems {
             () -> new DescribedBlockItem(ModBlocks.HEAT_PIPE.get(), new Item.Properties(), 1));
 
     public static final RegistryObject<Item> RADIATOR = ITEMS.register("radiator",
-            () -> new DescribedBlockItem(ModBlocks.RADIATOR.get(), new Item.Properties(), 2));
+            () -> new DescribedBlockItem(ModBlocks.RADIATOR.get(), new Item.Properties(), 2, "toughasnails"));
 
     public static final RegistryObject<Item> WELL_PUMP = ITEMS.register("well_pump",
             () -> new DescribedBlockItem(ModBlocks.WELL_PUMP.get(), new Item.Properties(), 3, "electrodynamics", "create"));

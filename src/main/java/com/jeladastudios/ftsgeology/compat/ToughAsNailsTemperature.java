@@ -2,6 +2,9 @@ package com.jeladastudios.ftsgeology.compat;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
+import com.jeladastudios.ftsgeology.heating.RadiatorBlock;
+import com.jeladastudios.ftsgeology.heating.RadiatorIndex;
+import com.jeladastudios.ftsgeology.heating.RadiatorWarmth;
 import com.jeladastudios.ftsgeology.util.Loaded;
 import com.jeladastudios.ftsgeology.volcano.preview.VolcanicWinter;
 import com.jeladastudios.ftsgeology.volcano.preview.WinterGate;
@@ -40,6 +43,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
@@ -78,6 +82,14 @@ import java.util.function.Function;
  * not. Tough As Nails asks on the server's thread for the player and its gauge, and on the client's for the
  * thermometer in hand, every frame it is drawn: there the client's own cold where the player stands is used. Any other
  * thread gets the level as it came. With no winter running it is one read of one field.</p>
+ *
+ * <p>A room heated by radiators (round 277, its own switch, {@code heatingToughAsNails}). A third modifier, a player
+ * one registered after the house, so it runs after it: a player in a closed room with a hot radiator in sight within
+ * {@code heatingWarmthReach} is one step warmer, two when the radiator's exchanger has heat to spare, while colder than
+ * neutral and never past warm ({@link RadiatorWarmth}, which also says why the radiator is not in Tough As Nails' own
+ * heater tag). Which radiators are hot near the player comes from the {@link RadiatorIndex}, with no block read; only
+ * when one is near does the look round run (the house's own look, kept on the same cadence), and then a line or two
+ * of sight to the radiator. So with no radiator near and the house off nothing is read at all.</p>
  */
 @Mod.EventBusSubscriber(modid = GeysersMod.MODID)
 public final class ToughAsNailsTemperature {
@@ -97,8 +109,12 @@ public final class ToughAsNailsTemperature {
     private record Api(Object[] levels, Method atPos, Method data, Method level, Method target, Method enabled) {}
 
     private static volatile Api api;
-    /** Whether the volcanic winter is registered with Tough As Nails. */
-    private static volatile boolean winterOn;
+    /** Whether the stone house, the volcanic winter and the heated room are registered with Tough As Nails. */
+    private static volatile boolean houseOn, winterOn, radiatorOn;
+    /** Radiators found near a player whose line of sight is tried, the ample and the nearer first. */
+    static final int SIGHTED = 4;
+    /** How far under and over the player's feet a radiator may be to warm the room: the floor to a high ceiling. */
+    static final int RADIATOR_BELOW = 3, RADIATOR_ABOVE = 3;
     /** Tough As Nails' temperature config and its environmental modifier altitude in it; null if not found (then 50). */
     private static volatile Field altitudeConfig, altitudeValue;
     /** Tough As Nails' own default for its environmental modifier altitude. */
@@ -109,7 +125,10 @@ public final class ToughAsNailsTemperature {
         ServerLevel level;
         long at;
         int x, y, z;
+        /** The stone house: {@link StoneShelter#next}. */
         int state;
+        /** The heated room: {@link RadiatorWarmth#next}. */
+        int heat;
     }
 
     /** Keyed by the player object: a player who respawns is a new one, and the old entry goes with the old object. */
@@ -118,37 +137,65 @@ public final class ToughAsNailsTemperature {
     private static long looks, reads;
 
     /**
-     * Puts the stone house among Tough As Nails' player modifiers, and the volcanic winter among its positional ones,
-     * where it is installed. Common setup.
+     * Puts the stone house and the heated room among Tough As Nails' player modifiers, and the volcanic winter among
+     * its positional ones, where it is installed. Common setup. Each is registered on its own, so that one Tough As
+     * Nails does not take leaves the others; all three need its levels as expected.
      */
     public static void register() {
         if (!ModList.get().isLoaded("toughasnails")) return;
+        Class<?> helper, modifier;
+        Api found;
         try {
-            Class<?> helper = Class.forName("toughasnails.api.temperature.TemperatureHelper");
-            Class<?> modifier = Class.forName("toughasnails.api.temperature.IPlayerTemperatureModifier");
+            helper = Class.forName("toughasnails.api.temperature.TemperatureHelper");
+            modifier = Class.forName("toughasnails.api.temperature.IPlayerTemperatureModifier");
             Class<?> levelType = Class.forName("toughasnails.api.temperature.TemperatureLevel");
             Class<?> temperature = Class.forName("toughasnails.api.temperature.ITemperature");
             Object[] levels = levelType.getEnumConstants();
             String[] names = new String[levels == null ? 0 : levels.length];
             for (int i = 0; i < names.length; i++) names[i] = ((Enum<?>) levels[i]).name();
             if (!StoneShelter.levelsAsExpected(names)) {
-                GeysersMod.LOGGER.warn("Tough As Nails' temperature levels are not as expected ({}); stone houses will not ease them",
+                GeysersMod.LOGGER.warn("Tough As Nails' temperature levels are not as expected ({}); stone houses and radiators will not ease them",
                         String.join(", ", names));
                 return;
             }
-            Api found = new Api(levels,
+            found = new Api(levels,
                     helper.getMethod("getTemperatureAtPos", net.minecraft.world.level.Level.class, BlockPos.class),
                     helper.getMethod("getTemperatureData", Player.class),
                     temperature.getMethod("getLevel"), temperature.getMethod("getTargetLevel"),
                     helper.getMethod("isTemperatureEnabled"));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            GeysersMod.LOGGER.warn("Tough As Nails is installed but its temperature was not found as expected; stone houses and radiators will not ease it: {}",
+                    e.toString());
+            return;
+        }
+        api = found;
+        try {
             Object house = proxy(modifier, "fts_geology stone house", "Stone house",
                     args -> house((Player) args[0], args[1], found.levels()));
             helper.getMethod("registerPlayerTemperatureModifier", modifier).invoke(null, house);
-            api = found;
+            houseOn = true;
             GeysersMod.LOGGER.info("Tough As Nails: rooms of volcanic stone ease the temperature");
-            registerWinter(helper, levels);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
-            GeysersMod.LOGGER.warn("Tough As Nails is installed but its temperature was not found as expected; stone houses will not ease it: {}",
+            GeysersMod.LOGGER.warn("Tough As Nails' player temperature was not found as expected; stone houses will not ease it: {}",
+                    e.toString());
+        }
+        registerWinter(helper, found.levels());
+        registerRadiator(helper, modifier, found.levels());
+    }
+
+    /**
+     * Puts the heated room among Tough As Nails' player modifiers, after the house. On its own, so that the house and
+     * the winter stay if this fails.
+     */
+    private static void registerRadiator(Class<?> helper, Class<?> modifier, Object[] levels) {
+        try {
+            Object warm = proxy(modifier, "fts_geology radiator", "Radiator",
+                    args -> radiator((Player) args[0], args[1], levels));
+            helper.getMethod("registerPlayerTemperatureModifier", modifier).invoke(null, warm);
+            radiatorOn = true;
+            GeysersMod.LOGGER.info("Tough As Nails: rooms kept by hot radiators warm their people");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            GeysersMod.LOGGER.warn("Tough As Nails' player temperature was not found as expected; radiators will not warm players: {}",
                     e.toString());
         }
     }
@@ -206,7 +253,7 @@ public final class ToughAsNailsTemperature {
 
     /** Whether the stone house is registered with Tough As Nails. */
     public static boolean active() {
-        return api != null;
+        return api != null && houseOn;
     }
 
     /** The player modifier: the level one step nearer neutral in a house of volcanic stone, else as it came. */
@@ -219,6 +266,22 @@ public final class ToughAsNailsTemperature {
         int ord = ((Enum<?>) in).ordinal();
         if (ord == StoneShelter.NEUTRAL || s.state == 0) return in;
         return levels[StoneShelter.towardNeutral(ord)];
+    }
+
+    /**
+     * The heated room's player modifier: the level one or two steps warmer in a closed room with a hot radiator in
+     * sight ({@link RadiatorWarmth#warm}), else as it came. Skipped as the house is: burning, in water or a bubble
+     * column, in powder snow, a spectator.
+     */
+    static Object radiator(Player p, Object in, Object[] levels) {
+        if (!(p instanceof ServerPlayer sp) || !sp.server.isSameThread()) return in;
+        if (!GeyserConfig.HEATING_TAN.get()) return in;
+        if (sp.isSpectator() || sp.isOnFire() || sp.isInWaterOrBubble() || sp.isInPowderSnow || sp.wasInPowderSnow) return in;
+        // Looked at even while the level is neutral or warmer, so that the room is up to date when the weather turns.
+        Seen s = seen(sp);
+        int ord = ((Enum<?>) in).ordinal();
+        int out = RadiatorWarmth.warm(ord, RadiatorWarmth.heat(s.heat));
+        return out == ord ? in : levels[out];
     }
 
     /**
@@ -280,7 +343,10 @@ public final class ToughAsNailsTemperature {
         }
     }
 
-    /** The player's shelter, looked at again when the last look is old or the player has moved. */
+    /**
+     * The player's shelter and heated room, looked at again when the last look is old or the player has moved. The
+     * look round runs only for the house (on) or for a hot radiator near (in the index); with neither nothing is read.
+     */
     private static Seen seen(ServerPlayer p) {
         ServerLevel level = p.serverLevel();
         BlockPos feet = p.blockPosition();
@@ -289,21 +355,28 @@ public final class ToughAsNailsTemperature {
         int dx = Math.abs(feet.getX() - s.x), dy = Math.abs(feet.getY() - s.y), dz = Math.abs(feet.getZ() - s.z);
         boolean otherLevel = s.level != level;
         if (!otherLevel && now - s.at < KEEP && Math.max(dx, dz) <= MOVE && dy <= 1) return s;
-        if (otherLevel || Math.max(dx, Math.max(dy, dz)) > JUMP) s.state = 0;
+        if (otherLevel || Math.max(dx, Math.max(dy, dz)) > JUMP) {
+            s.state = 0;
+            s.heat = 0;
+        }
+        boolean house = houseOn && GeyserConfig.TAN_STONE_HOUSE.get();
+        List<RadiatorIndex.Hot> near = radiatorOn && GeyserConfig.HEATING_TAN.get() ? nearRadiators(level, feet) : List.of();
         int r = GeyserConfig.TAN_SHELTER_REACH.get();
-        boolean ok;
+        if (!near.isEmpty()) r = Math.max(r, GeyserConfig.HEATING_REACH.get());
+        StoneShelter.Tally t = null;
         // Loaded.near, not hasChunksAt: that one only asks for a ticket, and a look into a chunk still on its way in
         // (a player just teleported to a chunk's edge) would hold the server up.
-        boolean loaded = Loaded.near(level, feet.getX(), feet.getZ(), r);
-        if (!loaded) ok = false;
-        else ok = look(level, feet, false).eases(GeyserConfig.TAN_STONE_SHARE.get());
-        s.state = StoneShelter.next(s.state, ok);
+        if ((house || !near.isEmpty()) && Loaded.near(level, feet.getX(), feet.getZ(), r)) t = look(level, feet, false);
+        boolean ok = house && t != null && t.eases(GeyserConfig.TAN_STONE_SHARE.get());
+        s.state = house ? StoneShelter.next(s.state, ok) : 0;
+        int found = t != null && t.enclosed() ? sight(level, feet, near) : 0;
+        s.heat = RadiatorWarmth.next(s.heat, found);
         s.level = level;
         s.at = now;
         s.x = feet.getX();
         s.y = feet.getY();
         s.z = feet.getZ();
-        looks++;
+        if (t != null) looks++;
         return s;
     }
 
@@ -319,15 +392,42 @@ public final class ToughAsNailsTemperature {
         }, GeyserConfig.TAN_SHELTER_REACH.get(), full);
     }
 
+    /** The hot radiators round a player's feet that may warm the room, the ample and the nearer first. Index only. */
+    static List<RadiatorIndex.Hot> nearRadiators(ServerLevel level, BlockPos feet) {
+        if (RadiatorIndex.isEmpty(level)) return List.of();
+        return RadiatorIndex.hot(level, feet, GeyserConfig.HEATING_REACH.get(), RADIATOR_BELOW, RADIATOR_ABOVE, SIGHTED);
+    }
+
+    /**
+     * The heat of the best radiator among {@code near} the player at {@code feet} can see ({@link RadiatorWarmth#sees}),
+     * 0 if none. The caller has made sure the ground within reach is loaded.
+     */
+    static int sight(ServerLevel level, BlockPos feet, List<RadiatorIndex.Hot> near) {
+        if (near.isEmpty()) return 0;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        int x = feet.getX(), y = feet.getY(), z = feet.getZ();
+        RadiatorWarmth.Cells cells = (dx, dy, dz) -> {
+            reads++;
+            return closes(level.getBlockState(m.set(x + dx, y + dy, z + dz)), level, m);
+        };
+        for (RadiatorIndex.Hot h : near) {
+            long p = h.pos();
+            if (RadiatorWarmth.sees(cells, BlockPos.getX(p) - x, BlockPos.getY(p) - y, BlockPos.getZ(p) - z)) return h.heat();
+        }
+        return 0;
+    }
+
     /**
      * Whether a block closes a room: a shut door, trapdoor or gate (an open one is a gap; Tough As Nails lets warmth
      * through doors, but a shut door keeps it in), any slab, stair, wall, pane or bars, and every other block whose
-     * shape is a full block (stone, glass, leaves). Air, fluids, carpets, snow layers, torches, chests, beds, fences
-     * and plants do not.
+     * shape is a full block (stone, glass, leaves), a radiator among them (it is a whole block; named here so that it
+     * stays a wall if its shape is ever made thinner). Air, fluids, carpets, snow layers, torches, chests, beds,
+     * fences and plants do not.
      */
     static boolean closes(BlockState s, BlockGetter level, BlockPos p) {
         if (s.isAir()) return false;
         Block b = s.getBlock();
+        if (b instanceof RadiatorBlock) return true;
         if (b instanceof DoorBlock || b instanceof TrapDoorBlock || b instanceof FenceGateBlock) {
             return !s.hasProperty(BlockStateProperties.OPEN) || !s.getValue(BlockStateProperties.OPEN);
         }
@@ -368,6 +468,15 @@ public final class ToughAsNailsTemperature {
             src.sendSuccess(() -> Component.translatable("command.fts_geology.tan.shelter", at,
                     t.roofClosed(), t.roofRays(), t.wallClosed(), t.wallRays(), t.stone(), t.closed(), pct, needPct,
                     Component.translatable("command.fts_geology.tan." + verdict)), false);
+            if (radiatorOn) {
+                List<RadiatorIndex.Hot> near = nearRadiators(level, feet);
+                int found = t.enclosed() ? sight(level, feet, near) : 0;
+                String warm = !GeyserConfig.HEATING_TAN.get() ? "off" : near.isEmpty() ? "none" : !t.enclosed() ? "open"
+                        : found == 0 ? "hidden" : found >= 2 ? "ample" : "hot";
+                int count = near.size(), reach = GeyserConfig.HEATING_REACH.get();
+                src.sendSuccess(() -> Component.translatable("command.fts_geology.tan.radiator", count, reach,
+                        Component.translatable("command.fts_geology.tan.radiator." + warm)), false);
+            }
             Component air = levelName(a.atPos().invoke(null, level, feet));
             if (player != null) {
                 Object data = a.data().invoke(null, player);

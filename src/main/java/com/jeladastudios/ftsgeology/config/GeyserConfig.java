@@ -350,6 +350,8 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.DoubleValue HEATING_AMPLE;        // supply over need that counts as heat to spare
     public static final ForgeConfigSpec.IntValue HEATING_MELT;            // blocks round a hot radiator snow and ice melt
     public static final ForgeConfigSpec.IntValue HEATING_MELT_SAMPLES;    // cells a hot radiator looks at each five seconds
+    public static final ForgeConfigSpec.IntValue HEATING_REACH;           // blocks round a hot radiator a player is warmed
+    public static final ForgeConfigSpec.BooleanValue HEATING_TAN;         // Tough As Nails: a heated closed room warms its people
 
     // --- Building materials --------------------------------------------------
     public static final ForgeConfigSpec.DoubleValue ROMAN_CONCRETE_CURE_DAYS; // game days a mix out of water takes to set, 0 only in water
@@ -1704,6 +1706,16 @@ public final class GeyserConfig {
         HEATING_MELT_SAMPLES = b
                 .comment("How many cells round each hot radiator are looked at for snow and ice every five seconds.")
                 .defineInRange("heatingMeltSamples", 12, 1, 64);
+        HEATING_REACH = b
+                .comment("How far, blocks across and three up or down, a hot radiator warms a player in a closed room (Tough",
+                        "As Nails). The player must see the radiator: one in the next room does not count.")
+                .defineInRange("heatingWarmthReach", 6, 2, 16);
+        HEATING_TAN = b
+                .comment("With Tough As Nails: a player in a closed room with a hot radiator in sight within heatingWarmthReach",
+                        "is one step warmer, two when its exchanger has heat to spare, only while colder than neutral and",
+                        "never past warm. After the stone house (tanStoneHouse), so a tuff house with ample heat takes an",
+                        "icy night to warm. Not while burning, in water or in powder snow. Off: radiators do not warm players.")
+                .define("heatingToughAsNails", true);
         b.pop();
 
         b.push("materials");
