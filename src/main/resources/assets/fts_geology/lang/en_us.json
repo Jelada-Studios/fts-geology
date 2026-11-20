@@ -591,6 +591,8 @@
   "message.fts_geology.pump.rock.clay": "clay",
   "message.fts_geology.turbine.geyser": "Capping a geyser: its steam turns the turbine instead of erupting, the more the bigger the geyser.",
   "message.fts_geology.turbine.geyser_cold": "The geyser under it is below the boil: no steam yet.",
+  "message.fts_geology.turbine.geyser_cold_well": "The geyser under it is below the boil: it gives a plain well's worth until it heats up.",
+  "message.fts_geology.turbine.geyser_dead": "The geyser under it is dead (buried, or switched off): no steam.",
   "message.fts_geology.turbine.geyser_size": "Geyser of magnitude %s (5 to 20): worth %s wells at full heat, its steam at %s%%",
   "message.fts_geology.turbine.spring_stage": "The well reaches a spring's chamber: the spring is at stage %s of %s, %s%% of a grown spring's power",
   "message.fts_geology.turbine.region": "The ground here: %s%% of the best geothermal ground",

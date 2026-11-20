@@ -1122,6 +1122,11 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     /** Whether a player built this one (water over rock over lava), not the world. */
     public boolean isEmergent() { return emergent; }
 
+    /** Whether this geyser sends no steam at all: dead under a caldera or a crater, or a player's rig switched off. */
+    public boolean turbineDead() {
+        return quenched || retired || emergent && !GeyserConfig.EMERGENT_ENABLED.get();
+    }
+
     /**
      * The share of its full steam this geyser sends through a turbine capping it, 0 to 1
      * ({@link TurbineOutput#steamShare}): its pressure over what its chamber holds, capped, at the hottest it gets. None
@@ -1129,7 +1134,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
      * its tick stops for all three, and its heat and pressure would otherwise stand frozen at the last they read.
      */
     public double turbineSteamShare() {
-        if (quenched || retired || emergent && !GeyserConfig.EMERGENT_ENABLED.get()) return 0.0;
+        if (turbineDead()) return 0.0;
         return TurbineOutput.steamShare(pressure, temperatureC, waterVolume, roomVolume,
                 GeyserConfig.BOILING_POINT_C.get(), GeyserConfig.MAX_TEMPERATURE_C.get());
     }

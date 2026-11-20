@@ -146,6 +146,8 @@ public class GeothermalTurbineBlockEntity extends BlockEntity implements CrankDr
     /** The geyser it caps: its magnitude (0 for none), how many wells its size is worth, and the share of its steam now. */
     private int geyserMagnitude;
     private double geyserFactor = 1.0, geyserSteam;
+    /** Whether the capped geyser is the world's own (not a player's rig), and whether it is dead; both for the report. */
+    private boolean geyserNatural, geyserDead;
     /** The spring whose chamber the well's foot reaches: its stage and last stage (-1 for none), and what that gives. */
     private int springStage = -1, springMax = -1;
     private double springShare = 1.0;
@@ -220,6 +222,8 @@ public class GeothermalTurbineBlockEntity extends BlockEntity implements CrankDr
         geyserMagnitude = 0;
         geyserFactor = 1.0;
         geyserSteam = 0.0;
+        geyserNatural = false;
+        geyserDead = false;
         springStage = -1;
         springMax = -1;
         springShare = 1.0;
@@ -239,6 +243,8 @@ public class GeothermalTurbineBlockEntity extends BlockEntity implements CrankDr
                     GeyserCoreBlockEntity.MIN_MAGNITUDE, GeyserCoreBlockEntity.MAX_MAGNITUDE,
                     GeyserConfig.TURBINE_GEYSER_FACTOR.get());
             geyserSteam = geyser.turbineSteamShare();
+            geyserNatural = !geyser.isEmergent();
+            geyserDead = geyser.turbineDead();
         }
         if (depth > 0) {
             double bestSpring = -1;
@@ -274,7 +280,7 @@ public class GeothermalTurbineBlockEntity extends BlockEntity implements CrankDr
         region = 0.35 + 0.65 * Math.max(fit.hotSpring(), fit.geyser());
         int max = GeyserConfig.TURBINE_MAX_FE.get(), min = GeyserConfig.TURBINE_MIN_FE.get();
         double full = 0;
-        if (onGeyser) full = max * geyserFactor * geyserSteam * region;
+        if (onGeyser) full = max * TurbineOutput.geyserShare(geyserFactor, geyserSteam, geyserNatural, geyserDead) * region;
         else if (reservoir && heat > 0) full = TurbineOutput.wellFe(heat, min, max, HEAT_FULL) * region * springShare;
         making(level, full > 0);
         sharing = neighbours(level);
@@ -435,7 +441,9 @@ public class GeothermalTurbineBlockEntity extends BlockEntity implements CrankDr
             out.add(Component.translatable("message.fts_geology.turbine.no_heat"));
         }
         if (onGeyser) {
-            if (geyserSteam <= 0) out.add(Component.translatable("message.fts_geology.turbine.geyser_cold"));
+            if (geyserDead) out.add(Component.translatable("message.fts_geology.turbine.geyser_dead"));
+            else if (geyserSteam <= 0) out.add(Component.translatable(geyserNatural
+                    ? "message.fts_geology.turbine.geyser_cold_well" : "message.fts_geology.turbine.geyser_cold"));
             out.add(Component.translatable("message.fts_geology.turbine.geyser_size", geyserMagnitude,
                     String.format(java.util.Locale.ROOT, "%.2f", geyserFactor),
                     String.format(java.util.Locale.ROOT, "%.0f", geyserSteam * 100)));

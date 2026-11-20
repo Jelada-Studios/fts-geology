@@ -2,6 +2,7 @@ package com.jeladastudios.ftsgeology.compat;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
+import com.jeladastudios.ftsgeology.util.Loaded;
 import com.jeladastudios.ftsgeology.volcano.preview.VolcanicWinter;
 import com.jeladastudios.ftsgeology.volcano.preview.WinterGate;
 import com.jeladastudios.ftsgeology.weather.StoneShelter;
@@ -257,8 +258,9 @@ public final class ToughAsNailsTemperature {
         if (steps == 0) return 0;
         int altitude = altitude();
         if (pos.getY() > altitude) return steps;
-        @SuppressWarnings("deprecation")
-        boolean loaded = level.hasChunkAt(pos);
+        // Loaded.at, not hasChunkAt: on the server thread a chunk with a ticket may still be on its way in, and
+        // reading its height there would hold the server up.
+        boolean loaded = Loaded.at(level, pos);
         if (loaded && StoneShelter.deep(pos.getY(), altitude,
                 level.getHeight(Heightmap.Types.MOTION_BLOCKING, pos.getX(), pos.getZ()))) {
             return 0;
@@ -290,8 +292,9 @@ public final class ToughAsNailsTemperature {
         if (otherLevel || Math.max(dx, Math.max(dy, dz)) > JUMP) s.state = 0;
         int r = GeyserConfig.TAN_SHELTER_REACH.get();
         boolean ok;
-        @SuppressWarnings("deprecation")
-        boolean loaded = level.hasChunksAt(feet.offset(-r, 0, -r), feet.offset(r, 0, r));
+        // Loaded.near, not hasChunksAt: that one only asks for a ticket, and a look into a chunk still on its way in
+        // (a player just teleported to a chunk's edge) would hold the server up.
+        boolean loaded = Loaded.near(level, feet.getX(), feet.getZ(), r);
         if (!loaded) ok = false;
         else ok = look(level, feet, false).eases(GeyserConfig.TAN_STONE_SHARE.get());
         s.state = StoneShelter.next(s.state, ok);
