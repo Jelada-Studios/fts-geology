@@ -279,6 +279,18 @@ public final class VolcanoEdifice {
      * Two octaves of value noise offset per volcano: sine sums repeat, and on a big cone the repeats
      * stood out as rows of identical ridges.
      */
+    /**
+     * The flank's small roughness at a column ({@link #surfaceNoise}, as the profile adds it), 0 off the flank: a creek's
+     * gully is laid from the top without it (VolcanoGorge.gully).
+     */
+    static double flankRough(Ctx c, int gx, int gz, double dist, double ang) {
+        if (c.coneHeight <= 0) return 0.0;
+        double baseR = coneRadius(c, ang), innerR = craterEdge(c, ang);
+        if (dist >= baseR || dist <= innerR) return 0.0;
+        double t = (dist - innerR) / Math.max(1.0, baseR - innerR);
+        return surfaceNoise(c, gx, gz) * Math.min(3.0, 1.0 + c.coneHeight * 0.02) * (1.0 - t);
+    }
+
     static double surfaceNoise(Ctx c, int gx, int gz) {
         int ox = (int) (c.phaseA * 4096), oz = (int) (c.phaseB * 4096);
         return (com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx + ox, gz + oz, 13.0 * c.scale)
@@ -389,7 +401,8 @@ public final class VolcanoEdifice {
                     && gorge[3] < target + VolcanoGorge.VALLEY_BRINK;
         }
         if (gorge != null) {
-            target = VolcanoGorge.cap(gorge, target);
+            target = gorge[0] == VolcanoGorge.GULLY
+                    ? VolcanoGorge.cap(gorge, target, target - flankRough(c, gx, gz, dist, ang)) : VolcanoGorge.cap(gorge, target);
             if (target == VolcanoGorge.CHANNEL) return;
             if (target == VolcanoGorge.TUNNEL) {
                 tunnelColumn(level, c, gx, gz, (int) gorge[1], VolcanoGorge.roof(gorge[2]), profile, rng);
@@ -437,7 +450,10 @@ public final class VolcanoEdifice {
             // A stream or pond low on the flank keeps its water: its bed is raised to a block under the surface
             // instead of the channel being filled flat with rock. Where the profile is lower still, it is followed:
             // raising every shallow column to the surface laid a flat shelf round a volcano at the sea.
-            underWater = water > 0 && target <= surface + 3;
+            // A creek's dry gully (CREEK_GULLIES) is laid over its water as it is: its head stands a block over the open
+            // creek below, not four, where the bed raised to the water would have run on as a pool.
+            boolean dryGully = gorge != null && gorge[0] == VolcanoGorge.GULLY && target > surface;
+            underWater = water > 0 && target <= surface + 3 && !dryGully;
             if (underWater) target = Math.min(target, surface - 1);
             // Higher up, a live build stops at the shore rather than walling a lake in; a large one raised live
             // (/geology place ... large) buries the stream on its flank as the world's own do, rather than leaving a shaft.
