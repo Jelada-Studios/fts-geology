@@ -53,11 +53,14 @@ public final class SeaBarrage {
 
     /** How often players are looked at, ticks; how long one has to be out at sea before an eruption may come. */
     static final int LOOK = 200, AT_SEA_FOR = 600;
-    /** Ticks after the half minute at sea the eruption comes, at most: a moment drawn for each stay at sea, not a dice
-     * thrown at every look, so a voyage that is long enough always meets one. */
-    static final int DUE_SPREAD = 3600;
-    /** Ticks after one eruption at sea ends before another may begin. */
-    static final long GAP = 24000;
+    /**
+     * The chance at each look, once a player has been out half a minute, that an eruption begins round them: about
+     * one in half an hour at sea. A moment drawn for each stay, as it was, met every voyage with one, and a server
+     * whose players went out to sea was under bombs most of the time.
+     */
+    static final double CHANCE = 1.0 / 180.0;
+    /** Ticks after one eruption at sea ends before another may begin: three game days. */
+    static final long GAP = 72000;
     /** How near a volcanic island has to be to be the one that erupts, blocks; a new one rises this far out otherwise. */
     static final int ISLAND_REACH = 2500, NEW_NEAR = 900, NEW_FAR = 1600;
     /** How far from the vent players are aimed at, blocks. */
@@ -72,7 +75,7 @@ public final class SeaBarrage {
      * Of the bombs aimed at a player, the share that comes down on their coming place itself (within {@link #ON_THEM}
      * blocks), and the share that grazes them, {@link #GRAZE} blocks off; the rest land ahead or beside.
      */
-    static final double HIT_SHARE = 0.25, GRAZE_SHARE = 0.15, ON_THEM = 2.0, GRAZE = 4.0;
+    static final double HIT_SHARE = 0.05, GRAZE_SHARE = 0.10, ON_THEM = 2.0, GRAZE = 4.0;
     /** The blast of a bomb coming down, as an explosion's power; it breaks no blocks. */
     static final float BLAST = 3.0f;
     /** A new vent's open sea: its own floor this far under the sea at least, and round it this much of the sea floor. */
@@ -122,6 +125,7 @@ public final class SeaBarrage {
             for (ServerPlayer p : level.players()) {
                 Track t = TRACKS.get(p.getUUID());
                 if (t == null || t.seaSince < 0 || now < t.dueAt) continue;
+                if (level.random.nextDouble() >= CHANCE) continue;
                 begin(level, p, null);
                 break;
             }
@@ -151,7 +155,7 @@ public final class SeaBarrage {
             if (!sea) t.seaSince = -1;
             else if (t.seaSince < 0) {
                 t.seaSince = now;
-                t.dueAt = now + AT_SEA_FOR + level.random.nextInt(DUE_SPREAD + 1);
+                t.dueAt = now + AT_SEA_FOR;
             }
         }
     }
