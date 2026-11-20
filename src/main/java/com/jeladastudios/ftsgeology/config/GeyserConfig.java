@@ -331,6 +331,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.IntValue TURBINE_MAX_FE;      // FE/t of a turbine over the hottest ground
     public static final ForgeConfigSpec.IntValue TURBINE_MIN_FE;      // FE/t over the faintest heat it runs on
     public static final ForgeConfigSpec.IntValue TURBINE_WELL_DEPTH;  // lengths of casing a well may run to
+    public static final ForgeConfigSpec.DoubleValue TURBINE_GEYSER_FACTOR; // how many full wells the largest geyser is worth
     public static final ForgeConfigSpec.IntValue WELL_PUMP_RATE;      // mB/t a well pump lifts at most
     public static final ForgeConfigSpec.IntValue WELL_PUMP_ENERGY;    // FE a bucket a block of lift
     public static final ForgeConfigSpec.IntValue CORE_DRILL_DEPTH;    // blocks the hand core drill bores down
@@ -1598,6 +1599,13 @@ public final class GeyserConfig {
                         "sits thirty to sixty blocks under its pool; a natural geyser's chamber is down near the",
                         "bottom of the world, out of reach unless this is raised.")
                 .defineInRange("turbineWellMaxDepth", 96, 1, 512);
+        TURBINE_GEYSER_FACTOR = b
+                .comment("How many wells at full heat a turbine capping the largest geyser (magnitude 20, an Old Faithful)",
+                        "is worth. The smallest geyser (magnitude 5) is worth one; those between, straight between. What",
+                        "it makes also follows the geyser's pressure: nothing under the boil, a fifth at it, all of it once",
+                        "the chamber is at its hottest. A geyser a player built over lava is worth one well whatever its",
+                        "size. 1 makes every geyser worth one well, as before round 276.")
+                .defineInRange("turbineLargestGeyserFactor", 3.0, 1.0, 10.0);
         WELL_PUMP_RATE = b
                 .comment("Millibuckets a tick a well pump lifts at most. What it lifts is also what the rock at its",
                         "well's foot lets through -- gravel and sand far more than this, clay a trickle -- and what",
