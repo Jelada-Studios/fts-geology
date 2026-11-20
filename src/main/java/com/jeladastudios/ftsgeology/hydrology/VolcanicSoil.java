@@ -48,7 +48,8 @@ import net.minecraftforge.eventbus.api.Event;
  *
  * <p>The soil lets a plant grow besides its own roll on a random tick, and that roll is the game's crop roll for most
  * plants; a few other mods' plants grow by a fixed chance of their own, and CropRolls knows those, so that they too
- * grow just the set times as often and no more.</p>
+ * grow just the set times as often and no more. Plants that grow in a random tick of their own and never ask the crop
+ * event (Vinery's grapes, Farm &amp; Charm's lettuce) get the same rate as extra random ticks instead (FertileTicks).</p>
  */
 public final class VolcanicSoil {
 
