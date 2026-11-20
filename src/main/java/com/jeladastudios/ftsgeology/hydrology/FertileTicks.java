@@ -69,8 +69,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * is worked out on the server's thread), and a chunk's, the soil read at its middle and corners every half a minute or
  * so.</p>
  *
- * <p>What it cannot reach: a plant under a solid roof, a glasshouse too, is under the heightmap and is not found (the
- * event's plants are not touched by that: the game ticks them anywhere). With randomTickSpeed above about 100 every
+ * <p>What it cannot reach: a plant under a solid roof is under the heightmap and is not found (the event's plants are
+ * not touched by that: the game ticks them anywhere). A glass roof is looked through, up to {@link #UNDER_GLASS}
+ * blocks of glass and air, so a glasshouse's plants are found. With randomTickSpeed above about 100 every
  * column is already tried once a visit and the bonus falls short. All on the server's thread, in the overworld's tick;
  * no chunk is loaded and no block outside the column's own chunk is read here (the plant's own random tick reads round
  * it as it would in the game's).</p>
@@ -269,6 +270,7 @@ public final class FertileTicks {
             // The top block that stops movement, leaves left out: a plant without a box stands on it, or is it.
             int top = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, lx, lz);
             if (top < minY || top >= maxY) continue;
+            top = underGlass(chunk, m, x, z, top, minY);
             int y = top + 1;
             BlockState s = chunk.getBlockState(m.set(x, y, z));
             if (!VolcanicSoil.fertile(s)) {
@@ -318,6 +320,35 @@ public final class FertileTicks {
                 if (chunk.getBlockState(pos) != p) c.grew++;
             }
         }
+    }
+
+    /** How many blocks of glass roof and the air under it the column search looks through to a glasshouse's beds. */
+    static final int UNDER_GLASS = 16;
+
+    /** In a class of its own so the pure helpers above load (and test) without the game's registries. */
+    private static final class Glass {
+        static final net.minecraft.tags.TagKey<Block> GREENHOUSE = net.minecraft.tags.TagKey.create(
+                net.minecraft.core.registries.Registries.BLOCK, new net.minecraft.resources.ResourceLocation("sereneseasons", "greenhouse_glass"));
+    }
+
+    private static boolean glass(BlockState s) {
+        return s.is(net.minecraftforge.common.Tags.Blocks.GLASS) || s.is(net.minecraftforge.common.Tags.Blocks.GLASS_PANES)
+                || s.is(Glass.GREENHOUSE);
+    }
+
+    /**
+     * The top block under a glass roof: where the column's top is glass, down through glass and air (at most
+     * {@link #UNDER_GLASS} blocks) to the first block that is neither, which the search then treats as the top. Any
+     * other top is given back as it is. Reads only the column's own chunk.
+     */
+    static int underGlass(LevelChunk chunk, BlockPos.MutableBlockPos m, int x, int z, int top, int minY) {
+        if (!glass(chunk.getBlockState(m.set(x, top, z)))) return top;
+        int y = top - 1;
+        for (int k = 0; k < UNDER_GLASS && y > minY; k++, y--) {
+            BlockState s = chunk.getBlockState(m.set(x, y, z));
+            if (!s.isAir() && !glass(s)) return y;
+        }
+        return top;
     }
 
     /**
