@@ -245,6 +245,10 @@ public final class SeasonLine {
                             if (!raining || roll >= LAY) continue;
                             // None on a cliff (SteepSnow): its rock shows through the winter.
                             if (SteepSnow.bare(level, at)) continue;
+                            // None round a hot radiator (round 277): it would only be melted again. A runtime rule,
+                            // like the rest of this pass; nothing at generation changes.
+                            if (!com.jeladastudios.ftsgeology.heating.RadiatorIndex.isEmpty(level)
+                                    && com.jeladastudios.ftsgeology.heating.RadiatorIndex.stopsSnow(level, at)) continue;
                             if (snow) {
                                 int layers = top.getValue(BlockStateProperties.LAYERS);
                                 if (layers >= depth) continue;
