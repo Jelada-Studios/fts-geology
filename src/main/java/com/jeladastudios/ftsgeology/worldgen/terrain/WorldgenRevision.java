@@ -778,8 +778,17 @@ public final class WorldgenRevision {
      * down to a river's: the lake's own columns were left as they lay, and the deposit beside them stood as a wall.
      */
     public static final int VALLEY_EDGES = 88;
+    /**
+     * A creek too narrow for a valley of its own (VolcanoGorge.CREEK_HALF) cuts a gully into a large cone's flank instead
+     * of running under it: a V some eight blocks deep following the flank's own top, open down to the water near the foot
+     * where the flank stands low over it, a dry gully above, the creek rising at its spring where the gully reaches its
+     * water. It ran into the foot and came out of it again further down, the flank a wall over its end. And the river's
+     * course over the cone is read on a finer grid and between its points along a smooth curve: on the straight lines of
+     * the old grid the valley's sides creased into straight seams and small steps.
+     */
+    public static final int CREEK_GULLIES = 89;
     /** What a world made now gets. */
-    public static final int CURRENT = 88;
+    public static final int CURRENT = 89;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

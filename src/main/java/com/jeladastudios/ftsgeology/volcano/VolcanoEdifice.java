@@ -383,6 +383,11 @@ public final class VolcanoEdifice {
         // comes within reach of the flank are the valley's walls, sealed and bedded; the rest is the cone's own rock.
         boolean seal = gorge != null && !(gorge.length == 2 && worldgen && WorldgenRevision.has(WorldgenRevision.VALLEY_EDGES)
                 && gorge[0] != VolcanoGorge.CHANNEL && gorge[0] >= target + VolcanoGorge.VALLEY_BRINK);
+        // A creek's gully (CREEK_GULLIES) seals its own few blocks, and the valley's beside it only where they come near.
+        if (gorge != null && gorge[0] == VolcanoGorge.GULLY) {
+            seal = gorge[2] < VolcanoGorge.GULLY_HALF || gorge.length > 3 && !Double.isNaN(gorge[3])
+                    && gorge[3] < target + VolcanoGorge.VALLEY_BRINK;
+        }
         if (gorge != null) {
             target = VolcanoGorge.cap(gorge, target);
             if (target == VolcanoGorge.CHANNEL) return;
@@ -392,7 +397,7 @@ public final class VolcanoEdifice {
             }
             // A valley takes off what the cone laid, never the country under it (VALLEY_EDGES): lowered past the ground
             // the column stood on, the cut below dug a trench into the hills, ending in a wall at the cone's foot.
-            if (gorge.length == 2 && worldgen && WorldgenRevision.has(WorldgenRevision.VALLEY_EDGES)) {
+            if ((gorge.length == 2 || gorge[0] == VolcanoGorge.GULLY) && worldgen && WorldgenRevision.has(WorldgenRevision.VALLEY_EDGES)) {
                 target = Math.max(target, Math.min(ground, profile));
             }
             if (target >= profile) gorge = null;

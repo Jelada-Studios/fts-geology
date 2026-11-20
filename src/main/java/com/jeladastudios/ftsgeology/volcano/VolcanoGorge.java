@@ -28,6 +28,10 @@ final class VolcanoGorge {
      * water: the river runs on under the cone in a tunnel, roofed a few blocks over its water.
      */
     static final int TUNNEL = Integer.MIN_VALUE + 2;
+    /** {@link #shape}'s first value for a creek's gully (CREEK_GULLIES): {GULLY, water, out from its edge, the valley's side or NaN}. */
+    static final double GULLY = -30001.0;
+    /** A creek's gully: how deep it is cut in its middle, blocks, and how far out from the creek's edge its sides reach. */
+    static final double GULLY_DEPTH = 8.0, GULLY_HALF = 10.0;
     /**
      * The deepest a gorge is cut, blocks from the water to the flank. A river passing near a big cone's summit would
      * have needed a slot four hundred blocks deep; there it goes under the mountain instead, as a river does through a
@@ -58,6 +62,15 @@ final class VolcanoGorge {
     /** The same from the gorge's {@link #shape} at the column (null where there is none). */
     static int cap(double[] g, int target) {
         if (g == null) return target;
+        // A creek's gully (CREEK_GULLIES): a V under the flank's own top, open to the water where the flank stands low.
+        if (g[0] == GULLY) {
+            double w = g[1], over = g[2];
+            if (over <= 0 && target - GULLY_DEPTH <= w + 1) return CHANNEL;
+            double depth = GULLY_DEPTH * Math.max(0.0, 1.0 - Math.max(0.0, over) / GULLY_HALF);
+            double cut = Math.max(over <= 0 ? w + 1 : w, target - depth);
+            if (g.length > 3 && !Double.isNaN(g[3])) cut = Math.min(cut, smoothMin(target, g[3], VALLEY_BRINK));
+            return Math.min(target, (int) Math.round(cut));
+        }
         // A V valley (GORGE_VALLEYS): its side, met by the flank in a rounded brink; never a tunnel.
         if (g.length == 2) {
             if (g[0] == CHANNEL) return CHANNEL;
@@ -110,6 +123,8 @@ final class VolcanoGorge {
     static final double VALLEY_SLOPE = 0.85, VALLEY_LEAN = 0.2;
     /** How steep the valley's foot is over its first blocks past the bank, and how high that part reaches. */
     static final double VALLEY_FOOT = 1.3, VALLEY_FOOT_H = 5.0;
+    /** Out from a river's edge, the exact side hands over to the course from here to there (CREEK_GULLIES), blocks. */
+    static final double EXACT_NEAR = 10.0, EXACT_FAR = 26.0;
     /** Over how many blocks short of the network's reach the exact side hands over to the course, blocks. */
     static final double HAND_OVER = 24.0;
     /** How far the brink is rounded where a valley side meets the flank, blocks. */
@@ -118,6 +133,8 @@ final class VolcanoGorge {
     static final double VALLEY_OVER = 60.0;
     /** The grid the river's course over a cone is read on, and how far past the cone's foot it is read, blocks. */
     static final int GRID = 12, PAST_FOOT = 160;
+    /** The finer grid the course is read on since CREEK_GULLIES, blocks. */
+    static final int GRID_FINE = 8;
 
     /**
      * How much steeper a valley's sides stand near the summit: 1 out from half the cone's reach, rising smoothly to
@@ -155,12 +172,34 @@ final class VolcanoGorge {
      * at each grid point the height the valley's side stands to (the nearest channel's water and the rise out from it),
      * and that water. Pure: every thread, chunk and the far view read the same.
      */
-    record Course(int x0, int z0, int n, float[] side, float[] water) {
-        double sideAt(int x, int z) { return lerp(side, x, z); }
+    record Course(int x0, int z0, int n, int grid, boolean smooth, float[] side, float[] water) {
+        double sideAt(int x, int z) { return smooth ? curve(side, x, z) : lerp(side, x, z); }
         double waterAt(int x, int z) { return lerp(water, x, z); }
 
+        /**
+         * Between the grid's points along a smooth curve (Catmull-Rom both ways, CREEK_GULLIES): straight between them,
+         * the side's slope broke on every line of the grid. Where a point of the four by four is missing, as before.
+         */
+        private double curve(float[] f, int x, int z) {
+            double fx = (x - x0) / (double) grid, fz = (z - z0) / (double) grid;
+            int i = (int) Math.floor(fx), j = (int) Math.floor(fz);
+            if (i < 1 || j < 1 || i + 2 >= n || j + 2 >= n) return lerp(f, x, z);
+            double u = fx - i, v = fz - j;
+            double[] row = new double[4];
+            for (int a = 0; a < 4; a++) {
+                double p0 = f[(i - 1) * n + j - 1 + a], p1 = f[i * n + j - 1 + a], p2 = f[(i + 1) * n + j - 1 + a], p3 = f[(i + 2) * n + j - 1 + a];
+                if (Double.isNaN(p0) || Double.isNaN(p1) || Double.isNaN(p2) || Double.isNaN(p3)) return lerp(f, x, z);
+                row[a] = catmull(p0, p1, p2, p3, u);
+            }
+            return catmull(row[0], row[1], row[2], row[3], v);
+        }
+
+        private static double catmull(double p0, double p1, double p2, double p3, double t) {
+            return p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+        }
+
         private double lerp(float[] f, int x, int z) {
-            double fx = (x - x0) / (double) GRID, fz = (z - z0) / (double) GRID;
+            double fx = (x - x0) / (double) grid, fz = (z - z0) / (double) grid;
             int i = (int) Math.floor(fx), j = (int) Math.floor(fz);
             if (i < 0 || j < 0 || i + 1 >= n || j + 1 >= n) return Double.NaN;
             double u = fx - i, v = fz - j;
@@ -171,7 +210,7 @@ final class VolcanoGorge {
     }
 
     private static final java.util.concurrent.ConcurrentHashMap<Long, Course> COURSES = new java.util.concurrent.ConcurrentHashMap<>();
-    private static final Course NONE = new Course(0, 0, 0, new float[0], new float[0]);
+    private static final Course NONE = new Course(0, 0, 0, GRID, false, new float[0], new float[0]);
 
     /** Forgets the courses read: the server is stopping. */
     static void clear() {
@@ -197,7 +236,9 @@ final class VolcanoGorge {
 
     private static Course readNow(VolcanoPlan.Ctx c) {
         int reach = VolcanoEdifice.coneReach(c) + PAST_FOOT;
-        int n = 2 * reach / GRID + 2;
+        boolean fine = WorldgenRevision.has(WorldgenRevision.CREEK_GULLIES);
+        int grid = fine ? GRID_FINE : GRID;
+        int n = 2 * reach / grid + 2;
         int x0 = c.x - reach, z0 = c.z - reach;
         // The channel's points: where the grid point is in a channel, its water and half width.
         it.unimi.dsi.fastutil.floats.FloatArrayList px = new it.unimi.dsi.fastutil.floats.FloatArrayList(),
@@ -205,12 +246,12 @@ final class VolcanoGorge {
                 ph = new it.unimi.dsi.fastutil.floats.FloatArrayList();
         for (int i = 0; i < n; i++) {
             for (int j = 0; j < n; j++) {
-                int x = x0 + i * GRID, z = z0 + j * GRID;
+                int x = x0 + i * grid, z = z0 + j * grid;
                 RiverNetwork.At a = RiverNetwork.at(x, z);
                 if (a.distance() == Double.MAX_VALUE || a.lake() || a.sunk() || a.halfWidth() < CREEK_HALF) continue;
                 // The channel's middle, from the point: the way across to it is not known, so the point itself stands
                 // for it, off by its distance either way; the exact river is read near the water (valley).
-                if (a.distance() > a.halfWidth() + GRID * 0.75) continue;
+                if (a.distance() > a.halfWidth() + grid * 0.75) continue;
                 px.add(x);
                 pz.add(z);
                 pw.add((float) Math.floor(a.water()));
@@ -224,7 +265,7 @@ final class VolcanoGorge {
         int m = px.size();
         for (int i = 0; i < n; i++) {
             for (int j = 0; j < n; j++) {
-                int x = x0 + i * GRID, z = z0 + j * GRID;
+                int x = x0 + i * grid, z = z0 + j * grid;
                 double best = Double.MAX_VALUE;
                 int at = -1;
                 for (int k = 0; k < m; k++) {
@@ -241,7 +282,7 @@ final class VolcanoGorge {
                 water[i * n + j] = pw.getFloat(at);
             }
         }
-        return new Course(x0, z0, n, side, water);
+        return new Course(x0, z0, n, grid, fine, side, water);
     }
 
     /**
@@ -253,6 +294,17 @@ final class VolcanoGorge {
         if (dist <= VolcanoEdifice.craterEdge(c, ang) * SUMMIT_KEEP) return null;
         RiverNetwork.At a = RiverNetwork.at(gx, gz);
         double side = Double.NaN, water = Double.NaN, near = Double.NaN;
+        // A creek near (CREEK_GULLIES): its gully, with whatever valley of a river stands here too.
+        double creekWater = Double.NaN, creekOver = Double.NaN;
+        if (a.distance() != Double.MAX_VALUE && !a.lake() && !a.sunk() && a.halfWidth() < CREEK_HALF
+                && WorldgenRevision.has(WorldgenRevision.CREEK_GULLIES)) {
+            double over = a.distance() - a.halfWidth();
+            int w = (int) Math.floor(a.water());
+            if (over < GULLY_HALF && w > RIVER_SEA) {
+                creekWater = w;
+                creekOver = over;
+            }
+        }
         if (a.distance() != Double.MAX_VALUE && !a.lake() && !a.sunk() && a.halfWidth() >= CREEK_HALF) {
             near = a.distance();
             int w = (int) Math.floor(a.water());
@@ -274,16 +326,23 @@ final class VolcanoGorge {
                     water = farWater;
                 } else {
                     // The exact river near its water, the course out where the network stops finding it, handed over
-                    // smoothly before that edge: no step where the exact side ends.
+                    // smoothly before that edge: no step where the exact side ends. Since CREEK_GULLIES by the distance
+                    // out from the river itself, a few dozen blocks: where a creek is the nearest water the exact river
+                    // is not known, and handed over at the network's reach the side stepped along the line where the
+                    // creek became the nearer.
                     double edge = RiverNetwork.queryReach();
-                    double t = Math.min(1.0, Math.max(0.0, (near - (edge - HAND_OVER)) / (HAND_OVER - 4.0)));
+                    double t = WorldgenRevision.has(WorldgenRevision.CREEK_GULLIES)
+                            ? Math.min(1.0, Math.max(0.0, (near - a.halfWidth() - EXACT_NEAR) / (EXACT_FAR - EXACT_NEAR)))
+                            : Math.min(1.0, Math.max(0.0, (near - (edge - HAND_OVER)) / (HAND_OVER - 4.0)));
                     t = t * t * (3.0 - 2.0 * t);
                     side += (far - side) * t;
                     water += (farWater - water) * t;
                 }
             }
         }
-        if (Double.isNaN(side) || water <= RIVER_SEA) return null;
+        if (Double.isNaN(side) || water <= RIVER_SEA) {
+            return Double.isNaN(creekWater) ? null : new double[]{GULLY, creekWater, creekOver, Double.NaN};
+        }
         // Towards the summit the sides steepen into a headwall, so a valley in the inner flank climbs to the crater's
         // rim instead of leaving a wall where the summit is kept.
         side = water + (side - water) * headSteep(c, dist, ang);
@@ -295,6 +354,7 @@ final class VolcanoGorge {
             double flank = VolcanoEdifice.coneSmoothY(c, dist, ang, (int) Math.floor(water));
             if (Double.isNaN(flank) || side >= flank + VALLEY_BRINK + VALLEY_OVER) return null;
         }
+        if (!Double.isNaN(creekWater)) return new double[]{GULLY, creekWater, creekOver, side};
         return new double[]{side, Math.floor(water)};
     }
 
