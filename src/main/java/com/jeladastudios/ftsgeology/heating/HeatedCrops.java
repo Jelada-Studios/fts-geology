@@ -45,8 +45,12 @@ import java.util.concurrent.atomic.AtomicLong;
  * ({@link HeatOutput#columns}), drawn so that ground several radiators reach is drawn no more often than ground one
  * reaches ({@link HeatOutput#pickColumn}); each crop found in them, at the heights its radiators keep, is given its tick
  * with the share Serene Seasons took ({@link HeatOutput#outOfSeasonScale}: five in six at its default), split among
- * the exchangers whose radiators reach it ({@link HeatOutput#tendChance}). So a crop in a heated room grows about as
- * fast as in summer, however many radiators stand round it. Left alone: a crop the season lets grow anyway (Serene
+ * the exchangers whose radiators reach it ({@link HeatOutput#tendChance}). Where an exchanger's radiators are worth
+ * more columns than its cap ({@link #MOST_COLUMNS}), fewer are drawn and each crop found is given that many times
+ * over ({@link HeatOutput#columnBoost}), sometimes more than one tick. So a crop in a heated room grows about as fast as
+ * in summer, however many radiators stand round it. At Serene Seasons' strictest setting it breaks the crops it holds
+ * back, which no radiator can help, but those in its {@code unbreakable_infertile_crops} tag it only stops, and those
+ * are given all their ticks. Left alone: a crop the season lets grow anyway (Serene
  * Seasons' own {@code isCropFertile}: in season, underground, a biome or dimension it keeps no seasons in), one under
  * greenhouse glass (the season already lets it), and one a hot spring's bed tends itself
  * ({@link WinterGreenhouse#bedTends}).
@@ -72,6 +76,8 @@ public final class HeatedCrops {
     static final int MOST_PER_RADIATOR = 32;
     /** The most columns one exchanger reads in a survey. */
     static final int MOST_COLUMNS = 128;
+    /** The most ticks one crop is given in a survey, however many columns were left out under {@link #MOST_COLUMNS}. */
+    static final int MOST_TICKS = 8;
     /** How far over a crop greenhouse glass still lets Serene Seasons grow it, blocks (its own reach). */
     static final int GLASS_ABOVE = 16;
 
@@ -81,6 +87,8 @@ public final class HeatedCrops {
     private static final List<TagKey<Block>> SEASON_CROPS = List.of(tag("spring_crops"), tag("summer_crops"),
             tag("autumn_crops"), tag("winter_crops"));
     private static final TagKey<Block> GREENHOUSE_GLASS = tag("greenhouse_glass");
+    /** Crops Serene Seasons does not break at its strictest, but holds back as at its stricter setting. */
+    private static final TagKey<Block> UNBREAKABLE = tag("unbreakable_infertile_crops");
 
     private static TagKey<Block> tag(String name) {
         return TagKey.create(Registries.BLOCK, new ResourceLocation("sereneseasons", name));
@@ -131,7 +139,10 @@ public final class HeatedCrops {
         }
     }
 
-    /** Whether Serene Seasons breaks out-of-season crops, which no radiator can help (the exchanger says so). */
+    /**
+     * Whether Serene Seasons breaks out-of-season crops, which no radiator can help (the exchanger says so). Those in
+     * its {@code unbreakable_infertile_crops} tag it only holds back, and those the radiators still tend.
+     */
     public static boolean breaksCrops() {
         return active() && behaviour() == 2;
     }
@@ -165,8 +176,8 @@ public final class HeatedCrops {
      */
     public static int tend(ServerLevel level, LongOpenHashSet hot, RandomSource rng) {
         if (hot.isEmpty() || !active()) return 0;
-        double scale = HeatOutput.outOfSeasonScale(behaviour());
-        if (scale <= 0) return 0;
+        int behaviour = behaviour();
+        if (Math.max(HeatOutput.outOfSeasonScale(behaviour, false), HeatOutput.outOfSeasonScale(behaviour, true)) <= 0) return 0;
         int reach = GeyserConfig.HEATING_REACH.get();
         int per = Math.min(MOST_PER_RADIATOR, HeatOutput.columns(level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING),
                 HeatExchangerBlockEntity.SURVEY_EVERY, reach));
@@ -180,12 +191,15 @@ public final class HeatedCrops {
             rz[i] = BlockPos.getZ(l);
             i++;
         }
-        int reads = 0, kept = 0;
+        int reads = 0;
+        // Past the cap, fewer columns are drawn and each crop found is given the more for it, so a room of many
+        // radiators keeps its crops at the pace of a room of a few.
+        int draws = per * m, used = Math.min(draws, MOST_COLUMNS);
+        double boost = HeatOutput.columnBoost(draws, used);
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
-        for (int d = 0, draws = per * m; d < draws && kept < MOST_COLUMNS; d++) {
+        for (int d = 0; d < used; d++) {
             long col = HeatOutput.pickColumn(rx, rz, reach, rng::nextInt);
             if (col == HeatOutput.NO_COLUMN) continue;
-            kept++;
             int x = HeatOutput.columnX(col), z = HeatOutput.columnZ(col);
             if (!level.shouldTickBlocksAt(ChunkPos.asLong(x >> 4, z >> 4))) continue;
             LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
@@ -206,7 +220,9 @@ public final class HeatedCrops {
                 reads++;
                 if (s.isAir() || !isCrop(s)) continue;
                 if (s.getBlock() instanceof CropBlock c && c.isMaxAge(s)) continue;
-                reads += give(level, chunk, at.immutable(), s, y == top, scale, reach, rng);
+                double scale = HeatOutput.outOfSeasonScale(behaviour, s.is(UNBREAKABLE));
+                if (scale <= 0) continue;
+                reads += give(level, chunk, at.immutable(), s, y == top, scale, boost, reach, rng);
             }
         }
         return reads;
@@ -220,14 +236,19 @@ public final class HeatedCrops {
         return false;
     }
 
-    /** Gives one crop found its tick if the season holds it back and nothing else keeps it; the blocks read. */
+    /**
+     * Gives one crop found its ticks if the season holds it back and nothing else keeps it; the blocks read. {@code
+     * scale} is the season's share ({@link HeatOutput#outOfSeasonScale}), {@code boost} the columns left out
+     * ({@link HeatOutput#columnBoost}): past 1 together, a crop may be given more than one tick.
+     */
     @SuppressWarnings("deprecation")
     private static int give(ServerLevel level, LevelChunk chunk, BlockPos pos, BlockState s, boolean onTop, double scale,
-                            int reach, RandomSource rng) {
+                            double boost, int reach, RandomSource rng) {
         if (!outOfSeason(level, pos, s)) return 0;
         if (WinterGreenhouse.bedTends(level, pos, s, onTop)) return 0;
         int tenders = RadiatorIndex.tenders(level, pos, reach, RadiatorIndex.CROP_BELOW, RadiatorIndex.CROP_ABOVE);
-        if (rng.nextDouble() >= HeatOutput.tendChance(scale, tenders)) return 0;
+        int ticks = HeatOutput.ticks(HeatOutput.tendChance(scale, tenders) * boost, rng.nextDouble(), MOST_TICKS);
+        if (ticks <= 0) return 0;
         // Under greenhouse glass the season lets it grow already. Nothing over the column's top block is glass.
         int reads = 0, top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, pos.getX() & 15, pos.getZ() & 15);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
@@ -235,8 +256,17 @@ public final class HeatedCrops {
             reads++;
             if (chunk.getBlockState(m.set(pos.getX(), pos.getY() + dy, pos.getZ())).is(GREENHOUSE_GLASS)) return reads;
         }
-        s.getBlock().randomTick(s, level, pos, rng);
-        GIVEN.incrementAndGet();
+        // Each tick on the crop as it stands after the last: one grown up a stage, or gone, ends it.
+        BlockState now = s;
+        for (int i = 0; i < ticks; i++) {
+            now.getBlock().randomTick(now, level, pos, rng);
+            GIVEN.incrementAndGet();
+            if (i + 1 >= ticks) break;
+            BlockState after = chunk.getBlockState(pos);
+            reads++;
+            if (after.getBlock() != s.getBlock() || (after.getBlock() instanceof CropBlock c && c.isMaxAge(after))) break;
+            now = after;
+        }
         return reads;
     }
 }

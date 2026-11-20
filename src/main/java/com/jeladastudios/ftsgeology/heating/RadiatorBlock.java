@@ -11,6 +11,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -81,10 +82,12 @@ public class RadiatorBlock extends Block {
         }
     }
 
+    /** Says where its heat comes from; with a block in hand the click places it instead, as against any block. */
     @Override
     @SuppressWarnings("deprecation")
     public InteractionResult use(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand,
                                  BlockHitResult hit) {
+        if (player.getItemInHand(hand).getItem() instanceof BlockItem) return InteractionResult.PASS;
         if (!(level instanceof ServerLevel server)) return InteractionResult.SUCCESS;
         int heat = RadiatorIndex.heat(server, pos);
         long owner = RadiatorIndex.owner(server, pos);
@@ -99,12 +102,16 @@ public class RadiatorBlock extends Block {
         return InteractionResult.CONSUME;
     }
 
-    /** Put down: the exchangers reaching here walk their pipe again. Not for a change of its own state. */
+    /**
+     * Put down: the exchangers reaching here walk their pipe again. Not for a change of its own state, but for a turn
+     * (a wrench, a structure set down turned), since which way it faces decides which faces take pipe.
+     */
     @Override
     @SuppressWarnings("deprecation")
     public void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moving) {
         super.onPlace(state, level, pos, old, moving);
-        if (!old.is(this) && level instanceof ServerLevel server) HeatNetwork.changed(server, pos);
+        boolean turned = old.is(this) && old.getValue(FACING) != state.getValue(FACING);
+        if ((!old.is(this) || turned) && level instanceof ServerLevel server) HeatNetwork.changed(server, pos);
     }
 
     /** Taken up: the same, and it leaves the index at once. */

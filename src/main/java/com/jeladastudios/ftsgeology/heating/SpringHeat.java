@@ -15,7 +15,8 @@ import java.util.WeakHashMap;
  *
  * <p>A spring writes only while it flows: not while it is dormant, nor drawn dry by a well or a drought, nor boiled off
  * by an eruption, nor before its vent has reached daylight. A record not written again for {@link #STALE} ticks counts
- * for nothing, so a spring unloaded, dug out or gone quiet gives no heat after half a minute.</p>
+ * for nothing, so a spring gone quiet gives no heat after half a minute; one dug out or unloaded is let go at once
+ * ({@link #forget}).</p>
  */
 public final class SpringHeat {
 
@@ -32,6 +33,8 @@ public final class SpringHeat {
     public record Spring(long key, int x, int z, int waterY, int radius, int stage, int maxStage, long seen) {}
 
     private static final Map<ServerLevel, Long2ObjectOpenHashMap<Spring>> LEVELS = new WeakHashMap<>();
+    /** When each level's map was last looked over for stale springs. */
+    private static final Map<ServerLevel, Long> PRUNED = new WeakHashMap<>();
     private static final Object LOCK = new Object();
 
     /** A spring says it is flowing: its line's block, its outlet column, its water line, pool radius and age. */
@@ -41,17 +44,31 @@ public final class SpringHeat {
         synchronized (LOCK) {
             Long2ObjectOpenHashMap<Spring> m = LEVELS.computeIfAbsent(level, k -> new Long2ObjectOpenHashMap<>());
             m.put(source.asLong(), new Spring(source.asLong(), x, z, waterY, radius, stage, maxStage, now));
-            // Springs far behind a travelling player are let go now and then, so the map holds about what is loaded.
-            if (m.size() > PRUNE_AT) m.values().removeIf(s -> !fresh(now, s.seen()));
+            // Springs far behind a travelling player are let go now and then, so the map holds about what is loaded:
+            // on a clock, not at every report, so a server with many springs all fresh does not look them all over
+            // each time one of them speaks.
+            Long last = PRUNED.get(level);
+            if (prune(m.size(), now, last == null ? Long.MIN_VALUE : last)) {
+                m.values().removeIf(s -> !fresh(now, s.seen()));
+                PRUNED.put(level, now);
+            }
         }
     }
 
-    /** A spring's line is gone or has stopped: it gives no heat from now. */
+    /** A spring's line is gone or unloaded: it gives no heat from now. */
     public static void forget(ServerLevel level, BlockPos source) {
         synchronized (LOCK) {
             Long2ObjectOpenHashMap<Spring> m = LEVELS.get(level);
             if (m != null) m.remove(source.asLong());
         }
+    }
+
+    /**
+     * Whether a level's map of {@code size} springs, last looked over at {@code last}, is looked over for stale ones at
+     * {@code now}: once it holds more than {@link #PRUNE_AT}, at most once in {@link #STALE} ticks.
+     */
+    static boolean prune(int size, long now, long last) {
+        return size > PRUNE_AT && (last == Long.MIN_VALUE || now - last >= STALE || now < last);
     }
 
     /** Whether a record last written at {@code seen} still counts at {@code now}. */
@@ -105,6 +122,7 @@ public final class SpringHeat {
     public static void clearAll() {
         synchronized (LOCK) {
             LEVELS.clear();
+            PRUNED.clear();
         }
     }
 }

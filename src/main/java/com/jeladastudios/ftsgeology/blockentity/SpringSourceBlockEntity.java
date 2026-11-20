@@ -1130,12 +1130,15 @@ public class SpringSourceBlockEntity extends BlockEntity {
     public void setRemoved() {
         super.setRemoved();
         if (level != null && level.isClientSide) com.jeladastudios.ftsgeology.client.ClientPoolTint.remove(worldPosition.asLong());
+        // Dug out or unloaded: an exchanger in its pool gets nothing from it now, not half a minute on.
+        if (level instanceof ServerLevel server) com.jeladastudios.ftsgeology.heating.SpringHeat.forget(server, worldPosition);
     }
 
     @Override
     public void onChunkUnloaded() {
         super.onChunkUnloaded();
         if (level != null && level.isClientSide) com.jeladastudios.ftsgeology.client.ClientPoolTint.remove(worldPosition.asLong());
+        if (level instanceof ServerLevel server) com.jeladastudios.ftsgeology.heating.SpringHeat.forget(server, worldPosition);
     }
 
     /** Tells the players near it that its pool changed: a new stage, a rebuild, drawn dry. */

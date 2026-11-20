@@ -1685,7 +1685,8 @@ public final class GeyserConfig {
                         "ground. A bare vent spring and a geyser at its faintest steam give half that; the largest geyser",
                         "turbineLargestGeyserFactor times it (so 2-4 radiators off a spring and 6-12 off an Old Faithful",
                         "by default); a steam vent half a source and a mud pot a quarter, less away from geothermal ground.",
-                        "Exchangers on one spring, vent, geyser or reservoir share it.")
+                        "Exchangers on one spring or vent share it; on geysers and wells, exchangers and turbines within",
+                        "8 blocks of each other share, as turbines do. A well reaching a spring's chamber is counted apart.")
                 .defineInRange("heatingRadiatorsPerSource", 4.0, 1.0, 32.0);
         HEATING_MAX_PIPE = b
                 .comment("How many blocks of copper heat pipe, radiators counted, a network reaches from its exchanger,",

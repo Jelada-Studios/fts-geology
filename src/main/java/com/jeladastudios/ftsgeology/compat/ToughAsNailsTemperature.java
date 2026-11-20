@@ -460,6 +460,14 @@ public final class ToughAsNailsTemperature {
                 src.sendFailure(Component.translatable("command.fts_geology.tan.none"));
                 return 0;
             }
+            // Not into ground still on its way in (execute positioned somewhere far), as the player's own look: the
+            // look round and the radiators' sight lines would make the server wait for it.
+            int reach = Math.max(GeyserConfig.TAN_SHELTER_REACH.get(), GeyserConfig.HEATING_REACH.get());
+            if (!Loaded.near(level, feet.getX(), feet.getZ(), reach)) {
+                src.sendFailure(Component.translatable("command.fts_geology.tan.unloaded",
+                        feet.getX() + " " + feet.getY() + " " + feet.getZ()));
+                return 0;
+            }
             StoneShelter.Tally t = look(level, feet, true);
             double need = GeyserConfig.TAN_STONE_SHARE.get();
             String verdict = !GeyserConfig.TAN_STONE_HOUSE.get() ? "off" : t.eases(need) ? "eases" : !t.enclosed() ? "open" : "thin";
@@ -473,8 +481,8 @@ public final class ToughAsNailsTemperature {
                 int found = t.enclosed() ? sight(level, feet, near) : 0;
                 String warm = !GeyserConfig.HEATING_TAN.get() ? "off" : near.isEmpty() ? "none" : !t.enclosed() ? "open"
                         : found == 0 ? "hidden" : found >= 2 ? "ample" : "hot";
-                int count = near.size(), reach = GeyserConfig.HEATING_REACH.get();
-                src.sendSuccess(() -> Component.translatable("command.fts_geology.tan.radiator", count, reach,
+                int count = near.size(), warmReach = GeyserConfig.HEATING_REACH.get();
+                src.sendSuccess(() -> Component.translatable("command.fts_geology.tan.radiator", count, warmReach,
                         Component.translatable("command.fts_geology.tan.radiator." + warm)), false);
             }
             Component air = levelName(a.atPos().invoke(null, level, feet));

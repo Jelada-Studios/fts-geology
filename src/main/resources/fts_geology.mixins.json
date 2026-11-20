@@ -16,6 +16,7 @@
     "LevelWeatherMixin",
     "BiomeTemperatureMixin",
     "BiomeSnowMixin",
+    "BiomeHeatMixin",
     "ServerLevelWeatherMixin",
     "EntityRainContextMixin",
     "PlayerRainContextMixin",
