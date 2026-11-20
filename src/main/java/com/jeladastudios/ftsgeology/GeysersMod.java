@@ -33,6 +33,7 @@ public class GeysersMod {
         ModBlocks.BLOCKS.register(modBus);
         ModItems.ITEMS.register(modBus);
         com.jeladastudios.ftsgeology.registry.ModLootFunctions.LOOT_FUNCTIONS.register(modBus);
+        com.jeladastudios.ftsgeology.registry.ModLootFunctions.LOOT_MODIFIERS.register(modBus);
         com.jeladastudios.ftsgeology.registry.ModFluids.FLUID_TYPES.register(modBus);
         com.jeladastudios.ftsgeology.registry.ModFluids.FLUIDS.register(modBus);
         ModBlockEntities.BLOCK_ENTITIES.register(modBus);
@@ -233,6 +234,12 @@ public class GeysersMod {
         }
         if (event.getTabKey() == CreativeModeTabs.BUILDING_BLOCKS) {
             acceptWorkedRocks(event);
+            acceptRomanBuilding(event);
+        }
+        if (event.getTabKey() == CreativeModeTabs.INGREDIENTS) {
+            event.accept(ModItems.QUICKLIME.get());
+            event.accept(ModItems.POZZOLANA.get());
+            event.accept(ModItems.PUMICE.get());
         }
         if (event.getTabKey() == CreativeModeTabs.NATURAL_BLOCKS) {
             event.accept(ModItems.GEYSER_IGNITER.get());
@@ -295,6 +302,19 @@ public class GeysersMod {
             event.accept(ModItems.GEYSER_CORE.get());
             event.accept(ModItems.GEYSER_CHAMBER.get());
         }
+    }
+
+    /** Tuff and pumice cut to build with, and Roman concrete with its mix: in the building tab only, not the natural one. */
+    private void acceptRomanBuilding(BuildCreativeModeTabContentsEvent event) {
+        // With Trials (the 1.21 tuff blocks brought back) its own polished tuff and tuff bricks are the ones made, and
+        // ours have no recipe there: kept out of the tab so the two look-alikes do not stand side by side.
+        if (!net.neoforged.fml.ModList.get().isLoaded("trials")) {
+            event.accept(ModItems.POLISHED_TUFF.get());
+            event.accept(ModItems.TUFF_BRICKS.get());
+        }
+        event.accept(ModItems.PUMICE_BLOCK.get());
+        event.accept(ModItems.ROMAN_CONCRETE_MIX.get());
+        event.accept(ModItems.ROMAN_CONCRETE.get());
     }
 
     private void acceptWorkedRocks(BuildCreativeModeTabContentsEvent event) {

@@ -1,0 +1,25 @@
+{
+  "replace": false,
+  "values": [
+    "fts_geology:travertine",
+    "fts_geology:marble",
+    "minecraft:calcite",
+    "minecraft:dripstone_block",
+    {
+      "id": "create:limestone",
+      "required": false
+    },
+    {
+      "id": "tfc:rock/raw/limestone",
+      "required": false
+    },
+    {
+      "id": "tfc:rock/raw/chalk",
+      "required": false
+    },
+    {
+      "id": "tfc:rock/raw/marble",
+      "required": false
+    }
+  ]
+}

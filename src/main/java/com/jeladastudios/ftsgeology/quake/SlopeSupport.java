@@ -105,7 +105,7 @@ public final class SlopeSupport {
     /** Whether a placed block is one a retaining wall can be built of, and how well it holds: 0 for none. */
     private static double wallFabric(BlockState s) {
         return switch (Structural.fabric(s)) {
-            case C, E, F -> 1.0;
+            case C, RESISTANT, E, F -> 1.0;
             case B -> 0.9;
             case A -> 0.75;        // dry stone: the terraces of the Mediterranean and the Andes stand on it
             case D -> 0.5;         // timber cribbing

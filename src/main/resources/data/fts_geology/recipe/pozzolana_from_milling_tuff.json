@@ -1,0 +1,25 @@
+{
+  "type": "create:milling",
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:mod_loaded",
+      "modid": "create"
+    }
+  ],
+  "ingredients": [
+    {
+      "item": "minecraft:tuff"
+    }
+  ],
+  "processing_time": 250,
+  "results": [
+    {
+      "id": "fts_geology:pozzolana",
+      "count": 2
+    },
+    {
+      "id": "fts_geology:pumice",
+      "chance": 0.1
+    }
+  ]
+}

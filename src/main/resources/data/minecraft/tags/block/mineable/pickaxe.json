@@ -150,6 +150,10 @@
     "fts_geology:rhyolite_gold_ore",
     "fts_geology:rhyolite_copper_ore",
     "fts_geology:rhyolite_redstone_ore",
-    "fts_geology:chert_iron_ore"
+    "fts_geology:chert_iron_ore",
+    "fts_geology:roman_concrete",
+    "fts_geology:polished_tuff",
+    "fts_geology:tuff_bricks",
+    "fts_geology:pumice_block"
   ]
 }

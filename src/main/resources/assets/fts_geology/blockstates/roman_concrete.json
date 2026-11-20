@@ -1,0 +1,20 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "fts_geology:block/roman_concrete"
+      },
+      {
+        "model": "fts_geology:block/roman_concrete_mirrored"
+      },
+      {
+        "model": "fts_geology:block/roman_concrete",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/roman_concrete_mirrored",
+        "y": 180
+      }
+    ]
+  }
+}

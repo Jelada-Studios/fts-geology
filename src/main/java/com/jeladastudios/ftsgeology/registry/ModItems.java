@@ -5,6 +5,7 @@ import net.neoforged.neoforge.registries.DeferredHolder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.item.DescribedBlockItem;
+import com.jeladastudios.ftsgeology.item.DescribedItem;
 import com.jeladastudios.ftsgeology.item.FaultCompassItem;
 import com.jeladastudios.ftsgeology.item.FieldGuideItem;
 import com.jeladastudios.ftsgeology.item.GeologistsHammerItem;
@@ -169,6 +170,25 @@ public final class ModItems {
             () -> new BlockItem(ModBlocks.COPPER_FLOAT.get(), new Item.Properties()));
     public static final DeferredHolder<Item, Item> GOLD_FLOAT = ITEMS.register("gold_float",
             () -> new BlockItem(ModBlocks.GOLD_FLOAT.get(), new Item.Properties()));
+
+    // --- Roman building ------------------------------------------------------
+
+    public static final DeferredHolder<Item, Item> QUICKLIME = ITEMS.register("quicklime",
+            () -> new DescribedItem(new Item.Properties(), 2));
+    public static final DeferredHolder<Item, Item> POZZOLANA = ITEMS.register("pozzolana",
+            () -> new DescribedItem(new Item.Properties(), 2));
+    public static final DeferredHolder<Item, Item> PUMICE = ITEMS.register("pumice",
+            () -> new DescribedItem(new Item.Properties(), 2));
+    public static final DeferredHolder<Item, Item> ROMAN_CONCRETE = ITEMS.register("roman_concrete",
+            () -> new DescribedBlockItem(ModBlocks.ROMAN_CONCRETE.get(), new Item.Properties(), 2));
+    public static final DeferredHolder<Item, Item> ROMAN_CONCRETE_MIX = ITEMS.register("roman_concrete_mix",
+            () -> new DescribedBlockItem(ModBlocks.ROMAN_CONCRETE_MIX.get(), new Item.Properties(), 2));
+    public static final DeferredHolder<Item, Item> POLISHED_TUFF = ITEMS.register("polished_tuff",
+            () -> new DescribedBlockItem(ModBlocks.POLISHED_TUFF.get(), new Item.Properties(), 1));
+    public static final DeferredHolder<Item, Item> TUFF_BRICKS = ITEMS.register("tuff_bricks",
+            () -> new DescribedBlockItem(ModBlocks.TUFF_BRICKS.get(), new Item.Properties(), 1));
+    public static final DeferredHolder<Item, Item> PUMICE_BLOCK = ITEMS.register("pumice_block",
+            () -> new DescribedBlockItem(ModBlocks.PUMICE_BLOCK.get(), new Item.Properties(), 1));
 
     // --- Worked rock forms (polished, slab, stairs, wall) -------------------
 

@@ -1,0 +1,34 @@
+{
+  "type": "fts_geology:add_item",
+  "conditions": [
+    {
+      "condition": "minecraft:block_state_property",
+      "block": "minecraft:tuff"
+    },
+    {
+      "condition": "minecraft:survives_explosion"
+    },
+    {
+      "condition": "minecraft:inverted",
+      "term": {
+        "condition": "minecraft:match_tool",
+        "predicate": {
+          "predicates": {
+            "minecraft:enchantments": [
+              {
+                "enchantments": "minecraft:silk_touch",
+                "levels": {
+                  "min": 1
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "item": "fts_geology:pumice",
+  "count": 1,
+  "configured_chance": true,
+  "fortune": true
+}

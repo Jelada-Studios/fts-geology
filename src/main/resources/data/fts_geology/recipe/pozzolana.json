@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    {
+      "item": "fts_geology:volcanic_ash"
+    }
+  ],
+  "result": {
+    "id": "fts_geology:pozzolana",
+    "count": 1
+  }
+}

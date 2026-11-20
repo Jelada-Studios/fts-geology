@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:stonecutting",
+  "neoforge:conditions": [
+    {
+      "type": "neoforge:not",
+      "value": {
+        "type": "neoforge:mod_loaded",
+        "modid": "trials"
+      }
+    }
+  ],
+  "ingredient": {
+    "item": "minecraft:tuff"
+  },
+  "result": {
+    "id": "fts_geology:polished_tuff",
+    "count": 1
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:blasting",
+  "category": "misc",
+  "ingredient": {
+    "tag": "fts_geology:lime_stones"
+  },
+  "result": {
+    "id": "fts_geology:quicklime"
+  },
+  "experience": 0.1,
+  "cookingtime": 100
+}

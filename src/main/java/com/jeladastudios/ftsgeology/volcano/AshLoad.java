@@ -28,7 +28,8 @@ import java.util.List;
  * Ash piling up on a roof until the roof gives way, which is how most of the people Pinatubo killed in 1991 died: the
  * typhoon that came with the eruption soaked the ash, and the roofs came down under it. A roof carries so many layers
  * of ash by what it is made of -- glass and wool a couple, wood a few, stone most of a block -- half as many in the
- * rain, since wet ash weighs twice as much; obsidian and metal hold whatever falls on them. Only a roof: a built block
+ * rain, since wet ash weighs twice as much; obsidian and metal hold whatever falls on them. A light roof of tuff or
+ * pumice carries a layer or two more, since it spends less of its strength holding itself up. Only a roof: a built block
  * with a room under it. When one gives way, the stretch of roof round it that carries ash comes down into the room with its
  * ash on top of it.
  *
@@ -72,9 +73,8 @@ public final class AshLoad {
     static int holds(BlockState s, boolean wet) {
         double st = Structural.strength(s);
         if (st >= 800) return Integer.MAX_VALUE;
-        int t = st <= 6 ? 2 : st <= 48 ? 4 : st <= 120 ? 6 : 8;
         // Wet ash weighs about twice what dry ash does: a roof carries half as many layers in the rain.
-        return wet ? Math.max(1, t / 2) : t;
+        return com.jeladastudios.ftsgeology.block.BuildingMaterials.ashHolds(st, Structural.weight(s), wet);
     }
 
     /** Whether there is a room under a roof: open air under it and a floor further down. */
