@@ -949,10 +949,18 @@ public final class RiverNetwork {
     public static double lakeShore(int x, int z, int reach) {
         if (lattice == null) return Double.MAX_VALUE;
         double best = Double.MAX_VALUE;
-        for (RiverPieces.LakeMask m : block(Math.floorDiv(x, BLOCK), Math.floorDiv(z, BLOCK)).lakes()) {
-            if (m.depthAt(x, z) > 0) return 0.0;
-            double d = m.distanceToWater(x, z, reach + m.grid);
-            if (d != Double.MAX_VALUE) best = Math.min(best, Math.max(0.0, d - m.grid * 0.7));
+        int bx = Math.floorDiv(x, BLOCK), bz = Math.floorDiv(z, BLOCK), near = reach + 16;
+        for (int i = -1; i <= 1; i++) {
+            for (int k = -1; k <= 1; k++) {
+                // A lake of the next square counts near its edge (as damAt asks them).
+                if (i != 0 && Math.floorDiv(x + i * near, BLOCK) == bx) continue;
+                if (k != 0 && Math.floorDiv(z + k * near, BLOCK) == bz) continue;
+                for (RiverPieces.LakeMask m : block(bx + i, bz + k).lakes()) {
+                    if (m.depthAt(x, z) > 0) return 0.0;
+                    double d = m.distanceToWater(x, z, reach + m.grid);
+                    if (d != Double.MAX_VALUE) best = Math.min(best, Math.max(0.0, d - m.grid * 0.7));
+                }
+            }
         }
         return best <= reach ? best : Double.MAX_VALUE;
     }
