@@ -76,6 +76,55 @@ class StoneShelterTest {
     }
 
     @Test
+    void colderStopsAtIcy() {
+        assertEquals(1, StoneShelter.colder(2, 1));
+        assertEquals(0, StoneShelter.colder(2, 2));
+        assertEquals(0, StoneShelter.colder(1, 2));
+        assertEquals(0, StoneShelter.colder(0, 1));
+        assertEquals(2, StoneShelter.colder(4, 2));
+        assertEquals(3, StoneShelter.colder(3, 0));
+        assertEquals(3, StoneShelter.colder(3, -1));
+    }
+
+    @Test
+    void winterStepsPerSevenDegreesTwoAtMost() {
+        assertEquals(0, StoneShelter.winterSteps(0, 7));
+        assertEquals(0, StoneShelter.winterSteps(6.99, 7));
+        assertEquals(1, StoneShelter.winterSteps(7, 7));
+        assertEquals(1, StoneShelter.winterSteps(13.9, 7));
+        assertEquals(2, StoneShelter.winterSteps(14, 7));
+        assertEquals(2, StoneShelter.winterSteps(40, 7));
+        assertEquals(0, StoneShelter.winterSteps(Double.NaN, 7));
+        assertEquals(0, StoneShelter.winterSteps(-5, 7));
+        assertEquals(0, StoneShelter.winterSteps(10, 0));
+        assertEquals(0, StoneShelter.winterSteps(10, Double.NaN));
+        assertEquals(2, StoneShelter.winterSteps(Double.POSITIVE_INFINITY, 7));
+    }
+
+    @Test
+    void winterStepsAtTheDefaultWinter() {
+        // 18 C at the caldera, 2.5 C far off, falling off over 16000 blocks (WinterClimate.cooling).
+        java.util.function.DoubleUnaryOperator cold = d -> 2.5 + 15.5 * Math.exp(-d / 16000);
+        assertEquals(2, StoneShelter.winterSteps(cold.applyAsDouble(0), 7));
+        assertEquals(2, StoneShelter.winterSteps(cold.applyAsDouble(4700), 7));
+        assertEquals(1, StoneShelter.winterSteps(cold.applyAsDouble(4900), 7));
+        assertEquals(1, StoneShelter.winterSteps(cold.applyAsDouble(19700), 7));
+        assertEquals(0, StoneShelter.winterSteps(cold.applyAsDouble(19900), 7));
+        assertEquals(0, StoneShelter.winterSteps(cold.applyAsDouble(100000), 7));
+    }
+
+    @Test
+    void deepGroundIsBelowTheAltitudeAndUnderTheSurface() {
+        assertTrue(StoneShelter.deep(30, 50, 70));
+        assertTrue(StoneShelter.deep(50, 50, 70));
+        assertFalse(StoneShelter.deep(51, 50, 70));
+        // On the ground below the altitude: the surface is the block above the ground, so feet at surface - 1 is open.
+        assertFalse(StoneShelter.deep(40, 50, 41));
+        assertFalse(StoneShelter.deep(40, 50, 40));
+        assertTrue(StoneShelter.deep(40, 50, 42));
+    }
+
+    @Test
     void diagonalReach() {
         assertEquals(6, StoneShelter.diagonalReach(8));
         assertEquals(3, StoneShelter.diagonalReach(4));

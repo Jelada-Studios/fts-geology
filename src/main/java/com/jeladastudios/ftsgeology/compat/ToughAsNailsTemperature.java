@@ -2,6 +2,8 @@ package com.jeladastudios.ftsgeology.compat;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
+import com.jeladastudios.ftsgeology.volcano.preview.VolcanicWinter;
+import com.jeladastudios.ftsgeology.volcano.preview.WinterGate;
 import com.jeladastudios.ftsgeology.weather.StoneShelter;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.commands.CommandSourceStack;
@@ -16,6 +18,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
@@ -26,17 +29,21 @@ import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 
 /**
  * A house of volcanic stone in Tough As Nails (its temperature, where it is installed; the owner allowed this binding
@@ -59,6 +66,17 @@ import java.util.WeakHashMap;
  *
  * <p>Skipped while the player burns, is in water or a bubble column, in powder snow, or is a spectator, so that a house
  * never softens a fire or a cold bath; Tough As Nails' immersion modifier runs just before this one.</p>
+ *
+ * <p>The volcanic winter, felt in Tough As Nails (its own switch, {@code tanVolcanicWinter}). The mod's winter changes
+ * only the biome temperature the game asks for at a block, and only inside the overworld's tick; Tough As Nails reads
+ * the biome's base temperature, during the player's tick, so it would never feel it. So a positional modifier of its
+ * own makes the level one step colder for every {@code tanWinterStepDegrees} of the winter's cold there, two at the
+ * most ({@link StoneShelter#winterSteps}). Positional modifiers come after the biome, the night, the altitude, the rain
+ * and the season, and before the heaters near by and the player modifiers, so a fire and a house of tuff still help.
+ * Deep under the ground, below Tough As Nails' environmental modifier altitude, it is not felt, as its own seasons are
+ * not. Tough As Nails asks on the server's thread for the player and its gauge, and on the client's for the
+ * thermometer in hand, every frame it is drawn: there the client's own cold where the player stands is used. Any other
+ * thread gets the level as it came. With no winter running it is one read of one field.</p>
  */
 @Mod.EventBusSubscriber(modid = GeysersMod.MODID)
 public final class ToughAsNailsTemperature {
@@ -78,7 +96,12 @@ public final class ToughAsNailsTemperature {
     private record Api(Object[] levels, Method atPos, Method data, Method level, Method target, Method enabled) {}
 
     private static volatile Api api;
-    private static volatile boolean warned;
+    /** Whether the volcanic winter is registered with Tough As Nails. */
+    private static volatile boolean winterOn;
+    /** Tough As Nails' temperature config and its environmental modifier altitude in it; null if not found (then 50). */
+    private static volatile Field altitudeConfig, altitudeValue;
+    /** Tough As Nails' own default for its environmental modifier altitude. */
+    static final int ALTITUDE = 50;
 
     /** One player's last look round. Server thread only. */
     private static final class Seen {
@@ -93,7 +116,10 @@ public final class ToughAsNailsTemperature {
     /** For the command: looks made and blocks read since the server started. */
     private static long looks, reads;
 
-    /** Puts the stone house among Tough As Nails' player modifiers, where it is installed. Common setup. */
+    /**
+     * Puts the stone house among Tough As Nails' player modifiers, and the volcanic winter among its positional ones,
+     * where it is installed. Common setup.
+     */
     public static void register() {
         if (!ModList.get().isLoaded("toughasnails")) return;
         try {
@@ -114,32 +140,67 @@ public final class ToughAsNailsTemperature {
                     helper.getMethod("getTemperatureData", Player.class),
                     temperature.getMethod("getLevel"), temperature.getMethod("getTargetLevel"),
                     helper.getMethod("isTemperatureEnabled"));
-            InvocationHandler handler = (proxy, m, args) -> switch (m.getName()) {
-                case "modify" -> {
-                    try {
-                        yield house((Player) args[0], args[1], found.levels());
-                    } catch (RuntimeException | LinkageError e) {
-                        // Thrown on from here it would reach Tough As Nails' player tick and stop the server's tick.
-                        if (!warned) {
-                            warned = true;
-                            GeysersMod.LOGGER.warn("Stone house for Tough As Nails failed; the temperature is left as it was: {}", e.toString());
-                        }
-                        yield args[1];
-                    }
-                }
-                case "hashCode" -> System.identityHashCode(proxy);
-                case "equals" -> proxy == args[0];
-                case "toString" -> "fts_geology stone house";
-                default -> m.isDefault() ? InvocationHandler.invokeDefault(proxy, m, args) : null;
-            };
-            Object house = Proxy.newProxyInstance(modifier.getClassLoader(), new Class<?>[]{modifier}, handler);
+            Object house = proxy(modifier, "fts_geology stone house", "Stone house",
+                    args -> house((Player) args[0], args[1], found.levels()));
             helper.getMethod("registerPlayerTemperatureModifier", modifier).invoke(null, house);
             api = found;
             GeysersMod.LOGGER.info("Tough As Nails: rooms of volcanic stone ease the temperature");
+            registerWinter(helper, levels);
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             GeysersMod.LOGGER.warn("Tough As Nails is installed but its temperature was not found as expected; stone houses will not ease it: {}",
                     e.toString());
         }
+    }
+
+    /**
+     * Puts the volcanic winter among Tough As Nails' positional modifiers. On its own, so that the house stays if this
+     * part of its API is not as expected.
+     */
+    private static void registerWinter(Class<?> helper, Object[] levels) {
+        try {
+            Class<?> positional = Class.forName("toughasnails.api.temperature.IPositionalTemperatureModifier");
+            try {
+                Field config = Class.forName("toughasnails.init.ModConfig").getField("temperature");
+                altitudeValue = config.getType().getField("environmentalModifierAltitude");
+                altitudeConfig = config;
+            } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+                GeysersMod.LOGGER.info("Tough As Nails' environmental modifier altitude not found, {} is taken: {}", ALTITUDE, e.toString());
+            }
+            Object cold = proxy(positional, "fts_geology volcanic winter", "Volcanic winter",
+                    args -> winter((Level) args[0], (BlockPos) args[1], args[2], levels));
+            helper.getMethod("registerPositionalTemperatureModifier", positional).invoke(null, cold);
+            winterOn = true;
+            GeysersMod.LOGGER.info("Tough As Nails: a volcanic winter makes its temperature colder");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            GeysersMod.LOGGER.warn("Tough As Nails' positional temperature was not found as expected; it will not feel a volcanic winter: {}",
+                    e.toString());
+        }
+    }
+
+    /**
+     * A proxy for one of Tough As Nails' modifier interfaces whose {@code modify} runs {@code body}. Whatever the body
+     * throws is caught, warned of once, and the level is handed back as it came: thrown on from here it would reach
+     * Tough As Nails' player tick and stop the server's tick.
+     */
+    private static Object proxy(Class<?> type, String name, String what, Function<Object[], Object> body) {
+        AtomicBoolean warned = new AtomicBoolean();
+        InvocationHandler handler = (proxy, m, args) -> switch (m.getName()) {
+            case "modify" -> {
+                try {
+                    yield body.apply(args);
+                } catch (RuntimeException | LinkageError e) {
+                    if (warned.compareAndSet(false, true)) {
+                        GeysersMod.LOGGER.warn("{} for Tough As Nails failed; the temperature is left as it was: {}", what, e.toString());
+                    }
+                    yield args[args.length - 1];
+                }
+            }
+            case "hashCode" -> System.identityHashCode(proxy);
+            case "equals" -> proxy == args[0];
+            case "toString" -> name;
+            default -> m.isDefault() ? InvocationHandler.invokeDefault(proxy, m, args) : null;
+        };
+        return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, handler);
     }
 
     /** Whether the stone house is registered with Tough As Nails. */
@@ -157,6 +218,64 @@ public final class ToughAsNailsTemperature {
         int ord = ((Enum<?>) in).ordinal();
         if (ord == StoneShelter.NEUTRAL || s.state == 0) return in;
         return levels[StoneShelter.towardNeutral(ord)];
+    }
+
+    /**
+     * The positional modifier: the level some steps colder in a volcanic winter ({@link #winterSteps}), else as it
+     * came. On the server's thread the winter's cold at the place asked; on the client's the client's own cold where
+     * its player stands, which is the place a thermometer in hand is asked for.
+     */
+    static Object winter(Level level, BlockPos pos, Object in, Object[] levels) {
+        double cold;
+        if (level instanceof ServerLevel sl) {
+            if (!sl.getServer().isSameThread()) return in;
+            cold = VolcanicWinter.cooling(sl, pos);
+        } else if (level.isClientSide() && Thread.currentThread() == WinterGate.clientThread) {
+            cold = WinterGate.clientCooling;
+        } else {
+            return in;
+        }
+        if (!(cold > 0)) return in;
+        int steps;
+        try {
+            steps = winterSteps(level, pos, cold);
+        } catch (IllegalStateException e) {
+            return in;  // the server config is not loaded yet (a client before it joins a world)
+        }
+        if (steps == 0) return in;
+        return levels[StoneShelter.colder(((Enum<?>) in).ordinal(), steps)];
+    }
+
+    /**
+     * How many steps colder a cold of {@code cold} degrees makes Tough As Nails' level at a place: none while
+     * {@code tanVolcanicWinter} is off, and none deep under the ground ({@link StoneShelter#deep}). A place whose chunk
+     * is not loaded counts as open ground, and its height is not read.
+     */
+    static int winterSteps(Level level, BlockPos pos, double cold) {
+        if (!GeyserConfig.TAN_VOLCANIC_WINTER.get()) return 0;
+        int steps = StoneShelter.winterSteps(cold, GeyserConfig.TAN_WINTER_STEP.get());
+        if (steps == 0) return 0;
+        int altitude = altitude();
+        if (pos.getY() > altitude) return steps;
+        @SuppressWarnings("deprecation")
+        boolean loaded = level.hasChunkAt(pos);
+        if (loaded && StoneShelter.deep(pos.getY(), altitude,
+                level.getHeight(Heightmap.Types.MOTION_BLOCKING, pos.getX(), pos.getZ()))) {
+            return 0;
+        }
+        return steps;
+    }
+
+    /** Tough As Nails' environmental modifier altitude, as its config has it now, or its default 50. */
+    private static int altitude() {
+        Field c = altitudeConfig, v = altitudeValue;
+        if (c == null || v == null) return ALTITUDE;
+        try {
+            Object config = c.get(null);
+            return config == null ? ALTITUDE : v.getInt(config);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return ALTITUDE;
+        }
     }
 
     /** The player's shelter, looked at again when the last look is old or the player has moved. */
@@ -254,6 +373,12 @@ public final class ToughAsNailsTemperature {
                         player.getGameProfile().getName(), now, target), false);
             } else {
                 src.sendSuccess(() -> Component.translatable("command.fts_geology.tan.air", air), false);
+            }
+            double cold = VolcanicWinter.cooling(level, feet);
+            if (cold > 0) {
+                String deg = String.format(Locale.ROOT, "%.1f", cold);
+                int steps = winterOn ? winterSteps(level, feet, cold) : 0;
+                src.sendSuccess(() -> Component.translatable("command.fts_geology.tan.winter", deg, steps), false);
             }
             long l = looks, r = reads;
             src.sendSuccess(() -> Component.translatable("command.fts_geology.tan.cost", l, r), false);

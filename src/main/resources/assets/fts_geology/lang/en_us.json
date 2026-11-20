@@ -181,6 +181,7 @@
   "command.fts_geology.tan.levels": "Tough As Nails: the air here %s; %s now %s, heading for %s",
   "command.fts_geology.tan.air": "Tough As Nails: the air here %s",
   "command.fts_geology.tan.cost": "Looks round since the server started: %s, blocks read: %s",
+  "command.fts_geology.tan.winter": "Volcanic winter: %s °C colder here, %s step(s) colder in Tough As Nails",
   "command.fts_geology.tan.level.icy": "icy",
   "command.fts_geology.tan.level.cold": "cold",
   "command.fts_geology.tan.level.neutral": "neutral",
