@@ -1,0 +1,66 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "fts_geology:quicklime"
+    },
+    {
+      "item": "fts_geology:pozzolana"
+    },
+    {
+      "item": "fts_geology:pozzolana"
+    },
+    {
+      "item": "fts_geology:pozzolana"
+    },
+    [
+      {
+        "tag": "forge:gravel"
+      },
+      {
+        "item": "minecraft:tuff"
+      },
+      {
+        "item": "fts_geology:pumice"
+      }
+    ],
+    [
+      {
+        "tag": "forge:gravel"
+      },
+      {
+        "item": "minecraft:tuff"
+      },
+      {
+        "item": "fts_geology:pumice"
+      }
+    ],
+    [
+      {
+        "tag": "forge:gravel"
+      },
+      {
+        "item": "minecraft:tuff"
+      },
+      {
+        "item": "fts_geology:pumice"
+      }
+    ],
+    [
+      {
+        "tag": "forge:gravel"
+      },
+      {
+        "item": "minecraft:tuff"
+      },
+      {
+        "item": "fts_geology:pumice"
+      }
+    ]
+  ],
+  "result": {
+    "item": "fts_geology:roman_concrete_mix",
+    "count": 8
+  }
+}

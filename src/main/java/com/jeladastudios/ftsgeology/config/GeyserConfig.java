@@ -341,6 +341,10 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.IntValue WELL_PUMP_RATE;      // mB/t a well pump lifts at most
     public static final ForgeConfigSpec.IntValue WELL_PUMP_ENERGY;    // FE a bucket a block of lift
     public static final ForgeConfigSpec.IntValue CORE_DRILL_DEPTH;    // blocks the hand core drill bores down
+
+    // --- Building materials --------------------------------------------------
+    public static final ForgeConfigSpec.DoubleValue ROMAN_CONCRETE_CURE_DAYS; // game days a mix out of water takes to set, 0 only in water
+    public static final ForgeConfigSpec.DoubleValue PUMICE_FROM_TUFF_CHANCE;  // chance mined tuff also gives a lump of pumice
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
 
@@ -652,7 +656,8 @@ public final class GeyserConfig {
         ASH_LOAD_COLLAPSES_ROOFS = b
                 .comment("Ash piling up on a roof can bring it down, as it did round Pinatubo in 1991: glass and",
                         "wool give way under a couple of layers, wood under a few more, stone under most of a",
-                        "block; less in the rain, since wet ash is twice as heavy. Obsidian and metal hold.")
+                        "block; less in the rain, since wet ash is twice as heavy. Obsidian and metal hold; a light",
+                        "roof of tuff or pumice carries a layer or two more.")
                 .define("ashLoadCollapsesRoofs", true);
         VOLCANIC_ASHFALL = b
                 .comment("Let an eruption lay ash on the ground downwind of the volcano.",
@@ -1651,6 +1656,20 @@ public final class GeyserConfig {
                 .comment("How many blocks down the core drill bores from the block it is set on. Its core logs every",
                         "bed it went through, any deposit named for what laid it, and the water table.")
                 .defineInRange("coreDrillDepth", 64, 8, 512);
+        b.pop();
+
+        b.push("materials");
+        ROMAN_CONCRETE_CURE_DAYS = b
+                .comment("Roman concrete mix sets into Roman concrete at once in water, as concrete powder does, and out",
+                        "of water on its own in about this many game days, as lime mortar takes up water and air: in the",
+                        "open, under a roof or underground alike. Only near a player, since it is a random tick. 0 sets",
+                        "it only in water.")
+                .defineInRange("romanConcreteCureDays", 1.0, 0.0, 30.0);
+        PUMICE_FROM_TUFF_CHANCE = b
+                .comment("The chance a block of tuff, mined or blown up, gives a lump of pumice besides itself. Each",
+                        "level of Fortune adds half as much again; silk touch gives none. Tuff is common rock round",
+                        "volcanoes, so this is kept low. 0 turns it off; pumice still comes out of deep ash.")
+                .defineInRange("pumiceFromTuffChance", 0.04, 0.0, 1.0);
         b.pop();
 
         b.push("hydrology");

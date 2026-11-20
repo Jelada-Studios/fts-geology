@@ -1,6 +1,8 @@
 package com.jeladastudios.ftsgeology.quake;
 
+import com.jeladastudios.ftsgeology.block.BuildingMaterials;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
+import com.jeladastudios.ftsgeology.registry.MaterialTags;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
@@ -29,10 +31,12 @@ import java.util.concurrent.atomic.LongAdder;
  *   depends on what it is -- sand and gravel carry nothing once shaken, glass and wool little, wood a fair load,
  *   stone and brick a great deal, obsidian and metal all of it -- and drops as the shaking grows: a fifty-block stone
  *   tower stands through a moderate quake and not a violent one, and one with a sand course in its column falls at
- *   the first strong shaking. What fails comes down with everything over it.</li>
+ *   the first strong shaking. What fails comes down with everything over it. Light stone weighs less on what carries
+ *   it: tuff about six tenths of a stone, pumice about a third ({@link #weight}).</li>
  *   <li><b>Shaking.</b> Past an intensity of its own a wall comes down whatever it carries, the weaker its material
  *   the sooner, by the classes of EMS-98 ({@link Fabric}): sand at the onset, glass and wool soon after, rubble and mud
- *   brick about Mercalli IX, stone and brick about X, concrete about XI, timber later still; obsidian and metal never.
+ *   brick about Mercalli IX, stone and brick about X, concrete about XI, Roman concrete and timber a degree later
+ *   still; obsidian and metal never.
  *   The odds grow over a degree or two either side, as EMS-98's "few", "many" and "most" do. A tall building goes a
  *   little sooner. Near the fault of a great quake, what is not built strong is flattened.</li>
  *   <li><b>Overhangs.</b> A block over open air holds only as far out from the nearest supported block as its
@@ -70,6 +74,7 @@ public final class Structural {
     public static double strength(BlockState s) {
         if (s.getBlock() instanceof FallingBlock) return 0;                      // sand, gravel, concrete powder
         if (strong(s)) return 800;
+        if (s.is(MaterialTags.QUAKE_RESISTANT)) return BuildingMaterials.RESISTANT_LOAD;
         if (s.getSoundType() == SoundType.GLASS || s.is(BlockTags.ICE)) return 6;
         if (s.is(BlockTags.WOOL) || s.is(BlockTags.LEAVES) || s.is(Blocks.HAY_BLOCK) || s.is(BlockTags.DIRT)) return 4;
         if (s.is(BlockTags.PLANKS) || s.is(BlockTags.LOGS) || s.getSoundType() == SoundType.WOOD) return 48;
@@ -86,6 +91,9 @@ public final class Structural {
 
     /** How far out over open air a block of this can reach from a support, unshaken. */
     static int span(BlockState s) {
+        if (s.is(MaterialTags.QUAKE_RESISTANT) && !(s.getBlock() instanceof FallingBlock)) {
+            return BuildingMaterials.RESISTANT_SPAN;                              // vaults and domes
+        }
         double st = strength(s);
         if (st >= 800) return 12;
         if (st >= 60) return 5;
@@ -98,12 +106,25 @@ public final class Structural {
      * What a wall is built of, as the European Macroseismic Scale (EMS-98) sorts buildings by how they stand shaking:
      * {@code A} rubble, earth and mud brick; {@code B} plain stone and brick masonry; {@code C} concrete; {@code D}
      * timber, whose frames bend and stand; {@code E} metal; {@code F} what never comes down. Loose sand and gravel, and
-     * glass, wool and hay, are weaker than any building and kept apart.
+     * glass, wool and hay, are weaker than any building and kept apart. {@code RESISTANT} is a building made to stand
+     * shaking -- Roman concrete, and whatever a pack tags {@code fts_geology:quake_resistant} -- a degree of Mercalli
+     * past ordinary concrete, where timber is. The order is not saved anywhere; only arrays as long as the class list
+     * are kept by it.
      */
-    enum Fabric { LOOSE, FRAIL, A, B, C, D, E, F }
+    enum Fabric { LOOSE, FRAIL, A, B, C, RESISTANT, D, E, F }
 
     static Fabric fabric(BlockState s) {
         if (s.getBlock() instanceof FallingBlock) return Fabric.LOOSE;
+        Fabric own = byMaterial(s);
+        // The tag only ever raises a block: "concrete" in its name does not make Roman concrete ordinary, but a pack's
+        // reinforced concrete or steel, already metal by its hardness, is not brought down to RESISTANT. After the
+        // falling test, so a powder a pack puts in the tag still falls.
+        if (s.is(MaterialTags.QUAKE_RESISTANT) && own.ordinal() < Fabric.RESISTANT.ordinal()) return Fabric.RESISTANT;
+        return own;
+    }
+
+    /** The class by what the block is made of, the tag left out. */
+    private static Fabric byMaterial(BlockState s) {
         float hard = s.getBlock().defaultDestroyTime();
         if (strong(s) || hard < 0) return Fabric.F;
         SoundType sound = s.getSoundType();
@@ -129,6 +150,7 @@ public final class Structural {
             case A -> 0.0;
             case B -> 1.0;
             case C -> 2.0;
+            case RESISTANT -> BuildingMaterials.RESISTANT_SHIFT;
             case D -> 3.0;
             case E -> 4.0;
             default -> 99.0;
@@ -161,7 +183,17 @@ public final class Structural {
     /** Whether a block makes a footing: stone, brick, concrete or metal, set in the ground; not rubble, earth or wood. */
     static boolean footing(BlockState s) {
         Fabric f = fabric(s);
-        return f == Fabric.B || f == Fabric.C || f == Fabric.E || f == Fabric.F;
+        return f == Fabric.B || f == Fabric.C || f == Fabric.RESISTANT || f == Fabric.E || f == Fabric.F;
+    }
+
+    /**
+     * What a block weighs on what carries it, as a share of an ordinary stone: tuff and its cut forms about six tenths
+     * ({@code fts_geology:light_stone}), pumice about a third ({@code fts_geology:lightest_stone}), everything else 1.
+     */
+    public static double weight(BlockState s) {
+        if (s.is(MaterialTags.LIGHTEST_STONE)) return BuildingMaterials.LIGHTEST;
+        if (s.is(MaterialTags.LIGHT_STONE)) return BuildingMaterials.LIGHT;
+        return 1.0;
     }
 
     /** How much sooner a tall building is shaken down, per block over six. */
@@ -238,19 +270,20 @@ public final class Structural {
             top = y;
         }
         if (top <= ground) return;
-        int[] above = new int[top - ground + 1];
-        int count = 0;
+        // What each block carries, in blocks of ordinary stone: light stone over it counts for less.
+        double[] above = new double[top - ground + 1];
+        double count = 0;
         for (int y = top; y > ground; y--) {
             BlockState s = chunk.getBlockState(m.set(x, y, z));
             above[y - ground] = count;
-            if (!s.isAir() && Collapse.built(level, s, m, placed, pieces)) count++;
+            if (!s.isAir() && Collapse.built(level, s, m, placed, pieces)) count += weight(s);
         }
         boolean looseOnly = intensity < ONSET;
         // Load: the lowest block that cannot carry what is over it brings itself and all of that down.
         for (int y = ground + 1; y <= top && !looseOnly; y++) {
             BlockState s = chunk.getBlockState(m.set(x, y, z));
             if (s.isAir() || !Collapse.built(level, s, m, placed, pieces)) continue;
-            int load = above[y - ground];
+            double load = above[y - ground];
             if (load == 0) break;
             if (load > strength(s) * left) {
                 bringDown(level, x, y, top, z, from, spread, 0, 0, failing, m, placed, pieces);
@@ -354,7 +387,8 @@ public final class Structural {
             if (s.isAir() || !Collapse.built(level, s, m, placed, pieces) || !buried(level, x, y, z, placed, pieces)) break;
             if (footing(s)) {
                 footing++;
-                if (fabric(s) == Fabric.C) concrete = true;
+                Fabric f = fabric(s);
+                if (f == Fabric.C || f == Fabric.RESISTANT) concrete = true;
             } else {
                 weak++;
             }

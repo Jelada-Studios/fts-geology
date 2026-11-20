@@ -1,0 +1,60 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:tuff",
+    "fts_geology:polished_tuff",
+    "fts_geology:tuff_bricks",
+    {
+      "id": "trials:polished_tuff",
+      "required": false
+    },
+    {
+      "id": "trials:tuff_bricks",
+      "required": false
+    },
+    {
+      "id": "trials:chiseled_tuff",
+      "required": false
+    },
+    {
+      "id": "trials:chiseled_tuff_bricks",
+      "required": false
+    },
+    {
+      "id": "trials:tuff_slab",
+      "required": false
+    },
+    {
+      "id": "trials:tuff_stairs",
+      "required": false
+    },
+    {
+      "id": "trials:tuff_wall",
+      "required": false
+    },
+    {
+      "id": "trials:polished_tuff_slab",
+      "required": false
+    },
+    {
+      "id": "trials:polished_tuff_stairs",
+      "required": false
+    },
+    {
+      "id": "trials:polished_tuff_wall",
+      "required": false
+    },
+    {
+      "id": "trials:tuff_brick_slab",
+      "required": false
+    },
+    {
+      "id": "trials:tuff_brick_stairs",
+      "required": false
+    },
+    {
+      "id": "trials:tuff_brick_wall",
+      "required": false
+    }
+  ]
+}

@@ -615,6 +615,38 @@ public final class ModBlocks {
     public static final RegistryObject<Block> CHERT_WALL = BLOCKS.register("chert_wall",
             () -> new WallBlock(BlockBehaviour.Properties.copy(CHERT.get())));
 
+    // --- Roman building: lime, volcanic ash, tuff and pumice -----------------
+    //
+    // Roman concrete is registered before its mix: the mix's constructor takes the set block itself.
+
+    /**
+     * Roman concrete: lime and volcanic ash set hard round its stones; it stood two thousand years of quakes. Harder to
+     * blast than stone (resistance 15: a creeper does not break it, TNT only the odd face block), and it stands the
+     * shaking a class past ordinary concrete (the tag {@code fts_geology:quake_resistant}). Its hardness stays under 5,
+     * so it is never read as metal by the quake rules.
+     */
+    public static final RegistryObject<Block> ROMAN_CONCRETE = BLOCKS.register("roman_concrete",
+            () -> new Block(BlockBehaviour.Properties.copy(Blocks.LIGHT_GRAY_CONCRETE)
+                    .mapColor(MapColor.COLOR_LIGHT_GRAY)
+                    .strength(2.0F, 15.0F)));
+    /** The dry mix: falls like concrete powder and sets in water at once, out of water in about a day. */
+    public static final RegistryObject<Block> ROMAN_CONCRETE_MIX = BLOCKS.register("roman_concrete_mix",
+            () -> new com.jeladastudios.ftsgeology.block.RomanConcreteMixBlock(ROMAN_CONCRETE.get(),
+                    BlockBehaviour.Properties.copy(Blocks.LIGHT_GRAY_CONCRETE_POWDER)
+                            .mapColor(MapColor.TERRACOTTA_LIGHT_GRAY)));
+    /** Tuff dressed smooth: soft, light and warm, the stone Naples and Pompeii were built of. */
+    public static final RegistryObject<Block> POLISHED_TUFF = BLOCKS.register("polished_tuff",
+            () -> new Block(BlockBehaviour.Properties.copy(Blocks.TUFF)));
+    /** Tuff cut into bricks: as light as polished tuff, laid in courses. */
+    public static final RegistryObject<Block> TUFF_BRICKS = BLOCKS.register("tuff_bricks",
+            () -> new Block(BlockBehaviour.Properties.copy(Blocks.TUFF)));
+    /** Pumice: lava frothed into glass, the lightest stone; the Pantheon's dome is concrete of it at the crown. */
+    public static final RegistryObject<Block> PUMICE_BLOCK = BLOCKS.register("pumice_block",
+            () -> new Block(BlockBehaviour.Properties.copy(Blocks.CALCITE)
+                    .mapColor(MapColor.TERRACOTTA_WHITE)
+                    .strength(0.8F, 2.0F)
+                    .sound(SoundType.TUFF)));
+
     // --- Microbial mats ------------------------------------------------------
     //
     // Each colour band is a microbial community living in its own temperature range, so the rings

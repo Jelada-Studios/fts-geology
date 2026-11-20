@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:stonecutting",
+  "conditions": [
+    {
+      "type": "forge:not",
+      "value": {
+        "type": "forge:mod_loaded",
+        "modid": "trials"
+      }
+    }
+  ],
+  "ingredient": {
+    "item": "fts_geology:polished_tuff"
+  },
+  "result": "fts_geology:tuff_bricks",
+  "count": 1
+}

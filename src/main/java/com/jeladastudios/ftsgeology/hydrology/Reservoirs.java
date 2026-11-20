@@ -830,6 +830,9 @@ public final class Reservoirs {
     private static final double EARTH = 3.0;
 
     private static double strength(BlockState s) {
+        // The mod's dry Roman concrete mix holds as loose earth, whatever its name says: it is not concrete until it
+        // has set. Other falling blocks (vanilla concrete powder, anvils) keep the rules they had before round 276.
+        if (s.is(ModBlocks.ROMAN_CONCRETE_MIX.get())) return EARTH;
         String name = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(s.getBlock()).getPath();
         if (name.contains("concrete") && !name.contains("powder") || s.is(Blocks.OBSIDIAN) || s.is(Blocks.CRYING_OBSIDIAN)
                 || name.contains("reinforced") || s.is(Blocks.IRON_BLOCK)) {

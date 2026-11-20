@@ -606,7 +606,8 @@ public final class ShakingDamage {
      * The most of a wall's open blocks the shaking takes off before the wall comes down whole, the Mercalli degree past
      * its class's start at which half that goes, and how sharply it rises: EMS-98's damage grades read as blocks lost.
      * For rubble (class A) that is a tenth at VII, a quarter at VIII and a third from IX, where a third of its buildings
-     * are down besides ({@link Structural#standsTo}); each class after it comes to the same a degree later.
+     * are down besides ({@link Structural#standsTo}); each class after it comes to the same a degree later, Roman
+     * concrete a degree after concrete.
      */
     private static final double SHED_MOST = 0.33, SHED_MIDDLE = 7.4, SHED_WIDTH = 0.55;
 

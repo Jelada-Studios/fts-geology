@@ -2,10 +2,60 @@
   "type": "minecraft:block",
   "pools": [
     {
+      "rolls": 1.0,
       "bonus_rolls": 0.0,
-      "conditions": [ { "condition": "minecraft:survives_explosion" } ],
-      "entries": [ { "type": "minecraft:item", "name": "fts_geology:volcanic_ash" } ],
-      "rolls": 1.0
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        }
+      ],
+      "entries": [
+        {
+          "type": "minecraft:alternatives",
+          "children": [
+            {
+              "type": "minecraft:item",
+              "name": "fts_geology:pumice",
+              "conditions": [
+                {
+                  "condition": "minecraft:block_state_property",
+                  "block": "fts_geology:volcanic_ash",
+                  "properties": {
+                    "layers": {
+                      "min": "4",
+                      "max": "8"
+                    }
+                  }
+                },
+                {
+                  "condition": "minecraft:inverted",
+                  "term": {
+                    "condition": "minecraft:match_tool",
+                    "predicate": {
+                      "enchantments": [
+                        {
+                          "enchantment": "minecraft:silk_touch",
+                          "levels": {
+                            "min": 1
+                          }
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "condition": "minecraft:random_chance",
+                  "chance": 0.06
+                }
+              ]
+            },
+            {
+              "type": "minecraft:item",
+              "name": "fts_geology:volcanic_ash"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

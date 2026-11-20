@@ -1,0 +1,10 @@
+{
+  "type": "minecraft:smelting",
+  "category": "misc",
+  "ingredient": {
+    "tag": "fts_geology:lime_stones"
+  },
+  "result": "fts_geology:quicklime",
+  "experience": 0.1,
+  "cookingtime": 200
+}

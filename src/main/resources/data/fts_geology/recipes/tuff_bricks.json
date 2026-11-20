@@ -1,0 +1,26 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "conditions": [
+    {
+      "type": "forge:not",
+      "value": {
+        "type": "forge:mod_loaded",
+        "modid": "trials"
+      }
+    }
+  ],
+  "category": "building",
+  "key": {
+    "S": {
+      "item": "fts_geology:polished_tuff"
+    }
+  },
+  "pattern": [
+    "SS",
+    "SS"
+  ],
+  "result": {
+    "item": "fts_geology:tuff_bricks",
+    "count": 4
+  }
+}
