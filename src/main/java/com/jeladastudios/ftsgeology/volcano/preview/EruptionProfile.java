@@ -111,8 +111,14 @@ public record EruptionProfile(Kind kind, double space, double time, boolean ring
      * anywhere in the world (Tambora's and Pinatubo's from hundreds of kilometres); the lesser ones within their own reach.
      */
     public double sight() {
-        return kind == Kind.CALDERA ? CALDERA_SIGHT : CalderaTimeline.SIGHT * space;
+        if (kind == Kind.CALDERA) return CALDERA_SIGHT;
+        // A small volcano's column a few hundred blocks high is still seen a kilometre off, as far as it is told of.
+        if (kind == Kind.SUMMIT) return Math.max(SUMMIT_SIGHT, CalderaTimeline.SIGHT * space);
+        return CalderaTimeline.SIGHT * space;
     }
+
+    /** How far off a summit's eruption is drawn at least, blocks: a little past the 1024 its news is sent to. */
+    public static final double SUMMIT_SIGHT = 1_150;
 
     /** How far off a caldera's eruption is drawn: farther than anyone plays from it. */
     public static final double CALDERA_SIGHT = 1_000_000;
