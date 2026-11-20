@@ -1,6 +1,6 @@
 package com.jeladastudios.ftsgeology.compat.create;
 
-import com.jeladastudios.ftsgeology.gas.block.entity.GasEngineBlockEntity;
+import com.jeladastudios.ftsgeology.compat.CrankDrive;
 import com.simibubi.create.content.kinetics.base.GeneratingKineticBlockEntity;
 import com.simibubi.create.foundation.blockEntity.behaviour.BlockEntityBehaviour;
 import net.minecraft.ChatFormatting;
@@ -20,6 +20,10 @@ import java.util.Locale;
  * throttles back and burns less. What it offers the network is what the engine makes at full load on its fuel, at the
  * rate Create Crafts &amp; Additions turns FE into stress (480 FE a tick for 16,384 su at 256 rpm), so a gas engine's
  * work comes to the same whether its FE goes to an electric motor or its crank turns the shaft.
+ *
+ * <p>A geothermal turbine drives it the same way from its top, where the steam turns the shaft: it offers what the
+ * turbine makes now, and the turbine pays the shaft first out of the store its FE leaves from. Either is a
+ * {@link CrankDrive}, which stands on nothing of Create's.</p>
  */
 public class CrankshaftBlockEntity extends GeneratingKineticBlockEntity {
 
@@ -31,7 +35,7 @@ public class CrankshaftBlockEntity extends GeneratingKineticBlockEntity {
     private static final int RETELL = 20;
     private static final float CHANGE = 0.1f;
 
-    /** FE a tick the engine makes at full load, as last told to the network; and as the engine has it now. */
+    /** FE a tick the machine makes at full load, as last told to the network; and as the machine has it now. */
     private float offered, available;
     private float lastDrawn;
     private int sinceTold;
@@ -43,11 +47,15 @@ public class CrankshaftBlockEntity extends GeneratingKineticBlockEntity {
     @Override
     public void addBehaviours(List<BlockEntityBehaviour> behaviours) {}
 
-    /** The engine behind, coupled at an end of its axle; null when there is none. */
-    private GasEngineBlockEntity engine() {
-        Direction back = getBlockState().getValue(CrankshaftBlock.FACING).getOpposite();
-        return level != null && level.getBlockEntity(worldPosition.relative(back)) instanceof GasEngineBlockEntity e
-                && e.axleEnd(back.getOpposite()) ? e : null;
+    /**
+     * The machine behind, coupled on the face it was set against (a gas engine's axle end, a turbine's top); null when
+     * there is none.
+     */
+    private CrankDrive drive() {
+        if (level == null) return null;
+        Direction facing = getBlockState().getValue(CrankshaftBlock.FACING);
+        return level.getBlockEntity(worldPosition.relative(facing.getOpposite())) instanceof CrankDrive d
+                && d.couplesOn(facing) ? d : null;
     }
 
     @Override
@@ -60,9 +68,9 @@ public class CrankshaftBlockEntity extends GeneratingKineticBlockEntity {
     public void tick() {
         super.tick();
         if (level == null || level.isClientSide) return;
-        GasEngineBlockEntity e = engine();
+        CrankDrive e = drive();
         available = e == null ? 0 : (float) e.fullLoadFe();
-        // The network's load on what it is offered: the engine's work drawn in that share of the full load.
+        // The network's load on what it is offered: the machine's work drawn in that share of the full load.
         float share = capacity > 0 ? Math.min(1f, stress / capacity) : 0f;
         lastDrawn = e == null || offered <= 0 ? 0 : e.driveShaft(Math.round(offered * share));
         sinceTold++;
@@ -90,7 +98,9 @@ public class CrankshaftBlockEntity extends GeneratingKineticBlockEntity {
     @Override
     public boolean addToGoggleTooltip(List<Component> tooltip, boolean isPlayerSneaking) {
         boolean added = super.addToGoggleTooltip(tooltip, isPlayerSneaking);
-        tooltip.add(Component.literal("    ").append(Component.translatable("block.fts_geology.crankshaft.goggles",
+        CrankDrive d = drive();
+        String key = d == null ? "block.fts_geology.crankshaft.goggles" : d.crankLineKey();
+        tooltip.add(Component.literal("    ").append(Component.translatable(key,
                 String.format(Locale.ROOT, "%.0f", lastDrawn), String.format(Locale.ROOT, "%.0f", offered)))
                 .withStyle(ChatFormatting.GRAY));
         return true;

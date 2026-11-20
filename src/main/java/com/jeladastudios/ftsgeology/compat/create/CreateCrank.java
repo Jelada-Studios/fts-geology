@@ -49,7 +49,7 @@ public final class CreateCrank {
         BLOCK_ENTITIES.register(modBus);
         modBus.addListener(CreateCrank::onTabs);
         if (FMLEnvironment.dist == Dist.CLIENT) CreateCrankClient.register(modBus);
-        GeysersMod.LOGGER.info("Gas engines turn Create's shafts through a crankshaft");
+        GeysersMod.LOGGER.info("Gas engines and geothermal turbines turn Create's shafts through a crankshaft");
     }
 
     private static void onTabs(BuildCreativeModeTabContentsEvent event) {

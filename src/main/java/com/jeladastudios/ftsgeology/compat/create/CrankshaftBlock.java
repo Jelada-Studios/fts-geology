@@ -20,7 +20,8 @@ import java.util.List;
 /**
  * The crankshaft's end and its bearing, set on a gas engine at either end of its flywheel's axle: the engine then turns
  * a Create shaft out of the far face instead of making only FE. Gas engines do that work in the world (they drive
- * compressors, pumps and generators from the crank). Faces away from what it was set against.
+ * compressors, pumps and generators from the crank). Or on a geothermal turbine's top, where the steam turns the
+ * shaft. Faces away from what it was set against.
  */
 public class CrankshaftBlock extends DirectionalKineticBlock implements IBE<CrankshaftBlockEntity> {
 

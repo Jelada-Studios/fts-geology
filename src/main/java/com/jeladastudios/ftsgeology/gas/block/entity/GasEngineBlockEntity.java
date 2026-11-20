@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.gas.block.entity;
 
+import com.jeladastudios.ftsgeology.compat.CrankDrive;
 import com.jeladastudios.ftsgeology.gas.Combustion;
 import com.jeladastudios.ftsgeology.gas.Gas;
 import com.jeladastudios.ftsgeology.gas.GasMix;
@@ -35,7 +36,7 @@ import java.util.Locale;
  * </ul>
  * 35 % thermal efficiency, 1 FE = 1 kJ. A redstone signal stops it.
  */
-public class GasEngineBlockEntity extends GasMachineBlockEntity {
+public class GasEngineBlockEntity extends GasMachineBlockEntity implements CrankDrive {
     public static final double EFFICIENCY = 0.35;
     /** Air drawn per tick at full load (mol). */
     public static final double DISPLACEMENT = 4.0;
@@ -164,12 +165,20 @@ public class GasEngineBlockEntity extends GasMachineBlockEntity {
         return side.getAxis() != Direction.Axis.Y && side.getAxis() != facing().getAxis();
     }
 
+    /** A crankshaft couples at either end of the flywheel's axle, nowhere else. */
+    @Override
+    public boolean couplesOn(Direction side) {
+        return axleEnd(side);
+    }
+
     /** What the engine makes at full load on the fuel it has, FE a tick; 0 when it cannot run. */
+    @Override
     public double fullLoadFe() {
         return fullLoad;
     }
 
     /** Takes up to {@code fe} from the engine's store, for a shaft it turns; what it got. */
+    @Override
     public int driveShaft(int fe) {
         return energy.consume(fe);
     }
