@@ -6,12 +6,15 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * The hot radiators of each level, by chunk (round 277): what the snow, the melt and the radiator's own look ask, so
- * none of them reads a block to know where the heat is.
+ * The hot radiators of each level, by chunk (round 277): what the snow, the melt, the radiator's own look and Tough
+ * As Nails' heated room ask, so none of them reads a block to know where the heat is.
  *
  * <p>The exchanger keeping a radiator hot writes it here at each of its surveys, with the heat (1 hot, 2 with heat to
  * spare), itself as the owner and the game time. An entry not written again for {@link #STALE} ticks, three surveys,
@@ -153,6 +156,45 @@ public final class RadiatorIndex {
             }
         }
         return best;
+    }
+
+    /** A fresh hot radiator found round a place: its packed position and its heat (1 hot, 2 ample). */
+    public record Hot(long pos, int heat) {}
+
+    /**
+     * The fresh hot radiators in a place's box ({@link #within}), at most {@code most} of them: the ample ones first,
+     * then the nearer (by the square of the distance), so a caller looking for the best one it can reach stops early.
+     * Map lookups only, no block is read.
+     */
+    public static List<Hot> hot(ServerLevel level, BlockPos at, int reach, int below, int above, int most) {
+        long now = level.getGameTime();
+        int x = at.getX(), y = at.getY(), z = at.getZ();
+        List<Hot> found = new ArrayList<>();
+        synchronized (LOCK) {
+            var byChunk = LEVELS.get(level);
+            if (byChunk == null || byChunk.isEmpty()) return found;
+            for (int cx = (x - reach) >> 4; cx <= (x + reach) >> 4; cx++) {
+                for (int cz = (z - reach) >> 4; cz <= (z + reach) >> 4; cz++) {
+                    Long2ObjectOpenHashMap<Entry> m = byChunk.get(ChunkPos.asLong(cx, cz));
+                    if (m == null) continue;
+                    for (var it = m.long2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
+                        var en = it.next();
+                        Entry e = en.getValue();
+                        if (!fresh(now, e.seen())) continue;
+                        long p = en.getLongKey();
+                        if (!within(BlockPos.getX(p) - x, BlockPos.getY(p) - y, BlockPos.getZ(p) - z, reach, below, above)) continue;
+                        found.add(new Hot(p, e.heat()));
+                    }
+                }
+            }
+        }
+        found.sort(Comparator.comparingInt((Hot h) -> -h.heat()).thenComparingLong(h -> distanceSq(h.pos(), x, y, z)));
+        return found.size() > most ? new ArrayList<>(found.subList(0, Math.max(0, most))) : found;
+    }
+
+    private static long distanceSq(long p, int x, int y, int z) {
+        long dx = BlockPos.getX(p) - x, dy = BlockPos.getY(p) - y, dz = BlockPos.getZ(p) - z;
+        return dx * dx + dy * dy + dz * dz;
     }
 
     /**
