@@ -28,10 +28,23 @@ final class VolcanoGorge {
      * water: the river runs on under the cone in a tunnel, roofed a few blocks over its water.
      */
     static final int TUNNEL = Integer.MIN_VALUE + 2;
-    /** {@link #shape}'s first value for a creek's gully (CREEK_GULLIES): {GULLY, water, out from its edge, the valley's side or NaN}. */
+    /**
+     * {@link #shape}'s first value for a creek's gully (CREEK_GULLIES): {GULLY, water, out from its edge, the valley's
+     * side or NaN, how much of the gully is cut this near the summit (0 to 1)}.
+     */
     static final double GULLY = -30001.0;
-    /** A creek's gully: how deep it is cut in its middle, blocks, and how far out from the creek's edge its sides reach. */
-    static final double GULLY_DEPTH = 8.0, GULLY_HALF = 10.0;
+    /** A creek's dry gully: how deep it is cut in its middle up the flank, blocks; and the farthest out from the creek's edge its sides reach. */
+    static final double GULLY_DEPTH = 8.0, GULLY_HALF = 20.0;
+    /** A gully's sides, blocks up a block out from its floor: steep, as a ravine down a volcano's flank is. */
+    static final double GULLY_SLOPE = 1.4;
+    /**
+     * How high the flank may stand over a creek's water, smooth, blocks, for its gully to be cut down to the water and
+     * the creek to run open in it. Above, the gully is dry, its floor rising from a block over the water at its head to
+     * {@link #GULLY_DEPTH} under the flank, half a block a block of the flank's rise.
+     */
+    static final double GULLY_OPEN = 20.0;
+    /** Over how many blocks out from the summit kept round the crater a gully deepens to its full depth. */
+    static final double GULLY_TAPER = 48.0;
     /**
      * The deepest a gorge is cut, blocks from the water to the flank. A river passing near a big cone's summit would
      * have needed a slot four hundred blocks deep; there it goes under the mountain instead, as a river does through a
@@ -56,21 +69,22 @@ final class VolcanoGorge {
      * it was where none does; {@link #CHANNEL} in the river's own channel.
      */
     static int cap(VolcanoPlan.Ctx c, int gx, int gz, double dist, double ang, int target) {
-        return cap(shape(c, gx, gz, dist, ang), target);
+        return cap(shape(c, gx, gz, dist, ang), target, target - VolcanoEdifice.flankRough(c, gx, gz, dist, ang));
     }
 
     /** The same from the gorge's {@link #shape} at the column (null where there is none). */
     static int cap(double[] g, int target) {
+        return cap(g, target, Double.NaN);
+    }
+
+    /**
+     * The same, {@code smooth} the column's top without the flank's small roughness (VolcanoEdifice.flankRough), or NaN:
+     * a creek's gully is laid by it, so the few blocks of roughness neither open and close the creek from one column to
+     * the next nor tilt the gully's floor.
+     */
+    static int cap(double[] g, int target, double smooth) {
         if (g == null) return target;
-        // A creek's gully (CREEK_GULLIES): a V under the flank's own top, open to the water where the flank stands low.
-        if (g[0] == GULLY) {
-            double w = g[1], over = g[2];
-            if (over <= 0 && target - GULLY_DEPTH <= w + 1) return CHANNEL;
-            double depth = GULLY_DEPTH * Math.max(0.0, 1.0 - Math.max(0.0, over) / GULLY_HALF);
-            double cut = Math.max(over <= 0 ? w + 1 : w, target - depth);
-            if (g.length > 3 && !Double.isNaN(g[3])) cut = Math.min(cut, smoothMin(target, g[3], VALLEY_BRINK));
-            return Math.min(target, (int) Math.round(cut));
-        }
+        if (g[0] == GULLY) return gully(g, target, Double.isNaN(smooth) ? target : smooth);
         // A V valley (GORGE_VALLEYS): its side, met by the flank in a rounded brink; never a tunnel.
         if (g.length == 2) {
             if (g[0] == CHANNEL) return CHANNEL;
@@ -88,6 +102,36 @@ final class VolcanoGorge {
         }
         if (wall >= target || brink < 0.5) return Math.min(target, (int) Math.round(wall));
         return Math.min(target, (int) Math.round(smoothMin(target, wall, brink)));
+    }
+
+    /**
+     * A creek's gully (CREEK_GULLIES) at a column whose top is {@code target}, {@code smooth} without its roughness: a
+     * floor {@link #GULLY_DEPTH} under the flank's smooth top, sides rising from it at {@link #GULLY_SLOPE} until they
+     * meet the flank, gone by {@link #GULLY_HALF} out. Where the floor comes down to the creek's water the creek runs open
+     * in it; above, the gully is dry and its floor stands a block or more over the water, the creek rising at its head.
+     * Laid from the column's smooth top, not its own: the roughness opened and buried the creek column by column, a
+     * channel broken by dams, and a floor taken from each column's top stood under its downhill bank as a bench.
+     */
+    static int gully(double[] g, int target, double smooth) {
+        double w = g[1], over = Math.max(0.0, g[2]), taper = g.length > 4 ? g[4] : 1.0;
+        double rise = smooth - w;
+        boolean open = rise * taper <= GULLY_OPEN;
+        if (open && g[2] <= 0) return CHANNEL;
+        // Deep at its head, a block over the water, and shallower up the flank (GULLY_OPEN).
+        double depth = open ? Math.max(0.0, rise) : Math.max(GULLY_DEPTH, GULLY_OPEN - 1.0 - (rise - GULLY_OPEN) * 0.5);
+        double base = open ? w : smooth - depth * taper;
+        double cut = Math.min(target, base + GULLY_SLOPE * over);
+        // Past where its sides meet the flank it eases back into it over a few blocks (a flank rising across the gully
+        // meets them further out), and near the summit the whole gully does.
+        double meet = depth / GULLY_SLOPE;
+        double s = Math.min(1.0, Math.max(0.0, (over - meet) / Math.max(1.0, Math.min(6.0, GULLY_HALF - meet))));
+        if (over >= GULLY_HALF) s = 1.0;
+        double keep = (1.0 - s * s * (3.0 - 2.0 * s)) * taper;
+        double top = target - (target - cut) * keep;
+        // A dry gully's floor stays over the water: it is the creek's water that runs there, not a pool of its own.
+        if (!open) top = Math.max(top, Math.min(target, w + 1));
+        if (g.length > 3 && !Double.isNaN(g[3])) top = Math.min(top, smoothMin(target, g[3], VALLEY_BRINK));
+        return Math.min(target, (int) Math.round(top));
     }
 
     /**
@@ -255,7 +299,11 @@ final class VolcanoGorge {
                 px.add(x);
                 pz.add(z);
                 pw.add((float) Math.floor(a.water()));
-                ph.add((float) a.halfWidth());
+                // Since CREEK_GULLIES the point's own distance is taken off its half width: a column is never nearer the
+                // channel than the point puts it, so the course stands at the side or a little over it. Taken as the
+                // middle, a point at the channel's far edge put the column a channel's width too near and the course
+                // under the exact side, a trough where the one handed over to the other.
+                ph.add((float) (fine ? a.halfWidth() - a.distance() : a.halfWidth()));
             }
         }
         if (px.isEmpty()) return NONE;
@@ -340,8 +388,15 @@ final class VolcanoGorge {
                 }
             }
         }
+        // A gully deepens from nothing at the summit kept round the crater, as a valley's side steepens into a headwall.
+        double taper = Double.NaN;
+        if (!Double.isNaN(creekWater)) {
+            double from = VolcanoEdifice.craterEdge(c, ang) * SUMMIT_KEEP;
+            double t = Math.min(1.0, Math.max(0.0, (dist - from) / GULLY_TAPER));
+            taper = t * t * (3.0 - 2.0 * t);
+        }
         if (Double.isNaN(side) || water <= RIVER_SEA) {
-            return Double.isNaN(creekWater) ? null : new double[]{GULLY, creekWater, creekOver, Double.NaN};
+            return Double.isNaN(creekWater) ? null : new double[]{GULLY, creekWater, creekOver, Double.NaN, taper};
         }
         // Towards the summit the sides steepen into a headwall, so a valley in the inner flank climbs to the crater's
         // rim instead of leaving a wall where the summit is kept.
@@ -354,7 +409,7 @@ final class VolcanoGorge {
             double flank = VolcanoEdifice.coneSmoothY(c, dist, ang, (int) Math.floor(water));
             if (Double.isNaN(flank) || side >= flank + VALLEY_BRINK + VALLEY_OVER) return null;
         }
-        if (!Double.isNaN(creekWater)) return new double[]{GULLY, creekWater, creekOver, side};
+        if (!Double.isNaN(creekWater)) return new double[]{GULLY, creekWater, creekOver, side, taper};
         return new double[]{side, Math.floor(water)};
     }
 

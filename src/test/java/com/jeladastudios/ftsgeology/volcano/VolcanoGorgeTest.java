@@ -102,4 +102,48 @@ class VolcanoGorgeTest {
         assertEquals(target, last);
         assertEquals(VolcanoGorge.CHANNEL, VolcanoGorge.cap(new double[]{VolcanoGorge.CHANNEL, 200}, target));
     }
+
+    @Test
+    void gullyOpensByTheSmoothTopNotTheRoughOne() {
+        // The flank's few blocks of roughness neither close an open creek nor open a dry gully.
+        for (int d = -3; d <= 3; d++) {
+            assertEquals(VolcanoGorge.CHANNEL, VolcanoGorge.cap(new double[]{VolcanoGorge.GULLY, 100, -0.5, Double.NaN, 1.0}, 115 + d, 115));
+            int dry = VolcanoGorge.cap(new double[]{VolcanoGorge.GULLY, 100, -0.5, Double.NaN, 1.0}, 130 + d, 130);
+            assertTrue(dry > 100 && dry <= 130 + d, "dry floor " + dry);
+        }
+    }
+
+    @Test
+    void gullyHeadRisesFromTheWaterWithoutAWall() {
+        // Up the creek the flank rises over its water: open, then a dry floor a block or two over it, rising gently.
+        int last = 100;
+        for (double smooth = 105; smooth <= 200; smooth += 0.5) {
+            int top = VolcanoGorge.cap(new double[]{VolcanoGorge.GULLY, 100, -0.5, Double.NaN, 1.0}, (int) Math.round(smooth), smooth);
+            if (top == VolcanoGorge.CHANNEL) top = 100;
+            assertTrue(top - last <= 2 && top >= last, "step at " + smooth);
+            last = top;
+        }
+        assertTrue(last >= 200 - VolcanoGorge.GULLY_DEPTH - 1);
+    }
+
+    @Test
+    void gullyHasNoBenchOnASlopingFlank() {
+        // A flank falling 0.8 a block across the creek: the downhill side never stands under the floor in the middle.
+        double mid = 200, fall = 0.8;
+        int floor = VolcanoGorge.cap(new double[]{VolcanoGorge.GULLY, 150, -0.2, Double.NaN, 1.0}, (int) mid, mid);
+        int last = floor;
+        for (double over = 0.5; over <= VolcanoGorge.GULLY_HALF + 2; over += 0.5) {
+            double smooth = mid - fall * over;
+            int top = VolcanoGorge.cap(new double[]{VolcanoGorge.GULLY, 150, over, Double.NaN, 1.0}, (int) Math.round(smooth), smooth);
+            assertTrue(top >= Math.min(floor, (int) Math.round(smooth)), "bench at " + over);
+            assertTrue(Math.abs(top - last) <= 2, "step at " + over);
+            last = top;
+        }
+    }
+
+    @Test
+    void gullyFadesToNothingAtTheSummit() {
+        assertEquals(300, VolcanoGorge.cap(new double[]{VolcanoGorge.GULLY, 150, 0.5, Double.NaN, 0.0}, 300, 300));
+        assertTrue(VolcanoGorge.cap(new double[]{VolcanoGorge.GULLY, 150, 0.5, Double.NaN, 1.0}, 300, 300) <= 300 - 6);
+    }
 }
