@@ -179,6 +179,11 @@ public class SpringSourceBlockEntity extends BlockEntity {
         return stage;
     }
 
+    /** The oldest this spring may get ({@link #setMaxStage}): lower for a terrace chain or a pool on a slope. */
+    public int maxStage() {
+        return maxStage;
+    }
+
     /** Records the vent the generator has just opened. */
     public void setVent(BlockPos vent) {
         this.outletX = vent.getX();

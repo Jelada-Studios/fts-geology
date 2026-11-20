@@ -2,6 +2,8 @@ package com.jeladastudios.ftsgeology.item;
 
 import com.jeladastudios.ftsgeology.advancement.GeologyTrigger;
 import com.jeladastudios.ftsgeology.blockentity.GeothermalTurbineBlockEntity;
+import com.jeladastudios.ftsgeology.blockentity.SpringSourceBlockEntity;
+import com.jeladastudios.ftsgeology.blockentity.TurbineOutput;
 import com.jeladastudios.ftsgeology.command.InspectCommands;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
@@ -101,12 +103,12 @@ public class GeothermalProbeItem extends Item {
         int foot = GeothermalTurbineBlockEntity.FOOT;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         int well = -1;
-        double heat = 0;
+        double heat = 0, spring = 1.0;
         for (int d = 1; d <= most && well < 0; d++) {
             int y = ground - d;
             if (y <= level.getMinBuildHeight()) break;
             boolean reservoir = false;
-            double h = 0;
+            double h = 0, q = -1;
             for (int dx = -foot; dx <= foot; dx++) {
                 for (int dy = -foot; dy <= foot; dy++) {
                     for (int dz = -foot; dz <= foot; dz++) {
@@ -115,19 +117,25 @@ public class GeothermalProbeItem extends Item {
                         BlockState s = level.getBlockState(m);
                         if (GeothermalTurbineBlockEntity.isReservoir(s)) reservoir = true;
                         h += GeothermalTurbineBlockEntity.heatOf(s);
+                        // A spring's own chamber, as the turbine reads it: the most grown spring in reach.
+                        if (s.is(ModBlocks.SPRING_SOURCE.get())
+                                && level.getBlockEntity(m) instanceof SpringSourceBlockEntity src) {
+                            q = Math.max(q, TurbineOutput.springShare(src.stage(), src.maxStage()));
+                        }
                     }
                 }
             }
             if (reservoir && h > 0) {
                 well = d;
                 heat = h;
+                spring = q < 0 ? 1.0 : q;
             }
         }
         if (well > 0) {
             double region = 0.35 + 0.65 * Math.max(fit.hotSpring(), fit.geyser());
-            int max = GeyserConfig.TURBINE_MAX_FE.get(), min = Math.min(max, GeyserConfig.TURBINE_MIN_FE.get());
-            double t = Math.min(1.0, heat / GeothermalTurbineBlockEntity.HEAT_FULL);
-            int fe = (int) Math.round((min + (max - min) * t) * region);
+            int max = GeyserConfig.TURBINE_MAX_FE.get(), min = GeyserConfig.TURBINE_MIN_FE.get();
+            int fe = (int) Math.round(TurbineOutput.wellFe(heat, min, max,
+                    GeothermalTurbineBlockEntity.HEAT_FULL) * region * spring);
             out.add(Component.translatable("probe.fts_geology.well", well, fe).withStyle(ChatFormatting.AQUA));
             if (player != null) {
                 GeologyTrigger.award(player, "probe_heat");

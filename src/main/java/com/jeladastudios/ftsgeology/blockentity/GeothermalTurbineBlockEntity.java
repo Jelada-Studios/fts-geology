@@ -40,9 +40,17 @@ import java.util.Map;
  * chamber, a steam vent, a mud pot -- and the heat round its foot (the reservoir's magma bed above all) sets how hard
  * the turbine runs. A short well beside a pool reaches the pool's own bed and runs part way; a deep one bored down to
  * the chamber a spring or a geyser rises from runs flat out. Lava poured down a hole is not a reservoir: there is no
- * water there to make steam of. A geyser's own vent is a well already: a turbine set on it caps the geyser, which
- * stops erupting and sends its steam through the turbine instead, flat out, with no casing needed. Turbines close together draw on one reservoir and share it, and the same well away
- * from the plate boundaries and plumes that make geothermal ground runs weaker.
+ * water there to make steam of. Where the foot reaches a hot spring's own chamber, the spring's age counts too: a
+ * bare vent only just come up to daylight gives a fifth of what a spring that has finished growing gives.
+ *
+ * <p>A geyser's own vent is a well already: a turbine set on it caps the geyser, which stops erupting and sends its
+ * steam through the turbine instead, with no casing needed, as much as the geyser has: a small one gives what a well at
+ * full heat gives, an Old Faithful three times that (turbineLargestGeyserFactor), and less while its chamber is still
+ * heating, nothing under the boil ({@link TurbineOutput}). It caps the geyser even then, so a cold geyser does not
+ * erupt through a turbine that has stopped turning.</p>
+ *
+ * <p>Turbines close together draw on one reservoir and share it, and the same well away from the plate boundaries and
+ * plumes that make geothermal ground runs weaker.</p>
  */
 public class GeothermalTurbineBlockEntity extends BlockEntity {
 
@@ -54,7 +62,7 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
     private static final int SHARE_RADIUS = 8;
     /** Ticks between two readings of the ground: the reservoir does not change from one tick to the next. */
     private static final int SURVEY_EVERY = 100;
-    private static final int CAPACITY = 50_000, PUSH_PER_TICK = 2_000;
+    private static final int CAPACITY = 50_000;
     /** How fast the rotor turns at each step of power, in degrees a tick, and how quickly it gets there. */
     private static final float SPIN_PER_POWER = 6.0f, SPIN_UP = 0.04f;
 
@@ -63,15 +71,30 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
      * well of its own draws nothing and takes nothing from it. Kept as each reads its ground, emptied as they go.
      */
     private static final Map<ResourceKey<Level>, LongOpenHashSet> PLACED = new HashMap<>();
+    /**
+     * Of those, the ones making anything now, per dimension: only these share a reservoir. A turbine capping a geyser
+     * still under the boil stays in {@link #PLACED}, so the geyser stays capped, but takes no share of a hot well
+     * beside it for steam it has not got. Kept under the lock of {@link #PLACED}.
+     */
+    private static final Map<ResourceKey<Level>, LongOpenHashSet> MAKING = new HashMap<>();
 
-    /** Only ever filled from inside: nothing else can put energy into a turbine. */
+    /**
+     * Only ever filled from inside: nothing else can put energy into a turbine. What leaves it in one call, pushed by
+     * the turbine or drawn by a neighbour that pulls, is capped at {@link TurbineOutput#pushLimit} of what it makes, so
+     * a puller cannot empty the whole store in one go.
+     */
     private static final class Buffer extends EnergyStorage {
         Buffer() {
-            super(CAPACITY, 0, PUSH_PER_TICK);
+            super(CAPACITY, 0, TurbineOutput.PUSH_FLOOR);
         }
 
         void set(int amount) {
             energy = Math.max(0, Math.min(capacity, amount));
+        }
+
+        /** The most that may leave in one call. */
+        void limit(int most) {
+            maxExtract = Math.max(0, most);
         }
     }
 
@@ -90,6 +113,12 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
     private int perTick;
     private int sharing = 1;
     private int nextSurvey;
+    /** The geyser it caps: its magnitude (0 for none), how many wells its size is worth, and the share of its steam now. */
+    private int geyserMagnitude;
+    private double geyserFactor = 1.0, geyserSteam;
+    /** The spring whose chamber the well's foot reaches: its stage and last stage (-1 for none), and what that gives. */
+    private int springStage = -1, springMax = -1;
+    private double springShare = 1.0;
 
     /** The rotor, on the client only: its angle now and a tick ago, and how fast it is turning. */
     private float spin, spinO, speed;
@@ -152,17 +181,32 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
             depth++;
         }
         well = depth;
+        // What the last reading found, cleared first, so none of it outlives the ground it was read off.
+        geyserMagnitude = 0;
+        geyserFactor = 1.0;
+        geyserSteam = 0.0;
+        springStage = -1;
+        springMax = -1;
+        springShare = 1.0;
         double h = 0;
         boolean found = false;
         GeyserCoreBlockEntity geyser = depth == 0 ? GeyserCoreBlockEntity.under(level, worldPosition) : null;
         onGeyser = geyser != null;
         if (onGeyser) {
-            // The geyser's vent is the well, bored to its chamber on its magma bed: all the heat a turbine can use.
+            // The geyser's vent is the well, bored to its chamber on its magma bed. It counts as reached even while the
+            // geyser is cold, so the turbine keeps it capped; what it makes is the geyser's size and steam, below.
             well = worldPosition.getY() - geyser.getBlockPos().getY();
             h = HEAT_FULL;
             found = true;
+            geyserMagnitude = geyser.getMagnitude();
+            // A player's rig (water over lava) is worth one well whatever its tank: the size is for the world's plumbing.
+            geyserFactor = geyser.isEmergent() ? 1.0 : TurbineOutput.sizeFactor(geyserMagnitude,
+                    GeyserCoreBlockEntity.MIN_MAGNITUDE, GeyserCoreBlockEntity.MAX_MAGNITUDE,
+                    GeyserConfig.TURBINE_GEYSER_FACTOR.get());
+            geyserSteam = geyser.turbineSteamShare();
         }
         if (depth > 0) {
+            double bestSpring = -1;
             // Round the open foot of the string: the block under its last length, and two either way.
             int fx = worldPosition.getX(), fy = worldPosition.getY() - depth - 1, fz = worldPosition.getZ();
             for (int dx = -FOOT; dx <= FOOT; dx++) {
@@ -173,6 +217,17 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
                         BlockState s = level.getBlockState(at);
                         if (isReservoir(s)) found = true;
                         h += heatOf(s);
+                        // A spring's own chamber: the most grown of the springs in reach counts.
+                        if (s.is(ModBlocks.SPRING_SOURCE.get())
+                                && level.getBlockEntity(at) instanceof SpringSourceBlockEntity src) {
+                            double q = TurbineOutput.springShare(src.stage(), src.maxStage());
+                            if (q > bestSpring) {
+                                bestSpring = q;
+                                springStage = src.stage();
+                                springMax = src.maxStage();
+                                springShare = q;
+                            }
+                        }
                     }
                 }
             }
@@ -182,16 +237,16 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
         drawing(level, reservoir && heat > 0);
         var fit = GeothermalSuitability.at(level, worldPosition.getX(), worldPosition.getZ());
         region = 0.35 + 0.65 * Math.max(fit.hotSpring(), fit.geyser());
+        int max = GeyserConfig.TURBINE_MAX_FE.get(), min = GeyserConfig.TURBINE_MIN_FE.get();
+        double full = 0;
+        if (onGeyser) full = max * geyserFactor * geyserSteam * region;
+        else if (reservoir && heat > 0) full = TurbineOutput.wellFe(heat, min, max, HEAT_FULL) * region * springShare;
+        making(level, full > 0);
         sharing = neighbours(level);
-        int max = GeyserConfig.TURBINE_MAX_FE.get(), min = Math.min(max, GeyserConfig.TURBINE_MIN_FE.get());
-        int full = 0;
-        if (reservoir && heat > 0) {
-            double t = Math.min(1.0, heat / HEAT_FULL);
-            full = (int) Math.round((min + (max - min) * t) * region);
-        }
-        int now = full / Math.max(1, sharing);
+        int now = TurbineOutput.shared(full, sharing);
         if (now != perTick) setChanged();
         perTick = now;
+        energy.limit(TurbineOutput.pushLimit(perTick));
     }
 
     /** One of the mod's own hot water reservoirs or the ways up from them: what a well has to reach. */
@@ -238,11 +293,21 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
         }
     }
 
+    /** Puts this turbine among those making anything now, which share a reservoir, or takes it out. */
+    private void making(ServerLevel level, boolean makes) {
+        synchronized (PLACED) {
+            LongOpenHashSet all = MAKING.computeIfAbsent(level.dimension(), k -> new LongOpenHashSet());
+            if (makes) all.add(worldPosition.asLong());
+            else all.remove(worldPosition.asLong());
+        }
+    }
+
+    /** How many turbines making anything, itself among them, stand near enough to share its reservoir. */
     private int neighbours(ServerLevel level) {
         int n = 0;
         int r2 = SHARE_RADIUS * SHARE_RADIUS;
         synchronized (PLACED) {
-            LongOpenHashSet all = PLACED.get(level.dimension());
+            LongOpenHashSet all = MAKING.get(level.dimension());
             if (all == null) return 1;
             for (long l : all) {
                 BlockPos p = BlockPos.of(l);
@@ -259,7 +324,7 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
             if (d == Direction.DOWN) continue;
             BlockEntity other = level.getBlockEntity(pos.relative(d));
             if (other == null) continue;
-            int offered = energy.extractEnergy(PUSH_PER_TICK, true);
+            int offered = energy.extractEnergy(TurbineOutput.pushLimit(perTick), true);
             // Electrodynamics' electricity where the block takes it -- a wire takes nothing else -- and Forge Energy where not.
             int taken = ElectrodynamicsPower.give(other, d.getOpposite(), offered);
             if (taken < 0) {
@@ -287,6 +352,18 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
         } else if (heat <= 0) {
             out.add(Component.translatable("message.fts_geology.turbine.no_heat"));
         }
+        if (onGeyser) {
+            if (geyserSteam <= 0) out.add(Component.translatable("message.fts_geology.turbine.geyser_cold"));
+            out.add(Component.translatable("message.fts_geology.turbine.geyser_size", geyserMagnitude,
+                    String.format(java.util.Locale.ROOT, "%.2f", geyserFactor),
+                    String.format(java.util.Locale.ROOT, "%.0f", geyserSteam * 100)));
+        }
+        if (springMax >= 0) {
+            out.add(Component.translatable("message.fts_geology.turbine.spring_stage", springStage, springMax,
+                    String.format(java.util.Locale.ROOT, "%.0f", springShare * 100)));
+        }
+        out.add(Component.translatable("message.fts_geology.turbine.region",
+                String.format(java.util.Locale.ROOT, "%.0f", region * 100)));
         out.add(Component.translatable("message.fts_geology.turbine.output", perTick, well,
                 String.format(java.util.Locale.ROOT, "%.1f", heat), sharing));
         out.add(Component.translatable("message.fts_geology.turbine.stored", energy.getEnergyStored(), CAPACITY));
@@ -317,6 +394,8 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
         synchronized (PLACED) {
             LongOpenHashSet all = PLACED.get(level.dimension());
             if (all != null) all.remove(worldPosition.asLong());
+            LongOpenHashSet makes = MAKING.get(level.dimension());
+            if (makes != null) makes.remove(worldPosition.asLong());
         }
     }
 
@@ -324,6 +403,7 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
     public static void clearAll() {
         synchronized (PLACED) {
             PLACED.clear();
+            MAKING.clear();
         }
     }
 
@@ -341,6 +421,16 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
     protected void saveAdditional(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
         tag.putInt("Energy", energy.getEnergyStored());
+        // What the last reading of the ground found, for /data get block: recomputed on each survey, never read back.
+        tag.putInt("PerTick", perTick);
+        tag.putInt("Sharing", sharing);
+        tag.putDouble("Region", region);
+        tag.putInt("GeyserMagnitude", geyserMagnitude);
+        tag.putDouble("GeyserFactor", geyserFactor);
+        tag.putDouble("Steam", geyserSteam);
+        tag.putInt("SpringStage", springStage);
+        tag.putInt("SpringMax", springMax);
+        tag.putDouble("SpringShare", springShare);
     }
 
     @Override

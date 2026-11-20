@@ -1119,6 +1119,21 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     public int getEruptionCount() { return eruptionCount; }
     public void setEmergent(boolean e) { this.emergent = e; setChanged(); }
 
+    /** Whether a player built this one (water over rock over lava), not the world. */
+    public boolean isEmergent() { return emergent; }
+
+    /**
+     * The share of its full steam this geyser sends through a turbine capping it, 0 to 1
+     * ({@link TurbineOutput#steamShare}): its pressure over what its chamber holds, capped, at the hottest it gets. None
+     * while it lies dead under a caldera or a volcano's crater, nor for a player's rig while those are switched off:
+     * its tick stops for all three, and its heat and pressure would otherwise stand frozen at the last they read.
+     */
+    public double turbineSteamShare() {
+        if (quenched || retired || emergent && !GeyserConfig.EMERGENT_ENABLED.get()) return 0.0;
+        return TurbineOutput.steamShare(pressure, temperatureC, waterVolume, roomVolume,
+                GeyserConfig.BOILING_POINT_C.get(), GeyserConfig.MAX_TEMPERATURE_C.get());
+    }
+
     /** Assigned once at generation time. Clamped to [{@link #MIN_MAGNITUDE}, {@link #MAX_MAGNITUDE}]. */
     public void setMagnitude(int m) {
         this.magnitude = Mth.clamp(m, MIN_MAGNITUDE, MAX_MAGNITUDE);
