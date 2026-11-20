@@ -23,6 +23,12 @@ package com.jeladastudios.ftsgeology.blockentity;
  *       room divides both.</li>
  * </ul>
  *
+ * <h2>A shaft</h2>
+ * Where Create is installed, a crankshaft on the turbine's top turns a shaft from the same store the Forge Energy
+ * leaves from, and the shaft is paid first: what it asked for on its last draw is held back in the store, and the
+ * neighbours that take FE get only what is over that. A shaft that has not drawn for a couple of ticks is gone, and
+ * nothing is held back for it.
+ *
  * <p>No Minecraft here, only {@link Math}, so the tests run without the game.</p>
  */
 public final class TurbineOutput {
@@ -86,5 +92,27 @@ public final class TurbineOutput {
      */
     public static int pushLimit(int perTick) {
         return Math.max(PUSH_FLOOR, perTick);
+    }
+
+    /**
+     * When a turbine's shaft last drew, for one whose shaft never has: far enough back that no grace reaches it, and
+     * near enough to nothing that the game time less it never overflows (a {@link Long#MIN_VALUE} there would).
+     */
+    public static final long SHAFT_NEVER = -1_000L;
+
+    /** Whether a shaft that last drew at {@code lastDraw} still counts as coupled at {@code now}. */
+    public static boolean shaftCoupled(long now, long lastDraw, int grace) {
+        long since = now - lastDraw;
+        return since >= 0 && since <= grace;
+    }
+
+    /** What the store holds back for a shaft: what it asked for, no more than the store holds, and none once it is gone. */
+    public static int reserve(boolean coupled, int asked, int capacity) {
+        return coupled ? Math.max(0, Math.min(asked, capacity)) : 0;
+    }
+
+    /** What may leave the store for anything but the shaft: what it holds over what is held back. */
+    public static int spare(int stored, int reserve) {
+        return Math.max(0, stored - Math.max(0, reserve));
     }
 }

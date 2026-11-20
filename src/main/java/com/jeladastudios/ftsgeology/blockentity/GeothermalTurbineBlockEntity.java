@@ -1,6 +1,7 @@
 package com.jeladastudios.ftsgeology.blockentity;
 
 import com.jeladastudios.ftsgeology.block.GeothermalTurbineBlock;
+import com.jeladastudios.ftsgeology.compat.CrankDrive;
 import com.jeladastudios.ftsgeology.compat.ElectrodynamicsPower;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.registry.ModBlockEntities;
@@ -53,8 +54,13 @@ import java.util.Map;
  *
  * <p>Turbines close together draw on one reservoir and share it, and the same well away from the plate boundaries and
  * plumes that make geothermal ground runs weaker.</p>
+ *
+ * <p>Where Create is installed, a crankshaft set on its top (and only there: the rotor turns about the upright) takes
+ * the work as rotation instead, as it does from a gas engine ({@link CrankDrive}). The shaft and the FE come out of one
+ * store and the shaft is paid first: what it asked for is held back, the neighbours that take FE get what is over, and
+ * the top, with the crank on it, gives no FE. So the stress the network is offered always has steam behind it.</p>
  */
-public class GeothermalTurbineBlockEntity extends BlockEntity {
+public class GeothermalTurbineBlockEntity extends BlockEntity implements CrankDrive {
 
     /** How far round a well's foot the reservoir is read, either way. */
     public static final int FOOT = 2;
@@ -67,6 +73,8 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
     private static final int CAPACITY = 50_000;
     /** How fast the rotor turns at each step of power, in degrees a tick, and how quickly it gets there. */
     private static final float SPIN_PER_POWER = 6.0f, SPIN_UP = 0.04f;
+    /** Ticks without a draw after which a crankshaft on top counts as gone, and nothing more is held back for it. */
+    private static final int SHAFT_GRACE = 2;
 
     /**
      * Where the turbines drawing on a reservoir are, per dimension, for sharing: one stood beside a well with no
@@ -83,15 +91,34 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
     /**
      * Only ever filled from inside: nothing else can put energy into a turbine. What leaves it in one call, pushed by
      * the turbine or drawn by a neighbour that pulls, is capped at {@link TurbineOutput#pushLimit} of what it makes, so
-     * a puller cannot empty the whole store in one go.
+     * a puller cannot empty the whole store in one go. What a crankshaft on top asked for on its last draw is held back
+     * from all of them: they see only what is over it, and the shaft takes its share straight from the store.
      */
     private static final class Buffer extends EnergyStorage {
+        /** What the shaft asked for on its last draw, held back from everything else. */
+        int reserve;
+
         Buffer() {
             super(CAPACITY, 0, TurbineOutput.PUSH_FLOOR);
         }
 
         void set(int amount) {
             energy = Math.max(0, Math.min(capacity, amount));
+        }
+
+        /** What may leave for anything but the shaft. */
+        int spare() {
+            return TurbineOutput.spare(energy, reserve);
+        }
+
+        /** Sets what is spare, the part held back for the shaft left as it is. */
+        void setSpare(int amount) {
+            set(Math.max(0, amount) + (energy - spare()));
+        }
+
+        @Override
+        public int extractEnergy(int maxExtract, boolean simulate) {
+            return super.extractEnergy(Math.min(maxExtract, spare()), simulate);
         }
 
         /** The most that may leave in one call. */
@@ -102,9 +129,12 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
 
     private final Buffer energy = new Buffer();
     private final LazyOptional<IEnergyStorage> handle = LazyOptional.of(() -> energy);
-    /** The same store as Electrodynamics' electricity, where it is installed: its wires take nothing else. */
-    private final LazyOptional<Object> volts = ElectrodynamicsPower.generator(energy::getEnergyStored, () -> CAPACITY,
-            energy::set, this::setChanged);
+    /**
+     * The same store as Electrodynamics' electricity, where it is installed: its wires take nothing else. They see only
+     * what is spare, so they cannot take what is held back for a shaft.
+     */
+    private final LazyOptional<Object> volts = ElectrodynamicsPower.generator(energy::spare, () -> CAPACITY,
+            energy::setSpare, this::setChanged);
 
     /** What the ground under it gives, before sharing, and what it made on the last tick after sharing. */
     private int well;
@@ -122,6 +152,9 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
     /** The spring whose chamber the well's foot reaches: its stage and last stage (-1 for none), and what that gives. */
     private int springStage = -1, springMax = -1;
     private double springShare = 1.0;
+    /** A crankshaft on top: what it asked for and got on the tick it last drew, and that tick. */
+    private int shaftAsk, shaftTook;
+    private long shaftAt = TurbineOutput.SHAFT_NEVER;
 
     /** The rotor, on the client only: its angle now and a tick ago, and how fast it is turning. */
     private float spin, spinO, speed;
@@ -141,6 +174,8 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
             be.energy.set(be.energy.getEnergyStored() + made);
             be.setChanged();
         }
+        // The shaft is paid first: what it asked for is kept back from the FE that leaves now, for its next draw.
+        be.energy.reserve = TurbineOutput.reserve(be.shaftCoupled(), be.shaftAsk, CAPACITY);
         be.push(level, pos);
         int power = be.power();
         if (state.getValue(GeothermalTurbineBlock.POWER) != power) {
@@ -320,9 +355,12 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
         return Math.max(1, n);
     }
 
-    /** Hands stored energy to whatever takes it on its four sides and its top; its foot is the well. */
+    /**
+     * Hands stored energy to whatever takes it on its four sides and its top; its foot is the well. Only what is spare
+     * leaves: a crankshaft on top takes no FE, and what it asked for is held back for it.
+     */
     private void push(Level level, BlockPos pos) {
-        if (energy.getEnergyStored() <= 0) return;
+        if (energy.spare() <= 0) return;
         for (Direction d : Direction.values()) {
             if (d == Direction.DOWN) continue;
             BlockEntity other = level.getBlockEntity(pos.relative(d));
@@ -339,8 +377,52 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
                 energy.extractEnergy(taken, false);
                 setChanged();
             }
-            if (energy.getEnergyStored() <= 0) return;
+            if (energy.spare() <= 0) return;
         }
+    }
+
+    /** What it makes now, FE a tick: what a crankshaft on top offers the network. */
+    @Override
+    public double fullLoadFe() {
+        return perTick;
+    }
+
+    /** Only on its top: the rotor turns about the upright, and the sides and the foot are FE and the well. */
+    @Override
+    public boolean couplesOn(Direction side) {
+        return side == Direction.UP;
+    }
+
+    @Override
+    public String crankLineKey() {
+        return "block.fts_geology.crankshaft.goggles_turbine";
+    }
+
+    /** Takes up to {@code fe} for the shaft on top, straight from the store and before anything else; what it got. */
+    @Override
+    public int driveShaft(int fe) {
+        if (level == null || level.isClientSide) return 0;
+        long now = level.getGameTime();
+        if (shaftAt != now) {
+            // A new tick: its first draw.
+            shaftAsk = 0;
+            shaftTook = 0;
+        }
+        shaftAt = now;
+        int want = Math.max(0, fe);
+        shaftAsk += want;
+        int got = Math.min(want, energy.getEnergyStored());
+        if (got > 0) {
+            energy.set(energy.getEnergyStored() - got);
+            setChanged();
+        }
+        shaftTook += got;
+        return got;
+    }
+
+    /** Whether a crankshaft on top has drawn in the last couple of ticks. */
+    private boolean shaftCoupled() {
+        return level != null && TurbineOutput.shaftCoupled(level.getGameTime(), shaftAt, SHAFT_GRACE);
     }
 
     /** What a right-click reads off it. */
@@ -369,6 +451,7 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
                 String.format(java.util.Locale.ROOT, "%.0f", region * 100)));
         out.add(Component.translatable("message.fts_geology.turbine.output", perTick, well,
                 String.format(java.util.Locale.ROOT, "%.1f", heat), sharing));
+        if (shaftCoupled()) out.add(Component.translatable("message.fts_geology.turbine.shaft", shaftTook, perTick));
         out.add(Component.translatable("message.fts_geology.turbine.stored", energy.getEnergyStored(), CAPACITY));
         return out;
     }
@@ -438,6 +521,9 @@ public class GeothermalTurbineBlockEntity extends BlockEntity {
         tag.putInt("SpringStage", springStage);
         tag.putInt("SpringMax", springMax);
         tag.putDouble("SpringShare", springShare);
+        boolean shaft = shaftCoupled();
+        tag.putInt("ShaftFe", shaft ? shaftTook : 0);
+        tag.putInt("ShaftReserve", shaft ? energy.reserve : 0);
     }
 
     @Override

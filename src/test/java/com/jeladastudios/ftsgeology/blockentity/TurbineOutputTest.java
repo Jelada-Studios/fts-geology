@@ -3,6 +3,7 @@ package com.jeladastudios.ftsgeology.blockentity;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What a geothermal turbine makes off a well, a spring's chamber or a capped geyser (round 276). */
@@ -108,5 +109,46 @@ class TurbineOutputTest {
         }
         assertEquals(1440, Math.round(480 * TurbineOutput.sizeFactor(20, 5, 20, 3.0) * 1.0));
         assertEquals(480, Math.round(480 * TurbineOutput.sizeFactor(5, 5, 20, 3.0) * 1.0));
+    }
+
+    @Test
+    void aShaftThatNeverDrewIsNotCoupled() {
+        // The game time less the never-drawn mark must not overflow into a "just drew" (critique T-2).
+        for (long now : new long[]{0L, 1L, 2L, 998L, 24_000L, Long.MAX_VALUE / 2}) {
+            assertFalse(TurbineOutput.shaftCoupled(now, TurbineOutput.SHAFT_NEVER, 2), "now " + now);
+        }
+    }
+
+    @Test
+    void aShaftCountsForItsGraceAndNoLonger() {
+        assertTrue(TurbineOutput.shaftCoupled(100, 100, 2));
+        assertTrue(TurbineOutput.shaftCoupled(102, 100, 2));
+        assertFalse(TurbineOutput.shaftCoupled(103, 100, 2));
+        // A draw stamped after now (a clock set back) is not a shaft.
+        assertFalse(TurbineOutput.shaftCoupled(99, 100, 2));
+    }
+
+    @Test
+    void theShaftIsHeldBackOnlyWhileCoupled() {
+        assertEquals(300, TurbineOutput.reserve(true, 300, 50_000));
+        assertEquals(0, TurbineOutput.reserve(false, 300, 50_000));
+        assertEquals(50_000, TurbineOutput.reserve(true, 90_000, 50_000));
+        assertEquals(0, TurbineOutput.reserve(true, -4, 50_000));
+    }
+
+    @Test
+    void onlyWhatIsOverTheShaftsShareIsSpare() {
+        assertEquals(700, TurbineOutput.spare(1000, 300));
+        assertEquals(0, TurbineOutput.spare(200, 300));
+        assertEquals(1000, TurbineOutput.spare(1000, 0));
+        assertEquals(1000, TurbineOutput.spare(1000, -5));
+        // Shaft and FE together never take more than the store holds.
+        for (int stored = 0; stored <= 2000; stored += 250) {
+            for (int ask = 0; ask <= 2000; ask += 250) {
+                int shaft = Math.min(ask, stored);
+                int fe = TurbineOutput.spare(stored - shaft, TurbineOutput.reserve(true, ask, 50_000));
+                assertTrue(shaft + fe <= stored, stored + " " + ask);
+            }
+        }
     }
 }

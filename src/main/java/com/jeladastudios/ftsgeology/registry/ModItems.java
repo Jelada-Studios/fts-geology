@@ -301,7 +301,7 @@ public final class ModItems {
             () -> new DescribedBlockItem(ModBlocks.THERMOELECTRIC_GENERATOR.get(), new Item.Properties(), 3, "electrodynamics"));
 
     public static final RegistryObject<Item> GEOTHERMAL_TURBINE = ITEMS.register("geothermal_turbine",
-            () -> new DescribedBlockItem(ModBlocks.GEOTHERMAL_TURBINE.get(), new Item.Properties(), 3, "electrodynamics"));
+            () -> new DescribedBlockItem(ModBlocks.GEOTHERMAL_TURBINE.get(), new Item.Properties(), 3, "electrodynamics", "create"));
 
     public static final RegistryObject<Item> WELL_PUMP = ITEMS.register("well_pump",
             () -> new DescribedBlockItem(ModBlocks.WELL_PUMP.get(), new Item.Properties(), 3, "electrodynamics", "create"));
