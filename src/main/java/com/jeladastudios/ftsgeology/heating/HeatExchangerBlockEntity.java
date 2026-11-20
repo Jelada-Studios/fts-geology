@@ -61,6 +61,11 @@ import java.util.Locale;
  * with heat to spare) are looked at each survey for snow and ice ({@link Thaw#sample}), only in ground that ticks and is
  * not shaking. What lies there melts in a couple of minutes, the snow of a volcanic winter with it, and the snow mixin
  * keeps new snow and ice off the same box ({@link RadiatorIndex#stopsSnow}).
+ *
+ * <h2>The crops</h2>
+ * With Serene Seasons, the crops round the radiators it keeps hot are given, each survey, the random ticks the season
+ * holds back from them ({@link HeatedCrops#tend}), so a heated room is a greenhouse. A volcanic winter's slow-down
+ * leaves them alone by itself: it asks the {@link RadiatorIndex} ({@code WinterGreenhouse.warms}).
  */
 public class HeatExchangerBlockEntity extends BlockEntity {
 
@@ -129,6 +134,7 @@ public class HeatExchangerBlockEntity extends BlockEntity {
         supply = HeatOutput.smooth(supply, HeatOutput.shared(warmth, sharing));
         serve(level);
         thaw(level);
+        HeatNetwork.READS.addAndGet(HeatedCrops.tend(level, hot, level.random));
         boolean lit = supply > 0;
         if (state.getValue(HeatExchangerBlock.LIT) != lit && Loaded.around(level, worldPosition)) {
             level.setBlock(worldPosition, state.setValue(HeatExchangerBlock.LIT, lit), RadiatorBlock.FLAGS);
@@ -455,6 +461,7 @@ public class HeatExchangerBlockEntity extends BlockEntity {
         out.add(Component.translatable(key + "network", w.length(), radiators, hotCount));
         if (others > 0) out.add(Component.translatable(key + "others", others));
         if (ample) out.add(Component.translatable(key + "ample"));
+        if (hotCount > 0 && HeatedCrops.breaksCrops()) out.add(Component.translatable(key + "crops_broken"));
         if (w.capped()) out.add(Component.translatable(key + "capped", GeyserConfig.HEATING_MAX_PIPE.get()));
         if (w.blockedChunks().length > 0 || skipped > 0) out.add(Component.translatable(key + "partial"));
         return out;

@@ -1,0 +1,242 @@
+package com.jeladastudios.ftsgeology.heating;
+
+import com.jeladastudios.ftsgeology.GeysersMod;
+import com.jeladastudios.ftsgeology.config.GeyserConfig;
+import com.jeladastudios.ftsgeology.hydrology.WinterGreenhouse;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.TagKey;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraftforge.fml.ModList;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * A room heated by radiators is a greenhouse (round 277, step 3), as Hveragerdi's geothermal greenhouses grow tomatoes
+ * and bananas through the Icelandic winter: a crop near a hot radiator grows out of season under Serene Seasons, with
+ * greenhouse glass over it or not. It still needs its light and its field, as any crop does.
+ *
+ * <h2>Why the radiators tend the crops themselves</h2>
+ * Serene Seasons holds an out-of-season crop back at the head of its random tick (a mixin on
+ * {@code BlockStateBase.randomTick}): at its default it lets one tick in six through, set stricter none, set strictest
+ * it breaks the crop. No event fires for a tick it held back, so nothing can let the tick through afterwards. Instead
+ * each exchanger, at each survey, gives the crops round the radiators it keeps hot the ticks the season took from them:
+ * through the block's own {@code randomTick}, not the state's, so the season's hold is passed by while the crop's own
+ * rules still decide (light 9 or more, a watered field, the game's crop event and so the rich soils and a volcanic
+ * winter's slow-down, which a hot radiator turns off in its turn, {@link WinterGreenhouse#warms}).
+ *
+ * <h2>How many</h2>
+ * As many columns of the ground round the radiators as the game's own random ticks would pick in a survey
+ * ({@link HeatOutput#columns}), drawn so that ground several radiators reach is drawn no more often than ground one
+ * reaches ({@link HeatOutput#pickColumn}); each crop found in them, at the heights its radiators keep, is given its tick
+ * with the share Serene Seasons took ({@link HeatOutput#outOfSeasonScale}: five in six at its default), split among
+ * the exchangers whose radiators reach it ({@link HeatOutput#tendChance}). So a crop in a heated room grows about as
+ * fast as in summer, however many radiators stand round it. Left alone: a crop the season lets grow anyway (Serene
+ * Seasons' own {@code isCropFertile}: in season, underground, a biome or dimension it keeps no seasons in), one under
+ * greenhouse glass (the season already lets it), and one a hot spring's bed tends itself
+ * ({@link WinterGreenhouse#bedTends}).
+ *
+ * <h2>Cost and care</h2>
+ * Nothing at all where Serene Seasons is not installed, the setting is off, or the season stops nothing. Otherwise
+ * about a dozen columns a radiator every five seconds at the default tick speed, a few block reads each (at most
+ * {@link #MOST_PER_RADIATOR} columns a radiator and {@link #MOST_COLUMNS} an exchanger, however fast the ticks are
+ * set); the season's own question is asked only for a crop found, and the glass over it read only for a crop about to
+ * be given its tick. Only in ground whose blocks tick (so every chunk next to it is loaded, as for the game's own
+ * random ticks: a crop's tick reads round it and a sapling's grows a tree), and only from chunks already in.
+ *
+ * <p>Serene Seasons is all rights reserved: its crop tags are read as data, its {@code ModFertility.isCropFertile} and
+ * its fertility settings by name through reflection (as compat/SereneSeasons reads its season), nothing copied. Where
+ * those are not found as expected, a {@link CropBlock} in the cold end of its year counts as out of season, as a hot
+ * spring's bed counts it.</p>
+ */
+public final class HeatedCrops {
+
+    private HeatedCrops() {}
+
+    /** The most columns one radiator draws in a survey, however fast the random ticks are set. */
+    static final int MOST_PER_RADIATOR = 32;
+    /** The most columns one exchanger reads in a survey. */
+    static final int MOST_COLUMNS = 128;
+    /** How far over a crop greenhouse glass still lets Serene Seasons grow it, blocks (its own reach). */
+    static final int GLASS_ABOVE = 16;
+
+    /** Ticks given to out-of-season crops since the server started, for {@code /geology heating}. */
+    public static final AtomicLong GIVEN = new AtomicLong();
+
+    private static final List<TagKey<Block>> SEASON_CROPS = List.of(tag("spring_crops"), tag("summer_crops"),
+            tag("autumn_crops"), tag("winter_crops"));
+    private static final TagKey<Block> GREENHOUSE_GLASS = tag("greenhouse_glass");
+
+    private static TagKey<Block> tag(String name) {
+        return TagKey.create(Registries.BLOCK, new ResourceLocation("sereneseasons", name));
+    }
+
+    /** Serene Seasons' crop question and fertility settings, found once; null where they are not as expected. */
+    private record Ss(Method fertile, Field fertility, Field seasonal, Field behaviour) {}
+
+    private static volatile Ss ss;
+    private static volatile boolean bound;
+
+    /** Finds Serene Seasons' crop question (common setup, only where it is installed). */
+    public static void bind() {
+        if (!ModList.get().isLoaded("sereneseasons")) return;
+        try {
+            Method fertile = Class.forName("sereneseasons.init.ModFertility")
+                    .getMethod("isCropFertile", String.class, Level.class, BlockPos.class);
+            Field fertility = Class.forName("sereneseasons.init.ModConfig").getField("fertility");
+            Class<?> settings = fertility.getType();
+            ss = new Ss(fertile, fertility, settings.getField("seasonalCrops"), settings.getField("outOfSeasonCropBehavior"));
+            GeysersMod.LOGGER.info("Serene Seasons: crops by a hot radiator grow out of season");
+        } catch (ReflectiveOperationException | LinkageError e) {
+            GeysersMod.LOGGER.warn("Serene Seasons' crop seasons were not found as expected; crops by a hot radiator are "
+                    + "kept through the cold end of the year only: {}", e.toString());
+        }
+        bound = true;
+    }
+
+    /** Whether radiators tend crops at all here: Serene Seasons is installed and the setting is on. */
+    public static boolean active() {
+        return bound && GeyserConfig.HEATING_GREENHOUSE.get();
+    }
+
+    /**
+     * Serene Seasons' outOfSeasonCropBehavior now (0 slows, 1 stops, 2 breaks), -1 where it does not keep crops by the
+     * seasons at all; its default 0 where its settings cannot be read. Read each time, so a changed config counts.
+     */
+    static int behaviour() {
+        Ss s = ss;
+        if (s == null) return 0;
+        try {
+            Object c = s.fertility().get(null);
+            if (c == null) return 0;
+            if (!s.seasonal().getBoolean(c)) return -1;
+            return s.behaviour().getInt(c);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return 0;
+        }
+    }
+
+    /** Whether Serene Seasons breaks out-of-season crops, which no radiator can help (the exchanger says so). */
+    public static boolean breaksCrops() {
+        return active() && behaviour() == 2;
+    }
+
+    /** Whether a block is a crop Serene Seasons keeps by the seasons: in one of its four seasons' crop tags. */
+    private static boolean isCrop(BlockState s) {
+        for (TagKey<Block> t : SEASON_CROPS) {
+            if (s.is(t)) return true;
+        }
+        return ss == null && s.getBlock() instanceof CropBlock;
+    }
+
+    /** Whether Serene Seasons holds this crop back here now. */
+    private static boolean outOfSeason(ServerLevel level, BlockPos pos, BlockState s) {
+        Ss f = ss;
+        if (f == null) {
+            return s.getBlock() instanceof CropBlock
+                    && WinterGreenhouse.cold(com.jeladastudios.ftsgeology.compat.SereneSeasons.phase(level));
+        }
+        try {
+            String name = BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString();
+            return !(Boolean) f.fertile().invoke(null, name, level, pos);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Tends the crops round the radiators an exchanger keeps hot ({@code hot}, packed), at its survey; the blocks read.
+     * Server thread.
+     */
+    public static int tend(ServerLevel level, LongOpenHashSet hot, RandomSource rng) {
+        if (hot.isEmpty() || !active()) return 0;
+        double scale = HeatOutput.outOfSeasonScale(behaviour());
+        if (scale <= 0) return 0;
+        int reach = GeyserConfig.HEATING_REACH.get();
+        int per = Math.min(MOST_PER_RADIATOR, HeatOutput.columns(level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING),
+                HeatExchangerBlockEntity.SURVEY_EVERY, reach));
+        if (per <= 0) return 0;
+        int m = hot.size();
+        int[] rx = new int[m], ry = new int[m], rz = new int[m];
+        int i = 0;
+        for (long l : hot) {
+            rx[i] = BlockPos.getX(l);
+            ry[i] = BlockPos.getY(l);
+            rz[i] = BlockPos.getZ(l);
+            i++;
+        }
+        int reads = 0, kept = 0;
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int d = 0, draws = per * m; d < draws && kept < MOST_COLUMNS; d++) {
+            long col = HeatOutput.pickColumn(rx, rz, reach, rng::nextInt);
+            if (col == HeatOutput.NO_COLUMN) continue;
+            kept++;
+            int x = HeatOutput.columnX(col), z = HeatOutput.columnZ(col);
+            if (!level.shouldTickBlocksAt(ChunkPos.asLong(x >> 4, z >> 4))) continue;
+            LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+            if (chunk == null) continue;
+            // The heights the radiators reaching this column keep: two under each of them to three over it.
+            int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+            for (int k = 0; k < m; k++) {
+                if (Math.abs(rx[k] - x) > reach || Math.abs(rz[k] - z) > reach) continue;
+                lo = Math.min(lo, ry[k] - RadiatorIndex.CROP_ABOVE);
+                hi = Math.max(hi, ry[k] + RadiatorIndex.CROP_BELOW);
+            }
+            if (lo > hi) continue;
+            int top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15);
+            hi = Math.min(hi, top);
+            for (int y = lo; y <= hi; y++) {
+                if (!keeps(rx, ry, rz, x, y, z, reach)) continue;
+                BlockState s = chunk.getBlockState(at.set(x, y, z));
+                reads++;
+                if (s.isAir() || !isCrop(s)) continue;
+                if (s.getBlock() instanceof CropBlock c && c.isMaxAge(s)) continue;
+                reads += give(level, chunk, at.immutable(), s, y == top, scale, reach, rng);
+            }
+        }
+        return reads;
+    }
+
+    /** Whether one of the radiators keeps a crop at {@code x, y, z}: the crop's box of {@link RadiatorIndex}. */
+    private static boolean keeps(int[] rx, int[] ry, int[] rz, int x, int y, int z, int reach) {
+        for (int k = 0; k < rx.length; k++) {
+            if (RadiatorIndex.within(rx[k] - x, ry[k] - y, rz[k] - z, reach, RadiatorIndex.CROP_BELOW, RadiatorIndex.CROP_ABOVE)) return true;
+        }
+        return false;
+    }
+
+    /** Gives one crop found its tick if the season holds it back and nothing else keeps it; the blocks read. */
+    @SuppressWarnings("deprecation")
+    private static int give(ServerLevel level, LevelChunk chunk, BlockPos pos, BlockState s, boolean onTop, double scale,
+                            int reach, RandomSource rng) {
+        if (!outOfSeason(level, pos, s)) return 0;
+        if (WinterGreenhouse.bedTends(level, pos, s, onTop)) return 0;
+        int tenders = RadiatorIndex.tenders(level, pos, reach, RadiatorIndex.CROP_BELOW, RadiatorIndex.CROP_ABOVE);
+        if (rng.nextDouble() >= HeatOutput.tendChance(scale, tenders)) return 0;
+        // Under greenhouse glass the season lets it grow already. Nothing over the column's top block is glass.
+        int reads = 0, top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, pos.getX() & 15, pos.getZ() & 15);
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dy = 1; dy <= GLASS_ABOVE && pos.getY() + dy <= top; dy++) {
+            reads++;
+            if (chunk.getBlockState(m.set(pos.getX(), pos.getY() + dy, pos.getZ())).is(GREENHOUSE_GLASS)) return reads;
+        }
+        s.getBlock().randomTick(s, level, pos, rng);
+        GIVEN.incrementAndGet();
+        return reads;
+    }
+}

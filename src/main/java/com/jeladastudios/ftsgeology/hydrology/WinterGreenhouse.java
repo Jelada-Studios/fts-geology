@@ -22,6 +22,11 @@ import java.util.Map;
  * random ticks would, growing a crop there as often as it grows in summer; where a wide pool's beds overlap, one of
  * them tends a column. The beds tell this where they are as they tick, so tending asks a map, never the blocks round
  * it. Without Serene Seasons there is no winter to keep off, and this changes nothing.</p>
+ *
+ * <p>A room heated by radiators off a geothermal source (round 277) is kept the same way: {@link #warms} also asks the
+ * radiators' own map, so a volcanic winter does not slow the crops in it, with Serene Seasons or without; the seasons'
+ * own winter is kept off it by the radiators' exchangers (heating/HeatedCrops), which leave to a bed the crops it
+ * tends itself ({@link #bedTends}).</p>
  */
 public final class WinterGreenhouse {
 
@@ -66,10 +71,21 @@ public final class WinterGreenhouse {
     }
 
     /**
-     * Whether a warm hot spring's bed reaches a place now: the ground it keeps through a winter, the seasons' or a
-     * volcanic one. Asks the map the beds keep as they tick, never the blocks round the place.
+     * Whether a place is kept warm through a winter, the seasons' or a volcanic one: a hot radiator reaches it
+     * (heatingGreenhouse, round 277: a room heated from a geothermal source is a greenhouse, glass or not), or a warm
+     * hot spring's bed does ({@link #bedWarms}). Asks the maps the radiators' exchangers and the beds keep as they
+     * tick, never the blocks round the place, and needs no other mod.
      */
     public static boolean warms(ServerLevel level, BlockPos pos) {
+        if (GeyserConfig.HEATING_GREENHOUSE.get() && com.jeladastudios.ftsgeology.heating.RadiatorIndex.warmsCrop(level, pos)) return true;
+        return bedWarms(level, pos);
+    }
+
+    /**
+     * Whether a warm hot spring's bed reaches a place now (hotSpringGreenhouse). Asks the map the beds keep as they
+     * tick, never the blocks round the place.
+     */
+    public static boolean bedWarms(ServerLevel level, BlockPos pos) {
         if (!GeyserConfig.HOT_SPRING_GREENHOUSE.get()) return false;
         Map<Long, Map<Long, Long>> chunks = BEDS.get(level);
         if (chunks == null) return false;
@@ -137,5 +153,20 @@ public final class WinterGreenhouse {
                 level.setBlock(m, crop.getStateForAge(crop.getAge(s) + 1), Block.UPDATE_CLIENTS);
             }
         }
+    }
+
+    /**
+     * Whether a hot spring's bed tends this crop itself ({@link #tend}), so a heated room by a spring does not give
+     * it its winter's ticks twice (heating/HeatedCrops): a crop that is not fully grown, the top block of its column
+     * ({@code onTop}, which is where a bed looks), in the cold end of the year outside the tropics, within a warm bed's
+     * reach. The field's water and the light are not asked: where a bed passes over a dry or dark field, a tick would
+     * hardly grow the crop either. Map lookups only.
+     */
+    public static boolean bedTends(ServerLevel level, BlockPos pos, BlockState state, boolean onTop) {
+        if (!onTop || !(state.getBlock() instanceof CropBlock crop) || crop.isMaxAge(state)) return false;
+        if (!GeyserConfig.HOT_SPRING_GREENHOUSE.get() || !com.jeladastudios.ftsgeology.compat.SereneSeasons.active()) return false;
+        if (!cold(com.jeladastudios.ftsgeology.compat.SereneSeasons.phase(level))) return false;
+        if (com.jeladastudios.ftsgeology.compat.SereneSeasons.tropical(level.getBiome(pos))) return false;
+        return bedWarms(level, pos);
     }
 }

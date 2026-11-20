@@ -352,6 +352,7 @@ public final class GeyserConfig {
     public static final ModConfigSpec.IntValue HEATING_MELT_SAMPLES;    // cells a hot radiator looks at each five seconds
     public static final ModConfigSpec.IntValue HEATING_REACH;           // blocks round a hot radiator a player is warmed
     public static final ModConfigSpec.BooleanValue HEATING_TAN;         // Tough As Nails: a heated closed room warms its people
+    public static final ModConfigSpec.BooleanValue HEATING_GREENHOUSE;  // crops near a hot radiator keep growing through a winter
 
     // --- Building materials --------------------------------------------------
     public static final ModConfigSpec.DoubleValue ROMAN_CONCRETE_CURE_DAYS; // game days a mix out of water takes to set, 0 only in water
@@ -1708,7 +1709,8 @@ public final class GeyserConfig {
                 .defineInRange("heatingMeltSamples", 12, 1, 64);
         HEATING_REACH = b
                 .comment("How far, blocks across and three up or down, a hot radiator warms a player in a closed room (Tough",
-                        "As Nails). The player must see the radiator: one in the next room does not count.")
+                        "As Nails). The player must see the radiator: one in the next room does not count. Also how far",
+                        "across a hot radiator keeps crops (heatingGreenhouse).")
                 .defineInRange("heatingWarmthReach", 6, 2, 16);
         HEATING_TAN = b
                 .comment("With Tough As Nails: a player in a closed room with a hot radiator in sight within heatingWarmthReach",
@@ -1716,6 +1718,13 @@ public final class GeyserConfig {
                         "never past warm. After the stone house (tanStoneHouse), so a tuff house with ample heat takes an",
                         "icy night to warm. Not while burning, in water or in powder snow. Off: radiators do not warm players.")
                 .define("heatingToughAsNails", true);
+        HEATING_GREENHOUSE = b
+                .comment("Crops within heatingWarmthReach of a hot radiator -- up to three blocks over one or two under one --",
+                        "are kept as in Hveragerdi's greenhouses: a volcanic winter does not slow them, and with Serene",
+                        "Seasons they grow out of season at their summer pace, glass or not. They still need their light",
+                        "and a watered field. Where Serene Seasons is set to break out-of-season crops",
+                        "(outOfSeasonCropBehavior 2) it still breaks them. Off: radiators keep no crops.")
+                .define("heatingGreenhouse", true);
         b.pop();
 
         b.push("materials");

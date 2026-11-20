@@ -139,4 +139,92 @@ public final class HeatOutput {
         boolean ample = hot > 0 && hot == distances.length && supply + EPS >= ampleRatio * used;
         return new Served(hot, ample, used);
     }
+
+    // === Crops in a heated room (step 3) ====================================
+    //
+    // Serene Seasons holds an out-of-season crop back in its random tick. Round each radiator an exchanger keeps hot,
+    // it gives the crops their missing ticks itself (HeatedCrops): as many columns as the game's own random ticks would
+    // pick in a survey, drawn so that ground two radiators both reach is not tended twice, and each crop then given
+    // the share of a tick Serene Seasons took from it, split among the exchangers whose radiators reach it.
+
+    /** What {@link #pickColumn} answers for a draw turned down. */
+    public static final long NO_COLUMN = Long.MIN_VALUE;
+
+    /**
+     * The columns round one radiator, {@code reach} blocks across each way, that the game's random ticks at
+     * {@code randomTickSpeed} would pick in {@code ticks}: each of a section's 4096 blocks is picked
+     * {@code randomTickSpeed} times in 4096 a tick. Rounded; never more than the columns there are.
+     */
+    public static int columns(int randomTickSpeed, int ticks, int reach) {
+        int side = 2 * Math.max(0, reach) + 1;
+        int area = side * side;
+        double n = area * (double) Math.max(0, randomTickSpeed) * Math.max(0, ticks) / 4096.0;
+        return (int) Math.min(area, Math.round(n));
+    }
+
+    /**
+     * The share of a random tick Serene Seasons takes from an out-of-season crop, by its outOfSeasonCropBehavior:
+     * 0 lets one tick in six through (so five in six are given back), 1 lets none through (all are given back), 2
+     * breaks the crop on its own tick (nothing to give back: none). Anything else, none.
+     */
+    public static double outOfSeasonScale(int behaviour) {
+        return switch (behaviour) {
+            case 0 -> 5.0 / 6.0;
+            case 1 -> 1.0;
+            default -> 0.0;
+        };
+    }
+
+    /** How many of the radiators at {@code rx, rz} reach the column {@code x, z}, {@code reach} blocks across. */
+    public static int covering(int[] rx, int[] rz, int x, int z, int reach) {
+        int k = 0;
+        for (int i = 0; i < rx.length; i++) {
+            if (Math.abs(rx[i] - x) <= reach && Math.abs(rz[i] - z) <= reach) k++;
+        }
+        return k;
+    }
+
+    /**
+     * One draw of a column from the ground an exchanger's hot radiators reach together, every column of it as likely
+     * as any other: a radiator at random, a column of its square at random, and the column kept with the chance one
+     * over the number of radiators reaching it ({@link #covering}), so a column three radiators reach, drawn three
+     * times as often, is kept a third of those times. With {@link #columns} draws for each radiator, each column of the
+     * ground is kept as often as the game's own random ticks would pick it, however much the radiators overlap.
+     *
+     * @param next a random int from 0 up to (not including) its argument
+     * @return the column packed by {@link #packColumn}, or {@link #NO_COLUMN} for a draw turned down
+     */
+    public static long pickColumn(int[] rx, int[] rz, int reach, java.util.function.IntUnaryOperator next) {
+        int m = rx.length;
+        if (m == 0) return NO_COLUMN;
+        int r = Math.max(0, reach), side = 2 * r + 1;
+        int i = m == 1 ? 0 : next.applyAsInt(m);
+        int x = rx[i] + next.applyAsInt(side) - r, z = rz[i] + next.applyAsInt(side) - r;
+        int k = covering(rx, rz, x, z, r);
+        if (k > 1 && next.applyAsInt(k) != 0) return NO_COLUMN;
+        return packColumn(x, z);
+    }
+
+    /** A column's x and z in one long. */
+    public static long packColumn(int x, int z) {
+        return ((long) x << 32) | (z & 0xFFFFFFFFL);
+    }
+
+    /** The x of a column packed by {@link #packColumn}. */
+    public static int columnX(long packed) {
+        return (int) (packed >> 32);
+    }
+
+    /** The z of a column packed by {@link #packColumn}. */
+    public static int columnZ(long packed) {
+        return (int) packed;
+    }
+
+    /**
+     * The chance a crop found in a drawn column is given its tick: Serene Seasons' share ({@link #outOfSeasonScale})
+     * split among the {@code tenders} exchangers whose hot radiators reach it, since each of them draws it as often.
+     */
+    public static double tendChance(double scale, int tenders) {
+        return Math.max(0, Math.min(1, scale)) / Math.max(1, tenders);
+    }
 }
