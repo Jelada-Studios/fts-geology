@@ -768,8 +768,18 @@ public final class WorldgenRevision {
      * river ran under the mountain in a tunnel, coming out of a sheer wall; there is no tunnel any more.
      */
     public static final int GORGE_VALLEYS = 87;
+    /**
+     * A large cone meets the country round it without walls. A river's valley through it takes off only what the cone
+     * laid, never the country under it, and runs on to the cone's own top wherever its side stands near it: it ended
+     * where its side passed the cone's smooth profile reckoned from the river's water, which on a cone built over high
+     * ground lay tens of blocks under its real flank, and stood a step of six blocks along that line. The hills a cone
+     * cuts down inside its foot are cut less and less towards the foot, rising back to their own height instead of
+     * standing as a cliff round it. And the apron and a lost flank's debris keep a bank down to a lake's shore as they do
+     * down to a river's: the lake's own columns were left as they lay, and the deposit beside them stood as a wall.
+     */
+    public static final int VALLEY_EDGES = 88;
     /** What a world made now gets. */
-    public static final int CURRENT = 87;
+    public static final int CURRENT = 88;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

@@ -267,6 +267,9 @@ public final class VolcanoEdifice {
     }
 
     /** How far the cone's foot can possibly reach, lobes included. */
+    /** From what share of its base a large cone cuts the hills over its profile less and less (VALLEY_EDGES). */
+    static final double FOOT_FADE_FROM = 0.8;
+
     static int coneReach(Ctx c) {
         return (int) Math.ceil(c.coneBaseR * 1.21) + 2;
     }
@@ -384,6 +387,11 @@ public final class VolcanoEdifice {
                 tunnelColumn(level, c, gx, gz, (int) gorge[1], VolcanoGorge.roof(gorge[2]), profile, rng);
                 return;
             }
+            // A valley takes off what the cone laid, never the country under it (VALLEY_EDGES): lowered past the ground
+            // the column stood on, the cut below dug a trench into the hills, ending in a wall at the cone's foot.
+            if (gorge.length == 2 && worldgen && WorldgenRevision.has(WorldgenRevision.VALLEY_EDGES)) {
+                target = Math.max(target, Math.min(ground, profile));
+            }
             if (target >= profile) gorge = null;
         }
         // Where the mountain cuts the country down to its profile, a hole's rim is cut down with the ground round it and
@@ -416,6 +424,15 @@ public final class VolcanoEdifice {
             // Higher up, a live build stops at the shore rather than walling a lake in; a large one raised live
             // (/geology place ... large) buries the stream on its flank as the world's own do, rather than leaving a shaft.
             else if (water > 0 && !worldgen && !buried) return;
+        }
+        // A hill a large cone cuts down inside its foot is cut less and less towards the foot (VALLEY_EDGES), coming back
+        // up to its own height at the foot's edge rather than standing there as a cliff.
+        if (worldgen && ground > target + 2 && c.size == VolcanoSize.LARGE && WorldgenRevision.has(WorldgenRevision.VALLEY_EDGES)) {
+            double from = c.coneBaseR * FOOT_FADE_FROM, to = c.coneBaseR * 1.1;
+            if (dist > from) {
+                double f = Math.min(1.0, (dist - from) / (to - from));
+                target += (int) Math.round((ground - target) * f * f * (3.0 - 2.0 * f));
+            }
         }
         if (ground >= target) {
             // A large cone buries the country under it: at generation, ground standing more than a couple of blocks
