@@ -1768,8 +1768,9 @@ public final class GeyserConfig {
                 .comment("A river over its banks where it rains hard over it on ground already soaked: a block over the low ground",
                         "beside it, two in the heaviest rain, for as long as the rain goes on, then down a layer at a time, leaving",
                         "some mud (with soilWaterChangesGround). In a narrow valley it comes as a flash flood and carries along",
-                        "what stands in it. The ground is not moved. Needs soilWater.")
-                .define("riverFloods", true);
+                        "what stands in it. The ground is not moved. Needs soilWater. Off by default: on a shared server the",
+                        "water over the banks surprised players more than it pleased them.")
+                .define("riverFloods", false);
         SEASONAL_RIVERS = b
                 .comment("Where Serene Seasons keeps the seasons, the rivers run high in their season: a snow-fed river as the snow",
                         "melts at the end of winter, a Mediterranean one in winter, a monsoon one in summer. The water comes up a",
@@ -1794,8 +1795,8 @@ public final class GeyserConfig {
                 .comment("Rain the soaked ground cannot take in runs off; what runs into a closed hollow stands there as a pond,",
                         "as deep as the hollow holds up to the lowest point of its rim and no deeper than the water that gathered,",
                         "until it soaks in and dries up after the rain, a layer at a time, leaving some mud. Water is laid only",
-                        "there, never over the ground at large. Needs soilWater.")
-                .define("rainPondsInHollows", true);
+                        "there, never over the ground at large. Needs soilWater. Off by default, like riverFloods.")
+                .define("rainPondsInHollows", false);
         LAKE_LEVELS = b
                 .comment("A lake goes down a block in a region's long drought, its shallow shore drying out, and comes back when the",
                         "rains do, filling from the water still in it. Needs regionalRain for the region's wet and dry spells.")
