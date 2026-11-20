@@ -254,10 +254,13 @@ public final class OreGenesis {
         Integer known = ANCHOR_GROUND.get(key);
         if (known != null) return known;
         GenCost.height();
+        // Read off a light tile (the relief world's server thread: a hammer, a wellhead, a scanner), the ground is not
+        // the one a chunk made here reads, and kept it set a deposit's chunks made later at another height.
+        boolean blunt = com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.bluntAt(x, z);
         int g = world.getChunkSource().getGenerator().getBaseHeight(x, z,
                 net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, world,
                 world.getChunkSource().randomState());
-        ANCHOR_GROUND.put(key, g);
+        if (!blunt) ANCHOR_GROUND.put(key, g);
         return g;
     }
 

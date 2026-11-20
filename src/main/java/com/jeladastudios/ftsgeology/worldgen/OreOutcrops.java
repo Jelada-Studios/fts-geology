@@ -142,8 +142,10 @@ public final class OreOutcrops {
         long key = (((long) cellX) << 32) ^ (cellZ & 0xFFFFFFFFL);
         Optional<Body> known = BODIES.get(key);
         if (known != null) return known.orElse(null);
+        // Worked out from blunt ground (the relief world's server thread), it is used and not kept: see anchorGround.
+        boolean blunt = com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.bluntInRelief();
         Body b = make(world, cellX, cellZ);
-        BODIES.put(key, Optional.ofNullable(b));
+        if (!blunt) BODIES.put(key, Optional.ofNullable(b));
         return b;
     }
 

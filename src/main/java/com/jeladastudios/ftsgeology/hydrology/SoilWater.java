@@ -1021,7 +1021,7 @@ public final class SoilWater {
         if (!GeyserConfig.SOIL_WATER_GROUND.get() || !enabled(level)) return false;
         BlockState s = level.getBlockState(ground);
         if (!s.is(SoilBlocks.TURNS_TO_MUD) || com.jeladastudios.ftsgeology.eruption.EruptionHandler.isPlayerPlaced(s)) return false;
-        if (com.jeladastudios.ftsgeology.quake.PlayerBuilt.inChunk(level, ground.getX() >> 4, ground.getZ() >> 4).contains(ground.asLong())) return false;
+        if (com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, ground)) return false;
         Cells c = CELLS.get(key(level, ground.getX() >> 4, ground.getZ() >> 4));
         if (c == null) return false;
         level.setBlock(ground, Blocks.MUD.defaultBlockState(), net.minecraft.world.level.block.Block.UPDATE_ALL);

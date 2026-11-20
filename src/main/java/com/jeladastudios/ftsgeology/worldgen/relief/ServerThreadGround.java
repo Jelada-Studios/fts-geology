@@ -101,6 +101,15 @@ public final class ServerThreadGround {
     }
 
     /**
+     * Whether ground read now, anywhere, may come off a light tile: in the relief world, on the server's thread outside
+     * a command. An answer built from many columns read so (an ore body, an island's coast) is not kept.
+     */
+    public static boolean bluntInRelief() {
+        if (forced && isServerThread()) return true;
+        return Relief.active() && blunt();
+    }
+
+    /**
      * Whether a column is read off its light tile now: in the relief world, on the server's thread outside a command,
      * its full tile not built. An answer worked out from such a column is not the one a chunk made there will read, and
      * a table the chunks share must not keep it.

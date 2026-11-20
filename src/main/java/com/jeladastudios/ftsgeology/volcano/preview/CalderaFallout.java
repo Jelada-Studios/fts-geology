@@ -325,8 +325,10 @@ public final class CalderaFallout {
                 long key = en.getLongKey();
                 it.remove();
                 int cx = (int) (key >> 32), cz = (int) key;
-                // Not loaded now: the aftermath settles it when it is (its burnt columns are not yet bedded).
-                if (!level.hasChunk(cx, cz)) continue;
+                // Not loaded now: the aftermath settles it when it is (its burnt columns are not yet bedded). Loaded with
+                // its ring, as the sweep asks: a chunk still coming in from disk has no player's blocks known yet, and its
+                // builds were taken for the ground and razed.
+                if (!CalderaAftermath.ringLoaded(level, cx, cz)) continue;
                 java.util.BitSet done = state.swept.get(key);
                 if (done != null) {
                     sweep(level, cx, cz, ox, oz, frame.front(), full, scene.turn(), done, rng, true);

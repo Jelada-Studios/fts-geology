@@ -473,6 +473,8 @@ public final class VolcanoField {
         long key = ((long) c.x << 32) ^ (c.z & 0xFFFFFFFFL);
         Long hit = COAST_LAND.get(key);
         if (hit != null) return hit;
+        // Read on the relief world's server thread (a summit finished there), the ground is blunt: used, not kept.
+        boolean blunt = com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.bluntInRelief();
         ChunkGenerator gen = level.getChunkSource().getGenerator();
         RandomState rs = level.getChunkSource().randomState();
         int sea = gen.getSeaLevel();
@@ -485,7 +487,7 @@ public final class VolcanoField {
             int surface = hs[0], floor = hs[1];
             if (surface <= floor || floor >= sea) bits |= 1L << i;
         }
-        COAST_LAND.put(key, bits);
+        if (!blunt) COAST_LAND.put(key, bits);
         return bits;
     }
 

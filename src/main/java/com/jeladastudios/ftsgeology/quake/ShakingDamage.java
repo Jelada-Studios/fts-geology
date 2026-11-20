@@ -248,7 +248,7 @@ public final class ShakingDamage {
         level.setBlock(pos, state.getFluidState().createLegacyBlock(), Block.UPDATE_ALL);
         // A player's block that cannot land comes back as an item; a village's is lost in the rubble.
         com.jeladastudios.ftsgeology.util.Falls.fall(level, pos.relative(side), state,
-                PlayerBuilt.inChunk(level, pos.getX() >> 4, pos.getZ() >> 4).contains(pos.asLong()));
+                PlayerBuilt.contains(level, pos));
         Collapse.touched(level, pos);
         KNOCKED.increment();
     }

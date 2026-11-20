@@ -271,7 +271,7 @@ public final class RoofLoad {
     /** Whether a block is ground nobody built: soil, sand, gravel, rock. */
     private static boolean naturalTop(ServerLevel level, BlockPos p, BlockState s) {
         if (s.isAir() || s.hasBlockEntity() || EruptionHandler.isPlayerPlaced(s) || !s.getFluidState().isEmpty()) return false;
-        return !PlayerBuilt.inChunk(level, p.getX() >> 4, p.getZ() >> 4).contains(p.asLong());
+        return !PlayerBuilt.contains(level, p);
     }
 
     /** The ground over the roof cracks: its soil goes coarse in lines, and it grinds. */

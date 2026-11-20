@@ -332,6 +332,8 @@ public final class CalderaPreview {
             if (level.getGameTime() - old.startTick() < old.profile().duration()) {
                 VolcanicWinter.cancel(level, old.startTick() + old.profile().ignition());
                 CalderaAftermath.forget(level, old);
+                // A Plinian one cut off before its main blast keeps its summit.
+                if (old.kind() == EruptionProfile.Kind.PLINIAN) SummitBlast.cancel(level, old.origin().getX(), old.origin().getZ());
                 tell(level, Component.translatable("message.fts_geology.caldera.cut"));
             }
             CalderaVillages.forget(level, old);
@@ -374,6 +376,8 @@ public final class CalderaPreview {
                 CalderaAftermath.forget(level, was);
                 // And the winter it would have brought, if it was Yellowstone's.
                 VolcanicWinter.cancel(level, was.startTick() + was.profile().ignition());
+                // And a Plinian one's summit, if its main blast has not come yet.
+                if (was.kind() == EruptionProfile.Kind.PLINIAN) SummitBlast.cancel(level, was.origin().getX(), was.origin().getZ());
             }
             CalderaVillages.forget(level, was);
             let(was);

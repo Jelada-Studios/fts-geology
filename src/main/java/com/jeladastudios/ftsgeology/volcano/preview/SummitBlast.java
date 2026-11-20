@@ -273,6 +273,19 @@ public final class SummitBlast {
         return false;
     }
 
+    /**
+     * A summit whose eruption was stopped or cut off before its main blast: not blown after all. One already due is
+     * left as it is (its cut may be under way).
+     */
+    public static void cancel(ServerLevel level, int x, int z) {
+        Store s = Store.of(level);
+        long now = level.getGameTime();
+        if (s.all.removeIf(b -> now < b.at && Math.hypot(b.x - x, b.z - z) < CRATER)) {
+            s.setDirty();
+            GeysersMod.LOGGER.info("Summit at {}, {} not blown: its eruption stopped before the blast", x, z);
+        }
+    }
+
     /** A summit finished after it was blown (a large volcano's, built when its land loaded): cut again. */
     public static void redo(ServerLevel level, int x, int z) {
         Store s = Store.of(level);
