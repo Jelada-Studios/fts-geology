@@ -209,6 +209,9 @@ public class SpringSourceBlockEntity extends BlockEntity {
         // Nor while the ground round the pool is still being settled: the zone is let go at its deadline with the quake's
         // own settling still running, and a pool rebuilt meanwhile had its rim shed into the hollow beside it.
         if (be.settlingNear(server)) return;
+        // Nor reach past the loaded ground: what a rebuild or a stage's growth reads and writes out there would be loaded
+        // by it, on the server thread, and let go again before the next check.
+        if (!be.reachLoaded(server)) return;
 
         // Before the dormancy check: a quake is what makes a dormant spring worth another try, since
         // the ground it failed on has changed.
@@ -346,6 +349,30 @@ public class SpringSourceBlockEntity extends BlockEntity {
                 x, z, (now - waitSince) / 20);
         return false;
     }
+
+    /**
+     * Whether every chunk this spring's next rebuild or stage reads and writes is loaded: the pool and its bank at the
+     * stage it may grow to, the canopy a growth clears round it, and from stage 3 the reach of its streak and terraces
+     * (SpringForm.WRITE_REACH). A spring by a chunk loader, or at the simulation's edge, reached out to chunks that were
+     * not loaded, and the server thread loaded them for it every time it flushed or grew.
+     */
+    private boolean reachLoaded(ServerLevel level) {
+        // The next stage and its canopy only when it is due to grow; a flush or a rebuild is at the stage it has.
+        boolean grows = stage < maxStage && level.getGameTime() - stageSince >= stageLength();
+        int at = Math.max(1, grows ? stage + 1 : stage);
+        int r = HotSpringShape.radiusFor(at) * 2 + 16 + (grows ? CANOPY_MARGIN : 0);
+        int need = at >= 3 ? Math.max(r, com.jeladastudios.ftsgeology.worldgen.SpringForm.WRITE_REACH + 2) : r;
+        int x = siteX(), z = siteZ();
+        for (int cx = (x - need) >> 4; cx <= (x + need) >> 4; cx++) {
+            for (int cz = (z - need) >> 4; cz <= (z + need) >> 4; cz++) {
+                if (!com.jeladastudios.ftsgeology.util.Loaded.chunk(level, cx, cz)) return false;
+            }
+        }
+        return true;
+    }
+
+    /** How far past the pool's rim a stage's growth clears the canopy, blocks (as clearTrees does). */
+    private static final int CANOPY_MARGIN = 12;
 
     /** Blocks the wells round a spring may draw its water down before its pool goes dry, and under which it comes back. */
     private static final double DRY_AT = 2.0, WET_AT = 1.0;
@@ -1042,7 +1069,11 @@ public class SpringSourceBlockEntity extends BlockEntity {
     @Override
     public CompoundTag getUpdateTag() {
         CompoundTag tag = new CompoundTag();
-        if (poolCells.length == 0 || dry || outletY == Integer.MIN_VALUE) return tag;
+        // Never empty: an empty tag reaches the client as none, and a pool drawn dry kept its colour there.
+        if (poolCells.length == 0 || dry || outletY == Integer.MIN_VALUE) {
+            tag.putBoolean("NoPool", true);
+            return tag;
+        }
         if (poolKind < 0 && level instanceof ServerLevel sl) {
             poolKind = com.jeladastudios.ftsgeology.worldgen.ThermalDeposit.travertine(sl, outletX, outletZ) ? 1 : 0;
         }

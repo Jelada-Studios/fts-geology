@@ -184,7 +184,7 @@ public final class Subsidence {
     /** Ground nobody built: not placed by a player, not holding contents, not a liquid. */
     private static boolean natural(ServerLevel level, int x, int y, int z, BlockState s) {
         if (s.isAir() || s.hasBlockEntity() || !s.getFluidState().isEmpty() || EruptionHandler.isPlayerPlaced(s)) return false;
-        return !PlayerBuilt.inChunk(level, x >> 4, z >> 4).contains(BlockPos.asLong(x, y, z));
+        return !PlayerBuilt.contains(level, new BlockPos(x, y, z));
     }
 
     public static String summary() {

@@ -816,7 +816,7 @@ public final class RiverRepair {
                                      BlockPos.MutableBlockPos m) {
         BlockState top = chunk.getBlockState(m.set(x, bank, z));
         if (EruptionHandler.isPlayerPlaced(top) || top.hasBlockEntity() || !top.getFluidState().isEmpty()) return false;
-        if (PlayerBuilt.inChunk(level, x >> 4, z >> 4).contains(m.asLong())) return false;
+        if (PlayerBuilt.contains(level, m)) return false;
         for (int y = bank + 1; y <= w; y++) {
             BlockState s = chunk.getBlockState(m.set(x, y, z));
             if (!s.isAir() && !TerrainProbe.isVegetation(s)) return false;

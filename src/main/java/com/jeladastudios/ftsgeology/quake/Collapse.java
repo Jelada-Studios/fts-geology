@@ -198,7 +198,7 @@ public final class Collapse {
         // What a player built comes back to them as items where it cannot come down as a block; what the world built,
         // a village's walls and roofs, is rubble. Every block of a wrecked village left lying as an item was thousands
         // of them over the ground, and taken for blocks copied.
-        boolean own = PlayerBuilt.inChunk(level, p.getX() >> 4, p.getZ() >> 4).contains(p.asLong());
+        boolean own = PlayerBuilt.contains(level, p);
         if (s.hasBlockEntity() || !full || shownThisTick >= SHOWN_PER_TICK || shownThisEvent >= SHOWN) {
             // Contents spill, ornaments drop, and past what can be shown falling the block breaks where it is.
             level.destroyBlock(p, own || s.hasBlockEntity());

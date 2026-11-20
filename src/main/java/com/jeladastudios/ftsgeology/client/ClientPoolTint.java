@@ -159,6 +159,8 @@ public final class ClientPoolTint {
             maxZ = Math.max(maxZ, z);
         }
         int blend = 8;
+        // The game's own renderer keeps the water's colour per column: drawn again from that, the pool kept its old one.
+        mc.level.clearTintCaches();
         mc.levelRenderer.setBlocksDirty(minX - blend, y - 12, minZ - blend, maxX + blend, y + 2, maxZ + blend);
     }
 }

@@ -256,6 +256,16 @@ final class VolcanoGorge {
     }
 
     private static final java.util.concurrent.ConcurrentHashMap<Long, Course> COURSES = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The courses being read, so a cone's is read once while the other threads that reach it wait for it. */
+    private static final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<Course>> READING =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * The most courses kept, some 400 KB each for a large cone: a long pregeneration, or Distant Horizons drawing every
+     * cone in its far view, kept every one it met until the server stopped. One let go is read again the same.
+     */
+    static final int COURSES_KEPT = 64;
+    /** The courses this thread is reading now: asked for again inside its own reading, it reads it rather than wait on itself. */
+    private static final ThreadLocal<java.util.Set<Long>> OWN = ThreadLocal.withInitial(java.util.HashSet::new);
     private static final Course NONE = new Course(0, 0, 0, GRID, false, new float[0], new float[0]);
 
     /** Forgets the courses read: the server is stopping. */
@@ -263,14 +273,43 @@ final class VolcanoGorge {
         COURSES.clear();
     }
 
-    /** A cone's river course, read on first asking (worked out, then put: never inside the table). */
+    /**
+     * A cone's river course, read on first asking: by one thread, the others reaching the cone meanwhile waiting for
+     * it (worked out, then put: never inside the table). Under C2ME each thread that met a new cone read the whole of it.
+     */
     static Course course(VolcanoPlan.Ctx c) {
         long key = ((long) c.x << 32) ^ (c.z & 0xFFFFFFFFL) ^ ((long) c.coneBaseR << 52);
         Course got = COURSES.get(key);
         if (got != null) return got;
-        Course made = read(c);
-        Course had = COURSES.putIfAbsent(key, made);
-        return had != null ? had : made;
+        java.util.Set<Long> own = OWN.get();
+        if (own.contains(key)) return read(c);
+        java.util.concurrent.CompletableFuture<Course> mine = new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.CompletableFuture<Course> other = READING.putIfAbsent(key, mine);
+        if (other != null) return other.join();
+        own.add(key);
+        try {
+            got = COURSES.get(key);
+            if (got == null) {
+                got = read(c);
+                // Full: one let go, not all, so the cones being built go on finding theirs.
+                if (COURSES.size() >= COURSES_KEPT) {
+                    var it = COURSES.keySet().iterator();
+                    if (it.hasNext()) {
+                        it.next();
+                        it.remove();
+                    }
+                }
+                COURSES.put(key, got);
+            }
+            mine.complete(got);
+            return got;
+        } catch (Throwable e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            own.remove(key);
+            READING.remove(key);
+        }
     }
 
     private static Course read(VolcanoPlan.Ctx c) {

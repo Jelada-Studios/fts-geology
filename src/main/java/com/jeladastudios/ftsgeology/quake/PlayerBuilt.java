@@ -11,6 +11,7 @@ import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.level.ChunkDataEvent;
+import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -36,6 +37,14 @@ public final class PlayerBuilt {
 
     /** Placed positions by dimension-qualified chunk key; each set is guarded by itself. */
     private static final Map<String, LongSet> PLACED = new ConcurrentHashMap<>();
+    /**
+     * Chunks unloading: their set is written with the save that follows and then let go, so a long-running server does
+     * not keep every built chunk it ever loaded. Forge posts the unload before that save, so the set cannot go at the
+     * unload itself: the save would then find nothing to write and the chunk would lose its markers.
+     */
+    private static final java.util.Set<String> LEAVING = ConcurrentHashMap.newKeySet();
+    /** Chunks whose set has changed since it was last written: a clean one is let go at its unload with no save. */
+    private static final java.util.Set<String> DIRTY = ConcurrentHashMap.newKeySet();
 
     private static String key(LevelAccessor level, int cx, int cz) {
         String dim = level instanceof net.minecraft.world.level.Level l ? l.dimension().location().toString() : "unknown";
@@ -50,10 +59,12 @@ public final class PlayerBuilt {
 
     /** Records a block as placed by a player. */
     static void mark(ServerLevel level, BlockPos p) {
-        LongSet set = PLACED.computeIfAbsent(key(level, p.getX() >> 4, p.getZ() >> 4), k -> new LongOpenHashSet());
+        String k = key(level, p.getX() >> 4, p.getZ() >> 4);
+        LongSet set = PLACED.computeIfAbsent(k, x -> new LongOpenHashSet());
         synchronized (set) {
             set.add(p.asLong());
         }
+        DIRTY.add(k);
         // Saved with the chunk, so the chunk has to be saved: a chunk written out since its last change kept none.
         net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4);
         if (chunk != null) chunk.setUnsaved(true);
@@ -61,11 +72,13 @@ public final class PlayerBuilt {
 
     /** A placed block moved: by liquefaction settling its column, say. */
     public static void move(ServerLevel level, long from, BlockPos to) {
-        LongSet set = PLACED.get(key(level, BlockPos.getX(from) >> 4, BlockPos.getZ(from) >> 4));
+        String k = key(level, BlockPos.getX(from) >> 4, BlockPos.getZ(from) >> 4);
+        LongSet set = PLACED.get(k);
         if (set != null) {
             synchronized (set) {
                 set.remove(from);
             }
+            DIRTY.add(k);
         }
         mark(level, to);
     }
@@ -74,17 +87,47 @@ public final class PlayerBuilt {
     public static void onBreak(BlockEvent.BreakEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
         BlockPos p = event.getPos();
-        LongSet set = PLACED.get(key(level, p.getX() >> 4, p.getZ() >> 4));
+        String k = key(level, p.getX() >> 4, p.getZ() >> 4);
+        LongSet set = PLACED.get(k);
         if (set == null) return;
         synchronized (set) {
             set.remove(p.asLong());
         }
+        DIRTY.add(k);
+    }
+
+    @SubscribeEvent
+    public static void onChunkUnload(ChunkEvent.Unload event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        ChunkAccess chunk = event.getChunk();
+        String k = key(level, chunk.getPos().x, chunk.getPos().z);
+        if (!PLACED.containsKey(k)) return;
+        // Nothing changed since it was written and the chunk not to be saved: what is on disk is the set, let go now.
+        if (!DIRTY.contains(k) && !chunk.isUnsaved()) {
+            PLACED.remove(k);
+            return;
+        }
+        LEAVING.add(k);
+        // Saved straight after this only if it counts as changed; its markers are let go with that save.
+        chunk.setUnsaved(true);
+    }
+
+    /** A chunk back before its unloading save: its set stays. */
+    @SubscribeEvent
+    public static void onChunkLoaded(ChunkEvent.Load event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
+        LEAVING.remove(key(level, event.getChunk().getPos().x, event.getChunk().getPos().z));
     }
 
     @SubscribeEvent
     public static void onChunkSave(ChunkDataEvent.Save event) {
         ChunkAccess chunk = event.getChunk();
-        LongSet set = PLACED.get(key(event.getLevel(), chunk.getPos().x, chunk.getPos().z));
+        String k = key(event.getLevel(), chunk.getPos().x, chunk.getPos().z);
+        // Let go only by a save on the server's own thread, where unload, save and load follow each other in turn; a
+        // save a mod runs elsewhere could fall after the chunk came back, and take the set it had loaded again.
+        boolean leaving = LEAVING.contains(k) && event.getLevel() instanceof ServerLevel sl && sl.getServer().isSameThread();
+        if (leaving) LEAVING.remove(k);
+        LongSet set = PLACED.get(k);
         if (set == null) return;
         long[] kept;
         synchronized (set) {
@@ -93,6 +136,8 @@ public final class PlayerBuilt {
             kept = set.toLongArray();
         }
         if (kept.length > 0) event.getData().putLongArray(TAG, kept);
+        DIRTY.remove(k);
+        if (leaving) PLACED.remove(k, set);
     }
 
     @SubscribeEvent
@@ -114,11 +159,13 @@ public final class PlayerBuilt {
 
     /** No longer counts a block as a player's build. */
     public static void unmark(ServerLevel level, BlockPos p) {
-        LongSet set = PLACED.get(key(level, p.getX() >> 4, p.getZ() >> 4));
+        String k = key(level, p.getX() >> 4, p.getZ() >> 4);
+        LongSet set = PLACED.get(k);
         if (set == null) return;
         synchronized (set) {
             set.remove(p.asLong());
         }
+        DIRTY.add(k);
         net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4);
         if (chunk != null) chunk.setUnsaved(true);
     }
@@ -145,5 +192,7 @@ public final class PlayerBuilt {
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
         PLACED.clear();
+        LEAVING.clear();
+        DIRTY.clear();
     }
 }

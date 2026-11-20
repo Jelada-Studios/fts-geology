@@ -41,37 +41,37 @@ public final class ModNetwork {
 
     public static void register() {
         int id = 0;
-        CHANNEL.messageBuilder(ShakePacket.class, id++)
+        CHANNEL.messageBuilder(ShakePacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(ShakePacket::encode)
                 .decoder(ShakePacket::decode)
                 .consumerMainThread(ShakePacket::handle)
                 .add();
-        CHANNEL.messageBuilder(EruptionPacket.class, id++)
+        CHANNEL.messageBuilder(EruptionPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(EruptionPacket::encode)
                 .decoder(EruptionPacket::decode)
                 .consumerMainThread(EruptionPacket::handle)
                 .add();
-        CHANNEL.messageBuilder(FlowPacket.class, id++)
+        CHANNEL.messageBuilder(FlowPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(FlowPacket::encode)
                 .decoder(FlowPacket::decode)
                 .consumerMainThread(FlowPacket::handle)
                 .add();
-        CHANNEL.messageBuilder(SoilTintPacket.class, id++)
+        CHANNEL.messageBuilder(SoilTintPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(SoilTintPacket::encode)
                 .decoder(SoilTintPacket::decode)
                 .consumerMainThread(SoilTintPacket::handle)
                 .add();
-        CHANNEL.messageBuilder(SoilWetPacket.class, id++)
+        CHANNEL.messageBuilder(SoilWetPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(SoilWetPacket::encode)
                 .decoder(SoilWetPacket::decode)
                 .consumerMainThread(SoilWetPacket::handle)
                 .add();
-        CHANNEL.messageBuilder(LocalWeatherPacket.class, id++)
+        CHANNEL.messageBuilder(LocalWeatherPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(LocalWeatherPacket::encode)
                 .decoder(LocalWeatherPacket::decode)
                 .consumerMainThread(LocalWeatherPacket::handle)
                 .add();
-        CHANNEL.messageBuilder(SkyPacket.class, id++)
+        CHANNEL.messageBuilder(SkyPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(SkyPacket::encode)
                 .decoder(SkyPacket::decode)
                 .consumerMainThread(SkyPacket::handle)
