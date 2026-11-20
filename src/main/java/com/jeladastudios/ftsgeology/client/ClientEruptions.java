@@ -176,7 +176,7 @@ public final class ClientEruptions {
         double drawn = Math.min(DRAW_RANGE, mc.gameRenderer.getDepthFar());
         // Several eruptions at once share the big puffs: each is many screens of overdraw.
         double share = 1.0 / Math.max(1, ACTIVE.size());
-        nameSummit(level, eye, now);
+        nameSummit(level, eye, now, drawn);
         for (Active a : ACTIVE.values()) emit(level, a.state(), a.age(now), eye, setting, share, drawn, level.random);
         for (FlowView v : FLOWS.values()) emitFlow(level, v, eye, setting, level.random);
         double target = ashInAir(eye);
@@ -192,15 +192,21 @@ public final class ClientEruptions {
 
     /** How far off a summit's eruption is still drawn with the cloud, as a share of how far the cloud itself is seen. */
     private static final double SUMMIT_NEAR = 0.9;
+    /** From what share of the particles' reach the cloud takes over an eruption drawn with particles. */
+    static final double FAR_HANDOVER = 0.85;
 
     /**
      * The eruptions drawn with the big eruptions' cloud (ClientCalderaPreview.showSummit): the two nearest that are
      * erupting with a column of ash, a Vulcanian or a Strombolian vent's, near enough for the cloud to be seen. The
      * others, and all of them with eruptionClouds off, keep their puffs.
      */
-    private static void nameSummit(ClientLevel level, Vec3 eye, long now) {
-        // Only where the player has asked for it (smallEruptionClouds): particles are what most machines draw faster.
-        if (!ClientConfig.ERUPTION_CLOUDS.get() || !ClientConfig.SMALL_ERUPTION_CLOUDS.get()) return;
+    private static void nameSummit(ClientLevel level, Vec3 eye, long now, double drawn) {
+        if (!ClientConfig.ERUPTION_CLOUDS.get()) return;
+        // Near, only where the player has asked for it (smallEruptionClouds): particles are what most machines draw
+        // faster. Far, past where particles are drawn at all, the cloud draws it whatever that setting: the game draws
+        // nothing past its far plane, which on a server is the server's view distance (eight chunks: 512 blocks), and a
+        // small volcano erupting half a kilometre off was gone.
+        boolean always = ClientConfig.SMALL_ERUPTION_CLOUDS.get();
         // The two nearest of those that have a column to draw (ClientCalderaPreview.SUMMITS).
         Active best = null, next = null;
         double nearest = Double.MAX_VALUE, second = Double.MAX_VALUE;
@@ -211,6 +217,7 @@ public final class ClientEruptions {
             if (full < com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.SUMMIT_LEAST) continue;
             double d = Math.hypot(eye.x - (p.summit().getX() + 0.5), eye.z - (p.summit().getZ() + 0.5));
             if (d > com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.summit(full).sight() * SUMMIT_NEAR) continue;
+            if (!always && d < drawn * FAR_HANDOVER) continue;
             if (d < nearest) {
                 second = nearest;
                 next = best;
