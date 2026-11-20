@@ -89,18 +89,22 @@ public final class Puddles {
                         if (placed == null) placed = com.jeladastudios.ftsgeology.quake.PlayerBuilt.inChunk(level, chunk.getPos().x, chunk.getPos().z);
                         BlockState ground = chunk.getBlockState(m.set(x, g, z));
                         if (holds(level, m, ground) && !placed.contains(m.asLong())) {
-                            // A hollow: lower than the ground on more sides round it than not.
-                            int lower = 0;
+                            // Water stands only where it cannot run off: no ground lower than this within two blocks either
+                            // way, in a hollow or on the flat. On a slope it ran along every step of the hillside as a strip
+                            // of puddle. Ground not loaded beside it: none.
+                            int higher = 0;
+                            boolean runs = false;
                             for (Direction d : Direction.Plane.HORIZONTAL) {
-                                int nx = lx + d.getStepX(), nz = lz + d.getStepZ();
-                                if (nx < 0 || nx > 15 || nz < 0 || nz > 15) continue;
-                                int nt = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, nx, nz);
-                                if (chunk.getBlockState(m.set(x0 + nx, nt, z0 + nz)).is(ModBlocks.PUDDLE.get())) nt--;
-                                if (nt > g) lower++;
+                                for (int k = 1; k <= 2 && !runs; k++) {
+                                    int nt = groundAt(level, chunk, x + d.getStepX() * k, z + d.getStepZ() * k);
+                                    if (nt == Integer.MIN_VALUE || nt < g) runs = true;
+                                    else if (k == 1 && nt > g) higher++;
+                                }
                             }
+                            boolean stands = !runs;
                             double shape = 0.7 * ValueNoise.noise(x + 911, z - 911, 4.5) + 0.3 * ValueNoise.noise(x - 77, z + 77, 1.7);
-                            double value = 0.8 * shape + 0.2 * (lower / 4.0);
-                            want = value > 0.75 - 0.3 * p && level.canSeeSky(m.set(x, g + 1, z));
+                            double value = 0.8 * shape + 0.2 * (higher / 4.0);
+                            want = stands && value > 0.75 - 0.3 * p && level.canSeeSky(m.set(x, g + 1, z));
                         }
                     }
                     if (want && !there) {
@@ -116,6 +120,16 @@ public final class Puddles {
                 }
             }
         }
+    }
+
+    /**
+     * The top of the ground a puddle's water would run onto at a column (what stops movement, leaves left out; a puddle
+     * stops none), from its chunk or a loaded one beside it; Integer.MIN_VALUE where that chunk is not loaded.
+     */
+    private static int groundAt(ServerLevel level, LevelChunk chunk, int x, int z) {
+        LevelChunk at = (x >> 4) == chunk.getPos().x && (z >> 4) == chunk.getPos().z ? chunk
+                : level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+        return at == null ? Integer.MIN_VALUE : at.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15);
     }
 
     /** Whether what falls at a column of a chunk is rain: its biome has any, and it is warm enough there not to snow. */
