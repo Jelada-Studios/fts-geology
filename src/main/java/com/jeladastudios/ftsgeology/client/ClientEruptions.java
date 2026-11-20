@@ -218,7 +218,8 @@ public final class ClientEruptions {
             if (full < com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.SUMMIT_LEAST) continue;
             double d = Math.hypot(eye.x - (p.summit().getX() + 0.5), eye.z - (p.summit().getZ() + 0.5));
             if (d > com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.summit(full).sight() * SUMMIT_NEAR) continue;
-            if (!always && d < drawn * FAR_HANDOVER) continue;
+            // Only where the far plane cuts the particles short of their own reach (a server's view distance).
+            if (!always && (drawn >= DRAW_RANGE || d < drawn * FAR_HANDOVER)) continue;
             if (d < nearest) {
                 second = nearest;
                 next = best;

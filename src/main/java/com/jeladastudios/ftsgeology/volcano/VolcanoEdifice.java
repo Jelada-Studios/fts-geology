@@ -379,7 +379,10 @@ public final class VolcanoEdifice {
         double[] gorge = worldgen ? VolcanoGorge.shape(c, gx, gz, dist, ang) : null;
         // Every column near the river is sealed, not only those the gorge holds down: their ground water ran out of
         // the wall where the column beside them was cut lower.
-        boolean seal = gorge != null;
+        // Since VALLEY_EDGES a valley is asked of every column of a cone with a river near it: only those whose side
+        // comes within reach of the flank are the valley's walls, sealed and bedded; the rest is the cone's own rock.
+        boolean seal = gorge != null && !(gorge.length == 2 && worldgen && WorldgenRevision.has(WorldgenRevision.VALLEY_EDGES)
+                && gorge[0] != VolcanoGorge.CHANNEL && gorge[0] >= target + VolcanoGorge.VALLEY_BRINK);
         if (gorge != null) {
             target = VolcanoGorge.cap(gorge, target);
             if (target == VolcanoGorge.CHANNEL) return;
@@ -393,6 +396,16 @@ public final class VolcanoEdifice {
                 target = Math.max(target, Math.min(ground, profile));
             }
             if (target >= profile) gorge = null;
+        }
+        // A hill a large cone cuts down inside its foot is cut less and less towards the foot (VALLEY_EDGES), coming back
+        // up to its own height at the foot's edge rather than standing there as a cliff. Before the roof is decided, so a
+        // hole's rim faded back up is roofed as any other.
+        if (worldgen && ground > target + 2 && c.size == VolcanoSize.LARGE && WorldgenRevision.has(WorldgenRevision.VALLEY_EDGES)) {
+            double from = c.coneBaseR * FOOT_FADE_FROM, to = c.coneBaseR * 1.1;
+            if (dist > from) {
+                double f = Math.min(1.0, (dist - from) / (to - from));
+                target += (int) Math.round((ground - target) * f * f * (3.0 - 2.0 * f));
+            }
         }
         // Where the mountain cuts the country down to its profile, a hole's rim is cut down with the ground round it and
         // the hole roofed just under the profile. Roofed at the rim, the column stood as a pillar where its neighbours
@@ -424,15 +437,6 @@ public final class VolcanoEdifice {
             // Higher up, a live build stops at the shore rather than walling a lake in; a large one raised live
             // (/geology place ... large) buries the stream on its flank as the world's own do, rather than leaving a shaft.
             else if (water > 0 && !worldgen && !buried) return;
-        }
-        // A hill a large cone cuts down inside its foot is cut less and less towards the foot (VALLEY_EDGES), coming back
-        // up to its own height at the foot's edge rather than standing there as a cliff.
-        if (worldgen && ground > target + 2 && c.size == VolcanoSize.LARGE && WorldgenRevision.has(WorldgenRevision.VALLEY_EDGES)) {
-            double from = c.coneBaseR * FOOT_FADE_FROM, to = c.coneBaseR * 1.1;
-            if (dist > from) {
-                double f = Math.min(1.0, (dist - from) / (to - from));
-                target += (int) Math.round((ground - target) * f * f * (3.0 - 2.0 * f));
-            }
         }
         if (ground >= target) {
             // A large cone buries the country under it: at generation, ground standing more than a couple of blocks

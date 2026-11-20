@@ -253,8 +253,18 @@ public final class ApronEdifice {
         boolean shore = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHORE_FOOTHILLS);
         if (shore) lift = Math.min(lift, Math.max(0, aboveSea) / 2);
         if (aboveSea < 3 && (lift == 0 || shore)) thickness = (int) Math.round(thickness * Mth.clamp(aboveSea / 3.0, 0.0, 1.0));
+        // And to a lake's shore (VALLEY_EDGES), as apronColumn does.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.VALLEY_EDGES)) {
+            double lakeShore = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.lakeShore(gx, gz, LAKE_BANK_REACH);
+            if (lakeShore != Double.MAX_VALUE) bank = Math.min(bank, Math.max(0.0, lakeShore));
+            if (bank <= 0.0) return 0;
+        }
         // As the ground has it (apronColumn): the far view keeps to the bank too.
-        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.APRON_BANKS) && thickness + lift + deposit > (int) bank) {
+        if ((com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.APRON_BANKS)
+                || bank != Double.MAX_VALUE && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.VALLEY_EDGES)) && thickness + lift + deposit > (int) bank) {
             lift = Math.min(lift, (int) bank);
             thickness = Math.min(thickness, (int) bank - lift);
             deposit = Math.min(deposit, Math.max(0, (int) bank - lift - thickness));
