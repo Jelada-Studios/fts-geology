@@ -79,6 +79,9 @@ public class GeysersMod {
         // A gas burner under a Create boiler heats it, where Create is installed.
         modBus.addListener((net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent e) ->
                 e.enqueueWork(com.jeladastudios.ftsgeology.compat.CreateBoiler::register));
+        // Tough As Nails: a room of volcanic stone eases its people's temperature, where it is installed.
+        modBus.addListener((net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent e) ->
+                e.enqueueWork(com.jeladastudios.ftsgeology.compat.ToughAsNailsTemperature::register));
 
         // SERVER, not COMMON: every setting decides what the world does, and SERVER configs are synced
         // to clients on join. NeoForge keeps the file in the instance's config/fts_geology.toml; a copy in

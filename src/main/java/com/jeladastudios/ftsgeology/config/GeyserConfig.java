@@ -265,6 +265,9 @@ public final class GeyserConfig {
     public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> UNIFY_ORES_ORDER;
     public static final ModConfigSpec.BooleanValue UNIFY_EXISTING_CHUNKS;
     public static final ModConfigSpec.BooleanValue GEOLOGICAL_MOD_ORES;         // mod ores in their deposits
+    public static final ModConfigSpec.BooleanValue TAN_STONE_HOUSE;             // Tough As Nails: volcanic stone rooms ease the temperature
+    public static final ModConfigSpec.DoubleValue TAN_STONE_SHARE;              // share of the walls and roof that must be volcanic stone
+    public static final ModConfigSpec.IntValue TAN_SHELTER_REACH;               // blocks the look round reaches for walls and roof
     public static final ModConfigSpec.BooleanValue VERBOSE_LOG;            // default OFF
 
     // --- Hydrology (groundwater) ---------------------------------------------
@@ -1556,6 +1559,21 @@ public final class GeyserConfig {
         UNIFY_EXISTING_CHUNKS = b
                 .comment("Also make the ores one in chunks made before, as each is next loaded. Off: those keep what they had.")
                 .define("unifyOresInExistingChunks", false);
+        TAN_STONE_HOUSE = b
+                .comment("With Tough As Nails: a room walled and roofed mostly with volcanic stone (the block tag",
+                        "fts_geology:insulating_stone: tuff, basalt, rhyolite and their cut forms, pumice and Roman concrete",
+                        "where they exist) keeps its people one step nearer neutral (icy to cold, cold to neutral, hot to warm,",
+                        "warm to neutral), as tuff cave houses and thick basalt walls do. It needs a roof over the player and",
+                        "walls on nearly every side within tanShelterReach blocks; one open door or window gap is allowed.",
+                        "Not while burning, in water or in powder snow.")
+                .define("tanStoneHouse", true);
+        TAN_STONE_SHARE = b
+                .comment("The share of the walls and roof found round the player that must be volcanic stone. A closed door",
+                        "and glass count as wall, not stone.")
+                .defineInRange("tanStoneShare", 0.6D, 0.3D, 1.0D);
+        TAN_SHELTER_REACH = b
+                .comment("How far, blocks, the look round reaches for walls and roof: a room up to about twice this across.")
+                .defineInRange("tanShelterReach", 8, 4, 16);
         b.pop();
 
         b.push("diagnostics");
