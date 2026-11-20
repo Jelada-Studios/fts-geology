@@ -58,4 +58,15 @@ class RadiatorIndexTest {
         assertTrue(SpringHeat.fresh(600 - 1, 0));
         assertFalse(SpringHeat.fresh(600, 0));
     }
+
+    @Test
+    void aRadiatorKeepsCropsFromTheFloorUnderThemToTheWallOverThem() {
+        int r = 6, below = RadiatorIndex.CROP_BELOW, above = RadiatorIndex.CROP_ABOVE;
+        // dy is the radiator's height less the crop's: in the floor three under it, on the wall two over it.
+        assertTrue(RadiatorIndex.within(0, -3, 0, r, below, above));
+        assertFalse(RadiatorIndex.within(0, -4, 0, r, below, above));
+        assertTrue(RadiatorIndex.within(6, 2, -6, r, below, above));
+        assertFalse(RadiatorIndex.within(0, 3, 0, r, below, above));
+        assertFalse(RadiatorIndex.within(7, 0, 0, r, below, above));
+    }
 }

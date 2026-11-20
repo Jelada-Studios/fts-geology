@@ -13,8 +13,8 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * The hot radiators of each level, by chunk (round 277): what the snow, the melt, the radiator's own look and Tough
- * As Nails' heated room ask, so none of them reads a block to know where the heat is.
+ * The hot radiators of each level, by chunk (round 277): what the snow, the melt, the radiator's own look, Tough As
+ * Nails' heated room and the crops kept through a winter ask, so none of them reads a block to know where the heat is.
  *
  * <p>The exchanger keeping a radiator hot writes it here at each of its surveys, with the heat (1 hot, 2 with heat to
  * spare), itself as the owner and the game time. An entry not written again for {@link #STALE} ticks, three surveys,
@@ -211,6 +211,49 @@ public final class RadiatorIndex {
         int r = GeyserConfig.HEATING_MELT.get();
         if (r <= 0) return false;
         return best(level, pos, r, SNOW_BELOW, SNOW_ABOVE) > 0;
+    }
+
+    /**
+     * How far under and over a crop a hot radiator may be and keep it (step 3): one in the floor up to three blocks
+     * under it, one on the wall up to two over it, {@code heatingWarmthReach} across.
+     */
+    public static final int CROP_BELOW = 3, CROP_ABOVE = 2;
+
+    /**
+     * Whether a hot radiator keeps a crop through the cold, Serene Seasons' winter or a volcanic one: one is within
+     * {@code heatingWarmthReach} across and {@link #CROP_BELOW}/{@link #CROP_ABOVE} up and down. Map lookups only.
+     */
+    public static boolean warmsCrop(ServerLevel level, BlockPos crop) {
+        return best(level, crop, GeyserConfig.HEATING_REACH.get(), CROP_BELOW, CROP_ABOVE) > 0;
+    }
+
+    /**
+     * How many exchangers keep a fresh hot radiator in a place's box ({@link #within}): the ones that each draw the
+     * place for tending, so each gives it its share. Map lookups only.
+     */
+    public static int tenders(ServerLevel level, BlockPos at, int reach, int below, int above) {
+        long now = level.getGameTime();
+        int x = at.getX(), y = at.getY(), z = at.getZ();
+        it.unimi.dsi.fastutil.longs.LongArrayList owners = new it.unimi.dsi.fastutil.longs.LongArrayList(2);
+        synchronized (LOCK) {
+            var byChunk = LEVELS.get(level);
+            if (byChunk == null || byChunk.isEmpty()) return 0;
+            for (int cx = (x - reach) >> 4; cx <= (x + reach) >> 4; cx++) {
+                for (int cz = (z - reach) >> 4; cz <= (z + reach) >> 4; cz++) {
+                    Long2ObjectOpenHashMap<Entry> m = byChunk.get(ChunkPos.asLong(cx, cz));
+                    if (m == null) continue;
+                    for (var it = m.long2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
+                        var en = it.next();
+                        Entry e = en.getValue();
+                        if (!fresh(now, e.seen()) || owners.contains(e.owner())) continue;
+                        long p = en.getLongKey();
+                        if (!within(BlockPos.getX(p) - x, BlockPos.getY(p) - y, BlockPos.getZ(p) - z, reach, below, above)) continue;
+                        owners.add(e.owner());
+                    }
+                }
+            }
+        }
+        return owners.size();
     }
 
     /** Whether no radiator is hot in a level: the snow's fast way out. */

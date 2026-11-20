@@ -261,7 +261,8 @@ public final class HeatNetwork {
 
     /**
      * {@code /geology heating}: the exchangers loaded in the level the command runs in, the radiators held hot in it,
-     * and the walks made and blocks read by all exchangers since the server started.
+     * and the walks made and blocks read by all exchangers since the server started; with Serene Seasons, the ticks
+     * given to out-of-season crops round hot radiators.
      */
     public static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> command() {
         return net.minecraft.commands.Commands.literal("heating").executes(ctx -> {
@@ -270,6 +271,12 @@ public final class HeatNetwork {
             long walks = WALKS.get(), reads = READS.get();
             ctx.getSource().sendSuccess(() -> net.minecraft.network.chat.Component.translatable(
                     "command.fts_geology.heating", exchangers, radiators, walks, reads), false);
+            if (HeatedCrops.active()) {
+                long given = HeatedCrops.GIVEN.get();
+                ctx.getSource().sendSuccess(() -> net.minecraft.network.chat.Component.translatable(
+                        HeatedCrops.breaksCrops() ? "message.fts_geology.heating.crops_broken" : "command.fts_geology.heating.crops",
+                        given), false);
+            }
             return exchangers;
         });
     }
@@ -284,5 +291,6 @@ public final class HeatNetwork {
         }
         WALKS.set(0);
         READS.set(0);
+        HeatedCrops.GIVEN.set(0);
     }
 }

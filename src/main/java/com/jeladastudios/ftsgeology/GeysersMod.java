@@ -83,6 +83,11 @@ public class GeysersMod {
         // Tough As Nails: a room of volcanic stone eases its people's temperature, where it is installed.
         modBus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) ->
                 e.enqueueWork(com.jeladastudios.ftsgeology.compat.ToughAsNailsTemperature::register));
+        // Serene Seasons: crops by a hot radiator grow out of season, where it is installed.
+        if (net.minecraftforge.fml.ModList.get().isLoaded("sereneseasons")) {
+            modBus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) ->
+                    e.enqueueWork(com.jeladastudios.ftsgeology.heating.HeatedCrops::bind));
+        }
 
         // SERVER, not COMMON: every setting decides what the world does, and SERVER configs are synced
         // to clients on join. The file lives in <world>/serverconfig/fts_geology.toml; a file in the
