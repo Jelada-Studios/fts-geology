@@ -1,0 +1,12 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:dirt",
+    "minecraft:farmland",
+    "#fts_geology:farmland",
+    {"id": "farmersdelight:rich_soil", "required": false},
+    {"id": "farmersdelight:rich_soil_farmland", "required": false},
+    "minecraft:basalt",
+    "minecraft:smooth_basalt"
+  ]
+}

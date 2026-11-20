@@ -1979,12 +1979,13 @@ public final class GeyserConfig {
                         "0 leaves every ledge bare rock. New worlds only.")
                 .defineInRange("ledgeGreening", 1.0D, 0.0D, 1.0D);
         ALLUVIAL_CROP_GROWTH = b
-                .comment("How many times as fast crops on tilled soil ripen, and melon and pumpkin stems fruit, on the",
-                        "alluvial plain biome, flood or no flood. 1 grows them as anywhere else.",
-                        "Bone meal is not changed.")
+                .comment("How many times as fast crops, and the plants of the fts_geology:volcanic_fertile tag rooted in",
+                        "soil, ripen, and melon and pumpkin stems fruit, on the alluvial plain biome, flood or no flood.",
+                        "1 grows them as anywhere else. Bone meal is not changed.")
                 .defineInRange("alluvialCropGrowth", 1.5D, 1.0D, 4.0D);
         VOLCANIC_CROP_GROWTH = b
-                .comment("How many times as fast crops on tilled soil ripen on volcanic soil: on and round a large volcano,",
+                .comment("How many times as fast crops, and the plants of the fts_geology:volcanic_fertile tag rooted in",
+                        "soil (fts_geology:volcanic_fertile_soil), ripen on volcanic soil: on and round a large volcano,",
                         "in the volcanic highland and geothermal basin biomes, on Yellowstone's caldera, and wherever an",
                         "eruption's ash fell once the ash is two days old (fresh ash smothers a field: crops grow half as",
                         "often). Warm ground over a geyser basin adds a quarter; never more than 3 times in all.",

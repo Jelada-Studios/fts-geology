@@ -1094,8 +1094,35 @@ public final class SoilWater {
             return;
         }
         if (c.last < 0) return;
-        double deny = Mth.clamp((CROP_THIRST - c.usable[cell(pos.getX(), pos.getZ())]) / CROP_THIRST, 0.0, 1.0);
+        double deny = thirst(c, pos);
         if (deny > 0 && level.random.nextDouble() < deny) event.setResult(net.minecraftforge.eventbus.api.Event.Result.DENY);
+    }
+
+    /** How often a dry root zone refuses a crop's growth, 0 to 1: none from CROP_THIRST of usable water up. */
+    private static double thirst(Cells c, BlockPos pos) {
+        return Mth.clamp((CROP_THIRST - c.usable[cell(pos.getX(), pos.getZ())]) / CROP_THIRST, 0.0, 1.0);
+    }
+
+    /**
+     * The share of its growths the field lets a plant at {@code pos} keep, 0 to 1, as onCropGrow refuses them: the
+     * field is the block under {@code pos}, so pass the plant's lowest block. 1 off tilled ground, where the soil's
+     * water is not kept, or for a column never looked at; less for salt (with sea water on) and for a dry root zone
+     * (with the ground's water on, under farmland not fully moist). For a plant that grows without asking the crop
+     * event. Server thread.
+     */
+    public static double letThrough(ServerLevel level, BlockPos pos) {
+        if (!enabled(level)) return 1.0;
+        BlockState field = level.getBlockState(pos.below());
+        if (!SoilBlocks.farmland(field)) return 1.0;
+        Cells c = CELLS.get(key(level, pos.getX() >> 4, pos.getZ() >> 4));
+        if (c == null) return 1.0;
+        float salt = c.salt[cell(pos.getX(), pos.getZ())];
+        double through = salt > 0 && SeaWater.on() ? 1.0 - salt : 1.0;
+        if (GeyserConfig.SOIL_WATER_GROUND.get() && field.getValue(net.minecraft.world.level.block.FarmBlock.MOISTURE) < 7
+                && c.last >= 0) {
+            through *= 1.0 - thirst(c, pos);
+        }
+        return Mth.clamp(through, 0.0, 1.0);
     }
 
     /** A cell never looked at: the ground as the place's weather keeps it, a few weeks of it on average. */

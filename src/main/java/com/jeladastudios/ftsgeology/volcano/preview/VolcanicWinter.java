@@ -23,8 +23,6 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.CropBlock;
-import net.minecraft.world.level.block.StemBlock;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -322,18 +320,18 @@ public final class VolcanicWinter {
 
     /**
      * A crop about to grow under the winter: held back the more the colder it is here. After the soil's own say
-     * (VolcanicSoil, SoilWater), so the two multiply; a crop already refused is left refused.
+     * (VolcanicSoil, SoilWater), so the two multiply; a crop already refused is left refused. Every plant the rich
+     * soils reach is slowed so (VolcanicSoil.fertile: the game's crops and stems, and the plants of the
+     * fts_geology:volcanic_fertile tag).
      */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onCropGrow(BlockEvent.CropGrowEvent.Pre event) {
         WinterGate.Snap s = WinterGate.server;
         if (s == null || event.getResult() == Event.Result.DENY) return;
         if (!(event.getLevel() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD) return;
-        Block block = event.getState().getBlock();
-        if (!(block instanceof CropBlock) && !(block instanceof StemBlock)) return;
+        if (!com.jeladastudios.ftsgeology.hydrology.VolcanicSoil.fertile(event.getState())) return;
         BlockPos pos = event.getPos();
-        double pace = WinterClimate.cropPace(WinterClimate.cropCooling(Math.hypot(pos.getX() + 0.5 - s.x(), pos.getZ() + 0.5 - s.z()),
-                s.near(), GeyserConfig.VOLCANIC_WINTER_COOLING.get()), s.perDegree());
+        double pace = paceAt(s, pos);
         cropsSeen++;
         // Under glass, or on ground a hot spring keeps warm, the cold does not reach the crop.
         if (pace < 1 && sheltered(level, pos)) {
@@ -344,6 +342,24 @@ public final class VolcanicWinter {
             event.setResult(Event.Result.DENY);
             cropsRefused++;
         }
+    }
+
+    /**
+     * The share of its growths a plant at {@code pos} keeps under the winter, 0 to 1: 1 with no winter or outside the
+     * overworld, and 1 for a plant sheltered under glass or by a hot spring; else as onCropGrow holds a crop back.
+     * For a plant that grows without asking the crop event. Server thread.
+     */
+    public static double cropPace(ServerLevel level, BlockPos pos) {
+        WinterGate.Snap s = WinterGate.server;
+        if (s == null || level.dimension() != Level.OVERWORLD) return 1.0;
+        double pace = paceAt(s, pos);
+        return pace < 1 && sheltered(level, pos) ? 1.0 : pace;
+    }
+
+    /** The winter's crop pace at a place, before any shelter. */
+    private static double paceAt(WinterGate.Snap s, BlockPos pos) {
+        return WinterClimate.cropPace(WinterClimate.cropCooling(Math.hypot(pos.getX() + 0.5 - s.x(), pos.getZ() + 0.5 - s.z()),
+                s.near(), GeyserConfig.VOLCANIC_WINTER_COOLING.get()), s.perDegree());
     }
 
     /** How far over a crop a pane of glass still makes a greenhouse of its bed (as Serene Seasons counts it). */

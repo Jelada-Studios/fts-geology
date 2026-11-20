@@ -21,7 +21,8 @@ import net.minecraftforge.eventbus.api.Event;
  *
  * <p>On Earth a river in flood spreads its silt over the plain beside it: the Nile's valley, the plain between the Tigris
  * and the Euphrates, the Ganges delta were farmed first because of it. Here the bonus is the biome's and no flood's. On
- * the mod's alluvial plain a crop or a melon or pumpkin stem on tilled soil is
+ * the mod's alluvial plain a crop, a melon or pumpkin stem, or another mod's plant of the
+ * {@code fts_geology:volcanic_fertile} tag, rooted in soil (VolcanicSoil.rooted), is
  * {@code alluvialCropGrowth} times as likely to grow on each of its random ticks, so it ripens, and a stem fruits, that
  * many times as fast. Bone meal is not the soil's doing and is left as it is.</p>
  */
