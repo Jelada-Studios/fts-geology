@@ -68,8 +68,8 @@ final class VolcanoGorge {
      * The cone's profile {@code target} at a column held down to the gorge of a river running near it; the profile as
      * it was where none does; {@link #CHANNEL} in the river's own channel.
      */
-    static int cap(VolcanoPlan.Ctx c, int gx, int gz, double dist, double ang, int target) {
-        return cap(shape(c, gx, gz, dist, ang), target, target - VolcanoEdifice.flankRough(c, gx, gz, dist, ang));
+    static int cap(VolcanoPlan.Ctx c, int gx, int gz, double dist, double ang, int target, int localGround) {
+        return cap(shape(c, gx, gz, dist, ang), target, VolcanoEdifice.gullySmooth(c, gx, gz, localGround, dist, ang, target));
     }
 
     /** The same from the gorge's {@link #shape} at the column (null where there is none). */
@@ -115,7 +115,9 @@ final class VolcanoGorge {
     static int gully(double[] g, int target, double smooth) {
         double w = g[1], over = Math.max(0.0, g[2]), taper = g.length > 4 ? g[4] : 1.0;
         double rise = smooth - w;
-        boolean open = rise * taper <= GULLY_OPEN;
+        // Open by the flank's own height over the water, the taper aside: near the summit the flank stands far over
+        // it, and a taper counted in opened a shaft down to the creek there.
+        boolean open = rise <= GULLY_OPEN;
         if (open && g[2] <= 0) return CHANNEL;
         // Deep at its head, a block over the water, and shallower up the flank (GULLY_OPEN).
         double depth = open ? Math.max(0.0, rise) : Math.max(GULLY_DEPTH, GULLY_OPEN - 1.0 - (rise - GULLY_OPEN) * 0.5);
@@ -126,7 +128,7 @@ final class VolcanoGorge {
         double meet = depth / GULLY_SLOPE;
         double s = Math.min(1.0, Math.max(0.0, (over - meet) / Math.max(1.0, Math.min(6.0, GULLY_HALF - meet))));
         if (over >= GULLY_HALF) s = 1.0;
-        double keep = (1.0 - s * s * (3.0 - 2.0 * s)) * taper;
+        double keep = (1.0 - s * s * (3.0 - 2.0 * s)) * (open ? 1.0 : taper);
         double top = target - (target - cut) * keep;
         // A dry gully's floor stays over the water: it is the creek's water that runs there, not a pool of its own.
         if (!open) top = Math.max(top, Math.min(target, w + 1));

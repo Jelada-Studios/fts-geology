@@ -324,7 +324,7 @@ public final class VolcanoBuilder {
         // A river's gorge through the flank, as the chunks cut it (GORGES): its channel is the map's own ground.
         if (top != Integer.MIN_VALUE) {
             double[] gorge = VolcanoGorge.shape(c, x, z, dist, ang);
-            int capped = VolcanoGorge.cap(gorge, top, top - VolcanoEdifice.flankRough(c, x, z, dist, ang));
+            int capped = VolcanoGorge.cap(gorge, top, VolcanoEdifice.gullySmooth(c, x, z, ground, dist, ang, top));
             if (capped == VolcanoGorge.CHANNEL) return null;
             // Its tunnel is under the cone: the map shows the cone over it.
             if (capped != VolcanoGorge.TUNNEL) top = capped;

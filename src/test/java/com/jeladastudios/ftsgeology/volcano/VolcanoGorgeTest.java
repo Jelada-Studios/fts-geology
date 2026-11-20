@@ -142,6 +142,15 @@ class VolcanoGorgeTest {
     }
 
     @Test
+    void gullyNeverOpensAShaftNearTheSummit() {
+        // A flank a hundred blocks over the creek, nearly at the summit: no channel opened down to the water.
+        for (double taper = 0.0; taper <= 1.0; taper += 0.05) {
+            int top = VolcanoGorge.cap(new double[]{VolcanoGorge.GULLY, 100, -0.5, Double.NaN, taper}, 200, 200);
+            assertTrue(top != VolcanoGorge.CHANNEL && top >= 200 - VolcanoGorge.GULLY_DEPTH - 1, "taper " + taper + " top " + top);
+        }
+    }
+
+    @Test
     void gullyFadesToNothingAtTheSummit() {
         assertEquals(300, VolcanoGorge.cap(new double[]{VolcanoGorge.GULLY, 150, 0.5, Double.NaN, 0.0}, 300, 300));
         assertTrue(VolcanoGorge.cap(new double[]{VolcanoGorge.GULLY, 150, 0.5, Double.NaN, 1.0}, 300, 300) <= 300 - 6);
