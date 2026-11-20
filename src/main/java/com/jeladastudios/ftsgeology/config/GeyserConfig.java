@@ -268,6 +268,8 @@ public final class GeyserConfig {
     public static final ModConfigSpec.BooleanValue TAN_STONE_HOUSE;             // Tough As Nails: volcanic stone rooms ease the temperature
     public static final ModConfigSpec.DoubleValue TAN_STONE_SHARE;              // share of the walls and roof that must be volcanic stone
     public static final ModConfigSpec.IntValue TAN_SHELTER_REACH;               // blocks the look round reaches for walls and roof
+    public static final ModConfigSpec.BooleanValue TAN_VOLCANIC_WINTER;         // Tough As Nails: a volcanic winter makes it colder
+    public static final ModConfigSpec.DoubleValue TAN_WINTER_STEP;              // degrees C of winter cold for each step colder
     public static final ModConfigSpec.BooleanValue VERBOSE_LOG;            // default OFF
 
     // --- Hydrology (groundwater) ---------------------------------------------
@@ -1574,6 +1576,17 @@ public final class GeyserConfig {
         TAN_SHELTER_REACH = b
                 .comment("How far, blocks, the look round reaches for walls and roof: a room up to about twice this across.")
                 .defineInRange("tanShelterReach", 8, 4, 16);
+        TAN_VOLCANIC_WINTER = b
+                .comment("With Tough As Nails: a volcanic winter makes its temperature colder, one step for every",
+                        "tanWinterStepDegrees of the winter's cold where it is asked, two at the most (at the default 18 C",
+                        "volcanicWinterCooling: two steps within some 5 km of the caldera, one within some 20 km, none beyond).",
+                        "Not felt deep under the ground, as Tough As Nails' own seasons are not. Off: Tough As Nails does not",
+                        "feel the volcanic winter at all.")
+                .define("tanVolcanicWinter", true);
+        TAN_WINTER_STEP = b
+                .comment("Degrees C of a volcanic winter's cold for each step colder in Tough As Nails (its cold band is about",
+                        "7.5 C wide).")
+                .defineInRange("tanWinterStepDegrees", 7.0D, 2.0D, 30.0D);
         b.pop();
 
         b.push("diagnostics");

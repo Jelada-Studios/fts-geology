@@ -34,6 +34,10 @@ package com.jeladastudios.ftsgeology.weather;
  * y 50 are milder still.</p>
  *
  * <p>Fences are not full blocks and read as open, so a pen of fences with a closed gate is not a room; that is meant.</p>
+ *
+ * <p>The small sums of the volcanic winter as Tough As Nails feels it are here too ({@link #winterSteps},
+ * {@link #colder}, {@link #deep}): it comes before the house, so a house of tuff with a fire carries its people through
+ * a winter.</p>
  */
 public final class StoneShelter {
 
@@ -188,6 +192,36 @@ public final class StoneShelter {
         if (level < NEUTRAL) return level + 1;
         if (level > NEUTRAL) return level - 1;
         return NEUTRAL;
+    }
+
+    /** The most steps colder a volcanic winter makes Tough As Nails' level. */
+    public static final int WINTER_STEPS_MOST = 2;
+
+    /** A level some steps colder, icy at the coldest: neutral two steps colder is icy, cold one step colder is icy. */
+    public static int colder(int level, int steps) {
+        return Math.max(ICY, level - Math.max(0, steps));
+    }
+
+    /**
+     * How many steps colder a volcanic winter makes Tough As Nails' level: one for every {@code stepDegrees} of its
+     * cold, degrees C, at most {@link #WINTER_STEPS_MOST}. Tough As Nails' cold band is 0.30 of the biome temperature
+     * wide, about 7.5 C at the world's 25 C to the unit, so a step of about 7 C is one band. With the winter set to 18 C
+     * at the caldera that is one step within some 20 km of it and two within some 5 km, and none in the far world (2.5
+     * C). Nothing for a cold that is not a number above 0, or a step that is not above 0.
+     */
+    public static int winterSteps(double cooling, double stepDegrees) {
+        if (!(cooling > 0) || !(stepDegrees > 0)) return 0;
+        double steps = Math.floor(cooling / stepDegrees);
+        return steps >= WINTER_STEPS_MOST ? WINTER_STEPS_MOST : (int) Math.max(0, steps);
+    }
+
+    /**
+     * Whether a place is deep under the ground, where Tough As Nails' own seasons are not felt and the volcanic winter
+     * is not either: at or below its environmental modifier altitude and more than one block under the top of the
+     * ground there ({@code surface}, the first block above the motion-blocking heightmap). The same rule as its own.
+     */
+    public static boolean deep(int y, int altitude, int surface) {
+        return y <= altitude && y < surface - 1;
     }
 
     /**

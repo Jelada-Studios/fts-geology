@@ -179,6 +179,7 @@
   "command.fts_geology.tan.levels": "Tough As Nails: burada hava %s; %s şu an %s, hedef %s",
   "command.fts_geology.tan.air": "Tough As Nails: burada hava %s",
   "command.fts_geology.tan.cost": "Sunucu açıldığından beri bakış: %s, okunan blok: %s",
+  "command.fts_geology.tan.winter": "Volkanik kış: burada %s °C daha soğuk, Tough As Nails'de %s kademe daha soğuk",
   "command.fts_geology.tan.level.icy": "buz gibi",
   "command.fts_geology.tan.level.cold": "soğuk",
   "command.fts_geology.tan.level.neutral": "nötr",
