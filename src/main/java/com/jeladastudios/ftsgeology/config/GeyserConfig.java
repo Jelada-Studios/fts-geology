@@ -328,6 +328,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.DoubleValue LEDGE_GREENING;       // share of a wet cliff's ledges green
     public static final ForgeConfigSpec.DoubleValue ALLUVIAL_CROP_GROWTH; // how much faster crops ripen on a floodplain
     public static final ForgeConfigSpec.DoubleValue VOLCANIC_CROP_GROWTH; // how much faster crops ripen on volcanic soil
+    public static final ForgeConfigSpec.BooleanValue VOLCANIC_SOIL_EXTRA_TICKS; // extra random ticks for plants without the crop event
     public static final ForgeConfigSpec.DoubleValue ASH_FERTILISER_CHANCE; // chance a handful of ash feeds a crop
 
     // --- Instruments ---------------------------------------------------------
@@ -1991,6 +1992,14 @@ public final class GeyserConfig {
                         "often). Warm ground over a geyser basin adds a quarter; never more than 3 times in all.",
                         "1 grows them as anywhere else. Bone meal is not changed.")
                 .defineInRange("volcanicCropGrowth", 2.0D, 1.0D, 3.0D);
+        VOLCANIC_SOIL_EXTRA_TICKS = b
+                .comment("Plants of other mods that grow in their own random tick and never ask the game's crop event --",
+                        "Vinery's grapes, Farm & Charm's lettuce, onions and tomatoes -- get as many more random ticks on",
+                        "volcanic soil and the alluvial plain as the two settings above ask, in the chunks round players",
+                        "where the soil is rich. Their own rules and Serene Seasons' seasons still apply. Such a plant",
+                        "under a solid roof, a glasshouse too, is not reached and grows at its own pace (plants that ask",
+                        "the crop event are sped up anywhere). Off: only plants that ask the crop event grow faster there.")
+                .define("volcanicSoilExtraTicks", true);
         ASH_FERTILISER_CHANCE = b
                 .comment("Volcanic ash used on a crop or a sapling is a weak fertiliser: the chance each handful",
                         "grows it as bone meal would. The ash is used up either way. 0 turns it off.")

@@ -158,6 +158,8 @@ public class GeysersMod {
         com.jeladastudios.ftsgeology.weather.Atmosphere.clear();
         if (com.jeladastudios.ftsgeology.hydrology.Puddles.any()) com.jeladastudios.ftsgeology.util.Diagnostics.info("{}", com.jeladastudios.ftsgeology.hydrology.Puddles.summary());
         com.jeladastudios.ftsgeology.hydrology.Puddles.clear();
+        if (com.jeladastudios.ftsgeology.hydrology.FertileTicks.any()) com.jeladastudios.ftsgeology.util.Diagnostics.info("{}", com.jeladastudios.ftsgeology.hydrology.FertileTicks.summary());
+        com.jeladastudios.ftsgeology.hydrology.FertileTicks.clear();
         if (com.jeladastudios.ftsgeology.hydrology.RiverSpill.any()) com.jeladastudios.ftsgeology.util.Diagnostics.info("{}", com.jeladastudios.ftsgeology.hydrology.RiverSpill.summary());
         com.jeladastudios.ftsgeology.hydrology.RiverSpill.clear();
         if (com.jeladastudios.ftsgeology.hydrology.RiverFloods.any()) com.jeladastudios.ftsgeology.util.Diagnostics.info("{}", com.jeladastudios.ftsgeology.hydrology.RiverFloods.summary());
