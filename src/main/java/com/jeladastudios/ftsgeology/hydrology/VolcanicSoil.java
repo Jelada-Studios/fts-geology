@@ -9,18 +9,23 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FarmBlock;
 import net.minecraft.world.level.block.StemBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.eventbus.api.Event;
 
@@ -28,8 +33,10 @@ import net.minecraftforge.eventbus.api.Event;
  * Crops grow faster on volcanic soil.
  *
  * <p>Weathered ash makes some of the richest soil there is: it holds water and brings potash and phosphate up with
- * it, and people farm the slopes of Vesuvius, Etna and the volcanoes of Java for it, danger and all. Here a crop or a
- * melon or pumpkin stem on tilled soil grows {@code volcanicCropGrowth} times as often (twice, as set out of the box)
+ * it, and people farm the slopes of Vesuvius, Etna and the volcanoes of Java for it, danger and all. Here a crop, a
+ * melon or pumpkin stem, or another mod's plant of the {@code fts_geology:volcanic_fertile} tag, rooted in soil (the
+ * {@code fts_geology:volcanic_fertile_soil} tag: earth, tilled ground, rich soil, basalt for coffee, or any mod's
+ * farmland), grows {@code volcanicCropGrowth} times as often (twice, as set out of the box)
  * on and round a volcano (a large one's apron and {@link #FADE} blocks past it, a small or middling one's and
  * VolcanoSoils.FADE past it), in the volcanic highland and geothermal basin biomes, on Yellowstone's caldera, and
  * wherever an eruption's ash fell (volcano.AshFall, by 64-block squares) once that ash is {@link #FRESH} ticks old. Ash fresher than
@@ -38,6 +45,10 @@ import net.minecraftforge.eventbus.api.Event;
  *
  * <p>The reward grows with the danger: the richest ground is the volcano's own, and the soil from ash lies where the
  * last eruption reached. A dry field still dries (SoilWater, which runs after this and may refuse the growth).</p>
+ *
+ * <p>The soil lets a plant grow besides its own roll on a random tick, and that roll is the game's crop roll for most
+ * plants; a few other mods' plants grow by a fixed chance of their own, and CropRolls knows those, so that they too
+ * grow just the set times as often and no more.</p>
  */
 public final class VolcanicSoil {
 
@@ -55,6 +66,52 @@ public final class VolcanicSoil {
     static final double FADE = 192.0;
     /** Yellowstone's caldera wall is ring 1; its soil runs out to this ring. */
     static final double CALDERA_OUT = 1.5;
+    /** Most blocks of one plant looked down through to its foot: rice and its panicles, a tomato up its rope. */
+    static final int STACK = 4;
+
+    /**
+     * The two tags, made when first asked for (data/fts_geology/tags/blocks): the plants the soil reaches, the game's
+     * crops and other mods' plants named there; and what such a plant's foot may stand on for the soil to reach it.
+     */
+    public static final class Fertile {
+        private Fertile() {}
+
+        public static final TagKey<Block> PLANTS = BlockTags.create(new ResourceLocation(GeysersMod.MODID, "volcanic_fertile"));
+        public static final TagKey<Block> SOIL = BlockTags.create(new ResourceLocation(GeysersMod.MODID, "volcanic_fertile_soil"));
+    }
+
+    /** Whether the soil may speed this plant: tagged, or a crop or a stem as before the tag. */
+    public static boolean fertile(BlockState s) {
+        Block b = s.getBlock();
+        return b instanceof CropBlock || b instanceof StemBlock || s.is(Fertile.PLANTS);
+    }
+
+    /** Whether ground is soil a plant roots in: the tag, or any mod's farmland. */
+    public static boolean soil(BlockState s) {
+        return s.getBlock() instanceof FarmBlock || s.is(Fertile.SOIL);
+    }
+
+    /**
+     * Whether the plant at {@code pos} is rooted in soil: looked down through at most {@link #STACK} - 1 blocks of
+     * fertile plant under it (rice under its panicles, a tomato under the rope it climbed) to the ground its foot
+     * stands on.
+     */
+    static boolean rooted(BlockGetter level, BlockPos pos) {
+        BlockPos.MutableBlockPos m = pos.mutable().move(Direction.DOWN);
+        for (int k = 1; k < STACK && fertile(level.getBlockState(m)); k++) m.move(Direction.DOWN);
+        return soil(level.getBlockState(m));
+    }
+
+    /**
+     * Times as fast a plant grows here for its soil: {@link #SMOTHERED} under ash fresher than {@link #FRESH}, else
+     * the richer of the floodplain's and the volcano's, 1 on ordinary ground. Server thread.
+     */
+    static double rate(ServerLevel level, BlockPos pos) {
+        long fell = AshFall.lastFall(level, pos.getX(), pos.getZ());
+        boolean ashed = fell != AshFall.NEVER;
+        if (ashed && level.getGameTime() - fell < FRESH) return SMOTHERED;
+        return Math.max(AlluvialSoil.rate(level, pos), volcanic(level, pos, ashed));
+    }
 
     /** The biomes, made when first asked for (the game's registries are not there in a unit test). */
     private static final class Biomes {
@@ -70,22 +127,21 @@ public final class VolcanicSoil {
      */
     public static void grow(BlockEvent.CropGrowEvent.Pre e) {
         if (e.getResult() != Event.Result.DEFAULT || !(e.getLevel() instanceof ServerLevel level)) return;
-        Block block = e.getState().getBlock();
-        if (!(block instanceof CropBlock) && !(block instanceof StemBlock)) return;
+        BlockState state = e.getState();
+        if (!fertile(state)) return;
         BlockPos pos = e.getPos();
-        if (!(level.getBlockState(pos.below()).getBlock() instanceof FarmBlock)) return;
+        if (!rooted(level, pos)) return;
 
-        long fell = AshFall.lastFall(level, pos.getX(), pos.getZ());
-        boolean ashed = fell != AshFall.NEVER;
-        if (ashed && level.getGameTime() - fell < FRESH) {
-            if (level.getRandom().nextDouble() >= SMOTHERED) e.setResult(Event.Result.DENY);
+        double m = rate(level, pos);
+        if (m < 1.0) {
+            // Fresh ash: the plant grows only that share as often.
+            if (level.getRandom().nextDouble() >= m) e.setResult(Event.Result.DENY);
             return;
         }
-        // The tick grows the crop by the game's own roll, one in (25 / speed) + 1; letting it grow besides with the
-        // chance q makes the two together m times that roll, whatever the field round it.
-        double m = Math.max(AlluvialSoil.rate(level, pos), volcanic(level, pos, ashed));
         if (m <= 1.0) return;
-        double q = CropRate.extraChance(m, AlluvialSoil.roll(block, level, pos));
+        // The tick grows the plant by its own roll, for most the game's one in (25 / speed) + 1; letting it grow
+        // besides with the chance q makes the two together m times that roll, whatever the field round it.
+        double q = CropRate.extraChance(m, CropRolls.roll(state, level, pos));
         if (level.getRandom().nextDouble() < q) e.setResult(Event.Result.ALLOW);
     }
 
