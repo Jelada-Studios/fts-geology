@@ -289,8 +289,12 @@ final class VolcanoGorge {
         side = water + (side - water) * headSteep(c, dist, ang);
         // Well over the cone's own flank here (by its smooth profile from the water): nothing of the valley shows. The
         // flank's ridges stand over its smooth profile, so the side is kept well past it and met by the column's own top.
-        double flank = VolcanoEdifice.coneSmoothY(c, dist, ang, (int) Math.floor(water));
-        if (Double.isNaN(flank) || side >= flank + VALLEY_BRINK + VALLEY_OVER) return null;
+        // Since VALLEY_EDGES the column's own top meets the side (cap), wherever it stands: the smooth profile from the
+        // water lay far under the real flank of a cone built over high ground, and the valley ended in a step there.
+        if (!WorldgenRevision.has(WorldgenRevision.VALLEY_EDGES)) {
+            double flank = VolcanoEdifice.coneSmoothY(c, dist, ang, (int) Math.floor(water));
+            if (Double.isNaN(flank) || side >= flank + VALLEY_BRINK + VALLEY_OVER) return null;
+        }
         return new double[]{side, Math.floor(water)};
     }
 

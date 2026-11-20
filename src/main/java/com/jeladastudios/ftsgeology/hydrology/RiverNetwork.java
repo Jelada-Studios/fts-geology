@@ -943,6 +943,21 @@ public final class RiverNetwork {
     static final double CHANNEL_SHAVE = 48.0;
 
     /**
+     * How far a dry column lies from a drawn lake's water, blocks (its shore a little short of the nearest wet point of
+     * the lake's grid), within {@code reach}; 0 at the lake, {@link Double#MAX_VALUE} with no lake that near.
+     */
+    public static double lakeShore(int x, int z, int reach) {
+        if (lattice == null) return Double.MAX_VALUE;
+        double best = Double.MAX_VALUE;
+        for (RiverPieces.LakeMask m : block(Math.floorDiv(x, BLOCK), Math.floorDiv(z, BLOCK)).lakes()) {
+            if (m.depthAt(x, z) > 0) return 0.0;
+            double d = m.distanceToWater(x, z, reach + m.grid);
+            if (d != Double.MAX_VALUE) best = Math.min(best, Math.max(0.0, d - m.grid * 0.7));
+        }
+        return best <= reach ? best : Double.MAX_VALUE;
+    }
+
+    /**
      * The water of a lake this column stands in a gap of, or NaN. A lake's extent is worked out on a grid, from the raw
      * ground at each grid point; a neck of lower ground between two arms of one lake, narrower than the grid, came out
      * dry between them even where it lay under the lake's water -- and the bank builder then walled it up to the water

@@ -31,6 +31,9 @@ public final class ApronEdifice {
     }
 
     /** One column of the apron. See {@link #coneColumn}. */
+    /** How far from a lake's shore the apron's bank down to it is looked for, blocks (VALLEY_EDGES). */
+    static final int LAKE_BANK_REACH = 32;
+
     static void apronColumn(LevelAccessor level, Ctx c, int gx, int gz, RandomSource rng,
                                     boolean worldgen) {
         apronColumn(level, c, gx, gz, rng, worldgen, Integer.MIN_VALUE);
@@ -112,6 +115,21 @@ public final class ApronEdifice {
                     top = thickness + lift + deposit;
                     if (top == 0 && !flow) return;
                 }
+            }
+        }
+        // A bank down to a lake's shore as to a river's (VALLEY_EDGES): the nearest channel of a column on a lake's shore
+        // can be a stream further off, and the deposit stood as a wall over the lake's own columns, left as they lay.
+        if (!lakeBed && worldgen && com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.VALLEY_EDGES)) {
+            double shore = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.lakeShore(gx, gz, LAKE_BANK_REACH);
+            if (shore != Double.MAX_VALUE && top > (int) shore) {
+                int off = Math.max(0, (int) shore);
+                lift = Math.min(lift, off);
+                thickness = Math.min(thickness, off - lift);
+                deposit = Math.min(deposit, Math.max(0, off - lift - thickness));
+                top = thickness + lift + deposit;
+                if (top == 0 && !flow) return;
             }
         }
         int ground = TerrainProbe.groundY(level, gx, gz);
