@@ -169,6 +169,11 @@ public class GeysersMod {
         com.jeladastudios.ftsgeology.volcano.FissureEruptions.clear();
         com.jeladastudios.ftsgeology.command.SiteTeleport.clear();
         com.jeladastudios.ftsgeology.blockentity.GeothermalTurbineBlockEntity.clearAll();
+        // The heating networks, their radiators, the springs feeding them and who shares what (round 277).
+        com.jeladastudios.ftsgeology.heating.HeatNetwork.clearAll();
+        com.jeladastudios.ftsgeology.heating.RadiatorIndex.clearAll();
+        com.jeladastudios.ftsgeology.heating.SpringHeat.clearAll();
+        com.jeladastudios.ftsgeology.heating.HeatSources.clearAll();
         com.jeladastudios.ftsgeology.compat.CreateRivers.clear();
         com.jeladastudios.ftsgeology.blockentity.GeyserCoreBlockEntity.clearAll();
         com.jeladastudios.ftsgeology.worldgen.LavaTubes.clear();
@@ -217,6 +222,9 @@ public class GeysersMod {
             event.accept(ModItems.GPS_STATION.get());
             event.accept(ModItems.GAS_METER.get());
             event.accept(ModItems.GEOTHERMAL_TURBINE.get());
+            event.accept(ModItems.HEAT_EXCHANGER.get());
+            event.accept(ModItems.HEAT_PIPE.get());
+            event.accept(ModItems.RADIATOR.get());
             event.accept(ModItems.THERMOELECTRIC_GENERATOR.get());
             event.accept(ModItems.WELL_PUMP.get());
             event.accept(ModItems.WELL_CASING.get());

@@ -1,0 +1,24 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "IPI",
+    "IKI",
+    "III"
+  ],
+  "key": {
+    "I": {
+      "item": "minecraft:iron_ingot"
+    },
+    "K": {
+      "item": "minecraft:copper_block"
+    },
+    "P": {
+      "item": "fts_geology:heat_pipe"
+    }
+  },
+  "result": {
+    "item": "fts_geology:heat_exchanger",
+    "count": 1
+  }
+}

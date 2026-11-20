@@ -1,0 +1,12 @@
+{
+  "parent": "minecraft:block/cube",
+  "textures": {
+    "particle": "minecraft:block/cut_copper",
+    "down": "minecraft:block/copper_block",
+    "up": "minecraft:block/cut_copper",
+    "north": "fts_geology:block/heat_exchanger_side",
+    "south": "fts_geology:block/heat_exchanger_side",
+    "east": "fts_geology:block/heat_exchanger_side",
+    "west": "fts_geology:block/heat_exchanger_side"
+  }
+}

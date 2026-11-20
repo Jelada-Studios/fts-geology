@@ -323,6 +323,15 @@ public final class ModItems {
     public static final RegistryObject<Item> GEOTHERMAL_TURBINE = ITEMS.register("geothermal_turbine",
             () -> new DescribedBlockItem(ModBlocks.GEOTHERMAL_TURBINE.get(), new Item.Properties(), 3, "electrodynamics", "create"));
 
+    public static final RegistryObject<Item> HEAT_EXCHANGER = ITEMS.register("heat_exchanger",
+            () -> new DescribedBlockItem(ModBlocks.HEAT_EXCHANGER.get(), new Item.Properties(), 3));
+
+    public static final RegistryObject<Item> HEAT_PIPE = ITEMS.register("heat_pipe",
+            () -> new DescribedBlockItem(ModBlocks.HEAT_PIPE.get(), new Item.Properties(), 1));
+
+    public static final RegistryObject<Item> RADIATOR = ITEMS.register("radiator",
+            () -> new DescribedBlockItem(ModBlocks.RADIATOR.get(), new Item.Properties(), 2));
+
     public static final RegistryObject<Item> WELL_PUMP = ITEMS.register("well_pump",
             () -> new DescribedBlockItem(ModBlocks.WELL_PUMP.get(), new Item.Properties(), 3, "electrodynamics", "create"));
 

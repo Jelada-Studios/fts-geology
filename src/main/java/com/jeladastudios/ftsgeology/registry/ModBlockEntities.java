@@ -69,6 +69,11 @@ public final class ModBlockEntities {
                     .of(com.jeladastudios.ftsgeology.blockentity.GeothermalTurbineBlockEntity::new, ModBlocks.GEOTHERMAL_TURBINE.get())
                     .build(null));
 
+    public static final RegistryObject<BlockEntityType<com.jeladastudios.ftsgeology.heating.HeatExchangerBlockEntity>> HEAT_EXCHANGER =
+            BLOCK_ENTITIES.register("heat_exchanger", () -> BlockEntityType.Builder
+                    .of(com.jeladastudios.ftsgeology.heating.HeatExchangerBlockEntity::new, ModBlocks.HEAT_EXCHANGER.get())
+                    .build(null));
+
     public static final RegistryObject<BlockEntityType<com.jeladastudios.ftsgeology.blockentity.WellPumpBlockEntity>> WELL_PUMP =
             BLOCK_ENTITIES.register("well_pump", () -> BlockEntityType.Builder
                     .of(com.jeladastudios.ftsgeology.blockentity.WellPumpBlockEntity::new, ModBlocks.WELL_PUMP.get())

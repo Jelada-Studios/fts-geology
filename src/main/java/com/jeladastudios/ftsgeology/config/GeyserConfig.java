@@ -342,6 +342,15 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.IntValue WELL_PUMP_ENERGY;    // FE a bucket a block of lift
     public static final ForgeConfigSpec.IntValue CORE_DRILL_DEPTH;    // blocks the hand core drill bores down
 
+    // --- Geothermal heating (round 277) ---------------------------------------
+    public static final ForgeConfigSpec.BooleanValue HEATING_ENABLED;     // heat exchangers take heat at all
+    public static final ForgeConfigSpec.DoubleValue HEATING_PER_SOURCE;   // radiators one full source keeps hot
+    public static final ForgeConfigSpec.IntValue HEATING_MAX_PIPE;        // blocks of pipe and radiators a network reaches
+    public static final ForgeConfigSpec.DoubleValue HEATING_LOSS;         // share of the heat lost each full 16 blocks of pipe
+    public static final ForgeConfigSpec.DoubleValue HEATING_AMPLE;        // supply over need that counts as heat to spare
+    public static final ForgeConfigSpec.IntValue HEATING_MELT;            // blocks round a hot radiator snow and ice melt
+    public static final ForgeConfigSpec.IntValue HEATING_MELT_SAMPLES;    // cells a hot radiator looks at each five seconds
+
     // --- Building materials --------------------------------------------------
     public static final ForgeConfigSpec.DoubleValue ROMAN_CONCRETE_CURE_DAYS; // game days a mix out of water takes to set, 0 only in water
     public static final ForgeConfigSpec.DoubleValue PUMICE_FROM_TUFF_CHANCE;  // chance mined tuff also gives a lump of pumice
@@ -1658,6 +1667,43 @@ public final class GeyserConfig {
                 .comment("How many blocks down the core drill bores from the block it is set on. Its core logs every",
                         "bed it went through, any deposit named for what laid it, and the water table.")
                 .defineInRange("coreDrillDepth", 64, 8, 512);
+        b.pop();
+
+        b.push("heating");
+        HEATING_ENABLED = b
+                .comment("Heat exchangers take heat from a hot spring's floor, a geyser's vent, a steam vent or a mud pot",
+                        "they touch, or a well of casing down to a hot reservoir, and send it through copper heat pipe to",
+                        "radiators, as Reykjavik's district heating and Hveragerdi's greenhouses do. Hot radiators melt",
+                        "snow and ice round them. Off, every exchanger stays cold.")
+                .define("heatingEnabled", true);
+        HEATING_PER_SOURCE = b
+                .comment("How many radiators one full source keeps hot: a hot spring that has finished growing, the",
+                        "smallest geyser at full steam, a well at full heat over a grown spring in the best geothermal",
+                        "ground. A bare vent spring and a geyser at its faintest steam give half that; the largest geyser",
+                        "turbineLargestGeyserFactor times it (so 2-4 radiators off a spring and 6-12 off an Old Faithful",
+                        "by default); a steam vent half a source and a mud pot a quarter, less away from geothermal ground.",
+                        "Exchangers on one spring, vent, geyser or reservoir share it.")
+                .defineInRange("heatingRadiatorsPerSource", 4.0, 1.0, 32.0);
+        HEATING_MAX_PIPE = b
+                .comment("How many blocks of copper heat pipe, radiators counted, a network reaches from its exchanger,",
+                        "branches and all. Radiators past it get nothing.")
+                .defineInRange("heatingMaxPipeLength", 64, 8, 256);
+        HEATING_LOSS = b
+                .comment("The share of the heat lost on the way for each full 16 blocks of pipe between the exchanger and a",
+                        "radiator: at 0.05 a radiator 48 blocks out costs 1.17 radiators' heat. 0 loses nothing.")
+                .defineInRange("heatingLossPer16Blocks", 0.05, 0.0, 0.5);
+        HEATING_AMPLE = b
+                .comment("The heat counts as ample -- the radiators run hot and melt one block further -- when every",
+                        "radiator on the network is hot and the source gives this many times what they need.")
+                .defineInRange("heatingAmpleRatio", 1.5, 1.0, 4.0);
+        HEATING_MELT = b
+                .comment("Snow and ice melt within this many blocks of a hot radiator, from a block under it to three over,",
+                        "and no new snow lies nor ice forms there, in a volcanic winter too. What a player placed is left",
+                        "alone, and ice melts only on water. 0 turns it off.")
+                .defineInRange("heatingMeltRadius", 3, 0, 8);
+        HEATING_MELT_SAMPLES = b
+                .comment("How many cells round each hot radiator are looked at for snow and ice every five seconds.")
+                .defineInRange("heatingMeltSamples", 12, 1, 64);
         b.pop();
 
         b.push("materials");

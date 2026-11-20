@@ -1,0 +1,9 @@
+{
+  "parent": "minecraft:block/orientable",
+  "textures": {
+    "front": "fts_geology:block/radiator_front",
+    "side": "fts_geology:block/radiator_side",
+    "top": "fts_geology:block/radiator_side",
+    "particle": "fts_geology:block/radiator_side"
+  }
+}

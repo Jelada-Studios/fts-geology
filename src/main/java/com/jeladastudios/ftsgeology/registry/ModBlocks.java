@@ -119,6 +119,29 @@ public final class ModBlocks {
                     .requiresCorrectToolForDrops()
                     .noOcclusion()));
 
+    /** A heat exchanger: heat off a hot spring, a geyser's vent, a steam vent or a well, for radiators (round 277). */
+    public static final RegistryObject<Block> HEAT_EXCHANGER = BLOCKS.register("heat_exchanger",
+            () -> new com.jeladastudios.ftsgeology.heating.HeatExchangerBlock(BlockBehaviour.Properties.copy(Blocks.COPPER_BLOCK)
+                    .mapColor(MapColor.COLOR_ORANGE)
+                    .strength(3.0F, 6.0F)
+                    .requiresCorrectToolForDrops()));
+
+    /** Copper heat pipe: carries an exchanger's heat to radiators. */
+    public static final RegistryObject<Block> HEAT_PIPE = BLOCKS.register("heat_pipe",
+            () -> new com.jeladastudios.ftsgeology.heating.HeatPipeBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.COLOR_ORANGE)
+                    .strength(1.5F, 4.0F)
+                    .sound(SoundType.COPPER)
+                    .requiresCorrectToolForDrops()
+                    .noOcclusion()));
+
+    /** A radiator: gives off the heat an exchanger sends it, and melts snow and ice round it. */
+    public static final RegistryObject<Block> RADIATOR = BLOCKS.register("radiator",
+            () -> new com.jeladastudios.ftsgeology.heating.RadiatorBlock(BlockBehaviour.Properties.copy(Blocks.IRON_BLOCK)
+                    .mapColor(MapColor.METAL)
+                    .strength(2.5F, 6.0F)
+                    .requiresCorrectToolForDrops()));
+
     /** A well pump: groundwater up a well casing, on Forge Energy. */
     public static final RegistryObject<Block> WELL_PUMP = BLOCKS.register("well_pump",
             () -> new com.jeladastudios.ftsgeology.block.WellPumpBlock(BlockBehaviour.Properties.copy(Blocks.IRON_BLOCK)
