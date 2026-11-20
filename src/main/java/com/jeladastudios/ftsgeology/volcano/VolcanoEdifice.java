@@ -291,6 +291,15 @@ public final class VolcanoEdifice {
         return surfaceNoise(c, gx, gz) * Math.min(3.0, 1.0 + c.coneHeight * 0.02) * (1.0 - t);
     }
 
+    /**
+     * A column's top without the flank's roughness, for a creek's gully (VolcanoGorge.gully): taken off only where the
+     * top is the flank's own; a lost flank's amphitheatre or a cinder cone on it has its own, left as it is.
+     */
+    static double gullySmooth(Ctx c, int gx, int gz, int localGround, double dist, double ang, int target) {
+        if (coneProfileY(c, gx, gz, localGround, dist, ang, false) != target) return target;
+        return target - flankRough(c, gx, gz, dist, ang);
+    }
+
     static double surfaceNoise(Ctx c, int gx, int gz) {
         int ox = (int) (c.phaseA * 4096), oz = (int) (c.phaseB * 4096);
         return (com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx + ox, gz + oz, 13.0 * c.scale)
@@ -402,7 +411,7 @@ public final class VolcanoEdifice {
         }
         if (gorge != null) {
             target = gorge[0] == VolcanoGorge.GULLY
-                    ? VolcanoGorge.cap(gorge, target, target - flankRough(c, gx, gz, dist, ang)) : VolcanoGorge.cap(gorge, target);
+                    ? VolcanoGorge.cap(gorge, target, gullySmooth(c, gx, gz, coneGround, dist, ang, target)) : VolcanoGorge.cap(gorge, target);
             if (target == VolcanoGorge.CHANNEL) return;
             if (target == VolcanoGorge.TUNNEL) {
                 tunnelColumn(level, c, gx, gz, (int) gorge[1], VolcanoGorge.roof(gorge[2]), profile, rng);
@@ -413,7 +422,11 @@ public final class VolcanoEdifice {
             if ((gorge.length == 2 || gorge[0] == VolcanoGorge.GULLY) && worldgen && WorldgenRevision.has(WorldgenRevision.VALLEY_EDGES)) {
                 target = Math.max(target, Math.min(ground, profile));
             }
-            if (target >= profile) gorge = null;
+            if (target >= profile) {
+                // A gully that has eased back into the flank here leaves it the cone's own rock, unsealed.
+                if (gorge[0] == VolcanoGorge.GULLY) seal = gorge.length > 3 && !Double.isNaN(gorge[3]) && gorge[3] < target + VolcanoGorge.VALLEY_BRINK;
+                gorge = null;
+            }
         }
         // A hill a large cone cuts down inside its foot is cut less and less towards the foot (VALLEY_EDGES), coming back
         // up to its own height at the foot's edge rather than standing there as a cliff. Before the roof is decided, so a
