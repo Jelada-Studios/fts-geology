@@ -240,7 +240,6 @@ public class HeatExchangerBlockEntity extends BlockEntity {
         // What it touches: the best of its six faces.
         source = Source.NONE;
         long key = HeatSources.NONE;
-        double region = -1;
         BlockPos.MutableBlockPos n = new BlockPos.MutableBlockPos();
         for (Direction d : Direction.values()) {
             n.setWithOffset(worldPosition, d);
@@ -254,9 +253,11 @@ public class HeatExchangerBlockEntity extends BlockEntity {
             if (s.is(ModBlocks.STEAM_VENT.get()) || s.is(ModBlocks.MUD_POT.get())) {
                 // One the world made: a vent carried home and set down is not a way up from anything.
                 if (PlayerBuilt.contains(level, n)) continue;
-                if (region < 0) region = region(level);
+                // No ground factor: the world sets vents and mud pots only on geothermal ground, and one carried
+                // away does not count (above). With the factor a vent in Yellowstone's own basin (0.38 there) kept
+                // not even one radiator hot.
                 boolean vent = s.is(ModBlocks.STEAM_VENT.get());
-                w = HeatOutput.contactWarmth(vent ? HeatOutput.VENT : HeatOutput.MUD, region, per);
+                w = HeatOutput.contactWarmth(vent ? HeatOutput.VENT : HeatOutput.MUD, 1.0, per);
                 kind = vent ? Source.VENT : Source.MUD;
                 k = n.asLong();
             } else if (s.is(ModBlocks.SPRING_SOURCE.get())) {
