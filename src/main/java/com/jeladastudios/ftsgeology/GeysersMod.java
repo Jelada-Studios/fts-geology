@@ -79,6 +79,9 @@ public class GeysersMod {
         // A gas burner under a Create boiler heats it, where Create is installed.
         modBus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) ->
                 e.enqueueWork(com.jeladastudios.ftsgeology.compat.CreateBoiler::register));
+        // Tough As Nails: a room of volcanic stone eases its people's temperature, where it is installed.
+        modBus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) ->
+                e.enqueueWork(com.jeladastudios.ftsgeology.compat.ToughAsNailsTemperature::register));
 
         // SERVER, not COMMON: every setting decides what the world does, and SERVER configs are synced
         // to clients on join. The file lives in <world>/serverconfig/fts_geology.toml; a file in the

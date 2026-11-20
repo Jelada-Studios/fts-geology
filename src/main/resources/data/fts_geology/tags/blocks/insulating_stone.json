@@ -1,0 +1,31 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:tuff",
+    "minecraft:basalt",
+    "minecraft:polished_basalt",
+    "minecraft:smooth_basalt",
+    "fts_geology:rhyolite",
+    "fts_geology:polished_rhyolite",
+    "fts_geology:rhyolite_slab",
+    "fts_geology:rhyolite_stairs",
+    "fts_geology:rhyolite_wall",
+    {"id": "fts_geology:pumice_block", "required": false},
+    {"id": "fts_geology:tuff_bricks", "required": false},
+    {"id": "fts_geology:polished_tuff", "required": false},
+    {"id": "fts_geology:roman_concrete", "required": false},
+    {"id": "trials:tuff_slab", "required": false},
+    {"id": "trials:tuff_stairs", "required": false},
+    {"id": "trials:tuff_wall", "required": false},
+    {"id": "trials:chiseled_tuff", "required": false},
+    {"id": "trials:polished_tuff", "required": false},
+    {"id": "trials:polished_tuff_slab", "required": false},
+    {"id": "trials:polished_tuff_stairs", "required": false},
+    {"id": "trials:polished_tuff_wall", "required": false},
+    {"id": "trials:tuff_bricks", "required": false},
+    {"id": "trials:chiseled_tuff_bricks", "required": false},
+    {"id": "trials:tuff_brick_slab", "required": false},
+    {"id": "trials:tuff_brick_stairs", "required": false},
+    {"id": "trials:tuff_brick_wall", "required": false}
+  ]
+}
