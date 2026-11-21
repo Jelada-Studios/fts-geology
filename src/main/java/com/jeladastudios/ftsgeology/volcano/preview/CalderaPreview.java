@@ -255,7 +255,8 @@ public final class CalderaPreview {
      * its scene not resumed yet): no second one begins beside it.
      */
     public static boolean sceneLive(ServerLevel level) {
-        return running(level) || LiveEruption.live(level) != null
+        // One held still, its time run out but not yet handed over (the level's tick does that at its end), counts.
+        return ACTIVE.containsKey(level) || LiveEruption.live(level) != null
                 || (ACTIVE.get(level) == null && !CHECKED.contains(level) && CalderaAftermath.pending(level));
     }
 
@@ -271,7 +272,7 @@ public final class CalderaPreview {
     }
 
     /** Whether a volcano's own Plinian eruption runs in the level, or waits to begin there (told in the last 3 s). */
-    private static boolean naturalClaims(ServerLevel level) {
+    static boolean naturalClaims(ServerLevel level) {
         if (naturalLive(level)) return true;
         Long at = WAITING.get(level);
         return at != null && level.getGameTime() - at <= 60;

@@ -171,6 +171,12 @@ public final class SeaBarrage {
         return level.getFluidState(new BlockPos(p.getX(), sea - 6, p.getZ())).is(FluidTags.WATER);
     }
 
+    /** Whether a volcano's own Plinian eruption waits to begin in the level and {@code source} is not the console. */
+    private static boolean heldOff(ServerLevel level, CommandSourceStack source) {
+        return CalderaPreview.naturalClaims(level)
+                && (source == null || !com.jeladastudios.ftsgeology.command.CommandAccess.console(source));
+    }
+
     /**
      * Begins an eruption near a player: of the nearest volcanic island within {@link #ISLAND_REACH}, looked for off the
      * server thread, or of a new volcano out at sea to one side of their way. {@code source}, if not null, is told how it
@@ -179,6 +185,11 @@ public final class SeaBarrage {
     static void begin(ServerLevel level, ServerPlayer player, CommandSourceStack source) {
         if (CalderaPreview.sceneLive(level)) {
             if (source != null) source.sendFailure(Component.translatable("command.fts_geology.plinian.busy"));
+            return;
+        }
+        // A volcano's own Plinian eruption waiting to begin: no sea eruption takes its turn (the console's may).
+        if (heldOff(level, source)) {
+            if (source != null) source.sendFailure(Component.translatable("command.fts_geology.plinian.locked"));
             return;
         }
         searching = true;
@@ -199,7 +210,7 @@ public final class SeaBarrage {
                 .exceptionally(e -> new Object[]{null, null})
                 .thenAcceptAsync(found -> {
                     searching = false;
-                    if (CalderaPreview.sceneLive(level)) return;
+                    if (CalderaPreview.sceneLive(level) || heldOff(level, source)) return;
                     var site = (com.jeladastudios.ftsgeology.volcano.VolcanoField.Site) found[0];
                     BlockPos at;
                     int ventY;

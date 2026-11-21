@@ -172,6 +172,18 @@ public final class ServerReport {
         if (server == null) return;
         boolean on = on();
         if (server.getTickCount() % 20 == 0 && on != wasOn) {
+            if (on) {
+                // On now: its first line covers only the time since, not the time it was off.
+                resetStretch();
+                synchronized (WARNINGS) {
+                    WARNINGS.clear();
+                }
+                chunksAt = com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.chunksMade();
+                chunkNanosAt = com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.fillNanos();
+            } else {
+                // Off now: the stretch it was in written, so it does not run on into the next time it is on.
+                write(server, false);
+            }
             wasOn = on;
             for (ServerPlayer p : server.getPlayerList().getPlayers()) {
                 com.jeladastudios.ftsgeology.network.ModNetwork.sendTo(p, ReportPacket.wanted(on));
@@ -389,12 +401,14 @@ public final class ServerReport {
         String line = snapshot(server, true) + "\n";
         Path file = folder(server).resolve("report-" + LocalDate.now() + ".jsonl");
         Runnable job = () -> {
-            try {
-                if (!Files.exists(file)) prune(file.getParent());
-                Files.createDirectories(file.getParent());
-                Files.writeString(file, line, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            } catch (IOException e) {
-                GeysersMod.LOGGER.debug("Report line not written: {}", e.toString());
+            synchronized (FILES) {
+                try {
+                    if (!Files.exists(file)) prune(file.getParent());
+                    Files.createDirectories(file.getParent());
+                    Files.writeString(file, line, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                } catch (IOException e) {
+                    GeysersMod.LOGGER.debug("Report line not written: {}", e.toString());
+                }
             }
         };
         if (now) job.run();
@@ -416,6 +430,8 @@ public final class ServerReport {
     }
 
     private static final int KEEP_DAYS = 14;
+    /** Held while a report file is written or read: one line never lands in the middle of another. */
+    private static final Object FILES = new Object();
 
     /**
      * {@code /geology report}: the report handed to whoever asks, a player's saved in their game folder (ReportPacket,
@@ -504,7 +520,10 @@ public final class ServerReport {
                 int used = 64;
                 outer:
                 for (int i = files.size() - 1; i >= 0; i--) {
-                    String all = new String(Files.readAllBytes(files.get(i)), StandardCharsets.UTF_8);
+                    String all;
+                    synchronized (FILES) {
+                        all = new String(Files.readAllBytes(files.get(i)), StandardCharsets.UTF_8);
+                    }
                     String[] in = all.split("\n");
                     // The last piece is a whole line only if the file ends with its newline.
                     int last = all.endsWith("\n") ? in.length - 1 : in.length - 2;
