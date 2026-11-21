@@ -4,39 +4,46 @@ A Minecraft mod that builds the world from a model of plate tectonics. Each plat
 
 ![A wooded mountain range above a winding river](https://raw.githubusercontent.com/wiki/Jelada-Studios/fts-geology/images/01-mountain-range.jpg)
 
-**Minecraft 1.20.1, Forge 47 or newer. No other mods needed.** A NeoForge 1.21.1 version is on the way.
+**Minecraft 1.20.1, Forge 47 or newer. No other mods needed.** 0.12 is a beta for Forge; the NeoForge 1.21.1 version follows about a week after the Forge release (0.11.3 is on NeoForge now).
 
-The [wiki](https://github.com/Jelada-Studios/fts-geology/wiki) explains everything in detail. In game, a 53-page field guide (book + copper ingot) does the same.
+The [wiki](https://github.com/Jelada-Studios/fts-geology/wiki) explains everything in detail. In game, the field guide (book + copper ingot) does the same.
 
 ## What it adds
 
-- **Terrain.** A new default world type, 960 blocks tall and wider to match: 10 m to a block both ways. Its hills and ranges use real elevation data from the Alps, the Caucasus, the Himalaya, the Karakoram and the Appalachians over a modelled form, so no range is copied whole. Everest, K2 and the Matterhorn are real terrain, placed once each, with Everest and K2 capped under the top of the world. A normal-height version is under World Type.
+- **Terrain.** The default world type is FT's Geology (Relief): 960 blocks tall (y -64 to 896), 10 m to a block both ways, the sea at y 63. Mountain belts are pieced together from real range data, with forest, treeline, alpine meadow, scree, snowfields and glaciers following each range's climate. Everest, K2 and the Matterhorn are real terrain from 30 m data, one of each. "FT's Geology" (normal height) and "FT's Geology (Tall)" are still under World Type.
 - **Plate boundaries.** Rifts, subduction zones, collision belts and transform faults, each with its own landforms, rock layers and ore deposits.
-- **Ores.** Ore bodies you can find from the surface: porphyry copper under a rusty gossan cap and gold-bearing quartz reefs, with float and placer gold in the streams below them. Ores take the look of the rock they sit in (gold in schist, lapis in marble, diamond in peridotite), coal lies in the basins where it forms, and the mountain belts are folded.
-- **Earthquakes.** Each stretch of a fault builds up strain and breaks in its own time. P and S waves, aftershocks, liquefaction on wet sand, landslides and rockfall. How badly a build is hit depends on what it is made of and what it stands on.
-- **Volcanoes.** Stratovolcanoes, shields, calderas and fissure eruptions, in three sizes and three states. They warn before they erupt with quake swarms and swelling ground. Eruptions bring lava, bombs, pyroclastic flows, gas and ashfall.
-- **Hot springs and geysers.** Geothermal basins with springs in four stages, mud pots, fumaroles and geysers on a cycle.
-- **Rivers.** A river network traced from the land. Streams widen as they join. Most rivers reach the sea or a lake; in dry country some end in a closed basin. River water is its own block: it steps down the valley in small falls and still works as water for boats, farms and Create.
-- **Water and soil.** Soil wets in the rain and dries in the sun, and the grass colour shows it. Pumping a well lowers the water table around it. Heavy rain on soaked ground floods the rivers, and a thin dam breaks.
-- **Weather.** Rain comes with storms that drift on the wind instead of falling everywhere at once: showers, fronts and long wet spells, with rain shadows behind the ranges. With Serene Seasons, rainfall and rivers follow the seasons.
+- **Ores.** Ore bodies you can find from the surface: porphyry copper under a rusty gossan cap and gold-bearing quartz reefs. Pan a stream for gold to find the reef upstream, tap the ground with the hammer to read the ore below, and keep finds in a field notebook.
+- **Rivers and lakes.** A river network traced from the land. Rivers cut their own valleys, U-shaped where slow and V-shaped where rocky, and tributaries join at an angle. Lakes have shelving shores and spill over their lowest sill; dry basins end in playas and salt crust. River water is its own block and still works as water for boats, farms and Create.
+- **Earthquakes.** Each stretch of a fault builds up strain and breaks in its own time, at the world's own scale, with warnings that arrive with the P wave. Aftershocks, liquefaction, landslides and rockfall. Hot springs and rivers rebuild after a quake. A Seismic Isolator carries a building through shaking and fault slips in one piece.
+- **Volcanoes.** Stratovolcanoes, shields, calderas and fissures, in three sizes and three states, each erupting in its own style: lava fountains, Strombolian bursts, Vulcanian blasts with ash columns, bombs and pyroclastic flows. Before an eruption: quake swarms, swelling ground, ash puffs and steam blasts. Flank cones, collapsed flanks and crater lakes.
+- **Yellowstone.** One caldera in every new relief world, with the Upper, Midway, Lower and Norris geyser basins, Old Faithful, Grand Prismatic, Mammoth's terraces and hot ground that gives way underfoot. Its eruption is a 30-minute scene followed by an ash veil and a volcanic winter.
+- **Hot springs and geysers.** Springs in four stages, mud pots, fumaroles, travertine terraces and geysers in three sizes. A soak heals you; raw food dropped in cooks.
+- **Heat and power.** Heat exchangers, copper pipes and radiators that melt snow, keep greenhouses in season with Serene Seasons and warm rooms with Tough As Nails. A geothermal turbine on a well or a geyser, the gas engine, and with Create a crankshaft on either.
+- **Farming and building.** Crops grow three times as fast on volcanic soil. Pozzolana and lime make Roman concrete that cures under water and resists quakes; tuff bricks, polished tuff and pumice blocks.
+- **Water and weather.** Soil wets and dries, pumping a well lowers the water table, fields watered from the sea turn salt. Storms drift on the wind, with rain shadows behind the ranges. With Serene Seasons, rain, rivers and the snow line follow the seasons.
 - **Gases.** Firedamp by coal seams, carbon dioxide in craters and caves, natural gas and hydrogen sulfide over oil fields. Nine gases in all, with pipes, tanks, an electrolyser, a gas engine and a gas heater.
-- **Instruments.** Geologist's hammer, fault compass, core drill, geothermal probe, geological map, seismograph network, weather station and volcano observatory. 18 advancements.
-- **Power.** A geothermal turbine on a well drilled into hot ground, the gas engine, and with Create a crankshaft.
+- **Instruments.** Geologist's hammer, fault compass, core drill, geothermal probe, gold pan, field notebook, geological map, seismograph network, weather station and volcano observatory.
 
 ## Older worlds
 
-The new terrain needs a new world. A world made with an older version keeps its own terrain, in new chunks as well. Earthquakes, volcanoes, weather, gases and the instruments work in it.
+The new terrain needs a new world: the relief world, Yellowstone and the new rivers and lakes appear only in worlds made with 0.12. A world made with an older version keeps its own terrain, in new chunks as well. Earthquakes, volcanoes, weather, heating and the instruments work in it.
 
 ## Off by default
 
-Two settings in the world's `serverconfig/fts_geology.toml` stay off until you turn them on:
+These settings in the world's `serverconfig/fts_geology.toml` stay off until you turn them on:
 
+- `yellowstoneEruptions`: Yellowstone erupts on its own, once, between game days 60 and 200. The eruption can still be played with `/geology yellowstone erupt`.
+- `stratoPlinianChance` (0): large stratovolcanoes can wake into a Plinian eruption that blows the summit off. A value such as 0.03 makes about one wake-up in thirty Plinian.
+- `riverFloods` and `rainPondsInHollows`: flooding rivers, and ponds that fill hollows after rain.
 - `soilWaterChangesGround`: droughts change the ground. Grass dies back in a long drought, a field away from water stays moist while its soil is wet, and soil soaks up water poured on it.
 - `emergentEnabled`: player-built geysers. Water over rock over lava turns into a live geyser, which can blow up a base. Natural geysers do not need it.
+- `serverReports`: a performance log in the world folder. Nothing leaves the server.
+
+Commands are for operators only. The client has an Eruptions page (Mods, FT's Geology, Config) with Performance, Balanced and Quality presets.
 
 ## Works with
 
-Terralith (its biomes grow on the mod's terrain), TerraFirmaCraft, Distant Horizons, Create, Electrodynamics, Serene Seasons, Tough As Nails, Flowing Fluids and Oculus. Biomes O' Plenty and other TerraBlender mods grow their biomes in it too, in worlds made with 0.11.2 or later. With Tectonic, TerraBlender, Biomes O' Plenty or BYG installed, the default world stays theirs and the mod's world is under World Type. See [Compatibility](https://github.com/Jelada-Studios/fts-geology/wiki/Compatibility).
+Terralith and TerraBlender mods such as Biomes O' Plenty grow their biomes on the relief world, except on the Yellowstone plateau. With Tectonic or TerraFirmaCraft installed, the default world stays theirs and the mod's world is under World Type. Also Distant Horizons (far terrain from the mod's own map, redrawn after eruptions and quakes), Create, Electrodynamics, Serene Seasons, Tough As Nails, Flowing Fluids, C2ME, Chunky and Oculus with iterationT or Complementary. See [Compatibility](https://github.com/Jelada-Studios/fts-geology/wiki/Compatibility).
 
 **FT's Geology: Feel the Nature** is a separate addon. Among other things it plays recorded rain and wind.
 
