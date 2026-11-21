@@ -50,7 +50,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.EnumValue<com.jeladastudios.ftsgeology.volcano.preview.CalderaFallout.Razes> CALDERA_CURRENT_RAZES; // default ALL
     public static final ForgeConfigSpec.BooleanValue YELLOWSTONE_ERUPTIONS;       // test jars ON; the release OFF
     public static final ForgeConfigSpec.DoubleValue YELLOWSTONE_ERUPTION_DAYS_MIN;
-    public static final ForgeConfigSpec.DoubleValue STRATO_PLINIAN_CHANCE;        // 0: off (the default)
+    public static final ForgeConfigSpec.DoubleValue STRATO_PLINIAN_CHANCE;        // test jars 0.08; the release 0 (off)
     public static final ForgeConfigSpec.DoubleValue STRATO_PLINIAN_GAP_DAYS;
     public static final ForgeConfigSpec.DoubleValue STRATO_PLINIAN_UNREST_MINUTES;
     public static final ForgeConfigSpec.DoubleValue STRATO_PLINIAN_MIN_WORLD_DAYS;  // 0: from the start
@@ -274,6 +274,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue VERBOSE_LOG;            // default OFF
     public static final ForgeConfigSpec.BooleanValue SERVER_REPORTS;         // default OFF (ServerReport)
     public static final ForgeConfigSpec.IntValue SERVER_REPORT_MINUTES;
+    public static final ForgeConfigSpec.IntValue TEST_SETTINGS_ROUND;          // test jars only (TestSettings)
 
     // --- Hydrology (groundwater) ---------------------------------------------
     public static final ForgeConfigSpec.BooleanValue RIVERS;                 // default ON, experimental
@@ -817,24 +818,24 @@ public final class GeyserConfig {
                         "it off.)")
                 .define("yellowstoneEruptions", true);
         STRATO_PLINIAN_CHANCE = b
-                .comment("OFF BY DEFAULT; turn it on if you want it. The share of a large stratovolcano's eruptions that",
-                        "are a great Plinian eruption instead: a column kilometres high, an umbrella cloud, bombs over the",
-                        "mountain, a current down its flanks, and its summit blown off for good, thirty to forty blocks.",
-                        "A warning goes out as the mountain wakes. 0 never; 0.03 rare (about one eruption in thirty); 1",
-                        "every one. /geology plinian starts one at the nearest whatever this says.")
-                .defineInRange("stratoPlinianChance", 0.0, 0.0, 1.0);
+                .comment("The share of a large stratovolcano's eruptions that are a great Plinian eruption instead: a",
+                        "column kilometres high, an umbrella cloud, bombs over the mountain, a current down its flanks, and",
+                        "its summit blown off for good, thirty to forty blocks. A warning goes out as the mountain wakes.",
+                        "0 never; 0.03 rare (about one eruption in thirty); 1 every one. /geology plinian starts one at the",
+                        "nearest whatever this says. (0.08 in test builds; the release has it off, 0.)")
+                .defineInRange("stratoPlinianChance", 0.08, 0.0, 1.0);
         STRATO_PLINIAN_GAP_DAYS = b
                 .comment("The fewest game days between two Plinian eruptions in one world (by stratoPlinianChance). The",
                         "ones started by /geology plinian do not count. A volcano's own Plinian eruption, once begun, is",
                         "stopped only from the server console: no player, an operator neither, stops it or cuts it off with",
                         "another eruption, and Yellowstone's waits for it to end.")
-                .defineInRange("stratoPlinianGapDays", 3.0, 0.0, 10_000.0);
+                .defineInRange("stratoPlinianGapDays", 30.0, 0.0, 10_000.0);
         STRATO_PLINIAN_MIN_WORLD_DAYS = b
                 .comment("The fewest game days a world has run before a large stratovolcano erupts in a Plinian eruption by",
                         "itself (stratoPlinianChance), on the world's own clock: /time set does not move it, and sleeping",
                         "through the night does not skip it ahead. 0 from the start. /geology plinian starts one whatever",
                         "this says.")
-                .defineInRange("stratoPlinianMinWorldDays", 0.0, 0.0, 10_000.0);
+                .defineInRange("stratoPlinianMinWorldDays", 30.0, 0.0, 10_000.0);
         STRATO_PLINIAN_UNREST_MINUTES = b
                 .comment("How long, in real minutes, a stratovolcano waking for a Plinian eruption shows its signs first:",
                         "fumaroles surging, ash puffing from the crater, steam blasts throwing rock, swarms of quakes,",
@@ -1640,8 +1641,12 @@ public final class GeyserConfig {
                         "eruptions and attempts to stop them. Players' games tell the server, while an eruption is in sight,",
                         "how fast they draw it (frames a second, the cloud's GPU time, shader pack, Distant Horizons).",
                         "/geology report hands the report to whoever asks, saved in their game folder. Nothing leaves the",
-                        "server and its players' games.")
-                .define("serverReports", false);
+                        "server and its players' games. (On in test builds; the release has it off.)")
+                .define("serverReports", true);
+        TEST_SETTINGS_ROUND = b
+                .comment("Test builds only: the round whose settings were last put into this file over the old defaults",
+                        "(TestSettings). Leave it be.")
+                .defineInRange("testSettingsRound", 0, 0, 100_000);
         SERVER_REPORT_MINUTES = b
                 .comment("How many minutes each line of the report (serverReports) covers.")
                 .defineInRange("serverReportMinutes", 10, 1, 120);
