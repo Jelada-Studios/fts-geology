@@ -271,7 +271,11 @@ public final class HeatNetwork {
             long walks = WALKS.get(), reads = READS.get();
             ctx.getSource().sendSuccess(() -> net.minecraft.network.chat.Component.translatable(
                     "command.fts_geology.heating", exchangers, radiators, walks, reads), false);
-            if (HeatedCrops.active()) {
+            if (HeatedCrops.active() && HeatedCrops.hooked()) {
+                long passed = HeatedCrops.PASSED.get();
+                ctx.getSource().sendSuccess(() -> net.minecraft.network.chat.Component.translatable(
+                        "command.fts_geology.heating.crops_in_season", passed), false);
+            } else if (HeatedCrops.active()) {
                 long given = HeatedCrops.GIVEN.get();
                 ctx.getSource().sendSuccess(() -> net.minecraft.network.chat.Component.translatable(
                         HeatedCrops.breaksCrops() ? "message.fts_geology.heating.crops_broken" : "command.fts_geology.heating.crops",

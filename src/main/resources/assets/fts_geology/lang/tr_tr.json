@@ -197,6 +197,7 @@
   "command.fts_geology.tan.unloaded": "%s çevresindeki arazi henüz yükleniyor: biraz sonra yeniden deneyin ya da oraya gidin.",
   "command.fts_geology.heating": "%1$s eşanjör yüklü, %2$s radyatör sıcak tutuluyor, açılıştan beri %3$s tarama ve %4$s blok okuma",
   "command.fts_geology.heating.crops": "Başlangıçtan beri sıcak radyatörlerin yakınındaki mevsim dışı ekinlere %s tik verildi",
+  "command.fts_geology.heating.crops_in_season": "Serene Seasons sıcak radyatörün yanındaki ekinleri mevsiminde sayıyor: yazdaki gibi büyürler, kemik tozu işler, hiç kırılmazlar (başlangıçtan beri %s kez)",
   "command.fts_geology.tan.shelter": "%s konumunda sığınak: çatı %s/%s kapalı, duvarlar %s/%s kapalı; volkanik taş %s/%s (%%%s, gereken %%%s): %s",
   "command.fts_geology.tan.radiator": "Radyatörler: %2$s blok içinde %1$s sıcak radyatör: %3$s",
   "command.fts_geology.tan.radiator.off": "kapalı (heatingToughAsNails)",

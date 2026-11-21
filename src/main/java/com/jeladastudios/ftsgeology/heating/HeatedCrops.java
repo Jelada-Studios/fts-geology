@@ -31,6 +31,12 @@ import java.util.concurrent.atomic.AtomicLong;
  * and bananas through the Icelandic winter: a crop near a hot radiator grows out of season under Serene Seasons, with
  * greenhouse glass over it or not. It still needs its light and its field, as any crop does.
  *
+ * <h2>The hook first (round 278)</h2>
+ * Where Serene Seasons is as expected, {@code SereneHeatedCropsMixin} makes that mod count a crop a hot radiator keeps
+ * ({@link #heatedRoom}) as in season: it then lets every random tick through, takes bone meal, and never breaks it, at
+ * any of its settings. The crops then grow on the game's own ticks, and the radiators tend none themselves
+ * ({@link #hooked}). The tending below is what is left where the hook did not take.
+ *
  * <h2>Why the radiators tend the crops themselves</h2>
  * Serene Seasons holds an out-of-season crop back at the head of its random tick (a mixin on
  * {@code BlockStateBase.randomTick}): at its default it lets one tick in six through, set stricter none, set strictest
@@ -83,6 +89,13 @@ public final class HeatedCrops {
 
     /** Ticks given to out-of-season crops since the server started, for {@code /geology heating}. */
     public static final AtomicLong GIVEN = new AtomicLong();
+    /** Times the hook told Serene Seasons a crop in a heated room is in season (ticks and bone meal), likewise. */
+    public static final AtomicLong PASSED = new AtomicLong();
+
+    /** The name the hook's handler carries in Serene Seasons' class once applied (mixin keeps it in the merged name). */
+    private static final String HOOK_NAME = "fts_geology$heatedRoomCrop";
+    /** Whether Serene Seasons asks {@link #heatedRoom} itself, so the radiators need not tend crops. */
+    private static volatile boolean hooked;
 
     private static final List<TagKey<Block>> SEASON_CROPS = List.of(tag("spring_crops"), tag("summer_crops"),
             tag("autumn_crops"), tag("winter_crops"));
@@ -109,7 +122,11 @@ public final class HeatedCrops {
             Field fertility = Class.forName("sereneseasons.init.ModConfig").getField("fertility");
             Class<?> settings = fertility.getType();
             ss = new Ss(fertile, fertility, settings.getField("seasonalCrops"), settings.getField("outOfSeasonCropBehavior"));
-            GeysersMod.LOGGER.info("Serene Seasons: crops by a hot radiator grow out of season");
+            for (Method m : Class.forName("sereneseasons.season.SeasonalCropGrowthHandler").getDeclaredMethods()) {
+                if (m.getName().contains(HOOK_NAME)) hooked = true;
+            }
+            GeysersMod.LOGGER.info(hooked ? "Serene Seasons: crops by a hot radiator are in season"
+                    : "Serene Seasons: crops by a hot radiator are given the ticks the season takes");
         } catch (ReflectiveOperationException | LinkageError e) {
             GeysersMod.LOGGER.warn("Serene Seasons' crop seasons were not found as expected; crops by a hot radiator are "
                     + "kept through the cold end of the year only: {}", e.toString());
@@ -117,9 +134,71 @@ public final class HeatedCrops {
         bound = true;
     }
 
-    /** Whether radiators tend crops at all here: Serene Seasons is installed and the setting is on. */
+    /** Whether radiators keep crops at all here: Serene Seasons is installed and the setting is on. */
     public static boolean active() {
         return bound && GeyserConfig.HEATING_GREENHOUSE.get();
+    }
+
+    /**
+     * Whether Serene Seasons itself counts crops in a heated room as in season: the hook's handler is in its class and
+     * has been asked at least once. Mixin copies a handler in even where the call it wraps is gone (a later Serene
+     * Seasons), so being there is not enough; being asked is. Until then the radiators tend crops as before.
+     */
+    public static boolean hooked() {
+        return hooked && asked;
+    }
+
+    /** Whether the hook has been asked about an out-of-season crop since the game started. */
+    private static volatile boolean asked;
+
+    /**
+     * Whether a hot radiator keeps a crop at {@code pos} as Serene Seasons' greenhouse would: the setting on and a hot
+     * radiator within reach. Map lookups, none in a level without hot radiators. Server thread.
+     */
+    public static boolean keepsInSeason(ServerLevel level, BlockPos pos) {
+        return active() && GeyserConfig.HEATING_ENABLED.get() && !RadiatorIndex.isEmpty(level) && RadiatorIndex.warmsCrop(level, pos);
+    }
+
+    /**
+     * The hook's question, asked only for a crop Serene Seasons found out of season: whether a hot radiator keeps it,
+     * so it counts as in season after all. On the server the radiator index answers (each yes counted in
+     * {@link #PASSED}); on a client, where only bone meal asks, a lit radiator in reach among the loaded blocks does,
+     * so the hand does not show the crop refused or broken while the server grows it.
+     */
+    public static boolean heatedRoom(Level level, BlockPos pos) {
+        asked = true;
+        if (level instanceof ServerLevel sl) {
+            if (!keepsInSeason(sl, pos)) return false;
+            PASSED.incrementAndGet();
+            return true;
+        }
+        return level.isClientSide() && litRadiatorNear(level, pos);
+    }
+
+    /**
+     * A client's guess at {@link #keepsInSeason}: a lit radiator within the crop's box ({@link RadiatorIndex#warmsCrop})
+     * among the blocks it has. Only on a use of bone meal, a few hundred block reads; false where the server's settings
+     * have not reached it.
+     */
+    private static boolean litRadiatorNear(Level level, BlockPos pos) {
+        int reach;
+        try {
+            if (!bound || !GeyserConfig.HEATING_GREENHOUSE.get() || !GeyserConfig.HEATING_ENABLED.get()) return false;
+            reach = GeyserConfig.HEATING_REACH.get();
+        } catch (IllegalStateException e) {
+            return false;
+        }
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int dy = -RadiatorIndex.CROP_ABOVE; dy <= RadiatorIndex.CROP_BELOW; dy++) {
+            for (int dx = -reach; dx <= reach; dx++) {
+                for (int dz = -reach; dz <= reach; dz++) {
+                    // The radiator stands dy under the crop: from CROP_BELOW under it to CROP_ABOVE over it.
+                    BlockState s = level.getBlockState(at.set(pos.getX() + dx, pos.getY() - dy, pos.getZ() + dz));
+                    if (s.getBlock() instanceof RadiatorBlock && s.getValue(RadiatorBlock.LIT)) return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -144,7 +223,7 @@ public final class HeatedCrops {
      * its {@code unbreakable_infertile_crops} tag it only holds back, and those the radiators still tend.
      */
     public static boolean breaksCrops() {
-        return active() && behaviour() == 2;
+        return active() && !hooked() && behaviour() == 2;
     }
 
     /** Whether a block is a crop Serene Seasons keeps by the seasons: in one of its four seasons' crop tags. */
@@ -175,7 +254,7 @@ public final class HeatedCrops {
      * Server thread.
      */
     public static int tend(ServerLevel level, LongOpenHashSet hot, RandomSource rng) {
-        if (hot.isEmpty() || !active()) return 0;
+        if (hot.isEmpty() || !active() || hooked()) return 0;
         int behaviour = behaviour();
         if (Math.max(HeatOutput.outOfSeasonScale(behaviour, false), HeatOutput.outOfSeasonScale(behaviour, true)) <= 0) return 0;
         int reach = GeyserConfig.HEATING_REACH.get();

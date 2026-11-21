@@ -6,6 +6,7 @@
   "refmap": "fts_geology.refmap.json",
   "mixins": [
     "WorldDimensionsMixin",
+    "SereneHeatedCropsMixin",
     "CreateOpenPipeMixin",
     "CreateHosePulleyMixin",
     "CreateBuriedPipeMixin",
