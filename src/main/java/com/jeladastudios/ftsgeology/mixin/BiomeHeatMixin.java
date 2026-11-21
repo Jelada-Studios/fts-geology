@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.mixin;
 
+import com.jeladastudios.ftsgeology.blockentity.GeyserCoreBlockEntity;
 import com.jeladastudios.ftsgeology.heating.RadiatorIndex;
 import com.jeladastudios.ftsgeology.hydrology.WinterGreenhouse;
 import net.minecraft.core.BlockPos;
@@ -14,7 +15,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * No snow and no ice round a hot radiator (round 277, {@link RadiatorIndex#stopsSnow}): no snow lies and no water
- * freezes within its thaw's reach, in a snowfall, a Serene Seasons winter or a volcanic winter alike.
+ * freezes within its thaw's reach, in a snowfall, a Serene Seasons winter or a volcanic winter alike. Nor round a
+ * hot spring's pool or a geyser's vent (round 278).
  *
  * <p>Its priority is under the default on purpose. Serene Seasons answers {@code shouldSnow} at the method's head every
  * time, and at the head the injections of a lower priority run first and the first answer given ends the question: so
@@ -29,7 +31,20 @@ public abstract class BiomeHeatMixin {
 
     @Inject(method = "shouldSnow", at = @At("HEAD"), cancellable = true)
     private void fts_geology$noSnowByRadiators(LevelReader level, BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
-        if (fts_geology$heated(level, pos)) cir.setReturnValue(false);
+        if (fts_geology$heated(level, pos) || fts_geology$hotPool(level, pos) || fts_geology$geyser(level, pos)) {
+            cir.setReturnValue(false);
+        }
+    }
+
+    /**
+     * No snow lies round a geyser's vent (round 278): within its thaw's reach across
+     * ({@link GeyserCoreBlockEntity#THAW_REACH}) of a loaded core, as a geyser basin lies bare in the winter; the core's
+     * own thaw takes the snow that lay before. One look over the loaded cores.
+     */
+    @Unique
+    private static boolean fts_geology$geyser(LevelReader level, BlockPos pos) {
+        return level instanceof ServerLevel sl && sl.getServer().isSameThread()
+                && GeyserCoreBlockEntity.anyWithin(sl, pos.getX(), pos.getZ(), GeyserCoreBlockEntity.THAW_REACH);
     }
 
     @Inject(method = "shouldFreeze(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;Z)Z",

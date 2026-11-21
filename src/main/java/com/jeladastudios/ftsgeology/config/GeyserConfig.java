@@ -1716,15 +1716,16 @@ public final class GeyserConfig {
                 .defineInRange("heatingWarmthReach", 6, 2, 16);
         HEATING_TAN = b
                 .comment("With Tough As Nails: a player in a closed room with a hot radiator in sight within heatingWarmthReach",
-                        "is one step warmer, two when its exchanger has heat to spare, only while colder than neutral and",
-                        "never past warm. After the stone house (tanStoneHouse), so a tuff house with ample heat takes an",
-                        "icy night to warm. Not while burning, in water or in powder snow. Off: radiators do not warm players.")
+                        "is one step warmer, two when its exchanger has heat to spare, never past warm (a neutral room",
+                        "comes to warm). After the stone house (tanStoneHouse), so a tuff house with ample heat takes an",
+                        "icy night to warm. A thermometer in hand shows it. Not while burning, in water or in powder snow.",
+                        "Off: radiators do not warm players.")
                 .define("heatingToughAsNails", true);
         TAN_GEOTHERMAL = b
                 .comment("With Tough As Nails: a player near a geyser (within 12 blocks across of its vent) or a hot spring",
                         "(within 8 of its bed, soaking in it too) or a steam vent, mud pot or block geyser (within 4) is",
-                        "one step warmer, never past warm, outdoors as well: the steam and the hot ground. Off: they warm",
-                        "nobody.")
+                        "one step warmer, never past warm, outdoors as well: the steam and the hot ground. A thermometer",
+                        "in hand shows it. Off: they warm nobody.")
                 .define("tanGeothermalWarmth", true);
         HEATING_GREENHOUSE = b
                 .comment("Crops within heatingWarmthReach of a hot radiator in sight of them -- up to three blocks over one",

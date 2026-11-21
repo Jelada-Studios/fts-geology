@@ -10,7 +10,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Snow and ice melting round something warm: a hot spring's bed ({@link #box}) and a hot radiator ({@link #sample}).
+ * Snow and ice melting round something warm: a hot spring's bed ({@link #box}), a hot radiator ({@link #sample}) and a
+ * geyser's vent ({@link #surface}).
  * Snow layers, snow blocks and powder snow go to air, ice and frosted ice to water, and TerraFirmaCraft's own snow and
  * ice the same way; packed and blue ice are left alone, as glaciers are.
  */
@@ -55,22 +56,45 @@ public final class Thaw {
         for (int i = 0; i < n; i++) {
             int x = center.getX() - r + rng.nextInt(span), z = center.getZ() - r + rng.nextInt(span);
             int y = center.getY() + dyMin + rng.nextInt(tall);
-            at.set(x, y, z);
-            BlockState s = level.getBlockState(at);
-            reads++;
-            boolean air = meltsToAir(s), water = !air && meltsToWater(s);
-            if (!air && !water) continue;
-            // One lookup, not a copy of the chunk's record: a radiator beside an igloo's walls hits them every survey.
-            if (!meltsPlaced(s) && PlayerBuilt.contains(level, at)) continue;
-            if (air) {
-                level.setBlock(at.immutable(), Blocks.AIR.defaultBlockState(), 3);
-                continue;
-            }
-            reads++;
-            if (!level.getFluidState(at.below()).is(FluidTags.WATER)) continue;
-            level.setBlock(at.immutable(), Blocks.WATER.defaultBlockState(), 3);
+            reads += melt(level, at.set(x, y, z));
         }
         return reads;
+    }
+
+    /**
+     * A geyser's thaw (round 278): {@code n} columns picked at random within {@code r} across of {@code (cx, cz)}, and
+     * the top block of each melted by {@link #sample}'s rules, so the snow that lay on a geyser's mound and round its
+     * vent goes wherever the mound is high, as Yellowstone's geyser basins lie bare through the winter. The top is the
+     * column's surface height, which counts a layer of snow. The caller checks the ground is loaded ({@link
+     * Loaded#near} with one block over {@code r}). Returns the cells read.
+     */
+    public static int surface(ServerLevel level, int cx, int cz, int r, int n, RandomSource rng) {
+        if (r < 0 || n <= 0) return 0;
+        int span = 2 * r + 1;
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        int reads = 0;
+        for (int i = 0; i < n; i++) {
+            int x = cx - r + rng.nextInt(span), z = cz - r + rng.nextInt(span);
+            int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+            reads += melt(level, at.set(x, y, z));
+        }
+        return reads;
+    }
+
+    /** One cell of {@link #sample} or {@link #surface}: melted if it is snow or ice to melt. Returns the cells read. */
+    private static int melt(ServerLevel level, BlockPos.MutableBlockPos at) {
+        BlockState s = level.getBlockState(at);
+        boolean air = meltsToAir(s), water = !air && meltsToWater(s);
+        if (!air && !water) return 1;
+        // One lookup, not a copy of the chunk's record: a radiator beside an igloo's walls hits them every survey.
+        if (!meltsPlaced(s) && PlayerBuilt.contains(level, at)) return 1;
+        if (air) {
+            level.setBlock(at.immutable(), Blocks.AIR.defaultBlockState(), 3);
+            return 1;
+        }
+        if (!level.getFluidState(at.below()).is(FluidTags.WATER)) return 2;
+        level.setBlock(at.immutable(), Blocks.WATER.defaultBlockState(), 3);
+        return 2;
     }
 
     /** Snow that melts away to nothing. */
