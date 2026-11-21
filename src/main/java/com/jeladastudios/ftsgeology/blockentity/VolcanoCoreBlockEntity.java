@@ -758,6 +758,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 if (be.timer <= 0 && be.plinian
                         && com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.sceneLive(server)) {
                     be.timer = 20;
+                    com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.naturalWaiting(server);
                     return;
                 }
                 if (be.timer <= 0 && be.plinian) {
@@ -777,6 +778,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                     }
                 }
                 if (be.timer <= 0) {
+                    com.jeladastudios.ftsgeology.util.ServerReport.event("eruption", "at", summit, "magnitude", be.magnitude,
+                            "style", String.valueOf(be.style(server, summit)));
                     be.phase = Phase.ERUPTING;
                     be.eruptionTicks = 0;
                     be.lastCool = 0;
@@ -1031,6 +1034,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         // Its gap counted from now: another volcano waking in the next minutes does not draw one too.
         com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.reserve(level);
         com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano at {} wakes for a Plinian eruption", summit);
+        com.jeladastudios.ftsgeology.util.ServerReport.event("plinian_drawn", "at", summit, "magnitude", magnitude, "chance", chance,
+                "wakingMinutes", GeyserConfig.STRATO_PLINIAN_UNREST_MINUTES.get());
         net.minecraft.network.chat.Component told = net.minecraft.network.chat.Component.translatable(
                 "message.fts_geology.plinian.coming", summit.getX(), summit.getZ()).withStyle(net.minecraft.ChatFormatting.GOLD);
         for (net.minecraft.server.level.ServerPlayer p : level.players()) p.sendSystemMessage(told);

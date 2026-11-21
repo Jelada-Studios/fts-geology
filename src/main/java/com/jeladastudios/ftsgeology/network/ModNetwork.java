@@ -31,7 +31,7 @@ public final class ModNetwork {
 
     private ModNetwork() {}
 
-    private static final String VERSION = "25";
+    private static final String VERSION = "26";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(GeysersMod.MODID, "main"),
@@ -140,6 +140,16 @@ public final class ModNetwork {
                 .encoder(TanWarmthPacket::encode)
                 .decoder(TanWarmthPacket::decode)
                 .consumerMainThread(TanWarmthPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(ReportPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(ReportPacket::encode)
+                .decoder(ReportPacket::decode)
+                .consumerMainThread(ReportPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(ClientReportPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER)
+                .encoder(ClientReportPacket::encode)
+                .decoder(ClientReportPacket::decode)
+                .consumerMainThread(ClientReportPacket::handle)
                 .add();
     }
 

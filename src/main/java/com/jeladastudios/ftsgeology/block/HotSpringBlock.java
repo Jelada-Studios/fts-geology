@@ -41,7 +41,11 @@ public class HotSpringBlock extends BaseEntityBlock {
         // The client draws the steam (HotSpringBlockEntity.clientTick); the server keeps the warmth, the thaw and the gas.
         if (level.isClientSide) return createTickerHelper(type, ModBlockEntities.HOT_SPRING.get(), HotSpringBlockEntity::clientTick);
         return createTickerHelper(type, ModBlockEntities.HOT_SPRING.get(),
-                HotSpringBlockEntity::serverTick);
+                (l, p, st, be) -> {
+                    long t0 = System.nanoTime();
+                    HotSpringBlockEntity.serverTick(l, p, st, be);
+                    com.jeladastudios.ftsgeology.util.ServerReport.add(com.jeladastudios.ftsgeology.util.ServerReport.Part.SPRINGS, t0);
+                });
     }
 
     /** The spring welling up through its bed: a stream of bubbles, and now and then its burble. */

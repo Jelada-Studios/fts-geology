@@ -36,6 +36,10 @@ public class GeyserCoreBlock extends BaseEntityBlock {
                                                                   BlockEntityType<T> type) {
         if (level.isClientSide) return null; // server-authoritative simulation only
         return createTickerHelper(type, ModBlockEntities.GEYSER_CORE.get(),
-                GeyserCoreBlockEntity::serverTick);
+                (l, p, st, be) -> {
+                    long t0 = System.nanoTime();
+                    GeyserCoreBlockEntity.serverTick(l, p, st, be);
+                    com.jeladastudios.ftsgeology.util.ServerReport.add(com.jeladastudios.ftsgeology.util.ServerReport.Part.SPRINGS, t0);
+                });
     }
 }

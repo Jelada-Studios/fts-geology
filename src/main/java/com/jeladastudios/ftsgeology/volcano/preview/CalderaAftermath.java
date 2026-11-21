@@ -589,6 +589,16 @@ public final class CalderaAftermath {
                 GeyserConfig.CALDERA_BOMB_AMOUNT.get().floatValue(), found.marks);
     }
 
+    /** Whether {@link #resume} would take a caldera's eruption up again in this level now (it changes nothing). */
+    static boolean pending(ServerLevel level) {
+        if (!Level.OVERWORLD.equals(level.dimension())) return false;
+        long now = level.getGameTime();
+        for (Kept k : store(level).kept) {
+            if (k.profile().resumesFromAftermath() && now >= k.start && !k.over(now)) return true;
+        }
+        return false;
+    }
+
     /** {@code /geology caldera_preview stop}: an eruption stopped by hand leaves no aftermath on land loaded later. */
     static void forget(ServerLevel level, CalderaPreviewPacket p) {
         if (!Level.OVERWORLD.equals(level.dimension())) return;
@@ -906,7 +916,17 @@ public final class CalderaAftermath {
 
     @SubscribeEvent
     public static void onLevelTick(TickEvent.LevelTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
+        if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel)) return;
+        long t0 = System.nanoTime();
+        try {
+            tick(event);
+        } finally {
+            com.jeladastudios.ftsgeology.util.ServerReport.add(com.jeladastudios.ftsgeology.util.ServerReport.Part.SCENES, t0);
+        }
+    }
+
+    private static void tick(TickEvent.LevelTickEvent event) {
+        if (!(event.level instanceof ServerLevel level)) return;
         if (!Level.OVERWORLD.equals(level.dimension())) return;
         background(level);
         if (QUEUED.isEmpty()) return;

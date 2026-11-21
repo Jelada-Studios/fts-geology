@@ -36,6 +36,10 @@ public class VolcanoCoreBlock extends BaseEntityBlock {
                                                                   BlockEntityType<T> type) {
         if (level.isClientSide) return null;
         return createTickerHelper(type, ModBlockEntities.VOLCANO_CORE.get(),
-                VolcanoCoreBlockEntity::serverTick);
+                (l, p, st, be) -> {
+                    long t0 = System.nanoTime();
+                    VolcanoCoreBlockEntity.serverTick(l, p, st, be);
+                    com.jeladastudios.ftsgeology.util.ServerReport.add(com.jeladastudios.ftsgeology.util.ServerReport.Part.VOLCANOES, t0);
+                });
     }
 }

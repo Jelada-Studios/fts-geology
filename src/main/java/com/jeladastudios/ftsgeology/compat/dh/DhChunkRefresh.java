@@ -27,11 +27,21 @@ public final class DhChunkRefresh {
     public static void refresh(ServerLevel level, LevelChunk chunk) {
         if (off || !ModList.get().isLoaded("distanthorizons")) return;
         try {
-            if (!Hooks.refresh(level, chunk)) refused++;
+            if (!Hooks.refresh(level, chunk)) {
+                refused++;
+                refusedAll++;
+            }
         } catch (Throwable t) {
             off = true;
             GeysersMod.LOGGER.warn("Distant Horizons would not redraw a changed chunk ({}); far views of razed land heal when a player comes near", t.toString());
         }
+    }
+
+    /** Chunks Distant Horizons refused to redraw since the game started (ServerReport; never reset). */
+    private static volatile long refusedAll;
+
+    public static long refusedTotal() {
+        return refusedAll;
     }
 
     /** Chunks Distant Horizons refused to redraw since the last look, for the log. */

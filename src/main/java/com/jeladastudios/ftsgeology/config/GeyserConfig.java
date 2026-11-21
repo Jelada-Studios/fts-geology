@@ -272,6 +272,8 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue TAN_VOLCANIC_WINTER;         // Tough As Nails: a volcanic winter makes it colder
     public static final ForgeConfigSpec.DoubleValue TAN_WINTER_STEP;              // degrees C of winter cold for each step colder
     public static final ForgeConfigSpec.BooleanValue VERBOSE_LOG;            // default OFF
+    public static final ForgeConfigSpec.BooleanValue SERVER_REPORTS;         // default OFF (ServerReport)
+    public static final ForgeConfigSpec.IntValue SERVER_REPORT_MINUTES;
 
     // --- Hydrology (groundwater) ---------------------------------------------
     public static final ForgeConfigSpec.BooleanValue RIVERS;                 // default ON, experimental
@@ -1630,6 +1632,19 @@ public final class GeyserConfig {
                         "the world is made, retrogen, volcanoes finishing and waking, quakes, springs growing. For",
                         "testing and for bug reports; off, the log keeps only warnings and one-off notes.")
                 .define("verboseLog", false);
+        SERVER_REPORTS = b
+                .comment("Keep a report of how the mod runs on this server, for whoever looks after it and for the mod's",
+                        "makers: every serverReportMinutes a line in <world>/fts_geology/reports/ (one file a day) with the",
+                        "tick time and the mod's share of it by part (volcanoes, springs, quakes, rivers, retrogen,",
+                        "eruption scenes), its warnings, the players online, and what happened: quakes, eruptions, Plinian",
+                        "eruptions and attempts to stop them. Players' games tell the server, while an eruption is in sight,",
+                        "how fast they draw it (frames a second, the cloud's GPU time, shader pack, Distant Horizons).",
+                        "/geology report hands the report to whoever asks, saved in their game folder. Nothing leaves the",
+                        "server and its players' games.")
+                .define("serverReports", false);
+        SERVER_REPORT_MINUTES = b
+                .comment("How many minutes each line of the report (serverReports) covers.")
+                .defineInRange("serverReportMinutes", 10, 1, 120);
         b.pop();
 
         b.push("instruments");
