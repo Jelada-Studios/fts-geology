@@ -53,6 +53,7 @@ public final class GeyserConfig {
     public static final ModConfigSpec.DoubleValue STRATO_PLINIAN_CHANCE;        // 0: off (the default)
     public static final ModConfigSpec.DoubleValue STRATO_PLINIAN_GAP_DAYS;
     public static final ModConfigSpec.DoubleValue STRATO_PLINIAN_UNREST_MINUTES;
+    public static final ModConfigSpec.DoubleValue STRATO_PLINIAN_MIN_WORLD_DAYS;  // 0: from the start
     public static final ModConfigSpec.DoubleValue YELLOWSTONE_ERUPTION_DAYS_MAX;
     public static final ModConfigSpec.DoubleValue YELLOWSTONE_UNREST_DAYS;
     public static final ModConfigSpec.IntValue ASH_VEIL_THICK_DAYS;        // a caldera's ash veil, thick
@@ -821,8 +822,17 @@ public final class GeyserConfig {
                         "every one. /geology plinian starts one at the nearest whatever this says.")
                 .defineInRange("stratoPlinianChance", 0.0, 0.0, 1.0);
         STRATO_PLINIAN_GAP_DAYS = b
-                .comment("The fewest game days between two Plinian eruptions in one world (by stratoPlinianChance).")
+                .comment("The fewest game days between two Plinian eruptions in one world (by stratoPlinianChance). The",
+                        "ones started by /geology plinian do not count. A volcano's own Plinian eruption, once begun, is",
+                        "stopped only from the server console: no player, an operator neither, stops it or cuts it off with",
+                        "another eruption, and Yellowstone's waits for it to end.")
                 .defineInRange("stratoPlinianGapDays", 3.0, 0.0, 10_000.0);
+        STRATO_PLINIAN_MIN_WORLD_DAYS = b
+                .comment("The fewest game days a world has run before a large stratovolcano erupts in a Plinian eruption by",
+                        "itself (stratoPlinianChance), on the world's own clock: /time set does not move it, and sleeping",
+                        "through the night does not skip it ahead. 0 from the start. /geology plinian starts one whatever",
+                        "this says.")
+                .defineInRange("stratoPlinianMinWorldDays", 0.0, 0.0, 10_000.0);
         STRATO_PLINIAN_UNREST_MINUTES = b
                 .comment("How long, in real minutes, a stratovolcano waking for a Plinian eruption shows its signs first:",
                         "fumaroles surging, ash puffing from the crater, steam blasts throwing rock, swarms of quakes,",

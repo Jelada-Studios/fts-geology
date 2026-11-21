@@ -114,7 +114,7 @@ public final class SeaBarrage {
         if (b != null) {
             long end = b.start + EruptionProfile.PLINIAN.duration();
             // Its scene called off or replaced by another command: its bombs stop with it.
-            if (now >= end || (now > b.start + 40 && !CalderaPreview.running(level))) {
+            if (now >= end || (now > b.start + 40 && !CalderaPreview.sceneLive(level))) {
                 NOW.remove(level);
                 lastEnd = now;
             } else {
@@ -177,7 +177,7 @@ public final class SeaBarrage {
      * went (the command).
      */
     static void begin(ServerLevel level, ServerPlayer player, CommandSourceStack source) {
-        if (CalderaPreview.running(level)) {
+        if (CalderaPreview.sceneLive(level)) {
             if (source != null) source.sendFailure(Component.translatable("command.fts_geology.plinian.busy"));
             return;
         }
@@ -199,7 +199,7 @@ public final class SeaBarrage {
                 .exceptionally(e -> new Object[]{null, null})
                 .thenAcceptAsync(found -> {
                     searching = false;
-                    if (CalderaPreview.running(level)) return;
+                    if (CalderaPreview.sceneLive(level)) return;
                     var site = (com.jeladastudios.ftsgeology.volcano.VolcanoField.Site) found[0];
                     BlockPos at;
                     int ventY;
