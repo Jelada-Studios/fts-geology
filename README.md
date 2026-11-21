@@ -40,6 +40,15 @@ Terralith (its biomes grow on the mod's terrain), Distant Horizons, Create, Elec
 
 **FT's Geology: Feel the Nature** is a separate addon. Among other things it plays recorded rain and wind.
 
+## Check your download
+
+Release jars are built from the tagged source by GitHub Actions, not on anyone's computer, and each comes with its SHA-256 sum (`SHA256SUMS.txt` on the release) and a signed build provenance attestation.
+
+- Compare the sum: `certutil -hashfile fts-geology-<version>.jar SHA256` on Windows, `sha256sum fts-geology-<version>.jar` on Linux and macOS. The same sum is on the release page and on [jeladastudios.com](https://jeladastudios.com/fts-geology/).
+- Check where it was built, with the [GitHub CLI](https://cli.github.com): `gh attestation verify fts-geology-<version>.jar --repo Jelada-Studios/fts-geology`
+
+Only download the mod from [CurseForge](https://www.curseforge.com/minecraft/mc-mods/fts-geology), this repository's [releases](https://github.com/Jelada-Studios/fts-geology/releases) or [jeladastudios.com](https://jeladastudios.com/fts-geology/), which links to them.
+
 ## Support
 
 FT's Geology is free and stays free. If you want to help it keep going, you can support Jelada Studios on [Patreon](https://www.patreon.com/c/JeladaStudios). Support does not unlock features or early versions: everyone gets the same mod.
@@ -55,5 +64,3 @@ Java 21. Run `./gradlew build` and take the jar from `build/libs/`.
 ## License
 
 Copyright (C) 2026 Jelada Studios. FT's Geology is free software under the GNU General Public License v3.0: see `LICENSE`. Versions up to 0.10 were released under the MIT License. Third-party data and sounds are credited in `CREDITS.md`.
-
-The code, the block textures, this README and the wiki were made with the help of an AI model.
