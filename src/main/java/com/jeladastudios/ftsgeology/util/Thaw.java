@@ -41,9 +41,11 @@ public final class Thaw {
 
     /**
      * A radiator's thaw: {@code n} cells picked at random from the same box, so a hot radiator looks over most of its
-     * box in a couple of minutes for a dozen reads every five seconds. Gentler than the spring's: what a player placed
-     * is left alone (an igloo, an ice floor), and ice melts only where it lies on water, as a frozen pond's top does.
-     * The caller checks the ground is loaded ({@link Loaded#near} with one block over {@code r}). Returns the cells read.
+     * box in a couple of minutes for a dozen reads every five seconds. Gentler than the spring's: snow blocks and ice a
+     * player placed are left alone (an igloo, an ice floor), and ice melts only where it lies on water, as a frozen
+     * pond's top does. A layer of snow or powder snow melts whoever put it there: nobody builds with them, and a player
+     * trying the radiator out lays a few to watch them go (round 278). The caller checks the ground is loaded
+     * ({@link Loaded#near} with one block over {@code r}). Returns the cells read.
      */
     public static int sample(ServerLevel level, BlockPos center, int r, int dyMin, int dyMax, int n, RandomSource rng) {
         if (r < 0 || n <= 0 || dyMax < dyMin) return 0;
@@ -59,7 +61,7 @@ public final class Thaw {
             boolean air = meltsToAir(s), water = !air && meltsToWater(s);
             if (!air && !water) continue;
             // One lookup, not a copy of the chunk's record: a radiator beside an igloo's walls hits them every survey.
-            if (PlayerBuilt.contains(level, at)) continue;
+            if (!meltsPlaced(s) && PlayerBuilt.contains(level, at)) continue;
             if (air) {
                 level.setBlock(at.immutable(), Blocks.AIR.defaultBlockState(), 3);
                 continue;
@@ -74,6 +76,11 @@ public final class Thaw {
     /** Snow that melts away to nothing. */
     public static boolean meltsToAir(BlockState s) {
         return s.is(Blocks.SNOW) || s.is(Blocks.SNOW_BLOCK) || s.is(Blocks.POWDER_SNOW) || TfcCompat.meltsToAir(s);
+    }
+
+    /** Snow a radiator melts even where a player put it: the thin layer and powder snow, not a snow block. */
+    public static boolean meltsPlaced(BlockState s) {
+        return s.is(Blocks.SNOW) || s.is(Blocks.POWDER_SNOW);
     }
 
     /** Ice that melts to water. */
