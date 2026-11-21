@@ -1702,8 +1702,8 @@ public final class GeyserConfig {
                 .defineInRange("heatingAmpleRatio", 1.5, 1.0, 4.0);
         HEATING_MELT = b
                 .comment("Snow and ice melt within this many blocks of a hot radiator, from a block under it to three over,",
-                        "and no new snow lies nor ice forms there, in a volcanic winter too. What a player placed is left",
-                        "alone, and ice melts only on water. 0 turns it off.")
+                        "and no new snow lies nor ice forms there, in a volcanic winter too. Snow blocks and ice a player",
+                        "placed are left alone (snow layers melt whoever laid them), and ice melts only on water. 0 turns it off.")
                 .defineInRange("heatingMeltRadius", 3, 0, 8);
         HEATING_MELT_SAMPLES = b
                 .comment("How many cells round each hot radiator are looked at for snow and ice every five seconds.")
