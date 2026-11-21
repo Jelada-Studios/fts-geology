@@ -53,6 +53,7 @@ public final class CalderaPreview {
                     }
                     // Yellowstone is the overworld's, wherever the command is given.
                     ServerLevel overworld = ctx.getSource().getServer().overworld();
+                    if (locked(ctx.getSource(), overworld)) return 0;
                     BlockPos origin = begin(overworld, new BlockPos(site.x(), 0, site.z()), 0,
                             yellowstoneRing(site)[0], yellowstoneRing(site)[1]);
                     VolcanicWinter.begin(overworld, origin, overworld.getGameTime() + EruptionProfile.CALDERA.ignition(), 1f);
@@ -175,9 +176,10 @@ public final class CalderaPreview {
      * (SECTOR_COLLAPSE) erupts out of its open amphitheatre and is cut no second time.
      */
     public static boolean plinianNatural(ServerLevel level, BlockPos summit, boolean blast) {
-        CalderaPreviewPacket running = ACTIVE.get(level);
-        if (running != null && level.getGameTime() - running.startTick() < running.profile().duration()) return false;
-        BlockPos origin = beginPlinian(level, summit, summit.getY(), 0, blast, null);
+        if (sceneLive(level)) return false;
+        BlockPos origin = beginPlinian(level, summit, summit.getY(), 0, blast, null, false);
+        // A volcano's own: only the server console stops it, and nothing cuts it off (naturalLive).
+        LiveEruption.markNatural(level, ACTIVE.get(level));
         // Its own lesser winter (its scene called off calls the winter off with it, as Yellowstone's).
         VolcanicWinter.beginPlinian(level, origin, level.getGameTime() + EruptionProfile.PLINIAN.ignition());
         GeysersMod.LOGGER.info("Plinian eruption of the volcano at {}", origin);
@@ -192,6 +194,12 @@ public final class CalderaPreview {
      */
     static BlockPos beginPlinian(ServerLevel level, BlockPos at, int ventY, int seconds, boolean blast,
                                  com.jeladastudios.ftsgeology.volcano.VolcanoField.Site known) {
+        return beginPlinian(level, at, ventY, seconds, blast, known, true);
+    }
+
+    /** The same, {@code commanded} false for a volcano's own (its blown summit counted in the gap, SummitBlast). */
+    static BlockPos beginPlinian(ServerLevel level, BlockPos at, int ventY, int seconds, boolean blast,
+                                 com.jeladastudios.ftsgeology.volcano.VolcanoField.Site known, boolean commanded) {
         int vent = ventHeight(level, at, ventY);
         long seed = SeedHash.hash(level.getSeed(), at.getX(), at.getZ(), 0xCA1DE7AL);
         int top = 0, drop = 0;
@@ -205,7 +213,7 @@ public final class CalderaPreview {
         BlockPos origin = begin(level, at, seconds, 1f, Float.NaN, EruptionProfile.Kind.PLINIAN, ventY, drop);
         if (blows) {
             SummitBlast.plan(level, at.getX(), at.getZ(), top, seed,
-                    level.getGameTime() - seconds * 20L + EruptionProfile.PLINIAN.ignition());
+                    level.getGameTime() - seconds * 20L + EruptionProfile.PLINIAN.ignition(), commanded);
         }
         return origin;
     }
@@ -241,10 +249,35 @@ public final class CalderaPreview {
         return running != null && level.getGameTime() - running.startTick() < running.profile().duration();
     }
 
+    /**
+     * Whether an eruption's scene is running in a level, or is kept to be taken up again there (a server just started,
+     * its scene not resumed yet): no second one begins beside it.
+     */
+    public static boolean sceneLive(ServerLevel level) {
+        return running(level) || LiveEruption.live(level) != null;
+    }
+
+    /**
+     * Whether a volcano's own Plinian eruption runs in the level (VolcanoCoreBlockEntity, stratoPlinianChance): no
+     * player stops it or cuts it off with another eruption; only the server console may.
+     */
+    public static boolean naturalLive(ServerLevel level) {
+        return LiveEruption.natural(level);
+    }
+
+    /**
+     * Whether a command would stop or cut off a volcano's own Plinian eruption running in {@code level} and may not:
+     * told so, unless it comes from the server console.
+     */
+    private static boolean locked(CommandSourceStack source, ServerLevel level) {
+        if (!naturalLive(level) || com.jeladastudios.ftsgeology.command.CommandAccess.console(source)) return false;
+        source.sendFailure(Component.translatable("command.fts_geology.plinian.locked"));
+        return true;
+    }
+
     /** Whether an eruption is running in the level now: the command waits for it rather than cut it off. */
     private static boolean busy(CommandSourceStack source, ServerLevel level) {
-        CalderaPreviewPacket running = ACTIVE.get(level);
-        if (running != null && level.getGameTime() - running.startTick() < running.profile().duration()) {
+        if (sceneLive(level)) {
             source.sendFailure(Component.translatable("command.fts_geology.plinian.busy"));
             return true;
         }
@@ -276,6 +309,7 @@ public final class CalderaPreview {
     }
 
     private static int start(CommandSourceStack source, BlockPos at, int seconds) {
+        if (locked(source, source.getLevel())) return 0;
         BlockPos origin = begin(source.getLevel(), at, seconds);
         source.sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.start",
                 origin.getX(), origin.getY(), origin.getZ()), false);
@@ -369,6 +403,8 @@ public final class CalderaPreview {
         ServerLevel level = source.getLevel();
         // Yellowstone's runs in the overworld: stopped from wherever the command is given, if none runs here.
         if (!ACTIVE.containsKey(level) && ACTIVE.containsKey(source.getServer().overworld())) level = source.getServer().overworld();
+        // A volcano's own Plinian eruption: the server console's to stop, nobody's in the game.
+        if (locked(source, level)) return 0;
         CalderaPreviewPacket was = ACTIVE.remove(level);
         LiveEruption.end(level, null);
         if (was != null) {

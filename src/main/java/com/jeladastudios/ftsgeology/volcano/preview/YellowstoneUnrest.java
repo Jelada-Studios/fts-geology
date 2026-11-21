@@ -148,6 +148,8 @@ public final class YellowstoneUnrest {
         long from = s.manualLength > 0 ? s.manualFrom : s.eruptAt - unrestTicks();
         if (now < from) return;
         if (now >= s.eruptAt) {
+            // A volcano's own Plinian eruption running: Yellowstone waits for it to end rather than cut it off.
+            if (CalderaPreview.naturalLive(level)) return;
             erupt(level, site, s);
             return;
         }

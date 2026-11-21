@@ -20,7 +20,36 @@ final class LiveEruption {
     static void begin(ServerLevel level, CalderaPreviewPacket p) {
         Store s = Store.of(level);
         s.scene = p;
+        s.natural = false;
         s.setDirty();
+    }
+
+    /**
+     * The eruption just begun is a volcano's own Plinian one (not a command's): only the server console stops it, and
+     * no other eruption cuts it off (CalderaPreview.naturalLive). Kept with it across a restart.
+     */
+    static void markNatural(ServerLevel level, CalderaPreviewPacket p) {
+        Store s = Store.of(level);
+        if (s.scene != null && s.scene.equals(p)) {
+            s.natural = true;
+            s.setDirty();
+        }
+    }
+
+    /** The eruption kept for this level if it is still within its scene, taken up again yet or not; null if none. */
+    static CalderaPreviewPacket live(ServerLevel level) {
+        CalderaPreviewPacket p = Store.of(level).scene;
+        return p != null && within(p, level.getGameTime()) ? p : null;
+    }
+
+    /** Whether the eruption running in this level is a volcano's own Plinian one ({@link #markNatural}). */
+    static boolean natural(ServerLevel level) {
+        Store s = Store.of(level);
+        return s.natural && s.scene != null && within(s.scene, level.getGameTime());
+    }
+
+    static boolean within(CalderaPreviewPacket p, long now) {
+        return now >= p.startTick() && now - p.startTick() < p.profile().duration();
     }
 
     /** It ended, was stopped or cut off: nothing to take up again. */
@@ -28,6 +57,7 @@ final class LiveEruption {
         Store s = Store.of(level);
         if (s.scene != null && (p == null || s.scene.equals(p))) {
             s.scene = null;
+            s.natural = false;
             s.setDirty();
         }
     }
@@ -38,7 +68,7 @@ final class LiveEruption {
         CalderaPreviewPacket p = s.scene;
         if (p == null) return null;
         long now = level.getGameTime();
-        if (now < p.startTick() || now - p.startTick() >= p.profile().duration()) {
+        if (!within(p, now)) {
             end(level, p);
             return null;
         }
@@ -47,6 +77,8 @@ final class LiveEruption {
 
     static final class Store extends SavedData {
         CalderaPreviewPacket scene;
+        /** Whether {@link #scene} is a volcano's own Plinian eruption. */
+        boolean natural;
 
         static Store of(ServerLevel level) {
             return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_live_eruption");
@@ -65,6 +97,7 @@ final class LiveEruption {
                     BlockPos.of(tag.getLong("Origin")), tag.getLong("Start"), tag.getLong("Seed"), tag.getFloat("WindX"),
                     tag.getFloat("WindZ"), true, tag.getFloat("RingScale"), tag.getFloat("RingTurn"), tag.getFloat("Bombs"),
                     marks(tag), kind, tag.getInt("VentDrop"));
+            s.natural = tag.getBoolean("Natural");
             return s;
         }
 
@@ -93,6 +126,7 @@ final class LiveEruption {
             tag.putFloat("Bombs", scene.bombAmount());
             tag.putString("Kind", scene.kind().name());
             tag.putInt("VentDrop", scene.ventDrop());
+            if (natural) tag.putBoolean("Natural", true);
             net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
             for (CalderaPreviewPacket.Mark m : scene.marks()) {
                 CompoundTag e = new CompoundTag();

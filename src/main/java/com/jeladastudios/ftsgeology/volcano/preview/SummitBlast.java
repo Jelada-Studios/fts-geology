@@ -56,6 +56,8 @@ public final class SummitBlast {
         boolean complete;
         /** Whether the new crater has been given its lava lake ({@link #layLake}). */
         boolean lake;
+        /** Blown by /geology plinian, not by the volcano itself: not counted in the gap between a volcano's own. */
+        boolean commanded;
         /** The chunk being cut and the next row of it (not saved: a row cut again only reads what is already down). */
         long cursorKey = Long.MIN_VALUE;
         int cursorRow;
@@ -108,6 +110,11 @@ public final class SummitBlast {
      * world, per summit: one already blown keeps its first cut.
      */
     public static void plan(ServerLevel level, int x, int z, int top, long seed, long at) {
+        plan(level, x, z, top, seed, at, false);
+    }
+
+    /** The same, {@code commanded} for one /geology plinian blows (not counted in {@link #gapPassed}). */
+    public static void plan(ServerLevel level, int x, int z, int top, long seed, long at, boolean commanded) {
         Store s = Store.of(level);
         if (blown(level, x, z)) return;
         Blown b = new Blown();
@@ -117,6 +124,7 @@ public final class SummitBlast {
         b.seed = seed;
         b.depth = depthOf(seed);
         b.at = at;
+        b.commanded = commanded;
         s.all.add(b);
         s.setDirty();
         GeysersMod.LOGGER.info("Summit at {}, {} (top {}) to be blown {} blocks down at tick {}", x, z, top, b.depth, at);
@@ -140,15 +148,30 @@ public final class SummitBlast {
         return top == Integer.MIN_VALUE ? fallback : Math.max(top, fallback);
     }
 
-    /** Whether no summit in the level has been planned to blow for {@code ticks} (the gap between Plinian eruptions). */
+    /**
+     * Whether no volcano in the level has drawn or blown a Plinian eruption of its own for {@code ticks} (the gap
+     * between them); the ones /geology plinian started do not count, so players starting them by hand do not keep the
+     * mountains from theirs.
+     */
     public static boolean gapPassed(ServerLevel level, long ticks) {
-        long now = level.getGameTime();
         Store s = Store.of(level);
-        if (s.reserved != Long.MIN_VALUE && now - s.reserved < ticks) return false;
-        for (Blown b : s.all) {
-            if (now - b.at < ticks) return false;
+        return gapPassed(level.getGameTime(), s.reserved, s.all, ticks);
+    }
+
+    static boolean gapPassed(long now, long reserved, List<Blown> all, long ticks) {
+        if (reserved != Long.MIN_VALUE && now - reserved < ticks) return false;
+        for (Blown b : all) {
+            if (!b.commanded && now - b.at < ticks) return false;
         }
         return true;
+    }
+
+    /**
+     * Whether a world that has run {@code gameTime} ticks (its own clock, which /time set does not move) has run
+     * {@code minDays} game days of 24,000 ticks: before then no volcano draws a Plinian eruption of its own.
+     */
+    public static boolean worldOldEnough(long gameTime, double minDays) {
+        return minDays <= 0 || gameTime >= (long) (minDays * 24_000);
     }
 
     /** A Plinian eruption drawn now (a volcano waking for one): the gap to the next is counted from here. */
@@ -504,6 +527,8 @@ public final class SummitBlast {
                 b.at = c.getLong("At");
                 b.complete = c.getBoolean("Complete");
                 b.lake = c.getBoolean("Lake");
+                // One kept before this was known counts as a volcano's own: the gap is kept, not lost.
+                b.commanded = c.getBoolean("Commanded");
                 for (long k : c.getLongArray("Done")) b.done.add(k);
                 s.all.add(b);
             }
@@ -524,6 +549,7 @@ public final class SummitBlast {
                 c.putLong("At", b.at);
                 c.putBoolean("Complete", b.complete);
                 c.putBoolean("Lake", b.lake);
+                if (b.commanded) c.putBoolean("Commanded", true);
                 // Once complete its chunks are not needed: only that it was blown.
                 if (!b.complete) c.put("Done", new LongArrayTag(b.done.toLongArray()));
                 list.add(c);

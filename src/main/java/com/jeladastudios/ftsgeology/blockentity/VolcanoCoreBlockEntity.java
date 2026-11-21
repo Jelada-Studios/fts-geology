@@ -664,7 +664,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 if (quake != 0L && quake > be.rebuiltFor) be.rebuildAfterQuake(server, pos, quake);
                 be.refillAfterQuake(server, pos);
                 be.sweepMissedGround(server, summit);
-                if (!hasLava(server, pos)) {
+                // A waking for a Plinian eruption goes on without it: lava taken from round the core does not hold it back.
+                if (!be.plinian && !hasLava(server, pos)) {
                     // Dead until it has lava again: a waking stops where it was, and its signs with it.
                     if (be.restless) {
                         be.restless = false;
@@ -752,6 +753,13 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                     be.broadcastEruption(server, summit);
                 }
                 be.timer -= 20;
+                // Another eruption's scene running (one started by command): its great one waits, rumbling, for it
+                // to end, rather than go off as its usual one; two never run at once.
+                if (be.timer <= 0 && be.plinian
+                        && com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.sceneLive(server)) {
+                    be.timer = 20;
+                    return;
+                }
                 if (be.timer <= 0 && be.plinian) {
                     be.plinian = false;
                     be.setChanged();
@@ -1008,13 +1016,15 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
 
     /**
      * Whether this waking is to end in a Plinian eruption: a large stratovolcano (magnitude 22 and up), its summit not
-     * blown off already, by stratoPlinianChance, none in the world for stratoPlinianGapDays. Told to the players in
-     * the level if so.
+     * blown off already, the world stratoPlinianMinWorldDays old, by stratoPlinianChance, none of a volcano's own in the
+     * world for stratoPlinianGapDays. Told to the players in the level if so.
      */
     private boolean plinianDue(ServerLevel level, BlockPos summit) {
         double chance = GeyserConfig.STRATO_PLINIAN_CHANCE.get() * (rift ? RIFT_PLINIAN_SHARE : 1.0);
         if (chance <= 0 || kind != com.jeladastudios.ftsgeology.volcano.VolcanoType.STRATOVOLCANO || magnitude < 22) return false;
         if (com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.blown(level, summit.getX(), summit.getZ())) return false;
+        // Not in a young world (stratoPlinianMinWorldDays), on its own clock; asked before the gap, so it is not spent.
+        if (!com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.worldOldEnough(level.getGameTime(), GeyserConfig.STRATO_PLINIAN_MIN_WORLD_DAYS.get())) return false;
         long gap = (long) (GeyserConfig.STRATO_PLINIAN_GAP_DAYS.get() * 24_000);
         if (!com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.gapPassed(level, gap)) return false;
         if (level.random.nextDouble() >= chance) return false;
