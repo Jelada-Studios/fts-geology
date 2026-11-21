@@ -183,6 +183,75 @@ public final class ToughAsNailsTemperature {
         registerWinter(helper, found.levels());
         registerRadiator(helper, modifier, found.levels());
         registerGeothermal(helper, modifier, found.levels());
+        registerShown(helper, found.levels());
+    }
+
+    /**
+     * On the client: the packed warmth the server last told its player of, where a place is the block that player
+     * stands in, else 0 (client/ClientTanWarmth, set by its first packet). Null on a dedicated server.
+     */
+    @FunctionalInterface
+    public interface ClientWarmth {
+        int at(Level level, BlockPos pos);
+    }
+
+    public static volatile ClientWarmth clientWarmth;
+
+    /**
+     * Puts the thermometer's view of our warmth among Tough As Nails' positional modifiers, after the volcanic winter
+     * (round 278). Tough As Nails' thermometer reads the temperature of the place, on the client, and its player
+     * modifiers never reach it: so the stone house, the heated room and the geothermal ground warmed a player and the
+     * thermometer in hand stood still. This modifier lays them on the place where the client's own player stands, as
+     * the server told it ({@link #tell}); on the server, and anywhere else, it gives the level back as it came, so the
+     * player's own temperature is warmed once, by the player modifiers, as before.
+     */
+    private static void registerShown(Class<?> helper, Object[] levels) {
+        try {
+            Class<?> positional = Class.forName("toughasnails.api.temperature.IPositionalTemperatureModifier");
+            Object shown = proxy(positional, "fts_geology thermometer", "Thermometer warmth",
+                    args -> shown((Level) args[0], (BlockPos) args[1], args[2], levels));
+            helper.getMethod("registerPositionalTemperatureModifier", positional).invoke(null, shown);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            GeysersMod.LOGGER.warn("Tough As Nails' positional temperature was not found as expected; its thermometer will not show our warmth: {}",
+                    e.toString());
+        }
+    }
+
+    /** The thermometer's positional modifier: on the client, the player's packed warmth laid on its own place. */
+    static Object shown(Level level, BlockPos pos, Object in, Object[] levels) {
+        if (!level.isClientSide()) return in;
+        ClientWarmth f = clientWarmth;
+        if (f == null) return in;
+        int bits = f.at(level, pos);
+        if (bits == 0) return in;
+        int ord = ((Enum<?>) in).ordinal();
+        int out = RadiatorWarmth.shown(ord, bits);
+        return out == ord ? in : levels[out];
+    }
+
+    /** The packed warmth each player was last told of. Server thread only. */
+    private static final Map<Player, Integer> TOLD = new WeakHashMap<>();
+
+    /**
+     * Tells a player's client what warms them by our hand now, when it has changed since it was last told: the stone
+     * house and the heated room as their modifiers last found them (skipped as they are: burning, in water, in powder
+     * snow, a spectator), and the geothermal ground. Called from the last of our player modifiers, so the first two
+     * have looked this tick.
+     */
+    private static void tell(ServerPlayer sp, boolean geo) {
+        if (sp.connection == null) return;
+        Seen s = SEEN.get(sp);
+        boolean dry = s != null && !sp.isSpectator() && !sp.isOnFire() && !sp.isInWaterOrBubble()
+                && !sp.isInPowderSnow && !sp.wasInPowderSnow;
+        boolean house = dry && houseOn && GeyserConfig.TAN_STONE_HOUSE.get() && s.state != 0;
+        int heat = dry && radiatorOn && GeyserConfig.HEATING_TAN.get() ? RadiatorWarmth.heat(s.heat) : 0;
+        int bits = RadiatorWarmth.pack(house, heat, geo);
+        Integer had = TOLD.get(sp);
+        if (had != null && had == bits) return;
+        TOLD.put(sp, bits);
+        com.jeladastudios.ftsgeology.network.ModNetwork.CHANNEL.send(
+                net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> sp),
+                new com.jeladastudios.ftsgeology.network.TanWarmthPacket(bits));
     }
 
     /**
@@ -217,17 +286,24 @@ public final class ToughAsNailsTemperature {
      */
     static Object geothermal(Player p, Object in, Object[] levels) {
         if (!(p instanceof ServerPlayer sp) || !sp.server.isSameThread()) return in;
-        if (!GeyserConfig.TAN_GEOTHERMAL.get()) return in;
-        if (sp.isSpectator() || sp.isOnFire() || sp.isInPowderSnow || sp.wasInPowderSnow) return in;
+        boolean geo = GeyserConfig.TAN_GEOTHERMAL.get()
+                && !sp.isSpectator() && !sp.isOnFire() && !sp.isInPowderSnow && !sp.wasInPowderSnow && geothermalAt(sp);
+        // Asked whatever the level, so the thermometer is told of the ground on a warm day too.
+        tell(sp, geo);
         int ord = ((Enum<?>) in).ordinal();
-        if (ord >= StoneShelter.WARM) return in;
+        if (!geo || ord >= StoneShelter.WARM) return in;
+        return levels[ord + 1];
+    }
+
+    /** Whether the ground warms a player now, asked of {@link #geothermalNear} once in {@link #GEO_KEEP} ticks. */
+    private static boolean geothermalAt(ServerPlayer sp) {
         long now = sp.server.getTickCount();
-        long[] g = GEO.computeIfAbsent(p, k -> new long[]{Long.MIN_VALUE / 2, 0});
+        long[] g = GEO.computeIfAbsent(sp, k -> new long[]{Long.MIN_VALUE / 2, 0});
         if (now - g[0] >= GEO_KEEP) {
             g[0] = now;
             g[1] = geothermalNear(sp.serverLevel(), sp.blockPosition()) ? 1 : 0;
         }
-        return g[1] == 1 ? levels[ord + 1] : in;
+        return g[1] == 1;
     }
 
     /** How far round a player a steam vent, a mud pot or a block geyser's cone warms, blocks across (two up or down). */

@@ -37,12 +37,13 @@ class RadiatorWarmthTest {
     }
 
     @Test
-    void warmsOnlyBelowNeutralAndNeverPastWarm() {
+    void warmsBelowWarmAndNeverPastIt() {
         assertEquals(COLD, RadiatorWarmth.warm(ICY, 1));
         assertEquals(NEUTRAL, RadiatorWarmth.warm(ICY, 2));
         assertEquals(NEUTRAL, RadiatorWarmth.warm(COLD, 1));
         assertEquals(WARM, RadiatorWarmth.warm(COLD, 2));
-        assertEquals(NEUTRAL, RadiatorWarmth.warm(NEUTRAL, 2));
+        assertEquals(WARM, RadiatorWarmth.warm(NEUTRAL, 1));
+        assertEquals(WARM, RadiatorWarmth.warm(NEUTRAL, 2));
         assertEquals(WARM, RadiatorWarmth.warm(WARM, 2));
         assertEquals(HOT, RadiatorWarmth.warm(HOT, 1));
         // No heat, or heat out of range, clamps.
@@ -60,10 +61,10 @@ class RadiatorWarmthTest {
         assertEquals(NEUTRAL, RadiatorWarmth.warm(StoneShelter.towardNeutral(ICY), 1));
         // Icy, no house, ample: two steps.
         assertEquals(NEUTRAL, RadiatorWarmth.warm(ICY, 2));
-        // Cold, tuff house: already neutral, the radiators add nothing.
-        assertEquals(NEUTRAL, RadiatorWarmth.warm(StoneShelter.towardNeutral(COLD), 2));
-        // Warm and hot places: the house cools, the radiators never warm past it.
-        assertEquals(NEUTRAL, RadiatorWarmth.warm(StoneShelter.towardNeutral(WARM), 2));
+        // Cold, tuff house: neutral, and the radiators make the room warm (round 278: they had added nothing).
+        assertEquals(WARM, RadiatorWarmth.warm(StoneShelter.towardNeutral(COLD), 1));
+        // Warm and hot places: the house cools, the radiators never warm past warm.
+        assertEquals(WARM, RadiatorWarmth.warm(StoneShelter.towardNeutral(WARM), 2));
         assertEquals(WARM, RadiatorWarmth.warm(StoneShelter.towardNeutral(HOT), 2));
         for (int level = ICY; level <= HOT; level++) {
             for (int heat = 0; heat <= 2; heat++) {
@@ -165,5 +166,29 @@ class RadiatorWarmthTest {
         assertFalse(RadiatorWarmth.clear(g, 0, 0, 0, 2, 0, 0, true));
         assertTrue(RadiatorWarmth.clear(g, 0, 0, 0, 0, 0, 0, false));
         assertTrue(RadiatorWarmth.clear(g, 0, 0, 0, 0, 0, 0, true));
+    }
+
+    @Test
+    void thermometerShowsWhatThePlayerModifiersGive() {
+        assertEquals(0, RadiatorWarmth.pack(false, 0, false));
+        // Nothing packed: the place as it is.
+        for (int l = ICY; l <= HOT; l++) assertEquals(l, RadiatorWarmth.shown(l, 0));
+        // A tuff house on a cold night is neutral, and ample heat then makes the room warm (it had stayed neutral).
+        int houseAmple = RadiatorWarmth.pack(true, 2, false);
+        assertEquals(WARM, RadiatorWarmth.shown(COLD, houseAmple));
+        assertEquals(WARM, RadiatorWarmth.shown(ICY, houseAmple));
+        // The house cools a hot place a step; the radiators never add to warm or hot.
+        assertEquals(WARM, RadiatorWarmth.shown(HOT, houseAmple));
+        // The ground alone: one step, warm at the most.
+        int geo = RadiatorWarmth.pack(false, 0, true);
+        assertEquals(WARM, RadiatorWarmth.shown(NEUTRAL, geo));
+        assertEquals(NEUTRAL, RadiatorWarmth.shown(COLD, geo));
+        assertEquals(WARM, RadiatorWarmth.shown(WARM, geo));
+        assertEquals(HOT, RadiatorWarmth.shown(HOT, geo));
+        // All three never pass warm.
+        assertEquals(WARM, RadiatorWarmth.shown(NEUTRAL, RadiatorWarmth.pack(true, 2, true)));
+        // Heat out of range packs clamped and fits a byte.
+        assertEquals(RadiatorWarmth.pack(false, 2, false), RadiatorWarmth.pack(false, 9, false));
+        assertTrue(RadiatorWarmth.pack(true, 2, true) < 256);
     }
 }

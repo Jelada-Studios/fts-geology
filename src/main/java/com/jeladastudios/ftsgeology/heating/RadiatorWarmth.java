@@ -16,11 +16,12 @@ import com.jeladastudios.ftsgeology.weather.StoneShelter;
  *
  * <p>The rule. A player standing in a closed room (the stone house's own look round,
  * {@code StoneShelter.Tally.enclosed()}) with a hot radiator within {@code heatingWarmthReach} blocks that the player can see ({@link #sees}) is
- * one step warmer, two when the radiator's exchanger has heat to spare ({@link #warm}). Only while it is colder than
- * neutral, and never past warm: a heated room carries a cold player through the winter and never makes anyone hot.
- * The modifier runs after the stone house, so an icy night in a tuff house with ample heat comes to warm: the house
- * takes icy to cold, the radiators cold to warm, three steps in all. In a cold place a tuff house alone already gives
- * neutral, and the radiators add nothing to that, since neutral is as good as it gets.</p>
+ * one step warmer, two when the radiator's exchanger has heat to spare ({@link #warm}), and never past warm: a heated
+ * room carries a cold player through the winter and never makes anyone hot. A room already at neutral is warmed one
+ * step, to warm, as a room with a heater on is warm whatever the weather (round 278: a tuff house had taken a cold
+ * night to neutral first, the radiators then gave nothing, and the room felt as if it were not heated at all). The
+ * modifier runs after the stone house, so an icy night in a tuff house with ample heat comes to warm: the house takes
+ * icy to cold, the radiators cold to warm, three steps in all.</p>
  *
  * <p>"Can see" keeps a radiator in the next room, or behind a one-block wall, from warming this one: the radiator index
  * is a box and knows nothing of walls. A straight line from the player's feet or head to the radiator, or to the cell
@@ -38,13 +39,35 @@ public final class RadiatorWarmth {
 
     /**
      * Tough As Nails' level in a room kept by radiators of heat {@code heat} (1 hot, 2 with heat to spare, 0 none):
-     * that many steps warmer while it is colder than neutral, warm at the most; a level at neutral or above, or no
-     * heat, is left as it is.
+     * that many steps warmer, warm at the most; a level at warm or above, or no heat, is left as it is.
      */
     public static int warm(int level, int heat) {
         int steps = Math.max(0, Math.min(MOST, heat));
-        if (steps == 0 || level >= StoneShelter.NEUTRAL) return level;
+        if (steps == 0 || level >= StoneShelter.WARM) return level;
         return Math.min(StoneShelter.WARM, level + steps);
+    }
+
+    /** The parts of a packed warmth ({@link #pack}): the stone house, the heated room's heat (two bits), the ground. */
+    public static final int HOUSE_BIT = 1, HEAT_SHIFT = 1, GEO_BIT = 8;
+
+    /**
+     * What warms a player by our hand, packed for the client's thermometer (round 278): the stone house eases the
+     * level, {@code heat} (0 to 2) is the heated room's, {@code geo} the geothermal ground's step.
+     */
+    public static int pack(boolean house, int heat, boolean geo) {
+        return (house ? HOUSE_BIT : 0) | (Math.max(0, Math.min(MOST, heat)) << HEAT_SHIFT) | (geo ? GEO_BIT : 0);
+    }
+
+    /**
+     * Tough As Nails' level with a packed warmth laid on it, in the order the server's player modifiers take them: the
+     * stone house one step toward neutral, then the heated room ({@link #warm}), then the geothermal ground one step
+     * warmer while under warm. The thermometer in the player's hand shows this.
+     */
+    public static int shown(int level, int bits) {
+        if ((bits & HOUSE_BIT) != 0 && level != StoneShelter.NEUTRAL) level = StoneShelter.towardNeutral(level);
+        level = warm(level, (bits >> HEAT_SHIFT) & 3);
+        if ((bits & GEO_BIT) != 0 && level < StoneShelter.WARM) level++;
+        return level;
     }
 
     /**

@@ -236,6 +236,10 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         long now = server.getGameTime();
         if (now % 10L != 0L) return;
 
+        // Its steam and hot ground keep the snow off the mound and round the vent (round 278), once in five seconds,
+        // the cores spread over the five seconds.
+        if (now % 100L == Math.floorMod(pos.getX() + pos.getZ(), 10) * 10L) thawRound(server, pos);
+
         if (be.phase == Phase.PRESSURIZING) {
             BlockPos mouth = be.cachedMouth(server, pos);
             boolean open = SteamScald.enabled() && !be.drawnSilent && be.openForScald(server, pos, mouth);
@@ -250,6 +254,23 @@ public class GeyserCoreBlockEntity extends BlockEntity {
             be.setChanged();
         }
         be.tickColumnScald(server, pos, now);
+    }
+
+    /**
+     * How far across from its vent a geyser keeps the ground clear of snow and ice, blocks (the same reach as no snow
+     * falls there, see mixin/BiomeHeatMixin), and the columns it looks at each time.
+     */
+    public static final int THAW_REACH = 8;
+    static final int THAW_COLUMNS = 32;
+
+    /**
+     * The snow and ice on the ground round the vent melt (round 278): {@link #THAW_COLUMNS} columns at random within
+     * {@link #THAW_REACH}, so a mound snowed over before the geyser woke, or before this, is clear in a minute or two.
+     * The vent rises over the core, so the core's column stands for it. Nothing where the ground is still loading.
+     */
+    private static void thawRound(ServerLevel level, BlockPos pos) {
+        if (!com.jeladastudios.ftsgeology.util.Loaded.near(level, pos.getX(), pos.getZ(), THAW_REACH + 1)) return;
+        com.jeladastudios.ftsgeology.util.Thaw.surface(level, pos.getX(), pos.getZ(), THAW_REACH, THAW_COLUMNS, level.random);
     }
 
     private boolean openForScald(ServerLevel level, BlockPos core, BlockPos mouth) {
