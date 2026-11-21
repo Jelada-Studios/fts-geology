@@ -135,6 +135,12 @@ public final class DhRefreshQueue {
         BOXES.clear();
     }
 
+    /** For the report: chunks asked for and refused since the game started, boxes waiting; it resets nothing. */
+    public static String reportLine() {
+        return sent + " changed chunks sent, " + BOXES.size() + " boxes waiting, " + DhChunkRefresh.refusedTotal()
+                + " refused (since the game started)";
+    }
+
     /** For the log: chunks asked for since the server began, boxes waiting, and Distant Horizons' refusals since last told. */
     public static String summary() {
         return sent + " changed chunks sent to Distant Horizons, " + BOXES.size() + " boxes waiting, "

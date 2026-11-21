@@ -210,7 +210,9 @@ public final class RetrogenHandler {
     public static void onServerTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {
         if (event.getServer() == null) return;
         // Retrogen places features by the river network, so it waits for a square rather than read it as empty.
+        long t0 = System.nanoTime();
         com.jeladastudios.ftsgeology.hydrology.RiverNetwork.mayWait(() -> retrogenTick(event));
+        com.jeladastudios.ftsgeology.util.ServerReport.add(com.jeladastudios.ftsgeology.util.ServerReport.Part.RETROGEN, t0);
     }
 
     private static void retrogenTick(net.neoforged.neoforge.event.tick.ServerTickEvent.Post event) {

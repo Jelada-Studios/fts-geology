@@ -167,6 +167,16 @@ public final class RiverRepair {
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
         if (event.getServer() == null) return;
+        long t0 = System.nanoTime();
+        try {
+            tick(event);
+        } finally {
+            com.jeladastudios.ftsgeology.util.ServerReport.add(com.jeladastudios.ftsgeology.util.ServerReport.Part.RIVERS, t0);
+        }
+    }
+
+    private static void tick(ServerTickEvent.Post event) {
+
         MinecraftServer server = event.getServer();
         ServerLevel level = server.overworld();
         if (level == null || !enabled(level)) return;

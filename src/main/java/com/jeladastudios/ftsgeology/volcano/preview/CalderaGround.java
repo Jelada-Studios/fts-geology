@@ -357,7 +357,17 @@ public final class CalderaGround {
 
     @SubscribeEvent
     public static void onLevelTick(TickEvent.LevelTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
+        if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel)) return;
+        long t0 = System.nanoTime();
+        try {
+            tick(event);
+        } finally {
+            com.jeladastudios.ftsgeology.util.ServerReport.add(com.jeladastudios.ftsgeology.util.ServerReport.Part.SCENES, t0);
+        }
+    }
+
+    private static void tick(TickEvent.LevelTickEvent event) {
+        if (!(event.level instanceof ServerLevel level)) return;
         Job job = JOBS.get(level);
         if (job == null) return;
         // The worker gave up: the rest a little at a time here.

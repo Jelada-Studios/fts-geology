@@ -52,7 +52,7 @@ public final class CalderaPreview {
                     }
                     // Yellowstone is the overworld's, wherever the command is given.
                     ServerLevel overworld = ctx.getSource().getServer().overworld();
-                    if (locked(ctx.getSource(), overworld)) return 0;
+                    if (locked(ctx.getSource(), overworld, true)) return 0;
                     BlockPos origin = begin(overworld, new BlockPos(site.x(), 0, site.z()), 0,
                             yellowstoneRing(site)[0], yellowstoneRing(site)[1]);
                     VolcanicWinter.begin(overworld, origin, overworld.getGameTime() + EruptionProfile.CALDERA.ignition(), 1f);
@@ -120,7 +120,7 @@ public final class CalderaPreview {
 
     private static int plinianNearest(CommandSourceStack source, int seconds) {
         ServerLevel level = source.getLevel();
-        if (busy(source, level)) return 0;
+        if (busy(source, level) || locked(source, level, true)) return 0;
         BlockPos from = BlockPos.containing(source.getPosition());
         source.sendSuccess(() -> Component.translatable("command.fts_geology.plinian.searching")
                 .withStyle(net.minecraft.ChatFormatting.GRAY), false);
@@ -152,7 +152,7 @@ public final class CalderaPreview {
     private static BlockPos plinianAt(CommandSourceStack source, BlockPos at, int ventY, int seconds, boolean blast,
                                       com.jeladastudios.ftsgeology.volcano.VolcanoField.Site site) {
         ServerLevel level = source.getLevel();
-        if (busy(source, level)) return null;
+        if (busy(source, level) || locked(source, level, true)) return null;
         BlockPos origin = beginPlinian(level, at, ventY, seconds, blast, site);
         source.sendSuccess(() -> Component.translatable("command.fts_geology.plinian.start",
                 origin.getX(), origin.getY(), origin.getZ()), false);
@@ -179,6 +179,7 @@ public final class CalderaPreview {
         BlockPos origin = beginPlinian(level, summit, summit.getY(), 0, blast, null, false);
         // A volcano's own: only the server console stops it, and nothing cuts it off (naturalLive).
         LiveEruption.markNatural(level, ACTIVE.get(level));
+        com.jeladastudios.ftsgeology.util.ServerReport.event("plinian_natural_begun", "at", origin, "blast", blast);
         // Its own lesser winter (its scene called off calls the winter off with it, as Yellowstone's).
         VolcanicWinter.beginPlinian(level, origin, level.getGameTime() + EruptionProfile.PLINIAN.ignition());
         GeysersMod.LOGGER.info("Plinian eruption of the volcano at {}", origin);
@@ -253,7 +254,26 @@ public final class CalderaPreview {
      * its scene not resumed yet): no second one begins beside it.
      */
     public static boolean sceneLive(ServerLevel level) {
-        return running(level) || LiveEruption.live(level) != null;
+        return running(level) || LiveEruption.live(level) != null
+                || (ACTIVE.get(level) == null && !CHECKED.contains(level) && CalderaAftermath.pending(level));
+    }
+
+    /** When a volcano's own Plinian eruption last waited, rumbling, for another scene to end (game tick), by level. */
+    private static final Map<ServerLevel, Long> WAITING = new HashMap<>();
+
+    /**
+     * A volcano's own Plinian eruption is due and waiting for the scene running in {@code level} to end (told each
+     * second it waits): until it has begun, no player starts another scene there, so none keeps it from going off.
+     */
+    public static void naturalWaiting(ServerLevel level) {
+        WAITING.put(level, level.getGameTime());
+    }
+
+    /** Whether a volcano's own Plinian eruption runs in the level, or waits to begin there (told in the last 3 s). */
+    private static boolean naturalClaims(ServerLevel level) {
+        if (naturalLive(level)) return true;
+        Long at = WAITING.get(level);
+        return at != null && level.getGameTime() - at <= 60;
     }
 
     /**
@@ -269,7 +289,17 @@ public final class CalderaPreview {
      * told so, unless it comes from the server console.
      */
     private static boolean locked(CommandSourceStack source, ServerLevel level) {
-        if (!naturalLive(level) || com.jeladastudios.ftsgeology.command.CommandAccess.console(source)) return false;
+        return locked(source, level, false);
+    }
+
+    /**
+     * The same; {@code starting} for a command that would begin a scene, refused too while a volcano's own Plinian
+     * eruption waits to begin (a scene being stopped is let go: that is the way it waits for).
+     */
+    private static boolean locked(CommandSourceStack source, ServerLevel level, boolean starting) {
+        if (!(starting ? naturalClaims(level) : naturalLive(level))
+                || com.jeladastudios.ftsgeology.command.CommandAccess.console(source)) return false;
+        com.jeladastudios.ftsgeology.util.ServerReport.event("plinian_stop_refused", "by", source.getTextName());
         source.sendFailure(Component.translatable("command.fts_geology.plinian.locked"));
         return true;
     }
@@ -308,7 +338,7 @@ public final class CalderaPreview {
     }
 
     private static int start(CommandSourceStack source, BlockPos at, int seconds) {
-        if (locked(source, source.getLevel())) return 0;
+        if (locked(source, source.getLevel(), true)) return 0;
         BlockPos origin = begin(source.getLevel(), at, seconds);
         source.sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.start",
                 origin.getX(), origin.getY(), origin.getZ()), false);
@@ -361,6 +391,8 @@ public final class CalderaPreview {
                 BombMarks.of(level), kind, Math.max(0, ventDrop));
         EruptionProfile profile = packet.profile();
         CalderaPreviewPacket old = ACTIVE.put(level, packet);
+        com.jeladastudios.ftsgeology.util.ServerReport.event("scene_begun", "kind", kind, "at", origin, "secondsIn", seconds,
+                "dimension", level.dimension().location(), "cutOff", old != null && level.getGameTime() - old.startTick() < old.profile().duration());
         if (old != null) {
             // One cut off by this one is let go as a stopped one is: no aftermath, nothing to take up again.
             if (level.getGameTime() - old.startTick() < old.profile().duration()) {
@@ -406,6 +438,7 @@ public final class CalderaPreview {
         if (locked(source, level)) return 0;
         CalderaPreviewPacket was = ACTIVE.remove(level);
         LiveEruption.end(level, null);
+        com.jeladastudios.ftsgeology.util.ServerReport.event("scene_stopped", "by", source.getTextName(), "kind", was == null ? "none" : was.kind());
         if (was != null) {
             // Only one still going: an eruption that has run its course keeps its aftermath.
             if (level.getGameTime() - was.startTick() < was.profile().duration()) {
@@ -431,6 +464,7 @@ public final class CalderaPreview {
     public static void onServerStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
         ACTIVE.clear();
         CHECKED.clear();
+        WAITING.clear();
         STRUCK.clear();
         TAKEN_UP.clear();
         BOMBS.clear();
@@ -522,7 +556,17 @@ public final class CalderaPreview {
      */
     @SubscribeEvent
     public static void onLevelTick(net.minecraftforge.event.TickEvent.LevelTickEvent event) {
-        if (event.phase != net.minecraftforge.event.TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
+        if (event.phase != net.minecraftforge.event.TickEvent.Phase.END || !(event.level instanceof ServerLevel)) return;
+        long t0 = System.nanoTime();
+        try {
+            tick(event);
+        } finally {
+            com.jeladastudios.ftsgeology.util.ServerReport.add(com.jeladastudios.ftsgeology.util.ServerReport.Part.SCENES, t0);
+        }
+    }
+
+    private static void tick(net.minecraftforge.event.TickEvent.LevelTickEvent event) {
+        if (!(event.level instanceof ServerLevel level)) return;
         CalderaPreviewPacket scene = ACTIVE.get(level);
         if (scene == null && CHECKED.add(level)) {
             // An eruption the server stopped in the middle of (kept with the world): taken up again where it is.
@@ -554,8 +598,10 @@ public final class CalderaPreview {
         if (seconds >= profile.duration() / 20.0) {
             CalderaGround.forget(level);
             CalderaAftermath.handOver(level, scene, CalderaFallout.partly(scene));
-            GeysersMod.LOGGER.info("Caldera eruption at {} over: {}; {}", scene.origin(), CalderaFallout.summary(scene),
+            String fallout = CalderaFallout.summary(scene);
+            GeysersMod.LOGGER.info("Caldera eruption at {} over: {}; {}", scene.origin(), fallout,
                     CalderaVillages.summary(scene));
+            com.jeladastudios.ftsgeology.util.ServerReport.event("scene_over", "kind", scene.kind(), "at", scene.origin(), "fallout", fallout);
             CalderaVillages.forget(level, scene);
             let(scene);
             ACTIVE.remove(level);

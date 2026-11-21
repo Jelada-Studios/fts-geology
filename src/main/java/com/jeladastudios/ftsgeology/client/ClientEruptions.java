@@ -58,6 +58,14 @@ public final class ClientEruptions {
     private static final double DRAW_RANGE = 1100.0;
 
     private static final Map<BlockPos, Active> ACTIVE = new HashMap<>();
+
+    /** Whether a small eruption is going off in sight now (for ClientReport). */
+    static boolean anyErupting() {
+        for (Active a : ACTIVE.values()) {
+            if (a.state().phase() == 2) return true;
+        }
+        return false;
+    }
     /** The world the eruptions held were heard in: another one (a portal, a respawn elsewhere) starts with none. */
     private static ClientLevel heardIn;
 

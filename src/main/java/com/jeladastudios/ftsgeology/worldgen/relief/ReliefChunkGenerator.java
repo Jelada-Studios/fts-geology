@@ -49,6 +49,8 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
     private static final Aquifer.FluidStatus DEEP_LAVA = new Aquifer.FluidStatus(-54, Blocks.LAVA.defaultBlockState());
 
     private static final LongAdder CHUNKS = new LongAdder(), NANOS = new LongAdder();
+    /** The same, never reset (ServerReport reads them). */
+    private static final LongAdder ALL_CHUNKS = new LongAdder(), ALL_NANOS = new LongAdder();
 
     public ReliefChunkGenerator(BiomeSource biomes, Holder<NoiseGeneratorSettings> settings) {
         super(biomes, settings);
@@ -537,8 +539,11 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
                 else surface.update(dx, t, dz, stone);
             }
         }
-        NANOS.add(System.nanoTime() - t0);
+        long took = System.nanoTime() - t0;
+        NANOS.add(took);
         CHUNKS.increment();
+        ALL_NANOS.add(took);
+        ALL_CHUNKS.increment();
         if (CHUNKS.sum() % 5000 == 0) com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info("Relief: {}", summary());
         return chunk;
     }
@@ -654,6 +659,15 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         CARVE_NANOS.reset();
         GEOLOGY_NANOS.reset();
         return s;
+    }
+
+    /** Relief chunks filled since the game started, and the time spent filling them, ns: read only (ServerReport). */
+    public static long chunksMade() {
+        return ALL_CHUNKS.sum();
+    }
+
+    public static long fillNanos() {
+        return ALL_NANOS.sum();
     }
 
     public static String summary() {

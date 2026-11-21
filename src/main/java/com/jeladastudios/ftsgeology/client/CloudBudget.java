@@ -41,6 +41,11 @@ public final class CloudBudget {
     private static int frames;
     private static long lastMove;
 
+    /** The clouds' GPU time a frame at the last look, ms; 0 unmeasured (eruptionCloudBudget 0). For ClientReport. */
+    static double lastMs() {
+        return lastMs;
+    }
+
     /** The share of the quality's size to draw the picture at now, 0.5 to 1. */
     public static double scale() {
         return budget() > 0 && supported() ? scale : 1;
@@ -121,6 +126,7 @@ public final class CloudBudget {
         scale = 1;
         pending = 0;
         frames = 0;
+        lastMs = 0;
     }
 
     /**

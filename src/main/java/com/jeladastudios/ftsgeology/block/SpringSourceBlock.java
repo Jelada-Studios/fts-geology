@@ -60,6 +60,10 @@ public class SpringSourceBlock extends BaseEntityBlock {
                                                                   BlockEntityType<T> type) {
         if (level.isClientSide) return null;
         return createTickerHelper(type, ModBlockEntities.SPRING_SOURCE.get(),
-                SpringSourceBlockEntity::serverTick);
+                (l, p, st, be) -> {
+                    long t0 = System.nanoTime();
+                    SpringSourceBlockEntity.serverTick(l, p, st, be);
+                    com.jeladastudios.ftsgeology.util.ServerReport.add(com.jeladastudios.ftsgeology.util.ServerReport.Part.SPRINGS, t0);
+                });
     }
 }

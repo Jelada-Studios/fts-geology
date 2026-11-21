@@ -245,6 +245,7 @@ public final class YellowstoneUnrest {
         VolcanicWinter.begin(level, origin, level.getGameTime() + EruptionProfile.CALDERA.ignition(), 1f);
         tell(level, Component.translatable("message.fts_geology.yellowstone.erupting"));
         GeysersMod.LOGGER.info("Yellowstone erupts at {}", origin);
+        com.jeladastudios.ftsgeology.util.ServerReport.event("yellowstone_erupts", "at", origin);
     }
 
     private static void tell(ServerLevel level, Component message) {

@@ -31,7 +31,7 @@ public final class ModNetwork {
 
     private ModNetwork() {}
 
-    private static final String VERSION = "25";
+    private static final String VERSION = "26";
 
     /** Registers every packet, on the mod bus. */
     public static void register(RegisterPayloadHandlersEvent event) {
@@ -56,6 +56,8 @@ public final class ModNetwork {
         r.playToClient(VolcanicWinterPacket.TYPE, VolcanicWinterPacket.STREAM_CODEC, VolcanicWinterPacket::handle);
         r.playToClient(VolcanoBombPacket.TYPE, VolcanoBombPacket.STREAM_CODEC, VolcanoBombPacket::handle);
         r.playToClient(TanWarmthPacket.TYPE, TanWarmthPacket.STREAM_CODEC, TanWarmthPacket::handle);
+        r.playToClient(ReportPacket.TYPE, ReportPacket.STREAM_CODEC, ReportPacket::handle);
+        r.playToServer(ClientReportPacket.TYPE, ClientReportPacket.STREAM_CODEC, ClientReportPacket::handle);
     }
 
     /**

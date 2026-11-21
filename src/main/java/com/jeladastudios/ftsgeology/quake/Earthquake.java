@@ -545,11 +545,13 @@ public final class Earthquake {
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
         if (event.getServer() == null) return;
+        long t0 = System.nanoTime();
         applyPending(event);
         deliverNews(event.getServer());
         FeltShaking.tick(event.getServer());
         Aftershocks.tick(event.getServer());
         tickAmbient(event);
+        com.jeladastudios.ftsgeology.util.ServerReport.add(com.jeladastudios.ftsgeology.util.ServerReport.Part.QUAKES, t0);
     }
 
     private static void applyPending(ServerTickEvent.Post event) {
