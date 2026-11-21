@@ -5,6 +5,7 @@ import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.heating.RadiatorBlock;
 import com.jeladastudios.ftsgeology.heating.RadiatorIndex;
 import com.jeladastudios.ftsgeology.heating.RadiatorWarmth;
+import com.jeladastudios.ftsgeology.hydrology.WinterGreenhouse;
 import com.jeladastudios.ftsgeology.util.Loaded;
 import com.jeladastudios.ftsgeology.volcano.preview.VolcanicWinter;
 import com.jeladastudios.ftsgeology.volcano.preview.WinterGate;
@@ -181,6 +182,80 @@ public final class ToughAsNailsTemperature {
         }
         registerWinter(helper, found.levels());
         registerRadiator(helper, modifier, found.levels());
+        registerGeothermal(helper, modifier, found.levels());
+    }
+
+    /**
+     * Puts the geothermal ground among Tough As Nails' player modifiers, after the heated room (round 278). On its own,
+     * so that the others stay if this fails.
+     */
+    private static void registerGeothermal(Class<?> helper, Class<?> modifier, Object[] levels) {
+        try {
+            Object warm = proxy(modifier, "fts_geology geothermal", "Geothermal warmth",
+                    args -> geothermal((Player) args[0], args[1], levels));
+            helper.getMethod("registerPlayerTemperatureModifier", modifier).invoke(null, warm);
+            GeysersMod.LOGGER.info("Tough As Nails: geysers and hot springs warm those near them");
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            GeysersMod.LOGGER.warn("Tough As Nails' player temperature was not found as expected; geysers and springs will not warm players: {}",
+                    e.toString());
+        }
+    }
+
+    /** How far across from a geyser's vent its steam and hot ground warm a player, blocks. */
+    static final int GEYSER_REACH = 12;
+    /** Ticks a player's geothermal answer is kept. */
+    static final int GEO_KEEP = 20;
+    /** Each player's last geothermal answer: {game tick asked, 1 warm or 0}. Server thread only. */
+    private static final Map<Player, long[]> GEO = new WeakHashMap<>();
+
+    /**
+     * The geothermal player modifier (round 278, {@code tanGeothermalWarmth}): one step warmer, never past warm, near a
+     * loaded geyser (within {@link #GEYSER_REACH} across of its vent) or a warm hot spring's bed (its pool and round it,
+     * {@link WinterGreenhouse#bedNear}), outdoors too, as Yellowstone's basins steam on a winter's day. Soaking in the
+     * pool counts: a hot spring is no cold bath. Not while burning, in powder snow, or a spectator. Map lookups only,
+     * once a second for each player.
+     */
+    static Object geothermal(Player p, Object in, Object[] levels) {
+        if (!(p instanceof ServerPlayer sp) || !sp.server.isSameThread()) return in;
+        if (!GeyserConfig.TAN_GEOTHERMAL.get()) return in;
+        if (sp.isSpectator() || sp.isOnFire() || sp.isInPowderSnow || sp.wasInPowderSnow) return in;
+        int ord = ((Enum<?>) in).ordinal();
+        if (ord >= StoneShelter.WARM) return in;
+        long now = sp.server.getTickCount();
+        long[] g = GEO.computeIfAbsent(p, k -> new long[]{Long.MIN_VALUE / 2, 0});
+        if (now - g[0] >= GEO_KEEP) {
+            g[0] = now;
+            g[1] = geothermalNear(sp.serverLevel(), sp.blockPosition()) ? 1 : 0;
+        }
+        return g[1] == 1 ? levels[ord + 1] : in;
+    }
+
+    /** How far round a player a steam vent, a mud pot or a block geyser's cone warms, blocks across (two up or down). */
+    static final int VENT_REACH = 4;
+
+    /**
+     * Whether a geyser, a warm hot spring's bed, or a steam vent, mud pot or block geyser near by warms the ground at a
+     * player's feet. The first two from their maps; the vents by a look over the blocks round the feet (about 400
+     * reads, once a second, only where the maps found nothing and the ground is loaded). They are not put in Tough As
+     * Nails' own heater tag: a tagged block with no lit state heats always, a step past warm in a hot place.
+     */
+    static boolean geothermalNear(ServerLevel level, BlockPos feet) {
+        if (com.jeladastudios.ftsgeology.blockentity.GeyserCoreBlockEntity.anyWithin(level, feet.getX(), feet.getZ(), GEYSER_REACH)
+                || WinterGreenhouse.bedNear(level, feet)) return true;
+        if (!Loaded.near(level, feet.getX(), feet.getZ(), VENT_REACH + 1)) return false;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dy = -2; dy <= 2; dy++) {
+            for (int dx = -VENT_REACH; dx <= VENT_REACH; dx++) {
+                for (int dz = -VENT_REACH; dz <= VENT_REACH; dz++) {
+                    BlockState s = level.getBlockState(m.set(feet.getX() + dx, feet.getY() + dy, feet.getZ() + dz));
+                    reads++;
+                    if (s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.STEAM_VENT.get())
+                            || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.MUD_POT.get())
+                            || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.GEYSER_NOZZLE.get())) return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -425,14 +500,7 @@ public final class ToughAsNailsTemperature {
      * fences and plants do not.
      */
     static boolean closes(BlockState s, BlockGetter level, BlockPos p) {
-        if (s.isAir()) return false;
-        Block b = s.getBlock();
-        if (b instanceof RadiatorBlock) return true;
-        if (b instanceof DoorBlock || b instanceof TrapDoorBlock || b instanceof FenceGateBlock) {
-            return !s.hasProperty(BlockStateProperties.OPEN) || !s.getValue(BlockStateProperties.OPEN);
-        }
-        if (b instanceof SlabBlock || b instanceof StairBlock || b instanceof WallBlock || b instanceof IronBarsBlock) return true;
-        return s.isCollisionShapeFullBlock(level, p);
+        return com.jeladastudios.ftsgeology.heating.RoomCells.closes(s, level, p);
     }
 
     /**
@@ -485,6 +553,9 @@ public final class ToughAsNailsTemperature {
                 src.sendSuccess(() -> Component.translatable("command.fts_geology.tan.radiator", count, warmReach,
                         Component.translatable("command.fts_geology.tan.radiator." + warm)), false);
             }
+            String geo = !GeyserConfig.TAN_GEOTHERMAL.get() ? "off" : geothermalNear(level, feet) ? "near" : "none";
+            src.sendSuccess(() -> Component.translatable("command.fts_geology.tan.geothermal",
+                    Component.translatable("command.fts_geology.tan.geothermal." + geo)), false);
             Component air = levelName(a.atPos().invoke(null, level, feet));
             if (player != null) {
                 Object data = a.data().invoke(null, player);

@@ -156,8 +156,29 @@ public final class HeatedCrops {
      * radiator within reach. Map lookups, none in a level without hot radiators. Server thread.
      */
     public static boolean keepsInSeason(ServerLevel level, BlockPos pos) {
-        return active() && GeyserConfig.HEATING_ENABLED.get() && !RadiatorIndex.isEmpty(level) && RadiatorIndex.warmsCrop(level, pos);
+        return active() && warmsCrop(level, pos);
     }
+
+    /**
+     * Whether a hot radiator keeps a crop warm, with or without Serene Seasons (a volcanic winter's slow-down asks this
+     * too): heating on, one within the crop's box ({@link RadiatorIndex#warmsCrop}) and in sight of the crop, so a
+     * field outside the heated room's wall is not kept. Index lookups, then a line or two of blocks. Server thread.
+     */
+    public static boolean warmsCrop(ServerLevel level, BlockPos pos) {
+        if (!GeyserConfig.HEATING_ENABLED.get() || !GeyserConfig.HEATING_GREENHOUSE.get() || RadiatorIndex.isEmpty(level)) return false;
+        int reach = GeyserConfig.HEATING_REACH.get();
+        List<RadiatorIndex.Hot> near = RadiatorIndex.hot(level, pos, reach, RadiatorIndex.CROP_BELOW, RadiatorIndex.CROP_ABOVE, SIGHTED);
+        if (near.isEmpty() || !com.jeladastudios.ftsgeology.util.Loaded.near(level, pos.getX(), pos.getZ(), reach)) return false;
+        // In sight of it (round 278): a field outside the heated room's wall is not in the room, however near.
+        for (RadiatorIndex.Hot h : near) {
+            if (RoomCells.keeps(level, pos, BlockPos.of(h.pos()))) return true;
+        }
+        return false;
+    }
+
+    /** Hot radiators near a crop whose line of sight is tried: all a crop's box holds in any room built (its order is
+     * heat first, so a cap would try a hotter room behind the wall before a cooler one in sight). */
+    static final int SIGHTED = 64;
 
     /**
      * The hook's question, asked only for a crop Serene Seasons found out of season: whether a hot radiator keeps it,
@@ -194,7 +215,8 @@ public final class HeatedCrops {
                 for (int dz = -reach; dz <= reach; dz++) {
                     // The radiator stands dy under the crop: from CROP_BELOW under it to CROP_ABOVE over it.
                     BlockState s = level.getBlockState(at.set(pos.getX() + dx, pos.getY() - dy, pos.getZ() + dz));
-                    if (s.getBlock() instanceof RadiatorBlock && s.getValue(RadiatorBlock.LIT)) return true;
+                    if (s.getBlock() instanceof RadiatorBlock && s.getValue(RadiatorBlock.LIT)
+                            && RoomCells.keeps(level, pos, at.immutable())) return true;
                 }
             }
         }
@@ -325,6 +347,7 @@ public final class HeatedCrops {
                             double boost, int reach, RandomSource rng) {
         if (!outOfSeason(level, pos, s)) return 0;
         if (WinterGreenhouse.bedTends(level, pos, s, onTop)) return 0;
+        if (!warmsCrop(level, pos)) return 0;  // in the box but behind a wall
         int tenders = RadiatorIndex.tenders(level, pos, reach, RadiatorIndex.CROP_BELOW, RadiatorIndex.CROP_ABOVE);
         int ticks = HeatOutput.ticks(HeatOutput.tendChance(scale, tenders) * boost, rng.nextDouble(), MOST_TICKS);
         if (ticks <= 0) return 0;

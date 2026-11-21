@@ -168,5 +168,14 @@ public class HotSpringBlockEntity extends BlockEntity {
     /** Melts snow layers/blocks, ice, and powder snow within radius - a warm thawed patch ({@link com.jeladastudios.ftsgeology.util.Thaw#box}). */
     private static void thawAround(ServerLevel level, BlockPos center, int r) {
         com.jeladastudios.ftsgeology.util.Thaw.box(level, center, r, -1, 2);
+        // Out to the reach where its pool no longer freezes (BiomeHeatMixin): ice formed there before, in an older
+        // winter or from before this rule, is taken up a few cells at a time, as a radiator does it.
+        int reach = com.jeladastudios.ftsgeology.hydrology.WinterGreenhouse.REACH;
+        if (reach > r && com.jeladastudios.ftsgeology.util.Loaded.near(level, center.getX(), center.getZ(), reach + 1)) {
+            com.jeladastudios.ftsgeology.util.Thaw.sample(level, center, reach, -1, 2, POOL_SAMPLES, level.random);
+        }
     }
+
+    /** Cells of the wider pool looked at for ice every five seconds. */
+    private static final int POOL_SAMPLES = 16;
 }
