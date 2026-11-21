@@ -77,7 +77,7 @@ public final class WinterGreenhouse {
      * tick, never the blocks round the place, and needs no other mod.
      */
     public static boolean warms(ServerLevel level, BlockPos pos) {
-        if (GeyserConfig.HEATING_GREENHOUSE.get() && com.jeladastudios.ftsgeology.heating.RadiatorIndex.warmsCrop(level, pos)) return true;
+        if (com.jeladastudios.ftsgeology.heating.HeatedCrops.warmsCrop(level, pos)) return true;
         return bedWarms(level, pos);
     }
 
@@ -87,6 +87,14 @@ public final class WinterGreenhouse {
      */
     public static boolean bedWarms(ServerLevel level, BlockPos pos) {
         if (!GeyserConfig.HOT_SPRING_GREENHOUSE.get()) return false;
+        return bedNear(level, pos);
+    }
+
+    /**
+     * Whether a warm hot spring's bed reaches a place now, whatever the fields' setting: its pool does not freeze, and
+     * a player there is warmed (round 278). Server thread; the map the beds keep as they tick, no block read.
+     */
+    public static boolean bedNear(ServerLevel level, BlockPos pos) {
         Map<Long, Map<Long, Long>> chunks = BEDS.get(level);
         if (chunks == null) return false;
         long now = level.getGameTime();

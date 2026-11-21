@@ -1,6 +1,7 @@
 package com.jeladastudios.ftsgeology.mixin;
 
 import com.jeladastudios.ftsgeology.heating.RadiatorIndex;
+import com.jeladastudios.ftsgeology.hydrology.WinterGreenhouse;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.LevelReader;
@@ -34,7 +35,17 @@ public abstract class BiomeHeatMixin {
     @Inject(method = "shouldFreeze(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;Z)Z",
             at = @At("HEAD"), cancellable = true)
     private void fts_geology$noIceByRadiators(LevelReader level, BlockPos pos, boolean edge, CallbackInfoReturnable<Boolean> cir) {
-        if (fts_geology$heated(level, pos)) cir.setReturnValue(false);
+        if (fts_geology$heated(level, pos) || fts_geology$hotPool(level, pos)) cir.setReturnValue(false);
+    }
+
+    /**
+     * A hot spring's pool does not freeze (round 278): water within a warm bed's reach ({@link WinterGreenhouse#bedNear},
+     * eight blocks across, up to sixteen over the bed for a funnel's column) stays open in any winter, as the pools of
+     * Yellowstone steam through the snow. One map lookup; the bed's own thaw takes the ice that formed before.
+     */
+    @Unique
+    private static boolean fts_geology$hotPool(LevelReader level, BlockPos pos) {
+        return level instanceof ServerLevel sl && sl.getServer().isSameThread() && WinterGreenhouse.bedNear(sl, pos);
     }
 
     @Unique
