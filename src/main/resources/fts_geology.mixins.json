@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "WorldDimensionsMixin",
+    "SereneHeatedCropsMixin",
     "CreateOpenPipeMixin",
     "CreateHosePulleyMixin",
     "CreateBuriedPipeMixin",

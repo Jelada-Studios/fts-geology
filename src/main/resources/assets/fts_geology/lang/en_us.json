@@ -195,6 +195,7 @@
   "command.fts_geology.tan.unloaded": "The ground round %s is still loading: try again in a moment, or stand there.",
   "command.fts_geology.heating": "%1$s exchangers loaded, %2$s radiators held hot, %3$s walks and %4$s blocks read since the start",
   "command.fts_geology.heating.crops": "%s ticks given to out-of-season crops near hot radiators since the start",
+  "command.fts_geology.heating.crops_in_season": "Serene Seasons counts crops by a hot radiator as in season: they grow as in summer, take bone meal and are never broken (%s times since the start)",
   "command.fts_geology.tan.shelter": "Shelter at %s: roof %s of %s closed, walls %s of %s closed; volcanic stone %s of %s (%s%%, needs %s%%): %s",
   "command.fts_geology.tan.radiator": "Radiators: %1$s hot within %2$s blocks: %3$s",
   "command.fts_geology.tan.radiator.off": "switched off (heatingToughAsNails)",

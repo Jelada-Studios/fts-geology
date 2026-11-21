@@ -145,6 +145,9 @@ public final class WinterGreenhouse {
             if (!(s.getBlock() instanceof CropBlock crop) || crop.isMaxAge(s) || !within(bed, m)) continue;
             // A wide pool has several beds: the one placed first of those that reach a column tends it alone.
             if (!owner(level, bed, m)) continue;
+            // A heated room's crop Serene Seasons already grows at summer pace (the hook, round 278): not twice.
+            if (com.jeladastudios.ftsgeology.heating.HeatedCrops.hooked()
+                    && com.jeladastudios.ftsgeology.heating.HeatedCrops.keepsInSeason(level, m)) continue;
             BlockState field = chunk.getBlockState(m.set(x, y - 1, z));
             if (!(field.getBlock() instanceof FarmBlock) || field.getValue(FarmBlock.MOISTURE) == 0) continue;
             m.set(x, y, z);
