@@ -60,7 +60,8 @@ public final class CalderaDebris {
                 break;
             }
         }
-        if (near == null) return;
+        // Where the block cannot fly (its chunk not ticking entities) it is simply gone, as before.
+        if (near == null || !level.isPositionEntityTicking(at)) return;
         used++;
         double dx = at.getX() + 0.5 - ox, dz = at.getZ() + 0.5 - oz, d = Math.max(1, Math.hypot(dx, dz));
         double[] v = speed(rng.nextDouble(), rng.nextDouble());
@@ -144,14 +145,22 @@ public final class CalderaDebris {
             level.sendParticles(p, ParticleTypes.LARGE_SMOKE, true, x, y + 2, z, n, 2.0, 1.5, 2.0, 0.12);
         }
         level.playSound(null, landing, SoundEvents.GENERIC_EXPLODE, SoundSource.BLOCKS, 6.0f, 0.55f + rng.nextFloat() * 0.2f);
-        // The ground's top, thrown out: copies of the block it struck, for the crater takes the block itself.
-        BlockState ground = level.getBlockState(landing.below());
-        if (ground.isAir() || ground.hasBlockEntity() || !ground.isCollisionShapeFullBlock(level, landing.below())
-                || !ground.getFluidState().isEmpty()) return;
-        int throwN = (int) Math.round(4 + 14 * Math.min(1, size));
+        // The ground's top, thrown out: copies of the block it struck, for the crater takes the block itself. Natural
+        // ground only (soil, sand, gravel, snow, rock; no ore, nothing a player placed), so nothing worth having is
+        // made more of, and only where it can fly.
+        BlockPos below = landing.below();
+        BlockState ground = level.getBlockState(below);
+        if (!thrownGround(level, ground, below)) return;
         BlockPos from = landing.above();
-        if (!level.getBlockState(from).isAir()) return;
+        if (!level.getBlockState(from).isAir() || !level.isPositionEntityTicking(from)) return;
+        long now = level.getGameTime();
+        if (now != burstTick) {
+            burstTick = now;
+            burstUsed = 0;
+        }
+        int throwN = Math.min((int) Math.round(4 + 14 * Math.min(1, size)), BURST_PER_TICK - burstUsed);
         for (int i = 0; i < throwN; i++) {
+            burstUsed++;
             FallingBlockEntity f = FallingBlockEntity.fall(level, from, ground);
             f.dropItem = false;
             double a = rng.nextDouble() * Math.PI * 2, h = 0.25 + 0.55 * rng.nextDouble();
@@ -159,6 +168,19 @@ public final class CalderaDebris {
             f.setDeltaMovement(u[0] * h, 0.5 + 0.6 * rng.nextDouble(), u[1] * h);
             f.hurtMarked = true;
         }
+    }
+
+    /** Whether a bomb may throw copies of the ground it struck: natural ground, no ore, not a player's block. */
+    private static boolean thrownGround(ServerLevel level, BlockState g, BlockPos at) {
+        if (g.isAir() || g.hasBlockEntity() || !g.isCollisionShapeFullBlock(level, at) || !g.getFluidState().isEmpty()) return false;
+        if (g.is(net.minecraftforge.common.Tags.Blocks.ORES) || g.is(net.minecraftforge.common.Tags.Blocks.STORAGE_BLOCKS)) return false;
+        boolean natural = g.is(net.minecraft.tags.BlockTags.DIRT) || g.is(net.minecraft.tags.BlockTags.SAND)
+                || g.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD) || g.is(net.minecraft.world.level.block.Blocks.GRAVEL)
+                || g.is(net.minecraft.world.level.block.Blocks.SNOW_BLOCK) || g.is(net.minecraft.tags.BlockTags.TERRACOTTA)
+                || com.jeladastudios.ftsgeology.GeysersMod.MODID.equals(
+                        net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(g.getBlock()).getNamespace());
+        if (!natural) return false;
+        return !com.jeladastudios.ftsgeology.quake.PlayerBuilt.inChunk(level, at.getX() >> 4, at.getZ() >> 4).contains(at.asLong());
     }
 
     /** A place thrown blocks keep off (a filmed take's camera), {x, z}; null for none, as in play. */

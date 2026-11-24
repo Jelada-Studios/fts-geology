@@ -88,6 +88,12 @@ public final class YellowstoneSigns {
         FOUNTAINS.clear();
     }
 
+    /** The hollows still letting down and the vents' fountains stopped (the unrest is no longer running). */
+    static void quiet() {
+        if (!SINKING.isEmpty()) SINKING.clear();
+        if (!FOUNTAINS.isEmpty()) FOUNTAINS.clear();
+    }
+
     /** Sends particles to everyone within {@link #SEEN} blocks of them, as far as the game lets them be drawn. */
     static void show(ServerLevel level, net.minecraft.core.particles.ParticleOptions type, double x, double y, double z,
                      int n, double dx, double dy, double dz, double speed) {

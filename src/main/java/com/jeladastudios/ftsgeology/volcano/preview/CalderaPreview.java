@@ -722,8 +722,17 @@ public final class CalderaPreview {
                         if (s.isAir()) continue;
                         boolean leaves = s.is(net.minecraft.tags.BlockTags.LEAVES);
                         if (!leaves && !s.is(net.minecraft.tags.BlockTags.LOGS)) break;
-                        if (rng.nextFloat() < 0.6f && CalderaDebris.burst(level, m.immutable(), s, landing, rng)) continue;
-                        if (leaves) level.setBlock(m, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+                        // A player's timber and hedges only where the current takes players' builds (ALL).
+                        boolean built = own.contains(m.asLong());
+                        if (built && razes != CalderaFallout.Razes.ALL) break;
+                        if (rng.nextFloat() < 0.6f && CalderaDebris.burst(level, m.immutable(), s, landing, rng)) {
+                            if (built) com.jeladastudios.ftsgeology.quake.PlayerBuilt.unmark(level, m);
+                            continue;
+                        }
+                        if (leaves) {
+                            level.setBlock(m, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+                            if (built) com.jeladastudios.ftsgeology.quake.PlayerBuilt.unmark(level, m);
+                        }
                     }
                 }
                 // Down through the floors to the radius under where it struck (a roof's bomb takes the walls with it),
