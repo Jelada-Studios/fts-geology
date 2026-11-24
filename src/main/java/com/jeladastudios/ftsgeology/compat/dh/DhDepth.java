@@ -23,7 +23,7 @@ public final class DhDepth {
 
     private DhDepth() {}
 
-    private static Boolean present;
+    private static Boolean present, installed;
     private static boolean bound;
     /** The planes Distant Horizons last drew with, blocks, and when (System.nanoTime). */
     private static volatile float near, far;
@@ -44,8 +44,9 @@ public final class DhDepth {
 
     /** Whether Distant Horizons is there to draw terrain past the game's own (its depth may still be unreadable). */
     public static boolean installed() {
-        if (present == null) present = ModList.get().isLoaded("distanthorizons");
-        return present;
+        // Its own flag: the depth hook giving up (present false) does not stop the mod drawing its terrain.
+        if (installed == null) installed = ModList.get().isLoaded("distanthorizons");
+        return installed;
     }
 
     /**

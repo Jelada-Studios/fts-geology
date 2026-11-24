@@ -138,7 +138,11 @@ public final class YellowstoneUnrest {
         ReliefYellowstone.Site site = ReliefYellowstone.site();
         if (site == null) return;
         State s = state(level);
-        if (!runs(s) || s.erupted) return;
+        if (!runs(s) || s.erupted) {
+            // An unrest called off or turned off in the config: its hollows and fountains stop with it.
+            YellowstoneSigns.quiet();
+            return;
+        }
         long now = level.getGameTime();
         if (s.eruptAt == 0) {
             // The day it erupts, drawn once from the world's seed between the config's bounds.
