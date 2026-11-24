@@ -155,7 +155,7 @@ public final class CalderaPreview {
         if (busy(source, level) || locked(source, level, true)) return null;
         BlockPos origin = beginPlinian(level, at, ventY, seconds, blast, site);
         source.sendSuccess(() -> Component.translatable("command.fts_geology.plinian.start",
-                origin.getX(), origin.getY(), origin.getZ()), false);
+                origin.getX(), origin.getY(), origin.getZ()), true);
         GeysersMod.LOGGER.info("Plinian eruption at {}, {} s in", origin, seconds);
         return origin;
     }

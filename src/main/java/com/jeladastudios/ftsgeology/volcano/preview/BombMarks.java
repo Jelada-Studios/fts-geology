@@ -117,7 +117,7 @@ public final class BombMarks {
         store.setDirty();
         int n = store.marks.size();
         source.sendSuccess(() -> Component.translatable("command.fts_geology.bombs.marked", n, x, y, z,
-                String.format(Locale.ROOT, "%.2f", size), String.format(Locale.ROOT, "%.0f", at)), false);
+                String.format(Locale.ROOT, "%.2f", size), String.format(Locale.ROOT, "%.0f", at)), true);
         return n;
     }
 
@@ -145,7 +145,7 @@ public final class BombMarks {
         store.marks.remove(n - 1);
         store.setDirty();
         int left = store.marks.size();
-        source.sendSuccess(() -> Component.translatable("command.fts_geology.bombs.removed", n, left), false);
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.bombs.removed", n, left), true);
         return 1;
     }
 
@@ -154,7 +154,7 @@ public final class BombMarks {
         int was = store.marks.size();
         store.marks.clear();
         store.setDirty();
-        source.sendSuccess(() -> Component.translatable("command.fts_geology.bombs.cleared", was), false);
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.bombs.cleared", was), true);
         return was;
     }
 

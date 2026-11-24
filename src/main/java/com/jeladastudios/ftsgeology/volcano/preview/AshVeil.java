@@ -196,7 +196,7 @@ public final class AshVeil {
                 .executes(ctx -> status(ctx.getSource()))
                 .then(Commands.literal("clear").executes(ctx -> {
                     clear(ctx.getSource().getLevel());
-                    ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.ashveil.clear"), false);
+                    ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.ashveil.clear"), true);
                     return 1;
                 }));
     }

@@ -84,6 +84,11 @@
 	# Default: 6000.0
 	# Range: 1.0 ~ 1.0E7
 	ventForceBreachPressure = 6000.0
+	#An erupting geyser throws out whatever stops its vent a few blocks under open air (up to six
+	#blocks, placed or natural) as falling blocks that land round about, instead of staying stuck
+	#under it. Bedrock, unbreakable blocks, turbines, chests and other blocks with contents, doors
+	#and beds are never thrown. Off: plugs are only blasted away by ventBreaksObstructions.
+	ventLaunchesPlugs = true
 
 [worldgen]
 	#How many chunks receive their geology per server tick.
@@ -93,6 +98,8 @@
 	# Default: 16
 	# Range: 1 ~ 256
 	retrogenChunksPerTick = 16
+	#Finish waiting surface work by itself after thirty quiet seconds, unless stopped by hand.
+	surfaceCatchupAuto = true
 	#Master switch for retroactive generation into existing chunks.
 	retrogenEnabled = true
 	#SAFETY: generation never touches blocks at or above this Y. Protects builds.
@@ -154,6 +161,30 @@
 	#you from freezing, and its hidden lava heat source reads as warm to Tough As
 	#Nails (so it raises your body temperature there with no hard dependency).
 	hotSpringRegen = true
+	#A crop on a watered field within 8 blocks of a hot spring grows through Serene Seasons' winter, as
+	#Iceland's geothermal greenhouses do. Nothing without Serene Seasons.
+	hotSpringGreenhouse = true
+	#Raw food dropped into a hot spring cooks in half a minute, as eggs are boiled in Japan's onsen:
+	#whatever a furnace would cook into something to eat comes out cooked, the whole stack at once.
+	hotSpringCooking = true
+	#A player who soaks in a hot spring for half a minute takes the waters: five minutes of rest,
+	#Regeneration for the first two and Health Boost for all five, and poison, nausea and weakness
+	#washed off. The water's own kind adds to it: a sinter pool Absorption, a travertine pool Haste, a
+	#mud pool Resistance, an acid sulphur pool washes off wither and hunger too. Once a game day.
+	hotSpringCure = true
+	#Chance of a warm spring with a stair of travertine terraces (Pamukkale) in a chunk of new land whose
+	#first rock is limestone or marble and which slopes at least one in eight. Worlds made before 0.12 never
+	#get them. 0 turns them off.
+	# Default: 2.0E-4
+	# Range: 0.0 ~ 1.0
+	travertineTerraceChance = 2.0E-4
+	#Chance that a 64-block square of new land tries for an old hydrothermal explosion crater: a round pit
+	#15-30 blocks across full of water, with a rim of thrown rubble. Only deep in a geothermal basin, on flat
+	#dry ground, away from rivers, a rift's crack and volcanoes. Worlds made before 0.12 never get them.
+	#0 turns them off.
+	# Default: 0.2
+	# Range: 0.0 ~ 1.0
+	explosionCraterChance = 0.2
 
 [volcano]
 	#Volcanoes erupt. Off, every volcano sleeps for good, the ones already in the world too: no warning
@@ -189,6 +220,12 @@
 	#A bomb that comes down in lava, such as the volcano's own crater lake, sinks into it
 	#instead of setting there as a block of basalt.
 	volcanoBombsMeltInLava = true
+	#A large volcano's summit (its crater, lava lake or sleeping crust) is finished after the world
+	#makes the mountain, once a player has been near it. On: the work loads the ground it needs round the
+	#crater itself, for a minute or two, so it is finished on a server with a short view distance too.
+	#Off: it waits until players have loaded all of it, which with a view distance under about ten chunks
+	#may never happen, and the crater stays a flat white disc.
+	largeSummitLoadsGround = true
 	#Radius of the deep magma chamber carved under a volcano.
 	# Default: 10
 	# Range: 2 ~ 24
@@ -278,8 +315,9 @@
 	# Default: 1
 	# Range: 0 ~ 8
 	pyroclasticFlows = 1
-	#How far pyroclastic flows run: 1 takes a large volcano's some two hundred blocks out from
-	#its crater down a valley; less on open slopes, where they spread and stop sooner.
+	#How much pyroclastic flows carry, and so how far they run: at 1 a large volcano's reach past
+	#the foot of its flank and a small one's die on it. They spend it on the ash they leave, so
+	#they run further down a narrow valley than over open ground.
 	# Default: 1.0
 	# Range: 0.25 ~ 3.0
 	pyroclasticFlowReach = 1.0
@@ -297,7 +335,8 @@
 	ashWeathering = 1.0
 	#Ash piling up on a roof can bring it down, as it did round Pinatubo in 1991: glass and
 	#wool give way under a couple of layers, wood under a few more, stone under most of a
-	#block; less in the rain, since wet ash is twice as heavy. Obsidian and metal hold.
+	#block; less in the rain, since wet ash is twice as heavy. Obsidian and metal hold; a light
+	#roof of tuff or pumice carries a layer or two more.
 	ashLoadCollapsesRoofs = true
 	#Let an eruption lay ash on the ground downwind of the volcano.
 	#The eruption column is the thing you see from a distance, and what comes
@@ -338,6 +377,12 @@
 	#Worlds made with an earlier version keep the old way, so no seam shows. Off: the old way,
 	#the top block coloured, everywhere.
 	soilUnderGrass = true
+	#Let an eruption's blast and its pyroclastic flows knock trees down: a trunk in their way is
+	#taken off its stump and laid on the ground pointing away from the volcano, its bark gone, as
+	#the forests round Mount St Helens were in 1980. Some are left standing bare. Off: trees in the
+	#blast vanish and trees in a flow stand as bare poles, as before. Only plain upright trunks are
+	#laid down; another mod's own trees (Dynamic Trees) keep the old way.
+	eruptionsFellTrees = true
 	#Let a lava flow set the countryside alight. A flow reaching the tree line
 	#really does start a fire, and the lava budget above already stops the flow
 	#itself from running away, so the burn stays a consequence of where the
@@ -346,16 +391,192 @@
 	#behaviour back. Worth leaving on alongside mods that model fire spread
 	#properly, such as Burnt.
 	eruptionsStartFires = true
+	#Let the caldera eruption change the world where it is loaded: its pressure wave, its pyroclastic
+	#current and its ash, the caldera's collapse, and its volcanic bombs, which bring down what they hit
+	#and hurt and throw what stands near. Off, the eruption changes nothing in the world.
+	calderaPreviewImpacts = true
+	#Let each volcanic bomb of the caldera eruption (with calderaPreviewImpacts on) leave its scar where
+	#it strikes: a crater three to ten blocks across its radius with a low rim, the ground round it
+	#scorched, and the bomb itself in the middle, a rough ball of rock up to three blocks round whose skin
+	#still glows and cools to basalt in time. The craters stay. Off, the bombs leave the ground as it was.
+	calderaBombScars = true
+	#Milliseconds a server tick may spend, on average, finishing the caldera's eruption while no player is there:
+	#once it is over, the chunks of its ring nobody has loaded are taken in turn, rim first, then the rest of the land
+	#its current went over, and given what the eruption did to them, so a player coming back finds it whole
+	#(Distant Horizons' far view too). Only land already made and saved is touched; nothing is generated.
+	#0 leaves it to when a player goes there.
+	# Default: 1.5
+	# Range: 0.0 ~ 20.0
+	calderaBackgroundWork = 1.5
+	#Keep a stratovolcano's Plinian eruption with the world, as the caldera's is: its current runs out some
+	#two kilometres down the mountain's flanks, far past any player's view, and the land it went over that
+	#nobody had loaded is given what it did there (trees burnt and thrown down, the ground bedded in ash, the
+	#ash fall downwind) when it is loaded, or in the background (calderaBackgroundWork). Off, only the land
+	#round the players while it runs is touched, and a straight edge of green is left where their view ended.
+	plinianAftermath = true
+	#What the caldera's current razes leaves the foot of its stone walls standing, nought to three blocks
+	#high and broken, as Pompeii's walls stand; timber and roofs are gone. Off, nothing built is left standing.
+	calderaRuins = true
+	#Villages in the way of the caldera's current that no player is near (seen from kilometres off, as with
+	#Distant Horizons) are loaded a few chunks at a time as it comes, burnt and razed, their creatures killed,
+	#and let go again, so they are seen destroyed from afar. Only land already made and saved is touched; nothing
+	#is generated. Costs the server some half a second a village, spread over a minute. Off, they change only
+	#when a player goes there.
+	calderaFarVillages = true
+	#How many volcanic bombs the caldera's eruption throws, as a share of its own (1): 2 twice as many
+	#(some 670 that strike, and about 2400 more only to look at), up to 8. A real great eruption
+	#throws far more than any of these. Each that strikes loaded ground leaves a crater (calderaBombScars)
+	#and each is drawn by every client near it: more bombs cost the server more block writes as they land
+	#and the clients more frames near the vents. 0 throws none.
+	# Default: 2.0
+	# Range: 0.0 ~ 8.0
+	calderaBombAmount = 2.0
+	#How many volcanic bombs a stratovolcano's Plinian eruption throws, as a share of its own (1: some
+	#650 that strike over six minutes, and about 2300 more only to look at), up to 8. Each that strikes
+	#loaded ground leaves a crater, as the caldera's do. 0 throws none.
+	# Default: 1.0
+	# Range: 0.0 ~ 8.0
+	plinianBombAmount = 1.0
+	#In-game days before a bomb scar starts to heal (calderaBombScars): the scorched ring grows grass
+	#again after this many days, the crater's floor and rim after four times as many, and grass and ferns
+	#come up in it after ten times as many. The crater's hollow and the ball of rock in it stay, as a real
+	#bomb crater does. Only scars in loaded ground heal, a few at a time. 0 keeps them scorched for good.
+	# Default: 4
+	# Range: 0 ~ 365
+	calderaBombScarHealDays = 4
+	#Leave whatever a pyroclastic current kills (a volcano's or the caldera eruption's) where it fell as a
+	#cast of grey ash in its own shape, as at Pompeii: villagers, animals, monsters. Casts do not move,
+	#despawn or burn, and crumble to ash when struck. At most 200 a minute in a dimension.
+	ashCasts = true
+	#With ashCasts on, a player the current kills leaves a cast too (their items drop as usual).
+	ashCastsOfPlayers = true
+	#Let the pressure wave of /geology caldera_preview (with calderaPreviewImpacts on) strip what
+	#players built near it of glass, doors, fences and torches. Off, it strips only the land: trees,
+	#leaves, grass and plants.
+	calderaShockBreaksBuilds = false
+	#What the pyroclastic current of a caldera's eruption (Yellowstone's, or /geology caldera_preview
+	#with calderaPreviewImpacts on) does to what was built in its way. ALL: everything burns and is
+	#knocked down to rubble, players' builds too (what is in chests spills out). STRUCTURES: villages
+	#and other structures of the world, not what players placed. NONE: it burns and buries the land
+	#only, and what players built shelters what is under it. A box an addon has asked the quakes to
+	#leave alone is always left.
+	# Default: "ALL"
+	# Allowed Values: NONE, STRUCTURES, ALL
+	calderaCurrentRazes = "ALL"
+	#Let Yellowstone (relief worlds made since 0.12) erupt by itself, once in a world: days of
+	#earthquake swarms under the caldera, then the super-eruption, which strips and buries the land
+	#for kilometres round it. Off, it erupts only by command: /geology yellowstone erupt at once, or
+	#/geology yellowstone unrest <minutes> with its unrest first.
+	yellowstoneEruptions = false
+	#The share of a large stratovolcano's eruptions that are a great Plinian eruption instead: a
+	#column kilometres high, an umbrella cloud, bombs over the mountain, a current down its flanks, and
+	#its summit blown off for good, thirty to forty blocks. A warning goes out as the mountain wakes.
+	#0 never; 0.03 rare (about one eruption in thirty); 1 every one. /geology plinian starts one at the
+	#nearest whatever this says.
+	# Default: 0.0
+	# Range: 0.0 ~ 1.0
+	stratoPlinianChance = 0.0
+	#The fewest game days between two Plinian eruptions in one world (by stratoPlinianChance). The
+	#ones started by /geology plinian do not count. A volcano's own Plinian eruption, once begun, is
+	#stopped only from the server console: no player, an operator neither, stops it or cuts it off with
+	#another eruption, and Yellowstone's waits for it to end.
+	# Default: 3.0
+	# Range: 0.0 ~ 10000.0
+	stratoPlinianGapDays = 3.0
+	#The fewest game days a world has run before a large stratovolcano erupts in a Plinian eruption by
+	#itself (stratoPlinianChance), on the world's own clock: /time set does not move it, and sleeping
+	#through the night does not skip it ahead. 0 from the start. /geology plinian starts one whatever
+	#this says.
+	# Default: 0.0
+	# Range: 0.0 ~ 10000.0
+	stratoPlinianMinWorldDays = 0.0
+	#How long, in real minutes, a stratovolcano waking for a Plinian eruption shows its signs first:
+	#fumaroles surging, ash puffing from the crater, steam blasts throwing rock, swarms of quakes,
+	#growing until it goes off (a real one wakes over days to weeks).
+	# Default: 10.0
+	# Range: 0.5 ~ 240.0
+	stratoPlinianUnrestMinutes = 10.0
+	#The fewest and the most game days after the world first runs with its Yellowstone that it
+	#erupts by itself, the day drawn from the world's seed between them (60 to 200: two to seven
+	#months of play). A world that has drawn its day keeps it.
+	# Default: 60.0
+	# Range: 1.0 ~ 100000.0
+	yellowstoneEruptionDaysMin = 60.0
+	# Default: 200.0
+	# Range: 1.0 ~ 100000.0
+	yellowstoneEruptionDaysMax = 200.0
+	#How many game days the earthquake swarms under Yellowstone go on before it erupts.
+	# Default: 2.0
+	# Range: 0.05 ~ 30.0
+	yellowstoneUnrestDays = 2.0
+	#In-game days the ash veil of a caldera eruption (/geology caldera_preview, /geology yellowstone
+	#erupt) keeps the sky dark after its main blast: over the first day it spreads out from the caldera
+	#across the world, then hangs there, a brown-grey overcast that never rains, dimming the daylight
+	#and keeping the sun, moon and stars out, and reading a few degrees colder on the thermometers.
+	#0 with ashVeilThinDays 0 leaves the sky alone after the scene. /geology ashveil clear ends one.
+	# Default: 4
+	# Range: 0 ~ 365
+	ashVeilThickDays = 4
+	#In-game days the ash veil hangs on thinned after its thick days, the sun showing dimly through
+	#it, before the sky clears.
+	# Default: 25
+	# Range: 0 ~ 365
+	ashVeilThinDays = 25
+	#Game years the haze of Yellowstone's eruption keeps the world colder after its ash veil (a volcanic
+	#winter): it builds over the first days, is at its worst through the first third, then fades to
+	#nothing. A year is Serene Seasons' where installed, volcanicWinterDaysPerYear days otherwise.
+	#A large stratovolcano's own Plinian eruption (stratoPlinianChance) brings a lesser one, a third as
+	#long and a third as cold. 0 turns volcanic winters off. /geology winter shows one; /geology winter
+	#stop ends it.
+	# Default: 3
+	# Range: 0 ~ 10
+	volcanicWinterYears = 3
+	#Degrees C colder at the caldera at the winter's worst; far off 2.5 (five fourteenths of it under 7),
+	#halfway some 11000 blocks out. The thermometers read it; where it brings the air under freezing,
+	#rain is drawn as snow, and with Serene Seasons the snow settles and water freezes until its thaw.
+	#At 18 that is the plains for some two kilometres round the caldera and forest for five, taiga and
+	#mountains everywhere; at 7, as it was before 0.12, cool biomes only. Crops slow as at 7 whatever
+	#this is. A world made before 0.12 keeps the 7 written in its own config file.
+	# Default: 18.0
+	# Range: 0.0 ~ 25.0
+	volcanicWinterCooling = 18.0
+	#Days in a year of a volcanic winter without Serene Seasons (its own year otherwise; twelve
+	#eight-day sub-seasons are 96).
+	# Default: 96
+	# Range: 1 ~ 1000
+	volcanicWinterDaysPerYear = 96
+	#Share of their pace crops lose a degree of volcanic winter: 0.09 grows them at 37% at 7 degrees,
+	#78% at 2.5, never under 30%. 0 leaves crops alone.
+	# Default: 0.09
+	# Range: 0.0 ~ 0.2
+	volcanicWinterCropSlowdown = 0.09
+	#Whether a volcanic winter's snow settles and its cold freezes water. With Serene Seasons its own
+	#thaw clears them again as the cold goes, and the mod reads its settings itself: with its snow and
+	#ice (generate_snow_ice) or all its melting off, or the overworld not one of its dimensions,
+	#nothing settles, since nothing would clear it. Without Serene Seasons the mod clears them itself,
+	#a layer at a time round the players, while the winter runs and for as long again after it: never
+	#the snow a place has by its own climate nor what it saw a player place, and of ice only the top
+	#of frozen water. Off: nothing settles in any case, and snow is only drawn falling.
+	volcanicWinterSnowSettles = true
 
 [cycle]
-	#Minimum recharge time after an eruption. Counted in seconds, whatever the name says: 6000 is about 100 minutes.
+	#Minimum recharge time for player-built and command-spawned cores. Counted in seconds,
+	#whatever the name says: 6000 is about 100 minutes. Natural cores use geyserIntervalScale.
 	# Default: 6000
 	# Range: 20 ~ 720000
 	cooldownTicksMin = 6000
-	#Maximum recharge time after an eruption, in seconds: 12000 is about 200 minutes.
+	#Maximum recharge time for player-built and command-spawned cores, in seconds:
+	#12000 is about 200 minutes. Natural cores use geyserIntervalScale.
 	# Default: 12000
 	# Range: 20 ~ 720000
 	cooldownTicksMax = 12000
+	#Natural core eruption intervals. 1.0 means small 20-45 min, medium 40-80 min, large 60-110 min;
+	#a large eruption under 2.5 min uses 0.65 of that range, longer ones use its upper part.
+	#Multiplies these intervals before groundwater and quake effects. Does not shorten the first wait
+	#or preplay. Player-built and command-spawned cores still use cooldownTicksMin/Max (seconds).
+	# Default: 1.0
+	# Range: 0.01 ~ 100.0
+	geyserIntervalScale = 1.0
 	#Fraction of erupted surface water that drains back into the vent (cone gates ~20%).
 	# Default: 0.2
 	# Range: 0.0 ~ 1.0
@@ -365,8 +586,8 @@
 	# Default: 1
 	# Range: 1 ~ 100
 	coneBuildEruptions = 1
-	#Water-spout duration per size unit (capped by waterSpoutMaxTicks).
-	#200 -> radius-5 spouts ~50s, radius-20 hits the ~2 min cap.
+	#Stretches the water phase of every size class (capped by waterSpoutMaxTicks).
+	#200 keeps the classes' own: small 10-30 s, middling 30-60 s, large 1-2 min; 400 doubles them.
 	# Default: 200
 	# Range: 20 ~ 720000
 	eruptionTicksPerMagnitude = 200
@@ -376,7 +597,7 @@
 	# Default: 2400
 	# Range: 100 ~ 72000
 	waterSpoutMaxTicks = 2400
-	#Precipitate Calcite/Tuff sinter terraces where erupted water pools on runoff.
+	#Precipitate sinter terraces where erupted water pools on runoff.
 	#Deposits only under settled (source) water at pool edges -- never the fast
 	#flowing channel -- so it complements Water Erosion instead of fighting it.
 	travertineEnabled = true
@@ -395,6 +616,32 @@
 	# Default: 100
 	# Range: 1 ~ 72000
 	chamberRefillIntervalTicks = 100
+
+[steam]
+	#Enable damage from geothermal steam.
+	steamDamage = true
+	#Multiply all geothermal steam damage by this amount.
+	# Default: 1.0
+	# Range: 0.0 ~ 4.0
+	steamDamageScale = 1.0
+	#Allow steam to hurt mobs. Off leaves steam damage to players only.
+	steamHurtsMobs = true
+	#Reserved for scalding at boiling hot spring mouths.
+	hotPoolScald = false
+	#Let the thin sinter crust of Yellowstone's hot ground give way under what walks on it (worlds made
+	#since it was added). Under it is a pocket of scalding water or boiling mud. Sneaking over it is
+	#safe; running, jumping onto it or a heavy body breaks it sooner. Off: the crust never breaks by
+	#itself, and can still be dug.
+	hotCrustBreaks = true
+	#The chance each tick that thin crust gives way under a walking player. 0.03 is about one block
+	#in eight walked over; a running player is two and a half times as likely to go through, and the
+	#chance grows up to three times as Yellowstone wakes.
+	# Default: 0.03
+	# Range: 0.0 ~ 0.5
+	hotCrustChance = 0.03
+	#Let the boiling mud under Yellowstone's hot ground scald what stands in it (by steamDamage and
+	#steamDamageScale).
+	hotCrustScald = true
 
 [emergent]
 	#Let PLAYER-BUILT water-over-rock-over-lava setups become live geysers.
@@ -523,12 +770,10 @@
 	# Default: 90.0
 	# Range: 1.0 ~ 5000.0
 	metresPerBlock = 90.0
-	#How many real metres one block of HORIZONTAL distance represents.
-	#Deliberately separate from metresPerBlock: the world is squashed vertically
-	#(384 blocks standing in for tens of kilometres of crust) but not horizontally
-	#- a Minecraft biome is already kilometres across. Using the vertical scale for
-	#both made an M5.5 rift rupture only 42 blocks long, which is why fault
-	#ruptures felt far too short. Only surface-rupture length uses this.
+	#How many real metres one block of HORIZONTAL distance represents, in worlds the mod did not
+	#make: earthquake distances (how far the shaking is felt and does damage, how long a rupture runs,
+	#when the waves arrive) are reckoned with it. The mod's own world types use their own scale:
+	#10 metres a block in the tall and relief worlds, 25 in the normal one.
 	# Default: 25.0
 	# Range: 1.0 ~ 5000.0
 	metresPerBlockHorizontal = 25.0
@@ -548,6 +793,18 @@
 	#background queue as before. Hot springs, geysers and small volcanoes always do.
 	#Turn off only if another world generation mod misbehaves with it.
 	geologyAtGeneration = true
+	#Relief world only. Decorate chunks (ores, trees, every feature) side by side instead of
+	#one at a time for the whole world, as C2ME does: chunks far enough apart not to touch are
+	#decorated at once. Vanilla's one queue is what limits how fast the world generates, but
+	#only a machine with cores to spare gains from leaving it. AUTO turns it on with twelve
+	#or more processor threads (about eight cores), and leaves it off when C2ME is installed:
+	#C2ME spreads the generation over the cores already, and features of other mods that keep
+	#their own state between chunks were then run from two schedulers at once. ON and OFF
+	#force it. A mod whose own features are not written to run side by side could break with
+	#it on: set OFF then.
+	# Default: "AUTO"
+	# Allowed Values: AUTO, ON, OFF
+	reliefParallelFeatures = "AUTO"
 	#Generate deep geology in worlds the mod did not make: a descending slab and magma
 	#chambers under a subduction arc, thinned and fractured crust under a rift, a thick
 	#magma-free root under a collision belt, and a shattered vertical zone along a strike-slip
@@ -579,7 +836,7 @@
 	oceanicRidgeEnabled = true
 	#Lay ore down where the geology that makes it is: porphyry copper with a
 	#malachite and azurite cap under subduction arcs, orogenic gold and skarn gems in
-	#collision belts, massive sulfides at rifts, galena along transform faults,
+	#collision belts, massive sulfides at rifts, sulfide lenses on transform faults,
 	#hydrothermal veins through faults and geothermal fields, and coal and ironstone
 	#seams in the quiet basins between. Applies to chunks that have not had their
 	#deep geology yet; it never touches player blocks.
@@ -722,13 +979,12 @@
 	# Default: 400
 	# Range: 8 ~ 20000
 	quakeBlocksPerTick = 400
-	#Ticks between a quake being detected and the ground actually starting to
-	#move. A seismograph is told the instant the rupture is triggered and sounds
-	#its siren through this window, so a warning system has time to react before
-	#the shaking arrives - which is exactly how real early warning works, the
-	#alert travelling at the speed of light while the seismic waves do not.
-	#20 = 1 second; 200 is ten seconds. Set 0 for no warning: the ground moves at
-	#once and the siren and the shaking coincide.
+	#Ticks between a quake being set off and its ground starting to move, its waves leaving the
+	#rupture: the mod works out the rupture in this time, and nobody knows of it yet. The instruments
+	#catch it as its P wave reaches them: a seismograph sounds its siren until the S wave's strong
+	#shaking arrives, and a player at it is told the size and place, as real early warning works,
+	#the alert travelling at the speed of light while the waves do not; at the rupture itself there is
+	#hardly any warning. 20 = 1 second.
 	# Default: 200
 	# Range: 0 ~ 1200
 	quakeWarningTicks = 200
@@ -740,7 +996,7 @@
 	#The farthest from the rupture, in blocks, a quake's shaking is felt. Each player feels
 	#it as strongly as their distance allows: a quick jolt and a rumble as the P wave arrives,
 	#then the S wave's heavy shaking, seconds later the further out they are. A magnitude 4 is
-	#felt some fifteen hundred blocks out, a 6 to the edge of this range.
+	#felt some sixty kilometres out: past this range in the mod's 10-metre worlds, 2,400 blocks at 25.
 	# Default: 4000
 	# Range: 64 ~ 50000
 	quakeFeltRange = 4000
@@ -760,6 +1016,12 @@
 	#soil, scree, sand and snow slide down as one mass, trees and all, heap up at the foot and leave
 	#a scar. Never on a slope a player or a village built on, never beside water.
 	quakeLandslides = true
+	#After a quake, how long a hot spring or a river the ground moved under waits on the slopes round
+	#it to stop shedding before it is rebuilt anyway, in seconds of game time. Counted from when the
+	#ground stopped moving; a later quake that moves no ground under it does not start it again.
+	# Default: 180
+	# Range: 30 ~ 1200
+	quakeRepairWaitSeconds = 180
 	#Steep natural slopes whose ground days of rain have soaked through can come down in a downpour,
 	#with no quake: stones roll and the ground creaks first, then the slope goes, the wet soil as mud
 	#running on further. Seldom, only round players, never on built ground or beside water.
@@ -805,17 +1067,19 @@
 	# Range: 0 ~ 1728000
 	quakeAmbientInterval = 1200
 	#How often the faults break: each 256 blocks of a fully stressed boundary has a quake of
-	#magnitude 5 or more once in sixteen times this many in-game days; a sleepier boundary less often,
-	#by its stress. Every stretch keeps its own clock (quiet after it breaks, more and more likely to
-	#go the longer it holds), and sizes follow Gutenberg-Richter up to the boundary's largest. Their
-	#shaking is felt as far as a real quake's: a magnitude 5 some seventy kilometres out. At 8: on a
-	#boundary a large quake is felt every four or five game days, shaking that does damage (Mercalli
-	#VI) every twenty game days or so, and shaking that wrecks weak buildings (VII and up) every
-	#seventy; a thousand blocks off they are felt as often and damage is rare. The /geology quake
+	#magnitude 5 or more once in sixteen times this many in-game days in a world of 25 metres a block,
+	#and less often per stretch in the mod's tall and relief worlds (10 metres a block), where a stretch
+	#is less fault; a sleepier boundary less often, by its stress. Every stretch keeps its own clock
+	#(quiet after it breaks, more and more likely to go the longer it holds), and sizes follow
+	#Gutenberg-Richter up to the boundary's largest. Their shaking is felt as far as a real quake's: a
+	#magnitude 5 some hundred kilometres out. At 16: on a boundary a large quake is felt every week or so
+	#of game days and shaking that does damage (Mercalli VI) comes about once in two months of game
+	#days; a thousand blocks off they are felt as often and damage is rarer. 16 since round 276 (8
+	#before, which was about three times as often as a real fault zone feels). The /geology quake
 	#command fires one at once.
-	# Default: 8.0
+	# Default: 16.0
 	# Range: 0.01 ~ 1000.0
-	quakeRecurrenceDays = 8.0
+	quakeRecurrenceDays = 16.0
 	#Small quakes, magnitude 2.5 to 5, on the boundaries between the larger ones: nothing breaks,
 	#near the fault they are felt as a faint tremor and a low rumble, and the seismographs record
 	#them.
@@ -829,13 +1093,13 @@
 	# Range: 0.0 ~ 100.0
 	inducedQuakeRate = 1.0
 	#How many small quakes there are: at 1, each 256 blocks of a fully stressed boundary has one
-	#every eight game days (a sleepier one fewer, by its stress); sizes follow Gutenberg-Richter, most
-	#of them small, felt only within a few hundred blocks. With the large quakes, a player living on a
-	#boundary feels about two quakes an hour of play, nearly half of them faintly; a thousand blocks
-	#off about one.
-	# Default: 1.0
+	#every forty game days in a world of 25 metres a block, and every eighty in the mod's 10-metre tall
+	#and relief worlds (a sleepier one fewer, by its stress); sizes follow Gutenberg-Richter, most of
+	#them small. At 0.5 (since round 276; 1 before), with the large quakes, a player living on a
+	#boundary feels about one quake an hour of play, a third of them faintly.
+	# Default: 0.5
 	# Range: 0.0 ~ 50.0
-	smallQuakeRate = 1.0
+	smallQuakeRate = 0.5
 	#The faintest shaking felt, on the scale where 3 is a light quake felt indoors (Mercalli III):
 	#between this and 3 a quake is only a faint tremor in the view and a far rumble, with nothing
 	#written. 3 turns the faint ones off; 2 is felt twice as often as 2.5.
@@ -936,6 +1200,8 @@
 	#version of the mod: what a new version changes in the terrain shows only in ground
 	#generated from then on.
 	olderWorldNotice = true
+	#Log distant terrain work and request timings at most once every thirty seconds. Also compare sample columns.
+	distantHorizonsStats = false
 	#With Distant Horizons installed, draw the far terrain of the mod's world types straight from
 	#the plate model instead of generating chunks there: many times faster and lighter on memory,
 	#without trees' shapes, villages or caves, which appear once the ground is really generated.
@@ -960,7 +1226,8 @@
 	#c:ores/ tags), new chunks have only one of them, the first mod's in oreUnifyOrder, in its stone and
 	#deepslate forms, and the others' ore of it is not placed a second time where that mod places its own,
 	#so there is as much of it as one mod would put. What is mined drops that mod's ore. Ingots and the
-	#like are not made one: a mod such as Almost Unified does that. Not in TerraFirmaCraft.
+	#like are not made one: a mod such as Almost Unified does that. GregTech's ores are left as they are.
+	#Not in TerraFirmaCraft.
 	unifyOres = true
 	#Which mod's ore is kept, first first; mods not named come after, by name.
 	oreUnifyOrder = ["minecraft", "alltheores", "create", "immersiveengineering", "electrodynamics", "mekanism", "thermal"]
@@ -973,6 +1240,33 @@
 	geologicalModOres = false
 	#Also make the ores one in chunks made before, as each is next loaded. Off: those keep what they had.
 	unifyOresInExistingChunks = false
+	#With Tough As Nails: a room walled and roofed mostly with volcanic stone (the block tag
+	#fts_geology:insulating_stone: tuff, basalt, rhyolite and their cut forms, pumice and Roman concrete
+	#where they exist) keeps its people one step nearer neutral (icy to cold, cold to neutral, hot to warm,
+	#warm to neutral), as tuff cave houses and thick basalt walls do. It needs a roof over the player and
+	#walls on nearly every side within tanShelterReach blocks; one open door or window gap is allowed.
+	#Not while burning, in water or in powder snow.
+	tanStoneHouse = true
+	#The share of the walls and roof found round the player that must be volcanic stone. A closed door
+	#and glass count as wall, not stone.
+	# Default: 0.6
+	# Range: 0.3 ~ 1.0
+	tanStoneShare = 0.6
+	#How far, blocks, the look round reaches for walls and roof: a room up to about twice this across.
+	# Default: 8
+	# Range: 4 ~ 16
+	tanShelterReach = 8
+	#With Tough As Nails: a volcanic winter makes its temperature colder, one step for every
+	#tanWinterStepDegrees of the winter's cold where it is asked, two at the most (at the default 18 C
+	#volcanicWinterCooling: two steps within some 5 km of the caldera, one within some 20 km, none beyond).
+	#Not felt deep under the ground, as Tough As Nails' own seasons are not. Off: Tough As Nails does not
+	#feel the volcanic winter at all.
+	tanVolcanicWinter = true
+	#Degrees C of a volcanic winter's cold for each step colder in Tough As Nails (its cold band is about
+	#7.5 C wide).
+	# Default: 7.0
+	# Range: 2.0 ~ 30.0
+	tanWinterStepDegrees = 7.0
 
 [diagnostics]
 	#If the server thread goes this many seconds without finishing a tick, write every
@@ -985,6 +1279,19 @@
 	#the world is made, retrogen, volcanoes finishing and waking, quakes, springs growing. For
 	#testing and for bug reports; off, the log keeps only warnings and one-off notes.
 	verboseLog = false
+	#Keep a report of how the mod runs on this server, for whoever looks after it and for the mod's
+	#makers: every serverReportMinutes a line in <world>/fts_geology/reports/ (one file a day) with the
+	#tick time and the mod's share of it by part (volcanoes, springs, quakes, rivers, retrogen,
+	#eruption scenes), its warnings, the players online, and what happened: quakes, eruptions, Plinian
+	#eruptions and attempts to stop them. Players' games tell the server, while an eruption is in sight,
+	#how fast they draw it (frames a second, the cloud's GPU time, shader pack, Distant Horizons).
+	#/geology report hands the report to whoever asks, saved in their game folder. Nothing leaves the
+	#server and its players' games.
+	serverReports = false
+	#How many minutes each line of the report (serverReports) covers.
+	# Default: 10
+	# Range: 1 ~ 120
+	serverReportMinutes = 10
 
 [instruments]
 	#How far away, in blocks, a seismograph will look at an earthquake at all.
@@ -1015,10 +1322,20 @@
 	turbineMinFePerTick = 80
 	#How deep a turbine's well may run, in lengths of well casing. A hot spring's reservoir
 	#sits thirty to sixty blocks under its pool; a natural geyser's chamber is down near the
-	#bottom of the world, out of reach unless this is raised.
-	# Default: 96
+	#bottom of the world. Yellowstone's spring chambers lie some 235 blocks down, so the default (256
+	#since round 276; 96 before) reaches them.
+	# Default: 256
 	# Range: 1 ~ 512
-	turbineWellMaxDepth = 96
+	turbineWellMaxDepth = 256
+	#How many wells at full heat a turbine capping the largest geyser (magnitude 20, an Old Faithful)
+	#is worth. The smallest geyser (magnitude 5) is worth one; those between, straight between. What
+	#it makes also follows the geyser's pressure: a fifth at the boil, all of it once the chamber is at
+	#its hottest; a geyser the world made never gives less than one well, as every geyser did before
+	#round 276. A geyser a player built over lava is worth one well whatever its size, and nothing
+	#under the boil. 1 makes every natural geyser worth one well, as before round 276.
+	# Default: 3.0
+	# Range: 1.0 ~ 10.0
+	turbineLargestGeyserFactor = 3.0
 	#Millibuckets a tick a well pump lifts at most. What it lifts is also what the rock at its
 	#well's foot lets through -- gravel and sand far more than this, clay a trickle -- and what
 	#the water standing over the foot allows: drawn down to the foot, the well runs dry.
@@ -1035,6 +1352,86 @@
 	# Range: 8 ~ 512
 	coreDrillDepth = 64
 
+[heating]
+	#Heat exchangers take heat from a hot spring's floor, a geyser's vent, a steam vent or a mud pot
+	#they touch, or a well of casing down to a hot reservoir, and send it through copper heat pipe to
+	#radiators, as Reykjavik's district heating and Hveragerdi's greenhouses do. Hot radiators melt
+	#snow and ice round them. Off, every exchanger stays cold.
+	heatingEnabled = true
+	#How many radiators one full source keeps hot: a hot spring that has finished growing, the
+	#smallest geyser at full steam, a well at full heat over a grown spring in the best geothermal
+	#ground. A bare vent spring and a geyser at its faintest steam give half that; the largest geyser
+	#turbineLargestGeyserFactor times it (so 2-4 radiators off a spring and 6-12 off an Old Faithful
+	#by default); a steam vent half a source and a mud pot a quarter, less away from geothermal ground.
+	#Exchangers on one spring or vent share it; on geysers and wells, exchangers and turbines within
+	#8 blocks of each other share, as turbines do. A well reaching a spring's chamber is counted apart.
+	# Default: 4.0
+	# Range: 1.0 ~ 32.0
+	heatingRadiatorsPerSource = 4.0
+	#How many blocks of copper heat pipe, radiators counted, a network reaches from its exchanger,
+	#branches and all. Radiators past it get nothing.
+	# Default: 64
+	# Range: 8 ~ 256
+	heatingMaxPipeLength = 64
+	#The share of the heat lost on the way for each full 16 blocks of pipe between the exchanger and a
+	#radiator: at 0.05 a radiator 48 blocks out costs 1.17 radiators' heat. 0 loses nothing.
+	# Default: 0.05
+	# Range: 0.0 ~ 0.5
+	heatingLossPer16Blocks = 0.05
+	#The heat counts as ample -- the radiators run hot and melt one block further -- when every
+	#radiator on the network is hot and the source gives this many times what they need.
+	# Default: 1.5
+	# Range: 1.0 ~ 4.0
+	heatingAmpleRatio = 1.5
+	#Snow and ice melt within this many blocks of a hot radiator, from a block under it to three over,
+	#and no new snow lies nor ice forms there, in a volcanic winter too. Snow blocks and ice a player
+	#placed are left alone (snow layers melt whoever laid them), and ice melts only on water. 0 turns it off.
+	# Default: 3
+	# Range: 0 ~ 8
+	heatingMeltRadius = 3
+	#How many cells round each hot radiator are looked at for snow and ice every five seconds.
+	# Default: 12
+	# Range: 1 ~ 64
+	heatingMeltSamples = 12
+	#How far, blocks across and three up or down, a hot radiator warms a player in a closed room (Tough
+	#As Nails). The player must see the radiator: one in the next room does not count. Also how far
+	#across a hot radiator keeps crops (heatingGreenhouse).
+	# Default: 6
+	# Range: 2 ~ 16
+	heatingWarmthReach = 6
+	#With Tough As Nails: a player in a closed room with a hot radiator in sight within heatingWarmthReach
+	#is one step warmer, two when its exchanger has heat to spare, never past warm (a neutral room
+	#comes to warm). After the stone house (tanStoneHouse), so a tuff house with ample heat takes an
+	#icy night to warm. A thermometer in hand shows it. Not while burning, in water or in powder snow.
+	#Off: radiators do not warm players.
+	heatingToughAsNails = true
+	#With Tough As Nails: a player near a geyser (within 12 blocks across of its vent) or a hot spring
+	#(within 8 of its bed, soaking in it too) or a steam vent, mud pot or block geyser (within 4) is
+	#one step warmer, never past warm, outdoors as well: the steam and the hot ground. A thermometer
+	#in hand shows it. Off: they warm nobody.
+	tanGeothermalWarmth = true
+	#Crops within heatingWarmthReach of a hot radiator in sight of them -- up to three blocks over one
+	#or two under one; a field behind a wall is not in the room -- are kept as in Hveragerdi's
+	#greenhouses: a volcanic winter does not slow them, and with Serene Seasons they are in season:
+	#they grow at their summer pace, glass or not, take bone meal and are never broken. They still
+	#need their light and a watered field. Off: radiators keep no crops.
+	heatingGreenhouse = true
+
+[materials]
+	#Roman concrete mix sets into Roman concrete at once in water, as concrete powder does, and out
+	#of water on its own in about this many game days, as lime mortar takes up water and air: in the
+	#open, under a roof or underground alike. Only near a player, since it is a random tick. 0 sets
+	#it only in water.
+	# Default: 1.0
+	# Range: 0.0 ~ 30.0
+	romanConcreteCureDays = 1.0
+	#The chance a block of tuff, mined or blown up, gives a lump of pumice besides itself. Each
+	#level of Fortune adds half as much again; silk touch gives none. Tuff is common rock round
+	#volcanoes, so this is kept low. 0 turns it off; pumice still comes out of deep ash.
+	# Default: 0.04
+	# Range: 0.0 ~ 1.0
+	pumiceFromTuffChance = 0.04
+
 [hydrology]
 	#Trace rivers down the raw ground and fill them, in the mod's own world types only.
 	#This is the newest and least settled thing in the mod. A river is cut by the
@@ -1050,6 +1447,18 @@
 	#drained away by another mod flows back in from the water beside it, a little at a time.
 	#A stretch walled off from the rest of the river stays dry.
 	riversRefill = true
+	#Lay the rivers' water in the channels traced. Off, the channels, gorges and lake hollows are
+	#still cut, but left dry, with no springs and no cave rivers, for a mod that runs water of its
+	#own. New chunks only.
+	riverWater = true
+	#With Streams Reflowing installed, whose rivers a new world gets: STREAMS, the mod's big
+	#rivers and lakes in its own water with Streams' streams drawn round them, or OURS, the mod's
+	#own rivers with Streams' streams beside them. In single player the world creation screen
+	#asks; this is what a dedicated server uses. A world keeps the rivers it was made with.
+	#Without Streams every world has the mod's own.
+	# Default: "STREAMS"
+	# Allowed Values: OURS, STREAMS
+	newWorldRivers = "STREAMS"
 	#Keep account of the water in the ground across the overworld: how wet the soil is at the top,
 	#in the root zone and deep down, water standing on it, and how far the groundwater stands over
 	#or under its usual level. Rain soaks in as the soil takes it, sun and plants dry it out, the
@@ -1123,8 +1532,9 @@
 	#sand, in ragged shapes that shrink as the ground dries; a pixel of water a shader draws as water. Only
 	#without Puddles & Floods, whose own puddles are told where the ground holds water instead. Needs soilWater.
 	puddles = true
-	#A river runs out through its bank where a block beside or under its water is taken away: ordinary running
-	#water into the gap, kept coming from the river until the hole is full (with Flowing Fluids too).
+	#A river runs out through its bank where a block beside its water is taken away: its own water runs into the
+	#gap as water does in vanilla, falling and thinning as it goes, fed from the river for as long as the gap is
+	#open (Flowing Fluids leaves it alone). A hole under the bed closes with the river's still water.
 	riverSpills = true
 	#A small stream over ground the wells round it have drawn down two blocks and more runs dry there, and
 	#fills back in from its ends once the water comes back under a block.
@@ -1132,8 +1542,9 @@
 	#A river over its banks where it rains hard over it on ground already soaked: a block over the low ground
 	#beside it, two in the heaviest rain, for as long as the rain goes on, then down a layer at a time, leaving
 	#some mud (with soilWaterChangesGround). In a narrow valley it comes as a flash flood and carries along
-	#what stands in it. The ground is not moved. Needs soilWater.
-	riverFloods = true
+	#what stands in it. The ground is not moved. Needs soilWater. Off by default: on a shared server the
+	#water over the banks surprised players more than it pleased them.
+	riverFloods = false
 	#Where Serene Seasons keeps the seasons, the rivers run high in their season: a snow-fed river as the snow
 	#melts at the end of winter, a Mediterranean one in winter, a monsoon one in summer. The water comes up a
 	#block over its banks, two at the height of it (a 3-block river runs 6-7 across on a plain), and goes back
@@ -1142,8 +1553,8 @@
 	#Rain the soaked ground cannot take in runs off; what runs into a closed hollow stands there as a pond,
 	#as deep as the hollow holds up to the lowest point of its rim and no deeper than the water that gathered,
 	#until it soaks in and dries up after the rain, a layer at a time, leaving some mud. Water is laid only
-	#there, never over the ground at large. Needs soilWater.
-	rainPondsInHollows = true
+	#there, never over the ground at large. Needs soilWater. Off by default, like riverFloods.
+	rainPondsInHollows = false
 	#A lake goes down a block in a region's long drought, its shallow shore drying out, and comes back when the
 	#rains do, filling from the water still in it. Needs regionalRain for the region's wet and dry spells.
 	lakesFallInDroughts = true
@@ -1341,9 +1752,33 @@
 	# Default: 1.0
 	# Range: 0.0 ~ 1.0
 	ledgeGreening = 1.0
-	#How many times as fast crops on tilled soil ripen, and melon and pumpkin stems fruit, on the
-	#alluvial plain biome, flood or no flood. 1 grows them as anywhere else.
-	#Bone meal is not changed.
+	#How many times as fast crops, and the plants of the fts_geology:volcanic_fertile tag rooted in
+	#soil, ripen, and melon and pumpkin stems fruit, on the alluvial plain biome, flood or no flood.
+	#1 grows them as anywhere else. Bone meal is not changed.
 	# Default: 1.5
 	# Range: 1.0 ~ 4.0
 	alluvialCropGrowth = 1.5
+	#How many times as fast crops, and the plants of the fts_geology:volcanic_fertile tag rooted in
+	#soil (fts_geology:volcanic_fertile_soil), ripen on volcanic soil: on and round a large volcano,
+	#in the volcanic highland and geothermal basin biomes, on Yellowstone's caldera, and wherever an
+	#eruption's ash fell once the ash is two days old (fresh ash smothers a field: crops grow half as
+	#often). Warm ground over a geyser basin adds a quarter; never more than 4 times in all.
+	#1 grows them as anywhere else. Bone meal is not changed. 3 since round 276 (2 before): a world
+	#whose config file already holds a value keeps it.
+	# Default: 3.0
+	# Range: 1.0 ~ 4.0
+	volcanicCropGrowth = 3.0
+	#Plants of other mods that grow in their own random tick and never ask the game's crop event --
+	#Vinery's grapes, Farm & Charm's lettuce, onions and tomatoes -- get as many more random ticks on
+	#volcanic soil and the alluvial plain as the two settings above ask, in the chunks round players
+	#where the soil is rich. Their own rules and Serene Seasons' seasons still apply. Such a plant
+	#under a solid roof is not reached and grows at its own pace; under a glass roof (up to 16 blocks
+	#of glass and air) it is (plants that ask the crop event are sped up anywhere). Off: only plants
+	#that ask the crop event grow faster there.
+	volcanicSoilExtraTicks = true
+	#Volcanic ash used on a crop or a sapling is a weak fertiliser: the chance each handful
+	#grows it as bone meal would. The ash is used up either way. 0 turns it off.
+	# Default: 0.5
+	# Range: 0.0 ~ 1.0
+	ashFertiliserChance = 0.5
+
