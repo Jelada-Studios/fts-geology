@@ -22,6 +22,7 @@ uniform sampler2D SceneDepth;
 uniform sampler2D SurfaceMask;
 uniform sampler2D DhDepth;     // Distant Horizons' far terrain's depth (the late passes), when DhDepthParams.x is 1
 uniform vec4 DhDepthParams;    // on, its near and far planes in blocks, 1 if its depth is reversed (near 1, far 0)
+uniform float FarTerrain;      // 1 where Distant Horizons draws terrain past the game's own, 0 where only fog and sky are
 uniform vec4 DhDepthRow;       // its projection's rows for the depth: clip z = x * z + y, clip w = z * z + w (view z)
 uniform sampler2D CoarseMask;  // the ground some six kilometres round the vent, coarsely, centred on it
 uniform sampler3D Noise;
@@ -45,6 +46,7 @@ uniform vec2 RayScale;   // the tangents of half the view's width and height
 uniform vec4 Quality;
 uniform vec2 QualitySteps;
 uniform float WaveFront;   // how far the pressure wave has run (CalderaTimeline.waveFront)
+uniform float WaveBoost;   // 1 under a shader pack (bright rings fading as they spread), 0 the old grey ones
 uniform float TerrainGlow;
 uniform float AshDark;  // how far the light map has already taken the daylight down under the ash (ClientAshSky)
 uniform vec3 SunDir;
@@ -721,20 +723,28 @@ void waveLayer(int k, vec3 ray, float far, vec3 lit) {
     }
     if (tb <= ta) return;
     float depth = 0.0;
-    for (int j = 0; j < 6; j++) {
-        vec3 x = Eye + ray * mix(ta, tb, (float(j) + 0.5) / 6.0);
+    // Boosted, a ring rather than a filled disc: less of the wake behind its front.
+    float tail = k == 3 ? 0.35 : mix(0.35, 0.15, WaveBoost), tailW = k == 3 ? 3.0 : mix(3.0, 2.0, WaveBoost);
+    for (int j = 0; j < 10; j++) {
+        vec3 x = Eye + ray * mix(ta, tb, (float(j) + 0.5) / 10.0);
         float behind = rw - length(x.xz);
-        float band = exp(-behind * behind / (w * w)) + (behind > 0.0 ? 0.35 * exp(-behind / (3.0 * w)) : 0.0);
+        float band = exp(-behind * behind / (w * w)) + (behind > 0.0 ? tail * exp(-behind / (tailW * w)) : 0.0);
         float across = k == 3 ? 1.0 - sat(x.y / th) : 1.0 - pow(sat(abs(x.y - level) / th), 2.0);
         float patches = smoothstep(0.25, 0.75, textureLod(Noise, vec3(x.xz * 1.1, 0.2 * float(k) + Seed), 0.0).r);
         depth += band * across * mix(0.2, 1.0, patches);
     }
-    depth *= (tb - ta) / 6.0 * (k == 3 ? 10.0 : 16.0);
-    float fade = smoothstep(0.2, 2.5, age) * (1.0 - smoothstep(life * 0.45, life, age));
-    waveA[k] = (1.0 - exp(-depth)) * fade * (k == 3 ? 0.7 : 0.5);
+    // Boosted, no thicker as it spreads (the band's width grows with it), and fading by how far it has run: strong
+    // round the vent, half gone by a kilometre, gone by some two and a half.
+    depth *= (tb - ta) / 10.0 * (k == 3 ? 10.0 : 16.0 * mix(1.0, 0.15 / w, WaveBoost));
+    float spread = 1.0 - smoothstep(0.25, 3.0, rw);
+    spread *= spread;
+    float fade = (k == 3 ? smoothstep(0.2, 2.5, age) : mix(smoothstep(0.2, 2.5, age), smoothstep(0.2, 1.0, age) * spread, WaveBoost))
+            * (1.0 - smoothstep(life * 0.45, life, age));
+    waveA[k] = (1.0 - exp(-depth)) * fade * (k == 3 ? 0.7 : mix(0.5, 0.85, WaveBoost));
     waveT[k] = (ta + tb) * 0.5;
     // Grey, lit like a thin cloud; never pure white.
-    waveC[k] = k == 3 ? vec3(0.62, 0.53, 0.42) * lit : vec3(0.60, 0.62, 0.65) * min(lit, vec3(1.1));
+    waveC[k] = k == 3 ? vec3(0.62, 0.53, 0.42) * lit
+            : mix(vec3(0.60, 0.62, 0.65), vec3(0.90, 0.91, 0.93), WaveBoost) * min(lit, vec3(mix(1.1, 1.2, WaveBoost)));
 }
 
 vec3 pointAtDepth(float depth) {
@@ -990,7 +1000,9 @@ void main() {
     // Where no depth says what the ray meets (the sky pass; the sky, or terrain drawn by others past the game's own, under
     // a shader pack), the ground known coarsely stops it: past a far village, under the hills, nothing of the current
     // behind them is laid over them.
-    bool blind = far >= 59.0 && !skyKnown;
+    // Only where something draws terrain past the game's own (Distant Horizons): without it nothing stands there but the
+    // game's fog and the sky, and a current cut along hills no one sees hung in the air, its foot missing.
+    bool blind = far >= 59.0 && !skyKnown && FarTerrain > 0.5;
     // Where the ray ends on terrain the ground is that terrain's for its last stretch (shapeAt), whatever the coarse
     // ground says further back. A stride worked out from the coarse ground, a hundred blocks under a cone's flank,
     // carried the march clean past that stretch: the current was never found lying on the far flank it ran down, and

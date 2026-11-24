@@ -356,6 +356,9 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("ViewToWorld").set(VIEW_TO_WORLD);
         shader.safeGetUniform("RayScale").set(1 / projection.m00(), 1 / projection.m11());
         shader.safeGetUniform("WaveFront").set(small ? -1f : units(CalderaTimeline.waveFront(frame.blastSeconds())));
+        // Under a shader pack the grey rings vanished against its bright sky; there they are white and
+        // fade as they spread.
+        shader.safeGetUniform("WaveBoost").set(ShaderWater.packInUse() ? 1f : 0f);
         shader.safeGetUniform("Eye").set(units(x), units(y), units(z));
         double drift = Math.max(0, Math.min(age, 4_000));
         if (small) {
@@ -473,6 +476,7 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("DhDepthParams").set(dh != null ? 1f : 0f, dh != null ? dh[1] : 0f, dh != null ? dh[2] : 1f,
                 dh != null ? dh[3] : 0f);
         if (dh != null) shader.safeGetUniform("DhDepthRow").set(dh[4], dh[5], dh[6], dh[7]);
+        shader.safeGetUniform("FarTerrain").set(com.jeladastudios.ftsgeology.compat.dh.DhDepth.installed() ? 1f : 0f);
         try {
             // A second cloud's march is timed apart and counted with the first's: the one budget covers both.
             int timed = (afterLevel ? 1 : 0) + (last ? 0 : 2);

@@ -662,6 +662,8 @@ public final class CalderaPreview {
             // A fist-sized bomb a pit a few blocks across with a single glowing block in it; the biggest a crater twenty
             // across with a ball of rock three blocks round.
             BombScar.land(level, landing.below(), bomb.size());
+            // The flash, spatter and thrown ground where someone sees it.
+            CalderaDebris.impact(level, landing, bomb.size(), level.getRandom());
             // The bombs marked by hand come last in the list: each told in the log, to check a shot by.
             int marked = markNumber(scene, n - bombs.size());
             if (marked >= 0) {
@@ -712,6 +714,18 @@ public final class CalderaPreview {
                 var boxes = pieces.computeIfAbsent(key, k -> com.jeladastudios.ftsgeology.quake.ShakingDamage.structureBoxes(
                         level, level.getChunk(x >> 4, z >> 4), level.getMinBuildHeight()));
                 int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+                // A tree it comes down through is broken too, its crown and the top of its trunk thrown
+                // out by the blow (or the leaves shed where too many are thrown already).
+                if (r <= radius * 0.75) {
+                    for (int y = top; y > landing.getY() + 1 && y > top - 24; y--) {
+                        net.minecraft.world.level.block.state.BlockState s = level.getBlockState(m.set(x, y, z));
+                        if (s.isAir()) continue;
+                        boolean leaves = s.is(net.minecraft.tags.BlockTags.LEAVES);
+                        if (!leaves && !s.is(net.minecraft.tags.BlockTags.LOGS)) break;
+                        if (rng.nextFloat() < 0.6f && CalderaDebris.burst(level, m.immutable(), s, landing, rng)) continue;
+                        if (leaves) level.setBlock(m, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+                    }
+                }
                 // Down through the floors to the radius under where it struck (a roof's bomb takes the walls with it),
                 // less towards the edge.
                 int bottom = landing.getY() - radius + (int) Math.round(r * 0.5);
@@ -722,6 +736,12 @@ public final class CalderaPreview {
                     if (fires && s.isFlammable(level, m, net.minecraft.core.Direction.UP) && rng.nextFloat() < 0.35f
                             && CalderaFallout.fireSafe(level, x >> 4, z >> 4)) {
                         level.setBlock(m, net.minecraft.world.level.block.Blocks.FIRE.defaultBlockState(), 3);
+                        continue;
+                    }
+                    // Seen, most of what stood near where it struck is thrown up and out by the blow.
+                    if (rng.nextFloat() < (r <= radius * 0.6 ? 0.75f : 0.4f)
+                            && CalderaDebris.burst(level, m.immutable(), s, landing, rng)) {
+                        if (own.contains(m.asLong())) com.jeladastudios.ftsgeology.quake.PlayerBuilt.unmark(level, m);
                         continue;
                     }
                     com.jeladastudios.ftsgeology.quake.Collapse.down(level, m.immutable(), s, dx * push, dz * push, false);

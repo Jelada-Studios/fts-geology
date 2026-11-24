@@ -31,8 +31,29 @@ float dhAhead(float depth) {
     return max(-(DhDepthRow.y - ndc * DhDepthRow.w) / under, 0.0);
 }
 
+// The sprite read smoothly: the mist's sprites are a few pixels across, and a puff near the eye or under
+// a shader pack's contrast showed them as a grid of hard squares. Four blended reads, each itself blended between its
+// four texels, soften the sprite into a cloud at no cost to its shape. The atlas is read texel by texel (its own
+// filtering is nearest), so the blend is done here.
+vec4 texel(vec2 at, vec2 size) {
+    vec2 p = at * size - 0.5;
+    vec2 f = fract(p);
+    vec2 b = (floor(p) + 0.5) / size;
+    vec2 d = 1.0 / size;
+    vec4 a = mix(texture(Sampler0, b), texture(Sampler0, b + vec2(d.x, 0.0)), f.x);
+    vec4 c = mix(texture(Sampler0, b + vec2(0.0, d.y)), texture(Sampler0, b + d), f.x);
+    return mix(a, c, f.y);
+}
+
+vec4 smoothSprite(vec2 at) {
+    vec2 size = vec2(textureSize(Sampler0, 0));
+    vec2 h = 0.4 / size;
+    return 0.25 * (texel(at + vec2(h.x, h.y), size) + texel(at + vec2(-h.x, h.y), size)
+            + texel(at + vec2(h.x, -h.y), size) + texel(at + vec2(-h.x, -h.y), size));
+}
+
 void main() {
-    vec4 colour = texture(Sampler0, texCoord0) * vertexColor * ColorModulator;
+    vec4 colour = smoothSprite(texCoord0) * vertexColor * ColorModulator;
     if (colour.a < 0.004) discard;
     vec2 uv = gl_FragCoord.xy / max(ScreenSize, vec2(1.0));
     if (DhDepthParams.x > 0.5 && texelFetch(SceneDepth, ivec2(uv * vec2(textureSize(SceneDepth, 0))), 0).r >= 0.999999) {

@@ -203,8 +203,10 @@ final class PuffLayer {
         // Drawn with the mod's own puff shader, which hides them behind Distant Horizons' far terrain where its depth
         // can be read; under a shader pack with the game's own, as before (the pack replaces it), whose cut-off at a
         // tenth of full alpha drops the faintest: those are kept at that.
-        boolean own = !ShaderWater.packInUse() && CalderaCloudShader.puff() != null;
-        float[] dh = own ? com.jeladastudios.ftsgeology.compat.dh.DhDepth.now() : null;
+        // The mod's own under a pack too, where the pack's stand-in for the game's shader lost the
+        // sprite's alpha and drew every puff as a flat grey square.
+        boolean own = CalderaCloudShader.puff() != null;
+        float[] dh = own && !ShaderWater.packInUse() ? com.jeladastudios.ftsgeology.compat.dh.DhDepth.now() : null;
         // The level's projection stops at its far plane, a few chunks past the render distance: puffs beyond it are
         // drawn with the far plane pushed out, and with no depth test (no terrain the game draws stands out there).
         float far = projection.m32() / (projection.m22() + 1);
@@ -251,6 +253,9 @@ final class PuffLayer {
                 float b = Mth.lerp(glow * glow, 0.40f * smoke * tone, 0.22f);
                 float a = p.hot >= 1 ? 1.0f : 0.62f * (t < 0.45f ? 1 : 1 - (t - 0.45f) / 0.55f);
                 a *= p.strength * Mth.clamp(p.vis, 0, 1);
+                // A strike's dust close by fades out, its coarse sprite filling the view as flat squares
+                // (the game's own smoke is drawn there instead); trails and glowing heads stay.
+                if (!p.trail && !p.streak && p.hot < 1) a *= smoothstep(20, 120, (float) Math.sqrt(x * x + y * y + z * z));
                 if (fogThick > 0) {
                     // The terrain's fog is a cylinder: its distance the farther of the level one and the height.
                     float f = fogThick * smoothstep(fog[3], Math.max(fog[4], fog[3] + 1),

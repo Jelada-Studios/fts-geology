@@ -13,7 +13,14 @@ public final class YellowstoneGeyserRules {
     }
     private static double choice(long pos) { return SeedHash.rand01(SeedHash.mix(pos ^ 0x7E57AB1EL)); }
     public static boolean frequent(long pos, double progress) { return choice(pos) < frequentShare(progress); }
-    public static boolean continuous(long pos, double progress) { return progress >= 0.85 && choice(pos) < 0.1; }
+    /**
+     * The share of geysers that play almost without a break: none until three quarters of the way, then a tenth,
+     * growing to a third and more as the eruption nears (always within the frequent ones).
+     */
+    public static double continuousShare(double progress) {
+        return progress < 0.75 ? 0 : 0.1 + 0.25 * Math.min(1, (progress - 0.75) / 0.25);
+    }
+    public static boolean continuous(long pos, double progress) { return choice(pos) < continuousShare(progress); }
     public static int delay(long pos, int step) {
         return (int) Long.remainderUnsigned(SeedHash.mix(pos ^ (step * 0x7E57L)), 60);
     }
@@ -37,6 +44,7 @@ public final class YellowstoneGeyserRules {
         if (frequent(pos, progress)) return Math.min(wait, 60 + delay(pos, 1));
         return wait;
     }
-    public static int signGap(double progress) { return progress >= 0.6 ? 1200 : 3000; }
+    /** Ticks between signs: two and a half minutes, from three fifths one, in the last stretch half a minute. */
+    public static int signGap(double progress) { return progress >= 0.85 ? 600 : progress >= 0.6 ? 1200 : 3000; }
     public static boolean safeSpacing(double distance, int radius) { return distance >= radius + 8; }
 }

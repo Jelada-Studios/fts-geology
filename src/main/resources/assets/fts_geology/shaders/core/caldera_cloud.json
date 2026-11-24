@@ -161,6 +161,14 @@
       ]
     },
     {
+      "name": "WaveBoost",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0.0
+      ]
+    },
+    {
       "name": "MaskCorner",
       "type": "float",
       "count": 3,
@@ -383,6 +391,14 @@
         0,
         1,
         0
+      ]
+    },
+    {
+      "name": "FarTerrain",
+      "type": "float",
+      "count": 1,
+      "values": [
+        1.0
       ]
     },
     {
