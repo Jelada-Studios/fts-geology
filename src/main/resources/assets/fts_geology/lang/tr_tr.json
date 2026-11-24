@@ -1381,10 +1381,5 @@
   "command.fts_geology.surface.catchup.reason.empty": "bekleyen yığın yok",
   "command.fts_geology.surface.catchup.reason.chunky": "Chunky çalışıyor",
   "command.fts_geology.surface.catchup.reason.quiet": "30 sakin saniye bekleniyor",
-  "command.fts_geology.surface.catchup.reason.ready": "hazır",
-  "fts_geology.sea_eruption.island": "Deniz sarsılıyor: açıktaki volkanik ada patlıyor! Bombalar yolunun üstüne düşüyor.",
-  "fts_geology.sea_eruption.new": "Deniz kaynıyor: açıkta yeni bir volkan su yüzeyini yarıyor! Bombalar yolunun üstüne düşüyor.",
-  "fts_geology.sea_eruption.no_sea": "Yakında volkanik ada yok, yeni bir volkan için de etrafta açık deniz yok.",
-  "fts_geology.sea_eruption.wait": "Denizde bir volkan zaten aranıyor.",
-  "fts_geology.sea_eruption.overworld": "Volkanlar yalnız Overworld'de denizden yükselir."
+  "command.fts_geology.surface.catchup.reason.ready": "hazır"
 }

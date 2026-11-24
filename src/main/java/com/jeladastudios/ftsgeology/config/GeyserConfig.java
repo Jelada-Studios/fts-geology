@@ -127,8 +127,6 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue VOLCANO_GROUND_BIOME;
     public static final ForgeConfigSpec.BooleanValue ASHFALL_BURIES_CROPS;  // default ON
     public static final ForgeConfigSpec.BooleanValue VOLCANO_ERUPTIONS;     // off: volcanoes sleep for good
-    public static final ForgeConfigSpec.BooleanValue SEA_ERUPTIONS;         // volcanoes erupt at players out at sea (SeaBarrage)
-    public static final ForgeConfigSpec.BooleanValue COMMANDS_FOR_ALL;      // every player may use /geology (CommandAccess)
     public static final ForgeConfigSpec.BooleanValue VOLCANO_UNREST;        // swarm, warming springs before an eruption
     public static final ForgeConfigSpec.IntValue VOLCANO_UNREST_TICKS;
     public static final ForgeConfigSpec.BooleanValue FISSURE_ERUPTIONS;     // Reykjanes-style events on rifts
@@ -274,7 +272,6 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue VERBOSE_LOG;            // default OFF
     public static final ForgeConfigSpec.BooleanValue SERVER_REPORTS;         // default OFF (ServerReport)
     public static final ForgeConfigSpec.IntValue SERVER_REPORT_MINUTES;
-    public static final ForgeConfigSpec.IntValue TEST_SETTINGS_ROUND;          // test jars only (TestSettings)
 
     // --- Hydrology (groundwater) ---------------------------------------------
     public static final ForgeConfigSpec.BooleanValue RIVERS;                 // default ON, experimental
@@ -527,16 +524,6 @@ public final class GeyserConfig {
         b.pop();
 
         b.push("volcano");
-        SEA_ERUPTIONS = b
-                .comment("Volcanoes erupt at players out at sea: now and then, after half a minute on the open sea (swimming or",
-                        "aboard a boat or a ship), a volcanic island near them erupts as a Plinian eruption does, or a new volcano",
-                        "breaks the surface out at sea, and its bombs come down on the way they are going: ahead, beside, on them.")
-                .define("seaEruptions", true);
-        COMMANDS_FOR_ALL = b
-                .comment("Every player may use the /geology commands, not only operators: quakes, eruptions, the volcano's",
-                        "placing and the rest. Its replies go to the one who asked only, never to the other operators. A player",
-                        "sees the change when they join again.")
-                .define("geologyCommandsForAll", true);
         VOLCANO_ERUPTIONS = b
                 .comment("Volcanoes erupt. Off, every volcano sleeps for good, the ones already in the world too: no warning",
                         "signs, no eruption, no quake setting one off; they keep their lazy smoke and, with volcanicGas, the gas",
@@ -814,28 +801,27 @@ public final class GeyserConfig {
                 .comment("Let Yellowstone (relief worlds made since 0.12) erupt by itself, once in a world: days of",
                         "earthquake swarms under the caldera, then the super-eruption, which strips and buries the land",
                         "for kilometres round it. Off, it erupts only by command: /geology yellowstone erupt at once, or",
-                        "/geology yellowstone unrest <minutes> with its unrest first. (On in test builds; the release has",
-                        "it off.)")
-                .define("yellowstoneEruptions", true);
+                        "/geology yellowstone unrest <minutes> with its unrest first.")
+                .define("yellowstoneEruptions", false);
         STRATO_PLINIAN_CHANCE = b
                 .comment("The share of a large stratovolcano's eruptions that are a great Plinian eruption instead: a",
                         "column kilometres high, an umbrella cloud, bombs over the mountain, a current down its flanks, and",
                         "its summit blown off for good, thirty to forty blocks. A warning goes out as the mountain wakes.",
                         "0 never; 0.03 rare (about one eruption in thirty); 1 every one. /geology plinian starts one at the",
-                        "nearest whatever this says. (0.08 in test builds; the release has it off, 0.)")
-                .defineInRange("stratoPlinianChance", 0.08, 0.0, 1.0);
+                        "nearest whatever this says.")
+                .defineInRange("stratoPlinianChance", 0.0, 0.0, 1.0);
         STRATO_PLINIAN_GAP_DAYS = b
                 .comment("The fewest game days between two Plinian eruptions in one world (by stratoPlinianChance). The",
                         "ones started by /geology plinian do not count. A volcano's own Plinian eruption, once begun, is",
                         "stopped only from the server console: no player, an operator neither, stops it or cuts it off with",
                         "another eruption, and Yellowstone's waits for it to end.")
-                .defineInRange("stratoPlinianGapDays", 30.0, 0.0, 10_000.0);
+                .defineInRange("stratoPlinianGapDays", 3.0, 0.0, 10_000.0);
         STRATO_PLINIAN_MIN_WORLD_DAYS = b
                 .comment("The fewest game days a world has run before a large stratovolcano erupts in a Plinian eruption by",
                         "itself (stratoPlinianChance), on the world's own clock: /time set does not move it, and sleeping",
                         "through the night does not skip it ahead. 0 from the start. /geology plinian starts one whatever",
                         "this says.")
-                .defineInRange("stratoPlinianMinWorldDays", 30.0, 0.0, 10_000.0);
+                .defineInRange("stratoPlinianMinWorldDays", 0.0, 0.0, 10_000.0);
         STRATO_PLINIAN_UNREST_MINUTES = b
                 .comment("How long, in real minutes, a stratovolcano waking for a Plinian eruption shows its signs first:",
                         "fumaroles surging, ash puffing from the crater, steam blasts throwing rock, swarms of quakes,",
@@ -1641,12 +1627,8 @@ public final class GeyserConfig {
                         "eruptions and attempts to stop them. Players' games tell the server, while an eruption is in sight,",
                         "how fast they draw it (frames a second, the cloud's GPU time, shader pack, Distant Horizons).",
                         "/geology report hands the report to whoever asks, saved in their game folder. Nothing leaves the",
-                        "server and its players' games. (On in test builds; the release has it off.)")
-                .define("serverReports", true);
-        TEST_SETTINGS_ROUND = b
-                .comment("Test builds only: the round whose settings were last put into this file over the old defaults",
-                        "(TestSettings). Leave it be.")
-                .defineInRange("testSettingsRound", 0, 0, 100_000);
+                        "server and its players' games.")
+                .define("serverReports", false);
         SERVER_REPORT_MINUTES = b
                 .comment("How many minutes each line of the report (serverReports) covers.")
                 .defineInRange("serverReportMinutes", 10, 1, 120);

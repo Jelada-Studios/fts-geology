@@ -74,7 +74,7 @@ final class BuiltCommands {
             case CLEAR -> "blocks no longer counted as built";
             case COUNT -> "blocks counted as built";
         };
-        ctx.getSource().sendSuccess(() -> Component.literal(count + " " + what), false);
+        ctx.getSource().sendSuccess(() -> Component.literal(count + " " + what), true);
         return count;
     }
 }
