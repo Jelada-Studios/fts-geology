@@ -130,7 +130,10 @@ public final class YellowstoneUnrest {
     @SubscribeEvent
     public static void onLevelTick(TickEvent.LevelTickEvent event) {
         if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
-        if (!Level.OVERWORLD.equals(level.dimension()) || level.getGameTime() % EVERY != 0) return;
+        if (!Level.OVERWORLD.equals(level.dimension())) return;
+        // The signs under way (a hollow letting down, the vents' fountains) go on every tick.
+        YellowstoneSigns.everyTick(level);
+        if (level.getGameTime() % EVERY != 0) return;
         sync(level);
         ReliefYellowstone.Site site = ReliefYellowstone.site();
         if (site == null) return;

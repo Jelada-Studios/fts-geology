@@ -580,6 +580,9 @@ public final class CalderaFallout {
         boolean fires = GeyserConfig.ERUPTIONS_START_FIRES.get() && fireSafe(level, cx, cz);
         boolean fells = GeyserConfig.ERUPTIONS_FELL_TREES.get();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        // Where someone is near enough to see it, what was built goes down as the wall strikes it (its pieces thrown on
+        // ahead of it, CalderaDebris), not out of sight some way inside the cloud.
+        double razeAt = seen(level, cx, cz) ? STRIKE : BEHIND;
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int bit = dx * 16 + dz;
@@ -605,7 +608,7 @@ public final class CalderaFallout {
                     done.set(ASHED + bit);
                     bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, true, false, 1.0);
                 }
-                if (!edge && e <= BEHIND && !done.get(ASHED + bit)) {
+                if (!edge && e <= razeAt && !done.get(ASHED + bit)) {
                     done.set(ASHED + bit);
                     // Out toward its edge the current lays the forest flat rather than taking it (FELL_FROM).
                     boolean felling = fells && eFull > FELL_FROM;
@@ -614,6 +617,17 @@ public final class CalderaFallout {
             }
         }
         return later;
+    }
+
+    /** Where the wall knocks down what was built in sight of someone (CalderaDebris.SEEN): just inside its face. */
+    static final double STRIKE = 0.98;
+
+    private static boolean seen(ServerLevel level, int cx, int cz) {
+        double x = cx * 16 + 8, z = cz * 16 + 8;
+        for (var p : level.players()) {
+            if (Math.hypot(p.getX() - x, p.getZ() - z) <= CalderaDebris.SEEN) return true;
+        }
+        return false;
     }
 
     /** Whether a chunk ticks and the eight round it are loaded: fire may be set in it. */
@@ -769,7 +783,11 @@ public final class CalderaFallout {
                 // A container breaks with what is in it (a chest's spill, a shulker box drops whole, as a quake's do);
                 // the rest is gone, burnt or broken.
                 if (s.hasBlockEntity()) level.destroyBlock(m, true);
-                else level.setBlock(m, air, Block.UPDATE_CLIENTS);
+                else {
+                    level.setBlock(m, air, Block.UPDATE_CLIENTS);
+                    // Pushed over rather than burnt: now and then a block of it goes on with the current.
+                    if (!edge && s.isCollisionShapeFullBlock(level, m)) CalderaDebris.toss(level, m.immutable(), s, ox, oz, rng);
+                }
                 // No longer a player's block: the collapse must let the column down, the quakes not take its rubble
                 // and ash for a building.
                 if (placed.contains(m.asLong())) PlayerBuilt.unmark(level, m);

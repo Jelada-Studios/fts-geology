@@ -18,12 +18,14 @@ class YellowstoneGeyserRulesTest {
         for (long pos = 0; pos < 10000; pos++) {
             if (YellowstoneGeyserRules.frequent(pos, 1)) frequent++;
             if (YellowstoneGeyserRules.continuous(pos, 1)) continuous++;
-            if (YellowstoneGeyserRules.continuous(pos, 0.85)) assertTrue(YellowstoneGeyserRules.frequent(pos, 0.85));
-            assertFalse(YellowstoneGeyserRules.continuous(pos, 0.84));
+            for (double p : new double[]{0.75, 0.85, 0.9, 1}) {
+                if (YellowstoneGeyserRules.continuous(pos, p)) assertTrue(YellowstoneGeyserRules.frequent(pos, p));
+            }
+            assertFalse(YellowstoneGeyserRules.continuous(pos, 0.74));
             assertTrue(YellowstoneGeyserRules.delay(pos, 3) >= 0 && YellowstoneGeyserRules.delay(pos, 3) < 60);
         }
         assertTrue(frequent > 3700 && frequent < 4300);
-        assertTrue(continuous > 800 && continuous < 1200);
+        assertTrue(continuous > 3200 && continuous < 3800);
     }
     @Test void oldFaithfulKeepsItsPreplayAndTheQuietCaseIsUnchanged() {
         for (long pos = 0; pos < 100; pos++) {
@@ -37,6 +39,7 @@ class YellowstoneGeyserRulesTest {
     @Test void signsKeepTheirRateAndLeaveRoomAroundFeatures() {
         assertEquals(3000, YellowstoneGeyserRules.signGap(0.3));
         assertEquals(1200, YellowstoneGeyserRules.signGap(0.6));
+        assertEquals(600, YellowstoneGeyserRules.signGap(0.9));
         assertFalse(YellowstoneGeyserRules.safeSpacing(13.99, 6));
         assertTrue(YellowstoneGeyserRules.safeSpacing(14, 6));
     }

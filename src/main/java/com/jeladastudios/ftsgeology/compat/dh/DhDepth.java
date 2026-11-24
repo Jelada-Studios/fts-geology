@@ -42,6 +42,12 @@ public final class DhDepth {
         return state;
     }
 
+    /** Whether Distant Horizons is there to draw terrain past the game's own (its depth may still be unreadable). */
+    public static boolean installed() {
+        if (present == null) present = ModList.get().isLoaded("distanthorizons");
+        return present;
+    }
+
     /**
      * Its depth now: {GL texture id, near plane, far plane, 1 if reversed (near 1, far 0) else 0, and its projection's
      * four numbers for the depth (the shaders' DhDepthRow)}, or null when there is none to read (not installed, not
