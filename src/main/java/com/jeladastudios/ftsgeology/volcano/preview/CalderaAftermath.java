@@ -1278,8 +1278,12 @@ public final class CalderaAftermath {
                 GeysersMod.LOGGER.info("{} at {}: chunks looked at {} of {}, finished in the background {}",
                         k.what(), k.origin, next, order.size(), done);
             }
-            int steps = 0;
+            int steps = 0, nearer = 0;
+            java.util.List<net.minecraft.server.level.ServerPlayer> players = level.players();
             while (holding < 3 && next < order.size() && steps++ < 1024) {
+                // The waiting chunk nearest a player brought forward (a few a tick): someone coming back finds the land
+                // round them finished first, not wherever the order had got to.
+                if (!players.isEmpty() && nearer++ < 3) nearestForward(players);
                 long key = order.getLong(next);
                 int cx = net.minecraft.world.level.ChunkPos.getX(key), cz = net.minecraft.world.level.ChunkPos.getZ(key);
                 int verdict = verdict(level, key, cx, cz);
@@ -1297,7 +1301,9 @@ public final class CalderaAftermath {
                 }
             }
             if (rest > now) return;
-            // One held chunk, all loaded round it, done.
+            // Held chunks, all loaded round them, done: as many as the tick's milliseconds allow (the next ones wait a
+            // tick for each the last took past them).
+            long spent = 0;
             for (var e : held.long2LongEntrySet()) {
                 if (e.getLongValue() < 0) continue;
                 long key = e.getLongKey();
@@ -1316,9 +1322,41 @@ public final class CalderaAftermath {
                 if (c != null) com.jeladastudios.ftsgeology.compat.dh.DhChunkRefresh.refresh(level, c);
                 e.setValue(-(now + 100));
                 done++;
-                rest = now + (long) Math.ceil(took / (budget * 1_000_000.0));
+                spent += took;
                 if (done % 100 == 0) GeysersMod.LOGGER.info("{} at {}: {} of {} chunks finished in the background", k.what(), k.origin, done, order.size());
-                break;
+                if (spent >= budget * 1_000_000.0) {
+                    rest = now + (long) Math.ceil(spent / (budget * 1_000_000.0));
+                    break;
+                }
+            }
+        }
+
+        /** Chunks of the order looked at past the next one for one nearer a player. */
+        static final int NEAR_WINDOW = 1024;
+
+        /**
+         * Of the next chunks in the order, the one nearest any player swapped to the front (the order's own sequence is
+         * kept otherwise): only land not yet looked at, so nothing is done twice or passed by.
+         */
+        private void nearestForward(java.util.List<net.minecraft.server.level.ServerPlayer> players) {
+            int end = Math.min(order.size(), next + NEAR_WINDOW);
+            int best = -1;
+            double bestD = Double.MAX_VALUE;
+            for (int i = next; i < end; i++) {
+                long key = order.getLong(i);
+                double x = net.minecraft.world.level.ChunkPos.getX(key) * 16 + 8, z = net.minecraft.world.level.ChunkPos.getZ(key) * 16 + 8;
+                for (net.minecraft.server.level.ServerPlayer p : players) {
+                    double dx = x - p.getX(), dz = z - p.getZ(), d = dx * dx + dz * dz;
+                    if (d < bestD) {
+                        bestD = d;
+                        best = i;
+                    }
+                }
+            }
+            if (best > next) {
+                long a = order.getLong(next);
+                order.set(next, order.getLong(best));
+                order.set(best, a);
             }
         }
 
