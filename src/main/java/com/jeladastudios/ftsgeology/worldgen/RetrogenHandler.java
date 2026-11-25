@@ -295,14 +295,18 @@ public final class RetrogenHandler {
                         // Springs and geysers read and write past the chunk, which would load an unloaded
                         // neighbour on this thread. Held until the ground around it is in, and the large volcanoes'
                         // cells round it: worked out here they would stand on the server thread's blunt ground; and
-                        // in the relief world the ground tiles its springs' water table reads (WaterTable.groundReady).
+                        // in the relief world the ground tiles its springs' water table reads (WaterTable.groundReady),
+                        // and the river squares round it.
                         ChunkPos cp = q.pos();
                         if (!areaLoaded(level, cp.x - SURFACE_REACH, cp.z - SURFACE_REACH,
                                 cp.x + SURFACE_REACH, cp.z + SURFACE_REACH)
                                 || !com.jeladastudios.ftsgeology.volcano.VolcanoField.readyAround(level,
                                         cp.getMiddleBlockX(), cp.getMiddleBlockZ(), VOLCANO_REACH)
                                 || !com.jeladastudios.ftsgeology.hydrology.WaterTable.groundReady(level,
-                                        cp.getMinBlockX() + 8, cp.getMinBlockZ() + 8)) {
+                                        cp.getMinBlockX() + 8, cp.getMinBlockZ() + 8)
+                                // And the river squares its springs and basin read, made in the background first.
+                                || !com.jeladastudios.ftsgeology.hydrology.RiverNetwork.squaresReady(
+                                        cp.getMiddleBlockX(), cp.getMiddleBlockZ())) {
                             DEEP_CURRENT.add(key);
                             WAITING.add(new QueuedChunk(q.dimension(), cp, false));
                             finished = false;

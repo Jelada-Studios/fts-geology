@@ -528,6 +528,27 @@ public final class RiverNetwork {
     }
 
     /** Works a square out in the background, if not too many are being already. */
+    /**
+     * Whether the river squares round a column (its own and the eight about it) are worked out; those that are not are
+     * begun in the background. For work on the server thread that may wait for squares (a chunk's surface pass):
+     * held until this is true it finds them made, instead of waiting there while another thread makes one (a 7.7 s
+     * stall in a film take, round 291). True where there is no river network.
+     */
+    public static boolean squaresReady(int x, int z) {
+        if (lattice == null) return true;
+        int bx = Math.floorDiv(x, BLOCK), bz = Math.floorDiv(z, BLOCK);
+        boolean all = true;
+        for (int i = -1; i <= 1; i++) {
+            for (int k = -1; k <= 1; k++) {
+                long key = ColumnCache.key(bx + i, bz + k);
+                if (INDEX.get(key) != null) continue;
+                all = false;
+                ahead(bx + i, bz + k, key);
+            }
+        }
+        return all;
+    }
+
     private static void ahead(int bx, int bz, long key) {
         if (BUILDING.containsKey(key)) return;
         if (AHEAD.incrementAndGet() > MOST_AHEAD) {
