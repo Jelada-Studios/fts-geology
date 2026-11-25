@@ -32,7 +32,7 @@ public final class RainShelters {
             try {
                 java.nio.file.Path file = net.minecraftforge.fml.loading.FMLPaths.CONFIGDIR.get().resolve("fts_geology-testshelter.txt");
                 if (java.nio.file.Files.isRegularFile(file)) box = java.nio.file.Files.readString(file).trim();
-            } catch (java.io.IOException | RuntimeException e) {
+            } catch (Exception e) {
                 box = null;
             }
         }

@@ -224,6 +224,13 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
         if (!moved && x0 == laidX && y0 == laidY && z0 == laidZ && r == laidR && top == laidTop && Math.abs(sx - laidSx) < 0.02f
                 && Math.abs(sz - laidSz) < 0.02f && now - laidAt < 10 && now >= laidAt) return;
         boolean sheltered = RainShelters.any();
+        // Each column's shelter asked once a lay, however many streaks pass through it on their slanted ways (asked at
+        // every step of every streak it was some twenty-five thousand calls of the other mod's a lay).
+        int reach = r + (int) Math.ceil(Math.max(Math.abs(sx), Math.abs(sz)) * (2 * r + 2)) + 2, wide = 2 * reach + 1;
+        if (sheltered) {
+            if (shelterTops.length < wide * wide) shelterTops = new int[wide * wide];
+            java.util.Arrays.fill(shelterTops, 0, wide * wide, UNASKED);
+        }
         laidX = x0;
         laidY = y0;
         laidZ = z0;
@@ -242,7 +249,8 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
                 streakBottom[idx] = top;
                 landed[idx] = false;
                 onShelter[idx] = false;
-                int ground = RainShelters.ground(level, x, z);
+                int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+                if (sheltered) ground = Math.max(ground, shelterAt(level, x, z, x0, z0, reach, wide));
                 Biome biome = level.getBiome(m.set(x, camY, z)).value();
                 Biome.Precipitation fall = biome.hasPrecipitation()
                         ? biome.getPrecipitationAt(m.set(x, Math.max(low, ground), z)) : Biome.Precipitation.NONE;
@@ -251,14 +259,15 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
                 columnLight[idx] = LevelRenderer.getLightColor(level, m.set(x, Math.max(ground, y0), z));
                 // Above the drawn space the drop comes straight from the sky only where nothing stands over that point.
                 int ax = Mth.floor(x + 0.5 + sx * (camY - top)), az = Mth.floor(z + 0.5 + sz * (camY - top));
-                if (RainShelters.ground(level, ax, az) > top) continue;
+                if (level.getHeight(Heightmap.Types.MOTION_BLOCKING, ax, az) > top) continue;
+                if (sheltered && shelterAt(level, ax, az, x0, z0, reach, wide) > top) continue;
                 int bottom = low;
                 for (int y = top - 1; y >= low; y--) {
                     double fallen = camY - (y + 0.5);
                     int bx = Mth.floor(x + 0.5 + sx * fallen), bz = Mth.floor(z + 0.5 + sz * fallen);
                     // Under a shelter there (a deck that is no block): stopped on it, wherever along its slant it came
                     // under, so the rain does not blow in over a ship's side into her cabins.
-                    if (sheltered && y < RainShelters.top(level, bx, bz)) {
+                    if (sheltered && y < shelterAt(level, bx, bz, x0, z0, reach, wide)) {
                         bottom = y + 1;
                         landed[idx] = true;
                         onShelter[idx] = true;
@@ -276,6 +285,22 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
                 if (fall == Biome.Precipitation.RAIN) columnLight[idx] = LevelRenderer.getLightColor(level, m.set(x, Math.max(bottom, y0), z));
             }
         }
+    }
+
+    /** The shelters' tops as asked this lay, a square round the camera; UNASKED where not asked yet. */
+    private int[] shelterTops = new int[0];
+    private static final int UNASKED = Integer.MIN_VALUE + 1;
+
+    /** The shelter over a column (RainShelters.top), asked once a lay; past the square kept, asked each time. */
+    private int shelterAt(ClientLevel level, int x, int z, int x0, int z0, int reach, int wide) {
+        int i = x - x0 + reach, k = z - z0 + reach;
+        if (i < 0 || k < 0 || i >= wide || k >= wide) return RainShelters.top(level, x, z);
+        int at = k * wide + i, top = shelterTops[at];
+        if (top == UNASKED) {
+            top = RainShelters.top(level, x, z);
+            shelterTops[at] = top;
+        }
+        return top;
     }
 
     /** Vanilla's count of rain ticks since its rain sound last played, kept here as vanilla keeps it. */
@@ -315,11 +340,12 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
                 px = lx - top.getX();
                 pz = lz - top.getZ();
                 if (onShelter[idx]) {
-                    // On a shelter of another mod's: a splash where the streak stopped, no block under it to ask.
+                    // On a shelter of another mod's: the rain is heard there, but no drop is thrown up. The game's
+                    // drops fall until they meet a block of the world, and a deck that is an entity is none: they
+                    // fell through it into the cabin, the very thing the shelter is there to stop.
+                    if (y <= level.getMinBuildHeight() || y > at.getY() + 10 || y < at.getY() - 10) continue;
                     if (level.getBiome(top).value().getPrecipitationAt(top) != Biome.Precipitation.RAIN) continue;
                     heard = top;
-                    if (minimal) break;
-                    level.addParticle(f > 0.6f && rnd.nextInt(6) == 0 ? ParticleTypes.SPLASH : ParticleTypes.RAIN, lx, y, lz, 0, 0, 0);
                     continue;
                 }
                 // The jitter can step off the block the streak met, into a wall or over an edge: no splash there.
