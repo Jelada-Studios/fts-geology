@@ -69,8 +69,28 @@ public final class DhDepth {
         }
     }
 
+    /**
+     * Whether Distant Horizons is there and its drawing is switched on (its own setting). Under a shader pack its
+     * depth is kept by the pack's pipeline (OculusDhDepth), in a texture nothing clears while the drawing is off: it
+     * holds the last frame drawn, and a puff tested against it was cut along mountains no longer shown.
+     */
+    public static boolean drawingOn() {
+        if (present == null) present = ModList.get().isLoaded("distanthorizons");
+        if (!present) return false;
+        try {
+            return Hooks.drawingOn();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** Separate so that {@link DhDepth} itself names nothing of Distant Horizons'. */
     private static final class Hooks {
+        static boolean drawingOn() {
+            return DhApi.Delayed.configs != null
+                    && Boolean.TRUE.equals(DhApi.Delayed.configs.graphics().renderingEnabled().getValue());
+        }
+
         static float[] now() {
             if (!bound) {
                 bound = true;

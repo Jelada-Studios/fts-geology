@@ -219,7 +219,8 @@ final class PuffLayer {
         boolean pack = ShaderWater.packInUse();
         boolean packDepth = pack && !AshDebug.off(512);
         float[] dh = !own ? null
-                : pack ? (packDepth ? com.jeladastudios.ftsgeology.compat.dh.OculusDhDepth.now() : null)
+                : pack ? (packDepth && com.jeladastudios.ftsgeology.compat.dh.DhDepth.drawingOn()
+                        ? com.jeladastudios.ftsgeology.compat.dh.OculusDhDepth.now() : null)
                 : com.jeladastudios.ftsgeology.compat.dh.DhDepth.now();
         // The air's haze with distance, in the fog's colour as the ash cloud takes it; not before the fog is read.
         boolean hazeOn = fog[4] > 0 && !AshDebug.off(1024);

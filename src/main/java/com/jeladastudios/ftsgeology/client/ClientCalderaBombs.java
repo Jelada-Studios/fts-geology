@@ -88,6 +88,9 @@ final class ClientCalderaBombs {
      */
     private static final float FADE = 0.3f, FADE_OUT = 0.2f;
 
+    /** The most a bomb's own sight falls in one test (its puffs fade as above). */
+    static final float SIGHT_DROP = 0.5f;
+
     /** A sight moved a tick towards what was found: quicker into sight than out of it. */
     static float fade(float was, float now) {
         return was + (now - was) * (now > was ? FADE : FADE_OUT);
@@ -403,9 +406,10 @@ final class ClientCalderaBombs {
         int every = distance < NEAR_BOMB ? 1 : 3;
         if (!Float.isNaN(was) && ((n + level.getGameTime()) & every) != 0) return was;
         float now = ClientCalderaGround.sight(level, eye, x, y, z, size * 0.6) * cloud(eye, x, y, z);
-        // Into sight by degrees, out of it at once: a bomb gone behind a ridge laid its trail and showed its glowing
-        // head there for a second or two more while its sight faded.
-        float seen = Float.isNaN(was) || now < was ? now : fade(was, now);
+        // Into sight by degrees, out of it by a half a test at most: a bomb gone behind a ridge laid its trail and
+        // showed its glowing head there for a second or two more while its sight faded a fifth at a time; but one
+        // blocked reading close to the eye (a leaf on the line) must not put the head out.
+        float seen = Float.isNaN(was) ? now : now < was ? Math.max(now, was - SIGHT_DROP) : fade(was, now);
         sights[n] = seen;
         // Its best sight so far, which its puffs are capped at, and when it was last well in sight.
         best[n] = Math.max(best[n], now);
