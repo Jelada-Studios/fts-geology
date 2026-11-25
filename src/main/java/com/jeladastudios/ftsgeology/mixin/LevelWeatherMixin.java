@@ -26,13 +26,20 @@ public abstract class LevelWeatherMixin {
     @Inject(method = "isRainingAt", at = @At("HEAD"), cancellable = true)
     private void fts_geology$rainingHere(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
         ServerLevel level = regional();
-        if (level == null) return;
+        if (level == null) {
+            // The regional weather off (or not this world's): vanilla answers, but a roof another mod registered here
+            // still keeps what is under it dry. Only on the server thread, while it rains at all.
+            if ((Object) this instanceof ServerLevel world && world.isRaining() && world.getServer().isSameThread()
+                    && com.jeladastudios.ftsgeology.weather.RainRoofs.over(world, pos)) cir.setReturnValue(false);
+            return;
+        }
         if (Storms.intensityAt(level, pos.getX(), pos.getZ()) < Storms.WET) {
             cir.setReturnValue(false);
             return;
         }
-        // Dry under a roof another mod keeps there that is no block of the world (a ship's deck).
-        if (com.jeladastudios.ftsgeology.weather.RainRoofs.over(level, pos)) {
+        // Dry under a roof another mod keeps there that is no block of the world (a ship's deck); asked on the server
+        // thread only, as the API promises the other mod.
+        if (level.getServer().isSameThread() && com.jeladastudios.ftsgeology.weather.RainRoofs.over(level, pos)) {
             cir.setReturnValue(false);
             return;
         }

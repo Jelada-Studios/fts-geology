@@ -64,8 +64,8 @@ public final class FtsGeologyApi {
      * A roof that is no block of the world, for the server (version 7): a ship kept as an entity has decks. Where the
      * regional weather is on, the mod answers {@code Level.isRainingAt} whole for the place asked about, before
      * another mod's own hook on that question may be reached; a roof registered here is asked there, and under it
-     * the answer is no (nothing is wetted, no fire put out, by the rain). The client's side is
-     * {@link Client#registerShelter}.
+     * the answer is no (nothing is wetted, no fire put out, by the rain); with the regional weather off the roof
+     * is asked too, before vanilla answers. The client's side is {@link Client#registerShelter}.
      */
     @FunctionalInterface
     public interface RainRoof {
@@ -1030,9 +1030,12 @@ public final class FtsGeologyApi {
             /**
              * The height in this column that rain and snow stop at (nothing is drawn below it, and the splashes are
              * there): one over the shelter's topmost solid block; or {@code Integer.MIN_VALUE} for no shelter here.
-             * Asked on the render thread for every column round the camera as the rain's streaks are laid (some
-             * thousands of times, at most every half second and after {@link #invalidatePrecipitation}): keep it quick,
-             * and do not throw (a shelter that throws is dropped).
+             * Asked on the render thread as the rain's streaks are laid, once for each column a streak passes through
+             * (a thousand or two columns a lay; a lay comes when the camera moves a block, the wind turns, every half
+             * second, and on the frame after {@link #invalidatePrecipitation}): keep it quick, a look at what the
+             * shelter already knows and not a search through entities, and do not throw (a shelter that throws is
+             * dropped). A splash is not drawn on a shelter (the game's drops would fall through it); the rain is
+             * heard there.
              */
             int shelterTop(net.minecraft.client.multiplayer.ClientLevel level, int x, int z);
         }
