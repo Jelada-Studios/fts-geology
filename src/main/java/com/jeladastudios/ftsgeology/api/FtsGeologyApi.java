@@ -35,7 +35,10 @@ import java.util.Optional;
  * {@link ThunderHeardEvent} on the client when a peal of the mod's thunder is played. For a mod that runs the rivers'
  * water ({@link #registerHydraulics}): {@link RiverBlocksChangedEvent}, {@link FloodEvent}, {@link DroughtEvent}.</p>
  *
- * <p>Version 6 adds, for a lesson, the plates at a column ({@link #plates}), a quake's fault and rupture on
+ * <p>Version 7 adds, on the client, a shelter from the rain for a mod whose roofs are no blocks of the world, a ship's
+ * decks ({@link Client#registerShelter}, {@link Client#invalidatePrecipitation}), and the same for the server
+ * ({@link #registerRainRoof}).
+ * Version 6 adds, for a lesson, the plates at a column ({@link #plates}), a quake's fault and rupture on
  * {@link QuakeEvent} and when its waves reach a place ({@link #arrivals}), starting a quake ({@link #startQuake}) and
  * slowing the quakes ({@link #setQuakePace}), holding nature's own hazards back ({@link #holdNaturalHazards}) and a
  * column's climate for a chart ({@link #climate}), the storms and the highs and lows for a weather lesson ({@link #storms},
@@ -50,12 +53,34 @@ public final class FtsGeologyApi {
     private FtsGeologyApi() {}
 
     /** This API's version: raised when something is added, never when something is taken away. Ask {@code >= 3}. */
-    public static final int VERSION = 6;
+    public static final int VERSION = 7;
 
     /** Version of the additive magma reading API, independent of the existing API version constant. */
     public static final int MAGMA_FIELD_VERSION = 1;
 
     // === The server ==========================================================
+
+    /**
+     * A roof that is no block of the world, for the server (version 7): a ship kept as an entity has decks. Where the
+     * regional weather is on, the mod answers {@code Level.isRainingAt} whole for the place asked about, before
+     * another mod's own hook on that question may be reached; a roof registered here is asked there, and under it
+     * the answer is no (nothing is wetted, no fire put out, by the rain). The client's side is
+     * {@link Client#registerShelter}.
+     */
+    @FunctionalInterface
+    public interface RainRoof {
+        /**
+         * Whether something of the mod's is over this block and keeps the rain off it. Asked on the server thread
+         * whenever anything asks whether it rains on a block under a storm: keep it quick, and do not throw (a roof
+         * that throws is dropped).
+         */
+        boolean covers(ServerLevel level, BlockPos pos);
+    }
+
+    /** Adds a roof for the server's rain (version 7). Several mods may each add theirs; the same one twice is kept once. */
+    public static void registerRainRoof(RainRoof roof) {
+        com.jeladastudios.ftsgeology.weather.RainRoofs.add(roof);
+    }
 
     /**
      * Static magma reservoirs centred within the horizontal radius in blocks, nearest first.
@@ -993,6 +1018,40 @@ public final class FtsGeologyApi {
          */
         public static void registerFlow(ClientFlow flow) {
             com.jeladastudios.ftsgeology.hydrology.HydraulicsHooks.clientFlow(flow);
+        }
+
+        /**
+         * A roof the world's height map knows nothing of: a ship that is drawn as an entity, not built of the world's
+         * blocks, has decks all the same. The mod's rain and snow stop on it, their splashes fall there, and the rain
+         * blown aslant by the wind does not come in under it from the open water beside. Since version 7.
+         */
+        @FunctionalInterface
+        public interface PrecipitationShelter {
+            /**
+             * The height in this column that rain and snow stop at (nothing is drawn below it, and the splashes are
+             * there): one over the shelter's topmost solid block; or {@code Integer.MIN_VALUE} for no shelter here.
+             * Asked on the render thread for every column round the camera as the rain's streaks are laid (some
+             * thousands of times, at most every half second and after {@link #invalidatePrecipitation}): keep it quick,
+             * and do not throw (a shelter that throws is dropped).
+             */
+            int shelterTop(net.minecraft.client.multiplayer.ClientLevel level, int x, int z);
+        }
+
+        /**
+         * Adds a shelter from the rain (version 7). Client only; several mods may each add theirs, the highest in a
+         * column counts. The same shelter added twice is kept once.
+         */
+        public static void registerShelter(PrecipitationShelter shelter) {
+            com.jeladastudios.ftsgeology.client.RainShelters.add(shelter);
+        }
+
+        /**
+         * Tells the rain that the shelters have moved (a ship under way, turning, riding a wave): its streaks are laid
+         * again on the next frame rather than within half a second (version 7). Cheap to call every tick while
+         * something moves; not needed while all stand still.
+         */
+        public static void invalidatePrecipitation() {
+            com.jeladastudios.ftsgeology.client.RainShelters.moved();
         }
 
         /** What falls from the sky. {@code HAIL} is kept for when the mod has it; it is not given now. */

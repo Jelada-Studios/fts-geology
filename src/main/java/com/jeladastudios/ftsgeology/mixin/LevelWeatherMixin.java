@@ -31,6 +31,11 @@ public abstract class LevelWeatherMixin {
             cir.setReturnValue(false);
             return;
         }
+        // Dry under a roof another mod keeps there that is no block of the world (a ship's deck).
+        if (com.jeladastudios.ftsgeology.weather.RainRoofs.over(level, pos)) {
+            cir.setReturnValue(false);
+            return;
+        }
         // Vanilla's own tests past its first, which asks the world's rain rather than this block's: open to the sky, nothing
         // over it, and rain, not snow, falling in its biome. Answered here whole, so nothing of the place's is lost on the
         // way, whatever is ticking.

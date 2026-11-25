@@ -54,6 +54,8 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
      */
     private final int[] streakTop = new int[1024], streakBottom = new int[1024];
     private final boolean[] landed = new boolean[1024];
+    /** The streak stops on a shelter another mod keeps there (RainShelters), not on a block of the world. */
+    private final boolean[] onShelter = new boolean[1024];
     /**
      * Each column's ground, what falls on it (0 nothing, 1 rain, 2 snow) and its light, worked out with the streaks. The
      * biome was asked for every column every frame, twice: in a downpour, a fifth of the render thread's own work.
@@ -229,8 +231,11 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
      */
     private void layStreaks(ClientLevel level, int x0, int y0, int z0, int r, int top, double camY, float sx, float sz) {
         long now = level.getGameTime();
-        if (x0 == laidX && y0 == laidY && z0 == laidZ && r == laidR && top == laidTop && Math.abs(sx - laidSx) < 0.02f
+        // Laid again at once where another mod's shelters have moved (a ship under way).
+        boolean moved = RainShelters.takeStale();
+        if (!moved && x0 == laidX && y0 == laidY && z0 == laidZ && r == laidR && top == laidTop && Math.abs(sx - laidSx) < 0.02f
                 && Math.abs(sz - laidSz) < 0.02f && now - laidAt < 10 && now >= laidAt) return;
+        boolean sheltered = RainShelters.any();
         laidX = x0;
         laidY = y0;
         laidZ = z0;
@@ -248,7 +253,8 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
                 streakTop[idx] = top;
                 streakBottom[idx] = top;
                 landed[idx] = false;
-                int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+                onShelter[idx] = false;
+                int ground = RainShelters.ground(level, x, z);
                 Biome biome = level.getBiome(m.set(x, camY, z)).value();
                 Biome.Precipitation fall = biome.hasPrecipitation()
                         ? biome.getPrecipitationAt(m.set(x, Math.max(low, ground), z)) : Biome.Precipitation.NONE;
@@ -257,11 +263,19 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
                 columnLight[idx] = LevelRenderer.getLightColor(level, m.set(x, Math.max(ground, y0), z));
                 // Above the drawn space the drop comes straight from the sky only where nothing stands over that point.
                 int ax = Mth.floor(x + 0.5 + sx * (camY - top)), az = Mth.floor(z + 0.5 + sz * (camY - top));
-                if (level.getHeight(Heightmap.Types.MOTION_BLOCKING, ax, az) > top) continue;
+                if (RainShelters.ground(level, ax, az) > top) continue;
                 int bottom = low;
                 for (int y = top - 1; y >= low; y--) {
                     double fallen = camY - (y + 0.5);
                     int bx = Mth.floor(x + 0.5 + sx * fallen), bz = Mth.floor(z + 0.5 + sz * fallen);
+                    // Under a shelter there (a deck that is no block): stopped on it, wherever along its slant it came
+                    // under, so the rain does not blow in over a ship's side into her cabins.
+                    if (sheltered && y < RainShelters.top(level, bx, bz)) {
+                        bottom = y + 1;
+                        landed[idx] = true;
+                        onShelter[idx] = true;
+                        break;
+                    }
                     if (y >= level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz)) continue;
                     BlockState s = level.getBlockState(m.set(bx, y, bz));
                     if (s.blocksMotion() || !s.getFluidState().isEmpty()) {
@@ -312,11 +326,21 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
                 top = BlockPos.containing(lx, y, lz);
                 px = lx - top.getX();
                 pz = lz - top.getZ();
+                if (onShelter[idx]) {
+                    // On a shelter of another mod's: a splash where the streak stopped, no block under it to ask.
+                    if (level.getBiome(top).value().getPrecipitationAt(top) != Biome.Precipitation.RAIN) continue;
+                    heard = top;
+                    if (minimal) break;
+                    level.addParticle(f > 0.6f && rnd.nextInt(6) == 0 ? ParticleTypes.SPLASH : ParticleTypes.RAIN, lx, y, lz, 0, 0, 0);
+                    continue;
+                }
                 // The jitter can step off the block the streak met, into a wall or over an edge: no splash there.
                 BlockState under = level.getBlockState(top.below());
                 if (level.getBlockState(top).blocksMotion() || !under.blocksMotion() && under.getFluidState().isEmpty()) continue;
             } else {
                 top = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, at.offset(ox, 0, oz));
+                // No splash on the ground under another mod's shelter.
+                if (RainShelters.top(level, top.getX(), top.getZ()) > top.getY()) continue;
                 px = rnd.nextDouble();
                 pz = rnd.nextDouble();
             }
@@ -335,7 +359,7 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
         }
         if (heard != null && rnd.nextInt(3) < rainSoundTime++) {
             rainSoundTime = 0;
-            if (heard.getY() > at.getY() + 1 && level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, at).getY() > at.getY()) {
+            if (heard.getY() > at.getY() + 1 && RainShelters.ground(level, at.getX(), at.getZ()) > at.getY()) {
                 level.playLocalSound(heard, SoundEvents.WEATHER_RAIN_ABOVE, SoundSource.WEATHER, 0.1f, 0.5f, false);
             } else {
                 level.playLocalSound(heard, SoundEvents.WEATHER_RAIN, SoundSource.WEATHER, 0.2f, 1.0f, false);
