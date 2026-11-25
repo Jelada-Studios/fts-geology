@@ -1,15 +1,18 @@
 #version 150
 
-// The bomb puffs, hidden behind Distant Horizons' far terrain: that terrain is in none of the game's depth, so a puff
-// behind a far hill was drawn over it. Where the game drew no terrain of its own (SceneDepth, as caldera_blit reads it)
-// and Distant Horizons' depth (DhDepthParams.x 1) has ground nearer than the puff along this pixel's line, the puff
-// fades out over a few blocks behind it, so a trail sinking behind a ridge is cut along the ridge's own edge. Where
-// the game drew its terrain its own depth test does it: Distant Horizons' coarse ground under the loaded chunks is
-// not read. With nothing to test, only the faintest are dropped (the game's own shader drops all under a tenth).
+// The bomb puffs, hidden pixel by pixel behind the land. Distant Horizons' far terrain is in none of the game's depth,
+// so a puff behind a far hill was drawn over it: where the game drew no terrain of its own (SceneDepth, the level's
+// depth as copied) and Distant Horizons' depth (DhDepthParams.x 1; its own, or under a shader pack the one the pack's
+// pipeline keeps) has ground nearer than the puff along this pixel's line, the puff fades out over a few blocks behind
+// it, so a trail sinking behind a ridge is cut along the ridge's own edge. Under a shader pack (SceneTest 1) the
+// level's copied depth is tested here as well, a pixel behind what the level drew thrown away: the depth test of
+// whatever target the pack has bound is not relied on alone. A copy that reads nothing at all (cleared) is not
+// tested against. With nothing to test, only the faintest are dropped (the game's own shader drops all under a tenth).
 uniform sampler2D Sampler0;
 uniform sampler2D SceneDepth;
 uniform sampler2D DhDepth;
 uniform vec4 DhDepthParams;    // on, its near and far planes in blocks, 1 if its depth is reversed (near 1, far 0)
+uniform float SceneTest;      // 1: a pixel behind the level's copied depth is thrown away (under a shader pack)
 uniform vec4 DhDepthRow;       // its projection's rows for the depth: clip z = x * z + y, clip w = z * z + w (view z)
 uniform vec4 ColorModulator;
 uniform vec2 ScreenSize;
@@ -55,14 +58,18 @@ vec4 smoothSprite(vec2 at) {
 void main() {
     vec4 colour = smoothSprite(texCoord0) * vertexColor * ColorModulator;
     if (colour.a < 0.004) discard;
-    vec2 uv = gl_FragCoord.xy / max(ScreenSize, vec2(1.0));
-    if (DhDepthParams.x > 0.5 && texelFetch(SceneDepth, ivec2(uv * vec2(textureSize(SceneDepth, 0))), 0).r >= 0.999999) {
-        float dh = texelFetch(DhDepth, ivec2(uv * vec2(textureSize(DhDepth, 0))), 0).r;
-        bool sky = DhDepthParams.w > 0.5 ? dh <= 0.000001 : dh >= 0.999999;
-        if (!sky) {
-            float ground = dhAhead(dh);
-            colour.a *= 1.0 - smoothstep(0.0, max(6.0, ground * 0.006), ahead - ground);
-            if (colour.a < 0.004) discard;
+    if (SceneTest > 0.5 || DhDepthParams.x > 0.5) {
+        float scene = texelFetch(SceneDepth, min(ivec2(gl_FragCoord.xy), textureSize(SceneDepth, 0) - 1), 0).r;
+        if (SceneTest > 0.5 && scene > 0.000001 && gl_FragCoord.z > scene) discard;
+        if (DhDepthParams.x > 0.5 && scene >= 0.999999) {
+            vec2 uv = gl_FragCoord.xy / max(ScreenSize, vec2(1.0));
+            float dh = texelFetch(DhDepth, ivec2(uv * vec2(textureSize(DhDepth, 0))), 0).r;
+            bool sky = DhDepthParams.w > 0.5 ? dh <= 0.000001 : dh >= 0.999999;
+            if (!sky) {
+                float ground = dhAhead(dh);
+                colour.a *= 1.0 - smoothstep(0.0, max(6.0, ground * 0.006), ahead - ground);
+                if (colour.a < 0.004) discard;
+            }
         }
     }
     fragColor = colour;

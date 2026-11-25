@@ -85,6 +85,14 @@
       ]
     },
     {
+      "name": "SceneTest",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0
+      ]
+    },
+    {
       "name": "DhDepthRow",
       "type": "float",
       "count": 4,

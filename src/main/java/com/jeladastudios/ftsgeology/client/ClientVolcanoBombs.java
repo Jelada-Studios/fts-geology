@@ -266,7 +266,8 @@ public final class ClientVolcanoBombs {
         float was = f.sight;
         if (!Float.isNaN(was) && ((f.id + now) & 1) != 0) return was;
         float found = ClientCalderaGround.sight(level, eye, f.x, f.y + 0.5, f.z, 0.6 * f.scale);
-        float seen = Float.isNaN(was) ? found : ClientCalderaBombs.fade(was, found);
+        // Into sight by degrees, out of it at once (as the caldera's bombs).
+        float seen = Float.isNaN(was) || found < was ? found : ClientCalderaBombs.fade(was, found);
         f.sight = seen;
         f.best[0] = Math.max(f.best[0], found);
         if (found > 0.3f) f.seenAt = now;

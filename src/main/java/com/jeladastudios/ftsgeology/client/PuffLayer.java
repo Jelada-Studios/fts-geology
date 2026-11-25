@@ -34,8 +34,10 @@ import java.util.function.IntSupplier;
  * as the head turned; and a shader pack's view of the late pass put them in the wrong place. The mist's sprites give
  * them their shape. They are drawn farthest first, so the see-through ones do not flicker as the order they were made
  * in changes. The puffs are the same size in the world however far off they are seen; a puff smaller than a couple of
- * pixels is drawn that big and as much fainter. Without a shader pack they are drawn with the mod's own puff shader,
- * which hides them behind Distant Horizons' far terrain where its depth can be read.</p>
+ * pixels is drawn that big and as much fainter. They are drawn with the mod's own puff shader, which hides them behind
+ * Distant Horizons' far terrain where its depth can be read (its own, or the one a shader pack's pipeline keeps), and
+ * under a pack behind the level's own depth as well, pixel by pixel. With distance they take the air's haze (PuffHaze),
+ * so a trail far off is told from one near by.</p>
  */
 final class PuffLayer {
 
@@ -70,6 +72,11 @@ final class PuffLayer {
     final List<Puff> puffs = new ArrayList<>();
     /** At most this many at once. */
     private final int most;
+    /**
+     * The vent the puffs' bombs fly from, for the debug view that colours each puff by the side of it it is on
+     * (AshDebug 2048); NaN for none.
+     */
+    double pivotX = Double.NaN, pivotZ = Double.NaN;
     /** The puffs to draw this frame, farthest first: each its squared distance's bits over its index. */
     private long[] order = new long[0];
 
@@ -174,9 +181,9 @@ final class PuffLayer {
      * far plane before the rest, so each see-through puff is laid over what is behind it.
      *
      * @param daylight   how much the sun lights the smoke, 0 to 1
-     * @param sceneDepth the level's depth as drawn (ClientCalderaPreview's snapshot of it), asked for only where
-     *                   Distant Horizons' depth is read with it: its far terrain hides a puff only where the game itself
-     *                   drew no terrain
+     * @param sceneDepth the level's depth as drawn (ClientCalderaPreview's snapshot of it), asked for only where it is
+     *                   read: with Distant Horizons' depth (its far terrain hides a puff only where the game itself drew
+     *                   no terrain), and under a shader pack for the test against the level's own depth
      */
     void render(Camera camera, Matrix4f projection, float partial, float daylight, IntSupplier sceneDepth) {
         if (puffs.isEmpty() || GeothermalParticles.mistSprite(0) == null) return;
@@ -206,7 +213,21 @@ final class PuffLayer {
         // The mod's own under a pack too, where the pack's stand-in for the game's shader lost the
         // sprite's alpha and drew every puff as a flat grey square.
         boolean own = CalderaCloudShader.puff() != null;
-        float[] dh = own && !ShaderWater.packInUse() ? com.jeladastudios.ftsgeology.compat.dh.DhDepth.now() : null;
+        // Under a shader pack the far terrain's depth is the one the pack's pipeline keeps (OculusDhDepth), as the ash
+        // cloud reads it. Without it nothing but the bombs' own sight lines hid a puff behind a far mountain there, a
+        // whole puff at a time and some ticks late: trails were drawn down over the cone they had gone behind.
+        boolean pack = ShaderWater.packInUse();
+        boolean packDepth = pack && !AshDebug.off(512);
+        float[] dh = !own ? null
+                : pack ? (packDepth ? com.jeladastudios.ftsgeology.compat.dh.OculusDhDepth.now() : null)
+                : com.jeladastudios.ftsgeology.compat.dh.DhDepth.now();
+        // The air's haze with distance, in the fog's colour as the ash cloud takes it; not before the fog is read.
+        boolean hazeOn = fog[4] > 0 && !AshDebug.off(1024);
+        // The debug view: each puff coloured by the side of the vent it is on, as seen from the eye.
+        boolean sides = AshDebug.off(2048) && !Double.isNaN(pivotX);
+        double pivotOut = Math.hypot(pivotX - eye.x, pivotZ - eye.z);
+        double pivotDx = sides ? (pivotX - eye.x) / Math.max(1e-6, pivotOut) : 0;
+        double pivotDz = sides ? (pivotZ - eye.z) / Math.max(1e-6, pivotOut) : 0;
         // The level's projection stops at its far plane, a few chunks past the render distance: puffs beyond it are
         // drawn with the far plane pushed out, and with no depth test (no terrain the game draws stands out there).
         float far = projection.m32() / (projection.m22() + 1);
@@ -231,8 +252,11 @@ final class PuffLayer {
         }
         if (count == 0) return;
         Arrays.sort(order, 0, count);
-        // The level's depth, only where it is read with Distant Horizons' (one snapshot a frame, however many ask).
-        int depth = dh != null ? sceneDepth.getAsInt() : 0;
+        // The level's depth, only where it is read: with Distant Horizons', and under a pack for the test against the
+        // level's own (one snapshot a frame, however many ask). Without it neither test is made.
+        int depth = own && (dh != null || packDepth) ? sceneDepth.getAsInt() : 0;
+        if (depth <= 0) dh = null;
+        boolean sceneTest = packDepth && depth > 0;
         for (int pass = 0; pass < 2; pass++) {
             // The ones beyond the far plane first: they are the farther.
             boolean outer = pass == 0;
@@ -247,7 +271,9 @@ final class PuffLayer {
                 float t = Math.min(1, (p.age + partial) / p.life);
                 float size = Mth.lerp((float) Math.sqrt(t), p.from, p.to);
                 float glow = p.hot >= 1 ? 1 : Math.max(0, 1 - t / Math.max(0.001f, p.hot));
-                float tone = p.dark ? 0.6f : p.pale ? 1.5f : 1f;
+                float dist = (float) Math.sqrt(x * x + y * y + z * z);
+                // Near the eye the smoke a shade darker, far off hazed (below): near and far trails told apart.
+                float tone = (p.dark ? 0.6f : p.pale ? 1.5f : 1f) * (hazeOn ? PuffHaze.shade(dist) : 1f);
                 float r = Mth.lerp(glow, 0.46f * smoke * tone, 1.0f);
                 float g = Mth.lerp(glow * glow, 0.43f * smoke * tone, 0.62f);
                 float b = Mth.lerp(glow * glow, 0.40f * smoke * tone, 0.22f);
@@ -255,18 +281,29 @@ final class PuffLayer {
                 a *= p.strength * Mth.clamp(p.vis, 0, 1);
                 // A strike's dust close by fades out, its coarse sprite filling the view as flat squares
                 // (the game's own smoke is drawn there instead); trails and glowing heads stay.
-                if (!p.trail && !p.streak && p.hot < 1) a *= smoothstep(20, 120, (float) Math.sqrt(x * x + y * y + z * z));
-                if (fogThick > 0) {
-                    // The terrain's fog is a cylinder: its distance the farther of the level one and the height.
-                    float f = fogThick * smoothstep(fog[3], Math.max(fog[4], fog[3] + 1),
-                            Math.max((float) Math.sqrt(x * x + z * z), Math.abs(y)));
-                    r = Mth.lerp(f, r, fog[0]);
-                    g = Mth.lerp(f, g, fog[1]);
-                    b = Mth.lerp(f, b, fog[2]);
-                    a *= 1 - f;
+                if (!p.trail && !p.streak && p.hot < 1) a *= smoothstep(20, 120, dist);
+                // The terrain's thick fog is a cylinder: its distance the farther of the level one and the height.
+                float f = fogThick <= 0 ? 0 : fogThick * smoothstep(fog[3], Math.max(fog[4], fog[3] + 1),
+                        Math.max((float) Math.sqrt(x * x + z * z), Math.abs(y)));
+                // The air's haze with distance, toward the same colour: whichever of the two is the more.
+                float haze = Math.max(f, hazeOn ? PuffHaze.share(dist, y, glow, pack) : 0);
+                if (haze > 0) {
+                    r = Mth.lerp(haze, r, fog[0]);
+                    g = Mth.lerp(haze, g, fog[1]);
+                    b = Mth.lerp(haze, b, fog[2]);
+                }
+                a *= 1 - f;
+                if (hazeOn && p.hot < 1) a *= PuffHaze.alpha(dist, pack);
+                if (sides) {
+                    // Yellow a bomb's head, green a puff nearer than the vent, red one beyond it.
+                    boolean beyond = x * pivotDx + z * pivotDz > pivotOut;
+                    r = p.hot >= 1 || beyond ? 1f : 0.1f;
+                    g = p.hot >= 1 || !beyond ? 0.9f : 0.1f;
+                    b = 0.1f;
+                    a = Math.max(a, 0.5f);
                 }
                 // Too small to draw whole: drawn at the least size, as much fainter.
-                float across = 2 * size * pixels / Math.max(1f, (float) Math.sqrt(x * x + y * y + z * z));
+                float across = 2 * size * pixels / Math.max(1f, dist);
                 if (across < LEAST_PIXELS) {
                     float share = Math.max(0.05f, across / LEAST_PIXELS);
                     size /= share;
@@ -286,7 +323,7 @@ final class PuffLayer {
                 buffer.end().release();
                 continue;
             }
-            draw(buffer, outer ? distant : projection, own, dh, depth);
+            draw(buffer, outer ? distant : projection, own, dh, depth, sceneTest);
         }
     }
 
@@ -296,10 +333,13 @@ final class PuffLayer {
     }
 
     /**
-     * @param own drawn with the mod's puff shader (else the game's own)
-     * @param dh  Distant Horizons' depth (DhDepth.now), its far terrain then hiding the puffs behind it; null for none
+     * @param own       drawn with the mod's puff shader (else the game's own)
+     * @param dh        Distant Horizons' depth (DhDepth.now, or under a shader pack OculusDhDepth.now), its far terrain
+     *                  then hiding the puffs behind it; null for none
+     * @param sceneTest the level's copied depth tested pixel by pixel in the shader too (under a shader pack)
      */
-    private static void draw(BufferBuilder buffer, Matrix4f projection, boolean own, float[] dh, int sceneDepth) {
+    private static void draw(BufferBuilder buffer, Matrix4f projection, boolean own, float[] dh, int sceneDepth,
+                             boolean sceneTest) {
         RenderSystem.backupProjectionMatrix();
         RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
         PoseStack modelView = RenderSystem.getModelViewStack();
@@ -314,6 +354,7 @@ final class PuffLayer {
             puff.safeGetUniform("DhDepthParams").set(dh != null ? 1f : 0f, dh != null ? dh[1] : 0f,
                     dh != null ? dh[2] : 1f, dh != null ? dh[3] : 0f);
             if (dh != null) puff.safeGetUniform("DhDepthRow").set(dh[4], dh[5], dh[6], dh[7]);
+            puff.safeGetUniform("SceneTest").set(sceneTest ? 1f : 0f);
             RenderSystem.setShader(() -> puff);
         } else {
             RenderSystem.setShader(GameRenderer::getPositionTexColorShader);

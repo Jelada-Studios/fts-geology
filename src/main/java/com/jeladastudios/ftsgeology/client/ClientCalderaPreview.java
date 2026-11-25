@@ -234,6 +234,8 @@ public final class ClientCalderaPreview {
     public static void render(RenderLevelStageEvent event) {
         stageDepth = 0;
         maskFresh = false;
+        // The fog kept whether or not a cloud is drawn: the small eruptions' puffs take its colour for their haze.
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) keepFog();
         if (!AshDebug.off(16)) renderClouds(event);
         // The small eruptions' bombs, after any cloud of this stage: over the ash, as the caldera's bombs are.
         if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) ClientVolcanoBombs.render(event);
@@ -307,7 +309,6 @@ public final class ClientCalderaPreview {
         boolean small = slot >= 0;
         boolean sky = event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY;
         boolean afterLevel = event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL;
-        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) keepFog();
         if (!sky && !afterLevel) return;
         boolean shaderPack = ShaderWater.packInUse();
         if (sky && shaderPack) return;

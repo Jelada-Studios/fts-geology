@@ -149,7 +149,7 @@
   "command.fts_geology.caldera_preview.stop": "Caldera preview stopped.",
   "command.fts_geology.yellowstone.where": "Yellowstone: the caldera's middle is at %s, %s, %s blocks from here.",
   "command.fts_geology.yellowstone.none": "This world has no Yellowstone (relief worlds made with this version only).",
-  "command.fts_geology.ashdebug": "Eruption layers switched off: %s (1 ash sky pass, 2 sky colour, 4 cloud colour and stars, 8 fog, 16 eruption cloud and current, 32 bombs, 64 Distant Horizons fog, 128 game clouds kept). 0 turns them all back on.",
+  "command.fts_geology.ashdebug": "Eruption layers switched off: %s (1 ash sky pass, 2 sky colour, 4 cloud colour and stars, 8 fog, 16 eruption cloud and current, 32 bombs, 64 Distant Horizons fog, 128 game clouds kept, 512 bomb smoke without the shader pack's per-pixel depth, 1024 bomb smoke without its distance haze; 2048 colours bomb smoke by side: green nearer than the vent, red beyond it). 0 turns them all back on.",
   "command.fts_geology.bombs.marked": "Bomb %s marked at %s, %s, %s: size %s, coming down %s s after the main blast. It falls in every eruption begun here from now on, until cleared.",
   "command.fts_geology.bombs.none_seen": "No ground in sight to mark (looked %s blocks, as far as the land is loaded).",
   "command.fts_geology.bombs.full": "Already %s bombs marked: remove some first.",

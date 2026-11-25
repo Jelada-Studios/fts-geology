@@ -403,7 +403,9 @@ final class ClientCalderaBombs {
         int every = distance < NEAR_BOMB ? 1 : 3;
         if (!Float.isNaN(was) && ((n + level.getGameTime()) & every) != 0) return was;
         float now = ClientCalderaGround.sight(level, eye, x, y, z, size * 0.6) * cloud(eye, x, y, z);
-        float seen = Float.isNaN(was) ? now : fade(was, now);
+        // Into sight by degrees, out of it at once: a bomb gone behind a ridge laid its trail and showed its glowing
+        // head there for a second or two more while its sight faded.
+        float seen = Float.isNaN(was) || now < was ? now : fade(was, now);
         sights[n] = seen;
         // Its best sight so far, which its puffs are capped at, and when it was last well in sight.
         best[n] = Math.max(best[n], now);
@@ -450,6 +452,8 @@ final class ClientCalderaBombs {
         cloudDriftZ = scene.windZ() * drift;
         cloudOpacity = frame.opacity();
         ventX = scene.origin().getX() + 0.5;
+        LAYER.pivotX = ventX;
+        LAYER.pivotZ = scene.origin().getZ() + 0.5;
         ventY = scene.origin().getY();
         ventZ = scene.origin().getZ() + 0.5;
         double vx = ventX, vy = ventY, vz = ventZ;
