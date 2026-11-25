@@ -15,7 +15,10 @@ import net.minecraftforge.fml.common.Mod;
  * see-through current): 1 the ash sky's veil pass, 2 the sky's colour, 4 the clouds' colour and the stars, 8 the fog,
  * 16 the eruption's cloud and current, 32 the bombs, 64 Distant Horizons' fog and clouds, 128 the game's clouds left
  * out under the ash. 0 puts them all back. Not kept: a new game starts with all of them on. One bit switches
- * something on instead: 256 holds a strong stroke of lightning in the column, to see what it lights.
+ * something on instead: 256 holds a strong stroke of lightning in the column, to see what it lights. Three are the
+ * bombs' smoke's: 512 draws it without the per-pixel depth under a shader pack (as it was), 1024 without its haze with
+ * distance, and 2048 switches a view on that colours each puff by the side of the vent it is on (green nearer than the
+ * vent, red beyond it, yellow a bomb's head).
  */
 @Mod.EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
 public final class AshDebug {
@@ -33,7 +36,7 @@ public final class AshDebug {
             java.nio.file.Path file = net.minecraftforge.fml.loading.FMLPaths.CONFIGDIR.get().resolve("fts_geology-ashdebug.txt");
             int set = java.nio.file.Files.isRegularFile(file)
                     ? Integer.parseInt(java.nio.file.Files.readString(file).trim()) : 0;
-            set = Integer.getInteger("fts_geology.ashdebug", set) & 511;
+            set = Integer.getInteger("fts_geology.ashdebug", set) & 4095;
             if (set != 0) GeysersMod.LOGGER.info("Eruption sky layers switched off at the start: {}", set);
             return set;
         } catch (Exception e) {
@@ -50,7 +53,7 @@ public final class AshDebug {
     public static void commands(RegisterClientCommandsEvent event) {
         event.getDispatcher().register(Commands.literal("ftsdebug")
                 .then(Commands.literal("ash")
-                        .then(Commands.argument("mask", IntegerArgumentType.integer(0, 511))
+                        .then(Commands.argument("mask", IntegerArgumentType.integer(0, 4095))
                                 .executes(ctx -> {
                                     mask = IntegerArgumentType.getInteger(ctx, "mask");
                                     int set = mask;

@@ -147,7 +147,7 @@
   "message.fts_geology.plinian.coming": "%s, %s konumundaki büyük volkan uyanıyor: altında zemin kabarıyor ve sarsılıyor. Büyük bir patlama geliyor; uzak dur.",
   "command.fts_geology.yellowstone.where": "Yellowstone: kalderanın ortası %s, %s; buradan %s blok.",
   "command.fts_geology.yellowstone.none": "Bu dünyada Yellowstone yok (yalnız bu sürümle açılan relief dünyalarında).",
-  "command.fts_geology.ashdebug": "Kapatılan patlama katmanları: %s (1 kül göğü geçişi, 2 gök rengi, 4 bulut rengi ve yıldızlar, 8 sis, 16 patlama bulutu ve akıntı, 32 bombalar, 64 Distant Horizons sisi, 128 oyunun bulutları kalır). 0 hepsini geri açar.",
+  "command.fts_geology.ashdebug": "Kapatılan patlama katmanları: %s (1 kül göğü geçişi, 2 gök rengi, 4 bulut rengi ve yıldızlar, 8 sis, 16 patlama bulutu ve akıntı, 32 bombalar, 64 Distant Horizons sisi, 128 oyunun bulutları kalır, 512 bomba dumanı shader paketinin piksel derinliği olmadan, 1024 bomba dumanı uzaklık pusu olmadan; 2048 bomba dumanını yanına göre boyar: yeşil bacadan yakın, kırmızı bacanın ötesi). 0 hepsini geri açar.",
   "command.fts_geology.bombs.marked": "%s. bomba işaretlendi: %s, %s, %s; boy %s, ana patlamadan %s sn sonra düşer. Silinene kadar burada başlayan her patlamada düşer.",
   "command.fts_geology.bombs.none_seen": "Bakılan yerde işaretlenecek zemin yok (%s blok bakıldı, arazinin yüklü olduğu kadar).",
   "command.fts_geology.bombs.full": "Zaten %s bomba işaretli: önce birkaçını sil.",
