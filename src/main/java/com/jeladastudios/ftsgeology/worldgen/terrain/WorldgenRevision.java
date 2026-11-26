@@ -787,8 +787,16 @@ public final class WorldgenRevision {
      * the old grid the valley's sides creased into straight seams and small steps.
      */
     public static final int CREEK_GULLIES = 89;
+    /**
+     * A named mountain's own rock ends in a ragged edge (LandmarkFaces): its steep faces took the mountain's dark rock
+     * from one share of its height up, which is one height all round it, and from a kilometre off the dark rock stopped
+     * along a ruled line across the faces, the belt's pale beds under it. The edge wanders some thirty blocks up and down
+     * now and the rock thins out across it in patches over some sixty, so it comes down a face in tongues and ends in
+     * scraps. The far view draws the same edge (LandmarkFaces.mapRock).
+     */
+    public static final int FACE_EDGES = 90;
     /** What a world made now gets. */
-    public static final int CURRENT = 89;
+    public static final int CURRENT = 90;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

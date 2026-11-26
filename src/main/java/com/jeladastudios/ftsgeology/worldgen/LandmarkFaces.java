@@ -80,7 +80,7 @@ public final class LandmarkFaces {
                 double ex = (x - site.x()) * mpb, ez = (z - site.z()) * mpb;
                 double along = ex * c + ez * sn, across = -ex * sn + ez * c;
                 double share = DemLibrary.landmark(which, along, across) / peak;
-                if (share < FROM[which]) continue;
+                if (!shows(which, share, x, z)) continue;
                 int h = wg[dx + 1][dz + 1];
                 int hE = wg[dx + 2][dz + 1], hW = wg[dx][dz + 1], hS = wg[dx + 1][dz + 2], hN = wg[dx + 1][dz];
                 int drop = Math.max(Math.max(h - hE, h - hW), Math.max(h - hS, h - hN));
@@ -102,6 +102,36 @@ public final class LandmarkFaces {
 
     /** From what share of each mountain's height its own rock shows: Everest, K2, the Matterhorn. */
     private static final double[] FROM = {0.45, 0.35, 0.5};
+    /**
+     * The lower edge of a mountain's own rock (FACE_EDGES): how far it wanders either way, and over how much of the
+     * mountain's height the rock thins out across it, both as shares of the height. The edge stood at one share of the
+     * height all round the mountain, which is one height: seen from a kilometre off, a ruled line across its faces,
+     * the dark rock over it and the belt's pale beds under it. On Everest a hundredth of the height is some six blocks:
+     * the edge wanders some thirty blocks up and down and the rock thins out over some sixty.
+     */
+    static final double EDGE_WANDER = 0.05, EDGE_FADE = 0.10;
+
+    /** Whether a face at this column, at this share of its mountain's height, shows the mountain's own rock. */
+    static boolean shows(int which, double share, int x, int z) {
+        // Before FACE_EDGES: everything from the mountain's share up (written as it was, for a share that is no number).
+        if (!WorldgenRevision.has(WorldgenRevision.FACE_EDGES)) return !(share < FROM[which]);
+        return shows(share - FROM[which], value(x, z, 72.0, 0x1A2L), value(x, z, 19.0, 0x1A3L), value(x, z, 9.0, 0x1A4L),
+                SeedHash.rand01(SeedHash.hash(0x1A5L, x, z, 0L)));
+    }
+
+    /**
+     * The ragged edge itself: {@code over} the share of the height over the mountain's own (FROM), the four others
+     * noise from 0 to 1 (a long wave and a short one that move the edge, a patch some nine blocks across and a grain a
+     * block across that thin the rock out). Below the fade nothing, above it everything; across it more and more of
+     * the patches as the face climbs, so the dark rock comes down the face in tongues and ends in scraps. Pure.
+     */
+    static boolean shows(double over, double longWave, double shortWave, double patch, double grain) {
+        double edge = EDGE_WANDER * (0.65 * (2 * longWave - 1) + 0.35 * (2 * shortWave - 1));
+        double t = (over - edge) / EDGE_FADE + 0.5;
+        if (!(t > 0)) return false;
+        if (t >= 1) return true;
+        return 0.7 * patch + 0.3 * grain < t * t * (3 - 2 * t);
+    }
 
     /**
      * The rock a named mountain's face shows at a column that rises {@code tan} over run, for the terrain map's far
@@ -126,7 +156,7 @@ public final class LandmarkFaces {
         double along = ex * c + ez * sn, across = -ex * sn + ez * c;
         if (Math.abs(along) > DemLibrary.landmarkHalfAlong(which) || Math.abs(across) > DemLibrary.landmarkHalfAcross(which)) return null;
         double share = DemLibrary.landmark(which, along, across) / peak;
-        return share < FROM[which] ? null : rock(which, share, x, 0, z);
+        return shows(which, share, x, z) ? rock(which, share, x, 0, z) : null;
     }
 
     /** The rock of a mountain at a share of its height, chosen in patches a few blocks across. */
