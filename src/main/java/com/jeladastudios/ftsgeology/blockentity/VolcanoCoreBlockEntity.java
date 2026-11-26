@@ -650,7 +650,11 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         if (server.getGameTime() % 20L != 0L) return; // the cycle ticks once a second
         // Restless or erupting: its ground is held ticking, so it goes on when the player has gone off to watch it.
         if (be.phase == Phase.ERUPTING) holdGround(server, pos, eruptingHold(be.magnitude));
-        else if (be.phase != Phase.DORMANT || be.restless) holdGround(server, pos, 2);
+        else if (be.phase != Phase.DORMANT || be.restless) {
+            holdGround(server, pos, 2);
+            // Its crater's ground to those who watch it wake, so its smoke is hidden behind its rim (SummitGround.waking).
+            com.jeladastudios.ftsgeology.volcano.SummitGround.waking(server, summit);
+        }
         if (!be.soilFiled) be.fileSoil(server);
 
         switch (be.phase) {

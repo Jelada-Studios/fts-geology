@@ -25,6 +25,40 @@ import net.minecraft.world.phys.Vec3;
 final class VolcanoSigns {
     private VolcanoSigns() {}
 
+    /** The heights over a vent tried for the first one in sight, blocks apart, and how many of them. */
+    private static final int CLEAR_STEP = 4, CLEAR_STEPS = 16;
+    /** A vent's answer is kept this many ticks. */
+    private static final int CLEAR_KEPT = 10;
+    /** By vent: the game time it was asked at, and the answer. */
+    private static final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<long[]> CLEAR = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+
+    /**
+     * How far over a vent its smoke first comes into the viewer's sight, blocks: 0 where the vent itself is seen, -1
+     * where nothing up to {@link #CLEAR_STEP} * {@link #CLEAR_STEPS} blocks over it is. The crater's smoke, its ash
+     * puffs and its blasts are the game's particles, hidden only by the terrain the game drew: watched from some
+     * hundreds of blocks off, with the summit drawn by Distant Horizons (or past the chunks held), what rose inside
+     * the crater was drawn on the outer slope of the rim in front of it. So they are made no lower than where the
+     * line to the viewer clears the ground (the bombs' own test, ClientVolcanoBombs.inSight, against the loaded
+     * chunks and the summit's ground the server sends while it wakes and erupts): the smoke comes up from behind the
+     * rim, as it would be seen to. Kept half a second a vent.
+     */
+    static double clearOver(ClientLevel level, double sx, double sy, double sz) {
+        long key = net.minecraft.core.BlockPos.asLong((int) Math.floor(sx), (int) Math.floor(sy), (int) Math.floor(sz));
+        long now = level.getGameTime();
+        long[] kept = CLEAR.get(key);
+        if (kept != null && now >= kept[0] && now - kept[0] < CLEAR_KEPT) return kept[1];
+        int over = -1;
+        for (int k = 0; k <= CLEAR_STEPS; k++) {
+            if (ClientVolcanoBombs.inSight(level, sx, sy + 1 + k * CLEAR_STEP, sz, 3) > 0.15f) {
+                over = k * CLEAR_STEP;
+                break;
+            }
+        }
+        if (CLEAR.size() > 64) CLEAR.clear();
+        CLEAR.put(key, new long[]{now, over});
+        return over;
+    }
+
     /** Now and then a grey puff of ash from the crater: more often the further it has woken. A tick at a time. */
     static void ashPuffs(ClientLevel level, EruptionPacket p, double sx, double sy, double sz, double lod, double setting,
                          RandomSource rng) {
@@ -58,6 +92,7 @@ final class VolcanoSigns {
 
     /** Nothing carries over into another world. */
     static void clear() {
+        CLEAR.clear();
         WAVES.clear();
     }
 
@@ -135,7 +170,11 @@ final class VolcanoSigns {
                     sz + rng.nextGaussian() * 1.2, Math.cos(a) * out,
                     Math.min(ClientEruptions.SPATTER_FASTEST, (0.7 + 1.1 * rng.nextDouble()) * size), Math.sin(a) * out);
         }
-        // The ash: a small dark puff, or the column of a cannon shot with its head billowing.
+        // The ash: a small dark puff, or the column of a cannon shot with its head billowing; from where the vent's air
+        // comes into sight (clearOver), nothing where none of it does.
+        double clear = ventSeen ? 0 : clearOver(level, sx, sy, sz);
+        if (clear < 0) return;
+        sy += clear;
         int ash = (int) ((cannon ? 220 : 40) * size * lod);
         for (int i = 0; i < ash; i++) {
             double h = rng.nextDouble();
@@ -174,7 +213,11 @@ final class VolcanoSigns {
         if (dist > drawn) return;
         double near = ClientEruptions.near(dist);
         double lod = setting * (near < 128 ? 1 : near < 400 ? 0.7 : 0.45);
-        // The jet: white steam and grey ash (cold: no glow of lava in it), fast, leaning with the wind as it slows.
+        // The jet: white steam and grey ash (cold: no glow of lava in it), fast, leaning with the wind as it slows. From
+        // where the vent's air comes into sight (clearOver), nothing where none of it does.
+        double clear = clearOver(level, sx, sy, sz);
+        if (clear < 0) return;
+        sy += clear;
         int jet = (int) (140 * size * lod);
         for (int i = 0; i < jet; i++) {
             double speed = (0.8 + 1.2 * rng.nextDouble()) * size;

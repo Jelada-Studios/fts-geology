@@ -368,19 +368,24 @@ public final class ClientEruptions {
             // fumaroles fall quiet at the very end, as the vent seals.
             double u = p.unrest();
             double surge = (1 + 3 * u) * (p.plinian() && u > 0.8 ? 0.3 : 1);
-            spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 1.2 * (1 + 2 * u) * lod, sx, sy + 1.5, sz, 0.8 + u, 0.5, rng,
-                    wx * 0.02, 0.08 + 0.06 * u, wz * 0.02);
             if (near < 256) wisps(level, p, 1.2 * surge * lod, (float) (0.5 * u), rng);
+            // The crater's own smoke and ash from where the vent's air is in sight: not on the rim in front of it.
+            double clear = VolcanoSigns.clearOver(level, sx, sy, sz);
+            if (clear < 0) return;
+            spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 1.2 * (1 + 2 * u) * lod, sx, sy + 1.5 + clear, sz, 0.8 + u, 0.5, rng,
+                    wx * 0.02, 0.08 + 0.06 * u, wz * 0.02);
             // A shield's waking shows no ash: its magma lets its gas go quietly.
-            if (style != com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) VolcanoSigns.ashPuffs(level, p, sx, sy, sz, lod, setting, rng);
+            if (style != com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) VolcanoSigns.ashPuffs(level, p, sx, sy + clear, sz, lod, setting, rng);
             return;
         }
         if (p.phase() == 1) {
             // Rumbling: a dark throat and no column yet, the waking's last signs at their height (never less than its
             // last restless second): fumaroles hard at it (quiet before a Plinian eruption), ash puffing.
-            spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 3.6 * lod, sx, sy + 1.5, sz, 1.8, 0.5, rng, wx * 0.02, 0.14, wz * 0.02);
             if (near < 256) wisps(level, p, 1.2 * (p.plinian() ? 0.3 : 4) * lod, 0.8f, rng);
-            if (style != com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) VolcanoSigns.ashPuffs(level, p, sx, sy, sz, lod, setting, rng);
+            double clear = VolcanoSigns.clearOver(level, sx, sy, sz);
+            if (clear < 0) return;
+            spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 3.6 * lod, sx, sy + 1.5 + clear, sz, 1.8, 0.5, rng, wx * 0.02, 0.14, wz * 0.02);
+            if (style != com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) VolcanoSigns.ashPuffs(level, p, sx, sy + clear, sz, lod, setting, rng);
             return;
         }
 
