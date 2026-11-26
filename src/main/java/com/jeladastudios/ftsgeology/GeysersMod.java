@@ -135,6 +135,7 @@ public class GeysersMod {
         com.jeladastudios.ftsgeology.compat.dh.DhRefreshQueue.clear();
         com.jeladastudios.ftsgeology.volcano.VolcanoField.clearCache();
         com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.clear();
+        com.jeladastudios.ftsgeology.worldgen.terrain.BeltShift.clear();
         com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.clearFinishing();
         com.jeladastudios.ftsgeology.quake.Weathering.clear();
         com.jeladastudios.ftsgeology.quake.CaveCollapse.clear();

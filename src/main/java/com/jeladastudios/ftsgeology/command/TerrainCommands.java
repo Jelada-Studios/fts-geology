@@ -624,14 +624,17 @@ public final class TerrainCommands {
                 + com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.waver(at.getX(), at.getZ());
         double metres = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.METRES_PER_BLOCK
                 / com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.params().horizontal();
-        String belts = String.format(Locale.ROOT, "belts: climate temperature %.2f, at the sea %.1f C a year, %.1f C in summer, %.0f m a block; tree line y %d, snow line y %d; here (y %d) %.1f C in summer, %s",
+        String belts = String.format(Locale.ROOT, "belts: climate temperature %.2f, at the sea %.1f C a year, %.1f C in summer, %.0f m a block; tree line y %d, snow line y %d; here (y %d) %.1f C in summer, %s; the lines' shift here %.2f C (its faces %.2f C)",
                 t, yearC, seaC, metres, com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.treeLine(seaC, level.getSeaLevel(), metres),
                 com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.snowLine(seaC, level.getSeaLevel(), metres), base,
                 com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.at(seaC, base, level.getSeaLevel(), metres),
                 com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.belt(
-                        com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.at(seaC, base, level.getSeaLevel(), metres)));
+                        com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.at(seaC, base, level.getSeaLevel(), metres)),
+                com.jeladastudios.ftsgeology.worldgen.terrain.BeltShift.at(at.getX(), at.getZ()),
+                com.jeladastudios.ftsgeology.worldgen.terrain.BeltShift.faceAt(at.getX(), at.getZ()));
         source.sendSuccess(() -> Component.literal(belts).withStyle(ChatFormatting.GRAY), false);
         com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info("{}", belts);
+        com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info("{}", com.jeladastudios.ftsgeology.worldgen.terrain.BeltShift.summary());
         com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info("{}", line);
         com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info("edges: {}", edges);
         return 1;

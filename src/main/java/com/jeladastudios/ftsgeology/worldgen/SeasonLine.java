@@ -78,9 +78,12 @@ public final class SeasonLine {
     private static volatile int bucket = -1;
     /** The day's line by quart column, for the bucket of the year it was reckoned in. */
     private static final Long2IntOpenHashMap LINES = new Long2IntOpenHashMap();
+    /** By quart column, the day's warmth at the sea (BELT_FACES: the line itself is each block's); under LINES' lock. */
+    private static final it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap SEAS = new it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap();
 
     static {
         LINES.defaultReturnValue(Integer.MIN_VALUE);
+        SEAS.defaultReturnValue(Double.NaN);
     }
 
     /**
@@ -127,6 +130,7 @@ public final class SeasonLine {
         bucket = -1;
         synchronized (LINES) {
             LINES.clear();
+            SEAS.clear();
         }
     }
 
@@ -143,6 +147,7 @@ public final class SeasonLine {
                 bucket = b;
                 synchronized (LINES) {
                     LINES.clear();
+                    SEAS.clear();
                 }
             }
         }
@@ -181,6 +186,23 @@ public final class SeasonLine {
         if (sampler == null || !RawGround.relief()) return Integer.MIN_VALUE;
         ColumnClimate.At c = ColumnClimate.at(sampler, x, z);
         return c.snowLineAt(c.yearAtSea() + c.swing(), x, z, SEA);
+    }
+
+    /**
+     * The summer's warmth at the sea over a column, {@code NaN} where the land has no line of its own to tell: what
+     * {@link #summerLine} reads the line from, for a caller that keeps it by quart ({@link #summerLineAt}).
+     */
+    public static double summerAtSea(int x, int z) {
+        Climate.Sampler sampler = RawGround.climate();
+        if (sampler == null || !RawGround.relief()) return Double.NaN;
+        ColumnClimate.At c = ColumnClimate.at(sampler, x, z);
+        return c.yearAtSea() + c.swing();
+    }
+
+    /** The summer snow line at a column from its summer's warmth at the sea ({@link #summerAtSea}): the block's own waver. */
+    public static int summerLineAt(double seaC, int x, int z) {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.snowLine(
+                seaC + com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.waver(x, z), SEA, ColumnClimate.metres());
     }
 
     /**
@@ -314,6 +336,25 @@ public final class SeasonLine {
         Climate.Sampler sampler = RawGround.climate();
         if (sampler == null) return Integer.MIN_VALUE;
         long key = ((long) (x >> 2) << 32) ^ ((z >> 2) & 0xFFFFFFFFL);
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BELT_FACES)) {
+            // The lines follow the ground's faces now and differ more from block to block: the quart keeps its climate
+            // (the day's warmth at the sea), and each block its own waver, as the snow the world was made with has it.
+            // Kept whole by quart, the line was its first asker's, and each summer's thaw cut the snow's edge to steps.
+            double seaC;
+            synchronized (LINES) {
+                seaC = SEAS.get(key);
+            }
+            if (Double.isNaN(seaC)) {
+                ColumnClimate.At at = ColumnClimate.at(sampler, x, z);
+                seaC = at.yearAtSea() + at.swing() * warmth(p);
+                synchronized (LINES) {
+                    SEAS.put(key, seaC);
+                }
+            }
+            return com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.snowLine(
+                    seaC + com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.waver(x, z), SEA, ColumnClimate.metres());
+        }
         synchronized (LINES) {
             int hit = LINES.get(key);
             if (hit != Integer.MIN_VALUE) return hit;

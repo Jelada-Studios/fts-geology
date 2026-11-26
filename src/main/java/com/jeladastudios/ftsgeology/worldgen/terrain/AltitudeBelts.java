@@ -16,7 +16,8 @@ import net.minecraft.util.Mth;
  * summer two degrees over its year, a boreal one ten, an arctic one fourteen), and it falls six and a half degrees a
  * kilometre up, at the world's own scale: ten metres a block in the tall world, twenty-five in the normal one. Trees
  * stop where the summer is about eight degrees, as they do from Lapland to the Andes, and the snow stays where it is
- * below freezing all summer; the lines waver a little from place to place, as real lines do. A boreal range is forest
+ * below freezing all summer; the lines waver a little from place to place, as real lines do, and in the relief
+ * world they follow the ground's faces (BeltShift: higher to the sun, lower in the shade and down the chutes). A boreal range is forest
  * at its foot and snow a kilometre and a half up; the Alps' and the Caucasus' lines come out where theirs are, and a
  * tropical range's tree line over three kilometres up.</p>
  */
@@ -93,9 +94,16 @@ public final class AltitudeBelts {
         return c + LAPSE * (y - sea) * metres;
     }
 
-    /** The column's own wavering of the lines, in degrees. */
+    /**
+     * The column's own wavering of the lines, in degrees: a little from place to place, and in the relief world made
+     * since BELT_FACES the ground's own faces besides (BeltShift: higher on a face turned to the sun and on a rib, lower
+     * on a shaded face and down a chute, and a slow wander over a few hundred blocks). Everything that draws a line asks
+     * here, so all of it moves as one. Where there is no shift the sum is the old one to the last bit.
+     */
     public static double waver(int x, int z) {
-        return WAVER * ValueNoise.noise(x + 7919, z - 3571, WAVE) + WAVER_FINE * ValueNoise.noise(x - 211, z + 1009, WAVE_FINE);
+        double w = WAVER * ValueNoise.noise(x + 7919, z - 3571, WAVE) + WAVER_FINE * ValueNoise.noise(x - 211, z + 1009, WAVE_FINE);
+        double shift = BeltShift.at(x, z);
+        return shift == 0.0 ? w : w + shift;
     }
 
     /** The temperature at height {@code y} over a sea-level one, {@code metres} a block. */
