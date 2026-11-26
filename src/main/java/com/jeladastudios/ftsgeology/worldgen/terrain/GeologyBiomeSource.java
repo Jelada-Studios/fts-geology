@@ -529,7 +529,13 @@ public class GeologyBiomeSource extends BiomeSource {
             double c = summerAtSea(qx, qz, sampler);
             double metres = TerrainFields.METRES_PER_BLOCK / TerrainContext.params().horizontal();
             double here = AltitudeBelts.at(c, QuartPos.toBlock(qy) + 2, (int) SEA_LEVEL, metres);
-            double foot = AltitudeBelts.at(c, (int) SEA_LEVEL + FOOT_RISE, (int) SEA_LEVEL, metres);
+            // Ground no higher than the foot is the climate's own country whatever the lines' shift there (BELT_FACES:
+            // with the foot read without the shift, a cold wander would belt lowland by the sea). It always was: with
+            // one waver in both, ground under the foot was never colder than it.
+            if (WorldgenRevision.has(WorldgenRevision.BELT_FACES) && QuartPos.toBlock(qy) + 2 <= (int) SEA_LEVEL + FOOT_RISE) return base;
+            // The foot is the country's, not this face's: without the faces' shift (BeltShift), which is for the lines.
+            // The same for every quart up a column: the thread keeps the last column's (the quarts come up a column).
+            double foot = footOf(qx, qz, c, metres);
             return level(here) > level(foot) ? belts[AltitudeBelts.belt(here).ordinal()] : base;
         }
         // Vanilla's own mountains, where the plates have none to say: belted as the ranges are.
@@ -604,6 +610,22 @@ public class GeologyBiomeSource extends BiomeSource {
 
     /** How far over the sea a climate's foot is taken, in blocks: the country its own biome is laid on. */
     private static final int FOOT_RISE = 30;
+
+    /** The last column's foot on this thread: {qx, qz, summer at the sea, metres a block, foot}. */
+    private static final ThreadLocal<double[]> FOOT = ThreadLocal.withInitial(() -> new double[]{Double.NaN, 0, 0, 0, 0});
+
+    private static double footOf(int qx, int qz, double c, double metres) {
+        double[] f = FOOT.get();
+        if (f[0] == qx && f[1] == qz && f[2] == c && f[3] == metres) return f[4];
+        double foot = AltitudeBelts.at(c - BeltShift.at(QuartPos.toBlock(qx), QuartPos.toBlock(qz)),
+                (int) SEA_LEVEL + FOOT_RISE, (int) SEA_LEVEL, metres);
+        f[0] = qx;
+        f[1] = qz;
+        f[2] = c;
+        f[3] = metres;
+        f[4] = foot;
+        return foot;
+    }
     /** The summer warmth, degrees Celsius, over which ground is the climate's own country and not yet a belt of a range. */
     private static final double FOOT_WARMTH = 16.0;
 

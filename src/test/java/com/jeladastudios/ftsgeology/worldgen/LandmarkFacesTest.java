@@ -65,8 +65,8 @@ class LandmarkFacesTest {
     }
 
     @Test
-    void theRevisionIsTheNewestAndAnOlderWorldLacksIt() {
-        assertEquals(WorldgenRevision.CURRENT, WorldgenRevision.FACE_EDGES);
+    void aNewWorldHasTheRevisionAndAnOlderWorldLacksIt() {
+        assertTrue(WorldgenRevision.CURRENT >= WorldgenRevision.FACE_EDGES);
         WorldgenRevision.setForTests(WorldgenRevision.FACE_EDGES - 1);
         assertFalse(WorldgenRevision.has(WorldgenRevision.FACE_EDGES));
         WorldgenRevision.setForTests(WorldgenRevision.CURRENT);

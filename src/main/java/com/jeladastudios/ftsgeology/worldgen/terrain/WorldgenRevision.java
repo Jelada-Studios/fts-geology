@@ -795,8 +795,20 @@ public final class WorldgenRevision {
      * scraps. The far view draws the same edge (LandmarkFaces.mapRock).
      */
     public static final int FACE_EDGES = 90;
+    /**
+     * The tree, meadow, scree and snow lines follow the ground's own faces (BeltShift): a face turned to the sun (south
+     * and south-west) holds its trees, its meadow and its bare ground some twenty-five blocks higher than the line over
+     * the country, a shaded face its snow and scree as much lower, an east or west face a little either way; a chute
+     * down a face carries the snow lower and a rib between two lets the meadow climb, by up to a dozen blocks; and the
+     * lines wander up and down over a few hundred blocks and in patches a couple of dozen across, as real lines do.
+     * The faces are read off the ground's broad shape at the chunks' corners (ReliefGround.coarseAt, the same on every
+     * thread), so the biomes, the ground rules, the snow, the seasons' line and the far view all draw the one line.
+     * Yellowstone's swell keeps its own floor. The lines stood at one height over the climate before, wavering a few
+     * blocks: across a mountain's face the scree began along a ruled line. The relief world only.
+     */
+    public static final int BELT_FACES = 91;
     /** What a world made now gets. */
-    public static final int CURRENT = 90;
+    public static final int CURRENT = 91;
     /**
      * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
      * made now records them as missing, so it never takes that change up when a later jar brings it under its number.

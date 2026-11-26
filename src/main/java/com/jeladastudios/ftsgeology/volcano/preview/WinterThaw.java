@@ -2,6 +2,7 @@ package com.jeladastudios.ftsgeology.volcano.preview;
 
 import com.jeladastudios.ftsgeology.quake.PlayerBuilt;
 import com.jeladastudios.ftsgeology.worldgen.SeasonLine;
+import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -60,9 +61,15 @@ final class WinterThaw {
     private static final LongAdder SNOW = new LongAdder(), ICE = new LongAdder();
     /** The summer snow line by quart column, the server's thread's own; emptied when it grows large. */
     private static final Long2IntOpenHashMap LINES = new Long2IntOpenHashMap();
+    /**
+     * Since BELT_FACES, the summer's warmth at the sea by quart column (the line itself is each block's: the quart's
+     * climate and the block's own waver, as SeasonLine.lineAt has it); the server's thread's own.
+     */
+    private static final Long2DoubleOpenHashMap SEAS = new Long2DoubleOpenHashMap();
 
     static {
         LINES.defaultReturnValue(Integer.MAX_VALUE);
+        SEAS.defaultReturnValue(Double.NaN);
     }
 
     /**
@@ -76,6 +83,7 @@ final class WinterThaw {
 
     static void forget() {
         LINES.clear();
+        SEAS.clear();
     }
 
     static String summary() {
@@ -102,6 +110,7 @@ final class WinterThaw {
             WinterGate.within(was);
         }
         if (LINES.size() > 8192) LINES.clear();
+        if (SEAS.size() > 8192) SEAS.clear();
     }
 
     private static void chunk(ServerLevel level, LevelChunk chunk) {
@@ -125,7 +134,8 @@ final class WinterThaw {
             if (!snow && !ice) continue;
             if (roll >= MELT) continue;
             Biome biome = level.getBiome(at).value();
-            if (!winters(biome.coldEnoughToSnow(at), y, summerLine(x, z))) continue;
+            // Cold enough now keeps it whatever the line: asked first, the line is worked out only for the rest.
+            if (biome.coldEnoughToSnow(at) || !winters(false, y, summerLine(x, z))) continue;
             if (placed == null) placed = PlayerBuilt.inChunk(level, chunk.getPos().x, chunk.getPos().z);
             if (placed.contains(at.asLong())) continue;
             // Of ice only a frozen water's top: ice laid on the ground or built over air is someone's, not the cold's.
@@ -152,6 +162,17 @@ final class WinterThaw {
 
     private static int summerLine(int x, int z) {
         long key = ((long) (x >> 2) << 32) ^ ((z >> 2) & 0xFFFFFFFFL);
+        // Since BELT_FACES the line is each block's own (SeasonLine.lineAt): the quart keeps only its warmth at the sea.
+        if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BELT_FACES)) {
+            double seaC = SEAS.get(key);
+            if (Double.isNaN(seaC)) {
+                seaC = SeasonLine.summerAtSea(x, z);
+                if (Double.isNaN(seaC)) return Integer.MIN_VALUE;
+                SEAS.put(key, seaC);
+            }
+            return SeasonLine.summerLineAt(seaC, x, z);
+        }
         int hit = LINES.get(key);
         if (hit != Integer.MAX_VALUE) return hit;
         int line = SeasonLine.summerLine(x, z);
