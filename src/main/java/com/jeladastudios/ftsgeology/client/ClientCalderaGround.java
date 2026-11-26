@@ -51,7 +51,7 @@ public final class ClientCalderaGround {
     /** The squares held, finest first (the near caldera square before its far one, a summit's before either). */
     private static final java.util.List<Square> SQUARES = new java.util.ArrayList<>();
     /** At most this many summits' squares are kept, the latest. */
-    private static final int SUMMIT_SQUARES = 4;
+    private static final int SUMMIT_SQUARES = 8;
     /** The caldera scene the caldera squares held are for. */
     private static long calderaSeed = Long.MIN_VALUE;
     /** The level the squares held were sent in: another (a world left, another dimension) has none of them. */
@@ -165,7 +165,10 @@ public final class ClientCalderaGround {
             SQUARES.removeIf(s -> s.layer() != CalderaGroundPacket.SUMMIT);
             calderaSeed = packet.seed();
         }
-        SQUARES.removeIf(s -> s.seed() == packet.seed() && s.layer() == packet.layer());
+        // A summit may have two: the fine one of its waking round its vent, and the coarse one of its eruption out to its
+        // bombs' reach. Each takes the place only of its own kind (they are read finest first).
+        SQUARES.removeIf(s -> s.seed() == packet.seed() && s.layer() == packet.layer()
+                && (!summit || s.cell() == packet.cell()));
         CalderaSight.Grid g = new CalderaSight.Grid(packet.originX(), packet.originZ(), packet.cells(), packet.cell(),
                 packet.heights());
         SQUARES.add(new Square(packet.seed(), packet.layer(), packet.cell(), g));
