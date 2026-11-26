@@ -186,6 +186,15 @@ public final class ClientEruptions {
         // Several eruptions at once share the big puffs: each is many screens of overdraw.
         double share = 1.0 / Math.max(1, ACTIVE.size());
         nameSummit(level, eye, now, drawn);
+        // While a volcano only wakes no bomb flies to keep the ground's skyline read (ClientCalderaGround.tick): the
+        // smoke's sight test (VolcanoSigns.clearOver) wants it up to date as the viewer moves.
+        for (Active a : ACTIVE.values()) {
+            int ph = a.state().phase();
+            if (ph == 3 || ph == 1) {
+                ClientCalderaGround.tick(level, PuffLayer.sightEye(eye, now), now);
+                break;
+            }
+        }
         for (Active a : ACTIVE.values()) emit(level, a.state(), a.age(now), eye, setting, share, drawn, level.random);
         for (FlowView v : FLOWS.values()) emitFlow(level, v, eye, setting, level.random);
         double target = ashInAir(eye);

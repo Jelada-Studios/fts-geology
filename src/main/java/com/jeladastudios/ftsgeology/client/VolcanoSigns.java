@@ -43,19 +43,25 @@ final class VolcanoSigns {
      * rim, as it would be seen to. Kept half a second a vent.
      */
     static double clearOver(ClientLevel level, double sx, double sy, double sz) {
+        return clearOver(level, sx, sy, sz, CLEAR_STEPS);
+    }
+
+    /** The same, tried up to {@code steps} heights: for a blast or a cannon shot, which stand higher than the smoke. */
+    static double clearOver(ClientLevel level, double sx, double sy, double sz, int steps) {
         long key = net.minecraft.core.BlockPos.asLong((int) Math.floor(sx), (int) Math.floor(sy), (int) Math.floor(sz));
         long now = level.getGameTime();
         long[] kept = CLEAR.get(key);
-        if (kept != null && now >= kept[0] && now - kept[0] < CLEAR_KEPT) return kept[1];
+        // A kept "none in sight" answers only one who asks no higher than it was tried.
+        if (kept != null && now >= kept[0] && now - kept[0] < CLEAR_KEPT && (kept[1] >= 0 || kept[2] >= steps)) return kept[1];
         int over = -1;
-        for (int k = 0; k <= CLEAR_STEPS; k++) {
+        for (int k = 0; k <= steps; k++) {
             if (ClientVolcanoBombs.inSight(level, sx, sy + 1 + k * CLEAR_STEP, sz, 3) > 0.15f) {
                 over = k * CLEAR_STEP;
                 break;
             }
         }
         if (CLEAR.size() > 64) CLEAR.clear();
-        CLEAR.put(key, new long[]{now, over});
+        CLEAR.put(key, new long[]{now, over, steps});
         return over;
     }
 
@@ -172,21 +178,23 @@ final class VolcanoSigns {
         }
         // The ash: a small dark puff, or the column of a cannon shot with its head billowing; from where the vent's air
         // comes into sight (clearOver), nothing where none of it does.
-        double clear = ventSeen ? 0 : clearOver(level, sx, sy, sz);
+        // Only floored there: what stands higher anyway (the column's upper part, a cannon shot's head) stays where it is.
+        double clear = ventSeen ? 0 : clearOver(level, sx, sy, sz, cannon ? 48 : CLEAR_STEPS);
         if (clear < 0) return;
-        sy += clear;
+        double foot = sy + clear;
         int ash = (int) ((cannon ? 220 : 40) * size * lod);
         for (int i = 0; i < ash; i++) {
             double h = rng.nextDouble();
             level.addParticle(ModParticles.ASH_CLOUD.get(), true, sx + rng.nextGaussian() * (cannon ? 2.5 : 1.5),
-                    sy + 1 + h * (cannon ? 14 : 5), sz + rng.nextGaussian() * (cannon ? 2.5 : 1.5),
+                    Math.max(foot, sy + 1 + h * (cannon ? 14 : 5)), sz + rng.nextGaussian() * (cannon ? 2.5 : 1.5),
                     p.windX() * 0.03 + rng.nextGaussian() * 0.04, (cannon ? 0.5 + 1.0 * h : 0.2 + 0.3 * h) * size,
                     p.windZ() * 0.03 + rng.nextGaussian() * 0.04);
         }
         if (cannon) {
             int head = (int) (120 * size * lod);
             for (int i = 0; i < head; i++) {
-                level.addParticle(ModParticles.VOLCANIC_SMOKE.get(), true, sx + rng.nextGaussian() * 5, sy + 22 * size + rng.nextGaussian() * 5,
+                level.addParticle(ModParticles.VOLCANIC_SMOKE.get(), true, sx + rng.nextGaussian() * 5,
+                        Math.max(foot, sy + 22 * size + rng.nextGaussian() * 5),
                         sz + rng.nextGaussian() * 5, rng.nextGaussian() * 0.16 + p.windX() * 0.06, 0.2 + rng.nextDouble() * 0.25,
                         rng.nextGaussian() * 0.16 + p.windZ() * 0.06);
             }
@@ -215,28 +223,30 @@ final class VolcanoSigns {
         double lod = setting * (near < 128 ? 1 : near < 400 ? 0.7 : 0.45);
         // The jet: white steam and grey ash (cold: no glow of lava in it), fast, leaning with the wind as it slows. From
         // where the vent's air comes into sight (clearOver), nothing where none of it does.
-        double clear = clearOver(level, sx, sy, sz);
+        // Only floored there: the ash at its top stays where it is, and no rock is thrown from a floor out of sight.
+        double clear = clearOver(level, sx, sy, sz, 22);
         if (clear < 0) return;
-        sy += clear;
+        double foot = sy + clear;
         int jet = (int) (140 * size * lod);
         for (int i = 0; i < jet; i++) {
             double speed = (0.8 + 1.2 * rng.nextDouble()) * size;
             boolean steam = rng.nextInt(2) == 0;
             level.addParticle(steam ? ModParticles.GEYSER_MIST.get() : ModParticles.ASH_CLOUD.get(), true,
-                    sx + rng.nextGaussian() * 1.5, sy + rng.nextDouble() * 3, sz + rng.nextGaussian() * 1.5,
+                    sx + rng.nextGaussian() * 1.5, Math.max(foot, sy + rng.nextDouble() * 3), sz + rng.nextGaussian() * 1.5,
                     rng.nextGaussian() * 0.06 + p.windX() * 0.02, steam ? speed : speed * 0.5,
                     rng.nextGaussian() * 0.06 + p.windZ() * 0.02);
         }
         // Ash billowing at its top and spreading.
         int top = (int) (60 * size * lod);
         for (int i = 0; i < top; i++) {
-            level.addParticle(ModParticles.ASH_CLOUD.get(), true, sx + rng.nextGaussian() * 4, sy + 12 * size + rng.nextGaussian() * 4,
+            level.addParticle(ModParticles.ASH_CLOUD.get(), true, sx + rng.nextGaussian() * 4,
+                    Math.max(foot, sy + 12 * size + rng.nextGaussian() * 4),
                     sz + rng.nextGaussian() * 4, rng.nextGaussian() * 0.12 + p.windX() * 0.05, 0.15 + rng.nextDouble() * 0.2,
                     rng.nextGaussian() * 0.12 + p.windZ() * 0.05);
         }
         // Rock torn from the crater's floor, thrown out on arcs (seen near). Made without a speed and given its own after:
         // a particle made with one has it scaled down to a puff's.
-        if (near < 400) {
+        if (near < 400 && clear == 0) {
             BlockParticleOption rock = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.TUFF.defaultBlockState());
             net.minecraft.client.particle.ParticleEngine engine = net.minecraft.client.Minecraft.getInstance().particleEngine;
             int rocks = (int) (70 * size * setting);

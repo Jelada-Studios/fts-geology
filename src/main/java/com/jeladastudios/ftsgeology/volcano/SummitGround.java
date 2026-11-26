@@ -43,6 +43,8 @@ public final class SummitGround {
      * {@link #WAKING_CELLS} a side (64 blocks each way from the vent), read again every {@link #WAKING_AGAIN} ticks.
      */
     public static final int WAKING_CELL = 4, WAKING_CELLS = 33, WAKING_AGAIN = 600;
+    /** How far off a waking summit's square is sent, blocks: as far as its smoke is told of (ModNetwork's eruption range). */
+    private static final double WAKING_SEEN = 1024.0;
 
     private record Key(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension, long summit) {}
 
@@ -88,9 +90,9 @@ public final class SummitGround {
             forgetOld(level, now);
             square = new Square(level, read(level, summit, cells(reach)));
             SQUARES.put(key, square);
-            offerAll(level, summit, square);
+            offerAll(level, summit, square, VolcanoEruption.BOMB_SEEN);
         } else if (now % 20 == 0) {
-            offerAll(level, summit, square);
+            offerAll(level, summit, square, VolcanoEruption.BOMB_SEEN);
         }
         square.lastNeeded = now;
     }
@@ -117,7 +119,7 @@ public final class SummitGround {
             square.readAt = now;
             SQUARES.put(key, square);
         }
-        offerAll(level, summit, square);
+        offerAll(level, summit, square, WAKING_SEEN);
         square.lastNeeded = now;
     }
 
@@ -151,8 +153,8 @@ public final class SummitGround {
         if (square != null && square.told.add(player.getId())) ModNetwork.sendTo(player, square.packet);
     }
 
-    private static void offerAll(ServerLevel level, BlockPos summit, Square square) {
-        double r2 = VolcanoEruption.BOMB_SEEN * VolcanoEruption.BOMB_SEEN;
+    private static void offerAll(ServerLevel level, BlockPos summit, Square square, double reach) {
+        double r2 = reach * reach;
         for (ServerPlayer p : level.players()) {
             if (p.distanceToSqr(summit.getX() + 0.5, summit.getY(), summit.getZ() + 0.5) > r2) continue;
             if (square.told.add(p.getId())) ModNetwork.sendTo(p, square.packet);
