@@ -38,6 +38,11 @@ public final class SummitGround {
     public static final int CELL = 16, MARGIN = 96, MOST_CELLS = 81;
     /** Ticks after an eruption was last told of that its square is let go. */
     private static final int KEPT = 200;
+    /**
+     * A waking summit's square: finer and smaller, {@link #WAKING_CELL} blocks between heights and
+     * {@link #WAKING_CELLS} a side (64 blocks each way from the vent), read again every {@link #WAKING_AGAIN} ticks.
+     */
+    public static final int WAKING_CELL = 4, WAKING_CELLS = 33, WAKING_AGAIN = 600;
 
     private record Key(net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> dimension, long summit) {}
 
@@ -46,6 +51,8 @@ public final class SummitGround {
         final CalderaGroundPacket packet;
         final IntOpenHashSet told = new IntOpenHashSet(4);
         long lastNeeded;
+        /** When it was read (a waking summit's is read again now and then, as its chunks come in). */
+        long readAt;
 
         Square(ServerLevel level, CalderaGroundPacket packet) {
             this.level = level;
@@ -72,7 +79,8 @@ public final class SummitGround {
         Key key = new Key(level.dimension(), summit.asLong());
         Square square = SQUARES.get(key);
         // A square from an eruption of this summit gone quiet longer than KEPT is the ground as it was then: read again.
-        if (square != null && stale(now, square.lastNeeded)) {
+        // So is the small fine one of its waking (waking): the eruption's reaches as far as its bombs do.
+        if (square != null && (stale(now, square.lastNeeded) || square.packet.cell() != CELL)) {
             SQUARES.remove(key);
             square = null;
         }
@@ -85,6 +93,56 @@ public final class SummitGround {
             offerAll(level, summit, square);
         }
         square.lastNeeded = now;
+    }
+
+    /**
+     * Once a second of a volcano restless or rumbling, not yet erupting: the ground close round its vent, for the
+     * clients to hide its crater's smoke and ash puffs behind its own rim with (client.VolcanoSigns.clearOver). They
+     * are the game's particles, hidden only by the terrain the game itself drew; seen from some hundreds of blocks
+     * off, with the summit drawn by Distant Horizons, the smoke rising inside the crater stood on the near rim's
+     * outer slope. The square is the crater and its rim: the chunks the waking volcano holds (its own and the ring
+     * round it) and whatever a player near has loaded; the highest ground of each cell, since a rim's crest is
+     * narrow. Read again every half minute, as the held chunks come in; an erupting summit's own square takes its
+     * place (erupting).
+     */
+    public static void waking(ServerLevel level, BlockPos summit) {
+        long now = level.getGameTime();
+        Key key = new Key(level.dimension(), summit.asLong());
+        Square square = SQUARES.get(key);
+        // An eruption's square still held (it has just ended): that one serves.
+        if (square != null && square.packet.cell() == CELL && !stale(now, square.lastNeeded)) return;
+        if (square == null || square.packet.cell() != WAKING_CELL || now - square.readAt >= WAKING_AGAIN || now < square.readAt) {
+            forgetOld(level, now);
+            square = new Square(level, readFine(level, summit));
+            square.readAt = now;
+            SQUARES.put(key, square);
+        }
+        offerAll(level, summit, square);
+        square.lastNeeded = now;
+    }
+
+    /** The waking square: the highest ground of each cell's columns, CalderaGround.UNKNOWN where none is loaded. */
+    static CalderaGroundPacket readFine(ServerLevel level, BlockPos summit) {
+        int cells = WAKING_CELLS, cell = WAKING_CELL;
+        short[] heights = new short[cells * cells];
+        int ox = summit.getX(), oz = summit.getZ();
+        for (int j = 0; j < cells; j++) {
+            int z0 = CalderaGround.column(oz, j, cells, cell) - cell / 2;
+            for (int i = 0; i < cells; i++) {
+                int x0 = CalderaGround.column(ox, i, cells, cell) - cell / 2;
+                int top = Integer.MIN_VALUE;
+                for (int dz = 0; dz < cell; dz++) {
+                    for (int dx = 0; dx < cell; dx++) {
+                        int x = x0 + dx, z = z0 + dz;
+                        LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+                        if (chunk != null) top = Math.max(top, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15) + 1);
+                    }
+                }
+                heights[j * cells + i] = top == Integer.MIN_VALUE ? CalderaGround.UNKNOWN
+                        : (short) Math.max(CalderaGround.UNKNOWN + 1, Math.min(Short.MAX_VALUE, top));
+            }
+        }
+        return new CalderaGroundPacket(summit.asLong(), CalderaGroundPacket.SUMMIT, ox, oz, cells, cell, heights);
     }
 
     /** A player about to be told of a bomb from this summit: its square first, if there is one and they lack it. */
