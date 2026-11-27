@@ -434,6 +434,12 @@
 	#this says.
 	#Range: 0.0 ~ 10000.0
 	stratoPlinianMinWorldDays = 0.0
+	#A large stratovolcano's clock runs on once its ground has been loaded, with nobody near it: when
+	#its quiet runs out away from everyone, it may wake for a Plinian eruption (by stratoPlinianChance and
+	#the days above), if a player is within this many blocks to see it; otherwise its eruption passes
+	#unseen and leaves the world as it is. 0: only a volcano whose ground is loaded counts its quiet down.
+	#Range: 0 ~ 100000
+	stratoPlinianReach = 4000
 	#How long, in real minutes, a stratovolcano waking for a Plinian eruption shows its signs first:
 	#fumaroles surging, ash puffing from the crater, steam blasts throwing rock, swarms of quakes,
 	#growing until it goes off (a real one wakes over days to weeks).

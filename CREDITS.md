@@ -50,5 +50,7 @@ The caldera preview's blast, bomb whistle and bomb strikes are from HBM's Nuclea
 - Minecraft Forge, and the MDK it ships with.
 - Terralith and Tectonic, whose biomes the tectonic model reads rather than replaces.
 - Flowing Fluids and Water Erosion, detected at runtime and deferred to when present.
+- Create, Serene Seasons, Tough As Nails, Distant Horizons and Oculus, worked with at runtime when present.
+- MixinExtras (MIT), packed inside the jar.
 
 None of these are dependencies. The mod runs on a bare Forge install and always will.
