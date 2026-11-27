@@ -57,7 +57,14 @@ public class GeysersMod {
         modBus.addListener(com.jeladastudios.ftsgeology.gas.registry.GasCapabilities::register);
         // Where Create is installed, a gas engine's crankshaft turns its shafts (compat.create, reached by name: it is built on
         // Create's classes, and left out of a build made without Create's jar).
-        if (net.neoforged.fml.ModList.get().isLoaded("create")) {
+        // Only Create 6 and later: the crankshaft is built on its Flywheel 1 and catnip classes, which Create 0.5 has not
+        // got, and an older pack's client failed at setup (round 299).
+        int createMajor = net.neoforged.fml.ModList.get().getModContainerById("create")
+                .map(c -> c.getModInfo().getVersion().getMajorVersion()).orElse(-1);
+        if (createMajor >= 0 && createMajor < 6) {
+            LOGGER.warn("Create's crankshaft needs Create 6 or later; Create {} found, crankshaft left out",
+                    net.neoforged.fml.ModList.get().getModContainerById("create").get().getModInfo().getVersion());
+        } else if (createMajor >= 6) {
             try {
                 Class.forName("com.jeladastudios.ftsgeology.compat.create.CreateCrank").getMethod("register", IEventBus.class).invoke(null, modBus);
             } catch (ReflectiveOperationException | LinkageError e) {

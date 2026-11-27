@@ -9,7 +9,7 @@ import net.minecraft.commands.CommandSourceStack;
 import java.util.Set;
 
 /**
- * Who may use the mod's commands: operators (permission 2).
+ * Who may use the mod's commands: operators (permission 2), except report and repair, open to every player.
  */
 public final class CommandAccess {
 
