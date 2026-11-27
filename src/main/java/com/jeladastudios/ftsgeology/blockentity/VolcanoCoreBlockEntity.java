@@ -286,6 +286,17 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
     public static final String FIELD_PENDING = "FieldPending";
     private boolean fieldPending;
 
+    /** Whether this is a large volcano's marker still to finish its summit. */
+    public boolean isFieldPending() {
+        return fieldPending;
+    }
+
+    /** Makes this a large volcano's marker, put back by VolcanoRepair where generation's had gone. */
+    public void markFieldPending() {
+        fieldPending = true;
+        setChanged();
+    }
+
     /**
      * How far from the middle the mountain and its apron reach, blocks, for the soil round it (VolcanicSoil); 0 for a
      * core planted before it was kept, whose reach is then judged from its shape.
@@ -657,6 +668,29 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         }
         if (!be.soilFiled) be.fileSoil(server);
 
+        // A large stratovolcano's far clock (FarPlinian): kept while it sleeps quiet, given up while it wakes or erupts.
+        if (be.phase == Phase.DORMANT && !be.restless && !be.plinian) {
+            boolean[] wakes = new boolean[2];
+            be.timer = com.jeladastudios.ftsgeology.volcano.FarPlinian.seen(server, pos, be.timer, be.magnitude, be.rift, be.sealed,
+                    be.kind == com.jeladastudios.ftsgeology.volcano.VolcanoType.STRATOVOLCANO && be.magnitude >= 22
+                            && !com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.blown(server, summit.getX(), summit.getZ())
+                            // A dead one (no lava) keeps its clock stopped here, so it does not run on away either.
+                            && hasLava(server, pos),
+                    wakes);
+            if (wakes[1] && !wakes[0] && be.plinianDrawn) {
+                be.plinianDrawn = false;
+                be.setChanged();
+            }
+            if (wakes[0]) {
+                // Woken for a Plinian eruption while away (drawn, told and its gap reserved there): its waking from here.
+                be.plinian = true;
+                be.plinianDrawn = true;
+                be.setChanged();
+            }
+        } else {
+            com.jeladastudios.ftsgeology.volcano.FarPlinian.forget(server, pos);
+        }
+
         switch (be.phase) {
             case DORMANT -> {
                 // No new work in ground a quake is still moving; an eruption under way may finish.
@@ -915,6 +949,16 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         }
     }
 
+    /** A new quiet for a volcano away from everyone (FarPlinian): a sealed one's longer, as here. */
+    public static int quietRoll(ServerLevel level, boolean sealed) {
+        return sealed ? sealedRoll(level) : dormantRoll(level);
+    }
+
+    /** A waking for a Plinian eruption's length in ticks (stratoPlinianUnrestMinutes). */
+    public static int plinianWaking() {
+        return plinianUnrestTicks();
+    }
+
     private static int dormantRoll(ServerLevel level) {
         int min = GeyserConfig.VOLCANO_DORMANT_MIN_TICKS.get();
         int max = GeyserConfig.VOLCANO_DORMANT_MAX_TICKS.get();
@@ -1027,6 +1071,12 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
      * world for stratoPlinianGapDays. Told to the players in the level if so.
      */
     private boolean plinianDue(ServerLevel level, BlockPos summit) {
+        return drawPlinian(level, summit, magnitude, rift, kind);
+    }
+
+    /** {@link #plinianDue} for a volcano by what is known of it, here or away from everyone (FarPlinian). */
+    public static boolean drawPlinian(ServerLevel level, BlockPos summit, int magnitude, boolean rift,
+                                      com.jeladastudios.ftsgeology.volcano.VolcanoType kind) {
         double chance = GeyserConfig.STRATO_PLINIAN_CHANCE.get() * (rift ? RIFT_PLINIAN_SHARE : 1.0);
         if (chance <= 0 || kind != com.jeladastudios.ftsgeology.volcano.VolcanoType.STRATOVOLCANO || magnitude < 22) return false;
         if (com.jeladastudios.ftsgeology.volcano.preview.SummitBlast.blown(level, summit.getX(), summit.getZ())) return false;

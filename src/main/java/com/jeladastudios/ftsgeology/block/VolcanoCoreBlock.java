@@ -32,6 +32,16 @@ public class VolcanoCoreBlock extends BaseEntityBlock {
         return new VolcanoCoreBlockEntity(pos, state);
     }
 
+    /** A core taken out (mined, built over, its volcano finished elsewhere): its far clock goes with it (FarPlinian). */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onRemove(BlockState state, net.minecraft.world.level.Level level, BlockPos pos, BlockState newState, boolean moved) {
+        if (!state.is(newState.getBlock()) && level instanceof net.minecraft.server.level.ServerLevel server) {
+            com.jeladastudios.ftsgeology.volcano.FarPlinian.forget(server, pos);
+        }
+        super.onRemove(state, level, pos, newState, moved);
+    }
+
     @Override
     public RenderShape getRenderShape(BlockState state) {
         return RenderShape.MODEL;

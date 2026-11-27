@@ -1391,5 +1391,12 @@
   "command.fts_geology.surface.catchup.reason.empty": "no waiting chunks",
   "command.fts_geology.surface.catchup.reason.chunky": "Chunky running",
   "command.fts_geology.surface.catchup.reason.quiet": "waiting for 30 quiet seconds",
-  "command.fts_geology.surface.catchup.reason.ready": "ready"
+  "command.fts_geology.surface.catchup.reason.ready": "ready",
+  "command.fts_geology.repair.none": "No large volcano near here.",
+  "command.fts_geology.repair.not_ready": "The volcano's plan is still being worked out. Try again in a moment.",
+  "command.fts_geology.repair.not_loaded": "Come closer: the middle of the volcano is not loaded.",
+  "command.fts_geology.repair.whole": "This volcano is whole: its summit was finished.",
+  "command.fts_geology.repair.waiting": "This volcano's summit is about to be finished: its crater opens in a moment.",
+  "command.fts_geology.repair.placed": "This volcano's summit had been left unfinished. It is being finished now: its crater opens in a moment.",
+  "command.fts_geology.repair.wait": "Wait a little before asking again."
 }

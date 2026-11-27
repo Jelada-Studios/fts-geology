@@ -61,7 +61,7 @@ public final class TectonicCommands {
 
     @SubscribeEvent
     public static void onRegisterCommands(RegisterCommandsEvent event) {
-        event.getDispatcher().register(
+        com.jeladastudios.ftsgeology.command.CommandAccess.register(event.getDispatcher(),
                 Commands.literal("geology")
                         .requires(com.jeladastudios.ftsgeology.command.CommandAccess::op)
                         .then(Commands.literal("plate").executes(InspectCommands::plate))
@@ -69,6 +69,7 @@ public final class TectonicCommands {
                         .then(com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.yellowstone())
                         .then(com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.plinian())
                         .then(com.jeladastudios.ftsgeology.util.ServerReport.command())
+                        .then(com.jeladastudios.ftsgeology.volcano.VolcanoRepair.command())
                         .then(com.jeladastudios.ftsgeology.volcano.preview.BombScar.command())
                         .then(com.jeladastudios.ftsgeology.volcano.preview.BombMarks.command())
                         .then(com.jeladastudios.ftsgeology.volcano.preview.AshVeil.command())

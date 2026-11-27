@@ -60,7 +60,7 @@ public final class GasCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> d) {
         // Under /geology, beside the mod's other commands; Brigadier merges the two roots.
-        d.register(Commands.literal("geology").requires(com.jeladastudios.ftsgeology.command.CommandAccess::op).then(Commands.literal("gas").requires(com.jeladastudios.ftsgeology.command.CommandAccess::op)
+        com.jeladastudios.ftsgeology.command.CommandAccess.register(d, Commands.literal("geology").requires(com.jeladastudios.ftsgeology.command.CommandAccess::op).then(Commands.literal("gas").requires(com.jeladastudios.ftsgeology.command.CommandAccess::op)
                 .then(Commands.literal("info")
                         .executes(c -> info(c, BlockPos.containing(c.getSource().getPosition())))
                         .then(Commands.argument("pos", BlockPosArgument.blockPos())

@@ -54,6 +54,7 @@ public final class GeyserConfig {
     public static final ModConfigSpec.DoubleValue STRATO_PLINIAN_GAP_DAYS;
     public static final ModConfigSpec.DoubleValue STRATO_PLINIAN_UNREST_MINUTES;
     public static final ModConfigSpec.DoubleValue STRATO_PLINIAN_MIN_WORLD_DAYS;  // 0: from the start
+    public static final ModConfigSpec.IntValue STRATO_PLINIAN_REACH;             // blocks; 0: only volcanoes a player is near
     public static final ModConfigSpec.DoubleValue YELLOWSTONE_ERUPTION_DAYS_MAX;
     public static final ModConfigSpec.DoubleValue YELLOWSTONE_UNREST_DAYS;
     public static final ModConfigSpec.IntValue ASH_VEIL_THICK_DAYS;        // a caldera's ash veil, thick
@@ -822,6 +823,12 @@ public final class GeyserConfig {
                         "through the night does not skip it ahead. 0 from the start. /geology plinian starts one whatever",
                         "this says.")
                 .defineInRange("stratoPlinianMinWorldDays", 0.0, 0.0, 10_000.0);
+        STRATO_PLINIAN_REACH = b
+                .comment("A large stratovolcano's clock runs on once its ground has been loaded, with nobody near it: when",
+                        "its quiet runs out away from everyone, it may wake for a Plinian eruption (by stratoPlinianChance and",
+                        "the days above), if a player is within this many blocks to see it; otherwise its eruption passes",
+                        "unseen and leaves the world as it is. 0: only a volcano whose ground is loaded counts its quiet down.")
+                .defineInRange("stratoPlinianReach", 4000, 0, 100_000);
         STRATO_PLINIAN_UNREST_MINUTES = b
                 .comment("How long, in real minutes, a stratovolcano waking for a Plinian eruption shows its signs first:",
                         "fumaroles surging, ash puffing from the crater, steam blasts throwing rock, swarms of quakes,",

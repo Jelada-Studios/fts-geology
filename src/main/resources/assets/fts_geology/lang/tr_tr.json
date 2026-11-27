@@ -1381,5 +1381,12 @@
   "command.fts_geology.surface.catchup.reason.empty": "bekleyen yığın yok",
   "command.fts_geology.surface.catchup.reason.chunky": "Chunky çalışıyor",
   "command.fts_geology.surface.catchup.reason.quiet": "30 sakin saniye bekleniyor",
-  "command.fts_geology.surface.catchup.reason.ready": "hazır"
+  "command.fts_geology.surface.catchup.reason.ready": "hazır",
+  "command.fts_geology.repair.none": "Yakında büyük volkan yok.",
+  "command.fts_geology.repair.not_ready": "Volkanın planı hâlâ hesaplanıyor. Birazdan yeniden dene.",
+  "command.fts_geology.repair.not_loaded": "Biraz daha yaklaş: volkanın ortası yüklenmemiş.",
+  "command.fts_geology.repair.whole": "Bu volkan sağlam: zirvesi tamamlanmış.",
+  "command.fts_geology.repair.waiting": "Bu volkanın zirvesi tamamlanmak üzere: krateri birazdan açılır.",
+  "command.fts_geology.repair.placed": "Bu volkanın zirvesi yarım kalmıştı. Şimdi tamamlanıyor: krateri birazdan açılır.",
+  "command.fts_geology.repair.wait": "Yeniden sormadan önce biraz bekle."
 }
