@@ -81,6 +81,7 @@ public final class TfcCompat {
     private static final Map<Holder<Biome>, Byte> KINDS = new ConcurrentHashMap<>();
 
     private static byte kind(Holder<Biome> b) {
+        if (b == null) return 0; // a quart another mod left without a biome (round 298)
         Byte hit = KINDS.get(b);
         if (hit != null) return hit;
         byte k = 0;
