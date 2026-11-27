@@ -441,6 +441,9 @@ public final class ServerReport {
         return net.minecraft.commands.Commands.literal("report").executes(ctx -> handOver(ctx.getSource()));
     }
 
+    /** When each player last took a report: once a minute, since every player may (and each one is an event). */
+    private static final Map<UUID, Long> TAKEN = new java.util.HashMap<>();
+
     private static int handOver(net.minecraft.commands.CommandSourceStack source) {
         if (!on()) {
             source.sendFailure(net.minecraft.network.chat.Component.translatable("command.fts_geology.report.off"));
@@ -448,6 +451,15 @@ public final class ServerReport {
         }
         MinecraftServer server = source.getServer();
         ServerPlayer player = source.getPlayer();
+        if (player != null) {
+            long now = server.overworld().getGameTime();
+            Long last = TAKEN.get(player.getUUID());
+            if (last != null && now - last < 1200 && !source.hasPermission(2)) {
+                source.sendFailure(net.minecraft.network.chat.Component.translatable("command.fts_geology.repair.wait"));
+                return 0;
+            }
+            TAKEN.put(player.getUUID(), now);
+        }
         if (player == null) {
             String where = folder(server).toAbsolutePath().toString();
             source.sendSuccess(() -> net.minecraft.network.chat.Component.translatable("command.fts_geology.report.folder", where), false);
