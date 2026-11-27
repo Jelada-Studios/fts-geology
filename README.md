@@ -56,6 +56,10 @@ From 0.12.0-beta.1 on, release jars are built from the tagged source by GitHub A
 
 Only download the mod from [CurseForge](https://www.curseforge.com/minecraft/mc-mods/fts-geology), this repository's [releases](https://github.com/Jelada-Studios/fts-geology/releases) or [jeladastudios.com](https://jeladastudios.com/fts-geology/), which links to them.
 
+## Support
+
+FT's Geology is free and stays free. If you want to help it keep going, you can support Jelada Studios on [Patreon](https://www.patreon.com/c/JeladaStudios). Support does not unlock features or early versions: everyone gets the same mod.
+
 ## Bug reports
 
 Open an [issue](https://github.com/Jelada-Studios/fts-geology/issues) with the mod version, your other mods and `logs/latest.log`. For terrain, add the world seed and the coordinates.
