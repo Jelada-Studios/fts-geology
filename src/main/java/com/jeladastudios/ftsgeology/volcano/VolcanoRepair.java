@@ -111,8 +111,12 @@ public final class VolcanoRepair {
             return Result.WHOLE;
         }
         // The mountain itself: its middle well up its cone (generation stops it short of the summit the finishing
-        // builds). Flat country there is land made without it, and nothing is built into it.
-        if (top - 1 < c.baseY + (c.summitY - c.baseY) * 0.4) {
+        // builds). Flat country there is land made without it, and nothing is built into it. Read through water (round
+        // 299): open sea where an island was planned but never made (a world older than its islands) stood as high as
+        // the sea's face, and an island's summit was built up out of the waves.
+        int ground = level.getHeight(Heightmap.Types.OCEAN_FLOOR, c.x, c.z);
+        if (ground - 1 < c.baseY + (c.summitY - c.baseY) * 0.4
+                || (s.setting().ocean() && ground - 1 < level.getSeaLevel())) {
             DONE.put(key(s), Result.NONE);
             return Result.NONE;
         }

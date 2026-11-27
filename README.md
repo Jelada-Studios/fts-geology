@@ -39,7 +39,7 @@ These settings in the world's `serverconfig/fts_geology.toml` stay off until you
 - `emergentEnabled`: player-built geysers. Water over rock over lava turns into a live geyser, which can blow up a base. Natural geysers do not need it.
 - `serverReports`: a performance log in the world folder. Nothing leaves the server.
 
-Commands are for operators only. The client has an Eruptions page (Mods, FT's Geology, Config) with Performance, Balanced and Quality presets.
+Commands are for operators, except `/geology report` and `/geology repair`, which every player may use. The client has an Eruptions page (Mods, FT's Geology, Config) with Performance, Balanced and Quality presets.
 
 ## Works with
 
