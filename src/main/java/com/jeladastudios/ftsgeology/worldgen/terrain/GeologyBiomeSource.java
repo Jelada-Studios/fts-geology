@@ -293,7 +293,7 @@ public class GeologyBiomeSource extends BiomeSource {
         boolean orderFree = WorldgenRevision.has(WorldgenRevision.ORDER_FREE);
         if (com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.atPointFor(bx, bz)) {
             if (orderFree) forgetHint();
-            return parent.getNoiseBiome(qx, qy, qz, sampler);
+            return fromParent(qx, qy, qz, sampler);
         }
         double ground = RiverDensity.cut(bx, bz, com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundAt(bx, bz));
         int step = depthStep(ground, qy);
@@ -311,7 +311,7 @@ public class GeologyBiomeSource extends BiomeSource {
             }
             forgetHint();
         }
-        Holder<Biome> b = parent.getNoiseBiome(qx, ask, qz, sampler);
+        Holder<Biome> b = fromParent(qx, ask, qz, sampler);
         t.keys[slot] = key;
         t.values[slot] = b;
         return b;
@@ -322,7 +322,73 @@ public class GeologyBiomeSource extends BiomeSource {
         if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() && WorldgenRevision.has(WorldgenRevision.ORDER_FREE)) {
             forgetHint();
         }
-        return parent.getNoiseBiome(qx, qy, qz, sampler);
+        return fromParent(qx, qy, qz, sampler);
+    }
+
+    /**
+     * The parent's biome at a quart, never none (round 298). A player's pack on 0.11.3 crashed in the river check:
+     * the source this one wraps, some other mod's, answered a quart with no biome at all, and every test of a biome here
+     * reads its tags. A quart left without one takes the biome of the nearest quart round it that the parent does
+     * answer (a hole in a forest stays forest, one at sea stays sea), and failing that a fixed stand-in; the log says once
+     * which source it was. Every quart the parent does answer comes out as before.
+     */
+    Holder<Biome> fromParent(int qx, int qy, int qz, Climate.Sampler sampler) {
+        Holder<Biome> b = parent.getNoiseBiome(qx, qy, qz, sampler);
+        return b != null ? b : standIn(qx, qy, qz, sampler);
+    }
+
+    /** Where round a hole its biome is looked for, in quarts, nearest first and always in this order. */
+    private static final int[][] HOLE_NEAR = {
+            {1, 0}, {0, 1}, {-1, 0}, {0, -1}, {1, 1}, {-1, 1}, {-1, -1}, {1, -1},
+            {2, 0}, {0, 2}, {-2, 0}, {0, -2}, {2, 2}, {-2, 2}, {-2, -2}, {2, -2}};
+
+    private volatile Holder<Biome> standIn;
+    private volatile boolean standInTold;
+
+    /** What a quart the parent left without a biome gets. See {@link #fromParent}. */
+    private Holder<Biome> standIn(int qx, int qy, int qz, Climate.Sampler sampler) {
+        if (!standInTold) {
+            standInTold = true;
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.warn("The biome source {} gave no biome at block {}, {}, {}; "
+                    + "the nearest biome it does give is used wherever it does so (this is the other mod's fault, "
+                    + "reported once)",
+                    parent.getClass().getName(), QuartPos.toBlock(qx), QuartPos.toBlock(qy), QuartPos.toBlock(qz));
+        }
+        for (int[] o : HOLE_NEAR) {
+            Holder<Biome> near = parent.getNoiseBiome(qx + o[0], qy, qz + o[1], sampler);
+            if (near != null) return near;
+        }
+        Holder<Biome> s = standIn;
+        if (s == null) {
+            s = pickStandIn(parent.possibleBiomes());
+            if (s == null) s = pickStandIn(byRole.values());
+            standIn = s;
+        }
+        return s;
+    }
+
+    /**
+     * The same biome every time for the same list, for a hole with no answered quart round it: plains if the list has
+     * it, else the first by name that is plain land (no sea, river, beach, cave or snow), else the first by name at all.
+     */
+    private Holder<Biome> pickStandIn(java.util.Collection<Holder<Biome>> biomes) {
+        Holder<Biome> land = null, any = null;
+        String landName = null, anyName = null;
+        for (Holder<Biome> b : biomes) {
+            if (b == null) continue;
+            String name = b.unwrapKey().map(k -> k.location().toString()).orElse("~" + System.identityHashCode(b));
+            if (name.equals("minecraft:plains")) return b;
+            if (anyName == null || name.compareTo(anyName) < 0) {
+                any = b;
+                anyName = name;
+            }
+            if (TfcCompat.ocean(b) || TfcCompat.river(b) || TfcCompat.beach(b) || underground(b) || frozen(b)) continue;
+            if (landName == null || name.compareTo(landName) < 0) {
+                land = b;
+                landName = name;
+            }
+        }
+        return land != null ? land : any;
     }
 
     /** The parent's biome tree's hint for this thread's next search (see ClimateRTreeAccessor), once looked up. */
@@ -439,7 +505,7 @@ public class GeologyBiomeSource extends BiomeSource {
 
     private Holder<Biome> noiseBiome(int qx, int qy, int qz, Climate.Sampler sampler) {
         Holder<Biome> base = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
-                ? reliefClimate(qx, qy, qz, sampler) : parent.getNoiseBiome(qx, qy, qz, sampler);
+                ? reliefClimate(qx, qy, qz, sampler) : fromParent(qx, qy, qz, sampler);
         int bx = QuartPos.toBlock(qx), bz = QuartPos.toBlock(qz);
         boolean sea = TfcCompat.ocean(base);
         // Asked on the server's thread away from any built tile (the relief world's ground at the point, see
