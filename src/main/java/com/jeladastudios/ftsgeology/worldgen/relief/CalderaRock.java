@@ -3,6 +3,7 @@ package com.jeladastudios.ftsgeology.worldgen.relief;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.util.SeedHash;
 import com.jeladastudios.ftsgeology.util.ValueNoise;
+import com.jeladastudios.ftsgeology.worldgen.OreFilter;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -128,7 +129,11 @@ public final class CalderaRock {
         double vein = ValueNoise.noise3D(x - 613, y, z + 389, 3.5, 9.0);
         double vein2 = zone == CRUST || zone == BAKED ? 0 : ValueNoise.noise3D(x + 4409, y, z + 157, 5.0, 12.0);
         double roll = SeedHash.rand01(SeedHash.hash(0x0CA1DE7AL, x >> 1, z >> 1, y >> 1));
-        return States.OF[rock(zone, gap, lump, vein, vein2, roll)];
+        byte r = rock(zone, gap, lump, vein, vein2, roll);
+        // Native sulfur the pack has turned off (disabledOres): the vein is the bleached rock round it. Asked only of a
+        // sulfur vein, so every other block of the aureole pays nothing for the question.
+        if (r == SULFUR && OreFilter.disabled(States.OF[SULFUR])) r = ALTERED;
+        return States.OF[r];
     }
 
     /** The blocks, looked up once they exist. */

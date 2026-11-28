@@ -61,7 +61,10 @@ class OreFilterTest {
         OreFilter.Rules r = OreFilter.Rules.parse(List.of("minecraft:diamond_ore"));
         assertTrue(r.byId("minecraft:diamond_ore"));
         assertFalse(r.byId("minecraft:deepslate_diamond_ore"));
+        // The rock's own diamond ore is not named, so a vanilla diamond vein reaching into peridotite still sets it
+        // there (OreFeatureMixin asks about the rock's ore, not the vanilla one, inside the mod's rocks).
         assertFalse(r.byId("fts_geology:peridotite_diamond_ore"));
+        assertTrue(OreFilter.Rules.parse(List.of("diamond")).byName("fts_geology", "peridotite_diamond_ore", NO_TAGS));
         assertFalse(r.hasNames());
         assertFalse(r.byName("minecraft", "diamond_ore", NO_TAGS));
     }
@@ -115,6 +118,42 @@ class OreFilterTest {
         for (Set<String> paths : OreFilter.Rules.ALIASES.values()) {
             for (String p : paths) assertTrue(OreFilter.Rules.MOD_ORES.contains(p), p);
         }
+    }
+
+    @Test
+    void theModsMineralsAreNotNamedByAPartOfTheirName() {
+        // What a mineral sits in or looks like is not what it holds.
+        assertFalse(OreFilter.Rules.parse(List.of("quartz")).byName("fts_geology", "gold_quartz", NO_TAGS));
+        for (String n : List.of("gravel", "float", "schist", "gneiss", "rock", "porphyry", "native")) {
+            OreFilter.Rules r = OreFilter.Rules.parse(List.of(n));
+            for (String p : OreFilter.Rules.MOD_ORES) assertFalse(r.byName("fts_geology", p, NO_TAGS), n + " " + p);
+        }
+        // Their metal, their whole name, their ore tag and their id still do.
+        assertTrue(OreFilter.Rules.parse(List.of("gold")).byName("fts_geology", "gold_gravel", NO_TAGS));
+        assertTrue(OreFilter.Rules.parse(List.of("copper")).byName("fts_geology", "copper_float", NO_TAGS));
+        assertTrue(OreFilter.Rules.parse(List.of("galena")).byName("fts_geology", "galena", NO_TAGS));
+        assertTrue(OreFilter.Rules.parse(List.of("gold_gravel")).byName("fts_geology", "gold_gravel", NO_TAGS));
+        assertFalse(OreFilter.Rules.parse(List.of("malachite")).byName("fts_geology", "malachite_rock", NO_TAGS));
+        assertTrue(OreFilter.Rules.parse(List.of("tin")).byName("fts_geology", "gold_quartz", List.of("tin")));
+        assertTrue(OreFilter.Rules.parse(List.of("fts_geology:gold_quartz")).byId("fts_geology:gold_quartz"));
+        // The rock ores and other mods' ores keep the part rule.
+        assertTrue(OreFilter.Rules.parse(List.of("schist")).byName("fts_geology", "schist_iron_ore", NO_TAGS));
+        assertTrue(OreFilter.Rules.parse(List.of("quartz")).byName("minecraft", "nether_quartz_ore", NO_TAGS));
+        assertTrue(OreFilter.Rules.parse(List.of("gravel")).byName("othermod", "gold_gravel", NO_TAGS));
+    }
+
+    @Test
+    void theLargeVeinsRawBlocksGoWithTheirMetal() {
+        for (String p : List.of("raw_iron_block", "raw_copper_block", "raw_gold_block")) {
+            assertTrue(OreFilter.Rules.isVeinRawBlock("minecraft", p), p);
+        }
+        assertFalse(OreFilter.Rules.isVeinRawBlock("minecraft", "iron_block"));
+        assertFalse(OreFilter.Rules.isVeinRawBlock("othermod", "raw_iron_block"));
+        OreFilter.Rules iron = OreFilter.Rules.parse(List.of("iron"));
+        assertTrue(iron.byName("minecraft", "raw_iron_block", NO_TAGS));
+        assertFalse(iron.byName("minecraft", "raw_copper_block", NO_TAGS));
+        assertTrue(OreFilter.Rules.parse(List.of("copper")).byName("minecraft", "raw_copper_block", NO_TAGS));
+        assertTrue(OreFilter.Rules.parse(List.of("gold")).byName("minecraft", "raw_gold_block", NO_TAGS));
     }
 
     @Test

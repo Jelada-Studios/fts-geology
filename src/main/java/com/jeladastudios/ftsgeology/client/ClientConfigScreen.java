@@ -18,9 +18,10 @@ import java.util.function.IntConsumer;
  * that takes effect at once and is kept in config/fts_geology-client.toml. Turning the river effects off is the first
  * thing to try on a machine where the rivers cost frames. The geysers' steam and the eruptions have a page each; the
  * eruptions' page is also opened by a key of its own (unbound until the player gives it one), for the middle of an
- * eruption. Under them a World settings button leads to the open world's own earthquake and volcano settings
- * (WorldSettingsScreen); it works inside a singleplayer world only and is greyed out elsewhere, where the server's
- * file holds them.
+ * eruption. Beside their two buttons a World settings button leads to the open world's own earthquake and volcano
+ * settings (WorldSettingsScreen); it works inside a singleplayer world only and is greyed out elsewhere, where the
+ * server's file holds them. The three share one row, so Done stays where it was and on screen at the smallest scaled
+ * height (240).
  */
 public final class ClientConfigScreen extends Screen {
 
@@ -87,18 +88,19 @@ public final class ClientConfigScreen extends Screen {
         y = toggle(ClientConfig.RIVER_DEBRIS, "riverDebris", x, y, w, h) + gap + 8;
         y = toggle(ClientConfig.STORM_CLOUDS, "stormClouds", x, y, w, h) + gap;
         y = toggle(ClientConfig.SHADER_OVERCAST, "shaderOvercast", x, y, w, h) + gap + 8;
+        // The three pages in one row, as the eruption page's ready settings are: a row of its own for the world's
+        // settings put Done under the foot of a screen 240 high (it stood at height / 6 + 204).
         addRenderableWidget(Button.builder(Component.translatable(PREFIX + "eruptions"),
                         b -> minecraft.setScreen(new ClientConfigScreen(this, ERUPTIONS)))
-                .bounds(x, y, 150, h).build());
+                .bounds(x, y, 100, h).build());
         addRenderableWidget(Button.builder(Component.translatable(PREFIX + "geysers"),
                         b -> minecraft.setScreen(new ClientConfigScreen(this, GEYSERS)))
-                .bounds(x + 160, y, 150, h).build());
-        y += gap;
+                .bounds(x + 105, y, 100, h).build());
         // The world's own settings (WorldSettingsScreen): only inside a singleplayer world, greyed out elsewhere.
         boolean world = WorldSettingsScreen.available(minecraft);
         Button worldButton = Button.builder(Component.translatable(PREFIX + "world"),
                         b -> minecraft.setScreen(new WorldSettingsScreen(this)))
-                .bounds(x, y, w, h).build();
+                .bounds(x + 210, y, 100, h).build();
         worldButton.active = world;
         worldButton.setTooltip(Tooltip.create(Component.translatable(PREFIX + (world ? "world.tooltip"
                 : "world.unavailable"))));
