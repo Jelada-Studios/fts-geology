@@ -79,7 +79,8 @@ public final class OreFilter {
         Set<Block> have = disabled;
         if (have != null) return have;
         // Asked before the server config is loaded (or after it is gone): nothing is off yet, and the answer is not
-        // kept. Asked, not caught: in a built jar an unloaded value quietly gives its default instead of throwing.
+        // kept. Asked, not caught: NeoForge throws an illegal state for an unloaded value, and the spec's own answer
+        // says the same without one.
         if (!GeyserConfig.SPEC.isLoaded()) return Set.of();
         List<? extends String> entries = GeyserConfig.DISABLED_ORES.get();
         Rules rules = Rules.parse(entries);

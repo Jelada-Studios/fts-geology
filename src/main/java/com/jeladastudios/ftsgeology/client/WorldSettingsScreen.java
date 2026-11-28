@@ -64,8 +64,8 @@ public final class WorldSettingsScreen extends Screen {
         super(Component.translatable("screen.fts_geology.world_config"));
         this.parent = parent;
         // available() asks whether the world's settings are loaded (not yet while the world is opening, no longer
-        // while it is closing). Asked, not caught: in a built jar an unloaded value gives its default without a word,
-        // and the page would show the defaults as the world's.
+        // while it is closing). Asked, not caught: NeoForge throws an illegal state for an unloaded value (its cache is
+        // cleared when the file goes), and the spec's own answer says the same before any value is touched.
         boolean found = available(Minecraft.getInstance());
         if (found) {
             quakes = entry(GeyserConfig.QUAKES_ENABLED);
@@ -194,7 +194,7 @@ public final class WorldSettingsScreen extends Screen {
                 if (oresChanged) com.jeladastudios.ftsgeology.worldgen.OreFilter.invalidate();
                 GeysersMod.LOGGER.info("World settings changed in game and saved to fts_geology.toml: {}", names);
             } catch (RuntimeException e) {
-                // Unloaded halfway (a null inside the config in a built jar, an illegal state in the dev game): logged.
+                // Unloaded halfway (NeoForge throws an illegal state for an unloaded value): logged.
                 GeysersMod.LOGGER.warn("World settings could not be written: {}", e.toString());
             }
         });
