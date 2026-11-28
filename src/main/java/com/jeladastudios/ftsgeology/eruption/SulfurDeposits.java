@@ -33,6 +33,8 @@ public final class SulfurDeposits {
      */
     public static void depositAround(ServerLevel level, BlockPos vent) {
         if (!GeyserConfig.SULFUR_ENABLED.get()) return;
+        // Sulfur turned off as an ore (disabledOres): no crust.
+        if (com.jeladastudios.ftsgeology.worldgen.OreFilter.disabled(ModBlocks.NATIVE_SULFUR.get())) return;
         if (level.random.nextDouble() >= GeyserConfig.SULFUR_DEPOSIT_CHANCE.get()) return;
 
         // Pick one neighbouring cell of the vent rim and crust it over.

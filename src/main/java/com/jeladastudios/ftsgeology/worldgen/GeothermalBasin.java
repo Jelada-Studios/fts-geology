@@ -694,6 +694,11 @@ public final class GeothermalBasin {
             double kind = ValueNoise.noise(x - 3517, z + 1291, 7.0) + 0.08 * (rng.nextDouble() - 0.5);
             b = kind < -0.3 ? Blocks.CLAY : kind < 0.1 ? Blocks.CALCITE : kind < 0.45 ? Blocks.WHITE_TERRACOTTA : ModBlocks.SINTER_CRUST.get();
         }
+        if (b == ModBlocks.NATIVE_SULFUR.get() && OreFilter.disabled(b)) {
+            // Sulfur turned off as an ore (disabledOres): the bleached ground round it instead, the dice left as they were.
+            double kind = ValueNoise.noise(x - 3517, z + 1291, 7.0);
+            b = kind < -0.3 ? Blocks.CLAY : kind < 0.1 ? Blocks.CALCITE : kind < 0.45 ? Blocks.WHITE_TERRACOTTA : ModBlocks.SINTER_CRUST.get();
+        }
         if (b == ModBlocks.NATIVE_SULFUR.get()) ACID[1].increment();
         else if (b == Blocks.MUD) ACID[2].increment();
         else if (b == ModBlocks.MUD_POT.get()) ACID[3].increment();

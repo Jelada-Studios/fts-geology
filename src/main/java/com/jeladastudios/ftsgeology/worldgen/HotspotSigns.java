@@ -385,7 +385,8 @@ public final class HotspotSigns {
                     : ModBlocks.SINTER_CRUST.get().defaultBlockState());
         } else if (band == 1) {
             // Beside it: sulfur condensing out of the vapour.
-            set(level, at, rng.nextInt(3) == 0
+            // Sinter crust alone where sulfur is turned off as an ore (disabledOres).
+            set(level, at, rng.nextInt(3) == 0 || OreFilter.disabled(ModBlocks.NATIVE_SULFUR.get())
                     ? ModBlocks.SINTER_CRUST.get().defaultBlockState()
                     : ModBlocks.NATIVE_SULFUR.get().defaultBlockState());
         } else {

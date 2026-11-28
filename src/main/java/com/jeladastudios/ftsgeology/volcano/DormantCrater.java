@@ -372,6 +372,8 @@ final class DormantCrater {
                     BlockPos p = new BlockPos(f.getX() + dx, f.getY(), f.getZ() + dz);
                     if (!level.getBlockState(p.above()).isAir() || !paintable(level.getBlockState(p))) continue;
                     double n = ValueNoise.noise(p.getX(), p.getZ(), 3.0);
+                    // Sulfur turned off as an ore (disabledOres): the ground there stays as it was.
+                    if (n > 0.3 && com.jeladastudios.ftsgeology.worldgen.OreFilter.disabled(ModBlocks.NATIVE_SULFUR.get())) continue;
                     VolcanoSummit.setRock(level, p, (n > 0.3 ? ModBlocks.NATIVE_SULFUR.get() : n < -0.3 ? Blocks.CALCITE : Blocks.TUFF).defaultBlockState());
                 }
             }
@@ -423,7 +425,8 @@ final class DormantCrater {
                         level.setBlock(m, air, 2);
                         continue;
                     }
-                    if (level.getBlockState(m.set(x, y + 1, z)).isAir() && paintable(s)) {
+                    if (level.getBlockState(m.set(x, y + 1, z)).isAir() && paintable(s)
+                            && !(n > 0.3 && com.jeladastudios.ftsgeology.worldgen.OreFilter.disabled(ModBlocks.NATIVE_SULFUR.get()))) {
                         VolcanoSummit.setRock(level, m.set(x, y, z).immutable(), (n > 0.3 ? ModBlocks.NATIVE_SULFUR.get()
                                 : n < -0.45 ? Blocks.CALCITE : ModBlocks.ALTERED_RHYOLITE.get()).defaultBlockState());
                     }

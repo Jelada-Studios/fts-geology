@@ -162,7 +162,7 @@ public final class CalderaCaves {
         }
         if (band != WARM_BAND) {
             BlockState roof = level.getBlockState(m.set(x, y + 1, z));
-            if (host(roof) && vein > 0.3 && count[0] < MOST_SULFUR) {
+            if (host(roof) && vein > 0.3 && count[0] < MOST_SULFUR && !com.jeladastudios.ftsgeology.worldgen.OreFilter.disabled(ModBlocks.NATIVE_SULFUR.get())) {
                 n += set(level, m, ModBlocks.NATIVE_SULFUR.get().defaultBlockState());
                 count[0]++;
             }
@@ -182,7 +182,8 @@ public final class CalderaCaves {
                     count[1]++;
                 }
             } else if (band == HOT_BAND) {
-                if (w > 0.45 && count[0] < MOST_SULFUR) {
+                // Sulfur turned off as an ore (disabledOres): the wall stays as it was.
+                if (w > 0.45 && count[0] < MOST_SULFUR && !com.jeladastudios.ftsgeology.worldgen.OreFilter.disabled(ModBlocks.NATIVE_SULFUR.get())) {
                     to = ModBlocks.NATIVE_SULFUR.get().defaultBlockState();
                     count[0]++;
                 } else if (w < -0.3 && count[2] < MOST_ALTERED) {
