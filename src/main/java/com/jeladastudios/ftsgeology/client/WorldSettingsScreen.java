@@ -57,29 +57,28 @@ public final class WorldSettingsScreen extends Screen {
     private StepSlider dormantMinSlider, dormantMaxSlider;
     /** Where the note under the controls starts, set by init. */
     private int noteY;
+    /** Whether the whole note fits between the ore line and the buttons, set by init; if not it is Done's tooltip only. */
+    private boolean noteFits;
 
     public WorldSettingsScreen(Screen parent) {
         super(Component.translatable("screen.fts_geology.world_config"));
         this.parent = parent;
+        // available() asks whether the world's settings are loaded (not yet while the world is opening, no longer
+        // while it is closing). Asked, not caught: in a built jar an unloaded value gives its default without a word,
+        // and the page would show the defaults as the world's.
         boolean found = available(Minecraft.getInstance());
         if (found) {
-            try {
-                quakes = entry(GeyserConfig.QUAKES_ENABLED);
-                smallQuakes = entry(GeyserConfig.SMALL_QUAKES);
-                quakeDays = entry(GeyserConfig.QUAKE_RECURRENCE_DAYS);
-                smallRate = entry(GeyserConfig.SMALL_QUAKE_RATE);
-                feltFloor = entry(GeyserConfig.QUAKE_FELT_FLOOR);
-                eruptions = entry(GeyserConfig.VOLCANO_ERUPTIONS);
-                dormantMin = entry(GeyserConfig.VOLCANO_DORMANT_MIN_TICKS);
-                dormantMax = entry(GeyserConfig.VOLCANO_DORMANT_MAX_TICKS);
-                yellowstone = entry(GeyserConfig.YELLOWSTONE_ERUPTIONS);
-                plinian = entry(GeyserConfig.STRATO_PLINIAN_CHANCE);
-                ores = entry(GeyserConfig.DISABLED_ORES);
-            } catch (IllegalStateException e) {
-                // The world's settings are not loaded (the world is still opening or already closing).
-                found = false;
-                entries.clear();
-            }
+            quakes = entry(GeyserConfig.QUAKES_ENABLED);
+            smallQuakes = entry(GeyserConfig.SMALL_QUAKES);
+            quakeDays = entry(GeyserConfig.QUAKE_RECURRENCE_DAYS);
+            smallRate = entry(GeyserConfig.SMALL_QUAKE_RATE);
+            feltFloor = entry(GeyserConfig.QUAKE_FELT_FLOOR);
+            eruptions = entry(GeyserConfig.VOLCANO_ERUPTIONS);
+            dormantMin = entry(GeyserConfig.VOLCANO_DORMANT_MIN_TICKS);
+            dormantMax = entry(GeyserConfig.VOLCANO_DORMANT_MAX_TICKS);
+            yellowstone = entry(GeyserConfig.YELLOWSTONE_ERUPTIONS);
+            plinian = entry(GeyserConfig.STRATO_PLINIAN_CHANCE);
+            ores = entry(GeyserConfig.DISABLED_ORES);
         }
         this.ready = found;
     }
@@ -91,13 +90,7 @@ public final class WorldSettingsScreen extends Screen {
     public static boolean available(Minecraft mc) {
         if (mc == null || !mc.hasSingleplayerServer()) return false;
         IntegratedServer server = mc.getSingleplayerServer();
-        if (server == null || !server.isRunning()) return false;
-        try {
-            GeyserConfig.QUAKES_ENABLED.get();
-            return true;
-        } catch (IllegalStateException e) {
-            return false;
-        }
+        return server != null && server.isRunning() && GeyserConfig.SPEC.isLoaded();
     }
 
     @Override
@@ -137,13 +130,18 @@ public final class WorldSettingsScreen extends Screen {
         oreBox.setResponder(text -> ores.now = WorldSettingsSteps.ores(text));
         addRenderableWidget(oreBox);
 
+        // Done and Cancel stand at the foot of the screen, as on vanilla's pages, whatever the note's length: at the
+        // smallest scaled height (240, a 1280x720 screen or a 1440p one on auto scale) the note does not fit between
+        // the ore line and them. It is drawn only where it fits whole, and is always Done's tooltip as well.
         noteY = y + gap * 6 + 4;
+        int buttons = height - 28;
         int lines = font.split(Component.translatable(PREFIX + "note"), 310).size();
-        int buttons = Math.max(noteY + lines * 10 + 6, height - 28);
+        noteFits = noteY + lines * 10 - 1 <= buttons - 2;
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> {
                     apply();
                     back();
                 })
+                .tooltip(Tooltip.create(Component.translatable(PREFIX + "note")))
                 .bounds(width / 2 - 155, buttons, 150, h).build());
         addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), b -> back())
                 .bounds(width / 2 + 5, buttons, 150, h).build());
@@ -184,13 +182,19 @@ public final class WorldSettingsScreen extends Screen {
         IntegratedServer server = minecraft.getSingleplayerServer();
         if (server == null) return;
         server.execute(() -> {
+            // The world may have closed between Done and this task: its settings are gone, and set would fail.
+            if (!GeyserConfig.SPEC.isLoaded()) {
+                GeysersMod.LOGGER.warn("World settings not written: the world's settings are no longer loaded");
+                return;
+            }
             try {
                 for (Runnable w : writes) w.run();
                 GeyserConfig.SPEC.save();
                 // The ore filter keeps its set of blocks until told: worked out again from the new list.
                 if (oresChanged) com.jeladastudios.ftsgeology.worldgen.OreFilter.invalidate();
                 GeysersMod.LOGGER.info("World settings changed in game and saved to fts_geology.toml: {}", names);
-            } catch (IllegalStateException e) {
+            } catch (RuntimeException e) {
+                // Unloaded halfway (a null inside the config in a built jar, an illegal state in the dev game): logged.
                 GeysersMod.LOGGER.warn("World settings could not be written: {}", e.toString());
             }
         });
@@ -241,10 +245,12 @@ public final class WorldSettingsScreen extends Screen {
             g.drawString(font, Component.translatable(PREFIX + "quakes"), x, top, 0xFFFFFF);
             g.drawString(font, Component.translatable(PREFIX + "volcanoes"), x + 160, top, 0xFFFFFF);
             g.drawString(font, Component.translatable(PREFIX + "disabledOres"), x, top() + 24 * 5 + 6, 0xFFFFFF);
-            int y = noteY;
-            for (FormattedCharSequence line : font.split(Component.translatable(PREFIX + "note"), 310)) {
-                g.drawString(font, line, x, y, GREY);
-                y += 10;
+            if (noteFits) {
+                int y = noteY;
+                for (FormattedCharSequence line : font.split(Component.translatable(PREFIX + "note"), 310)) {
+                    g.drawString(font, line, x, y, GREY);
+                    y += 10;
+                }
             }
         }
     }

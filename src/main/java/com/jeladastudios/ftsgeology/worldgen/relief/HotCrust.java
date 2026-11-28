@@ -9,6 +9,7 @@ import com.jeladastudios.ftsgeology.util.ValueNoise;
 import com.jeladastudios.ftsgeology.worldgen.ExplosionCraters;
 import com.jeladastudios.ftsgeology.worldgen.GiantPools;
 import com.jeladastudios.ftsgeology.worldgen.HotspotSigns;
+import com.jeladastudios.ftsgeology.worldgen.OreFilter;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
 import com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision;
 import net.minecraft.core.BlockPos;
@@ -294,7 +295,10 @@ public final class HotCrust {
         BlockState top = level.getBlockState(m.set(x, g, z));
         if (!natural(top) || !level.getBlockState(m.set(x, g + 1, z)).getFluidState().isEmpty()) return;
         double n = ValueNoise.noise(x, z, 2.5);
-        BlockState to = byVent && n > -0.2 ? ModBlocks.NATIVE_SULFUR.get().defaultBlockState()
+        // Native sulfur by a vent unless the pack has turned it off (disabledOres): then the ground is bleached as
+        // further out.
+        BlockState to = byVent && n > -0.2 && !OreFilter.disabled(ModBlocks.NATIVE_SULFUR.get())
+                ? ModBlocks.NATIVE_SULFUR.get().defaultBlockState()
                 : n > 0.35 ? Blocks.CALCITE.defaultBlockState()
                 : n > 0.0 ? Blocks.WHITE_TERRACOTTA.defaultBlockState()
                 : n > -0.35 ? Blocks.CLAY.defaultBlockState() : null;

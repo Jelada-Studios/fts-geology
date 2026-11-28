@@ -41,9 +41,9 @@ import java.util.Map;
  * Dice are kept for the rare magma pockets.</p>
  *
  * <p>Spans bedrock to the surface, except a soil cover left as the generator made it, so the
- * geology shows in cliffs, ravines and caves. Player blocks and ore are never replaced (save an ore the pack has
- * turned off, {@code disabledOres}, which the rock covers like any other rock) and nothing is added
- * above a column's surface. New chunks get this from {@link GeologyFeature} during generation;
+ * geology shows in cliffs, ravines and caves. Player blocks and ore are never replaced, an ore the pack has turned
+ * off ({@code disabledOres}) included: it is not made in new chunks, but where it is already in the ground (an old
+ * chunk going through retrogen) it stays. Nothing is added above a column's surface. New chunks get this from {@link GeologyFeature} during generation;
  * retrogen runs the same code for chunks that already existed.</p>
  */
 public final class DeepStructure {
@@ -486,16 +486,15 @@ public final class DeepStructure {
         if (s.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(s)) return false;
         // Ore the generator placed before this step stays: the rock grows round it instead of replacing it, and the ore
         // takes the rock's look where the rock has an ore of that metal.
-        // An ore the pack has turned off (disabledOres), as it is or in the rock's look, is not kept: the rock is written
-        // over it like any other rock below.
+        // An ore the pack has turned off (disabledOres) that is already there stays as well: retrogen runs this over old
+        // chunks, and the ore in them is the player's world, not ours to take back. Only its change into a rock's ore
+        // that is turned off itself is skipped: the ore stays as it was.
         if (s.is(net.neoforged.neoforge.common.Tags.Blocks.ORES)) {
-            boolean rockOres = com.jeladastudios.ftsgeology.config.GeyserConfig.ROCK_ORES.get();
-            BlockState own = rockOres ? com.jeladastudios.ftsgeology.registry.RockOreBlocks.inRock(block.defaultBlockState(), s) : s;
-            if (!OreFilter.disabled(s) && !OreFilter.disabled(own)) {
-                if (own == s) return false;
-                level.setBlock(p, own, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-                return true;
-            }
+            if (!com.jeladastudios.ftsgeology.config.GeyserConfig.ROCK_ORES.get()) return false;
+            BlockState own = com.jeladastudios.ftsgeology.registry.RockOreBlocks.inRock(block.defaultBlockState(), s);
+            if (own == s || OreFilter.disabled(own)) return false;
+            level.setBlock(p, own, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+            return true;
         }
         // Never eat what the mod relies on: a geyser's magma slab and its block entities.
         if (s.is(Blocks.MAGMA_BLOCK) || s.hasBlockEntity()) return false;

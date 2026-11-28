@@ -29,8 +29,10 @@ import java.util.Set;
  * copper from another mod's deposits, can leave the world without them. Every place that sets an ore while the world
  * is made asks {@link #disabled(BlockState)} first and, where the answer is yes, leaves the rock that was there: the
  * mod's deposits and ore bodies (OreGenesis, OreOutcrops), its ores in its own rocks (RockOreBlocks, by way of the two
- * of them, DeepStructure and OreFeatureMixin), its sulfur round fumaroles and black smokers, and the ore veins of vanilla
- * and of other mods, which all go through {@code OreFeature.canPlaceOre} (OreFeatureMixin).
+ * of them, DeepStructure and OreFeatureMixin), its sulfur round fumaroles, black smokers and calderas, the ore veins of
+ * vanilla and of other mods, which all go through {@code OreFeature.canPlaceOre} (OreFeatureMixin), and vanilla's large
+ * iron and copper veins of the noise (OreVeinifier, OreVeinifierMixin), raw ore blocks and all. Not reached: veins a
+ * mod places with code of its own, outside the ore feature.
  *
  * <p>The question is asked block by block, so it has to cost nothing: the answer is a set of blocks worked out once
  * from the registry and the tags, and asking is one volatile read and, only when the list is not empty, one identity
@@ -76,13 +78,10 @@ public final class OreFilter {
     private static synchronized Set<Block> build() {
         Set<Block> have = disabled;
         if (have != null) return have;
-        List<? extends String> entries;
-        try {
-            entries = GeyserConfig.DISABLED_ORES.get();
-        } catch (IllegalStateException notLoaded) {
-            // Asked before the server config is loaded: nothing is off yet, and the answer is not kept.
-            return Set.of();
-        }
+        // Asked before the server config is loaded (or after it is gone): nothing is off yet, and the answer is not
+        // kept. Asked, not caught: in a built jar an unloaded value quietly gives its default instead of throwing.
+        if (!GeyserConfig.SPEC.isLoaded()) return Set.of();
+        List<? extends String> entries = GeyserConfig.DISABLED_ORES.get();
         Rules rules = Rules.parse(entries);
         if (rules.isEmpty()) {
             disabled = Set.of();
@@ -97,7 +96,8 @@ public final class OreFilter {
             } else if (rules.hasNames()) {
                 List<String> tags = oreTags(b);
                 boolean ore = b.builtInRegistryHolder().is(Tags.Blocks.ORES) || !tags.isEmpty()
-                        || RockOreBlocks.rockOf(b) != null || Rules.isModOre(id.getNamespace(), id.getPath());
+                        || RockOreBlocks.rockOf(b) != null || Rules.isModOre(id.getNamespace(), id.getPath())
+                        || Rules.isVeinRawBlock(id.getNamespace(), id.getPath());
                 if (ore && rules.byName(id.getNamespace(), id.getPath(), tags)) out.add(b);
             }
         }
@@ -158,6 +158,12 @@ public final class OreFilter {
      * {@code c:ores/<name>} tag, and the mod's own minerals of that metal under their mineral names (copper:
      * chalcopyrite, malachite, azurite and the rest). Entries are trimmed and lower-cased. Whether a block is an ore at
      * all is the caller's to say; a name never matches anything else.
+     *
+     * <p>The mod's own mineral blocks ({@link #MOD_ORES}) are named by their metal through {@link #ALIASES}, by their
+     * whole name ({@code galena}), or by an ore tag they are in, never by a part of their name: the part says what they
+     * sit in or what they look like, not what they hold, so {@code quartz} leaves the gold reef's quartz alone and
+     * {@code gravel}, {@code float}, {@code schist} or {@code gneiss} leave the gold and copper placers and the reef's
+     * rocks alone. The rock ores ({@code schist_iron_ore}) and every other ore keep the part rule.</p>
      */
     public static final class Rules {
 
@@ -174,6 +180,12 @@ public final class OreFilter {
                 "mercury", Set.of("cinnabar"),
                 "sulfur", Set.of("native_sulfur"),
                 "gold", Set.of("gold_quartz", "gold_gneiss", "gold_schist", "gold_gravel", "gold_float"));
+
+        /**
+         * The raw ore blocks vanilla's large veins of the noise (OreVeinifier) set among their ore: ores of their metal
+         * here, though no ore tag has them, so {@code iron} takes the iron vein's raw iron blocks out with its ore.
+         */
+        static final Set<String> VEIN_RAW_BLOCKS = Set.of("raw_iron_block", "raw_copper_block", "raw_gold_block");
 
         static final Rules NONE = new Rules(Set.of(), List.of());
 
@@ -235,10 +247,12 @@ public final class OreFilter {
          */
         public boolean byName(String namespace, String path, Collection<String> oreTags) {
             if (names.isEmpty()) return false;
-            String[] own = path.split("_");
+            // One of the mod's own minerals: by its metal, its whole name or its tags only (see the class's note).
+            boolean mineral = isModOre(namespace, path);
+            String[] own = mineral ? null : path.split("_");
             for (int i = 0; i < names.size(); i++) {
                 String n = names.get(i);
-                if (inARow(parts.get(i), own)) return true;
+                if (mineral ? n.equals(path) : inARow(parts.get(i), own)) return true;
                 if (oreTags != null && oreTags.contains(n)) return true;
                 Set<String> alias = ALIASES.get(n);
                 if (alias != null && GeysersMod.MODID.equals(namespace) && alias.contains(path)) return true;
@@ -249,6 +263,11 @@ public final class OreFilter {
         /** Whether this is one of the mod's own ore or mineral blocks other than its rock ores. */
         public static boolean isModOre(String namespace, String path) {
             return GeysersMod.MODID.equals(namespace) && MOD_ORES.contains(path);
+        }
+
+        /** Whether this is one of the raw ore blocks of vanilla's large ore veins ({@link #VEIN_RAW_BLOCKS}). */
+        public static boolean isVeinRawBlock(String namespace, String path) {
+            return "minecraft".equals(namespace) && VEIN_RAW_BLOCKS.contains(path);
         }
 
         /** Whether {@code want} appears among {@code have} as consecutive parts. */

@@ -1191,11 +1191,15 @@ public final class GeyserConfig {
                         "fts_geology:schist_iron_ore and any mod's iron_ore), every ore in the c:ores/<name> tag, and the",
                         "mod's own minerals of it: copper also chalcopyrite, malachite, azurite, the porphyry and its float; lead",
                         "galena; mercury cinnabar; sulfur native sulfur; gold the reef's quartz, gneiss and schist, its gravel",
-                        "and float. A name only ever matches ores (c:ores and the mod's own ore and mineral blocks), so",
-                        "\"iron\" leaves iron blocks and bars alone. Where an ore would have gone the rock it would have sat in",
-                        "stays: the mod's deposits and ore bodies, its ores in its own rocks, its fumarole sulfur, and the ore",
-                        "veins of vanilla and other mods (every ore feature, in every world). Veins a mod places with code of",
-                        "its own (GregTech's, TerraFirmaCraft's) are not reached. New chunks only; empty, nothing changes.")
+                        "and float. The mod's minerals go by their metal or their whole name only, so \"quartz\" or \"gravel\"",
+                        "leaves the gold reef and the placers alone. A name only ever matches ores (c:ores, the mod's own",
+                        "ore and mineral blocks, and the raw iron, copper and gold blocks of vanilla's large veins), so \"iron\"",
+                        "leaves iron blocks and bars alone. Where an ore would have gone the rock it would have sat in stays:",
+                        "the mod's deposits and ore bodies, its ores in its own rocks, its sulfur by fumaroles, smokers and in",
+                        "the calderas, the ore veins of vanilla and other mods (every ore feature, in every world) and",
+                        "vanilla's large iron and copper veins with their raw ore blocks (the vein's granite or tuff stays).",
+                        "Veins a mod places with code of its own (GregTech's, TerraFirmaCraft's) are not reached. New chunks",
+                        "only: ore already in the ground stays. Empty, nothing changes.")
                 .defineListAllowEmpty(java.util.List.of("disabledOres"), java.util.List::of,
                         o -> o instanceof String s && !s.isBlank());
         PETROLEUM = b

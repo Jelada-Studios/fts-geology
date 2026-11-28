@@ -35,7 +35,10 @@ import java.util.function.Function;
  *
  * <p>An ore the pack has turned off ({@link OreFilter}, {@code disabledOres}) is refused as a target, so no vein of
  * vanilla's or any mod's ore features places it, in any world; a vein with a second target (deepslate) tries that one
- * as it would anyway. A rock ore named on its own is written back as the rock.</p>
+ * as it would anyway. In one of the mod's rocks the vein does not place the ore it names but the rock's own, so there
+ * what counts is whether that one is turned off: {@code minecraft:diamond_ore} named by id leaves the diamond veins of
+ * peridotite as they were, while {@code diamond} turns off both. A rock ore named on its own is written back as the
+ * rock.</p>
  */
 @Mixin(OreFeature.class)
 public abstract class OreFeatureMixin {
@@ -68,8 +71,11 @@ public abstract class OreFeatureMixin {
     private static void fts_geology$rockAsStone(BlockState state, Function<BlockPos, BlockState> getter, RandomSource random,
                                                 OreConfiguration config, OreConfiguration.TargetBlockState target,
                                                 BlockPos.MutableBlockPos pos, CallbackInfoReturnable<Boolean> cir) {
-        // An ore the pack has turned off (disabledOres) is never placed, by any vein: the rock stays.
-        if (OreFilter.disabled(target.state)) {
+        // An ore the pack has turned off (disabledOres) is never placed, by any vein: the rock stays. In one of the
+        // mod's rocks the vein would set the rock's own ore instead, and that one is asked: where it is not turned off
+        // (only the vanilla block was named, by id), the vein goes on to the rock's path below as it would have.
+        if (OreFilter.disabled(target.state) && !(RockOreBlocks.holdsOres(state) && GeyserConfig.ROCK_ORES.get()
+                && !OreFilter.disabled(RockOreBlocks.inRock(state, target.state)))) {
             if (FTS_GEOLOGY_ROCK.get() != null) FTS_GEOLOGY_ROCK.set(null);
             cir.setReturnValue(false);
             return;
