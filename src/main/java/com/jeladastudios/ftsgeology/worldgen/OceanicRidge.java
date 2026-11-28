@@ -211,6 +211,8 @@ public final class OceanicRidge {
             for (int dx = -2; dx <= 2; dx++) {
                 for (int dz = -2; dz <= 2; dz++) {
                     if (rng.nextInt(4) != 0) continue;
+                    // Sulfur turned off as an ore (disabledOres): the floor stays, the dice cast as before.
+                    if (OreFilter.disabled(ModBlocks.NATIVE_SULFUR.get())) continue;
                     if (set(level, x + dx, baseY, z + dz,
                             ModBlocks.NATIVE_SULFUR.get().defaultBlockState())) placed++;
                 }

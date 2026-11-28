@@ -202,6 +202,7 @@ public final class GeyserConfig {
     public static final ModConfigSpec.BooleanValue ORE_OUTCROPS;          // large ore bodies that crop out, their float
     public static final ModConfigSpec.BooleanValue ROCK_ORES;             // vanilla ores in the mod's rocks, in the rock's own look
     public static final ModConfigSpec.BooleanValue COAL_IN_BASINS;        // coal veins keep to the basins, slate outside them
+    public static final ModConfigSpec.ConfigValue<java.util.List<? extends String>> DISABLED_ORES; // ore kinds a pack turns off (OreFilter)
     public static final ModConfigSpec.BooleanValue PETROLEUM;             // oil and gas fields in the basins
     public static final ModConfigSpec.DoubleValue PETROLEUM_CHANCE;       // share of basin grid cells with a field
     public static final ModConfigSpec.BooleanValue FOSSIL_BEDS;            // Jurassic Reborn fossils laid by the geology
@@ -1182,6 +1183,21 @@ public final class GeyserConfig {
                         "anthracite. Mountain cores, granite, lavas and the sea floor have none. The basins also have their seams.",
                         "New chunks only; off, coal is scattered through every stone as in vanilla.")
                 .define("coalWhereItForms", true);
+        DISABLED_ORES = b
+                .comment("Ore kinds this world has none of, for a pack that gets them elsewhere or not at all: for example",
+                        "[\"iron\"] or [\"copper\", \"minecraft:diamond_ore\"]. An entry with a ':' is a block id and turns that one",
+                        "block off, ore or not. An entry without one is the name of an ore and turns off every ore whose id has",
+                        "that word as one of its '_'-separated parts (iron: minecraft:iron_ore, deepslate_iron_ore,",
+                        "fts_geology:schist_iron_ore and any mod's iron_ore), every ore in the c:ores/<name> tag, and the",
+                        "mod's own minerals of it: copper also chalcopyrite, malachite, azurite, the porphyry and its float; lead",
+                        "galena; mercury cinnabar; sulfur native sulfur; gold the reef's quartz, gneiss and schist, its gravel",
+                        "and float. A name only ever matches ores (c:ores and the mod's own ore and mineral blocks), so",
+                        "\"iron\" leaves iron blocks and bars alone. Where an ore would have gone the rock it would have sat in",
+                        "stays: the mod's deposits and ore bodies, its ores in its own rocks, its fumarole sulfur, and the ore",
+                        "veins of vanilla and other mods (every ore feature, in every world). Veins a mod places with code of",
+                        "its own (GregTech's, TerraFirmaCraft's) are not reached. New chunks only; empty, nothing changes.")
+                .defineListAllowEmpty(java.util.List.of("disabledOres"), java.util.List::of,
+                        o -> o instanceof String s && !s.isBlank());
         PETROLEUM = b
                 .comment("Oil and gas fields in the sedimentary basins: a dome of reservoir sandstone under shale, gas at",
                         "its top, oil-soaked sandstone under it, water below. Broken into, its gas comes out under the",

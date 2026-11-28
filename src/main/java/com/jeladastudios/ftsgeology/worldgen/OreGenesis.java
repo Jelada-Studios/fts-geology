@@ -199,7 +199,10 @@ public final class OreGenesis {
             if (com.jeladastudios.ftsgeology.config.GeyserConfig.ROCK_ORES.get()) {
                 put = com.jeladastudios.ftsgeology.registry.RockOreBlocks.inRock(s, put);
             }
-            level.setBlock(p, TfcCompat.translate(level, p, put), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+            BlockState out = TfcCompat.translate(level, p, put);
+            // An ore the pack has turned off (disabledOres), in any of its forms: the host rock stays as it was.
+            if (OreFilter.any() && (OreFilter.disabled(block) || OreFilter.disabled(put) || OreFilter.disabled(out))) return;
+            level.setBlock(p, out, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
             placed++;
         }
 
@@ -1136,6 +1139,8 @@ public final class OreGenesis {
         // In one of the mod's rocks, the rock's own ore of that metal where it has one.
         BlockState put = com.jeladastudios.ftsgeology.config.GeyserConfig.ROCK_ORES.get()
                 ? com.jeladastudios.ftsgeology.registry.RockOreBlocks.inRock(s, ore.defaultBlockState()) : ore.defaultBlockState();
+        // A metal the pack has turned off (disabledOres): the host rock stays.
+        if (OreFilter.any() && (OreFilter.disabled(ore) || OreFilter.disabled(put))) return;
         d.level.setBlock(p, put, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
         d.placed++;
     }

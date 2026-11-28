@@ -532,6 +532,7 @@ public final class OreOutcrops {
                         if (!(st.is(Blocks.GRAVEL) || st.is(BlockTags.SAND) || st.is(Blocks.CLAY) || st.is(BlockTags.DIRT)
                                 || OreGenesis.isHostRock(st))) continue;
                         if (grain(c.seed, x, top, z, 0xF1) > PLACER_CHANCE * near) continue;
+                        if (OreFilter.disabled(ModBlocks.GOLD_GRAVEL.get())) continue;   // gold turned off: the bed stays
                         c.level.setBlock(bed, ModBlocks.GOLD_GRAVEL.get().defaultBlockState(), Block.UPDATE_CLIENTS);
                         c.placed++;
                     } else {
@@ -607,6 +608,7 @@ public final class OreOutcrops {
 
         /** A piece laid on the ground at a column: on firm dry ground, in the open or in low plants. */
         void lay(int x, int top, int z, Block piece) {
+            if (OreFilter.disabled(piece)) return;                             // its ore turned off (disabledOres)
             BlockPos bed = new BlockPos(x, top, z), on = bed.above();
             BlockState there = level.getBlockState(on);
             if (!there.isAir() && !(TerrainProbe.isVegetation(there) && there.canBeReplaced())) return;
@@ -620,7 +622,11 @@ public final class OreOutcrops {
             BlockPos p = new BlockPos(x, y, z);
             BlockState s = level.getBlockState(p);
             if (s.hasBlockEntity() || !OreGenesis.isHostRock(s)) return;
-            level.setBlock(p, TfcCompat.translate(level, p, b.defaultBlockState()), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+            BlockState put = TfcCompat.translate(level, p, b.defaultBlockState());
+            // An ore the pack has turned off (disabledOres): the host rock stays. The body's barren rock (its granite,
+            // pyrite rock, gossan, quartz) is laid as before.
+            if (OreFilter.any() && (OreFilter.disabled(b) || OreFilter.disabled(put))) return;
+            level.setBlock(p, put, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
             placed++;
         }
     }

@@ -3,6 +3,7 @@ package com.jeladastudios.ftsgeology.mixin;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.registry.RockOreBlocks;
 import com.jeladastudios.ftsgeology.worldgen.CoalGround;
+import com.jeladastudios.ftsgeology.worldgen.OreFilter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
@@ -31,6 +32,10 @@ import java.util.function.Function;
  * A vein that meets one of the rocks and none of its targets takes the rock as it would take stone.</p>
  *
  * <p>Coal keeps to where it forms (see {@link CoalGround}): a coal vein outside a basin takes slate only.</p>
+ *
+ * <p>An ore the pack has turned off ({@link OreFilter}, {@code disabledOres}) is refused as a target, so no vein of
+ * vanilla's or any mod's ore features places it, in any world; a vein with a second target (deepslate) tries that one
+ * as it would anyway. A rock ore named on its own is written back as the rock.</p>
  */
 @Mixin(OreFeature.class)
 public abstract class OreFeatureMixin {
@@ -63,6 +68,12 @@ public abstract class OreFeatureMixin {
     private static void fts_geology$rockAsStone(BlockState state, Function<BlockPos, BlockState> getter, RandomSource random,
                                                 OreConfiguration config, OreConfiguration.TargetBlockState target,
                                                 BlockPos.MutableBlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+        // An ore the pack has turned off (disabledOres) is never placed, by any vein: the rock stays.
+        if (OreFilter.disabled(target.state)) {
+            if (FTS_GEOLOGY_ROCK.get() != null) FTS_GEOLOGY_ROCK.set(null);
+            cir.setReturnValue(false);
+            return;
+        }
         CoalGround.Room room = FTS_GEOLOGY_COAL.get();
         if (room != null && target.state.is(BlockTags.COAL_ORES) && !CoalGround.holds(state, room)) {
             if (FTS_GEOLOGY_ROCK.get() != null) FTS_GEOLOGY_ROCK.set(null);
@@ -92,6 +103,9 @@ public abstract class OreFeatureMixin {
             index = 3)
     private BlockState fts_geology$inRock(BlockState ore) {
         BlockState rock = FTS_GEOLOGY_ROCK.get();
-        return rock == null ? ore : RockOreBlocks.inRock(rock, ore);
+        if (rock == null) return ore;
+        BlockState own = RockOreBlocks.inRock(rock, ore);
+        // The rock's own ore turned off on its own (disabledOres names it by id): the rock is written back as it was.
+        return own != ore && OreFilter.disabled(own) ? rock : own;
     }
 }
