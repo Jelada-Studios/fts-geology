@@ -13,7 +13,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
-import net.minecraftforge.common.ForgeConfigSpec;
+import net.neoforged.neoforge.common.ModConfigSpec;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -226,7 +226,9 @@ public final class WorldSettingsScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
-        renderBackground(g);
+        // The screen draws its own background in render here (1.21), so the controls come first and the text over
+        // them: drawn before, the background's blur would cover it.
+        super.render(g, mouseX, mouseY, partial);
         g.drawCenteredString(font, title, width / 2, 15, 0xFFFFFF);
         if (!ready) {
             int y = height / 2 - 20;
@@ -245,10 +247,9 @@ public final class WorldSettingsScreen extends Screen {
                 y += 10;
             }
         }
-        super.render(g, mouseX, mouseY, partial);
     }
 
-    private <T> Entry<T> entry(ForgeConfigSpec.ConfigValue<T> config) {
+    private <T> Entry<T> entry(ModConfigSpec.ConfigValue<T> config) {
         Entry<T> e = new Entry<>(config);
         entries.add(e);
         return e;
@@ -256,11 +257,11 @@ public final class WorldSettingsScreen extends Screen {
 
     /** One world setting: what the file held when the page opened and what the page holds now. */
     private static final class Entry<T> {
-        final ForgeConfigSpec.ConfigValue<T> config;
+        final ModConfigSpec.ConfigValue<T> config;
         final T was;
         T now;
 
-        Entry(ForgeConfigSpec.ConfigValue<T> config) {
+        Entry(ModConfigSpec.ConfigValue<T> config) {
             this.config = config;
             this.was = config.get();
             this.now = was;

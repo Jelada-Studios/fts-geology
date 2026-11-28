@@ -7,12 +7,12 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.common.Tags;
-import net.minecraftforge.event.TagsUpdatedEvent;
-import net.minecraftforge.event.server.ServerStoppedEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.event.config.ModConfigEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.event.config.ModConfigEvent;
+import net.neoforged.neoforge.common.Tags;
+import net.neoforged.neoforge.event.TagsUpdatedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -108,7 +108,7 @@ public final class OreFilter {
         return disabled;
     }
 
-    /** The names of the ore tags a block is in: {@code tin} for {@code forge:ores/tin}. */
+    /** The names of the ore tags a block is in: {@code tin} for {@code c:ores/tin}. */
     private static List<String> oreTags(Block b) {
         List<String> l = new ArrayList<>(2);
         b.builtInRegistryHolder().tags().forEach(t -> {
@@ -119,7 +119,7 @@ public final class OreFilter {
     }
 
     /** Server config loaded or reloaded: the list may have changed. */
-    @Mod.EventBusSubscriber(modid = GeysersMod.MODID, bus = Mod.EventBusSubscriber.Bus.MOD)
+    @EventBusSubscriber(modid = GeysersMod.MODID)
     public static final class ConfigEvents {
         private ConfigEvents() {}
 
@@ -135,7 +135,7 @@ public final class OreFilter {
     }
 
     /** New tags (they decide what is an ore) and a server gone (the next may have another list). */
-    @Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+    @EventBusSubscriber(modid = GeysersMod.MODID)
     public static final class ServerEvents {
         private ServerEvents() {}
 
@@ -155,7 +155,7 @@ public final class OreFilter {
      * block off. An entry without one is an ore's name ({@code iron}, or a longer one such as {@code deepslate_iron}) and
      * turns off an ore whose registry path has its '_'-separated parts in a row among its own ({@code iron} matches
      * {@code iron_ore}, {@code deepslate_iron_ore} and {@code schist_iron_ore}, not {@code ironwood_ore}), an ore in the
-     * {@code forge:ores/<name>} tag, and the mod's own minerals of that metal under their mineral names (copper:
+     * {@code c:ores/<name>} tag, and the mod's own minerals of that metal under their mineral names (copper:
      * chalcopyrite, malachite, azurite and the rest). Entries are trimmed and lower-cased. Whether a block is an ore at
      * all is the caller's to say; a name never matches anything else.
      */
@@ -230,7 +230,7 @@ public final class OreFilter {
         }
 
         /**
-         * Whether an ore, by its id and the names of the ore tags it is in ({@code tin} for {@code forge:ores/tin}), is
+         * Whether an ore, by its id and the names of the ore tags it is in ({@code tin} for {@code c:ores/tin}), is
          * named by one of the ore names.
          */
         public boolean byName(String namespace, String path, Collection<String> oreTags) {
