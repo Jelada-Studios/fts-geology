@@ -1,11 +1,6 @@
 package com.jeladastudios.ftsgeology.network;
 
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
-
-import java.util.function.Supplier;
 
 /**
  * The server's report (ServerReport), server to client: {@link #wanted} tells a game, as it joins, that the server keeps
@@ -18,7 +13,17 @@ import java.util.function.Supplier;
  * @param total how many parts the report has (0 for {@link #wanted})
  * @param text  the part's text; for {@link #wanted}, "1" or "0"
  */
-public record ReportPacket(int id, int index, int total, String text) {
+public record ReportPacket(int id, int index, int total, String text) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
+
+    public static final Type<ReportPacket> TYPE = new Type<>(
+            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(com.jeladastudios.ftsgeology.GeysersMod.MODID, "report"));
+    public static final net.minecraft.network.codec.StreamCodec<FriendlyByteBuf, ReportPacket> STREAM_CODEC =
+            net.minecraft.network.codec.StreamCodec.of((buf, p) -> encode(p, buf), ReportPacket::decode);
+
+    @Override
+    public Type<ReportPacket> type() {
+        return TYPE;
+    }
 
     /** The most characters a part carries (three bytes each at most, well inside a packet). */
     public static final int PART = 30_000;
@@ -40,9 +45,8 @@ public record ReportPacket(int id, int index, int total, String text) {
         return new ReportPacket(buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readUtf(PART));
     }
 
-    public static void handle(ReportPacket p, Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.jeladastudios.ftsgeology.client.ClientReport.receive(p)));
-        ctx.get().setPacketHandled(true);
+    public static void handle(ReportPacket p, net.neoforged.neoforge.network.handling.IPayloadContext ctx) {
+        ctx.enqueueWork(() -> com.jeladastudios.ftsgeology.util.Sides.client(
+                () -> com.jeladastudios.ftsgeology.client.ClientReport.receive(p)));
     }
 }

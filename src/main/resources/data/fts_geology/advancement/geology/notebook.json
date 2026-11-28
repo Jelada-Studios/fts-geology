@@ -2,7 +2,7 @@
   "parent": "fts_geology:geology/hammer_rock",
   "display": {
     "icon": {
-      "item": "fts_geology:field_notebook"
+      "id": "fts_geology:field_notebook"
     },
     "title": {
       "translate": "advancements.fts_geology.notebook.title"

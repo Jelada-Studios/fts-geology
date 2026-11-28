@@ -6,10 +6,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 /**
  * The warmth the server last told this client's player of (round 278, network/TanWarmthPacket), for Tough As Nails'
@@ -18,7 +18,7 @@ import net.minecraftforge.fml.common.Mod;
  * modifier {@code ToughAsNailsTemperature.shown} asks {@link #at} and adds them where the player stands, and only
  * there: a thermometer in an item frame, or the place asked for any other reason, reads as before.
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
 public final class ClientTanWarmth {
 
     private ClientTanWarmth() {}

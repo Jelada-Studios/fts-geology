@@ -1,6 +1,6 @@
 package com.jeladastudios.ftsgeology.worldgen.relief;
 
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.ModList;
 
 import java.nio.file.Files;
 import java.nio.file.Path;

@@ -3,11 +3,6 @@ package com.jeladastudios.ftsgeology.network;
 import com.jeladastudios.ftsgeology.volcano.preview.AshSky;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
-
-import java.util.function.Supplier;
 
 /**
  * A dimension's ash veil as the server keeps it (see AshVeil): the newest eruption's veil, and the one it followed if
@@ -16,7 +11,17 @@ import java.util.function.Supplier;
  * when it is cleared, and to a player logging in or coming into the dimension; the client works its thickness out from
  * these alone. With {@code active} false, there is none in that dimension.
  */
-public record AshVeilPacket(ResourceLocation dimension, boolean active, AshSky.Veil veil, AshSky.Veil earlier) {
+public record AshVeilPacket(ResourceLocation dimension, boolean active, AshSky.Veil veil, AshSky.Veil earlier) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
+
+    public static final Type<AshVeilPacket> TYPE = new Type<>(
+            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(com.jeladastudios.ftsgeology.GeysersMod.MODID, "ash_veil"));
+    public static final net.minecraft.network.codec.StreamCodec<FriendlyByteBuf, AshVeilPacket> STREAM_CODEC =
+            net.minecraft.network.codec.StreamCodec.of((buf, p) -> encode(p, buf), AshVeilPacket::decode);
+
+    @Override
+    public Type<AshVeilPacket> type() {
+        return TYPE;
+    }
 
     public static AshVeilPacket none(ResourceLocation dimension) {
         return new AshVeilPacket(dimension, false, AshSky.Veil.NONE, AshSky.Veil.NONE);
@@ -48,9 +53,8 @@ public record AshVeilPacket(ResourceLocation dimension, boolean active, AshSky.V
                 buf.readLong());
     }
 
-    public static void handle(AshVeilPacket packet, Supplier<NetworkEvent.Context> context) {
-        context.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.jeladastudios.ftsgeology.client.ClientAshSky.receive(packet)));
-        context.get().setPacketHandled(true);
+    public static void handle(AshVeilPacket packet, net.neoforged.neoforge.network.handling.IPayloadContext ctx) {
+        ctx.enqueueWork(() -> com.jeladastudios.ftsgeology.util.Sides.client(
+                () -> com.jeladastudios.ftsgeology.client.ClientAshSky.receive(packet)));
     }
 }

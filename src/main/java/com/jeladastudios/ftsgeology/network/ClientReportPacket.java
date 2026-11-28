@@ -3,9 +3,6 @@ package com.jeladastudios.ftsgeology.network;
 import com.google.gson.JsonObject;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraftforge.network.NetworkEvent;
-
-import java.util.function.Supplier;
 
 /**
  * Client to server, for the server's report (ServerReport, serverReports): how this game drew the eruptions in sight
@@ -23,7 +20,17 @@ import java.util.function.Supplier;
  * @param dh       Distant Horizons' state, "none" without it
  */
 public record ClientReportPacket(int seconds, float fpsMean, int fpsLow, float cloudMs, int particles, int view,
-                                 String scene, String shader, String dh) {
+                                 String scene, String shader, String dh) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
+
+    public static final Type<ClientReportPacket> TYPE = new Type<>(
+            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(com.jeladastudios.ftsgeology.GeysersMod.MODID, "client_report"));
+    public static final net.minecraft.network.codec.StreamCodec<FriendlyByteBuf, ClientReportPacket> STREAM_CODEC =
+            net.minecraft.network.codec.StreamCodec.of((buf, p) -> encode(p, buf), ClientReportPacket::decode);
+
+    @Override
+    public Type<ClientReportPacket> type() {
+        return TYPE;
+    }
 
     private static final int TEXT = 96;
 
@@ -49,12 +56,10 @@ public record ClientReportPacket(int seconds, float fpsMean, int fpsLow, float c
         return s.length() <= TEXT ? s : s.substring(0, TEXT);
     }
 
-    public static void handle(ClientReportPacket p, Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> {
-            ServerPlayer player = ctx.get().getSender();
-            if (player != null) com.jeladastudios.ftsgeology.util.ServerReport.client(player, p.json());
+    public static void handle(ClientReportPacket p, net.neoforged.neoforge.network.handling.IPayloadContext ctx) {
+        ctx.enqueueWork(() -> {
+            if (ctx.player() instanceof ServerPlayer player) com.jeladastudios.ftsgeology.util.ServerReport.client(player, p.json());
         });
-        ctx.get().setPacketHandled(true);
     }
 
     /** The figures as the report keeps them, each held to a sane range (a game may send anything). */

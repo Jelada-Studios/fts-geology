@@ -2,7 +2,7 @@
   "parent": "fts_geology:geology/hammer_rock",
   "display": {
     "icon": {
-      "item": "fts_geology:gold_pan"
+      "id": "fts_geology:gold_pan"
     },
     "title": {
       "translate": "advancements.fts_geology.pan_gold.title"

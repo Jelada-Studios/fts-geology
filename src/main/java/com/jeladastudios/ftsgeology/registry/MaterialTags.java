@@ -25,6 +25,6 @@ public final class MaterialTags {
     public static final TagKey<Block> LIGHTEST_STONE = block("lightest_stone");
 
     private static TagKey<Block> block(String path) {
-        return TagKey.create(Registries.BLOCK, new ResourceLocation(GeysersMod.MODID, path));
+        return TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(GeysersMod.MODID, path));
     }
 }

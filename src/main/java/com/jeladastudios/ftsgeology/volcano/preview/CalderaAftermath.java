@@ -15,10 +15,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.level.ChunkEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.level.ChunkEvent;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,7 +40,7 @@ import java.util.List;
  * caldera has (its floor's collapse, the water boiled off its ring, its scene taken up again after a restart, the magma
  * field's spent reservoir, Yellowstone's command) is read from a caldera's record only.</p>
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+@EventBusSubscriber(modid = GeysersMod.MODID)
 public final class CalderaAftermath {
 
     /** The parts: the pressure wave, the current, the floor's collapse, the ash fall; and the water boiled off (bit 6). */
@@ -210,7 +210,7 @@ public final class CalderaAftermath {
             return false;
         }
 
-        static Store load(CompoundTag tag) {
+        static Store load(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             Store s = new Store();
             List<Tag> all = new ArrayList<>(tag.getList("Eruptions", Tag.TAG_COMPOUND));
             all.addAll(tag.getList("Plinian", Tag.TAG_COMPOUND));
@@ -248,7 +248,7 @@ public final class CalderaAftermath {
         }
 
         @Override
-        public CompoundTag save(CompoundTag tag) {
+        public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             ListTag list = new ListTag(), plinian = new ListTag();
             for (Kept k : kept) {
                 CompoundTag e = new CompoundTag();
@@ -324,7 +324,7 @@ public final class CalderaAftermath {
     }
 
     private static Store store(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_caldera_aftermath");
+        return level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(Store::new, Store::load), "fts_geology_caldera_aftermath");
     }
 
     /**
@@ -521,7 +521,7 @@ public final class CalderaAftermath {
     }
 
     @SubscribeEvent
-    public static void onServerStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+    public static void onServerStopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
         ERUPTED = new long[0];
     }
 
@@ -915,8 +915,8 @@ public final class CalderaAftermath {
     }
 
     @SubscribeEvent
-    public static void onLevelTick(TickEvent.LevelTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel)) return;
+    public static void onLevelTick(LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel)) return;
         long t0 = System.nanoTime();
         try {
             tick(event);
@@ -925,8 +925,8 @@ public final class CalderaAftermath {
         }
     }
 
-    private static void tick(TickEvent.LevelTickEvent event) {
-        if (!(event.level instanceof ServerLevel level)) return;
+    private static void tick(LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
         if (!Level.OVERWORLD.equals(level.dimension())) return;
         background(level);
         if (QUEUED.isEmpty()) return;
@@ -957,7 +957,7 @@ public final class CalderaAftermath {
             finish(level, s, k, cx, cz);
         }
         long took = System.nanoTime() - began;
-        boolean behind = level.getServer().getAverageTickTime() > PACE_MSPT;
+        boolean behind = level.getServer().getCurrentSmoothedTickTime() > PACE_MSPT;
         rest = (int) Math.min(behind ? 100 : 40, took / (behind ? 1_000_000L : 5_000_000L));
     }
 
@@ -1466,8 +1466,8 @@ public final class CalderaAftermath {
                         .whenComplete((v, t) -> {
                             boolean whole = false;
                             if (t == null && fields.getResult() instanceof CompoundTag c) {
-                                whole = net.minecraft.world.level.chunk.ChunkStatus.byName(c.getString("Status"))
-                                        == net.minecraft.world.level.chunk.ChunkStatus.FULL;
+                                whole = net.minecraft.world.level.chunk.status.ChunkStatus.byName(c.getString("Status"))
+                                        == net.minecraft.world.level.chunk.status.ChunkStatus.FULL;
                             }
                             answers.add(new long[]{key, whole ? 1 : 0});
                         });

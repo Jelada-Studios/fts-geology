@@ -3,21 +3,21 @@ package com.jeladastudios.ftsgeology.volcano.preview;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.network.AshVeilPacket;
-import com.jeladastudios.ftsgeology.network.ModNetwork;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.network.PacketDistributor;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.Locale;
 
@@ -34,7 +34,7 @@ import java.util.Locale;
  * dimension, and is let go once it has cleared, with {@code /geology caldera_preview stop} or
  * {@code /geology ashveil clear}, or once both its days are set to 0 in the server config.</p>
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+@EventBusSubscriber(modid = GeysersMod.MODID)
 public final class AshVeil {
 
     private AshVeil() {}
@@ -45,14 +45,14 @@ public final class AshVeil {
         AshSky.Veil veil = AshSky.Veil.NONE, earlier = AshSky.Veil.NONE;
 
         @Override
-        public CompoundTag save(CompoundTag tag) {
+        public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
             tag.putBoolean("Active", active);
             put(tag, "", veil);
             put(tag, "Earlier", earlier);
             return tag;
         }
 
-        static Store load(CompoundTag tag) {
+        static Store load(CompoundTag tag, HolderLookup.Provider registries) {
             Store s = new Store();
             s.active = tag.getBoolean("Active");
             s.veil = get(tag, "");
@@ -85,7 +85,7 @@ public final class AshVeil {
     }
 
     static Store store(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_ash_veil");
+        return level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(Store::new, Store::load), "fts_geology_ash_veil");
     }
 
     /** Whether the server's config has the veils off: both their days set to 0. */
@@ -155,7 +155,7 @@ public final class AshVeil {
     }
 
     private static void send(ServerPlayer player, AshVeilPacket packet) {
-        ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+        PacketDistributor.sendToPlayer(player, packet);
     }
 
     private static void sync(ServerPlayer player) {
@@ -183,8 +183,8 @@ public final class AshVeil {
      * are told.
      */
     @SubscribeEvent
-    public static void onLevelTick(TickEvent.LevelTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
+    public static void onLevelTick(LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
         if (level.getGameTime() % 200 != 0) return;
         Store s = store(level);
         if (s.active && (s.over(level.getGameTime()) || off())) clear(level);

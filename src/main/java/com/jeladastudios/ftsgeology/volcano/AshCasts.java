@@ -8,10 +8,10 @@ import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.boss.wither.WitherBoss;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.player.Player;
-import net.minecraftforge.event.entity.living.LivingDeathEvent;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 
 import java.util.Map;
 
@@ -25,7 +25,7 @@ import java.util.Map;
  * creatures) at most {@link #PEOPLE} a level in any {@link #WINDOW} ticks, every other creature {@link #OTHERS}, and none
  * where {@link #CROWD} casts already lie within {@link #CROWD_REACH} blocks. The rest die as they would have.</p>
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+@EventBusSubscriber(modid = GeysersMod.MODID)
 public final class AshCasts {
 
     private AshCasts() {}
@@ -75,7 +75,7 @@ public final class AshCasts {
     private static boolean earth(net.minecraft.world.level.block.state.BlockState s) {
         return s.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD) || s.is(net.minecraft.tags.BlockTags.DIRT)
                 || s.is(com.jeladastudios.ftsgeology.hydrology.SoilBlocks.NATURAL_GROUND)
-                || s.is(net.minecraft.tags.BlockTags.SAND) || s.is(net.minecraftforge.common.Tags.Blocks.GRAVEL)
+                || s.is(net.minecraft.tags.BlockTags.SAND) || s.is(net.neoforged.neoforge.common.Tags.Blocks.GRAVELS)
                 || s.is(net.minecraft.world.level.block.Blocks.CLAY) || s.is(net.minecraft.world.level.block.Blocks.MUD);
     }
 

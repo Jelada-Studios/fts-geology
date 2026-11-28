@@ -4,7 +4,7 @@ import com.jeladastudios.ftsgeology.GeysersMod;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.ModList;
 
 import java.util.ArrayDeque;
 import java.util.Deque;

@@ -35,7 +35,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * is shown is sent to everyone within {@link #SEEN} blocks, so a sign is seen from as far off as a player would stand to
  * watch it.</p>
  */
-@net.minecraftforge.fml.common.Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+@net.neoforged.fml.common.EventBusSubscriber(modid = GeysersMod.MODID)
 public final class YellowstoneSigns {
 
     private YellowstoneSigns() {}
@@ -75,8 +75,8 @@ public final class YellowstoneSigns {
     /** The vents whose pools are laid, by their place. */
     private static final LongSet LAID = new LongOpenHashSet();
 
-    @net.minecraftforge.eventbus.api.SubscribeEvent
-    public static void onServerStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void onServerStopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
         reset();
     }
 

@@ -6,7 +6,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.common.IPlantable;
+import net.minecraft.world.level.block.BushBlock;
+import net.minecraft.world.level.block.CactusBlock;
+import net.minecraft.world.level.block.SugarCaneBlock;
 
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -64,6 +66,9 @@ final class CropRolls {
         Block block = state.getBlock();
         Double p = blocks().get(block);
         if (p != null) return p;
-        return block instanceof IPlantable ? AlluvialSoil.roll(block, level, pos) : SLOWEST;
+        // NeoForge 1.21 has no IPlantable; the blocks that were it in the game (bushes and all their kinds, cactus,
+        // sugar cane) stand for it, so the same plants as before are taken at the game's roll.
+        return block instanceof BushBlock || block instanceof CactusBlock || block instanceof SugarCaneBlock
+                ? AlluvialSoil.roll(state, level, pos) : SLOWEST;
     }
 }

@@ -7,13 +7,13 @@ import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.storage.LevelResource;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent;
-import net.minecraftforge.event.server.ServerStartedEvent;
-import net.minecraftforge.event.server.ServerStoppingEvent;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -43,7 +43,7 @@ import com.jeladastudios.ftsgeology.network.ReportPacket;
  * <p>Off (the default), nothing is gathered but the tick counters, and nothing is written or sent. Everything here runs
  * on the server thread but the warnings, which come from any thread and are kept under a lock.</p>
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+@EventBusSubscriber(modid = GeysersMod.MODID)
 public final class ServerReport {
     private ServerReport() {}
 
@@ -149,14 +149,13 @@ public final class ServerReport {
     // === Ticks ==============================================================================================
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void onTickStart(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.START) return;
+    public static void onTickStart(ServerTickEvent.Pre event) {
         tickStart = System.nanoTime();
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onTickEnd(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || tickStart == 0) return;
+    public static void onTickEnd(ServerTickEvent.Post event) {
+        if (tickStart == 0) return;
         long took = System.nanoTime() - tickStart;
         tickSum += took;
         tickMax = Math.max(tickMax, took);
@@ -387,7 +386,7 @@ public final class ServerReport {
     }
 
     static String version() {
-        return net.minecraftforge.fml.ModList.get().getModContainerById(GeysersMod.MODID)
+        return net.neoforged.fml.ModList.get().getModContainerById(GeysersMod.MODID)
                 .map(c -> c.getModInfo().getVersion().toString()).orElse("?");
     }
 

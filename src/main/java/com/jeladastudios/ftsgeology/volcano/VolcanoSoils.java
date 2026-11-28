@@ -72,7 +72,7 @@ public final class VolcanoSoils {
     }
 
     private static Store store(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_volcano_soils");
+        return level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(Store::new, Store::load), "fts_geology_volcano_soils");
     }
 
     static final class Store extends SavedData {
@@ -102,7 +102,7 @@ public final class VolcanoSoils {
             }
         }
 
-        static Store load(CompoundTag tag) {
+        static Store load(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             Store s = new Store();
             int[] all = tag.getIntArray("Volcanoes");
             for (int i = 0; i + 3 < all.length; i += 4) s.add(all[i], all[i + 1], all[i + 2], all[i + 3]);
@@ -110,7 +110,7 @@ public final class VolcanoSoils {
         }
 
         @Override
-        public CompoundTag save(CompoundTag tag) {
+        public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             int[] all = new int[volcanoes.size() * 4];
             for (int i = 0; i < volcanoes.size(); i++) System.arraycopy(volcanoes.get(i), 0, all, i * 4, 4);
             tag.putIntArray("Volcanoes", all);

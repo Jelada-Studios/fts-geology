@@ -35,10 +35,10 @@ import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraftforge.event.server.ServerStoppedEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.ModList;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
@@ -92,14 +92,14 @@ import java.util.function.Function;
  * when one is near does the look round run (the house's own look, kept on the same cadence), and then a line or two
  * of sight to the radiator. So with no radiator near and the house off nothing is read at all.</p>
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+@EventBusSubscriber(modid = GeysersMod.MODID)
 public final class ToughAsNailsTemperature {
 
     private ToughAsNailsTemperature() {}
 
     /** The blocks a house must be built mostly of: tuff, pumice, basalt, rhyolite and their cut forms. */
     public static final TagKey<Block> INSULATING_STONE =
-            TagKey.create(Registries.BLOCK, new ResourceLocation(GeysersMod.MODID, "insulating_stone"));
+            TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath(GeysersMod.MODID, "insulating_stone"));
 
     /** Ticks a look round is kept; a move of more than MOVE blocks across, more than one up or down, or another level looks again. */
     static final int KEEP = 40, MOVE = 2;
@@ -249,8 +249,7 @@ public final class ToughAsNailsTemperature {
         Integer had = TOLD.get(sp);
         if (had != null && had == bits) return;
         TOLD.put(sp, bits);
-        com.jeladastudios.ftsgeology.network.ModNetwork.CHANNEL.send(
-                net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> sp),
+        net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(sp,
                 new com.jeladastudios.ftsgeology.network.TanWarmthPacket(bits));
     }
 

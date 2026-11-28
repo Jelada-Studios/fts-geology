@@ -84,10 +84,10 @@ public final class VentPlug {
         }
         if (s.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD)
                 || s.is(net.minecraft.tags.BlockTags.BASE_STONE_NETHER)
-                || s.is(net.minecraftforge.common.Tags.Blocks.STONE)
-                || s.is(net.minecraftforge.common.Tags.Blocks.COBBLESTONE)
-                || s.is(net.minecraftforge.common.Tags.Blocks.SANDSTONE)
-                || s.is(net.minecraftforge.common.Tags.Blocks.ORES)
+                || s.is(net.neoforged.neoforge.common.Tags.Blocks.STONES)
+                || s.is(net.neoforged.neoforge.common.Tags.Blocks.COBBLESTONES)
+                || s.is(net.neoforged.neoforge.common.Tags.Blocks.SANDSTONE_BLOCKS)
+                || s.is(net.neoforged.neoforge.common.Tags.Blocks.ORES)
                 || s.is(Blocks.CALCITE) || s.is(Blocks.TUFF) || s.is(Blocks.OBSIDIAN)
                 || s.is(Blocks.CRYING_OBSIDIAN) || s.is(Blocks.MAGMA_BLOCK) || s.is(ModBlocks.TRAVERTINE.get())
                 || com.jeladastudios.ftsgeology.worldgen.OreBodyBlocks.is(s)) return false;

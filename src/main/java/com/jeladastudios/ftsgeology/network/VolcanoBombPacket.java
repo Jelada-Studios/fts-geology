@@ -1,11 +1,6 @@
 package com.jeladastudios.ftsgeology.network;
 
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
-
-import java.util.function.Supplier;
 
 /**
  * A small eruption's bomb, for the client to draw its trail with (ClientVolcanoBombs): once as it is thrown, where it
@@ -29,7 +24,17 @@ import java.util.function.Supplier;
  * @param style    its eruption's style (EruptionStyle's ordinal), or {@link #NO_STYLE} (a launch only)
  */
 public record VolcanoBombPacket(byte kind, int entityId, double x, double y, double z, float vx, float vy, float vz,
-                                int ticks, float landY, byte size, byte style) {
+                                int ticks, float landY, byte size, byte style) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
+
+    public static final Type<VolcanoBombPacket> TYPE = new Type<>(
+            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(com.jeladastudios.ftsgeology.GeysersMod.MODID, "volcano_bomb"));
+    public static final net.minecraft.network.codec.StreamCodec<FriendlyByteBuf, VolcanoBombPacket> STREAM_CODEC =
+            net.minecraft.network.codec.StreamCodec.of((buf, p) -> encode(p, buf), VolcanoBombPacket::decode);
+
+    @Override
+    public Type<VolcanoBombPacket> type() {
+        return TYPE;
+    }
 
     /** A bomb thrown, or one already in the air told to a player come near. */
     public static final byte LAUNCH = 0;
@@ -81,9 +86,8 @@ public record VolcanoBombPacket(byte kind, int entityId, double x, double y, dou
         return new VolcanoBombPacket(kind, id, x, y, z, vx, vy, vz, ticks, landY, size, style);
     }
 
-    public static void handle(VolcanoBombPacket packet, Supplier<NetworkEvent.Context> context) {
-        context.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.jeladastudios.ftsgeology.client.ClientVolcanoBombs.receive(packet)));
-        context.get().setPacketHandled(true);
+    public static void handle(VolcanoBombPacket packet, net.neoforged.neoforge.network.handling.IPayloadContext ctx) {
+        ctx.enqueueWork(() -> com.jeladastudios.ftsgeology.util.Sides.client(
+                () -> com.jeladastudios.ftsgeology.client.ClientVolcanoBombs.receive(packet)));
     }
 }

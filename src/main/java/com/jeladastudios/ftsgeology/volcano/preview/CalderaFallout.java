@@ -263,7 +263,7 @@ public final class CalderaFallout {
                 // It runs over the ground: what is in a cave under it is out of its way; indoors is not.
                 if (e.getY() < g - 4 && com.jeladastudios.ftsgeology.volcano.AshCasts.underGround(level, e, g)) continue;
                 // Six hundred degrees of ash and gas: nothing caught in it lives.
-                e.setSecondsOnFire(15);
+                e.igniteForSeconds(15.0f);
                 com.jeladastudios.ftsgeology.volcano.AshCasts.caught(e);
                 if (level.getGameTime() % 5 == 0) e.hurt(current, 10f);
             }

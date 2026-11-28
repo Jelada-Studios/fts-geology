@@ -160,7 +160,7 @@ public final class WinterGreenhouse {
             if (!(field.getBlock() instanceof FarmBlock) || field.getValue(FarmBlock.MOISTURE) == 0) continue;
             m.set(x, y, z);
             if (level.getRawBrightness(m, 0) < 9) continue;
-            if (rng.nextDouble() < AlluvialSoil.roll(crop, level, m)) {
+            if (rng.nextDouble() < AlluvialSoil.roll(s, level, m)) {
                 level.setBlock(m, crop.getStateForAge(crop.getAge(s) + 1), Block.UPDATE_CLIENTS);
             }
         }

@@ -6,10 +6,10 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.item.crafting.SingleRecipeInput;
 import net.minecraft.world.phys.AABB;
 
 /**
@@ -76,17 +76,17 @@ public final class SpringCooking {
 
     /** What a stack of raw food cooks into, one of it; empty if it does not cook into food. */
     static ItemStack cooked(ServerLevel level, ItemStack raw) {
-        SimpleContainer in = new SimpleContainer(raw.copyWithCount(1));
+        SingleRecipeInput in = new SingleRecipeInput(raw.copyWithCount(1));
         var recipes = level.getRecipeManager();
         ItemStack out = recipes.getRecipeFor(RecipeType.SMELTING, in, level)
-                .map(r -> r.getResultItem(level.registryAccess()))
+                .map(r -> r.value().getResultItem(level.registryAccess()))
                 .orElse(ItemStack.EMPTY);
         if (out.isEmpty()) {
             out = recipes.getRecipeFor(RecipeType.CAMPFIRE_COOKING, in, level)
-                    .map(r -> r.getResultItem(level.registryAccess()))
+                    .map(r -> r.value().getResultItem(level.registryAccess()))
                     .orElse(ItemStack.EMPTY);
         }
-        return out.isEdible() ? out : ItemStack.EMPTY;
+        return out.getFoodProperties(null) != null ? out : ItemStack.EMPTY;
     }
 
     /** A cooked stack for this many raw ones, never past what a stack holds. */

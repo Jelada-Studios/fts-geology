@@ -462,7 +462,7 @@ public final class CalderaPreview {
     /** What was held in memory for a scene, let go. */
     /** A world closed (single player: the next one opened in the same game): nothing of its eruptions is kept. */
     @SubscribeEvent
-    public static void onServerStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+    public static void onServerStopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
         ACTIVE.clear();
         CHECKED.clear();
         WAITING.clear();
@@ -556,8 +556,8 @@ public final class CalderaPreview {
      * opens where the trail ends. Unloaded ground is left alone.
      */
     @SubscribeEvent
-    public static void onLevelTick(net.minecraftforge.event.TickEvent.LevelTickEvent event) {
-        if (event.phase != net.minecraftforge.event.TickEvent.Phase.END || !(event.level instanceof ServerLevel)) return;
+    public static void onLevelTick(net.neoforged.neoforge.event.tick.LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel)) return;
         long t0 = System.nanoTime();
         try {
             tick(event);
@@ -566,8 +566,8 @@ public final class CalderaPreview {
         }
     }
 
-    private static void tick(net.minecraftforge.event.TickEvent.LevelTickEvent event) {
-        if (!(event.level instanceof ServerLevel level)) return;
+    private static void tick(net.neoforged.neoforge.event.tick.LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
         CalderaPreviewPacket scene = ACTIVE.get(level);
         if (scene == null && CHECKED.add(level)) {
             // An eruption the server stopped in the middle of (kept with the world): taken up again where it is.

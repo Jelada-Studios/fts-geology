@@ -488,7 +488,7 @@ public final class VolcanoEruption {
         BlockPos p = BlockPos.containing(at);
         level.playSound(null, p, SoundEvents.BASALT_BREAK, SoundSource.BLOCKS, 1.5f, 0.6f);
         // The game's own explosion, for a small eruption's bomb (the great eruptions' bombs keep their own sounds).
-        level.playSound(null, p, SoundEvents.GENERIC_EXPLODE, SoundSource.BLOCKS,
+        level.playSound(null, p, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS,
                 4.0f, 0.9f + level.random.nextFloat() * 0.2f);
         com.jeladastudios.ftsgeology.network.ModNetwork.shakeNear(level, p.getX(), p.getZ(), 20.0, 0.35f, 6);
     }

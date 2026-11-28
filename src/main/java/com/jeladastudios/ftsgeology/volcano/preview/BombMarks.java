@@ -162,10 +162,10 @@ public final class BombMarks {
         final List<CalderaPreviewPacket.Mark> marks = new ArrayList<>();
 
         static Store of(ServerLevel level) {
-            return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_bomb_marks");
+            return level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(Store::new, Store::load), "fts_geology_bomb_marks");
         }
 
-        static Store load(CompoundTag tag) {
+        static Store load(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             Store s = new Store();
             for (Tag t : tag.getList("Marks", Tag.TAG_COMPOUND)) {
                 CompoundTag e = (CompoundTag) t;
@@ -178,7 +178,7 @@ public final class BombMarks {
         }
 
         @Override
-        public CompoundTag save(CompoundTag tag) {
+        public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             ListTag list = new ListTag();
             for (CalderaPreviewPacket.Mark m : marks) {
                 CompoundTag e = new CompoundTag();

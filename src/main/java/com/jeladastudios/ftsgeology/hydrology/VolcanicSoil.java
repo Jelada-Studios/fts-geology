@@ -26,8 +26,7 @@ import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FarmBlock;
 import net.minecraft.world.level.block.StemBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.event.level.BlockEvent;
-import net.minecraftforge.eventbus.api.Event;
+import net.neoforged.neoforge.event.level.block.CropGrowEvent;
 
 /**
  * Crops grow faster on volcanic soil.
@@ -77,8 +76,8 @@ public final class VolcanicSoil {
     public static final class Fertile {
         private Fertile() {}
 
-        public static final TagKey<Block> PLANTS = BlockTags.create(new ResourceLocation(GeysersMod.MODID, "volcanic_fertile"));
-        public static final TagKey<Block> SOIL = BlockTags.create(new ResourceLocation(GeysersMod.MODID, "volcanic_fertile_soil"));
+        public static final TagKey<Block> PLANTS = BlockTags.create(ResourceLocation.fromNamespaceAndPath(GeysersMod.MODID, "volcanic_fertile"));
+        public static final TagKey<Block> SOIL = BlockTags.create(ResourceLocation.fromNamespaceAndPath(GeysersMod.MODID, "volcanic_fertile_soil"));
     }
 
     /** Whether the soil may speed this plant: tagged, or a crop or a stem as before the tag. */
@@ -117,17 +116,17 @@ public final class VolcanicSoil {
     /** The biomes, made when first asked for (the game's registries are not there in a unit test). */
     private static final class Biomes {
         static final ResourceKey<Biome> VOLCANIC_HIGHLAND =
-                ResourceKey.create(Registries.BIOME, new ResourceLocation(GeysersMod.MODID, "volcanic_highland"));
+                ResourceKey.create(Registries.BIOME, ResourceLocation.fromNamespaceAndPath(GeysersMod.MODID, "volcanic_highland"));
         static final ResourceKey<Biome> GEOTHERMAL_BASIN =
-                ResourceKey.create(Registries.BIOME, new ResourceLocation(GeysersMod.MODID, "geothermal_basin"));
+                ResourceKey.create(Registries.BIOME, ResourceLocation.fromNamespaceAndPath(GeysersMod.MODID, "geothermal_basin"));
     }
 
     /**
      * The one listener for the rich soils, this and the floodplain's (AlluvialSoil): fresh ash smothers a field on
      * either, and a field on both grows by the richer.
      */
-    public static void grow(BlockEvent.CropGrowEvent.Pre e) {
-        if (e.getResult() != Event.Result.DEFAULT || !(e.getLevel() instanceof ServerLevel level)) return;
+    public static void grow(CropGrowEvent.Pre e) {
+        if (e.getResult() != CropGrowEvent.Pre.Result.DEFAULT || !(e.getLevel() instanceof ServerLevel level)) return;
         BlockState state = e.getState();
         if (!fertile(state)) return;
         BlockPos pos = e.getPos();
@@ -136,14 +135,14 @@ public final class VolcanicSoil {
         double m = rate(level, pos);
         if (m < 1.0) {
             // Fresh ash: the plant grows only that share as often.
-            if (level.getRandom().nextDouble() >= m) e.setResult(Event.Result.DENY);
+            if (level.getRandom().nextDouble() >= m) e.setResult(CropGrowEvent.Pre.Result.DO_NOT_GROW);
             return;
         }
         if (m <= 1.0) return;
         // The tick grows the plant by its own roll, for most the game's one in (25 / speed) + 1; letting it grow
         // besides with the chance q makes the two together m times that roll, whatever the field round it.
         double q = CropRate.extraChance(m, CropRolls.roll(state, level, pos));
-        if (level.getRandom().nextDouble() < q) e.setResult(Event.Result.ALLOW);
+        if (level.getRandom().nextDouble() < q) e.setResult(CropGrowEvent.Pre.Result.GROW);
     }
 
     /** Times as fast a crop grows here for the volcano's soil, 1 off it. */

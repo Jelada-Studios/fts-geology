@@ -12,9 +12,9 @@ import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import java.util.Comparator;
 import java.util.Iterator;
@@ -35,7 +35,7 @@ import java.util.Map;
  *
  * <p>Nothing here with stratoPlinianChance 0 (the release's default) or stratoPlinianReach 0.</p>
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+@EventBusSubscriber(modid = GeysersMod.MODID)
 public final class FarPlinian {
     private FarPlinian() {}
 
@@ -87,7 +87,7 @@ public final class FarPlinian {
     static final class Clocks extends SavedData {
         final Map<Long, Entry> entries = new java.util.HashMap<>();
 
-        static Clocks load(CompoundTag tag) {
+        static Clocks load(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             Clocks c = new Clocks();
             ListTag list = tag.getList("Volcanoes", Tag.TAG_COMPOUND);
             for (int i = 0; i < list.size(); i++) {
@@ -98,7 +98,7 @@ public final class FarPlinian {
         }
 
         @Override
-        public CompoundTag save(CompoundTag tag) {
+        public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             ListTag list = new ListTag();
             for (Map.Entry<Long, Entry> e : entries.entrySet()) list.add(e.getValue().save(e.getKey()));
             tag.put("Volcanoes", list);
@@ -107,7 +107,7 @@ public final class FarPlinian {
     }
 
     private static Clocks clocks(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(Clocks::load, Clocks::new, DATA);
+        return level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(Clocks::new, Clocks::load), DATA);
     }
 
     /** Whether far clocks are kept at all: a Plinian eruption of a volcano's own is possible and may be far. */
@@ -161,8 +161,8 @@ public final class FarPlinian {
     }
 
     @SubscribeEvent
-    public static void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || event.getServer() == null) return;
+    public static void onServerTick(ServerTickEvent.Post event) {
+        if (event.getServer() == null) return;
         ServerLevel level = event.getServer().overworld();
         if (level == null || level.getGameTime() % 20L != 0L || !on()) return;
         // Eruptions off, or held back for a lesson: every clock stops, near or far.

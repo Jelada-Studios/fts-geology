@@ -12,9 +12,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
 /**
  * Yellowstone's own eruption, where the server config lets it come by itself (yellowstoneEruptions): once in a world,
@@ -28,7 +28,7 @@ import net.minecraftforge.fml.common.Mod;
  * <p>Its state is kept with the world (when it erupts, whether it has), so a server restart neither loses it nor
  * starts it again. Nothing runs where the world has no Yellowstone.</p>
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+@EventBusSubscriber(modid = GeysersMod.MODID)
 public final class YellowstoneUnrest {
 
     /** How often the unrest is looked at, ticks. */
@@ -44,7 +44,7 @@ public final class YellowstoneUnrest {
         int stages;
         boolean told, erupted;
 
-        static State load(CompoundTag tag) {
+        static State load(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             State s = new State();
             s.eruptAt = tag.getLong("EruptAt");
             s.manualFrom = tag.getLong("ManualFrom");
@@ -56,7 +56,7 @@ public final class YellowstoneUnrest {
         }
 
         @Override
-        public CompoundTag save(CompoundTag tag) {
+        public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             tag.putLong("EruptAt", eruptAt);
             tag.putLong("ManualFrom", manualFrom);
             tag.putLong("ManualLength", manualLength);
@@ -68,7 +68,7 @@ public final class YellowstoneUnrest {
     }
 
     private static State state(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(State::load, State::new, "fts_geology_yellowstone");
+        return level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(State::new, State::load), "fts_geology_yellowstone");
     }
 
     /** Ticks of unrest before the eruption. */
@@ -109,27 +109,27 @@ public final class YellowstoneUnrest {
         com.jeladastudios.ftsgeology.eruption.GeyserClock.window(w);
         if (java.util.Objects.equals(w, sent)) return;
         sent = w;
-        com.jeladastudios.ftsgeology.network.ModNetwork.CHANNEL.send(net.minecraftforge.network.PacketDistributor.ALL.noArg(),
+        net.neoforged.neoforge.network.PacketDistributor.sendToAllPlayers(
                 com.jeladastudios.ftsgeology.network.GeyserUnrestPacket.of(w));
     }
 
     /** A player joining is given the window at once (the geysers' clocks keep time with it). */
     @SubscribeEvent
-    public static void onJoin(net.minecraftforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) {
+    public static void onJoin(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
-        com.jeladastudios.ftsgeology.network.ModNetwork.CHANNEL.send(net.minecraftforge.network.PacketDistributor.PLAYER.with(() -> player),
+        net.neoforged.neoforge.network.PacketDistributor.sendToPlayer(player,
                 com.jeladastudios.ftsgeology.network.GeyserUnrestPacket.of(com.jeladastudios.ftsgeology.eruption.GeyserClock.window()));
     }
 
     @SubscribeEvent
-    public static void onStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+    public static void onStopped(net.neoforged.neoforge.event.server.ServerStoppedEvent event) {
         com.jeladastudios.ftsgeology.eruption.GeyserClock.window(null);
         sent = null;
     }
 
     @SubscribeEvent
-    public static void onLevelTick(TickEvent.LevelTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
+    public static void onLevelTick(LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
         if (!Level.OVERWORLD.equals(level.dimension())) return;
         // The signs under way (a hollow letting down, the vents' fountains) go on every tick.
         YellowstoneSigns.everyTick(level);

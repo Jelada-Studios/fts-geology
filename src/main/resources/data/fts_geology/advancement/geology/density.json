@@ -2,7 +2,7 @@
   "parent": "fts_geology:geology/hammer_rock",
   "display": {
     "icon": {
-      "item": "fts_geology:geologists_hammer"
+      "id": "fts_geology:geologists_hammer"
     },
     "title": {
       "translate": "advancements.fts_geology.density.title"

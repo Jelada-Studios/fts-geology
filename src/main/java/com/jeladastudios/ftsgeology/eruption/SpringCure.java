@@ -3,6 +3,7 @@ package com.jeladastudios.ftsgeology.eruption;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -106,7 +107,7 @@ public final class SpringCure {
         }
     }
 
-    private static void effect(Player p, MobEffect effect, int ticks) {
+    private static void effect(Player p, Holder<MobEffect> effect, int ticks) {
         // Ambient, as a beacon's: faint swirls, and the icon shown.
         p.addEffect(new MobEffectInstance(effect, ticks, 0, true, true, true));
     }

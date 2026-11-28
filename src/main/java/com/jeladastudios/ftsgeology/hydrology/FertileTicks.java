@@ -23,12 +23,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.level.BlockEvent;
-import net.minecraftforge.eventbus.api.Event;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.neoforged.neoforge.event.level.block.CropGrowEvent;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -76,7 +75,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * no chunk is loaded and no block outside the column's own chunk is read here (the plant's own random tick reads round
  * it as it would in the game's).</p>
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+@EventBusSubscriber(modid = GeysersMod.MODID)
 public final class FertileTicks {
 
     private FertileTicks() {}
@@ -132,19 +131,19 @@ public final class FertileTicks {
 
     /** Learns which plants ask the crop event, and refuses one asked inside a tick given here (HIGHEST, before all). */
     @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void guard(BlockEvent.CropGrowEvent.Pre e) {
+    public static void guard(CropGrowEvent.Pre e) {
         Block b = e.getState().getBlock();
         if (!FIRES_EVENT.contains(b)) FIRES_EVENT.add(b);
         if (ticking && e.getLevel() instanceof ServerLevel level && level.getServer().isSameThread()) {
-            e.setResult(Event.Result.DENY);
+            e.setResult(CropGrowEvent.Pre.Result.DO_NOT_GROW);
             refusedInTick = true;
         }
     }
 
     /** Every tick at the end of the overworld's: the chunks whose turn it is round each player. */
     @SubscribeEvent
-    public static void onLevelTick(TickEvent.LevelTickEvent e) {
-        if (e.phase != TickEvent.Phase.END || !(e.level instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD) return;
+    public static void onLevelTick(LevelTickEvent.Post e) {
+        if (!(e.getLevel() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD) return;
         pass(level, level.getGameTime());
     }
 
@@ -328,11 +327,11 @@ public final class FertileTicks {
     /** In a class of its own so the pure helpers above load (and test) without the game's registries. */
     private static final class Glass {
         static final net.minecraft.tags.TagKey<Block> GREENHOUSE = net.minecraft.tags.TagKey.create(
-                net.minecraft.core.registries.Registries.BLOCK, new net.minecraft.resources.ResourceLocation("sereneseasons", "greenhouse_glass"));
+                net.minecraft.core.registries.Registries.BLOCK, net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("sereneseasons", "greenhouse_glass"));
     }
 
     private static boolean glass(BlockState s) {
-        return s.is(net.minecraftforge.common.Tags.Blocks.GLASS) || s.is(net.minecraftforge.common.Tags.Blocks.GLASS_PANES)
+        return s.is(net.neoforged.neoforge.common.Tags.Blocks.GLASS_BLOCKS) || s.is(net.neoforged.neoforge.common.Tags.Blocks.GLASS_PANES)
                 || s.is(Glass.GREENHOUSE);
     }
 

@@ -1,11 +1,6 @@
 package com.jeladastudios.ftsgeology.network;
 
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.NetworkEvent;
-
-import java.util.function.Supplier;
 
 /**
  * The ground round a caldera preview, coarse (CalderaGround): a square of heights, a row at a time from the north-west,
@@ -25,7 +20,17 @@ import java.util.function.Supplier;
  * @param cell    blocks between heights
  * @param heights the ground's top at each, as a heightmap has it, row by row (z), x within a row
  */
-public record CalderaGroundPacket(long seed, int layer, int originX, int originZ, int cells, int cell, short[] heights) {
+public record CalderaGroundPacket(long seed, int layer, int originX, int originZ, int cells, int cell, short[] heights) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
+
+    public static final Type<CalderaGroundPacket> TYPE = new Type<>(
+            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(com.jeladastudios.ftsgeology.GeysersMod.MODID, "caldera_ground"));
+    public static final net.minecraft.network.codec.StreamCodec<FriendlyByteBuf, CalderaGroundPacket> STREAM_CODEC =
+            net.minecraft.network.codec.StreamCodec.of((buf, p) -> encode(p, buf), CalderaGroundPacket::decode);
+
+    @Override
+    public Type<CalderaGroundPacket> type() {
+        return TYPE;
+    }
 
     /** The most heights a side a packet is read with: no client makes room for more. */
     public static final int MOST_CELLS = 256;
@@ -64,9 +69,8 @@ public record CalderaGroundPacket(long seed, int layer, int originX, int originZ
         return new CalderaGroundPacket(seed, layer, ox, oz, cells, cell, heights);
     }
 
-    public static void handle(CalderaGroundPacket packet, Supplier<NetworkEvent.Context> context) {
-        context.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                () -> () -> com.jeladastudios.ftsgeology.client.ClientCalderaGround.receive(packet)));
-        context.get().setPacketHandled(true);
+    public static void handle(CalderaGroundPacket packet, net.neoforged.neoforge.network.handling.IPayloadContext ctx) {
+        ctx.enqueueWork(() -> com.jeladastudios.ftsgeology.util.Sides.client(
+                () -> com.jeladastudios.ftsgeology.client.ClientCalderaGround.receive(packet)));
     }
 }

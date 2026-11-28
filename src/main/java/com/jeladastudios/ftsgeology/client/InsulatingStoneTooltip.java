@@ -5,18 +5,18 @@ import com.jeladastudios.ftsgeology.compat.ToughAsNailsTemperature;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.BlockItem;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.event.entity.player.ItemTooltipEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.ModList;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.event.entity.player.ItemTooltipEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.ModList;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 /**
  * Under the name of a block of volcanic stone (the tag {@code fts_geology:insulating_stone}), where Tough As Nails is
  * installed: a room walled and roofed with it keeps out heat and cold ({@link ToughAsNailsTemperature}). Block tags
  * reach the client from the server, so a pack's own additions show too.
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
 public final class InsulatingStoneTooltip {
 
     private InsulatingStoneTooltip() {}

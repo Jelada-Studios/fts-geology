@@ -187,11 +187,11 @@ public final class ClientCalderaPreview {
 
     /** The bombs' trails and the wave's dust, a game tick at a time. */
     @SubscribeEvent
-    public static void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
+    public static void onClientTick(net.neoforged.neoforge.client.event.ClientTickEvent.Post event) {
         CalderaPreviewPacket scene = active;
         Minecraft mc = Minecraft.getInstance();
         // A summit's cloud comes in over a second and goes out over ten once its eruption is named no more.
-        if (event.phase == net.minecraftforge.event.TickEvent.Phase.END && mc.level != null && !mc.isPaused()) {
+        if (mc.level != null && !mc.isPaused()) {
             for (int i = 0; i < SUMMITS; i++) {
                 if (summit[i] == null) continue;
                 boolean named = mc.level.getGameTime() - summitNamed[i] <= 2;
@@ -199,7 +199,7 @@ public final class ClientCalderaPreview {
                 if (!named && summitFade[i] <= 0f) summit[i] = null;
             }
         }
-        if (event.phase != net.minecraftforge.event.TickEvent.Phase.END || scene == null || mc.level == null
+        if (scene == null || mc.level == null
                 || mc.isPaused() || !mc.level.dimension().location().equals(scene.dimension())) return;
         double age = mc.level.getGameTime() - scene.startTick();
         if (age < 0 || age >= scene.profile().duration()) return;

@@ -224,7 +224,7 @@ public class GeyserNozzleBlock extends Block {
      * for commands and pistons; open lips still have no periodic scan or scheduled tick.
      */
     @SubscribeEvent
-    public static void coverChanged(net.minecraftforge.event.level.BlockEvent.NeighborNotifyEvent event) {
+    public static void coverChanged(net.neoforged.neoforge.event.level.BlockEvent.NeighborNotifyEvent event) {
         if (!(event.getLevel() instanceof ServerLevel level) || !VentPlug.enabled()
                 || !event.getNotifiedSides().contains(Direction.DOWN) || !Loaded.at(level, event.getPos())) return;
         for (int dy = 1; dy <= com.jeladastudios.ftsgeology.eruption.PlugRules.REACH; dy++) {

@@ -2,19 +2,19 @@ package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.network.ClientReportPacket;
-import com.jeladastudios.ftsgeology.network.ModNetwork;
 import com.jeladastudios.ftsgeology.network.ReportPacket;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.loading.FMLPaths;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.fml.loading.FMLPaths;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -30,7 +30,7 @@ import java.time.format.DateTimeFormatter;
  * {@code /geology report}, its parts put together and saved in {@code <game folder>/fts_geology_reports/}, a link to it
  * in the chat.
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
 public final class ClientReport {
     private ClientReport() {}
 
@@ -96,8 +96,8 @@ public final class ClientReport {
     }
 
     @SubscribeEvent
-    public static void onClientTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !wanted) return;
+    public static void onClientTick(ClientTickEvent.Post event) {
+        if (!wanted) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || ++tick % 20 != 0) return;
         var scene = ClientCalderaPreview.scene();
@@ -134,7 +134,7 @@ public final class ClientReport {
         if (caldera) what.append("caldera ");
         if (plinian) what.append("plinian ");
         if (small) what.append("small");
-        ModNetwork.CHANNEL.sendToServer(new ClientReportPacket(seconds, (float) (fpsSum / seconds), fpsLow,
+        PacketDistributor.sendToServer(new ClientReportPacket(seconds, (float) (fpsSum / seconds), fpsLow,
                 (float) cloudMs, particles, mc.options.getEffectiveRenderDistance(), what.toString().trim(), shader(), dh()));
         clear();
     }
@@ -163,7 +163,7 @@ public final class ClientReport {
     }
 
     private static String dh() {
-        if (!net.minecraftforge.fml.ModList.get().isLoaded("distanthorizons")) return "none";
+        if (!net.neoforged.fml.ModList.get().isLoaded("distanthorizons")) return "none";
         try {
             return ShaderWater.packInUse() ? com.jeladastudios.ftsgeology.compat.dh.OculusDhDepth.state()
                     : com.jeladastudios.ftsgeology.compat.dh.DhDepth.state();

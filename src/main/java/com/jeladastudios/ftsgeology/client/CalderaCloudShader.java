@@ -15,7 +15,7 @@ import java.io.IOException;
  * The sky preview's procedural cloud material and the pass that lays it over the scene, and the ash's sky after it,
  * reloaded with the client resources.
  */
-@EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.MOD)
+@EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
 public final class CalderaCloudShader {
     private static ShaderInstance shader;
     private static ShaderInstance blit;
@@ -50,7 +50,7 @@ public final class CalderaCloudShader {
                 ResourceLocation.fromNamespaceAndPath(GeysersMod.MODID, "ash_sky"), DefaultVertexFormat.POSITION),
                 loaded -> ashSky = loaded);
         event.registerShader(new ShaderInstance(event.getResourceProvider(),
-                new ResourceLocation(GeysersMod.MODID, "caldera_puff"), DefaultVertexFormat.POSITION_TEX_COLOR),
+                ResourceLocation.fromNamespaceAndPath(GeysersMod.MODID, "caldera_puff"), DefaultVertexFormat.POSITION_TEX_COLOR),
                 loaded -> puff = loaded);
     }
 

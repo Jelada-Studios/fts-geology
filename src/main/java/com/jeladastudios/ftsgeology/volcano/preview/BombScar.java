@@ -283,7 +283,7 @@ public final class BombScar {
                 if (stage >= 3 && s.is(Blocks.GRASS_BLOCK)) {
                     double plant = (noise(seed, dx, 5, dz) + 1) / 2;
                     if (plant < 0.15) {
-                        level.setBlock(above, (plant < 0.12 ? Blocks.GRASS : Blocks.FERN).defaultBlockState(),
+                        level.setBlock(above, (plant < 0.12 ? Blocks.SHORT_GRASS : Blocks.FERN).defaultBlockState(),
                                 Block.UPDATE_CLIENTS);
                     }
                 }
@@ -493,7 +493,7 @@ public final class BombScar {
         private int cursor;
 
         static Store of(ServerLevel level) {
-            return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_bomb_scars");
+            return level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(Store::new, Store::load), "fts_geology_bomb_scars");
         }
 
         void add(BlockPos p, Shape shape, long day) {
@@ -511,7 +511,7 @@ public final class BombScar {
             return scars.get(cursor++);
         }
 
-        static Store load(CompoundTag tag) {
+        static Store load(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             Store s = new Store();
             if (tag.contains("Scars2")) {
                 int[] all = tag.getIntArray("Scars2");
@@ -529,7 +529,7 @@ public final class BombScar {
         }
 
         @Override
-        public CompoundTag save(CompoundTag tag) {
+        public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             int[] all = new int[scars.size() * WIDTH];
             int i = 0;
             for (int[] sc : scars) {

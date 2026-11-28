@@ -6,6 +6,7 @@ import it.unimi.dsi.fastutil.longs.LongList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.LongArrayTag;
 import net.minecraft.resources.ResourceKey;
@@ -21,10 +22,10 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.phys.AABB;
-import net.minecraftforge.event.level.LevelEvent;
-import net.minecraftforge.event.server.ServerStoppedEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -46,7 +47,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>Where the isolators are is kept with the level, by chunk, laid and taken off by the block itself, so a question
  * costs a look into one or two chunks' lists.</p>
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+@EventBusSubscriber(modid = GeysersMod.MODID)
 public final class Isolation {
 
     private Isolation() {}
@@ -70,7 +71,7 @@ public final class Isolation {
         /** Every isolator by the chunk it stands in. */
         final Map<Long, LongSet> byChunk = new ConcurrentHashMap<>();
 
-        static Store load(CompoundTag tag) {
+        static Store load(CompoundTag tag, HolderLookup.Provider registries) {
             Store s = new Store();
             for (long p : tag.getLongArray("at")) s.add(p);
             s.setDirty(false);
@@ -78,7 +79,7 @@ public final class Isolation {
         }
 
         @Override
-        public CompoundTag save(CompoundTag tag) {
+        public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
             LongArrayList all = new LongArrayList();
             for (LongSet l : byChunk.values()) synchronized (l) { all.addAll(l); }
             tag.put("at", new LongArrayTag(all.toLongArray()));
@@ -313,7 +314,7 @@ public final class Isolation {
     private static void move(ServerLevel level, BlockPos from, BlockPos to) {
         BlockState s = level.getBlockState(from);
         BlockEntity be = s.hasBlockEntity() ? level.getBlockEntity(from) : null;
-        CompoundTag tag = be == null ? null : be.saveWithFullMetadata();
+        CompoundTag tag = be == null ? null : be.saveWithFullMetadata(level.registryAccess());
         // Taken off first, so that what it holds is not spilt when its place is written over.
         if (be != null) level.removeBlockEntity(from);
         level.setBlock(to, s, FLAGS);
@@ -323,7 +324,7 @@ public final class Isolation {
             tag.putInt("z", to.getZ());
             BlockEntity now = level.getBlockEntity(to);
             if (now != null) {
-                now.load(tag);
+                now.loadWithComponents(tag, level.registryAccess());
                 now.setChanged();
             }
         }
@@ -333,7 +334,7 @@ public final class Isolation {
     @SubscribeEvent
     public static void onLevelLoad(LevelEvent.Load event) {
         if (!(event.getLevel() instanceof ServerLevel level)) return;
-        STORES.put(level.dimension(), level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_isolators"));
+        STORES.put(level.dimension(), level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(Store::new, Store::load, null), "fts_geology_isolators"));
     }
 
     @SubscribeEvent

@@ -21,14 +21,14 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
-import net.minecraftforge.client.event.RenderLevelStageEvent;
-import net.minecraftforge.client.event.ViewportEvent;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.event.ViewportEvent;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 import org.joml.Matrix4f;
 
 /**
@@ -52,7 +52,7 @@ import org.joml.Matrix4f;
  * light map still change (as far as the pack takes them), the sky's colour as far as the pack reads the game's, and a
  * dimming over the whole picture after the level stands in for the rest; the overcast is not drawn.</p>
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
 public final class ClientAshSky {
 
     private ClientAshSky() {}
@@ -122,8 +122,7 @@ public final class ClientAshSky {
     }
 
     @SubscribeEvent
-    public static void onClientTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END) return;
+    public static void onClientTick(ClientTickEvent.Post event) {
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
         if (level == null) {
@@ -342,7 +341,7 @@ public final class ClientAshSky {
         if (!sky && !afterLevel || AshDebug.off(1)) return;
         boolean pack = ShaderWater.packInUse();
         if (sky == pack) return;
-        float partial = event.getPartialTick();
+        float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         float d = darkness(partial);
         if (d <= 0.005f) return;
         ClientLevel level = Minecraft.getInstance().level;
@@ -408,13 +407,12 @@ public final class ClientAshSky {
         RenderSystem.disableCull();
         try {
             RenderSystem.setShader(() -> shader);
-            BufferBuilder buffer = Tesselator.getInstance().getBuilder();
-            buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
-            buffer.vertex(-1, -1, 0).endVertex();
-            buffer.vertex(1, -1, 0).endVertex();
-            buffer.vertex(1, 1, 0).endVertex();
-            buffer.vertex(-1, 1, 0).endVertex();
-            BufferUploader.drawWithShader(buffer.end());
+            BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
+            buffer.addVertex(-1, -1, 0);
+            buffer.addVertex(1, -1, 0);
+            buffer.addVertex(1, 1, 0);
+            buffer.addVertex(-1, 1, 0);
+            BufferUploader.drawWithShader(buffer.buildOrThrow());
         } finally {
             RenderSystem.enableCull();
             RenderSystem.enableDepthTest();

@@ -5,19 +5,20 @@ import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.util.TickBudget;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ChunkLevel;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.minecraftforge.event.RegisterCommandsEvent;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.server.ServerStoppingEvent;
-import net.minecraftforge.event.server.ServerStartedEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+import net.neoforged.neoforge.event.server.ServerStartedEvent;
+import net.neoforged.neoforge.event.server.ServerStoppingEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -33,11 +34,11 @@ import java.util.concurrent.CompletableFuture;
  * that propagation halo is therefore checked for a saved FULL status before adding a ticket. An
  * incomplete border is retained for a later run. No request is made to generate missing ground.</p>
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+@EventBusSubscriber(modid = GeysersMod.MODID)
 public final class SurfaceCatchUp {
     private SurfaceCatchUp() {}
     private static final int REACH = RetrogenHandler.SURFACE_REACH;
-    private static final int CHECK_REACH = REACH + ChunkStatus.maxDistance() + 1;
+    private static final int CHECK_REACH = REACH + ChunkLevel.RADIUS_AROUND_FULL_CHUNK + 1;
     private static final int TIMEOUT = 1200;
     private static final TicketType<Long> TICKET = TicketType.create("fts_surface_catchup", Long::compareTo, TIMEOUT);
     private static Job active;
@@ -58,7 +59,7 @@ public final class SurfaceCatchUp {
     private static int lastSkipped;
 
     private static Store store(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_surface_catchup");
+        return level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(Store::new, Store::load, null), "fts_surface_catchup");
     }
 
     /** Records only unfinished surfaces; a full queue leaves the usual visit-time fallback intact. */
@@ -200,7 +201,7 @@ public final class SurfaceCatchUp {
     private static void auto(net.minecraft.server.MinecraftServer server) {
         Throwable failure = callbackError.getAndSet(null);
         if (failure != null) disableChunky(failure);
-        quietTicks = server.getAverageTickTime() < 30 ? Math.min(600, quietTicks + 1) : 0;
+        quietTicks = server.getCurrentSmoothedTickTime() < 30 ? Math.min(600, quietTicks + 1) : 0;
         boolean completed = !completedWorlds.isEmpty();
         if (!completed && server.getTickCount() < nextCheck) return;
         nextCheck = server.getTickCount() + 600;
@@ -221,8 +222,7 @@ public final class SurfaceCatchUp {
     }
 
     @SubscribeEvent
-    public static void tick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END) return;
+    public static void tick(ServerTickEvent.Post event) {
         auto(event.getServer());
         if (active == null) return;
         Job job = active;
@@ -233,7 +233,7 @@ public final class SurfaceCatchUp {
         if (job.target != null && (tick - job.started >= (job.target.equals(job.held) ? TIMEOUT - 20 : 6000) || nearPlayer(job.level, job.target))) {
             job.skip();
         }
-        if (event.getServer().getAverageTickTime() > 35.0F) { job.release(); return; }
+        if (event.getServer().getCurrentSmoothedTickTime() > 35.0F) { job.release(); return; }
         TickBudget.open(tick);
         long slice = TickBudget.slice(0.15);
         if (slice <= 0) return;
@@ -440,14 +440,14 @@ public final class SurfaceCatchUp {
     private static final class Store extends SavedData {
         final SurfaceQueue pending = new SurfaceQueue();
         boolean overflow, stopped;
-        static Store load(CompoundTag tag) {
+        static Store load(CompoundTag tag, HolderLookup.Provider registries) {
             Store data = new Store();
             for (long key : tag.getLongArray("chunks")) data.pending.add(key);
             data.overflow = tag.getBoolean("overflow");
             data.stopped = tag.getBoolean("stoppedByHand");
             return data;
         }
-        @Override public CompoundTag save(CompoundTag tag) {
+        @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
             tag.putLongArray("chunks", pending.snapshot());
             tag.putBoolean("overflow", overflow);
             tag.putBoolean("stoppedByHand", stopped);

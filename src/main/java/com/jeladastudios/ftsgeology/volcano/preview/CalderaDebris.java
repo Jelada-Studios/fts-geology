@@ -82,7 +82,7 @@ public final class CalderaDebris {
         if (rng.nextInt(6) == 0) {
             level.playSound(null, at, s.getSoundType().getBreakSound(), SoundSource.BLOCKS, 2.5f, 0.6f + rng.nextFloat() * 0.3f);
         }
-        if (rng.nextInt(40) == 0) level.playSound(null, at, SoundEvents.GENERIC_EXPLODE, SoundSource.BLOCKS, 3.0f, 0.5f);
+        if (rng.nextInt(40) == 0) level.playSound(null, at, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS, 3.0f, 0.5f);
     }
 
     /** The most blocks a bomb's blow throws in one tick, all bombs together. */
@@ -144,7 +144,7 @@ public final class CalderaDebris {
             level.sendParticles(p, ParticleTypes.FLAME, true, x, y + 1, z, n, 1.5, 1.0, 1.5, 0.25);
             level.sendParticles(p, ParticleTypes.LARGE_SMOKE, true, x, y + 2, z, n, 2.0, 1.5, 2.0, 0.12);
         }
-        level.playSound(null, landing, SoundEvents.GENERIC_EXPLODE, SoundSource.BLOCKS, 6.0f, 0.55f + rng.nextFloat() * 0.2f);
+        level.playSound(null, landing, SoundEvents.GENERIC_EXPLODE.value(), SoundSource.BLOCKS, 6.0f, 0.55f + rng.nextFloat() * 0.2f);
         // The ground's top, thrown out: copies of the block it struck, for the crater takes the block itself. Natural
         // ground only (soil, sand, gravel, snow, rock; no ore, nothing a player placed), so nothing worth having is
         // made more of, and only where it can fly.
@@ -173,12 +173,12 @@ public final class CalderaDebris {
     /** Whether a bomb may throw copies of the ground it struck: natural ground, no ore, not a player's block. */
     private static boolean thrownGround(ServerLevel level, BlockState g, BlockPos at) {
         if (g.isAir() || g.hasBlockEntity() || !g.isCollisionShapeFullBlock(level, at) || !g.getFluidState().isEmpty()) return false;
-        if (g.is(net.minecraftforge.common.Tags.Blocks.ORES) || g.is(net.minecraftforge.common.Tags.Blocks.STORAGE_BLOCKS)) return false;
+        if (g.is(net.neoforged.neoforge.common.Tags.Blocks.ORES) || g.is(net.neoforged.neoforge.common.Tags.Blocks.STORAGE_BLOCKS)) return false;
         boolean natural = g.is(net.minecraft.tags.BlockTags.DIRT) || g.is(net.minecraft.tags.BlockTags.SAND)
                 || g.is(net.minecraft.tags.BlockTags.BASE_STONE_OVERWORLD) || g.is(net.minecraft.world.level.block.Blocks.GRAVEL)
                 || g.is(net.minecraft.world.level.block.Blocks.SNOW_BLOCK) || g.is(net.minecraft.tags.BlockTags.TERRACOTTA)
                 || com.jeladastudios.ftsgeology.GeysersMod.MODID.equals(
-                        net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(g.getBlock()).getNamespace());
+                        net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(g.getBlock()).getNamespace());
         if (!natural) return false;
         return !com.jeladastudios.ftsgeology.quake.PlayerBuilt.inChunk(level, at.getX() >> 4, at.getZ() >> 4).contains(at.asLong());
     }

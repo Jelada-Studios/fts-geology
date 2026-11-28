@@ -483,8 +483,8 @@ public class HeatExchangerBlockEntity extends BlockEntity {
     }
 
     @Override
-    protected void saveAdditional(CompoundTag tag) {
-        super.saveAdditional(tag);
+    protected void saveAdditional(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
+        super.saveAdditional(tag, registries);
         // What the last survey found, for /data get block: worked out again on each survey, never read back.
         tag.putString("Source", source.name().toLowerCase(Locale.ROOT));
         tag.putDouble("Warmth", warmth);

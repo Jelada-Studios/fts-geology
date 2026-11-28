@@ -216,7 +216,7 @@ public final class CalderaShock {
 
     /** What a blast's wind takes off a building: glass, panes, doors, fences, torches, lanterns. */
     private static boolean fragile(BlockState s) {
-        return s.is(net.minecraftforge.common.Tags.Blocks.GLASS) || s.is(net.minecraftforge.common.Tags.Blocks.GLASS_PANES)
+        return s.is(net.neoforged.neoforge.common.Tags.Blocks.GLASS_BLOCKS) || s.is(net.neoforged.neoforge.common.Tags.Blocks.GLASS_PANES)
                 || s.is(BlockTags.DOORS) || s.is(BlockTags.FENCES) || s.is(BlockTags.FENCE_GATES)
                 || s.is(Blocks.TORCH) || s.is(Blocks.WALL_TORCH) || s.is(Blocks.LANTERN) || s.is(BlockTags.WOOL_CARPETS);
     }

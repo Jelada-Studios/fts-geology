@@ -4,10 +4,10 @@ import com.jeladastudios.ftsgeology.GeysersMod;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.client.event.RegisterClientCommandsEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
+import net.neoforged.api.distmarker.Dist;
+import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
 
 /**
  * {@code /ftsdebug ash <mask>}, on the client only: switches off the layers an eruption lays over the sky and the view,
@@ -20,7 +20,7 @@ import net.minecraftforge.fml.common.Mod;
  * distance, and 2048 switches a view on that colours each puff by the side of the vent it is on (green nearer than the
  * vent, red beyond it, yellow a bomb's head).
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
+@EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
 public final class AshDebug {
 
     private AshDebug() {}
@@ -33,7 +33,7 @@ public final class AshDebug {
 
     private static int atStart() {
         try {
-            java.nio.file.Path file = net.minecraftforge.fml.loading.FMLPaths.CONFIGDIR.get().resolve("fts_geology-ashdebug.txt");
+            java.nio.file.Path file = net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get().resolve("fts_geology-ashdebug.txt");
             int set = java.nio.file.Files.isRegularFile(file)
                     ? Integer.parseInt(java.nio.file.Files.readString(file).trim()) : 0;
             set = Integer.getInteger("fts_geology.ashdebug", set) & 4095;

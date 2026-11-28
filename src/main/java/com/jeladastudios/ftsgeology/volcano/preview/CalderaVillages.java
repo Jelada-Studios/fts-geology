@@ -105,7 +105,7 @@ public final class CalderaVillages {
 
     /** Whether a saved chunk's status is the whole one: only such land is held loaded, so none is ever generated. */
     private static boolean whole(String status) {
-        return net.minecraft.world.level.chunk.ChunkStatus.byName(status) == net.minecraft.world.level.chunk.ChunkStatus.FULL;
+        return net.minecraft.world.level.chunk.status.ChunkStatus.byName(status) == net.minecraft.world.level.chunk.status.ChunkStatus.FULL;
     }
 
     /** A scene let go: every chunk still held is let go too. */
@@ -146,7 +146,7 @@ public final class CalderaVillages {
         }
         double front = CalderaTimeline.at(level.getGameTime() - scene.startTick()).front();
         long now = level.getGameTime();
-        int held = 0, tickets = level.getServer().getAverageTickTime() > 40 ? (now % 5 == 0 ? 1 : 0) : TICKETS_PER_TICK;
+        int held = 0, tickets = level.getServer().getCurrentSmoothedTickTime() > 40 ? (now % 5 == 0 ? 1 : 0) : TICKETS_PER_TICK;
         for (Village v : state.villages) if (v.stage == Stage.LOADING || v.stage == Stage.HELD) held++;
         for (Village v : state.villages) {
             // Tickets kept alive by the game's clock, however long a stage takes.

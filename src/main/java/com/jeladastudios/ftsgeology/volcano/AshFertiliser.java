@@ -12,7 +12,7 @@ import net.minecraft.world.level.block.SaplingBlock;
 import net.minecraft.world.level.block.StemBlock;
 import net.minecraft.world.level.block.SweetBerryBushBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 
 /**
  * A handful of volcanic ash on a crop or a sapling feeds it: ash brings potash and phosphate, which is why the fields
@@ -35,18 +35,18 @@ public final class AshFertiliser {
         BlockPos pos = e.getPos();
         BlockState state = e.getLevel().getBlockState(pos);
         if (!feeds(state) || !(state.getBlock() instanceof BonemealableBlock grows)
-                || !grows.isValidBonemealTarget(e.getLevel(), pos, state, e.getLevel().isClientSide)) return;
+                || !grows.isValidBonemealTarget(e.getLevel(), pos, state)) return;
         // Where the player may not use an item (adventure mode, a protected claim) the ash does nothing, as bone meal.
         if (e.getFace() == null || !player.mayUseItemAt(pos, e.getFace(), stack)) return;
         e.setCanceled(true);
         e.setCancellationResult(InteractionResult.sidedSuccess(e.getLevel().isClientSide));
         if (!(e.getLevel() instanceof ServerLevel level)) return;
-        // Other mods have their say as over bone meal (BonemealEvent): -1 refuses it, 1 means one of them handled it
-        // and took the item.
-        int hook = net.minecraftforge.event.ForgeEventFactory.onApplyBonemeal(player, level, pos, state, stack);
-        if (hook < 0) return;
-        if (hook > 0) {
-            level.levelEvent(1505, pos, 0);
+        // Other mods have their say as over bone meal (BonemealEvent): cancelled refuses it, cancelled and successful
+        // means one of them handled it (and took the item, as NeoForge leaves that to the one who handles it).
+        net.neoforged.neoforge.event.entity.player.BonemealEvent hook =
+                net.neoforged.neoforge.event.EventHooks.fireBonemealEvent(player, level, pos, state, stack);
+        if (hook.isCanceled()) {
+            if (hook.isSuccessful()) level.levelEvent(1505, pos, 0);
             return;
         }
         if (!player.getAbilities().instabuild) stack.shrink(1);

@@ -2,16 +2,23 @@ package com.jeladastudios.ftsgeology.network;
 
 import com.jeladastudios.ftsgeology.eruption.GeyserClock;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraftforge.network.NetworkEvent;
-
-import java.util.function.Supplier;
 
 /**
  * Yellowstone's unrest window for the small block geysers' clocks (GeyserClock): when it began, when it ends, and
  * where the caldera lies. Sent when it changes and to a player joining; the geysers on the caldera then run ahead of
  * the game's time on every client alike, with nothing else sent. {@code active} false: none.
  */
-public record GeyserUnrestPacket(boolean active, long from, long end, int x, int z, float turn) {
+public record GeyserUnrestPacket(boolean active, long from, long end, int x, int z, float turn) implements net.minecraft.network.protocol.common.custom.CustomPacketPayload {
+
+    public static final Type<GeyserUnrestPacket> TYPE = new Type<>(
+            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(com.jeladastudios.ftsgeology.GeysersMod.MODID, "geyser_unrest"));
+    public static final net.minecraft.network.codec.StreamCodec<FriendlyByteBuf, GeyserUnrestPacket> STREAM_CODEC =
+            net.minecraft.network.codec.StreamCodec.of((buf, p) -> encode(p, buf), GeyserUnrestPacket::decode);
+
+    @Override
+    public Type<GeyserUnrestPacket> type() {
+        return TYPE;
+    }
 
     public static GeyserUnrestPacket of(GeyserClock.Window w) {
         return w == null ? new GeyserUnrestPacket(false, 0, 0, 0, 0, 0)
@@ -33,10 +40,9 @@ public record GeyserUnrestPacket(boolean active, long from, long end, int x, int
         return new GeyserUnrestPacket(true, buf.readLong(), buf.readLong(), buf.readInt(), buf.readInt(), buf.readFloat());
     }
 
-    public static void handle(GeyserUnrestPacket p, Supplier<NetworkEvent.Context> ctx) {
+    public static void handle(GeyserUnrestPacket p, net.neoforged.neoforge.network.handling.IPayloadContext ctx) {
         // Plain data for a common class, no client class reached: safe to run on either side.
-        ctx.get().enqueueWork(() -> GeyserClock.window(p.active
+        ctx.enqueueWork(() -> GeyserClock.window(p.active
                 ? new GeyserClock.Window(p.from, p.end, p.x, p.z, p.turn) : null));
-        ctx.get().setPacketHandled(true);
     }
 }

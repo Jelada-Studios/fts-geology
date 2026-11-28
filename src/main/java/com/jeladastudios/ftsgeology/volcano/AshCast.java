@@ -97,9 +97,9 @@ public class AshCast extends Entity {
     }
 
     @Override
-    protected void defineSynchedData() {
-        entityData.define(KIND, "");
-        entityData.define(LOOK, new CompoundTag());
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        builder.define(KIND, "");
+        builder.define(LOOK, new CompoundTag());
     }
 
     @Override
@@ -119,8 +119,8 @@ public class AshCast extends Entity {
         EntityType<?> type = EntityType.byString(kind()).orElse(null);
         if (type == null) return super.getDimensions(pose);
         EntityDimensions d = type.getDimensions();
-        float w = Math.max(d.width, Math.min(2.5f, d.height * 0.9f));
-        float h = Math.max(0.3f, Math.min(d.width, d.height) * 0.8f);
+        float w = Math.max(d.width(), Math.min(2.5f, d.height() * 0.9f));
+        float h = Math.max(0.3f, Math.min(d.width(), d.height()) * 0.8f);
         return EntityDimensions.fixed(w, h);
     }
 
@@ -178,8 +178,8 @@ public class AshCast extends Entity {
     }
 
     @Override
-    public net.minecraft.network.protocol.Packet<net.minecraft.network.protocol.game.ClientGamePacketListener> getAddEntityPacket() {
-        return new net.minecraft.network.protocol.game.ClientboundAddEntityPacket(this);
+    public net.minecraft.network.protocol.Packet<net.minecraft.network.protocol.game.ClientGamePacketListener> getAddEntityPacket(net.minecraft.server.level.ServerEntity entity) {
+        return new net.minecraft.network.protocol.game.ClientboundAddEntityPacket(this, entity);
     }
 
     @Override

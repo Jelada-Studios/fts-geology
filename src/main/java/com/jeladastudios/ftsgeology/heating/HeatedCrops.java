@@ -19,7 +19,7 @@ import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.ModList;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -104,7 +104,7 @@ public final class HeatedCrops {
     private static final TagKey<Block> UNBREAKABLE = tag("unbreakable_infertile_crops");
 
     private static TagKey<Block> tag(String name) {
-        return TagKey.create(Registries.BLOCK, new ResourceLocation("sereneseasons", name));
+        return TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("sereneseasons", name));
     }
 
     /** Serene Seasons' crop question and fertility settings, found once; null where they are not as expected. */
@@ -361,7 +361,7 @@ public final class HeatedCrops {
         // Each tick on the crop as it stands after the last: one grown up a stage, or gone, ends it.
         BlockState now = s;
         for (int i = 0; i < ticks; i++) {
-            now.getBlock().randomTick(now, level, pos, rng);
+            if (!BlockTick.run(now, level, pos, rng)) break;
             GIVEN.incrementAndGet();
             if (i + 1 >= ticks) break;
             BlockState after = chunk.getBlockState(pos);
@@ -370,5 +370,43 @@ public final class HeatedCrops {
             now = after;
         }
         return reads;
+    }
+
+    /**
+     * The block's own random tick, not the state's (which Serene Seasons holds back). In 1.21 the block's is protected,
+     * so it is reached once by reflection; the call still goes to the crop's own override. False where it could not be
+     * found (then no tick is given); what the tick itself throws is thrown on as the direct call would.
+     */
+    private static final class BlockTick {
+        private BlockTick() {}
+
+        private static final Method TICK = find();
+
+        private static Method find() {
+            try {
+                Method m = net.minecraft.world.level.block.state.BlockBehaviour.class.getDeclaredMethod("randomTick",
+                        BlockState.class, ServerLevel.class, BlockPos.class, RandomSource.class);
+                m.setAccessible(true);
+                return m;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                GeysersMod.LOGGER.warn("The block random tick was not found; crops by a hot radiator are given no ticks: {}", e.toString());
+                return null;
+            }
+        }
+
+        static boolean run(BlockState state, ServerLevel level, BlockPos pos, RandomSource rng) {
+            if (TICK == null) return false;
+            try {
+                TICK.invoke(state.getBlock(), state, level, pos, rng);
+                return true;
+            } catch (java.lang.reflect.InvocationTargetException e) {
+                Throwable c = e.getCause();
+                if (c instanceof RuntimeException r) throw r;
+                if (c instanceof Error er) throw er;
+                throw new RuntimeException(c);
+            } catch (IllegalAccessException e) {
+                return false;
+            }
+        }
     }
 }

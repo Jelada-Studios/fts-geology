@@ -27,7 +27,7 @@ public final class ReliefByDefault {
 
     /** The relief world's preset. */
     public static final ResourceKey<WorldPreset> RELIEF =
-            ResourceKey.create(Registries.WORLD_PRESET, new ResourceLocation(GeysersMod.MODID, "geology_relief"));
+            ResourceKey.create(Registries.WORLD_PRESET, ResourceLocation.fromNamespaceAndPath(GeysersMod.MODID, "geology_relief"));
 
     public static void apply(WorldCreationUiState ui, Optional<ResourceKey<WorldPreset>> preset, OptionalLong seed) {
         if (!ClientConfig.RELIEF_BY_DEFAULT.get() || seed.isPresent() || !preset.equals(Optional.of(WorldPresets.NORMAL))) return;

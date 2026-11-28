@@ -46,7 +46,7 @@ public final class AshFall {
     }
 
     private static Store store(ServerLevel level) {
-        return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_ash_fall");
+        return level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(Store::new, Store::load), "fts_geology_ash_fall");
     }
 
     static final class Store extends SavedData {
@@ -64,7 +64,7 @@ public final class AshFall {
             at.long2LongEntrySet().removeIf(e -> e.getLongValue() <= cut);
         }
 
-        static Store load(CompoundTag tag) {
+        static Store load(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             Store s = new Store();
             long[] keys = tag.getLongArray("Cells"), times = tag.getLongArray("Times");
             for (int i = 0; i < Math.min(keys.length, times.length); i++) s.at.put(keys[i], times[i]);
@@ -72,7 +72,7 @@ public final class AshFall {
         }
 
         @Override
-        public CompoundTag save(CompoundTag tag) {
+        public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             long[] keys = new long[at.size()], times = new long[at.size()];
             int i = 0;
             for (Long2LongOpenHashMap.Entry e : at.long2LongEntrySet()) {

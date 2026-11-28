@@ -81,10 +81,10 @@ final class LiveEruption {
         boolean natural;
 
         static Store of(ServerLevel level) {
-            return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_live_eruption");
+            return level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(Store::new, Store::load), "fts_geology_live_eruption");
         }
 
-        static Store load(CompoundTag tag) {
+        static Store load(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             Store s = new Store();
             if (!tag.contains("Origin")) return s;
             EruptionProfile.Kind kind;
@@ -93,7 +93,7 @@ final class LiveEruption {
             } catch (IllegalArgumentException e) {
                 return s;
             }
-            s.scene = new CalderaPreviewPacket(new net.minecraft.resources.ResourceLocation(tag.getString("Dimension")),
+            s.scene = new CalderaPreviewPacket(net.minecraft.resources.ResourceLocation.parse(tag.getString("Dimension")),
                     BlockPos.of(tag.getLong("Origin")), tag.getLong("Start"), tag.getLong("Seed"), tag.getFloat("WindX"),
                     tag.getFloat("WindZ"), true, tag.getFloat("RingScale"), tag.getFloat("RingTurn"), tag.getFloat("Bombs"),
                     marks(tag), kind, tag.getInt("VentDrop"));
@@ -113,7 +113,7 @@ final class LiveEruption {
         }
 
         @Override
-        public CompoundTag save(CompoundTag tag) {
+        public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             if (scene == null) return tag;
             tag.putString("Dimension", scene.dimension().toString());
             tag.putLong("Origin", scene.origin().asLong());

@@ -162,7 +162,7 @@ public final class FelledTrees {
     static BlockState bare(BlockState log) {
         ResourceLocation id = BuiltInRegistries.BLOCK.getKey(log.getBlock());
         if (id.getPath().startsWith("stripped_")) return log;
-        Block stripped = BuiltInRegistries.BLOCK.getOptional(new ResourceLocation(id.getNamespace(), "stripped_" + id.getPath())).orElse(null);
+        Block stripped = BuiltInRegistries.BLOCK.getOptional(ResourceLocation.fromNamespaceAndPath(id.getNamespace(), "stripped_" + id.getPath())).orElse(null);
         if (stripped == null || !stripped.defaultBlockState().hasProperty(RotatedPillarBlock.AXIS)) return log;
         return stripped.defaultBlockState();
     }

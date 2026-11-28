@@ -1926,7 +1926,7 @@ public final class TerrainCommands {
             return 0;
         }
         java.util.List<String> lines = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.points(at.getX(), at.getZ(), half);
-        java.nio.file.Path file = ctx.getSource().getServer().getServerDirectory().toPath()
+        java.nio.file.Path file = ctx.getSource().getServer().getServerDirectory()
                 .resolve("rivers_points_" + at.getX() + "_" + at.getZ() + "_" + half + ".txt");
         try {
             java.nio.file.Files.write(file, lines);

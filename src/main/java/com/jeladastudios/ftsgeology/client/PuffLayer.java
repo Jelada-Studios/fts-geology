@@ -5,7 +5,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
@@ -17,6 +16,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fStack;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -261,8 +261,7 @@ final class PuffLayer {
         for (int pass = 0; pass < 2; pass++) {
             // The ones beyond the far plane first: they are the farther.
             boolean outer = pass == 0;
-            BufferBuilder buffer = Tesselator.getInstance().getBuilder();
-            buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+            BufferBuilder buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
             int quads = 0;
             for (int k = count - 1; k >= 0; k--) {
                 Puff p = puffs.get((int) order[k]);
@@ -314,14 +313,14 @@ final class PuffLayer {
                 TextureAtlasSprite sprite = GeothermalParticles.mistSprite(1 + p.variant * 4 + Math.min(3, (int) (t * 4)));
                 float rx = right.x * size, ry = right.y * size, rz = right.z * size;
                 float ux = up.x * size, uy = up.y * size, uz = up.z * size;
-                buffer.vertex(view, x - rx - ux, y - ry - uy, z - rz - uz).uv(sprite.getU1(), sprite.getV1()).color(r, g, b, a).endVertex();
-                buffer.vertex(view, x - rx + ux, y - ry + uy, z - rz + uz).uv(sprite.getU1(), sprite.getV0()).color(r, g, b, a).endVertex();
-                buffer.vertex(view, x + rx + ux, y + ry + uy, z + rz + uz).uv(sprite.getU0(), sprite.getV0()).color(r, g, b, a).endVertex();
-                buffer.vertex(view, x + rx - ux, y + ry - uy, z + rz - uz).uv(sprite.getU0(), sprite.getV1()).color(r, g, b, a).endVertex();
+                buffer.addVertex(view, x - rx - ux, y - ry - uy, z - rz - uz).setUv(sprite.getU1(), sprite.getV1()).setColor(r, g, b, a);
+                buffer.addVertex(view, x - rx + ux, y - ry + uy, z - rz + uz).setUv(sprite.getU1(), sprite.getV0()).setColor(r, g, b, a);
+                buffer.addVertex(view, x + rx + ux, y + ry + uy, z + rz + uz).setUv(sprite.getU0(), sprite.getV0()).setColor(r, g, b, a);
+                buffer.addVertex(view, x + rx - ux, y + ry - uy, z + rz - uz).setUv(sprite.getU0(), sprite.getV1()).setColor(r, g, b, a);
                 quads++;
             }
             if (quads == 0) {
-                buffer.end().release();
+                buffer.build();
                 continue;
             }
             draw(buffer, outer ? distant : projection, own, dh, depth, sceneTest);
@@ -343,9 +342,9 @@ final class PuffLayer {
                              boolean sceneTest) {
         RenderSystem.backupProjectionMatrix();
         RenderSystem.setProjectionMatrix(projection, VertexSorting.DISTANCE_TO_ORIGIN);
-        PoseStack modelView = RenderSystem.getModelViewStack();
-        modelView.pushPose();
-        modelView.setIdentity();
+        Matrix4fStack modelView = RenderSystem.getModelViewStack();
+        modelView.pushMatrix();
+        modelView.identity();
         RenderSystem.applyModelViewMatrix();
         net.minecraft.client.renderer.ShaderInstance puff = own ? CalderaCloudShader.puff() : null;
         if (puff != null) {
@@ -369,13 +368,13 @@ final class PuffLayer {
         RenderSystem.depthMask(false);
         RenderSystem.disableCull();
         try {
-            BufferUploader.drawWithShader(buffer.end());
+            BufferUploader.drawWithShader(buffer.buildOrThrow());
         } finally {
             RenderSystem.enableCull();
             RenderSystem.enableDepthTest();
             RenderSystem.depthMask(true);
             RenderSystem.disableBlend();
-            modelView.popPose();
+            modelView.popMatrix();
             RenderSystem.applyModelViewMatrix();
             RenderSystem.restoreProjectionMatrix();
         }

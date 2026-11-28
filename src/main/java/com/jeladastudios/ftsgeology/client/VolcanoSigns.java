@@ -151,7 +151,7 @@ final class VolcanoSigns {
         RandomSource rng = level.random;
         boolean cannon = p.eruptionStyle() == com.jeladastudios.ftsgeology.volcano.EruptionStyle.VULCANIAN;
         double size = Math.min(1.8, 0.5 + p.magnitude() / 24.0) * (cannon ? 1.4 : 0.8);
-        level.playLocalSound(sx, sy, sz, net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE, net.minecraft.sounds.SoundSource.BLOCKS,
+        level.playLocalSound(sx, sy, sz, net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE.value(), net.minecraft.sounds.SoundSource.BLOCKS,
                 (float) ((cannon ? 36 : 14) * size), (cannon ? 0.45f : 0.8f) + rng.nextFloat() * 0.1f, true);
         double felt = cannon ? 320 : 120;
         int jolt = cannon ? 24 : 10;
@@ -215,7 +215,7 @@ final class VolcanoSigns {
         RandomSource rng = level.random;
         double size = Math.min(1.6, 0.5 + p.magnitude() / 30.0) * (0.7 + 0.5 * p.unrest()) * (p.plinian() ? 1.3 : 1);
         // Heard far off (the game holds the sound back by distance), felt near.
-        level.playLocalSound(sx, sy, sz, net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE, net.minecraft.sounds.SoundSource.BLOCKS,
+        level.playLocalSound(sx, sy, sz, net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE.value(), net.minecraft.sounds.SoundSource.BLOCKS,
                 (float) (24 * size), 0.55f + rng.nextFloat() * 0.1f, true);
         if (dist < 200) ClientShake.add((float) (0.6 * size * (1 - dist / 200)), 18, 2.0f);
         if (dist > drawn) return;

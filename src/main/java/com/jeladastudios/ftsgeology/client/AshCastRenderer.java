@@ -25,10 +25,10 @@ import java.util.UUID;
  * the volcanic ash's grain in a pale grey and no hurt flush. Its outer layers (a villager's clothes, a player's jacket)
  * come out as a thicker coat of ash. No new texture: the ash block's own.
  */
-@net.minecraftforge.fml.common.Mod.EventBusSubscriber(modid = GeysersMod.MODID, value = net.minecraftforge.api.distmarker.Dist.CLIENT)
+@net.neoforged.fml.common.EventBusSubscriber(modid = GeysersMod.MODID, value = net.neoforged.api.distmarker.Dist.CLIENT)
 public class AshCastRenderer extends EntityRenderer<AshCast> {
 
-    private static final ResourceLocation ASH = new ResourceLocation(GeysersMod.MODID, "textures/block/volcanic_ash.png");
+    private static final ResourceLocation ASH = ResourceLocation.fromNamespaceAndPath(GeysersMod.MODID, "textures/block/volcanic_ash.png");
 
     public AshCastRenderer(EntityRendererProvider.Context context) {
         super(context);
@@ -101,6 +101,8 @@ public class AshCastRenderer extends EntityRenderer<AshCast> {
         drawing = body;
         try {
             drawer.render(body, turn, 1.0f, own, ashen, light);
+            // The last vertex laid has no next one to end it: put into the ash's buffer here.
+            into.flush();
         } catch (RuntimeException | LinkageError e) {
             GeysersMod.LOGGER.warn("ash cast of {} not drawn: {}", cast.kind(), e.toString());
             cast.clientBody = Boolean.FALSE;
@@ -116,22 +118,19 @@ public class AshCastRenderer extends EntityRenderer<AshCast> {
     private static Entity drawing;
 
     /** A cast's body has no name over it: a dead player's would come out as a slab of ash. */
-    @net.minecraftforge.eventbus.api.SubscribeEvent
-    public static void noName(net.minecraftforge.client.event.RenderNameTagEvent event) {
-        if (drawing != null && event.getEntity() == drawing) event.setResult(net.minecraftforge.eventbus.api.Event.Result.DENY);
+    @net.neoforged.bus.api.SubscribeEvent
+    public static void noName(net.neoforged.neoforge.client.event.RenderNameTagEvent event) {
+        if (drawing != null && event.getEntity() == drawing) event.setCanRender(net.neoforged.neoforge.common.util.TriState.FALSE);
     }
 
     /** Takes what is drawn into it and draws nothing. */
     private static final VertexConsumer NONE = new VertexConsumer() {
-        public VertexConsumer vertex(double x, double y, double z) { return this; }
-        public VertexConsumer color(int r, int g, int b, int a) { return this; }
-        public VertexConsumer uv(float u, float v) { return this; }
-        public VertexConsumer overlayCoords(int u, int v) { return this; }
-        public VertexConsumer uv2(int u, int v) { return this; }
-        public VertexConsumer normal(float x, float y, float z) { return this; }
-        public void endVertex() {}
-        public void defaultColor(int r, int g, int b, int a) {}
-        public void unsetDefaultColor() {}
+        public VertexConsumer addVertex(float x, float y, float z) { return this; }
+        public VertexConsumer setColor(int r, int g, int b, int a) { return this; }
+        public VertexConsumer setUv(float u, float v) { return this; }
+        public VertexConsumer setUv1(int u, int v) { return this; }
+        public VertexConsumer setUv2(int u, int v) { return this; }
+        public VertexConsumer setNormal(float x, float y, float z) { return this; }
     };
 
     @Override
@@ -146,57 +145,28 @@ public class AshCastRenderer extends EntityRenderer<AshCast> {
     private static final class Ashen implements VertexConsumer {
         // A shade paler than the ash it lies on, as the casts of Pompeii stand out pale on the grey ground.
         private static final float R = 232 / 255f, G = 232 / 255f, B = 230 / 255f;
+        /** The same pale grey as one colour, each part cut to a byte as a colour given in parts is. */
+        private static final int COLOUR = net.minecraft.util.FastColor.ARGB32.color(255, (int) (R * 255.0F),
+                (int) (G * 255.0F), (int) (B * 255.0F));
         private static final int BRIGHT = 0xF000F0;
         private final VertexConsumer to;
         private float x, y, z, u, v, nx, ny = 1, nz;
         private int light = BRIGHT;
+        /** A vertex begun and not yet put into the ash's buffer. */
+        private boolean pending;
 
         Ashen(VertexConsumer to) {
             this.to = to;
         }
 
-        @Override
-        public VertexConsumer vertex(double x, double y, double z) {
-            this.x = (float) x;
-            this.y = (float) y;
-            this.z = (float) z;
-            return this;
-        }
-
-        @Override
-        public VertexConsumer color(int r, int g, int b, int a) {
-            return this;
-        }
-
-        @Override
-        public VertexConsumer uv(float u, float v) {
-            this.u = u;
-            this.v = v;
-            return this;
-        }
-
-        @Override
-        public VertexConsumer overlayCoords(int u, int v) {
-            return this;
-        }
-
-        @Override
-        public VertexConsumer uv2(int u, int v) {
-            this.light = u | v << 16;
-            return this;
-        }
-
-        @Override
-        public VertexConsumer normal(float x, float y, float z) {
-            this.nx = x;
-            this.ny = y;
-            this.nz = z;
-            return this;
-        }
-
-        @Override
-        public void endVertex() {
-            to.vertex(x, y, z, R, G, B, 1f, u, v, OverlayTexture.NO_OVERLAY, light, nx, ny, nz);
+        /**
+         * Puts the vertex being laid into the ash's buffer, whole. A vertex has no end of its own: it ends where the
+         * next one begins, and the last one where the body has been drawn.
+         */
+        void flush() {
+            if (!pending) return;
+            pending = false;
+            to.addVertex(x, y, z, COLOUR, u, v, OverlayTexture.NO_OVERLAY, light, nx, ny, nz);
             light = BRIGHT;
             nx = 0;
             ny = 1;
@@ -204,17 +174,51 @@ public class AshCastRenderer extends EntityRenderer<AshCast> {
         }
 
         @Override
-        public void vertex(float x, float y, float z, float red, float green, float blue, float alpha, float u, float v,
-                           int overlay, int light, float nx, float ny, float nz) {
-            to.vertex(x, y, z, R, G, B, 1f, u, v, OverlayTexture.NO_OVERLAY, light, nx, ny, nz);
+        public VertexConsumer addVertex(float x, float y, float z) {
+            flush();
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            pending = true;
+            return this;
         }
 
         @Override
-        public void defaultColor(int r, int g, int b, int a) {
+        public VertexConsumer setColor(int r, int g, int b, int a) {
+            return this;
         }
 
         @Override
-        public void unsetDefaultColor() {
+        public VertexConsumer setUv(float u, float v) {
+            this.u = u;
+            this.v = v;
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv1(int u, int v) {
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setUv2(int u, int v) {
+            this.light = u | v << 16;
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setNormal(float x, float y, float z) {
+            this.nx = x;
+            this.ny = y;
+            this.nz = z;
+            return this;
+        }
+
+        @Override
+        public void addVertex(float x, float y, float z, int colour, float u, float v, int overlay, int light,
+                              float nx, float ny, float nz) {
+            flush();
+            to.addVertex(x, y, z, COLOUR, u, v, OverlayTexture.NO_OVERLAY, light, nx, ny, nz);
         }
     }
 }

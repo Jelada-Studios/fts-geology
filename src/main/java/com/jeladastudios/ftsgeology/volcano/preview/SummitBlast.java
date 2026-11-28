@@ -272,10 +272,10 @@ public final class SummitBlast {
                 cells.add(m.asLong());
             }
         }
-        CompoundTag kept = core.saveWithoutMetadata();
+        CompoundTag kept = core.saveWithoutMetadata(level.registryAccess());
         for (long c : kept.getLongArray("MoltenCells")) cells.add(c);
         kept.putLongArray("MoltenCells", cells.toLongArray());
-        core.load(kept);
+        core.loadWithComponents(kept, level.registryAccess());
         core.setChanged();
         GeysersMod.LOGGER.info("Summit at {}, {}: its new crater's lava lake, {} cells at {}", b.x, b.z, cells.size(), line);
         return true;
@@ -431,9 +431,9 @@ public final class SummitBlast {
         for (int y = g; y > g - 96 && y > level.getMinBuildHeight(); y--) {
             var be = level.getBlockEntity(m.set(b.x, y, b.z));
             if (be instanceof com.jeladastudios.ftsgeology.blockentity.VolcanoCoreBlockEntity) {
-                CompoundTag kept = be.saveWithoutMetadata();
+                CompoundTag kept = be.saveWithoutMetadata(level.registryAccess());
                 if (keepCut(b, kept, null)) {
-                    be.load(kept);
+                    be.loadWithComponents(kept, level.registryAccess());
                     be.setChanged();
                 }
                 return;
@@ -479,7 +479,7 @@ public final class SummitBlast {
     private static void moveCore(ServerLevel level, Blown b, BlockPos from, BlockPos to) {
         var be = level.getBlockEntity(from);
         if (be == null) return;
-        CompoundTag kept = be.saveWithoutMetadata();
+        CompoundTag kept = be.saveWithoutMetadata(level.registryAccess());
         keepCut(b, kept, to.above());
         BlockState state = level.getBlockState(from);
         level.removeBlockEntity(from);
@@ -487,7 +487,7 @@ public final class SummitBlast {
         level.setBlock(to, state, Block.UPDATE_ALL);
         var moved = level.getBlockEntity(to);
         if (moved != null) {
-            moved.load(kept);
+            moved.loadWithComponents(kept, level.registryAccess());
             moved.setChanged();
         }
         level.setBlock(to.above(), Blocks.LAVA.defaultBlockState(), Block.UPDATE_ALL);
@@ -511,10 +511,10 @@ public final class SummitBlast {
         long reserved = Long.MIN_VALUE;
 
         static Store of(ServerLevel level) {
-            return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_blown_summits");
+            return level.getDataStorage().computeIfAbsent(new SavedData.Factory<>(Store::new, Store::load), "fts_geology_blown_summits");
         }
 
-        static Store load(CompoundTag tag) {
+        static Store load(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             Store s = new Store();
             for (Tag t : tag.getList("Summits", Tag.TAG_COMPOUND)) {
                 CompoundTag c = (CompoundTag) t;
@@ -537,7 +537,7 @@ public final class SummitBlast {
         }
 
         @Override
-        public CompoundTag save(CompoundTag tag) {
+        public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             ListTag list = new ListTag();
             for (Blown b : all) {
                 CompoundTag c = new CompoundTag();

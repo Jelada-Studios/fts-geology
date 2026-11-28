@@ -18,8 +18,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class LevelRendererAshCloudsMixin {
 
     @Inject(method = "renderClouds", at = @At("HEAD"), cancellable = true)
-    private void fts_geology$ashClouds(PoseStack pose, Matrix4f projection, float partial, double camX, double camY,
-                                       double camZ, CallbackInfo ci) {
+    private void fts_geology$ashClouds(PoseStack pose, Matrix4f frustum, Matrix4f projection, float partial,
+                                       double camX, double camY, double camZ, CallbackInfo ci) {
         if (ClientAshSky.hidesClouds(partial)) ci.cancel();
     }
 }

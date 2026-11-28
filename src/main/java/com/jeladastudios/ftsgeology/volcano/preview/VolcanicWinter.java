@@ -3,7 +3,6 @@ package com.jeladastudios.ftsgeology.volcano.preview;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.compat.SereneSeasons;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
-import com.jeladastudios.ftsgeology.network.ModNetwork;
 import com.jeladastudios.ftsgeology.network.VolcanicWinterPacket;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -24,16 +23,15 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.saveddata.SavedData;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent;
-import net.minecraftforge.event.level.BlockEvent;
-import net.minecraftforge.event.level.LevelEvent;
-import net.minecraftforge.event.server.ServerStoppedEvent;
-import net.minecraftforge.eventbus.api.Event;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.network.PacketDistributor;
+import net.neoforged.bus.api.EventPriority;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.entity.player.PlayerEvent;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.event.level.block.CropGrowEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -58,7 +56,7 @@ import java.util.Set;
  * It costs a distance and an exponential where the server reads a temperature or a crop is about to grow; nothing is
  * scanned. {@code /geology winter} shows it, and starts, ends and ages one for a test.
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+@EventBusSubscriber(modid = GeysersMod.MODID)
 public final class VolcanicWinter {
 
     private VolcanicWinter() {}
@@ -75,7 +73,7 @@ public final class VolcanicWinter {
         long thawUntil;
 
         @Override
-        public CompoundTag save(CompoundTag tag) {
+        public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             tag.putBoolean("Active", active);
             tag.putBoolean("Told", told);
             tag.putInt("X", x);
@@ -91,7 +89,7 @@ public final class VolcanicWinter {
             return tag;
         }
 
-        static Store load(CompoundTag tag) {
+        static Store load(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
             Store s = new Store();
             s.active = tag.getBoolean("Active");
             s.told = tag.getBoolean("Told");
@@ -113,7 +111,7 @@ public final class VolcanicWinter {
     private static long cropsSeen, cropsRefused, cropsSheltered;
 
     private static Store store(ServerLevel overworld) {
-        return overworld.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_volcanic_winter");
+        return overworld.getDataStorage().computeIfAbsent(new SavedData.Factory<>(Store::new, Store::load), "fts_geology_volcanic_winter");
     }
 
     /** One game year in ticks: Serene Seasons' where it keeps the seasons here, the config's days otherwise. */
@@ -228,11 +226,11 @@ public final class VolcanicWinter {
 
     private static void broadcast(ServerLevel level) {
         VolcanicWinterPacket p = packet(level);
-        for (ServerPlayer player : level.players()) ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), p);
+        for (ServerPlayer player : level.players()) PacketDistributor.sendToPlayer(player, p);
     }
 
     private static void sync(ServerPlayer player) {
-        ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet(player.serverLevel()));
+        PacketDistributor.sendToPlayer(player, packet(player.serverLevel()));
     }
 
     private static void tell(ServerLevel level, Component message) {
@@ -260,7 +258,7 @@ public final class VolcanicWinter {
         if (!(event.getLevel() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD) return;
         Set<Biome> skip = Collections.newSetFromMap(new IdentityHashMap<>());
         Registry<Biome> biomes = level.registryAccess().registryOrThrow(Registries.BIOME);
-        TagKey<Biome> left = TagKey.create(Registries.BIOME, new ResourceLocation("sereneseasons", "blacklisted_biomes"));
+        TagKey<Biome> left = TagKey.create(Registries.BIOME, ResourceLocation.fromNamespaceAndPath("sereneseasons", "blacklisted_biomes"));
         for (Holder<Biome> h : biomes.getTagOrEmpty(left)) skip.add(h.value());
         WinterGate.skip = skip;
         Store s = store(level);
@@ -281,16 +279,16 @@ public final class VolcanicWinter {
 
     /** Ahead of everything in a level's tick: whether the server's thread is in the overworld's, for {@link WinterGate}. */
     @SubscribeEvent(priority = EventPriority.HIGHEST)
-    public static void onLevelTickStart(TickEvent.LevelTickEvent event) {
-        if (event.phase != TickEvent.Phase.START || !(event.level instanceof ServerLevel level)) return;
+    public static void onLevelTickStart(LevelTickEvent.Pre event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
         WinterGate.serverThread = Thread.currentThread();
         WinterGate.overworldTick = level.dimension() == Level.OVERWORLD;
     }
 
     /** After everything in it: once a second the winter ages; once a minute the players are told how cold it is. */
     @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onLevelTickEnd(TickEvent.LevelTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
+    public static void onLevelTickEnd(LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
         WinterGate.overworldTick = false;
         if (level.dimension() != Level.OVERWORLD) return;
         long now = level.getGameTime();
@@ -325,9 +323,9 @@ public final class VolcanicWinter {
      * fts_geology:volcanic_fertile tag).
      */
     @SubscribeEvent(priority = EventPriority.LOWEST)
-    public static void onCropGrow(BlockEvent.CropGrowEvent.Pre event) {
+    public static void onCropGrow(CropGrowEvent.Pre event) {
         WinterGate.Snap s = WinterGate.server;
-        if (s == null || event.getResult() == Event.Result.DENY) return;
+        if (s == null || event.getResult() == CropGrowEvent.Pre.Result.DO_NOT_GROW) return;
         if (!(event.getLevel() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD) return;
         if (!com.jeladastudios.ftsgeology.hydrology.VolcanicSoil.fertile(event.getState())) return;
         BlockPos pos = event.getPos();
@@ -339,7 +337,7 @@ public final class VolcanicWinter {
             return;
         }
         if (pace < 1 && level.random.nextDouble() >= pace) {
-            event.setResult(Event.Result.DENY);
+            event.setResult(CropGrowEvent.Pre.Result.DO_NOT_GROW);
             cropsRefused++;
         }
     }
@@ -365,7 +363,7 @@ public final class VolcanicWinter {
     /** How far over a crop a pane of glass still makes a greenhouse of its bed (as Serene Seasons counts it). */
     private static final int GLASS_ABOVE = 16;
     private static final net.minecraft.tags.TagKey<Block> GREENHOUSE_GLASS = net.minecraft.tags.TagKey.create(
-            net.minecraft.core.registries.Registries.BLOCK, new net.minecraft.resources.ResourceLocation("sereneseasons", "greenhouse_glass"));
+            net.minecraft.core.registries.Registries.BLOCK, net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("sereneseasons", "greenhouse_glass"));
 
     /**
      * Whether a crop is kept from a volcanic winter's cold: under glass within sixteen blocks over it (Serene Seasons'
@@ -378,7 +376,7 @@ public final class VolcanicWinter {
         for (int dy = 1; dy <= GLASS_ABOVE; dy++) {
             net.minecraft.world.level.block.state.BlockState over = level.getBlockState(m.set(pos.getX(), pos.getY() + dy, pos.getZ()));
             if (over.isAir()) continue;
-            if (over.is(GREENHOUSE_GLASS) || over.is(net.minecraftforge.common.Tags.Blocks.GLASS)) return true;
+            if (over.is(GREENHOUSE_GLASS) || over.is(net.neoforged.neoforge.common.Tags.Blocks.GLASS_BLOCKS)) return true;
         }
         return false;
     }

@@ -2,7 +2,6 @@ package com.jeladastudios.ftsgeology.volcano.preview;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.network.CalderaGroundPacket;
-import com.jeladastudios.ftsgeology.network.ModNetwork;
 import com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld;
 import com.jeladastudios.ftsgeology.worldgen.terrain.RawGround;
 import net.minecraft.Util;
@@ -13,11 +12,11 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.RandomState;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.level.LevelEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.network.PacketDistributor;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.event.level.LevelEvent;
+import net.neoforged.neoforge.event.tick.LevelTickEvent;
+import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.Arrays;
 import java.util.HashMap;
@@ -51,7 +50,7 @@ import java.util.Map;
  * anyone who comes in after. Should the worker fail, the rest is worked out on the server's thread instead, never
  * more than {@link #BUDGET_NANOS} a tick.</p>
  */
-@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+@EventBusSubscriber(modid = GeysersMod.MODID)
 public final class CalderaGround {
 
     /** The near square: heights a side, and blocks between them. */
@@ -356,8 +355,8 @@ public final class CalderaGround {
     }
 
     @SubscribeEvent
-    public static void onLevelTick(TickEvent.LevelTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel)) return;
+    public static void onLevelTick(LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel)) return;
         long t0 = System.nanoTime();
         try {
             tick(event);
@@ -366,8 +365,8 @@ public final class CalderaGround {
         }
     }
 
-    private static void tick(TickEvent.LevelTickEvent event) {
-        if (!(event.level instanceof ServerLevel level)) return;
+    private static void tick(LevelTickEvent.Post event) {
+        if (!(event.getLevel() instanceof ServerLevel level)) return;
         Job job = JOBS.get(level);
         if (job == null) return;
         // The worker gave up: the rest a little at a time here.
@@ -389,7 +388,7 @@ public final class CalderaGround {
     }
 
     private static void send(ServerPlayer player, CalderaGroundPacket packet) {
-        ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+        PacketDistributor.sendToPlayer(player, packet);
     }
 
     @SubscribeEvent
