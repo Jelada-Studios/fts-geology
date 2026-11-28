@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "conditions": [
+    {
+      "type": "forge:mod_loaded",
+      "modid": "trials"
+    }
+  ],
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "trials:polished_tuff"
+    }
+  ],
+  "result": {
+    "item": "fts_geology:polished_tuff",
+    "count": 1
+  }
+}

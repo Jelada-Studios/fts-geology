@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "conditions": [
+    {
+      "type": "forge:mod_loaded",
+      "modid": "trials"
+    }
+  ],
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "fts_geology:tuff_bricks"
+    }
+  ],
+  "result": {
+    "item": "trials:tuff_bricks",
+    "count": 1
+  }
+}
