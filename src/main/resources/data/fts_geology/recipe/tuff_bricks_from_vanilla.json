@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "minecraft:tuff_bricks"
+    }
+  ],
+  "result": {
+    "id": "fts_geology:tuff_bricks",
+    "count": 1
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "building",
+  "ingredients": [
+    {
+      "item": "minecraft:polished_tuff"
+    }
+  ],
+  "result": {
+    "id": "fts_geology:polished_tuff",
+    "count": 1
+  }
+}
