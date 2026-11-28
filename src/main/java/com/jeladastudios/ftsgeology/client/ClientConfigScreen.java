@@ -18,7 +18,9 @@ import java.util.function.IntConsumer;
  * that takes effect at once and is kept in config/fts_geology-client.toml. Turning the river effects off is the first
  * thing to try on a machine where the rivers cost frames. The geysers' steam and the eruptions have a page each; the
  * eruptions' page is also opened by a key of its own (unbound until the player gives it one), for the middle of an
- * eruption.
+ * eruption. Under them a World settings button leads to the open world's own earthquake and volcano settings
+ * (WorldSettingsScreen); it works inside a singleplayer world only and is greyed out elsewhere, where the server's
+ * file holds them.
  */
 public final class ClientConfigScreen extends Screen {
 
@@ -89,6 +91,16 @@ public final class ClientConfigScreen extends Screen {
         addRenderableWidget(Button.builder(Component.translatable(PREFIX + "geysers"),
                         b -> minecraft.setScreen(new ClientConfigScreen(this, GEYSERS)))
                 .bounds(x + 160, y, 150, h).build());
+        y += gap;
+        // The world's own settings (WorldSettingsScreen): only inside a singleplayer world, greyed out elsewhere.
+        boolean world = WorldSettingsScreen.available(minecraft);
+        Button worldButton = Button.builder(Component.translatable(PREFIX + "world"),
+                        b -> minecraft.setScreen(new WorldSettingsScreen(this)))
+                .bounds(x, y, w, h).build();
+        worldButton.active = world;
+        worldButton.setTooltip(Tooltip.create(Component.translatable(PREFIX + (world ? "world.tooltip"
+                : "world.unavailable"))));
+        addRenderableWidget(worldButton);
         y += gap + 8;
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
                 .bounds(width / 2 - 100, Math.max(y, height - 28), 200, h).build());
