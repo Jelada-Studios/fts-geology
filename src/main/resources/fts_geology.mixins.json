@@ -53,6 +53,7 @@
         "GasFurnaceSmokeMixin",
     "ClientLevelAshSkyMixin",
     "LevelRendererAshCloudsMixin",
+    "ParticleEngineStateMixin",
     "CreateWorldReliefMixin"
   ],
   "server": [

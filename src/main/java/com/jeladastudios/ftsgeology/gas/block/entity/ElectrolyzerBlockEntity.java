@@ -160,7 +160,8 @@ public class ElectrolyzerBlockEntity extends GasMachineBlockEntity {
         h2.load(tag.getCompound("h2"));
         o2.load(tag.getCompound("o2"));
         energy.set(tag.getInt("energy"));
-        water.readFromNBT(registries, tag.getCompound("water"));
+        // ForgeSaves also reads a tank the Forge 1.20.1 build saved, which 1.21's readFromNBT reads as empty.
+        com.jeladastudios.ftsgeology.compat.ForgeSaves.readTank(water, tag.getCompound("water"), registries);
         waterDebt = tag.getDouble("waterDebt");
     }
 

@@ -4,8 +4,12 @@ package com.jeladastudios.ftsgeology.weather;
 import net.neoforged.fml.common.EventBusSubscriber;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.player.CanContinueSleepingEvent;
 import net.neoforged.neoforge.event.entity.player.CanPlayerSleepEvent;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -22,10 +26,27 @@ public final class StormSleep {
     /** How dark vanilla's sky has to be for a night: 4 and more of 11. */
     private static final int NIGHT = 4;
 
-    /** Going to bed by day under a storm dark enough for a night. */
+    /**
+     * Going to bed by day under a storm dark enough for a night. On Forge the storm only answered whether it was time to
+     * sleep, and vanilla then went on to look for monsters near the bed. NeoForge 1.21 has no such question: by day
+     * vanilla stops at "not possible now", before its monster test, so that test is run here again, as vanilla's own
+     * (16 by 10 by 16 blocks round the bed, creative players exempt), before the day is let pass.
+     */
     @SubscribeEvent
     public static void onTrySleep(CanPlayerSleepEvent event) {
-        if (event.getProblem() == Player.BedSleepingProblem.NOT_POSSIBLE_NOW && stormNight(event.getEntity())) event.setProblem(null);
+        if (event.getProblem() != Player.BedSleepingProblem.NOT_POSSIBLE_NOW || !stormNight(event.getEntity())) return;
+        ServerPlayer player = event.getEntity();
+        if (!player.isCreative()) {
+            Vec3 c = Vec3.atBottomCenterOf(event.getPos());
+            boolean unsafe = !player.level().getEntitiesOfClass(Monster.class,
+                    new AABB(c.x - 8.0, c.y - 5.0, c.z - 8.0, c.x + 8.0, c.y + 5.0, c.z + 8.0),
+                    m -> m.isPreventingPlayerRest(player)).isEmpty();
+            if (unsafe) {
+                event.setProblem(Player.BedSleepingProblem.NOT_SAFE);
+                return;
+            }
+        }
+        event.setProblem(null);
     }
 
     /** Sleeping on while it stays that dark. */

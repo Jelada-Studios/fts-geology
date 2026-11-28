@@ -56,8 +56,36 @@ public final class VolcanicParticles {
     private static boolean pushed;
     private static float fogStart, fogEnd;
 
-    /** Puts the game's fog back after the particles are drawn: 1.21's render types have no end to do it in. */
+    /**
+     * Whether {@code ParticleEngineStateMixin} has run at least once, and whether it has been said that it has not.
+     * The engine always draws its particles before the {@code AFTER_PARTICLES} stage, so if the hook is in place it has
+     * run by the first time that stage calls {@link #restoreFog}.
+     */
+    private static boolean engineHook, engineHookMissingLogged;
+
+    /**
+     * Puts the fog and the depth mask back inside the particle engine, before each render type begins and when the
+     * engine is done (called by {@code ParticleEngineStateMixin}). Forge 1.20.1 did this in each type's {@code end()};
+     * 1.21's render types have none, so the state the far particles and the steam set would otherwise carry into every
+     * type drawn after them.
+     */
+    public static void restoreInEngine() {
+        engineHook = true;
+        restoreFog();
+        GeothermalParticles.restoreDepth();
+    }
+
+    /**
+     * Puts the game's fog back after the particles are drawn: 1.21's render types have no end to do it in. Called by the
+     * particle engine hook between render types, and after the particle stage as a safety net for when the hook is
+     * missing, which it then says once in the log.
+     */
     public static void restoreFog() {
+        if (!engineHook && !engineHookMissingLogged) {
+            engineHookMissingLogged = true;
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.warn("Particle engine hook did not apply; far fog and steam"
+                    + " depth are put back only after the particle stage, so other particles may draw with them");
+        }
         if (!pushed) return;
         pushed = false;
         com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(fogStart);

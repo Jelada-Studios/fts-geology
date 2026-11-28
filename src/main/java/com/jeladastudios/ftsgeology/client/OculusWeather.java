@@ -30,7 +30,8 @@ final class OculusWeather {
         Object irisApi = null;
         Method inUse = null;
         Api api = null;
-        if (ModList.get().isLoaded("oculus")) {
+        // On NeoForge 1.21 Iris itself runs under its own mod id "iris"; Oculus is the Forge 1.20.1 name.
+        if (ModList.get().isLoaded("oculus") || ModList.get().isLoaded("iris")) {
             try {
                 Class<?> apiClass = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
                 irisApi = apiClass.getMethod("getInstance").invoke(null);

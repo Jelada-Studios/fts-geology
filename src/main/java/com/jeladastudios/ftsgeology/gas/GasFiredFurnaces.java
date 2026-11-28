@@ -83,8 +83,12 @@ public final class GasFiredFurnaces {
         }
     }
 
+    /**
+     * A chunk comes into a player's view: the gas-fired furnaces in it. The Sent event on NeoForge 1.21, which fires
+     * once the chunk has gone out to the client; its Watch event fires before that, where Forge 1.20.1's came after.
+     */
     @SubscribeEvent
-    public static void onWatch(ChunkWatchEvent.Watch event) {
+    public static void onWatch(ChunkWatchEvent.Sent event) {
         Long2LongOpenHashMap fired = FIRED.get(event.getLevel().dimension());
         if (fired == null || fired.isEmpty()) return;
         ChunkPos cp = event.getPos();

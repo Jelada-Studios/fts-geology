@@ -268,6 +268,7 @@ public class WellPumpBlockEntity extends BlockEntity {
     protected void loadAdditional(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         energy.set(tag.getInt("Energy"));
-        tank.readFromNBT(registries, tag.getCompound("Tank"));
+        // ForgeSaves also reads a tank the Forge 1.20.1 build saved, which 1.21's readFromNBT reads as empty.
+        com.jeladastudios.ftsgeology.compat.ForgeSaves.readTank(tank, tag.getCompound("Tank"), registries);
     }
 }

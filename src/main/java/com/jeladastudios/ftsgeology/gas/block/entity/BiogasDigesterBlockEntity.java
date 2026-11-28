@@ -147,7 +147,8 @@ public class BiogasDigesterBlockEntity extends GasMachineBlockEntity {
     @Override
     protected void loadAdditional(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        items.deserializeNBT(registries, tag.getCompound("items"));
+        // ForgeSaves brings items the Forge 1.20.1 build saved up to the 1.21 form, which deserializeNBT needs.
+        items.deserializeNBT(registries, com.jeladastudios.ftsgeology.compat.ForgeSaves.upgradeItems(tag.getCompound("items")));
         out.load(tag.getCompound("gas"));
         pending = tag.getDouble("pending");
         feedTimer = tag.getInt("feed");

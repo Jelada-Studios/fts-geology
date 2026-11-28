@@ -885,9 +885,13 @@ public final class SoilWater {
         return (byte) (wet | kind << 4 | (c.pond[i] > PUDDLE ? 64 : 0));
     }
 
-    /** A player starts watching a chunk: how wet its ground is, and how dry its grass looks if it looks dry at all. */
+    /**
+     * A player starts watching a chunk: how wet its ground is, and how dry its grass looks if it looks dry at all. On
+     * NeoForge 1.21 this is the Sent event, fired once the chunk itself has gone out to the client; its Watch event
+     * fires before that, where Forge 1.20.1's Watch came after.
+     */
     @SubscribeEvent
-    public static void onWatch(net.neoforged.neoforge.event.level.ChunkWatchEvent.Watch event) {
+    public static void onWatch(net.neoforged.neoforge.event.level.ChunkWatchEvent.Sent event) {
         ServerLevel level = event.getLevel();
         if (!enabled(level)) return;
         ChunkPos p = event.getPos();

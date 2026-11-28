@@ -272,7 +272,8 @@ public class WellheadBlockEntity extends BlockEntity {
     @Override
     protected void loadAdditional(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        tank.readFromNBT(registries, tag.getCompound("Tank"));
+        // ForgeSaves also reads a tank the Forge 1.20.1 build saved, which 1.21's readFromNBT reads as empty.
+        com.jeladastudios.ftsgeology.compat.ForgeSaves.readTank(tank, tag.getCompound("Tank"), registries);
         gas.load(tag.getCompound("Gas"));
     }
 }

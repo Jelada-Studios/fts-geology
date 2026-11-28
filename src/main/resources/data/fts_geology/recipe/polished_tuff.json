@@ -2,11 +2,7 @@
   "type": "minecraft:crafting_shaped",
   "neoforge:conditions": [
     {
-      "type": "neoforge:not",
-      "value": {
-        "type": "neoforge:mod_loaded",
-        "modid": "trials"
-      }
+      "type": "neoforge:false"
     }
   ],
   "category": "building",

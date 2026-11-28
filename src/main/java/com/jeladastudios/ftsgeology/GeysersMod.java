@@ -328,12 +328,11 @@ public class GeysersMod {
 
     /** Tuff and pumice cut to build with, and Roman concrete with its mix: in the building tab only, not the natural one. */
     private void acceptRomanBuilding(BuildCreativeModeTabContentsEvent event) {
-        // With Trials (the 1.21 tuff blocks brought back) its own polished tuff and tuff bricks are the ones made, and
-        // ours have no recipe there: kept out of the tab so the two look-alikes do not stand side by side.
-        if (!net.neoforged.fml.ModList.get().isLoaded("trials")) {
-            event.accept(ModItems.POLISHED_TUFF.get());
-            event.accept(ModItems.TUFF_BRICKS.get());
-        }
+        // On Forge 1.20.1 our polished tuff and tuff bricks stand in for the 1.21 blocks, and step aside when Trials
+        // brings those back. 1.21 has them itself, with the same recipes, so here it is always the Trials case: ours
+        // have no recipe (the five tuff recipe files carry a neoforge:false condition) and stay out of the tab, so
+        // the two look-alikes do not stand side by side. The blocks and items stay registered, so worlds and stacks
+        // saved with them still load.
         event.accept(ModItems.PUMICE_BLOCK.get());
         event.accept(ModItems.ROMAN_CONCRETE_MIX.get());
         event.accept(ModItems.ROMAN_CONCRETE.get());
