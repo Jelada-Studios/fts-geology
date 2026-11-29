@@ -141,9 +141,9 @@ public class VolcanicAshBlock extends Block {
     /**
      * Ash wears away. Tephra lying in the open is washed off by the rain and blown about by the wind within months of
      * an eruption; what is left is worked into the soil, and the grass comes up through it. Here it goes a layer at a
-     * time where the sky is open over it -- about a layer a game day, twice as fast in the rain, a little faster on an
-     * edge the wind gets at -- so a dusting is gone in a day or two and a deep bed lasts a week or more. Ash under a
-     * roof or under more ash stays.
+     * time where the sky is open over it -- with the default {@code ashWeathering} of 0.2 about a layer every five game
+     * days, twice as fast in the rain, a little faster on an edge the wind gets at -- so a dusting is gone in about five
+     * days and a full block of ash lasts forty or so. Ash under a roof or under more ash stays.
      */
     @Override
     public boolean isRandomlyTicking(BlockState state) {
