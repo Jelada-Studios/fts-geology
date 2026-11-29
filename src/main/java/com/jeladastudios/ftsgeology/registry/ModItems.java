@@ -383,10 +383,10 @@ public final class ModItems {
     public static final DeferredHolder<Item, Item> RAIN_GAUGE = described("rain_gauge", ModBlocks.RAIN_GAUGE, 2);
     public static final DeferredHolder<Item, Item> THERMOMETER = describedWall("thermometer", ModBlocks.THERMOMETER, ModBlocks.WALL_THERMOMETER, 2);
     public static final DeferredHolder<Item, Item> SOIL_PROBE = described("soil_probe", ModBlocks.SOIL_PROBE, 2);
-    public static final DeferredHolder<Item, Item> TILTMETER = described("tiltmeter", ModBlocks.TILTMETER, 2);
-    public static final DeferredHolder<Item, Item> GPS_STATION = described("gps_station", ModBlocks.GPS_STATION, 2);
-    public static final DeferredHolder<Item, Item> GAS_METER = described("gas_meter", ModBlocks.GAS_METER, 2);
-    public static final DeferredHolder<Item, Item> WEATHER_TERMINAL = described("weather_terminal", ModBlocks.WEATHER_TERMINAL, 3);
+    public static final DeferredHolder<Item, Item> TILTMETER = described("tiltmeter", ModBlocks.TILTMETER, 3);
+    public static final DeferredHolder<Item, Item> GPS_STATION = described("gps_station", ModBlocks.GPS_STATION, 3);
+    public static final DeferredHolder<Item, Item> GAS_METER = described("gas_meter", ModBlocks.GAS_METER, 3);
+    public static final DeferredHolder<Item, Item> WEATHER_TERMINAL = described("weather_terminal", ModBlocks.WEATHER_TERMINAL, 4);
 
     private static DeferredHolder<Item, Item> described(String name, DeferredHolder<net.minecraft.world.level.block.Block, net.minecraft.world.level.block.Block> block, int lines) {
         return ITEMS.register(name, () -> new com.jeladastudios.ftsgeology.item.DescribedBlockItem(block.get(), new Item.Properties(), lines));

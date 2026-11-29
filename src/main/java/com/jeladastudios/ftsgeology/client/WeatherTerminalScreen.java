@@ -19,9 +19,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * A weather station terminal's screen, drawn in code: four pages -- the readings now, the day's record in charts, the
- * forecast for the days ahead, and the advice for the fields. It asks the server for the station's latest every two
- * seconds while it is open (see {@link TerminalRequestPacket}).
+ * A weather station terminal's screen, drawn in code: the readings now, the day's record in charts, the forecast for
+ * the days ahead, the advice for the fields, the network's stations, and the volcano observatory's instruments within
+ * reach with their day's record and the alert. It asks the server for the station's latest every two seconds while it
+ * is open (see {@link TerminalRequestPacket}); a station opened from afar shows the same pages, live or as it last read.
  */
 public class WeatherTerminalScreen extends Screen {
 
@@ -30,11 +31,19 @@ public class WeatherTerminalScreen extends Screen {
             DIM = 0xFF87A2AE, FAINT = 0xFF4A5F69, PRESSURE = 0xFF8ECAE6, TEMP = 0xFFF4A261, HUMID = 0xFF90BE6D, WIND = 0xFFBDB2FF,
             RAIN = 0xFF4EA8DE, WARN = 0xFFE76F51, GOOD = 0xFF2A9D8F, SUN = 0xFFFFD166, CLOUD = 0xFFC9D6DC, DARK_CLOUD = 0xFF6C7A82;
     /** The degree sign and the long dash, from their code points: the sources are compiled as ASCII. */
-    private static final String DEG = String.valueOf((char) 0xB0), DASH = String.valueOf((char) 0x2014);
-    private static final String[] TABS = {"now", "charts", "forecast", "fields", "stations"};
-    private static final int TAB_W = 58, TAB_STEP = 61;
-    /** The page the network's stations are on, and the height of a row of their list. */
-    private static final int STATIONS = 4, ROW = 11;
+    private static final String DEG = String.valueOf((char) 0xB0), DASH = String.valueOf((char) 0x2014),
+            MICRO = String.valueOf((char) 0xB5);
+    /** The observatory's colours: the tiltmeter's, the GPS station's and the gas meter's. */
+    private static final int TILT_INK = 0xFFE9C46A, GPS_INK = 0xFF9AD1D4, GAS_INK = 0xFFD4E157;
+    /**
+     * The pages, in the order of their tabs. The volcano page comes last so that the numbers a command opens a page by
+     * (0 to 4) stay what they were; it is always there, and says what to set up where nothing is.
+     */
+    private static final String[] TABS = {"now", "charts", "forecast", "fields", "stations", "volcano"};
+    /** The page the network's stations are on, the volcano page, and the height of a row of the stations' list. */
+    private static final int STATIONS = 4, VOLCANO = 5, ROW = 11;
+    /** Where each tab starts and how wide it is: each as wide as its label and an even share of the room left. */
+    private final int[] tabX = new int[TABS.length], tabW = new int[TABS.length];
 
     private final BlockPos pos;
     private CompoundTag data;
@@ -71,6 +80,7 @@ public class WeatherTerminalScreen extends Screen {
     protected void init() {
         left = (width - W) / 2;
         top = (height - H) / 2;
+        layTabs();
         // On the page of stations: the box to rename this one at the station itself, or the way back from afar.
         String typed = nameBox != null ? nameBox.getValue() : null;
         int by = top + H - 22;
@@ -90,6 +100,26 @@ public class WeatherTerminalScreen extends Screen {
             b.setMessage(orderLabel());
         }).bounds(orderX(ow), by - 1, ow, 14).build());
         showWidgets();
+    }
+
+    /**
+     * The tabs along the top: each label's own width and an even share of what is left of the row, so that a long
+     * label (the stations', in Turkish) fits beside short ones. Should the labels ever not fit at all, the tabs are of
+     * one width and the labels cut short.
+     */
+    private void layTabs() {
+        int gap = 3, row = W - 16, n = TABS.length, labels = 0;
+        int[] lw = new int[n];
+        for (int i = 0; i < n; i++) {
+            lw[i] = font.width(Component.translatable("gui.fts_geology.terminal.tab." + TABS[i]));
+            labels += lw[i];
+        }
+        int spare = row - gap * (n - 1) - labels, x = left + 8;
+        for (int i = 0; i < n; i++) {
+            tabW[i] = spare >= 0 ? lw[i] + spare / n + (i < spare % n ? 1 : 0) : (row - gap * (n - 1)) / n;
+            tabX[i] = x;
+            x += tabW[i] + gap;
+        }
     }
 
     /** Where the order button goes: at the right, clear of the name box's Save button where there is one. */
@@ -140,7 +170,7 @@ public class WeatherTerminalScreen extends Screen {
         return false;
     }
 
-    /** The pages from the keyboard too: 1 to 5, or the arrow keys; Enter in the name box renames the station. */
+    /** The pages from the keyboard too: 1 to 6, or the arrow keys; Enter in the name box renames the station. */
     @Override
     public boolean keyPressed(int key, int scan, int modifiers) {
         if (nameBox != null && nameBox.isFocused() && tab == STATIONS) {
@@ -150,7 +180,7 @@ public class WeatherTerminalScreen extends Screen {
             }
             if (key != 256) return nameBox.keyPressed(key, scan, modifiers);
         }
-        if (key >= 49 && key <= 53) {
+        if (key >= 49 && key < 49 + TABS.length) {
             tab = key - 49;
             showWidgets();
             return true;
@@ -171,8 +201,8 @@ public class WeatherTerminalScreen extends Screen {
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
         for (int i = 0; i < TABS.length; i++) {
-            int x = left + 8 + i * TAB_STEP;
-            if (mx >= x && mx < x + TAB_W && my >= top + 20 && my < top + 34) {
+            int x = tabX[i];
+            if (mx >= x && mx < x + tabW[i] && my >= top + 20 && my < top + 34) {
                 tab = i;
                 showWidgets();
                 click();
@@ -231,11 +261,11 @@ public class WeatherTerminalScreen extends Screen {
         g.drawString(font, font.plainSubstrByWidth(heading.getString(), W - 24 - font.width(clock)), left + 8, top + 5, TEXT, false);
         g.drawString(font, clock, left + W - 8 - font.width(clock), top + 5, DIM, false);
         for (int i = 0; i < TABS.length; i++) {
-            int x = left + 8 + i * TAB_STEP;
-            boolean on = i == tab, hover = mx >= x && mx < x + TAB_W && my >= top + 20 && my < top + 34;
-            g.fill(x, top + 20, x + TAB_W, top + 34, on ? BORDER : hover ? 0xFF2B4652 : PANEL);
-            Component label = Component.translatable("gui.fts_geology.terminal.tab." + TABS[i]);
-            g.drawString(font, label, x + (TAB_W - font.width(label)) / 2, top + 23, on ? TEXT : DIM, false);
+            int x = tabX[i], tw = tabW[i];
+            boolean on = i == tab, hover = mx >= x && mx < x + tw && my >= top + 20 && my < top + 34;
+            g.fill(x, top + 20, x + tw, top + 34, on ? BORDER : hover ? 0xFF2B4652 : PANEL);
+            String label = font.plainSubstrByWidth(Component.translatable("gui.fts_geology.terminal.tab." + TABS[i]).getString(), tw - 2);
+            g.drawString(font, label, x + (tw - font.width(label)) / 2, top + 23, on ? TEXT : DIM, false);
         }
         int cx = left + 8, cy = top + 40, cw = W - 16, ch = H - 48;
         g.fill(cx, cy, cx + cw, cy + ch, PANEL);
@@ -247,6 +277,7 @@ public class WeatherTerminalScreen extends Screen {
                 case 1 -> charts(g, cx, cy, cw, ch);
                 case 2 -> forecast(g, cx, cy, cw, ch);
                 case 3 -> fields(g, cx, cy, cw, ch);
+                case VOLCANO -> volcano(g, cx, cy, cw, ch);
                 default -> stations(g, cx, cy, cw, ch, mx, my);
             }
         }
@@ -621,6 +652,147 @@ public class WeatherTerminalScreen extends Screen {
         }
     }
 
+    // === The volcano observatory =============================================
+
+    /** The observatory's instruments, in the order of the page's cards. */
+    private static final WeatherInstrumentBlock.Instrument[] OBSERVATORY = {WeatherInstrumentBlock.Instrument.TILTMETER,
+            WeatherInstrumentBlock.Instrument.GPS, WeatherInstrumentBlock.Instrument.GAS_METER};
+
+    /**
+     * The volcano page: the alert across the top, then a card for each of the tiltmeter, the GPS station and the gas
+     * meter -- what it reads now and a small chart of its day's record, with how far that moved in the day (warm where
+     * it rose, as a waking volcano's readings do). The GPS station's plate motion has no chart: the plates stand still in
+     * play. With none of the three within reach, what to set up and where.
+     */
+    private void volcano(GuiGraphics g, int x, int y, int w, int h) {
+        CompoundTag v = data.getCompound("Volcano"), hist = data.getCompound("History");
+        int has = data.getInt("Has");
+        boolean any = false;
+        for (WeatherInstrumentBlock.Instrument in : OBSERVATORY) any |= (has & (1 << in.ordinal())) != 0;
+        if (!any) {
+            text(g, Component.translatable("gui.fts_geology.terminal.volcano.none"), x + 8, y + 10, w - 16, DIM);
+            return;
+        }
+        String alert = v.getString("Alert");
+        int ac = alertColour(alert);
+        g.fill(x + 4, y + 4, x + w - 4, y + 18, 0xFF223440);
+        g.fill(x + 4, y + 4, x + 8, y + 18, ac);
+        if (!alert.isEmpty()) {
+            g.drawString(font, font.plainSubstrByWidth(Component.translatable("message.fts_geology.alert." + alert).getString(), w - 20),
+                    x + 12, y + 7, ac, false);
+        }
+        int tw = (w - 16) / 3, ty = y + 22, th = h - 26;
+        for (int i = 0; i < OBSERVATORY.length; i++) {
+            WeatherInstrumentBlock.Instrument in = OBSERVATORY[i];
+            int tx = x + 4 + i * (tw + 4);
+            boolean on = (has & (1 << in.ordinal())) != 0;
+            g.fill(tx, ty, tx + tw, ty + th, 0xFF223440);
+            frame(g, tx, ty, tw, th, on ? colorOf(in) & 0x80FFFFFF : FAINT);
+            String block = in == WeatherInstrumentBlock.Instrument.GPS ? "gps_station" : in.key();
+            g.drawString(font, font.plainSubstrByWidth(Component.translatable("block.fts_geology." + block).getString(), tw - 8),
+                    tx + 5, ty + 4, on ? DIM : FAINT, false);
+            if (!on) {
+                g.drawString(font, Component.translatable("gui.fts_geology.terminal.missing"), tx + 5, ty + th - 13, FAINT, false);
+                continue;
+            }
+            String big, unit;
+            Component sub, second = null;
+            int sy = ty + 60, sh = th - 64;
+            switch (in) {
+                case TILTMETER -> {
+                    float t = v.getFloat("Tilt");
+                    big = String.format(Locale.ROOT, t >= 10 ? "%.0f" : "%.1f", t);
+                    unit = MICRO + "rad";
+                    sub = Component.translatable("gui.fts_geology.terminal.volcano.toward");
+                    second = Component.empty().append(compassName(v.getFloat("TiltToward")))
+                            .append(String.format(Locale.ROOT, " %.0f", v.getFloat("TiltToward")) + DEG);
+                    spark(g, tx + 4, sy, tw - 8, sh, hist, "TILT", null, 1f, false, colorOf(in), "%+.1f", MICRO + "rad", 0.5f);
+                }
+                case GPS -> {
+                    big = String.format(Locale.ROOT, "%.0f", v.getFloat("Drift"));
+                    unit = Component.translatable("gui.fts_geology.terminal.volcano.mm_year").getString();
+                    sub = Component.translatable("gui.fts_geology.terminal.volcano.drift", compassName(v.getFloat("DriftToward")));
+                    second = Component.translatable("gui.fts_geology.terminal.volcano.uplift", String.format(Locale.ROOT, "%+.0f", v.getFloat("Uplift")));
+                    spark(g, tx + 4, sy, tw - 8, sh, hist, "UPLIFT", null, 2f, true, colorOf(in), "%+.0f", "cm", 1f);
+                }
+                default -> {
+                    big = String.format(Locale.ROOT, "%.0f", v.getFloat("CO2"));
+                    unit = "ppm";
+                    sub = Component.translatable("gui.fts_geology.terminal.volcano.co2");
+                    second = Component.literal(String.format(Locale.ROOT, "SO2 %.1f ppm", v.getFloat("SO2")));
+                    int half = (sh - 4) / 2;
+                    spark(g, tx + 4, sy, tw - 8, half, hist, "CO2", "CO2", 40f, true, colorOf(in), "%+.0f", "ppm", 20f);
+                    spark(g, tx + 4, sy + half + 4, tw - 8, half, hist, "SO2", "SO2", 1f, true, SUN, "%+.1f", "ppm", 0.2f);
+                }
+            }
+            g.pose().pushPose();
+            g.pose().translate(tx + 5, ty + 16, 0);
+            g.pose().scale(2f, 2f, 1f);
+            g.drawString(font, big, 0, 0, colorOf(in), false);
+            g.pose().popPose();
+            g.drawString(font, font.plainSubstrByWidth(unit, Math.max(0, tw - 10 - font.width(big) * 2)), tx + 7 + font.width(big) * 2, ty + 23, DIM, false);
+            g.drawString(font, font.plainSubstrByWidth(sub.getString(), tw - 8), tx + 5, ty + 36, DIM, false);
+            if (second != null) g.drawString(font, font.plainSubstrByWidth(second.getString(), tw - 8), tx + 5, ty + 47, TEXT, false);
+        }
+    }
+
+    /**
+     * A small chart of one series' day, as {@link com.jeladastudios.ftsgeology.instrument.DayTrend} reads it, and under
+     * it how far it moved in the day: warm where it rose by {@code steady} or more, cool where it fell, dim where it held.
+     * A scale never narrower than {@code minSpan} keeps a quiet instrument's noise a flat line. Two charts on one card
+     * carry a {@code label} in the corner to tell them apart.
+     */
+    private void spark(GuiGraphics g, int x, int y, int w, int h, CompoundTag hist, String series, @org.jetbrains.annotations.Nullable String label,
+                       float minSpan, boolean fromZero, int colour, String change, String unit, float steady) {
+        ListTag l = hist.getList(series, Tag.TAG_FLOAT);
+        float[] v = new float[l.size()];
+        for (int i = 0; i < v.length; i++) v[i] = l.getFloat(i);
+        com.jeladastudios.ftsgeology.instrument.DayTrend trend = com.jeladastudios.ftsgeology.instrument.DayTrend.of(v);
+        int ph = h - 11;
+        g.fill(x, y, x + w, y + ph, 0xFF18252D);
+        if (label != null) g.drawString(font, label, x + w - font.width(label) - 2, y + 2, FAINT, false);
+        float[] scale = trend.scale(minSpan, fromZero);
+        if (scale == null) {
+            g.drawString(font, font.plainSubstrByWidth(Component.translatable("gui.fts_geology.terminal.volcano.recording").getString(), w - 4),
+                    x + 3, y + ph / 2 - 4, FAINT, false);
+            return;
+        }
+        float lo = scale[0], hi = scale[1], step = w / (float) Math.max(1, v.length - 1);
+        float prevX = Float.NaN, prevY = Float.NaN;
+        for (int i = 0; i < v.length; i++) {
+            if (Float.isNaN(v[i])) {
+                prevX = Float.NaN;
+                continue;
+            }
+            float vx = x + i * step, vy = y + ph - 2 - (v[i] - lo) / (hi - lo) * (ph - 3);
+            if (!Float.isNaN(prevX)) line(g, prevX, prevY, vx, vy, colour);
+            else g.fill((int) vx, (int) vy, (int) vx + 1, (int) vy + 2, colour);
+            prevX = vx;
+            prevY = vy;
+        }
+        String dir = trend.direction(steady);
+        float c = trend.change();
+        String moved = Float.isNaN(c) ? DASH : String.format(Locale.ROOT, change, c) + " " + unit;
+        int col = "rising".equals(dir) ? WARN : "falling".equals(dir) ? GOOD : DIM;
+        g.drawString(font, font.plainSubstrByWidth(Component.translatable("gui.fts_geology.terminal.volcano.change", moved).getString(), w),
+                x, y + ph + 2, col, false);
+    }
+
+    /** The alert's colour: green, yellow, orange, red; dim for none. */
+    private static int alertColour(String alert) {
+        return switch (alert) {
+            case "green" -> 0xFF6CC47A;
+            case "yellow" -> SUN;
+            case "orange" -> TEMP;
+            case "red" -> WARN;
+            default -> DIM;
+        };
+    }
+
+    private static Component compassName(float degrees) {
+        return Component.translatable("message.fts_geology.compass." + WeatherInstrumentBlock.compass(degrees));
+    }
+
     // === Drawing ===========================================================
 
     /** A small picture of a stretch's weather: sun or moon, cloud, rain, a downpour, thunder. */
@@ -684,7 +856,9 @@ public class WeatherTerminalScreen extends Screen {
             case ANEMOMETER -> WIND;
             case RAIN_GAUGE -> RAIN;
             case SOIL_PROBE -> GOOD;
-            case TILTMETER, GPS, GAS_METER -> DIM;
+            case TILTMETER -> TILT_INK;
+            case GPS -> GPS_INK;
+            case GAS_METER -> GAS_INK;
         };
     }
 

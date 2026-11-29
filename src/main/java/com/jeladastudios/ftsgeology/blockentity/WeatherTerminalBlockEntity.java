@@ -3,7 +3,9 @@ package com.jeladastudios.ftsgeology.blockentity;
 import com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock;
 import com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock.Instrument;
 import com.jeladastudios.ftsgeology.hydrology.SoilWater;
+import com.jeladastudios.ftsgeology.instrument.Observatory;
 import com.jeladastudios.ftsgeology.registry.ModBlockEntities;
+import com.jeladastudios.ftsgeology.volcano.VolcanoUnrest;
 import com.jeladastudios.ftsgeology.weather.Meteorology;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -24,6 +26,11 @@ import java.util.Map;
  * read every half hour for a day, and works out the forecast and the advice for the fields. What it can tell depends on
  * what it has: without a barometer no forecast at all, with a barometer alone a short, rough one, and with the wind,
  * the humidity and the temperature as well the days ahead; the fields' advice wants a soil probe.
+ *
+ * <p>A volcano observatory's instruments within reach are read too, in the same look round: the nearest tiltmeter, GPS
+ * station and gas meter, what they read now and the alert (see {@link Observatory}), and their day's record beside the
+ * weather's. They are part of what the terminal shows, so the network keeps them with the rest, and a terminal set on a
+ * volcano's flank is watched from any other: live while its chunk is loaded, else as it last read.</p>
  */
 public class WeatherTerminalBlockEntity extends BlockEntity {
 
@@ -32,10 +39,21 @@ public class WeatherTerminalBlockEntity extends BlockEntity {
     /** Game ticks in half an hour. */
     private static final int HALF_HOUR = 500;
 
-    public enum Series { PRESSURE, TEMPERATURE, HUMIDITY, WIND, RAIN }
+    /**
+     * The day's records: the weather's, then the observatory's -- the tilt in microradians, how far the ground has risen
+     * under the GPS station in centimetres, and the gas meter's carbon dioxide and sulphur dioxide in parts per million.
+     * Each is saved under its name, so a terminal saved before a series was added loads with that one blank.
+     */
+    public enum Series { PRESSURE, TEMPERATURE, HUMIDITY, WIND, RAIN, TILT, UPLIFT, CO2, SO2 }
 
     private final float[][] history = new float[Series.values().length][SLOTS];
     private long lastSlot = Long.MIN_VALUE;
+    /**
+     * The GPS station's plate motion, worked out once for where it stands: the plates do not move in play, and the
+     * plate reading is the costly part of it. Not saved; worked out again after a load or when the station is moved.
+     */
+    private BlockPos driftAt;
+    private double[] drift;
 
     public WeatherTerminalBlockEntity(BlockPos pos, BlockState state) {
         super(ModBlockEntities.WEATHER_TERMINAL.get(), pos, state);
@@ -65,11 +83,13 @@ public class WeatherTerminalBlockEntity extends BlockEntity {
             }
         }
         be.lastSlot = slot;
-        be.record(sl);
+        // One look round for both the record and what the network keeps.
+        Map<Instrument, BlockPos> at = be.instruments(sl);
+        be.record(sl, at);
         be.setChanged();
         // On the network: what it shows now, for whoever opens it from another terminal while it is not loaded.
         com.jeladastudios.ftsgeology.instrument.StationNetwork.present(sl, pos, com.jeladastudios.ftsgeology.instrument.StationNetwork.Kind.TERMINAL);
-        com.jeladastudios.ftsgeology.instrument.StationNetwork.shown(sl, pos, be.data(sl));
+        com.jeladastudios.ftsgeology.instrument.StationNetwork.shown(sl, pos, be.data(sl, at));
     }
 
     /** The instruments within reach, the nearest of each kind. */
@@ -93,23 +113,76 @@ public class WeatherTerminalBlockEntity extends BlockEntity {
         return found;
     }
 
-    private void record(ServerLevel level) {
-        Map<Instrument, BlockPos> at = instruments(level);
+    private void record(ServerLevel level, Map<Instrument, BlockPos> at) {
         BlockPos p;
         if ((p = at.get(Instrument.BAROMETER)) != null) history[Series.PRESSURE.ordinal()][SLOTS - 1] = (float) Meteorology.seaLevelPressure(level, p);
         if ((p = at.get(Instrument.THERMOMETER)) != null) history[Series.TEMPERATURE.ordinal()][SLOTS - 1] = (float) Meteorology.temperature(level, p);
         if ((p = at.get(Instrument.HYGROMETER)) != null) history[Series.HUMIDITY.ordinal()][SLOTS - 1] = (float) (Meteorology.humidity(level, p) * 100);
         if ((p = at.get(Instrument.ANEMOMETER)) != null) history[Series.WIND.ordinal()][SLOTS - 1] = (float) Meteorology.knots(Meteorology.wind(level, p)[0]);
         if ((p = at.get(Instrument.RAIN_GAUGE)) != null) history[Series.RAIN.ordinal()][SLOTS - 1] = (float) (Meteorology.rainRate(level, p) * 0.5);
+        if ((p = at.get(Instrument.TILTMETER)) != null) history[Series.TILT.ordinal()][SLOTS - 1] = (float) Observatory.tilt(level, p)[0];
+        if ((p = at.get(Instrument.GPS)) != null) history[Series.UPLIFT.ordinal()][SLOTS - 1] = (float) uplift(level, p);
+        if ((p = at.get(Instrument.GAS_METER)) != null) {
+            double[] g = Observatory.gas(level, p);
+            history[Series.CO2.ordinal()][SLOTS - 1] = (float) g[0];
+            history[Series.SO2.ordinal()][SLOTS - 1] = (float) g[1];
+        }
+    }
+
+    /** How far a restless volcano has lifted the ground under the GPS station, in centimetres: as the station reads it. */
+    private static double uplift(ServerLevel level, BlockPos p) {
+        VolcanoUnrest.Restless r = VolcanoUnrest.nearest(level, p.getX(), p.getZ());
+        return r == null ? 0 : VolcanoUnrest.swellCm(r, p.getX(), p.getZ());
+    }
+
+    /**
+     * The volcano page's readings now, from the observatory's instruments within reach: the tilt and the bearing it
+     * rises toward, the plate's motion and its bearing and the ground's rise under the GPS station, the gas meter's CO2
+     * and SO2, and the alert where any of them is (read at the first of them, as each reads it at itself). Empty with
+     * none of them.
+     */
+    private CompoundTag volcano(ServerLevel level, Map<Instrument, BlockPos> at) {
+        CompoundTag v = new CompoundTag();
+        BlockPos p, first = null;
+        if ((p = at.get(Instrument.TILTMETER)) != null) {
+            double[] t = Observatory.tilt(level, p);
+            v.putFloat("Tilt", (float) t[0]);
+            v.putFloat("TiltToward", (float) t[1]);
+            first = p;
+        }
+        if ((p = at.get(Instrument.GPS)) != null) {
+            if (drift == null || !p.equals(driftAt)) {
+                double[] g = Observatory.gps(level, p);
+                drift = new double[]{g[0], g[1]};
+                driftAt = p;
+            }
+            v.putFloat("Drift", (float) drift[0]);
+            v.putFloat("DriftToward", (float) drift[1]);
+            v.putFloat("Uplift", (float) uplift(level, p));
+            if (first == null) first = p;
+        }
+        if ((p = at.get(Instrument.GAS_METER)) != null) {
+            double[] g = Observatory.gas(level, p);
+            v.putFloat("CO2", (float) g[0]);
+            v.putFloat("SO2", (float) g[1]);
+            if (first == null) first = p;
+        }
+        if (first != null) v.putString("Alert", Observatory.alert(level, first).name().toLowerCase(Locale.ROOT));
+        return v;
     }
 
     /**
      * Everything the terminal's screen shows: the instruments it has, their readings now, the day's record, the
-     * forecast and the advice for the fields.
+     * forecast and the advice for the fields; and under "Volcano" the observatory's readings and alert, their records in
+     * "History" with the weather's.
      */
     public CompoundTag data(ServerLevel level) {
+        return data(level, instruments(level));
+    }
+
+    /** As {@link #data(ServerLevel)}, from the instruments already found round it. */
+    private CompoundTag data(ServerLevel level, Map<Instrument, BlockPos> at) {
         CompoundTag t = new CompoundTag();
-        Map<Instrument, BlockPos> at = instruments(level);
         int has = 0;
         for (Instrument i : at.keySet()) has |= 1 << i.ordinal();
         t.putInt("Has", has);
@@ -144,6 +217,7 @@ public class WeatherTerminalBlockEntity extends BlockEntity {
             }
         }
         t.put("Now", now);
+        t.put("Volcano", volcano(level, at));
         CompoundTag hist = new CompoundTag();
         for (Series s : Series.values()) {
             ListTag l = new ListTag();
