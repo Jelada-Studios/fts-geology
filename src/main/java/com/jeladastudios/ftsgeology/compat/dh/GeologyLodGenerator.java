@@ -195,7 +195,9 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
         int y = minY;
         y = span(out, y, top - TerrainMap.SOIL + 1, "minecraft:stone", biome, 0, resolveBlock);
         y = span(out, y, top, soil, biome, 0, resolveBlock);
-        y = span(out, y, top + 1, surface, biome, 0, resolveBlock);
+        // The ground's own light is the light over its top face: full in the open, less under water.
+        int ground = wet ? DhSkyLight.ground(clamp((int) water) - (top + 1)) : SKY;
+        y = span(out, y, top + 1, surface, biome, ground, resolveBlock);
         if (wet) {
             y = span(out, y, clamp((int) water), tile.liquid(k), biome, SKY, resolveBlock);
         } else {
@@ -209,9 +211,10 @@ final class GeologyLodGenerator implements IDhApiWorldGenerator {
     }
 
     /**
-     * Adds the span from {@code from} up to {@code to} (exclusive), and returns where the next one starts. What stands
-     * open to the sky is given full sky light: left dark for Distant Horizons to light, the edges between areas it had
-     * not yet lit came out as black stripes across the land.
+     * Adds the span from {@code from} up to {@code to} (exclusive), and returns where the next one starts. A span's
+     * light is the light over its top face ({@link DhSkyLight}): what stands open to the sky, the ground under it
+     * included, is given full sky light. Left dark for Distant Horizons to light, the edges between areas it had not
+     * yet lit came out as black stripes across the land, and the coarse far land, which it never lights again, black.
      */
     private int span(List<DhApiTerrainDataPoint> out, int from, int to, String block, IDhApiBiomeWrapper biome, int sky, java.util.function.Function<String, IDhApiBlockStateWrapper> resolveBlock) {
         to = Math.min(to, maxY);
