@@ -381,10 +381,10 @@ public final class ModItems {
     public static final RegistryObject<Item> RAIN_GAUGE = described("rain_gauge", ModBlocks.RAIN_GAUGE, 2);
     public static final RegistryObject<Item> THERMOMETER = describedWall("thermometer", ModBlocks.THERMOMETER, ModBlocks.WALL_THERMOMETER, 2);
     public static final RegistryObject<Item> SOIL_PROBE = described("soil_probe", ModBlocks.SOIL_PROBE, 2);
-    public static final RegistryObject<Item> TILTMETER = described("tiltmeter", ModBlocks.TILTMETER, 2);
-    public static final RegistryObject<Item> GPS_STATION = described("gps_station", ModBlocks.GPS_STATION, 2);
-    public static final RegistryObject<Item> GAS_METER = described("gas_meter", ModBlocks.GAS_METER, 2);
-    public static final RegistryObject<Item> WEATHER_TERMINAL = described("weather_terminal", ModBlocks.WEATHER_TERMINAL, 3);
+    public static final RegistryObject<Item> TILTMETER = described("tiltmeter", ModBlocks.TILTMETER, 3);
+    public static final RegistryObject<Item> GPS_STATION = described("gps_station", ModBlocks.GPS_STATION, 3);
+    public static final RegistryObject<Item> GAS_METER = described("gas_meter", ModBlocks.GAS_METER, 3);
+    public static final RegistryObject<Item> WEATHER_TERMINAL = described("weather_terminal", ModBlocks.WEATHER_TERMINAL, 4);
 
     private static RegistryObject<Item> described(String name, RegistryObject<net.minecraft.world.level.block.Block> block, int lines) {
         return ITEMS.register(name, () -> new com.jeladastudios.ftsgeology.item.DescribedBlockItem(block.get(), new Item.Properties(), lines));

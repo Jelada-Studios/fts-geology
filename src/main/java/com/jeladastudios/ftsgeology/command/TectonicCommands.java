@@ -471,12 +471,12 @@ public final class TectonicCommands {
                         .then(Commands.literal("station")
                                 .then(Commands.literal("open").then(Commands.argument("pos", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
                                         .executes(ctx -> openStation(ctx, null, 0))
-                                        .then(Commands.argument("tab", IntegerArgumentType.integer(0, 4))
+                                        .then(Commands.argument("tab", IntegerArgumentType.integer(0, 5))
                                                 .executes(ctx -> openStation(ctx, null, IntegerArgumentType.getInteger(ctx, "tab"))))))
                                 .then(Commands.literal("view").then(Commands.argument("via", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
                                         .then(Commands.argument("pos", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
                                                 .executes(ctx -> openStation(ctx, net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(ctx, "via"), 0))
-                                                .then(Commands.argument("tab", IntegerArgumentType.integer(0, 4))
+                                                .then(Commands.argument("tab", IntegerArgumentType.integer(0, 5))
                                                         .executes(ctx -> openStation(ctx, net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(ctx, "via"),
                                                                 IntegerArgumentType.getInteger(ctx, "tab")))))))
                                 // A terminal read as text, for a console: the instruments it finds and what they read now.
@@ -740,8 +740,10 @@ public final class TectonicCommands {
             sb.append(' ').append(e.getKey().key()).append('@').append(e.getValue().toShortString().replace(" ", ""))
                     .append('(').append(net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(level.getBlockState(e.getValue()).getBlock()).getPath()).append(')');
         }
-        net.minecraft.nbt.CompoundTag now = be.data(level).getCompound("Now");
-        sb.append(" now=").append(now);
+        net.minecraft.nbt.CompoundTag shown = be.data(level);
+        sb.append(" now=").append(shown.getCompound("Now"));
+        // The volcano page's readings and alert, where an observatory instrument is within reach.
+        if (!shown.getCompound("Volcano").isEmpty()) sb.append(" volcano=").append(shown.getCompound("Volcano"));
         ctx.getSource().sendSuccess(() -> Component.literal(sb.toString()).withStyle(ChatFormatting.AQUA), true);
         return 1;
     }
