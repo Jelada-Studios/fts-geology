@@ -48,12 +48,32 @@ public final class DhTerrain {
             if (!GeyserConfig.DH_TERRAIN.get() || !Level.OVERWORLD.equals(level.dimension()) || !GeologyWorld.isOwn(level)) {
                 return;
             }
+            // Distant Horizons before 3.3 has no way to say how far along a column is; the generator would fail on its
+            // first column and leave the far land empty. There its own generator is left to do the work.
+            if (!columnsWithStep()) {
+                GeysersMod.LOGGER.warn("Distant Horizons: this version is older than the far terrain needs (3.3 or later); "
+                        + "it generates the far land its own way");
+                return;
+            }
             var result = DhApi.worldGenOverrides.registerWorldGeneratorOverride(wrapper, new GeologyLodGenerator(wrapper, level));
             if (!result.success) {
                 GeysersMod.LOGGER.warn("Distant Horizons: generator registration failed for {}: {}", level.dimension().location(), result.message);
                 return;
             }
             GeysersMod.LOGGER.info("Distant Horizons: far terrain of {} from the plate model", level.dimension().location());
+        }
+
+        /** Whether Distant Horizons' data source takes a column with its generation step, as 3.3 and later do. */
+        private static boolean columnsWithStep() {
+            try {
+                com.seibel.distanthorizons.api.objects.data.IDhApiFullDataSource.class.getMethod("setApiDataPointColumn",
+                        int.class, int.class,
+                        com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiWorldGenerationStep.class,
+                        java.util.List.class);
+                return true;
+            } catch (ReflectiveOperationException | LinkageError e) {
+                return false;
+            }
         }
     }
 
