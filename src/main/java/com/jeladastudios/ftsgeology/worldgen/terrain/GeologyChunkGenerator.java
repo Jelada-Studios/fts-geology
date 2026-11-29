@@ -74,6 +74,34 @@ public class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
     }
 
     /**
+     * The animals a new chunk is made with, as the game's own generator places them, but chosen by the biome on the
+     * ground rather than the biome at the top of the world.
+     *
+     * <p>The game reads the biome for this one block under the build limit. In the mod's tall worlds the biome source
+     * belts the land by height, and that high up every column is the snowfield, whose only animal is the goat: a
+     * new relief world was made with goats on the lowland grass and almost no sheep, cows, pigs or chickens, which
+     * came only slowly afterwards from the game's natural spawning. Here the biome is read at the chunk corner's
+     * ground, from the heightmap the chunk already holds at this step (no block read, no neighbour chunk), never
+     * under sea level. Everything else is the game's: the same switch, the same seed, the same spawner. No block
+     * changes, so a world opened with this generates the same ground as before.</p>
+     */
+    @Override
+    public void spawnOriginalMobs(net.minecraft.server.level.WorldGenRegion region) {
+        if (generatorSettings().value().disableMobGeneration()) return;
+        net.minecraft.world.level.ChunkPos chunk = region.getCenter();
+        int x = chunk.getMinBlockX(), z = chunk.getMinBlockZ();
+        int ground = region.getChunk(chunk.x, chunk.z)
+                .getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, x & 15, z & 15) + 1;
+        int y = Math.max(getSeaLevel(), Math.min(region.getMaxBuildHeight() - 1, ground + 1));
+        Holder<net.minecraft.world.level.biome.Biome> biome = region.getBiome(chunk.getWorldPosition().atY(y));
+        net.minecraft.world.level.levelgen.WorldgenRandom random = new net.minecraft.world.level.levelgen.WorldgenRandom(
+                new net.minecraft.world.level.levelgen.LegacyRandomSource(
+                        net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()));
+        random.setDecorationSeed(region.getSeed(), x, z);
+        net.minecraft.world.level.NaturalSpawner.spawnMobsForChunkGeneration(region, biome, chunk, random);
+    }
+
+    /**
      * Set up as the world opens, before a chunk or a biome is asked for: the river network is handed this generator
      * here, to read the sea off the terrain ({@link RawGround#wet}).
      */
