@@ -80,18 +80,21 @@ public class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
      * <p>The game reads the biome for this one block under the build limit. In the mod's tall worlds the biome source
      * belts the land by height, and that high up every column is the snowfield, whose only animal is the goat: a
      * new relief world was made with goats on the lowland grass and almost no sheep, cows, pigs or chickens, which
-     * came only slowly afterwards from the game's natural spawning. Here the biome is read at the chunk corner's
-     * ground, from the heightmap the chunk already holds at this step (no block read, no neighbour chunk), never
-     * under sea level. Everything else is the game's: the same switch, the same seed, the same spawner. No block
-     * changes, so a world opened with this generates the same ground as before.</p>
+     * came only slowly afterwards from the game's natural spawning. Here the biome is read just over the chunk
+     * corner's ground, never under sea level. The ground is the generator's own, before caves and ravines cut it: the
+     * chunk's heightmap follows the carvers down, and read on the floor of a ravine the biome could be a cave's, with
+     * no animals at all; a chunk saved half made has lost that heightmap too, and would build it again from its
+     * treetops. Everything else is the game's: the same switch, the same seed, the same spawner. No block changes,
+     * so a world opened with this generates the same ground as before.</p>
      */
     @Override
     public void spawnOriginalMobs(net.minecraft.server.level.WorldGenRegion region) {
         if (generatorSettings().value().disableMobGeneration()) return;
         net.minecraft.world.level.ChunkPos chunk = region.getCenter();
         int x = chunk.getMinBlockX(), z = chunk.getMinBlockZ();
-        int ground = region.getChunk(chunk.x, chunk.z)
-                .getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, x & 15, z & 15) + 1;
+        // The first open block over the ground, as the generator makes it.
+        int ground = getBaseHeight(x, z, net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, region,
+                region.getLevel().getChunkSource().randomState());
         int y = Math.max(getSeaLevel(), Math.min(region.getMaxBuildHeight() - 1, ground + 1));
         Holder<net.minecraft.world.level.biome.Biome> biome = region.getBiome(chunk.getWorldPosition().atY(y));
         net.minecraft.world.level.levelgen.WorldgenRandom random = new net.minecraft.world.level.levelgen.WorldgenRandom(
