@@ -66,4 +66,14 @@ public record DayTrend(float lo, float hi, float first, float last, int count) {
         }
         return new float[]{bottom, top};
     }
+
+    /**
+     * A day's change as text: in the series' own format, but whole numbers from a hundred up, so that it fits the
+     * card's foot in every language, and never a minus sign on a change that rounds to nothing.
+     */
+    public static String changeText(String format, float c) {
+        String f = Math.abs(c) >= 100 ? "%+.0f" : format;
+        String s = String.format(java.util.Locale.ROOT, f, c);
+        return s.matches("[-+]0(\\.0+)?") ? s.substring(1) : s;
+    }
 }

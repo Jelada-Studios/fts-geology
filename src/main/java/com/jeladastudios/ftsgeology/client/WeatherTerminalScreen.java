@@ -714,9 +714,14 @@ public class WeatherTerminalScreen extends Screen {
                     float t = v.getFloat("Tilt");
                     big = String.format(Locale.ROOT, t >= 10 ? "%.0f" : "%.1f", t);
                     unit = MICRO + "rad";
-                    sub = Component.translatable("gui.fts_geology.terminal.volcano.toward");
-                    second = Component.empty().append(compassName(v.getFloat("TiltToward")))
-                            .append(String.format(Locale.ROOT, " %.0f", v.getFloat("TiltToward")) + DEG);
+                    // Under a microradian it is only the earth tide rocking the ground: no way it rises toward.
+                    if (t < 1f) {
+                        sub = Component.translatable("gui.fts_geology.terminal.volcano.level");
+                    } else {
+                        sub = Component.translatable("gui.fts_geology.terminal.volcano.toward");
+                        second = Component.empty().append(compassName(v.getFloat("TiltToward")))
+                                .append(String.format(Locale.ROOT, " %.0f", v.getFloat("TiltToward")) + DEG);
+                    }
                     spark(g, tx + 4, sy, tw - 8, sh, hist, "TILT", null, 1f, false, colorOf(in), "%+.1f", MICRO + "rad", 0.5f);
                 }
                 case GPS -> {
@@ -761,7 +766,6 @@ public class WeatherTerminalScreen extends Screen {
         com.jeladastudios.ftsgeology.instrument.DayTrend trend = com.jeladastudios.ftsgeology.instrument.DayTrend.of(v);
         int ph = h - 11;
         g.fill(x, y, x + w, y + ph, 0xFF18252D);
-        if (label != null) g.drawString(font, label, x + w - font.width(label) - 2, y + 2, FAINT, false);
         float[] scale = trend.scale(minSpan, fromZero);
         if (scale == null) {
             g.drawString(font, font.plainSubstrByWidth(Component.translatable("gui.fts_geology.terminal.volcano.recording").getString(), w - 4),
@@ -781,9 +785,16 @@ public class WeatherTerminalScreen extends Screen {
             prevX = vx;
             prevY = vy;
         }
+        // The label goes on over the line, on a patch of the chart's own ground, so a series climbing to the corner
+        // does not run through it.
+        if (label != null) {
+            int lx = x + w - font.width(label) - 2;
+            g.fill(lx - 1, y + 1, x + w, y + 11, 0xFF18252D);
+            g.drawString(font, label, lx, y + 2, FAINT, false);
+        }
         String dir = trend.direction(steady);
         float c = trend.change();
-        String moved = Float.isNaN(c) ? DASH : String.format(Locale.ROOT, change, c) + " " + unit;
+        String moved = Float.isNaN(c) ? DASH : com.jeladastudios.ftsgeology.instrument.DayTrend.changeText(change, c) + " " + unit;
         int col = "rising".equals(dir) ? WARN : "falling".equals(dir) ? GOOD : DIM;
         g.drawString(font, font.plainSubstrByWidth(Component.translatable("gui.fts_geology.terminal.volcano.change", moved).getString(), w),
                 x, y + ph + 2, col, false);

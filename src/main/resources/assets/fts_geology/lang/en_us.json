@@ -1213,6 +1213,7 @@
   "gui.fts_geology.terminal.tab.volcano": "Volcano",
   "gui.fts_geology.terminal.volcano.none": "No volcano instruments within 12 blocks of this terminal. Set a tiltmeter, a GPS station or a gas meter within 12 blocks and this page reads them, with a day's record and the volcano alert. Any terminal on the network opens this one, so a station on a volcano's flank can be watched from home.",
   "gui.fts_geology.terminal.volcano.toward": "rising toward",
+  "gui.fts_geology.terminal.volcano.level": "level ground",
   "gui.fts_geology.terminal.volcano.mm_year": "mm/yr",
   "gui.fts_geology.terminal.volcano.drift": "plate: %s",
   "gui.fts_geology.terminal.volcano.uplift": "ground %s cm",
