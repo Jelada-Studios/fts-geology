@@ -61,4 +61,13 @@ class DayTrendTest {
         // No SO2 all day: nought to the least span, the line along the bottom.
         assertArrayEquals(new float[]{0f, 1f}, DayTrend.of(new float[]{0, 0, 0}).scale(1f, true), 1e-6f);
     }
+
+    @Test
+    void changeTextIsShortAndNeverMinusZero() {
+        assertEquals("+0.4", DayTrend.changeText("%+.1f", 0.4f));
+        assertEquals("0.0", DayTrend.changeText("%+.1f", -0.01f));
+        assertEquals("0", DayTrend.changeText("%+.0f", -0.2f));
+        assertEquals("+467", DayTrend.changeText("%+.1f", 467.3f));
+        assertEquals("-2979", DayTrend.changeText("%+.0f", -2979f));
+    }
 }

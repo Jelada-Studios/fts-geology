@@ -1205,6 +1205,7 @@
   "gui.fts_geology.terminal.tab.volcano": "Volkan",
   "gui.fts_geology.terminal.volcano.none": "Bu terminalin 12 blok çevresinde volkan aleti yok. 12 blok içine bir eğim ölçer, bir GPS istasyonu ya da bir gaz ölçer koy: bu sayfa onları okur, bir günlük kaydını ve volkan uyarı düzeyini gösterir. Ağdaki her terminal bu terminali açabilir; böylece bir volkanın yamacındaki istasyonu evden izleyebilirsin.",
   "gui.fts_geology.terminal.volcano.toward": "yükseldiği yön",
+  "gui.fts_geology.terminal.volcano.level": "yer düz",
   "gui.fts_geology.terminal.volcano.mm_year": "mm/yıl",
   "gui.fts_geology.terminal.volcano.drift": "levha: %s",
   "gui.fts_geology.terminal.volcano.uplift": "zemin %s cm",
