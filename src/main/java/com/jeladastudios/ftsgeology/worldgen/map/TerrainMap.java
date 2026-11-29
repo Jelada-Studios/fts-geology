@@ -15,6 +15,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.dimension.DimensionType;
@@ -314,6 +315,12 @@ public final class TerrainMap {
         } else if (biome.is(BiomeTags.IS_BADLANDS)) {
             surface = "minecraft:terracotta";
             soil = "minecraft:terracotta";
+        } else if (biome.is(Biomes.MANGROVE_SWAMP)) {
+            // Mud under a close canopy, as the chunks build it: drawn as bare grass, the far mangroves were a flat
+            // olive field (the swamp's own grass colour) beside the real ones' dark trees.
+            surface = "minecraft:mud";
+            soil = "minecraft:mud";
+            cover = belt.isEmpty() ? canopy(biome, x, z) : beltCanopy(belt, x, z);
         } else {
             surface = "minecraft:grass_block";
             cover = belt.isEmpty() ? canopy(biome, x, z) : beltCanopy(belt, x, z);
@@ -365,7 +372,13 @@ public final class TerrainMap {
     private static String canopy(Holder<Biome> biome, int x, int z) {
         double cover;
         String leaves;
-        if (biome.is(BiomeTags.IS_JUNGLE)) {
+        if (biome.is(Biomes.MANGROVE_SWAMP)) {
+            cover = 0.7;
+            leaves = "minecraft:mangrove_leaves";
+        } else if (biome.is(Tags.Biomes.IS_SWAMP)) {
+            cover = 0.25;
+            leaves = "minecraft:oak_leaves";
+        } else if (biome.is(BiomeTags.IS_JUNGLE)) {
             cover = 0.9;
             leaves = "minecraft:jungle_leaves";
         } else if (biome.is(BiomeTags.IS_TAIGA)) {
