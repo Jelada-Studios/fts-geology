@@ -664,6 +664,15 @@ public class WeatherTerminalScreen extends Screen {
      * it rose, as a waking volcano's readings do). The GPS station's plate motion has no chart: the plates stand still in
      * play. With none of the three within reach, what to set up and where.
      */
+    /** The key of an observatory instrument's main reading in the terminal's volcano data. */
+    private static String readingKey(WeatherInstrumentBlock.Instrument in) {
+        return switch (in) {
+            case TILTMETER -> "Tilt";
+            case GPS -> "Drift";
+            default -> "CO2";
+        };
+    }
+
     private void volcano(GuiGraphics g, int x, int y, int w, int h) {
         CompoundTag v = data.getCompound("Volcano"), hist = data.getCompound("History");
         int has = data.getInt("Has");
@@ -685,7 +694,9 @@ public class WeatherTerminalScreen extends Screen {
         for (int i = 0; i < OBSERVATORY.length; i++) {
             WeatherInstrumentBlock.Instrument in = OBSERVATORY[i];
             int tx = x + 4 + i * (tw + 4);
-            boolean on = (has & (1 << in.ordinal())) != 0;
+            // A station's copy kept by an older version has the instrument but none of its readings: shown as not
+            // connected rather than as a row of zeros that look read.
+            boolean on = (has & (1 << in.ordinal())) != 0 && v.contains(readingKey(in));
             g.fill(tx, ty, tx + tw, ty + th, 0xFF223440);
             frame(g, tx, ty, tw, th, on ? colorOf(in) & 0x80FFFFFF : FAINT);
             String block = in == WeatherInstrumentBlock.Instrument.GPS ? "gps_station" : in.key();
