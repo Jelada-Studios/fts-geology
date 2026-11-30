@@ -307,6 +307,10 @@ public final class VolcanoEruption {
             // Thrown where nothing moves, it would hang in the air over the crater: none is thrown there.
             if (!level.isPositionEntityTicking(from)) return;
             FallingBlockEntity bomb = FallingBlockEntity.fall(level, from, Blocks.BASALT.defaultBlockState());
+            // Where it cannot lie as a block (on a slab, in deep snow, past the falling block's time) it shatters: it
+            // came back as an item, and an eruption's hundreds of bombs left the flanks strewn with them. On ash it
+            // sinks in and lies there (AshPlacing).
+            bomb.dropItem = false;
             bomb.setDeltaMovement(new Vec3(dx * push, rise, dz * push));
             bomb.setHurtsEntities(3.0f, 12);
             bomb.hurtMarked = true;
