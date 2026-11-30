@@ -114,14 +114,19 @@ public class VolcanicAshBlock extends Block {
                 : Blocks.AIR.defaultBlockState();
     }
 
-    /** More ash onto ash deepens it, up to a full block. */
+    /**
+     * More ash onto ash deepens it, up to a full block. A falling block landing in the ash -- a volcano's bomb on the
+     * ash of its own eruption -- takes its place rather than coming back as an item (AshPlacing). The game asks for a
+     * falling block with a directional context and nothing in hand. A directional context is not asked whether it
+     * replaces the block clicked: it answers by asking this block again.
+     */
     @Override
     public boolean canBeReplaced(BlockState state, BlockPlaceContext ctx) {
-        int layers = state.getValue(LAYERS);
-        if (ctx.getItemInHand().is(asItem()) && layers < 8) {
-            return ctx.replacingClickedOnBlock() ? ctx.getClickedFace() == Direction.UP : true;
-        }
-        return layers == 1;
+        boolean directional = ctx instanceof net.minecraft.world.item.context.DirectionalPlaceContext;
+        boolean ash = ctx.getItemInHand().is(asItem());
+        boolean clickedOnIt = ash && !directional && ctx.replacingClickedOnBlock();
+        return AshPlacing.replaceable(state.getValue(LAYERS), ash, clickedOnIt, ctx.getClickedFace() == Direction.UP,
+                directional && ctx.getItemInHand().isEmpty());
     }
 
     @Override
