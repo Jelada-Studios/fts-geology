@@ -53,6 +53,21 @@ public final class RawGround {
             ? h.function().value()
             : f instanceof DensityFunctions.MarkerOrMarked m ? m.wrapped() : f;
 
+    /**
+     * A function with {@link #BARE} applied, or the function as it is where another mod has compiled the router into
+     * classes of its own that will not have their caches taken off: C2ME's density function compiler throws on a visitor
+     * that unwraps its cache nodes (GitHub #11). Its markers then only pass their value through, as vanilla's do.
+     */
+    private static DensityFunction bare(DensityFunction f) {
+        try {
+            return f.mapAll(BARE);
+        } catch (ClassCastException e) {
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.warn("The terrain function is compiled by another mod ({}): it is read as it is",
+                    f.getClass().getName());
+            return f;
+        }
+    }
+
     /** The ground as the river network reads it. */
     private static final DrainageLattice.Ground GROUND = new DrainageLattice.Ground() {
         @Override
@@ -121,7 +136,7 @@ public final class RawGround {
         if (offset != null) return;
         synchronized (RawGround.class) {
             if (offset != null) return;
-            offset = wired.mapAll(BARE);
+            offset = bare(wired);
         }
         // Switched off, the network never opens: no channel is cut into the offset, no cave is pushed away from one
         // and no water is laid. Half a river is worse than none.
@@ -140,7 +155,7 @@ public final class RawGround {
         columnHeight = LevelHeightAccessor.create(COLUMN_FROM, COLUMN_HEIGHT);
         columnState = state;
         columns = generator;
-        terrain = state.router().finalDensity().mapAll(BARE);
+        terrain = bare(state.router().finalDensity());
         WET.clear();
         FLOOR.clear();
     }
