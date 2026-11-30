@@ -904,9 +904,13 @@ public final class WorldgenRevision {
     static void open(MinecraftServer server) {
         if (!server.getWorldData().overworldData().isInitialized()) {
             set(CURRENT, ABSENT.clone());
-            RiverSystem.set(RiverSystem.forNewWorld());
+            RiverSystem.set(RiverSystem.forNewWorld(TerrainContext.isRelief(server)));
             GeysersMod.LOGGER.info("A new world, made with worldgen revision {} and {} rivers", revision,
-                    RiverSystem.current() == RiverSystem.Kind.STREAMS ? "Streams Reflowing's" : "the mod's own");
+                    switch (RiverSystem.current()) {
+                        case STREAMS -> "Streams Reflowing's";
+                        case DYNAMIC_WATERS -> "Dynamic Waters'";
+                        default -> "the mod's own";
+                    });
             return;
         }
         int r = 0;

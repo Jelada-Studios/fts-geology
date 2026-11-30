@@ -106,7 +106,7 @@ public final class TerrainContext {
     }
 
     /** Whether the overworld about to be made is the relief world (round 167). */
-    private static boolean isRelief(net.minecraft.server.MinecraftServer server) {
+    static boolean isRelief(net.minecraft.server.MinecraftServer server) {
         net.minecraft.world.level.dimension.LevelStem stem = server.registryAccess()
                 .registryOrThrow(net.minecraft.core.registries.Registries.LEVEL_STEM)
                 .get(net.minecraft.world.level.dimension.LevelStem.OVERWORLD);
