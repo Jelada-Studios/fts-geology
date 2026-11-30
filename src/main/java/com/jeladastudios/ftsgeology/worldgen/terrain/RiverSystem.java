@@ -72,10 +72,23 @@ public final class RiverSystem {
     static Kind forNewWorld(boolean relief) {
         Kind c = chosen;
         chosen = null;
-        if (!relief && dynamicWatersLoaded()) return Kind.DYNAMIC_WATERS;
-        if (!streamsLoaded()) return Kind.OURS;
-        if (c != null) return c;
-        return GeyserConfig.NEW_WORLD_RIVERS.get();
+        boolean dynamic = !relief && dynamicWatersLoaded();
+        boolean streams = streamsLoaded();
+        return pick(relief, dynamic, streams, c, dynamic || !streams ? null : GeyserConfig.NEW_WORLD_RIVERS.get());
+    }
+
+    /**
+     * Whose rivers a new world gets ({@link #forNewWorld}), from whether it is a relief world, whether Dynamic Waters
+     * and Streams are installed, what the screen chose (null when it was not asked) and the server config. Dynamic
+     * Waters' rivers come only from Dynamic Waters being there in a world of the older types: asked for anywhere else,
+     * by the screen or the config, the world would have had no river water at all, so it gets Streams' (with Streams)
+     * or the mod's own instead.
+     */
+    static Kind pick(boolean relief, boolean dynamicWaters, boolean streams, Kind chosen, Kind configured) {
+        if (!relief && dynamicWaters) return Kind.DYNAMIC_WATERS;
+        if (!streams) return Kind.OURS;
+        Kind k = chosen != null ? chosen : configured;
+        return k == null || k == Kind.DYNAMIC_WATERS ? Kind.STREAMS : k;
     }
 
     static void set(Kind kind) {

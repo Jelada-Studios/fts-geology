@@ -1816,8 +1816,11 @@ public final class GeyserConfig {
                         "rivers and lakes in its own water with Streams' streams drawn round them, or OURS, the mod's",
                         "own rivers with Streams' streams beside them. In single player the world creation screen",
                         "asks; this is what a dedicated server uses. A world keeps the rivers it was made with.",
-                        "Without Streams every world has the mod's own.")
-                .defineEnum("newWorldRivers", com.jeladastudios.ftsgeology.worldgen.terrain.RiverSystem.Kind.STREAMS);
+                        "Without Streams every world has the mod's own. (Dynamic Waters' rivers are not chosen here:",
+                        "a new world of the older types gets them whenever Dynamic Waters is installed.)")
+                .defineEnum("newWorldRivers", com.jeladastudios.ftsgeology.worldgen.terrain.RiverSystem.Kind.STREAMS,
+                        com.jeladastudios.ftsgeology.worldgen.terrain.RiverSystem.Kind.STREAMS,
+                        com.jeladastudios.ftsgeology.worldgen.terrain.RiverSystem.Kind.OURS);
         SOIL_WATER = b
                 .comment("Keep account of the water in the ground across the overworld: how wet the soil is at the top,",
                         "in the root zone and deep down, water standing on it, and how far the groundwater stands over",
