@@ -396,8 +396,12 @@ public final class ClientEruptions {
         // (smallEruptionClouds). Drawn with particles (the default), the column keeps its own puffs at any distance:
         // the big ones alone left a short stub of a column under a lone puff.
         boolean big = clouds && ClientConfig.SMALL_ERUPTION_CLOUDS.get() && dist > 256;
+        // Drawn with the cloud (the nearest one): its column, its cap and its strokes are the cloud's own, and only
+        // the thunder and the flash of a stroke are still made here.
+        boolean shaded = ClientCalderaPreview.drawsSummit(p.summit().above(), level.getGameTime());
         // The throat, black and dense, so the column grows out of something already thick; thin over a lava fountain.
-        if (!big) spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 6 * lod * Math.max(0.25, style.ash), sx, sy + 2.5, sz, 1.6, 1.2, rng, wx * 0.03, 0.22, wz * 0.03);
+        // Not under the cloud's column: its black puffs stood mixed in the cloud's pale foot.
+        if (!big && !shaded) spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 6 * lod * Math.max(0.25, style.ash), sx, sy + 2.5, sz, 1.6, 1.2, rng, wx * 0.03, 0.22, wz * 0.03);
 
         // Between its blasts a Vulcanian vent still booms; the others are heard at their bursts, a fountain as a roar.
         if (style == com.jeladastudios.ftsgeology.volcano.EruptionStyle.VULCANIAN) boom(level, p, sx, sy, sz, dist, rng);
@@ -407,9 +411,6 @@ public final class ClientEruptions {
         double full = columnFull(level, p);
         double climbed = Math.min(1.0, 0.2 + 0.8 * age / COLUMN_CLIMB);
         int height = (int) (full * climbed);
-        // Drawn with the cloud (the nearest one): its column, its cap and its strokes are the cloud's own, and only
-        // the thunder and the flash of a stroke are still made here.
-        boolean shaded = ClientCalderaPreview.drawsSummit(p.summit().above(), level.getGameTime());
         if (clouds && height >= 40 && climbed > 0.6) {
             if (!shaded) cloud(level, height, climbed, sx, sy, sz, wx, wz, setting * share, rng);
             if (age > COLUMN_CLIMB / 2 && rng.nextInt(BOLT_EVERY) == 0) bolt(level, height, sx, sy, sz, wx, wz, dist, rng, !shaded);
