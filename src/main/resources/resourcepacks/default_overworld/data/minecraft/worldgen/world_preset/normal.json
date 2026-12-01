@@ -3,7 +3,7 @@
     "minecraft:overworld": {
       "type": "fts_geology:overworld_tall",
       "generator": {
-        "type": "fts_geology:noise",
+        "type": "fts_geology:relief",
         "biome_source": {
           "type": "fts_geology:geology",
           "parent": {
@@ -29,7 +29,7 @@
             "oceanic_ridge": "fts_geology:oceanic_ridge"
           }
         },
-        "settings": "fts_geology:geology_tall"
+        "settings": "fts_geology:geology_relief"
       }
     },
     "minecraft:the_end": {
