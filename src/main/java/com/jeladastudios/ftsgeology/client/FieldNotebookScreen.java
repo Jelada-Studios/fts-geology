@@ -117,7 +117,19 @@ public class FieldNotebookScreen extends Screen {
             int x0 = left + 1 + i * tw;
             g.fill(x0, top + 18, x0 + tw - 1, top + 31, i == tab ? TAB_ON : TAB);
             Component name = Component.translatable("notebook.fts_geology.tab." + TABS[i], count(i));
-            g.drawString(font, name, x0 + (tw - font.width(name)) / 2, top + 21, i == tab ? TEXT : DIM, false);
+            int nw = font.width(name);
+            if (nw <= tw - 4) {
+                g.drawString(font, name, x0 + (tw - nw) / 2, top + 21, i == tab ? TEXT : DIM, false);
+            } else {
+                // A long name with a large count (Turkish, a hundred minerals) is drawn a little smaller so that it
+                // stays inside its own tab instead of running into the next one's.
+                float f = (tw - 4) / (float) nw;
+                g.pose().pushPose();
+                g.pose().translate(x0 + 2, top + 21 + 4 * (1 - f), 0);
+                g.pose().scale(f, f, 1);
+                g.drawString(font, name, 0, 0, i == tab ? TEXT : DIM, false);
+                g.pose().popPose();
+            }
         }
         List<FormattedCharSequence> rows = rows();
         int fits = (H - 40) / ROW;

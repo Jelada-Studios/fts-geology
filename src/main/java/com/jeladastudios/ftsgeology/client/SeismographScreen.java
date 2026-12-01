@@ -57,8 +57,13 @@ public class SeismographScreen extends Screen {
         left = (width - W) / 2;
         top = (height - H) / 2;
         // Its name, at the station itself: a box in the header after the kind.
+        // The box and its save button end short of the header's own button on the right: in Turkish that button's
+        // label is long, and a box of the full width ran its save button under it.
         String typed = nameBox != null ? nameBox.getValue() : null;
-        nameBox = StationUi.nameBox(font, left + 14 + font.width(title), top + 3, 110, pos, data, this::addRenderableWidget);
+        int nameX = left + 14 + font.width(title);
+        int saveW = font.width(Component.translatable("gui.fts_geology.station.save")) + 12;
+        int nameW = Math.max(40, Math.min(110, buttonX() - 6 - saveW - 4 - nameX));
+        nameBox = StationUi.nameBox(font, nameX, top + 3, nameW, pos, data, this::addRenderableWidget);
         if (nameBox != null && typed != null) nameBox.setValue(typed);
     }
 
