@@ -22,7 +22,7 @@ import java.util.Locale;
 
 /**
  * Membrane / pressure-swing gas separator. Mixture in at the back; the selected gas comes out of
- * the front, everything else out of the top (vented into the world if nothing is attached \u2014 handy
+ * the front, everything else out of the top (vented into the world if nothing is attached, handy
  * for turning mine air into pure methane).
  */
 public class GasSeparatorBlockEntity extends GasMachineBlockEntity {

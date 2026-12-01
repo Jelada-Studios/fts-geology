@@ -31,7 +31,7 @@ public class WeatherTerminalScreen extends Screen {
             DIM = 0xFF87A2AE, FAINT = 0xFF4A5F69, PRESSURE = 0xFF8ECAE6, TEMP = 0xFFF4A261, HUMID = 0xFF90BE6D, WIND = 0xFFBDB2FF,
             RAIN = 0xFF4EA8DE, WARN = 0xFFE76F51, GOOD = 0xFF2A9D8F, SUN = 0xFFFFD166, CLOUD = 0xFFC9D6DC, DARK_CLOUD = 0xFF6C7A82;
     /** The degree sign and the long dash, from their code points: the sources are compiled as ASCII. */
-    private static final String DEG = String.valueOf((char) 0xB0), DASH = String.valueOf((char) 0x2014),
+    private static final String DEG = String.valueOf((char) 0xB0), DASH = "-",
             MICRO = String.valueOf((char) 0xB5);
     /** The observatory's colours: the tiltmeter's, the GPS station's and the gas meter's. */
     private static final int TILT_INK = 0xFFE9C46A, GPS_INK = 0xFF9AD1D4, GAS_INK = 0xFFD4E157;

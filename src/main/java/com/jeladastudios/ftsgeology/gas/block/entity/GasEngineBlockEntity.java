@@ -31,7 +31,7 @@ import java.util.Locale;
  *       filled mine), the engine runs on it directly.</li>
  *   <li>Sides, back, bottom: fuel inlet from pipes. Fuel is injected to reach a stoichiometric
  *       charge.</li>
- *   <li>Top: exhaust. Into a pipe if one is attached, otherwise into the world \u2014 running an engine
+ *   <li>Top: exhaust. Into a pipe if one is attached, otherwise into the world; running an engine
  *       in a closed room fills it with CO\u2082 and, when air runs short, carbon monoxide.</li>
  * </ul>
  * 35 % thermal efficiency, 1 FE = 1 kJ. A redstone signal stops it.

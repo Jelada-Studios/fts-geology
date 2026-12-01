@@ -923,7 +923,7 @@ public class GasManager {
      * Vertical exchange: normal mixing plus buoyant drift. Light species drift up out of the
      * lower cell, heavy ones sink out of the upper cell, and the displaced volume is made up by
      * air flowing the other way. The drift scales with how concentrated the gas is, so a dense
-     * plume of methane races to the ceiling while a few ppm simply mix in \u2014 as in reality,
+     * plume of methane races to the ceiling while a few ppm simply mix in, as in reality,
      * where only the density difference of a whole parcel makes it rise or sink.
      */
     private void exchangeVertical(GasMix lower, GasMix upper) {

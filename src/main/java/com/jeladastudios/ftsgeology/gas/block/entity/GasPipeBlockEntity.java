@@ -85,7 +85,7 @@ public class GasPipeBlockEntity extends GasMachineBlockEntity {
     public List<Component> status() {
         List<Component> out = super.status();
         out.add(Component.translatable("block.fts_geology.gas_pipe").withStyle(ChatFormatting.GOLD)
-                .append(Component.literal(" \u2014 " + GasText.atm(tank.pressure())).withStyle(ChatFormatting.WHITE)));
+                .append(Component.literal(": " + GasText.atm(tank.pressure())).withStyle(ChatFormatting.WHITE)));
         GasText.appendComposition(tank.gas, out::add);
         return out;
     }
