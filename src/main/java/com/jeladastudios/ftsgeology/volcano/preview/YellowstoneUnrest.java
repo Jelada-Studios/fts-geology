@@ -22,8 +22,8 @@ import net.minecraftforge.fml.common.Mod;
  *
  * <p>The unrest is what a volcano observatory would read before such an eruption: swarms of small earthquakes under
  * the caldera, more and larger as the day comes, filed on the seismographs, the ground's hot water stirred (through
- * {@link VolcanoUnrest}, which the springs, geysers and the probe already ask). Players in the world are told once when
- * it begins. On the day, the super-eruption itself ({@link CalderaPreview}) starts at the caldera's middle.</p>
+ * {@link VolcanoUnrest}, which the springs, geysers and the probe already ask). Nothing of it is told in chat (round
+ * 309): it is read on the instruments and in the geysers. On the day, the super-eruption itself ({@link CalderaPreview}) starts at the caldera's middle.</p>
  *
  * <p>Its state is kept with the world (when it erupts, whether it has), so a server restart neither loses it nor
  * starts it again. Nothing runs where the world has no Yellowstone.</p>
@@ -161,12 +161,6 @@ public final class YellowstoneUnrest {
             return;
         }
         double progress = YellowstoneGeyserRules.progress(now, from, s.eruptAt);
-        stages(level, site, s, progress);
-        if (!s.told) {
-            s.told = true;
-            s.setDirty();
-            tell(level, Component.translatable("message.fts_geology.yellowstone.unrest"));
-        }
         // The swarm under one part of the caldera at a time: its middle and its basins in turn, each held for the
         // instruments a while after.
         int part = (int) Math.floorMod(now / (EVERY * 30), 5L);
@@ -199,22 +193,6 @@ public final class YellowstoneUnrest {
     public static boolean oldFaithful(BlockPos pos) {
         int[] at = ReliefYellowstone.spot(ReliefYellowstone.OLD_FAITHFUL);
         return at != null && pos.getX() == at[0] && pos.getZ() == at[1];
-    }
-
-    private static void stages(ServerLevel level, ReliefYellowstone.Site site, State s, double progress) {
-        double[] thresholds = {0.3, 0.6, 0.85, 0.95};
-        for (int i = 0; i < thresholds.length; i++) {
-            int bit = 1 << i;
-            if (progress < thresholds[i] || (s.stages & bit) != 0) continue;
-            s.stages |= bit;
-            s.setDirty();
-            Component message = Component.translatable("message.fts_geology.yellowstone.stage" + i);
-            for (ServerPlayer player : level.players()) {
-                if (Math.hypot(player.getX() - site.x(), player.getZ() - site.z()) > 6000) continue;
-                player.displayClientMessage(message, true);
-                if (GeyserConfig.QUAKE_CHAT.get()) player.sendSystemMessage(message);
-            }
-        }
     }
 
     /** The caldera's middle and its four basins' middles on the ground, worked out once for a site. */
