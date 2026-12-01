@@ -48,6 +48,10 @@ final class VolcanoSigns {
 
     /** The same, tried up to {@code steps} heights: for a blast or a cannon shot, which stand higher than the smoke. */
     static double clearOver(ClientLevel level, double sx, double sy, double sz, int steps) {
+        // A vent in the chunks the game draws itself: its own rim hides what rises inside the crater, pixel by pixel,
+        // so the smoke and the ash start at the crater mouth. Floored there they rose from a few blocks over it, a
+        // column standing off the crater, wherever the line to the floor grazed the near rim.
+        if (drawnHere(level, sx, sz)) return 0;
         long key = net.minecraft.core.BlockPos.asLong((int) Math.floor(sx), (int) Math.floor(sy), (int) Math.floor(sz));
         long now = level.getGameTime();
         long[] kept = CLEAR.get(key);
@@ -63,6 +67,21 @@ final class VolcanoSigns {
         if (CLEAR.size() > 64) CLEAR.clear();
         CLEAR.put(key, new long[]{now, over, steps});
         return over;
+    }
+
+    /**
+     * Whether the ground at a place is drawn by the game itself: its chunk is held by the client and within the render
+     * distance, a chunk short of its edge. Past that the summit is Distant Horizons' or not drawn at all, and hides no
+     * particle.
+     */
+    static boolean drawnHere(ClientLevel level, double x, double z) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
+        double reach = (mc.options.getEffectiveRenderDistance() - 1) * 16.0;
+        if (Math.hypot(eye.x - x, eye.z - z) > reach) return false;
+        int cx = (int) Math.floor(x) >> 4, cz = (int) Math.floor(z) >> 4;
+        // Not hasChunk: the client answers yes for a chunk it holds no blocks of (the empty chunk).
+        return level.getChunkSource().getChunk(cx, cz, net.minecraft.world.level.chunk.status.ChunkStatus.FULL, false) != null;
     }
 
     /** Now and then a grey puff of ash from the crater: more often the further it has woken. A tick at a time. */
@@ -179,6 +198,9 @@ final class VolcanoSigns {
         // The ash: a small dark puff, or the column of a cannon shot with its head billowing; from where the vent's air
         // comes into sight (clearOver), nothing where none of it does.
         // Only floored there: what stands higher anyway (the column's upper part, a cannon shot's head) stays where it is.
+        // Where the shaded cloud draws this vent's column (ClientCalderaPreview.drawsSummit) the column is the cloud's:
+        // a second one of puffs and black smoke beside it is left out, and only the lava and the bombs fly.
+        if (ClientCalderaPreview.drawsSummit(p.summit().above(), level.getGameTime())) return;
         double clear = ventSeen ? 0 : clearOver(level, sx, sy, sz, cannon ? 48 : CLEAR_STEPS);
         if (clear < 0) return;
         double foot = sy + clear;
