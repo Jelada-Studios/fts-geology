@@ -98,7 +98,7 @@ public class GasTankBlockEntity extends GasMachineBlockEntity {
         List<Component> out = super.status();
         double p = tank.pressure();
         out.add(Component.translatable("block.fts_geology.gas_tank").withStyle(ChatFormatting.GOLD)
-                .append(Component.literal(String.format(Locale.ROOT, " \u2014 %s / %.0f atm, %s", GasText.atm(p), MAX_PRESSURE, GasText.mol(tank.total())))
+                .append(Component.literal(String.format(Locale.ROOT, ": %s / %.0f atm, %s", GasText.atm(p), MAX_PRESSURE, GasText.mol(tank.total())))
                         .withStyle(ChatFormatting.WHITE)));
         GasText.appendComposition(tank.gas, out::add);
         if (Combustion.fuelFraction(tank.gas) > 0) {

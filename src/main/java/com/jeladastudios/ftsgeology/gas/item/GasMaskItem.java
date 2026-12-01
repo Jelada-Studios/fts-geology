@@ -13,7 +13,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 /**
- * Full-face respirator with an activated-carbon cartridge. Filters H\u2082S and SO\u2082 \u2014 but, like a real
+ * Full-face respirator with an activated-carbon cartridge. Filters H\u2082S and SO\u2082, but, like a real
  * filter mask of that kind, gives no protection against CO, lack of oxygen or CO\u2082.
  */
 public class GasMaskItem extends ArmorItem {
