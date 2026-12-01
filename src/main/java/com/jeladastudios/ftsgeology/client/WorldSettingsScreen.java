@@ -172,10 +172,14 @@ public final class WorldSettingsScreen extends Screen {
     private void apply() {
         List<Runnable> writes = new ArrayList<>();
         List<String> names = new ArrayList<>();
+        List<List<String>> paths = new ArrayList<>();
+        List<Object> values = new ArrayList<>();
         boolean oresChanged = ores != null && ores.changed();
         for (Entry<?> e : entries) {
             if (!e.changed()) continue;
             writes.add(e.write());
+            paths.add(e.config.getPath());
+            values.add(e.now);
             names.add(String.join(".", e.config.getPath()) + "=" + e.now);
         }
         if (writes.isEmpty() || minecraft == null || !available(minecraft)) return;
@@ -189,15 +193,40 @@ public final class WorldSettingsScreen extends Screen {
             }
             try {
                 for (Runnable w : writes) w.run();
-                GeyserConfig.SPEC.save();
+                java.nio.file.Path own = saveToWorld(server, paths, values);
                 // The ore filter keeps its set of blocks until told: worked out again from the new list.
                 if (oresChanged) com.jeladastudios.ftsgeology.worldgen.OreFilter.invalidate();
-                GeysersMod.LOGGER.info("World settings changed in game and saved to fts_geology.toml: {}", names);
-            } catch (RuntimeException e) {
+                GeysersMod.LOGGER.info("World settings changed in game and saved to {}: {}", own, names);
+            } catch (RuntimeException | java.io.IOException e) {
                 // Unloaded halfway (NeoForge throws an illegal state for an unloaded value): logged.
                 GeysersMod.LOGGER.warn("World settings could not be written: {}", e.toString());
             }
         });
+    }
+
+    /**
+     * Saves the changed settings into the world's own serverconfig/fts_geology.toml. NeoForge 1.21 loads a server's
+     * settings from the game's config/fts_geology.toml, shared by every world, unless the world holds its own copy in
+     * serverconfig, which then wins; saving the loaded settings would change every world of the game. So the values are
+     * set in memory only (they act at once) and written into the world's own file, made from the shared one first if
+     * the world has none yet: from the next start on the world loads its own file, and the shared one stays as it was.
+     */
+    private static java.nio.file.Path saveToWorld(IntegratedServer server, List<List<String>> paths, List<Object> values)
+            throws java.io.IOException {
+        java.nio.file.Path dir = server.getWorldPath(new net.minecraft.world.level.storage.LevelResource("serverconfig"));
+        java.nio.file.Path own = dir.resolve("fts_geology.toml");
+        if (!java.nio.file.Files.exists(own)) {
+            java.nio.file.Files.createDirectories(dir);
+            java.nio.file.Path shared = net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get().resolve("fts_geology.toml");
+            if (java.nio.file.Files.exists(shared)) java.nio.file.Files.copy(shared, own);
+        }
+        com.electronwill.nightconfig.toml.TomlFormat toml = com.electronwill.nightconfig.toml.TomlFormat.instance();
+        com.electronwill.nightconfig.core.CommentedConfig file = java.nio.file.Files.exists(own)
+                ? toml.createParser().parse(own, com.electronwill.nightconfig.core.file.FileNotFoundAction.THROW_ERROR)
+                : com.electronwill.nightconfig.core.CommentedConfig.inMemory();
+        for (int i = 0; i < paths.size(); i++) file.set(paths.get(i), values.get(i));
+        toml.createWriter().write(file, own, com.electronwill.nightconfig.core.io.WritingMode.REPLACE);
+        return own;
     }
 
     /** Where the first row of controls stands: under the title and the column headings. */
