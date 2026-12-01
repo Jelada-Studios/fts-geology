@@ -16,8 +16,9 @@ import java.util.List;
 
 /**
  * Makes "FT's Geology" the default overworld: a built-in data pack that replaces {@code minecraft:normal} with the
- * mod's tall world preset, so a new world and a dedicated server's {@code level-type=minecraft:normal} get the plate
- * terrain at full height without anyone choosing it. The pack is only registered when no other terrain mod is
+ * mod's relief world preset, so a new world and a dedicated server's {@code level-type=minecraft:normal} get the relief
+ * world without anyone choosing it (round 310; it was the tall preset before, which left the world list). A world
+ * already made keeps the generator written into it. The pack is only registered when no other terrain mod is
  * present: a conditional file in the mod's own data shadowed vanilla's whether its condition held or not, and with
  * the condition false the preset was simply gone. Terralith's biomes are no bar: they come in through vanilla's biome
  * list, which the mod's biome source wraps, so the default is the mod's terrain with Terralith's biomes on it.
