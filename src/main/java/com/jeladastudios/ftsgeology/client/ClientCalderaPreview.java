@@ -323,10 +323,11 @@ public final class ClientCalderaPreview {
         float volume = (strong ? 1.0f : 0.55f) * (0.15f + 0.85f * near * near);
         float pitch = 0.65f + 0.3f * near;
         int delay = (int) Math.min(20 * 40, Math.round(distance / SOUND_SPEED * 20));
-        Minecraft.getInstance().getSoundManager().play(new net.minecraft.client.resources.sounds.SimpleSoundInstance(
+        // playDelayed, not the instance's own delay: that one only spaces a looping sound's repeats.
+        Minecraft.getInstance().getSoundManager().playDelayed(new net.minecraft.client.resources.sounds.SimpleSoundInstance(
                 net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER.getLocation(), net.minecraft.sounds.SoundSource.WEATHER,
-                volume, pitch, net.minecraft.util.RandomSource.create(), false, delay,
-                net.minecraft.client.resources.sounds.SoundInstance.Attenuation.NONE, 0, 0, 0, true));
+                volume, pitch, net.minecraft.util.RandomSource.create(), false, 0,
+                net.minecraft.client.resources.sounds.SoundInstance.Attenuation.NONE, 0, 0, 0, true), delay);
     }
 
     private static void draw(RenderLevelStageEvent event, CalderaPreviewPacket scene, int slot, boolean last) {
