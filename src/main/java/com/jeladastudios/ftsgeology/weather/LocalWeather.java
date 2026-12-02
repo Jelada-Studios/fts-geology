@@ -61,10 +61,11 @@ public final class LocalWeather {
      * minute's grace: a server stalled for a few seconds let the rain fall back to the world's one weather and back. The
      * half minute is of the game running, not of the clock: a game paused (in the menu, or tabbed out of on one's own
      * world) hears nothing, and on coming back it showed the world's one weather -- rain, if a storm was out anywhere --
-     * until the next word, a flash of rain and a darkened sky and then clear again.
+     * until the next word, a flash of rain and a darkened sky and then clear again. Never where PMWeather draws the
+     * weather on this client (PmWeatherCompat): its rain, sky and clouds stand alone.
      */
     public static boolean active() {
-        return told && quiet < GRACE;
+        return told && quiet < GRACE && !com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.clientYields();
     }
 
     /** The game ticks without word from the server before its weather is given up: half a minute. */

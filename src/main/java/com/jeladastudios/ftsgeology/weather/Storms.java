@@ -169,10 +169,14 @@ public final class Storms {
         return st == null ? List.of() : st.all;
     }
 
-    /** Whether the rain is regional in this level: the overworld, with the setting on, and not in TerraFirmaCraft. */
+    /**
+     * Whether the rain is regional in this level: the overworld, with the setting on, not in TerraFirmaCraft, and not
+     * where PMWeather keeps the weather (PmWeatherCompat).
+     */
     public static boolean on(Level level) {
         return !level.isClientSide && GeyserConfig.REGIONAL_RAIN.get() && Level.OVERWORLD.equals(level.dimension())
-                && !com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.active();
+                && !com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.active()
+                && !com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.serverYields();
     }
 
     // === How much it rains where ============================================

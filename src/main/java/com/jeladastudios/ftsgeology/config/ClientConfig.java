@@ -13,6 +13,7 @@ public final class ClientConfig {
 
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.BooleanValue STORM_CLOUDS;
+    public static final ModConfigSpec.BooleanValue PMWEATHER_YIELD;
     public static final ModConfigSpec.BooleanValue SHADER_OVERCAST;
     public static final ModConfigSpec.IntValue RELIEF_CLOUD_HEIGHT;
     public static final ModConfigSpec.DoubleValue RAIN_SLANT;
@@ -48,6 +49,11 @@ public final class ClientConfig {
                 .comment("Draw the weather's own clouds, which drift with the wind and gather into storms, in place of",
                         "vanilla's flat cloud layer. A shader pack that draws its own clouds keeps them, darkened by the rain.")
                 .define("stormClouds", true);
+        PMWEATHER_YIELD = b
+                .comment("With PMWeather installed, draw none of this mod's weather: no storm clouds of ours, no darkening",
+                        "or fog from our rain, PMWeather's rain and sky as it draws them. The ash in the sky and its fog stay.",
+                        "Nothing changes without PMWeather.")
+                .define("pmweatherYield", true);
         SHADER_OVERCAST = b
                 .comment("Under a shader pack, a sky that is overcast wherever it rains: the pack is told the rain is full as",
                         "soon as it really rains where you stand, as vanilla's one weather tells it, and draws its cloud",

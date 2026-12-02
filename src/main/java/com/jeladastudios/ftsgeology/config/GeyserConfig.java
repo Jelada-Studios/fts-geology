@@ -289,6 +289,7 @@ public final class GeyserConfig {
     public static final ModConfigSpec.DoubleValue SINKHOLE_WARNING_DAYS;    // days a drawn-down karst roof takes to fall
     public static final ModConfigSpec.DoubleValue SUBSIDENCE;               // clay settling over ground the wells drew down
     public static final ModConfigSpec.BooleanValue REGIONAL_RAIN;           // storms instead of one weather for the world
+    public static final ModConfigSpec.BooleanValue PMWEATHER_YIELD;         // our weather steps aside for PMWeather
     public static final ModConfigSpec.DoubleValue RAIN_AMOUNT;              // how much of the land the weather keeps under rain
     public static final ModConfigSpec.DoubleValue RAIN_STRENGTH;            // how hard the storms rain
     public static final ModConfigSpec.DoubleValue STORM_LENGTH;             // how long the storms last
@@ -1874,6 +1875,12 @@ public final class GeyserConfig {
                         "player sees the weather where they stand. /weather still works: rain brings a storm over the players.",
                         "Not in TerraFirmaCraft, which keeps its own climate.")
                 .define("regionalRain", true);
+        PMWEATHER_YIELD = b
+                .comment("With PMWeather installed, which keeps a weather of its own, this mod's weather steps aside: no",
+                        "regional rain or storms of ours and no storm lightning, the rain left to PMWeather. The ash in the sky,",
+                        "volcanic winter, an eruption's lightning and thunder, geysers and earthquakes stay. Off: both weathers run.",
+                        "Nothing changes without PMWeather.")
+                .define("pmweatherYield", true);
         RAIN_AMOUNT = b
                 .comment("How much rain the storms bring, 1 as designed: about a fifth of the land under rain in a temperate",
                         "region on average, most of it in a wet spell, little in a dry one.")

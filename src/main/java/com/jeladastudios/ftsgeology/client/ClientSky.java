@@ -37,6 +37,11 @@ public final class ClientSky {
         last = p;
     }
 
+    /** Whether this mod's clouds are left out for PMWeather's own (PmWeatherCompat): no deck, mist or shade of ours. */
+    private static boolean ourCloudsHidden() {
+        return com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.clientYields();
+    }
+
     /** Whether the server tells this client its sky. */
     static boolean ready() {
         return last != null && LocalWeather.active();
@@ -110,7 +115,7 @@ public final class ClientSky {
      * clear over a sea of cloud. All of it where this mod's clouds are not drawn.
      */
     static float overhead(ClientLevel level, double x, double eyeY, double z) {
-        if (!com.jeladastudios.ftsgeology.config.ClientConfig.STORM_CLOUDS.get()) return 1f;
+        if (!com.jeladastudios.ftsgeology.config.ClientConfig.STORM_CLOUDS.get() || ourCloudsHidden()) return 1f;
         if (!CloudRenderer.deckAt(level, x, z, 1f, DECK)) return 1f;
         float base = DECK[0], top = DECK[1];
         if (eyeY <= base) return 1f;
@@ -120,13 +125,13 @@ public final class ClientSky {
 
     /** The underside of the cloud over a place, in world height, or NaN where the sky is clear or the clouds not ours. */
     static float deckBase(ClientLevel level, double x, double z) {
-        if (!com.jeladastudios.ftsgeology.config.ClientConfig.STORM_CLOUDS.get()) return Float.NaN;
+        if (!com.jeladastudios.ftsgeology.config.ClientConfig.STORM_CLOUDS.get() || ourCloudsHidden()) return Float.NaN;
         return CloudRenderer.deckAt(level, x, z, 1f, DECK) ? DECK[0] : Float.NaN;
     }
 
     /** How deep in a cloud an eye is, 0 outside to 1 a few blocks in: for the mist. */
     static float inCloud(ClientLevel level, double x, double eyeY, double z) {
-        if (!com.jeladastudios.ftsgeology.config.ClientConfig.STORM_CLOUDS.get()) return 0f;
+        if (!com.jeladastudios.ftsgeology.config.ClientConfig.STORM_CLOUDS.get() || ourCloudsHidden()) return 0f;
         if (!CloudRenderer.deckAt(level, x, z, 1f, DECK)) return 0f;
         float in = (float) Math.min(eyeY - DECK[0], DECK[1] - eyeY);
         return Mth.clamp(in / 3f, 0f, 1f);

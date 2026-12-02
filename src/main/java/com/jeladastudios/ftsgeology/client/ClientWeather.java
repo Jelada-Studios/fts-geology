@@ -237,6 +237,8 @@ public final class ClientWeather {
     public static void onFog(ViewportEvent.RenderFog event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || event.getType() != FogType.NONE || mc.player == null) return;
+        // None of the rain's, the clouds' or the ground's fog where PMWeather keeps the weather: it sets its own.
+        if (com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.clientYields()) return;
         var cam = event.getCamera().getPosition();
         float mist = ClientSky.inCloud(mc.level, cam.x, cam.y, cam.z);
         float ground = groundFog(mc.level, cam);
