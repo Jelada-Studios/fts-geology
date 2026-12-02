@@ -84,7 +84,13 @@ public final class ClientConfigScreen extends Screen {
         y = toggle(ClientConfig.RIVER_FOAM, "riverFoam", x, y, w, h) + gap;
         y = toggle(ClientConfig.RIVER_FOAM_SHEET, "riverFoamSheet", x, y, w, h) + gap;
         y = toggle(ClientConfig.RIVER_DEBRIS, "riverDebris", x, y, w, h) + gap + 8;
-        y = toggle(ClientConfig.STORM_CLOUDS, "stormClouds", x, y, w, h) + gap;
+        // Storm clouds and the screen shake share a row, so the page keeps its height.
+        toggle(ClientConfig.STORM_CLOUDS, "stormClouds", x, y, 152, h);
+        slider("screenShake", x + 158, y, 152, (int) Math.round(ClientConfig.SCREEN_SHAKE.get() * 100), 100, "%", v -> {
+            ClientConfig.SCREEN_SHAKE.set(v / 100.0);
+            ClientConfig.SPEC.save();
+        });
+        y += gap;
         y = toggle(ClientConfig.SHADER_OVERCAST, "shaderOvercast", x, y, w, h) + gap + 8;
         // The three pages in one row, as the eruption page's ready settings are: a row of its own for the world's
         // settings put Done under the foot of a screen 240 high (it stood at height / 6 + 204).

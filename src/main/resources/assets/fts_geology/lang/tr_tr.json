@@ -1369,6 +1369,8 @@
   "screen.fts_geology.client_config.riverFoamSheet.tooltip": "Köpüğü suyun üstünde yatan bir örtü olarak çiz. Kapalıyken parçacık olarak çizilir.",
   "screen.fts_geology.client_config.riverDebris": "Nehirde yaprak ve dal",
   "screen.fts_geology.client_config.riverDebris.tooltip": "Nehirlerde sürüklenen yapraklar ve dal parçaları; ağaç altında, rüzgârda ve yağmurda daha çok. Nehirler kare hızını düşürüyorsa kapat.",
+  "screen.fts_geology.client_config.screenShake": "Ekran sallanması: %s",
+  "screen.fts_geology.client_config.screenShake.tooltip": "Depremlerin ve patlamaların kamerayı ne kadar salladığı. Sallanma rahatsız ediyorsa sıfıra çek.",
   "screen.fts_geology.client_config.stormClouds": "Fırtına bulutları",
   "screen.fts_geology.client_config.stormClouds.tooltip": "Vanilyanın düz bulutları yerine havanın kendi bulutları: rüzgârla sürüklenir, fırtınalarda toplanır.",
   "screen.fts_geology.client_config.shaderOvercast": "Shader altında kapalı gökyüzü",

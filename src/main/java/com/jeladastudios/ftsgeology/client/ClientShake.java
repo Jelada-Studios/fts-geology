@@ -79,7 +79,9 @@ public final class ClientShake {
         // Linear run-out. Anything cleverer is invisible next to the jitter itself, and a decay that
         // only ASYMPTOTES towards zero would leave the camera faintly trembling for ever.
         float fade = remaining / (float) total;
-        float amp = intensity * fade;
+        // Scaled by the player's own setting (screenShake): 0 for anyone the swaying makes unwell.
+        float amp = intensity * fade * com.jeladastudios.ftsgeology.config.ClientConfig.SCREEN_SHAKE.get().floatValue();
+        if (amp <= 0.0f) return;
 
         // Several sine waves at unrelated speeds rather than a random offset per frame. Random
         // offsets read as a flicker; this reads as something heavy moving, and each axis gets its
