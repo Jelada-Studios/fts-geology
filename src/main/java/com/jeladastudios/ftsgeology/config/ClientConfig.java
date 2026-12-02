@@ -15,6 +15,7 @@ public final class ClientConfig {
     public static final ForgeConfigSpec.BooleanValue STORM_CLOUDS;
     public static final ForgeConfigSpec.BooleanValue SHADER_OVERCAST;
     public static final ForgeConfigSpec.DoubleValue RAIN_SLANT;
+    public static final ForgeConfigSpec.DoubleValue SCREEN_SHAKE;
     public static final ForgeConfigSpec.BooleanValue RIVER_FOAM;
     public static final ForgeConfigSpec.BooleanValue RIVER_FOAM_SHEET;
     public static final ForgeConfigSpec.BooleanValue RIVER_DEBRIS;
@@ -56,6 +57,10 @@ public final class ClientConfig {
                 .comment("How far the wind may drive the rain aslant: the most a drop moves sideways for each block it falls",
                         "(0.35 is about 20 degrees, in a gale; 0 keeps it upright).")
                 .defineInRange("rainSlant", 0.35, 0.0, 1.0);
+        SCREEN_SHAKE = b
+                .comment("How hard earthquakes, eruptions and their blasts shake the camera: 1 is the full shake, 0.5 half of it,",
+                        "0 none, for anyone the swaying makes unwell. Only the camera: the ground still moves and things still fall.")
+                .defineInRange("screenShake", 1.0, 0.0, 1.0);
         b.pop();
         b.push("rivers");
         RIVER_FOAM = b

@@ -1381,6 +1381,8 @@
   "message.fts_geology.eruption_settings_hint": "FT's Geology: how eruptions are drawn (quality, particles or shaded cloud) is set under Mods > FT's Geology > Config > Eruptions, or by a key of your choosing (Controls).",
   "screen.fts_geology.client_config.riverDebris": "Leaves and twigs on the rivers",
   "screen.fts_geology.client_config.riverDebris.tooltip": "Leaves and bits of twig drifting down the rivers, more under trees and in wind and rain. Turn them off if the rivers cost you frames.",
+  "screen.fts_geology.client_config.screenShake": "Screen shake: %s",
+  "screen.fts_geology.client_config.screenShake.tooltip": "How much earthquakes and eruptions shake the camera. Set it to 0 if the swaying makes you unwell.",
   "screen.fts_geology.client_config.stormClouds": "Storm clouds",
   "screen.fts_geology.client_config.stormClouds.tooltip": "The weather's own clouds, drifting with the wind and gathering into storms, in place of vanilla's flat clouds.",
   "screen.fts_geology.client_config.shaderOvercast": "Overcast sky under shaders",
