@@ -509,7 +509,7 @@ public final class FtsGeologyApi {
      * rain 0.4, none 0.
      */
     public static double rainAt(ServerLevel level, int x, int z) {
-        if (!weatherActive(level)) return com.jeladastudios.ftsgeology.weather.Storms.worldRain(level);
+        if (!weatherActive(level)) return com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.rain(level, x, z, com.jeladastudios.ftsgeology.weather.Storms.worldRain(level));
         if (level.getServer().isSameThread()) return com.jeladastudios.ftsgeology.weather.Storms.intensityAt(level, x, z);
         return com.jeladastudios.ftsgeology.weather.Storms.sky().rain(x, z);
     }

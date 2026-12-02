@@ -15,7 +15,10 @@ import net.neoforged.fml.ModList;
  * their darkening or the rain's fog. What is the ground's and not the weather's stays: the ash in the sky and its fog, a
  * volcanic winter, an eruption's lightning and thunder, the geysers and the earthquakes.
  *
- * <p>Nothing of PMWeather is read or bound to (it is all rights reserved): only whether it is loaded, asked once. The
+ * <p>Of PMWeather (it is all rights reserved) only two public things are read, by reflection and never bound to: its
+ * wind ({@code WindEngine.getWind}) for this mod's wind, and its rain at a place ({@code WeatherHandler.getPrecipitation}
+ * through {@code GameBusEvents.MANAGERS}) for this mod's questions of where it rains. Any failure leaves this mod on
+ * its own weather's answers, said in the log once. Whether it is loaded is asked once. The
  * server's setting ({@link GeyserConfig#PMWEATHER_YIELD}) stops our weather being made; the client's
  * ({@link ClientConfig#PMWEATHER_YIELD}) stops it being drawn, for a server that kept it on.</p>
  */
@@ -53,5 +56,127 @@ public final class PmWeatherCompat {
      */
     public static boolean clientYields() {
         return LOADED && ClientConfig.PMWEATHER_YIELD.get();
+    }
+
+    // === PMWeather's wind and rain, read by reflection ======================
+
+    /** Metres a second (blocks a second) in a mile an hour: PMWeather's wind is in miles an hour. */
+    static final double MPS_PER_MPH = 0.44704;
+
+    /** The strongest wind handed on, blocks a second: a tornado's core would fling ash and steam out of the world. */
+    static final double MAX_WIND = 15.0;
+
+    /** Ticks a value read from PMWeather is kept for its patch of ground before it is read again. */
+    private static final long KEEP = 20;
+
+    /** Whether the reflective handles were looked up, and whether reading through them failed once (then never again). */
+    private static boolean looked, broken;
+    private static java.lang.reflect.Method getWind, getPrecipitation;
+    private static java.util.Map<?, ?> managers;
+
+    /** Read values by chunk, kept a second: every steam puff and farmland block may ask. */
+    private static final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<double[]> WIND = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+    private static final it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap RAIN = new it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap();
+    private static long windTick = Long.MIN_VALUE, rainTick = Long.MIN_VALUE;
+    private static net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> windDim, rainDim;
+
+    /** Looks PMWeather's wind and rain up once; any failure leaves this mod on its own weather's answers. */
+    private static boolean handles() {
+        if (looked) return !broken;
+        looked = true;
+        try {
+            Class<?> engine = Class.forName("dev.protomanly.pmweather.weather.WindEngine");
+            // The form that skips its own check of open sky (asked over sea level it would be calm under a mountain).
+            getWind = engine.getMethod("getWind", net.minecraft.world.phys.Vec3.class, net.minecraft.world.level.Level.class,
+                    boolean.class, boolean.class, boolean.class, boolean.class);
+            Class<?> handler = Class.forName("dev.protomanly.pmweather.weather.WeatherHandler");
+            getPrecipitation = handler.getMethod("getPrecipitation", net.minecraft.world.phys.Vec3.class);
+            Object m = Class.forName("dev.protomanly.pmweather.event.GameBusEvents").getField("MANAGERS").get(null);
+            managers = (java.util.Map<?, ?>) m;
+        } catch (Throwable t) {
+            fail(t);
+        }
+        return !broken;
+    }
+
+    private static void fail(Throwable t) {
+        if (broken) return;
+        broken = true;
+        GeysersMod.LOGGER.warn("FT's Geology could not read PMWeather's wind and rain ({}); using its own", t.toString());
+    }
+
+    /** Whether PMWeather's wind and rain are to be read here: yielding, on the server's own thread, the handles found. */
+    private static boolean readable(net.minecraft.server.level.ServerLevel level) {
+        return serverYields() && !broken && level.getServer().isSameThread() && handles();
+    }
+
+    /**
+     * PMWeather's wind at a place, blocks a tick towards +x and +z, as {@link com.jeladastudios.ftsgeology.weather.Atmosphere#wind}
+     * gives this mod's own, or null where it is not to be read or the reading failed. Its storms and tornadoes in, its
+     * check of open sky left out (so no block is read), a chunk at a time, and kept a second.
+     */
+    public static double[] wind(net.minecraft.server.level.ServerLevel level, double x, double z) {
+        if (!readable(level)) return null;
+        long now = level.getGameTime();
+        if (now - windTick >= KEEP || now < windTick || level.dimension() != windDim) {
+            WIND.clear();
+            windTick = now;
+            windDim = level.dimension();
+        }
+        int cx = net.minecraft.util.Mth.floor(x) >> 4, cz = net.minecraft.util.Mth.floor(z) >> 4;
+        long k = net.minecraft.world.level.ChunkPos.asLong(cx, cz);
+        double[] w = WIND.get(k);
+        if (w != null) return w;
+        try {
+            net.minecraft.world.phys.Vec3 v = (net.minecraft.world.phys.Vec3) getWind.invoke(null,
+                    new net.minecraft.world.phys.Vec3(cx * 16 + 8, level.getSeaLevel() + 16, cz * 16 + 8), level,
+                    false, false, false, true);
+            w = blocksPerTick(v.x, v.z);
+        } catch (Throwable t) {
+            fail(t);
+            return null;
+        }
+        WIND.put(k, w);
+        return w;
+    }
+
+    /** A wind in miles an hour as blocks a tick, held to {@link #MAX_WIND}; a reading that is no number is still air. */
+    static double[] blocksPerTick(double mphX, double mphZ) {
+        double wx = mphX * MPS_PER_MPH, wz = mphZ * MPS_PER_MPH;
+        if (!Double.isFinite(wx) || !Double.isFinite(wz)) return new double[]{0, 0};
+        double speed = Math.hypot(wx, wz);
+        if (speed > MAX_WIND) {
+            wx *= MAX_WIND / speed;
+            wz *= MAX_WIND / speed;
+        }
+        return new double[]{wx / 20.0, wz / 20.0};
+    }
+
+    /**
+     * How hard PMWeather has it raining (or snowing) at a place, 0 to 1, or {@code fallback} where it is not to be read,
+     * the level has no weather of PMWeather's or the reading failed. A chunk at a time, kept a second.
+     */
+    public static float rain(net.minecraft.server.level.ServerLevel level, int x, int z, float fallback) {
+        if (!readable(level)) return fallback;
+        long now = level.getGameTime();
+        if (now - rainTick >= KEEP || now < rainTick || level.dimension() != rainDim) {
+            RAIN.clear();
+            rainTick = now;
+            rainDim = level.dimension();
+        }
+        long k = net.minecraft.world.level.ChunkPos.asLong(x >> 4, z >> 4);
+        if (RAIN.containsKey(k)) return RAIN.get(k);
+        float r;
+        try {
+            Object h = managers.get(level.dimension());
+            if (h == null) return fallback;
+            Object p = getPrecipitation.invoke(h, new net.minecraft.world.phys.Vec3((x >> 4) * 16 + 8, level.getSeaLevel(), (z >> 4) * 16 + 8));
+            r = p instanceof Float f && Float.isFinite(f) ? net.minecraft.util.Mth.clamp(f, 0f, 1f) : fallback;
+        } catch (Throwable t) {
+            fail(t);
+            return fallback;
+        }
+        RAIN.put(k, r);
+        return r;
     }
 }

@@ -221,10 +221,12 @@ public final class Atmosphere {
     /**
      * The wind at a place, blocks a tick: round the systems as on Earth's northern half -- about a low with the low on
      * its left, out of a high -- turned a little in towards the low by the ground's drag, on the prevailing wind's
-     * back, and at most fifteen blocks a second.
+     * back, and at most fifteen blocks a second. Where PMWeather keeps the weather, its wind instead (a pinned wind
+     * still wins), so the ash and the steam drift with its clouds and rain.
      */
     public static double[] wind(ServerLevel level, double x, double z) {
-        return windAt(level, x, z, level.getGameTime());
+        double[] pm = level.getGameTime() < pinUntil ? null : com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.wind(level, x, z);
+        return pm != null ? pm : windAt(level, x, z, level.getGameTime());
     }
 
     /** A wind pinned over a place for a game day, for trying the weather out; not kept over a restart. */

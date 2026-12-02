@@ -157,7 +157,9 @@ public final class RiverFloods {
             if (known >= 5 && (soaked /= known) >= 0.6) here = rain * soaked;
         }
         // No rain anywhere, no river rising.
-        if (here == 0 && !(Storms.on(level) ? Storms.sky().any() : level.isRaining())) return 0;
+        // Where PMWeather keeps the weather, only its rain here (Storms.intensityAt) counts.
+        if (here == 0 && (com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.serverYields() ? rain < Storms.WET
+                : !(Storms.on(level) ? Storms.sky().any() : level.isRaining()))) return 0;
         RiverFlow.Asked a = RiverFlow.ask(level, x, z, 16, 0);
         if (a.status() != RiverFlow.PRESENT) return here;
         double up = Math.max(0.0, (a.stormFactor() - 1.0) / RiverForcing.STORM_GAIN);

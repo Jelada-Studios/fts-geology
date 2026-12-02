@@ -189,10 +189,11 @@ public final class Storms {
 
     /**
      * How hard it rains at a place, 0 to 1 (under {@link #WET} nothing, from {@link #HEAVY} heavily). Off the server's
-     * own thread, or where the rain is not regional, the world's one weather.
+     * own thread, or where the rain is not regional, the world's one weather; where PMWeather keeps the weather, its
+     * rain at the place.
      */
     public static float intensityAt(ServerLevel level, int x, int z) {
-        if (!on(level) || !level.getServer().isSameThread()) return worldRain(level);
+        if (!on(level) || !level.getServer().isSameThread()) return com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.rain(level, x, z, worldRain(level));
         refresh(level);
         long k = BlockPos.asLong(x >> 4, 0, z >> 4);
         float v = RAIN.getOrDefault(k, -1f);
