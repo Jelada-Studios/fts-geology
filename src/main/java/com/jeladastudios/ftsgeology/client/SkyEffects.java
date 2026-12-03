@@ -97,8 +97,26 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
         // None where a caldera's ash fills the sky, as vanilla's are left out there (ClientAshSky.hidesClouds): drawn
         // over the eruption's cloud they stood as dark blocks in front of its umbrella. Handled, so nothing else draws.
         if (ClientAshSky.hidesClouds(partial)) return true;
+        // Already drawn this frame from the mod's own pass under Distant Horizons (CloudPass): handled.
+        if (CloudStage.tookFrame()) return true;
         if (!com.jeladastudios.ftsgeology.config.ClientConfig.STORM_CLOUDS.get() || !ClientSky.ready()) return false;
-        return clouds.render(level, partial, pose, camX, camY, camZ, projection);
+        return clouds.render(level, partial, pose, camX, camY, camZ, projection, Minecraft.getInstance().options.getCloudsType(), null);
+    }
+
+    /**
+     * The weather's clouds from the mod's own pass under Distant Horizons ({@link CloudStage}), tested against its far
+     * terrain's depth {@code dh}. Fancy or fast as the Clouds option says; where it is off (Distant Horizons switches it
+     * off), as the graphics are: fast with fast graphics, fancy otherwise, as the option itself defaults.
+     */
+    void renderOwnClouds(ClientLevel level, float partial, com.mojang.blaze3d.vertex.PoseStack pose, double camX, double camY,
+                         double camZ, org.joml.Matrix4f projection, float[] dh) {
+        Minecraft mc = Minecraft.getInstance();
+        net.minecraft.client.CloudStatus type = mc.options.getCloudsType();
+        if (type == net.minecraft.client.CloudStatus.OFF) {
+            type = mc.options.graphicsMode().get() == net.minecraft.client.GraphicsStatus.FAST
+                    ? net.minecraft.client.CloudStatus.FAST : net.minecraft.client.CloudStatus.FANCY;
+        }
+        clouds.render(level, partial, pose, camX, camY, camZ, projection, type, dh);
     }
 
     public SkyEffects() {
