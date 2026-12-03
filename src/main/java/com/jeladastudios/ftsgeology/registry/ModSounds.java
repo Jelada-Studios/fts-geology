@@ -59,6 +59,17 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> CALDERA_BOMB_NEAR = register("caldera_bomb_near");
     public static final DeferredHolder<SoundEvent, SoundEvent> CALDERA_BOMB_FAR = register("caldera_bomb_far");
 
+    // --- Thunder by distance (client/ThunderVoice): the game's own recordings, named in sounds.json ---------------
+    // The mod's own events and not the game's thunder: each has its own set of files and carries 128 blocks, and a
+    // mod that leaves the game's thunder alone (Sound Physics Remastered does by default) still muffles these indoors.
+
+    /** The sharp crack of a stroke close by. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> THUNDER_CRACK = register("thunder_crack");
+    /** The body of a near peal: crisp. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> THUNDER_NEAR = register("thunder_near");
+    /** A roll, from the middle distance and beyond: played lower the farther. */
+    public static final DeferredHolder<SoundEvent, SoundEvent> THUNDER_ROLL = register("thunder_roll");
+
     private static DeferredHolder<SoundEvent, SoundEvent> register(String name) {
         return SOUNDS.register(name,
                 () -> SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath(GeysersMod.MODID, name)));
