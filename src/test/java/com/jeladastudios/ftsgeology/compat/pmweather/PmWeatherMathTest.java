@@ -3,6 +3,7 @@ package com.jeladastudios.ftsgeology.compat.pmweather;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The sums behind the readings taken from PMWeather: units, humidity, a storm's straight path and the wind scales. */
@@ -110,5 +111,14 @@ class PmWeatherMathTest {
         assertEquals(0.95, PmWeatherMath.thunderChance(1), 0);
         assertEquals(0.75, PmWeatherMath.either(0.5, 0.5), 1e-12);
         assertEquals(0.3, PmWeatherMath.either(0.3, 0), 1e-12);
+    }
+
+    @Test
+    void keptReadingsGoStale() {
+        assertTrue(PmWeatherMath.stale(12345, Long.MIN_VALUE, 20));
+        assertTrue(PmWeatherMath.stale(0, Long.MIN_VALUE, 20));
+        assertFalse(PmWeatherMath.stale(1019, 1000, 20));
+        assertTrue(PmWeatherMath.stale(1020, 1000, 20));
+        assertTrue(PmWeatherMath.stale(999, 1000, 20));
     }
 }

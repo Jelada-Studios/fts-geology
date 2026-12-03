@@ -189,7 +189,7 @@ public final class PmWeatherReadings {
         Object h = handler(level);
         if (h == null) return null;
         long tick = level.getGameTime();
-        if (tick - airTick >= KEEP || tick < airTick) {
+        if (PmWeatherMath.stale(tick, airTick, KEEP)) {
             AIR.clear();
             airTick = tick;
         }
@@ -261,7 +261,7 @@ public final class PmWeatherReadings {
         Object h = handler(level);
         if (h == null) return List.of();
         long tick = level.getGameTime();
-        if (tick - seenTick < KEEP && tick >= seenTick) return seen;
+        if (!PmWeatherMath.stale(tick, seenTick, KEEP)) return seen;
         try {
             List<?> live = (List<?>) getStorms.invoke(h);
             List<StormSeen> out = new ArrayList<>(live.size());

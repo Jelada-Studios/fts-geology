@@ -139,4 +139,13 @@ public final class PmWeatherMath {
     public static double either(double a, double b) {
         return 1 - (1 - a) * (1 - b);
     }
+
+    /**
+     * Whether readings kept since tick {@code at} are to be read afresh at tick {@code now}: never kept yet
+     * ({@code at} is {@link Long#MIN_VALUE}, where {@code now - at} would run over to a number below nought), kept
+     * {@code keep} ticks or longer, or kept at a tick still to come (the world's clock set back).
+     */
+    public static boolean stale(long now, long at, long keep) {
+        return at == Long.MIN_VALUE || now < at || now - at >= keep;
+    }
 }
