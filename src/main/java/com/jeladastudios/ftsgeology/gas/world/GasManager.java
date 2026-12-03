@@ -379,7 +379,7 @@ public class GasManager {
     public boolean isIgnitionSource(BlockState s, @Nullable Direction side) {
         if (s.isAir()) return false;
         if (s.getFluidState().is(FluidTags.LAVA)) return true;
-        if (s.getBlock() instanceof BaseFireBlock) return true;
+        if (s.getBlock() instanceof BaseFireBlock || com.jeladastudios.ftsgeology.util.FireBlocks.isPmWeatherFire(s)) return true;
         if (s.getBlock() instanceof GasIgniter ig) return ig.ignitesGas(s, side);
         if (!GasConfig.TORCHES_IGNITE.get() || !s.is(GasTags.IGNITION_SOURCES)) return false;
         if (s.hasProperty(BlockStateProperties.LIT)) return s.getValue(BlockStateProperties.LIT);
@@ -813,7 +813,7 @@ public class GasManager {
         if (b instanceof net.minecraft.world.level.block.TorchBlock && !(b instanceof net.minecraft.world.level.block.RedstoneTorchBlock)) {
             level.destroyBlock(p.immutable(), true);
             out = true;
-        } else if (b instanceof BaseFireBlock) {
+        } else if (b instanceof BaseFireBlock || com.jeladastudios.ftsgeology.util.FireBlocks.isPmWeatherFire(s)) {
             level.setBlock(p, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
             out = true;
         } else if (s.hasProperty(BlockStateProperties.LIT) && s.getValue(BlockStateProperties.LIT)

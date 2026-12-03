@@ -90,7 +90,7 @@ public class ThermoelectricBlockEntity extends BlockEntity {
         FluidState f = level.getFluidState(at);
         if (f.is(FluidTags.LAVA)) return 1100;
         if (s.is(Blocks.MAGMA_BLOCK)) return 700;
-        if (s.is(Blocks.FIRE)) return 800;
+        if (com.jeladastudios.ftsgeology.util.FireBlocks.isFire(s)) return 800;
         if (s.is(Blocks.SOUL_FIRE)) return 600;
         if (s.getBlock() instanceof CampfireBlock && s.getValue(CampfireBlock.LIT)) return s.is(Blocks.SOUL_CAMPFIRE) ? 500 : 700;
         // A lit gas burner aimed into the plate: as hot as the flame it gives.

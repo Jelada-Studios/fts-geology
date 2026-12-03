@@ -620,7 +620,7 @@ public final class VolcanoEruption {
 
     /** What a sweep has anything to do with. */
     private static boolean cools(BlockState s) {
-        return s.is(Blocks.FIRE) || (!s.getFluidState().isEmpty() && s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA));
+        return com.jeladastudios.ftsgeology.util.FireBlocks.isFire(s) || (!s.getFluidState().isEmpty() && s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA));
     }
 
     /** One cell of lava or fire a sweep came to. */
@@ -628,7 +628,7 @@ public final class VolcanoEruption {
         BlockState here = level.getBlockState(p);
         // Any lava resting on solid ground, so a mid-air stream never becomes a spike. Fire it
         // started is put out, unless eruptionsStartFires lets the burn outlive the flow.
-        if (here.is(Blocks.FIRE)) {
+        if (com.jeladastudios.ftsgeology.util.FireBlocks.isFire(here)) {
             if (!GeyserConfig.ERUPTIONS_START_FIRES.get()) {
                 level.setBlock(p, TfcCompat.translate(level, p, Blocks.AIR.defaultBlockState()), 2);
             }

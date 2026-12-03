@@ -672,7 +672,7 @@ public final class CalderaFallout {
         if (own && razes != Razes.ALL) return false;
         // Fire the wall set, and plants and the like (what a block can be put in place of): the land's, not a building,
         // unless a player placed it.
-        if (s.is(Blocks.FIRE) || (!own && s.canBeReplaced())) return false;
+        if (com.jeladastudios.ftsgeology.util.FireBlocks.isFire(s) || (!own && s.canBeReplaced())) return false;
         return com.jeladastudios.ftsgeology.quake.Collapse.built(level, s, p, own ? placed : EMPTY, pieces, false);
     }
 
@@ -769,7 +769,7 @@ public final class CalderaFallout {
             BlockState s = level.getBlockState(m.set(x, y, z));
             if (s.isAir()) continue;
             if (shields(m, placed, razes)) return;
-            if (s.is(Blocks.FIRE)) {
+            if (com.jeladastudios.ftsgeology.util.FireBlocks.isFire(s)) {
                 level.setBlock(m, air, Block.UPDATE_CLIENTS);
                 continue;
             }
@@ -794,7 +794,7 @@ public final class CalderaFallout {
                 RAZED.increment();
                 continue;
             }
-            if (s.is(BlockTags.LEAVES) || s.is(Blocks.FIRE)) {
+            if (s.is(BlockTags.LEAVES) || com.jeladastudios.ftsgeology.util.FireBlocks.isFire(s)) {
                 level.setBlock(m, air, Block.UPDATE_CLIENTS);
                 continue;
             }
@@ -927,7 +927,7 @@ public final class CalderaFallout {
         int ground = Integer.MIN_VALUE;
         for (int y = top; y > top - COLUMN_DEPTH && y > level.getMinBuildHeight(); y--) {
             BlockState s = level.getBlockState(m.set(x, y, z));
-            if (s.isAir() || s.is(Blocks.FIRE) || s.is(BlockTags.LEAVES) || s.canBeReplaced() || TerrainProbe.isTreePart(s)) continue;
+            if (s.isAir() || com.jeladastudios.ftsgeology.util.FireBlocks.isFire(s) || s.is(BlockTags.LEAVES) || s.canBeReplaced() || TerrainProbe.isTreePart(s)) continue;
             if (!s.getFluidState().isEmpty()) return Integer.MIN_VALUE;
             if (takes(level, s, m, placed, pieces, razes)) continue;
             ground = y;

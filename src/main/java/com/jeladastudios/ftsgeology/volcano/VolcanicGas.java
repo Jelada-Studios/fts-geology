@@ -304,7 +304,7 @@ public final class VolcanicGas {
                     if (s.is(Blocks.TORCH) || s.is(Blocks.WALL_TORCH) || s.is(Blocks.SOUL_TORCH) || s.is(Blocks.SOUL_WALL_TORCH)) {
                         level.destroyBlock(m.immutable(), true);
                         out = true;
-                    } else if (s.is(Blocks.FIRE) || s.is(Blocks.SOUL_FIRE)) {
+                    } else if (com.jeladastudios.ftsgeology.util.FireBlocks.isFire(s) || s.is(Blocks.SOUL_FIRE)) {
                         level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
                         out = true;
                     } else if (s.hasProperty(BlockStateProperties.LIT) && s.getValue(BlockStateProperties.LIT)

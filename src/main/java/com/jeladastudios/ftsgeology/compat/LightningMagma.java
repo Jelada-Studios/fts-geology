@@ -56,7 +56,8 @@ public final class LightningMagma {
                         break;
                     }
                     BlockPos up = at.above();
-                    if (level.getBlockState(up).is(BlockTags.FIRE)) {
+                    BlockState over = level.getBlockState(up);
+                    if (over.is(BlockTags.FIRE) || com.jeladastudios.ftsgeology.util.FireBlocks.isPmWeatherFire(over)) {
                         level.setBlock(up, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
                         fires++;
                     }

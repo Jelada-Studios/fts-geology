@@ -501,7 +501,7 @@ public final class CalderaCollapse {
         if (s.isAir() || s.canBeReplaced()) return false;
         Block b = s.getBlock();
         if (b instanceof net.minecraft.world.level.block.LiquidBlock || b instanceof net.minecraft.world.level.block.BaseFireBlock
-                || b == Blocks.BUBBLE_COLUMN) return false;
+                || com.jeladastudios.ftsgeology.util.FireBlocks.isPmWeatherFire(s) || b == Blocks.BUBBLE_COLUMN) return false;
         // A fluid with no block of its own round it (not a waterlogged stair or slab, which is a build).
         if (!s.getFluidState().isEmpty()
                 && !s.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.WATERLOGGED)) return false;
@@ -643,6 +643,7 @@ public final class CalderaCollapse {
         return s.isAir() || !s.getFluidState().isEmpty() || s.canBeReplaced()
                 || com.jeladastudios.ftsgeology.worldgen.TerrainProbe.isTreePart(s)
                 || s.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock
+                || com.jeladastudios.ftsgeology.util.FireBlocks.isPmWeatherFire(s)
                 || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.VOLCANIC_ASH.get());
     }
 
