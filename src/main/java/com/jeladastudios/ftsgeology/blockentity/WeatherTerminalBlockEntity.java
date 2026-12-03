@@ -196,7 +196,12 @@ public class WeatherTerminalBlockEntity extends BlockEntity {
             now.putFloat("Tendency", (float) Meteorology.tendency(level, p));
         }
         if ((p = at.get(Instrument.THERMOMETER)) != null) now.putFloat("Temperature", (float) Meteorology.temperature(level, p));
-        if ((p = at.get(Instrument.HYGROMETER)) != null) now.putFloat("Humidity", (float) (Meteorology.humidity(level, p) * 100));
+        if ((p = at.get(Instrument.HYGROMETER)) != null) {
+            now.putFloat("Humidity", (float) (Meteorology.humidity(level, p) * 100));
+            // The dew point with it, where PMWeather keeps the weather and gives one.
+            double dew = Meteorology.dewPoint(level, p);
+            if (!Double.isNaN(dew)) now.putFloat("DewPoint", (float) dew);
+        }
         if ((p = at.get(Instrument.ANEMOMETER)) != null) {
             double[] w = Meteorology.wind(level, p);
             now.putFloat("Wind", (float) Meteorology.knots(w[0]));

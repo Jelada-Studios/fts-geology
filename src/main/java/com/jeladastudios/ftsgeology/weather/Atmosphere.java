@@ -231,7 +231,7 @@ public final class Atmosphere {
     }
 
     /** Whether a place lies under the pinned wind at a time: the pin still running, and the place within its radius. */
-    private static boolean pinned(double x, double z, long when) {
+    static boolean pinned(double x, double z, long when) {
         return when < pinUntil && Math.hypot(x - pinX, z - pinZ) < pinRadius;
     }
 

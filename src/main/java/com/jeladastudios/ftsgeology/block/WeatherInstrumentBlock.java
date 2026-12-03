@@ -147,7 +147,13 @@ public class WeatherInstrumentBlock extends BaseEntityBlock {
                 yield Component.translatable(k, String.format(Locale.ROOT, "%.0f", Meteorology.knots(w[0])),
                         String.format(Locale.ROOT, "%.1f", w[0]), Component.translatable("message.fts_geology.compass." + compass(w[1])));
             }
-            case HYGROMETER -> Component.translatable(k, String.format(Locale.ROOT, "%.0f", Meteorology.humidity(level, pos) * 100));
+            case HYGROMETER -> {
+                net.minecraft.network.chat.MutableComponent line = Component.translatable(k, String.format(Locale.ROOT, "%.0f", Meteorology.humidity(level, pos) * 100));
+                // The dew point with it, where PMWeather keeps the weather and gives one.
+                double dew = Meteorology.dewPoint(level, pos);
+                if (!Double.isNaN(dew)) line.append(Component.translatable(k + ".dew", fmt(dew)));
+                yield line;
+            }
             case RAIN_GAUGE -> {
                 double today = level.getBlockEntity(pos) instanceof InstrumentBlockEntity be ? be.rainToday() : 0;
                 yield Component.translatable(k, String.format(Locale.ROOT, "%.1f", Meteorology.rainRate(level, pos)),

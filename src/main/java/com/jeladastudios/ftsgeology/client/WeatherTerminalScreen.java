@@ -449,7 +449,9 @@ public class WeatherTerminalScreen extends Screen {
                 case HYGROMETER -> {
                     big = String.format(Locale.ROOT, "%.0f", now.getFloat("Humidity"));
                     unit = "%";
-                    sub = Component.translatable("gui.fts_geology.terminal.relative");
+                    sub = now.contains("DewPoint")
+                            ? Component.translatable("gui.fts_geology.terminal.dew", String.format(Locale.ROOT, "%.1f", now.getFloat("DewPoint")))
+                            : Component.translatable("gui.fts_geology.terminal.relative");
                 }
                 case ANEMOMETER -> {
                     big = String.format(Locale.ROOT, "%.0f", now.getFloat("Wind"));

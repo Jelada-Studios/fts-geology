@@ -1,5 +1,7 @@
 package com.jeladastudios.ftsgeology.weather;
 
+import com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat;
+import com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherReadings;
 import com.jeladastudios.ftsgeology.tectonics.DepthScale;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -20,6 +22,10 @@ import java.util.List;
  * deepen or fill as they will, and the storms out now move along their paths; what new storms will form is not known,
  * only how likely rain is in the air coming, so it is given as a chance, and the further ahead, the more it is only the
  * season's odds. A station with fewer instruments sees less far.</p>
+ *
+ * <p>Where this mod's weather has stepped aside for PMWeather, the readings are of PMWeather's air instead
+ * ({@link PmWeatherReadings}): its pressure, its temperature, its humidity and dew point, and its wind as strong as it
+ * blows. Where that cannot be read they are this mod's own again.</p>
  */
 public final class Meteorology {
 
@@ -27,13 +33,29 @@ public final class Meteorology {
 
     // === Readings =========================================================
 
-    /** The pressure brought to sea level, hectopascals: what a forecaster compares. */
+    /**
+     * PMWeather's air at an instrument now, where this mod's weather has stepped aside for it and it can be read, or
+     * null: then the reading is this mod's own. Without PMWeather nothing of the reading's code is touched.
+     */
+    private static PmWeatherReadings.Air pmAir(ServerLevel level, BlockPos pos) {
+        return PmWeatherCompat.serverYields() ? PmWeatherReadings.now(level, pos) : null;
+    }
+
+    /** The pressure brought to sea level, hectopascals: what a forecaster compares. PMWeather's own where it keeps the weather. */
     public static double seaLevelPressure(ServerLevel level, BlockPos pos) {
+        PmWeatherReadings.Air pm = pmAir(level, pos);
+        if (pm != null) return pm.seaPressure();
         return Atmosphere.pressure(level, pos.getX() + 0.5, pos.getZ() + 0.5);
     }
 
-    /** The pressure the instrument itself feels, hectopascals: less the higher it stands. */
+    /**
+     * The pressure the instrument itself feels, hectopascals: less the higher it stands. Where PMWeather keeps the
+     * weather it is its pressure at the instrument as it gives it, a block a metre as it counts height, not this mod's
+     * scale.
+     */
     public static double stationPressure(ServerLevel level, BlockPos pos) {
+        PmWeatherReadings.Air pm = pmAir(level, pos);
+        if (pm != null) return pm.stationPressure();
         return seaLevelPressure(level, pos) * Math.exp(-altitude(level, pos) / 8434.0);
     }
 
@@ -64,8 +86,14 @@ public final class Meteorology {
     /**
      * The wind at an instrument, metres a second and the bearing it blows from (degrees, 0 north, 90 east): stronger
      * the higher it stands over the ground round it, and none where it is walled in.
+     *
+     * <p>Where PMWeather keeps the weather it is its wind at the instrument itself, its storms' and tornadoes' in it
+     * and held to no most, so a tornado passing reads what it blows; its own gain with height is in it, so this mod's
+     * is left out, and the shelter of a roof is this mod's as ever. A wind pinned over the place still wins.</p>
      */
     public static double[] wind(ServerLevel level, BlockPos pos) {
+        PmWeatherReadings.Air pm = Atmosphere.pinned(pos.getX() + 0.5, pos.getZ() + 0.5, level.getGameTime()) ? null : pmAir(level, pos);
+        if (pm != null) return new double[]{level.canSeeSky(pos.above()) ? pm.windSpeed() : pm.windSpeed() * 0.15, pm.windFrom()};
         double[] w = Atmosphere.wind(level, pos.getX() + 0.5, pos.getZ() + 0.5);
         double speed = Math.hypot(w[0], w[1]) * 20;
         if (!level.canSeeSky(pos.above())) speed *= 0.15;
@@ -80,8 +108,14 @@ public final class Meteorology {
         return metresPerSecond * 1.94384;
     }
 
-    /** The temperature as a thermometer reads it. A machine that works by the air goes on {@link Atmosphere#temperature}. */
+    /**
+     * The temperature as a thermometer reads it. A machine that works by the air goes on {@link Atmosphere#temperature}.
+     * Where PMWeather keeps the weather it is its air's temperature at the instrument, less the cold of a caldera's ash
+     * veil or volcanic winter as on this mod's own (see {@link #cooling}): PMWeather's air does not feel those.
+     */
     public static double temperature(ServerLevel level, BlockPos pos) {
+        PmWeatherReadings.Air pm = pmAir(level, pos);
+        if (pm != null) return pm.temperature() - cooling(level, pos, 0);
         return temperatureAt(level, pos, 0, Storms.intensityAt(level, pos.getX(), pos.getZ()));
     }
 
@@ -98,8 +132,7 @@ public final class Meteorology {
      * its cold side colder by as much.</p>
      */
     private static double temperatureAt(ServerLevel level, BlockPos pos, long ahead, double rain) {
-        double winter = Math.max(com.jeladastudios.ftsgeology.volcano.preview.AshVeil.cooling(level, pos, ahead),
-                com.jeladastudios.ftsgeology.volcano.preview.VolcanicWinter.cooling(level, pos));
+        double winter = cooling(level, pos, ahead);
         if (!com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) {
             return readTemperature(level, pos, Atmosphere.temperatureAt(level, pos, ahead, rain)) - winter;
         }
@@ -108,8 +141,32 @@ public final class Meteorology {
         return Atmosphere.withWeather(level, pos, ahead, rain, today) - winter;
     }
 
+    /**
+     * How many degrees colder a thermometer reads under a caldera's ash veil {@code ahead} ticks from now or through
+     * the volcanic winter after it, the larger of the two.
+     */
+    private static double cooling(ServerLevel level, BlockPos pos, long ahead) {
+        return Math.max(com.jeladastudios.ftsgeology.volcano.preview.AshVeil.cooling(level, pos, ahead),
+                com.jeladastudios.ftsgeology.volcano.preview.VolcanicWinter.cooling(level, pos));
+    }
+
+    /**
+     * The air's relative humidity, 0 to 1. Where PMWeather keeps the weather it is worked out from its air's
+     * temperature and dew point.
+     */
     public static double humidity(ServerLevel level, BlockPos pos) {
+        PmWeatherReadings.Air pm = pmAir(level, pos);
+        if (pm != null) return pm.humidity();
         return Atmosphere.humidity(level, pos);
+    }
+
+    /**
+     * The dew point at a hygrometer, degrees C, where PMWeather keeps the weather and gives one; no number otherwise:
+     * this mod's own hygrometer shows the humidity alone.
+     */
+    public static double dewPoint(ServerLevel level, BlockPos pos) {
+        PmWeatherReadings.Air pm = pmAir(level, pos);
+        return pm != null ? pm.dewPoint() : Double.NaN;
     }
 
     /** Rain falling into a gauge open to the sky, millimetres an hour; snow counts as the water it melts into. */
@@ -193,8 +250,17 @@ public final class Meteorology {
         return out;
     }
 
-    /** How the sea-level pressure has changed at a station over the last three hours, hectopascals: the barometer's own word. */
+    /**
+     * How the sea-level pressure has changed at a station over the last three hours, hectopascals: the barometer's own
+     * word. Where PMWeather keeps the weather, its pressure now less its pressure three hours back, which its
+     * background weather gives for any hour.
+     */
     public static double tendency(ServerLevel level, BlockPos pos) {
+        PmWeatherReadings.Air pm = pmAir(level, pos);
+        if (pm != null) {
+            PmWeatherReadings.Air before = PmWeatherReadings.at(level, pos, -3000);
+            if (before != null) return pm.seaPressure() - before.seaPressure();
+        }
         long now = level.getGameTime();
         return Atmosphere.pressure(level, pos.getX() + 0.5, pos.getZ() + 0.5, now)
                 - Atmosphere.pressure(level, pos.getX() + 0.5, pos.getZ() + 0.5, now - 3000);
