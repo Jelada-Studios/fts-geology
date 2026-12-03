@@ -68,6 +68,14 @@ public final class LocalWeather {
         return told && quiet < GRACE && !com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.clientYields();
     }
 
+    /**
+     * Whether the server has told this client a weather of this mod's own lately, whatever the client draws of it: the
+     * wind told with it is then the wind here. A server that has stepped aside for PMWeather tells none.
+     */
+    public static boolean heard() {
+        return told && quiet < GRACE;
+    }
+
     /** The game ticks without word from the server before its weather is given up: half a minute. */
     private static final int GRACE = 600;
 

@@ -1,6 +1,8 @@
 package com.jeladastudios.ftsgeology.blockentity;
 
 import com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock;
+import com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherClientWind;
+import com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat;
 import com.jeladastudios.ftsgeology.registry.ModBlockEntities;
 import com.jeladastudios.ftsgeology.weather.LocalWeather;
 import com.jeladastudios.ftsgeology.weather.Meteorology;
@@ -48,9 +50,14 @@ public class InstrumentBlockEntity extends BlockEntity {
         level.updateNeighbourForOutputSignal(pos, state.getBlock());
     }
 
-    /** The cups spin up with the wind the player feels, and run down slowly when it drops. */
+    /**
+     * The cups spin up with the wind the player feels, and run down slowly when it drops. Where PMWeather is installed
+     * and the server tells no weather of this mod's own (it has stepped aside for PMWeather's), they go by PMWeather's
+     * wind over the instrument as the client has it, a tornado's in it.
+     */
     public static void clientTick(Level level, BlockPos pos, BlockState state, InstrumentBlockEntity be) {
-        float wind = Mth.sqrt(LocalWeather.windX() * LocalWeather.windX() + LocalWeather.windZ() * LocalWeather.windZ());
+        float pm = PmWeatherCompat.active() && !LocalWeather.heard() ? PmWeatherClientWind.speed(level, pos) : -1f;
+        float wind = pm >= 0f ? pm : Mth.sqrt(LocalWeather.windX() * LocalWeather.windX() + LocalWeather.windZ() * LocalWeather.windZ());
         boolean open = level.canSeeSky(pos.above());
         float target = open ? Math.min(40f, wind * 6f) : 0f;
         be.spinSpeed += (target - be.spinSpeed) * (target > be.spinSpeed ? 0.05f : 0.02f);
