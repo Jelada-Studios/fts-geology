@@ -27,10 +27,25 @@ import org.joml.Matrix4f;
  * its foot. The field drifts on the wind aloft, and the lightning inside a thundercloud lights up the underside of the
  * cloud round it. Drawn with vanilla's cloud shader and fog, the geometry set out round the camera as vanilla's is (the
  * shader's fog reckons distance from there), so a shader pack's cloud program applies to it as to vanilla's.
+ *
+ * <p>Never an empty sky in fair weather (round 316): under a high the cover is held at {@link #FAIR}, a few scattered
+ * heaps, where it went down to nothing and players saw no cloud at all for days. And the field goes into the fog before
+ * its rim: with the fog off (Distant Horizons) or a long render distance it ended in a hard square edge some 480 blocks
+ * out. Without a shader pack the clouds' own fog is drawn in from {@link #FADE_IN} to {@link #FADE_OUT} blocks round the
+ * camera, where the game's reaches further, as the game's fog takes its own clouds. Thinned by their colour's alpha
+ * instead, an overcast deck showed a ring of blue sky round its middle. Under a shader pack, whose program does its own
+ * fog, nothing of this changes.</p>
  */
 final class CloudRenderer {
 
     private static final int CELL = 12, R = 40, N = 2 * R + 1;
+    /** The least cover drawn, however fair the sky: about a fifth of the cells, scattered fair-weather heaps. */
+    static final float FAIR = 0.18f;
+    /**
+     * The clouds' fog without a shader pack, blocks round the camera: from here the far cells go into it, gone at the end,
+     * some 50 blocks inside the field's rim (the camera may stand four cells off its middle).
+     */
+    private static final float FADE_IN = 200f, FADE_OUT = (R - 6) * CELL;
     private static final ResourceLocation WHITE = ResourceLocation.parse("textures/misc/white.png");
 
     private VertexBuffer clouds, glow;
@@ -77,6 +92,13 @@ final class CloudRenderer {
         RenderSystem.setShader(GameRenderer::getRendertypeCloudsShader);
         RenderSystem.setShaderTexture(0, WHITE);
         FogRenderer.levelFogColor();
+        // The far cells into the fog, as the game's own fog takes its clouds at a short render distance.
+        float fogStart = RenderSystem.getShaderFogStart(), fogEnd = RenderSystem.getShaderFogEnd();
+        boolean ownFog = !ShaderWater.packInUse() && fogEnd > FADE_OUT;
+        if (ownFog) {
+            RenderSystem.setShaderFogStart(Math.min(fogStart, FADE_IN));
+            RenderSystem.setShaderFogEnd(FADE_OUT);
+        }
         pose.pushPose();
         // From the field's corner, carried by the wind, to the camera.
         pose.translate(meshI * CELL + dx - camX, meshY - camY, meshJ * CELL + dz - camZ);
@@ -92,6 +114,10 @@ final class CloudRenderer {
         }
         flashes(pose, projection, dx, dz, height);
         pose.popPose();
+        if (ownFog) {
+            RenderSystem.setShaderFogStart(fogStart);
+            RenderSystem.setShaderFogEnd(fogEnd);
+        }
         RenderSystem.colorMask(true, true, true, true);
         RenderSystem.depthMask(true);
         RenderSystem.enableCull();
@@ -160,7 +186,7 @@ final class CloudRenderer {
     private static void cell(int fi, int fj, long now, double dx, double dz, float[] sample, float[] out) {
         double x = fi * CELL + CELL / 2.0 + dx, z = fj * CELL + CELL / 2.0 + dz;
         ClientSky.sample(x, z, now, sample);
-        float cover = sample[0], d = sample[1], tower = sample[2];
+        float cover = Math.max(sample[0], FAIR), d = sample[1], tower = sample[2];
         // The rain falling on the player closes the sky over them, whatever the storms' outline says: the server rains
         // more on a mountain's windward side than in a storm's middle, and on a ridge at a storm's edge it rained
         // through a broken sky.
