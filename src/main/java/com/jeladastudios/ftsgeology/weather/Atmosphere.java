@@ -221,12 +221,18 @@ public final class Atmosphere {
     /**
      * The wind at a place, blocks a tick: round the systems as on Earth's northern half -- about a low with the low on
      * its left, out of a high -- turned a little in towards the low by the ground's drag, on the prevailing wind's
-     * back, and at most fifteen blocks a second. Where PMWeather keeps the weather, its wind instead (a pinned wind
-     * still wins), so the ash and the steam drift with its clouds and rain.
+     * back, and at most fifteen blocks a second. Where PMWeather keeps the weather, its wind instead, so the ash and
+     * the steam drift with its clouds and rain; a pinned wind still wins, but only within its own radius.
      */
     public static double[] wind(ServerLevel level, double x, double z) {
-        double[] pm = level.getGameTime() < pinUntil ? null : com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.wind(level, x, z);
-        return pm != null ? pm : windAt(level, x, z, level.getGameTime());
+        long now = level.getGameTime();
+        double[] pm = pinned(x, z, now) ? null : com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.wind(level, x, z);
+        return pm != null ? pm : windAt(level, x, z, now);
+    }
+
+    /** Whether a place lies under the pinned wind at a time: the pin still running, and the place within its radius. */
+    private static boolean pinned(double x, double z, long when) {
+        return when < pinUntil && Math.hypot(x - pinX, z - pinZ) < pinRadius;
     }
 
     /** A wind pinned over a place for a game day, for trying the weather out; not kept over a restart. */
@@ -245,7 +251,7 @@ public final class Atmosphere {
 
     /** The wind at a place at a time, blocks a tick, the systems where they will be then: for a forecast. */
     public static double[] windAt(ServerLevel level, double x, double z, long when) {
-        if (when < pinUntil && Math.hypot(x - pinX, z - pinZ) < pinRadius) return new double[]{pinWx, pinWz};
+        if (pinned(x, z, when)) return new double[]{pinWx, pinWz};
         double[] g = gradient(level, x, z, when);
         // North is -z: the wind runs along the isobars, low pressure on its left.
         double ux = WIND_PER_GRADIENT * g[1], uz = -WIND_PER_GRADIENT * g[0];

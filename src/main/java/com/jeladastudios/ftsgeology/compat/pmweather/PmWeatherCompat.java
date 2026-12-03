@@ -66,6 +66,12 @@ public final class PmWeatherCompat {
     /** The strongest wind handed on, blocks a second: a tornado's core would fling ash and steam out of the world. */
     static final double MAX_WIND = 15.0;
 
+    /**
+     * How far over the place asked about PMWeather's wind is told the ground lies, blocks: from sixteen under the ground
+     * up it reads its wildfires from the nine chunks round the place, and loads them for that.
+     */
+    static final int GROUND_OVER = 16;
+
     /** Ticks a value read from PMWeather is kept for its patch of ground before it is read again. */
     private static final long KEEP = 20;
 
@@ -86,9 +92,10 @@ public final class PmWeatherCompat {
         looked = true;
         try {
             Class<?> engine = Class.forName("dev.protomanly.pmweather.weather.WindEngine");
-            // The form that skips its own check of open sky (asked over sea level it would be calm under a mountain).
+            // The form that is told the ground's height: the shorter ones read it from the world's heightmap, which on a
+            // server loads the chunk asked about.
             getWind = engine.getMethod("getWind", net.minecraft.world.phys.Vec3.class, net.minecraft.world.level.Level.class,
-                    boolean.class, boolean.class, boolean.class, boolean.class);
+                    boolean.class, boolean.class, boolean.class, boolean.class, boolean.class, int.class);
             Class<?> handler = Class.forName("dev.protomanly.pmweather.weather.WeatherHandler");
             getPrecipitation = handler.getMethod("getPrecipitation", net.minecraft.world.phys.Vec3.class);
             Object m = Class.forName("dev.protomanly.pmweather.event.GameBusEvents").getField("MANAGERS").get(null);
@@ -112,8 +119,14 @@ public final class PmWeatherCompat {
 
     /**
      * PMWeather's wind at a place, blocks a tick towards +x and +z, as {@link com.jeladastudios.ftsgeology.weather.Atmosphere#wind}
-     * gives this mod's own, or null where it is not to be read or the reading failed. Its storms and tornadoes in, its
-     * check of open sky left out (so no block is read), a chunk at a time, and kept a second.
+     * gives this mod's own, or null where it is not to be read or the reading failed. Its storms and tornadoes in, a
+     * chunk at a time, and kept a second.
+     *
+     * <p>No chunk is read or loaded for it, far from any player as well (a caldera's middle, an addon asking through the
+     * API): its check of open sky is left out, and it is told a ground {@link #GROUND_OVER} blocks over the place asked
+     * about instead of reading the heightmap. A place that far under the ground it is told of is given neither its
+     * boost for height over the ground nor the draught of its wildfires, which it reads from the chunks round the
+     * place; the wind of its storms and tornadoes is worked out from their own places and is all there.</p>
      */
     public static double[] wind(net.minecraft.server.level.ServerLevel level, double x, double z) {
         if (!readable(level)) return null;
@@ -128,9 +141,11 @@ public final class PmWeatherCompat {
         double[] w = WIND.get(k);
         if (w != null) return w;
         try {
+            // A whole number of blocks up, so that the place lies a full sixteen under the ground it is told of.
+            int y = level.getSeaLevel() + 16;
             net.minecraft.world.phys.Vec3 v = (net.minecraft.world.phys.Vec3) getWind.invoke(null,
-                    new net.minecraft.world.phys.Vec3(cx * 16 + 8, level.getSeaLevel() + 16, cz * 16 + 8), level,
-                    false, false, false, true);
+                    new net.minecraft.world.phys.Vec3(cx * 16 + 8, y, cz * 16 + 8), level,
+                    false, false, false, true, false, y + GROUND_OVER);
             w = blocksPerTick(v.x, v.z);
         } catch (Throwable t) {
             fail(t);
