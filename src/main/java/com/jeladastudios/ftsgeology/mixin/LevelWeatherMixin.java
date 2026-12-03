@@ -28,8 +28,12 @@ public abstract class LevelWeatherMixin {
         ServerLevel level = regional();
         if (level == null) {
             // The regional weather off (or not this world's): vanilla answers, but a roof another mod registered here
-            // still keeps what is under it dry. Only on the server thread, while it rains at all.
-            if ((Object) this instanceof ServerLevel world && world.isRaining() && world.getServer().isSameThread()
+            // still keeps what is under it dry. Only on the server thread, while it rains at all. Where PMWeather keeps
+            // the weather the world's own rain is never on, on the server: its rain over the place is asked instead, and
+            // an answer given here is not changed by its own hook on this question (which sits at the vanilla returns).
+            if ((Object) this instanceof ServerLevel world && world.getServer().isSameThread()
+                    && com.jeladastudios.ftsgeology.weather.RainRoofs.any()
+                    && (world.isRaining() || com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.rainsOver(world, pos))
                     && com.jeladastudios.ftsgeology.weather.RainRoofs.over(world, pos)) cir.setReturnValue(false);
             return;
         }

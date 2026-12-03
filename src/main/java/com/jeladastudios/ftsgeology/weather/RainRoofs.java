@@ -25,6 +25,11 @@ public final class RainRoofs {
         any = true;
     }
 
+    /** Whether any roof is registered at all: one read of a flag, for a caller with dearer questions to ask first. */
+    public static boolean any() {
+        return any;
+    }
+
     /** Whether a roof of another mod's is over this block. A roof that throws is dropped, with a line in the log. */
     public static boolean over(ServerLevel level, BlockPos pos) {
         if (!any) return false;

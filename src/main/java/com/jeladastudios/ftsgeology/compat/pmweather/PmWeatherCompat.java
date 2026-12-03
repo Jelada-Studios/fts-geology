@@ -168,6 +168,17 @@ public final class PmWeatherCompat {
     }
 
     /**
+     * Whether PMWeather, where this mod's weather has stepped aside for it, has any rain over a block's chunk; false
+     * where the weather is not PMWeather's. For the roofs other mods keep over a place (RainRoofs): the world's own
+     * rain is never on where PMWeather runs a server's weather, so its rain says whether a roof is worth asking. The reading
+     * is {@link #rain}'s, kept a second a chunk, so an entity asking every tick costs a look-up; where it cannot be
+     * read it counts as raining, so that a roof is still asked.
+     */
+    public static boolean rainsOver(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos) {
+        return serverYields() && rain(level, pos.getX(), pos.getZ(), 1f) > 0f;
+    }
+
+    /**
      * How hard PMWeather has it raining (or snowing) at a place, 0 to 1, or {@code fallback} where it is not to be read,
      * the level has no weather of PMWeather's or the reading failed. A chunk at a time, kept a second.
      */
