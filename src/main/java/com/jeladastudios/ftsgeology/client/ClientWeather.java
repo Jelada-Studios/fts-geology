@@ -19,6 +19,7 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
@@ -112,6 +113,11 @@ public final class ClientWeather {
      * pack draws its own sky and fog from the game's colours, which are left to it as they were), and not where a
      * caldera's ash fills the sky or under its veil, whose own colours win. Eased over some four seconds, as the deck
      * closes cell by cell.
+     *
+     * <p>Not at all in a world with no cloud deck (the Nether, the End): the weather told in the overworld is kept a
+     * while after the last word of it, and would grey the fog of the world gone to. And not while the game draws no
+     * clouds (the Clouds option off, by the player or by a mod such as Distant Horizons): the grey would be that of a
+     * deck nowhere on the screen.</p>
      */
     private static void overcastTick(ClientLevel level, LocalPlayer player) {
         oOvercast = overcast;
@@ -120,8 +126,13 @@ public final class ClientWeather {
             overcast = oOvercast = 0f;
             return;
         }
+        if (Float.isNaN(level.effects().getCloudHeight())) {
+            overcast = oOvercast = deckDark = oDeckDark = 0f;
+            return;
+        }
         float want = 0f, dark = deckDark;
         if (LocalWeather.active() && ClientSky.ready() && com.jeladastudios.ftsgeology.config.ClientConfig.STORM_CLOUDS.get()
+                && Minecraft.getInstance().options.getCloudsType() != net.minecraft.client.CloudStatus.OFF
                 && !ClientAshSky.hidesClouds(1f)) {
             ClientSky.sample(player.getX(), player.getZ(), level.getGameTime(), SKY);
             Overcast.deck(SKY[0], SKY[1], LocalWeather.storm(1f), DECK);
@@ -248,6 +259,32 @@ public final class ClientWeather {
     }
 
     /**
+     * Under the deck the far view goes into its grey as the sky does ({@link #overcastSky}), outside water and lava.
+     *
+     * <p>Before the ash's and the eruptions' own fog colours, which win, as in the sky: listeners of one priority are
+     * called in no order that can be counted on. And not where the game has already taken the fog to black, which this
+     * would undo: under blindness or the warden's darkness, deep by the void, or while a boss darkens the world.</p>
+     */
+    @SubscribeEvent(priority = EventPriority.HIGH)
+    public static void onFogOvercast(ViewportEvent.ComputeFogColor event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null || !LocalWeather.active()) return;
+        float partial = (float) event.getPartialTick();
+        float k = overcast(partial);
+        if (k <= 0.001f || event.getCamera().getFluidInCamera() != FogType.NONE) return;
+        if (event.getCamera().getEntity() instanceof net.minecraft.world.entity.LivingEntity living
+                && (living.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS)
+                    || living.hasEffect(net.minecraft.world.effect.MobEffects.DARKNESS))) return;
+        if ((event.getCamera().getPosition().y - mc.level.getMinBuildHeight())
+                * mc.level.getLevelData().getClearColorScale() < 1) return;
+        if (mc.gameRenderer.getDarkenWorldAmount(partial) > 0f) return;
+        Vec3 d = deckColour(mc.level, partial);
+        event.setRed(Overcast.blend(event.getRed(), (float) d.x, k));
+        event.setGreen(Overcast.blend(event.getGreen(), (float) d.y, k));
+        event.setBlue(Overcast.blend(event.getBlue(), (float) d.z, k));
+    }
+
+    /**
      * A downpour greys the far view: the fog's colour drawn towards a rain-grey, by up to a third, outdoors. A cloud's mist
      * is a pale grey, lit by the day.
      */
@@ -256,14 +293,6 @@ public final class ClientWeather {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || !LocalWeather.active()) return;
         var cam = event.getCamera().getPosition();
-        // Under the deck the far view goes into its grey as the sky does (overcastSky), outside water and lava.
-        float k = overcast((float) event.getPartialTick());
-        if (k > 0.001f && event.getCamera().getFluidInCamera() == FogType.NONE) {
-            Vec3 d = deckColour(mc.level, (float) event.getPartialTick());
-            event.setRed(Overcast.blend(event.getRed(), (float) d.x, k));
-            event.setGreen(Overcast.blend(event.getGreen(), (float) d.y, k));
-            event.setBlue(Overcast.blend(event.getBlue(), (float) d.z, k));
-        }
         float mist = Math.max(ClientSky.inCloud(mc.level, cam.x, cam.y, cam.z), 0.85f * groundFog(mc.level, cam));
         if (mist > 0) {
             float day = Mth.clamp(Mth.cos(mc.level.getTimeOfDay((float) event.getPartialTick()) * Mth.TWO_PI) * 2f + 0.5f, 0.1f, 1f);
