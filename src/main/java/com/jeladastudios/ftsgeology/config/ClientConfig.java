@@ -14,6 +14,7 @@ public final class ClientConfig {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.BooleanValue STORM_CLOUDS;
     public static final ModConfigSpec.BooleanValue SHADER_OVERCAST;
+    public static final ModConfigSpec.IntValue RELIEF_CLOUD_HEIGHT;
     public static final ModConfigSpec.DoubleValue RAIN_SLANT;
     public static final ModConfigSpec.DoubleValue SCREEN_SHAKE;
     public static final ModConfigSpec.BooleanValue RIVER_FOAM;
@@ -53,6 +54,14 @@ public final class ClientConfig {
                         "cover, darkness and wet ground from that. Off, it is told how hard it rains, and a steady rain",
                         "is half a sky of cloud. The rain itself follows how hard it rains either way.")
                 .define("shaderOvercast", true);
+        RELIEF_CLOUD_HEIGHT = b
+                .comment("How high the clouds lie in the worlds 960 blocks tall, FT's Geology (Relief) and FT's Geology (Tall), in",
+                        "blocks: their mountains rise far over vanilla's cloud level of 192, where the clouds cut through their",
+                        "sides. Every other world keeps 192. The weather's clouds, their lightning, the rain's ceiling and the",
+                        "mist inside a cloud follow it, and so do vanilla's own clouds and a shader pack that asks the game",
+                        "for the height. Clouds this high are past the edge of the view from the lowlands at a render",
+                        "distance under six chunks: set them lower there.")
+                .defineInRange("reliefCloudHeight", 320, 192, 640);
         RAIN_SLANT = b
                 .comment("How far the wind may drive the rain aslant: the most a drop moves sideways for each block it falls",
                         "(0.35 is about 20 degrees, in a gale; 0 keeps it upright).")

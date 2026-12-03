@@ -1,6 +1,7 @@
 package com.jeladastudios.ftsgeology.client;
 
 import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.shaders.FogShape;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -16,6 +17,7 @@ import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.material.FogType;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 
@@ -25,16 +27,26 @@ import org.joml.Matrix4f;
  * low a grey deck; over a storm a heavy, dark and low mass with a lumpy underside, and over a thunderstorm towers heaped
  * up far higher. A cloud is thicker the further inside its patch, so it rises in a dome, and its sides darken towards
  * its foot. The field drifts on the wind aloft, and the lightning inside a thundercloud lights up the underside of the
- * cloud round it. Drawn with vanilla's cloud shader and fog, the geometry set out round the camera as vanilla's is (the
- * shader's fog reckons distance from there), so a shader pack's cloud program applies to it as to vanilla's.
+ * cloud round it. Drawn with vanilla's cloud shader and fog, so a shader pack's cloud program applies to it as to
+ * vanilla's.
  *
  * <p>Never an empty sky in fair weather (round 316): under a high the cover is held at {@link #FAIR}, a few scattered
  * heaps, where it went down to nothing and players saw no cloud at all for days. And the field goes into the fog before
  * its rim: with the fog off (Distant Horizons) or a long render distance it ended in a hard square edge some 480 blocks
  * out. Without a shader pack the clouds' own fog is drawn in from {@link #FADE_IN} to {@link #FADE_OUT} blocks round the
- * camera, where the game's reaches further, as the game's fog takes its own clouds. Thinned by their colour's alpha
+ * camera along the ground ({@link CloudFog}), as the game's fog takes its own clouds. Thinned by their colour's alpha
  * instead, an overcast deck showed a ring of blue sky round its middle. Under a shader pack, whose program does its own
  * fog, nothing of this changes.</p>
+ *
+ * <p>The fog is reckoned from the eye, as a sphere (round 318). On 1.21.1 the cloud shader takes a vertex's distance
+ * after the model-view matrix (rendertype_clouds.vsh: {@code fog_distance(ModelViewMat * Position)}), so it is
+ * measured from the eye whatever the mesh's origin, the field's corner some 480 blocks off; but the game's fog at this
+ * point of the frame is a cylinder's, the further of the distance across and along the camera's own up axis, which
+ * tilts with the view: looking up, the ground's stretch and the height swap. As a sphere it is the plain distance from
+ * the eye, the same with the camera turned any way, as on Forge (where the cylinder from the corner put every cell past
+ * the fog's end, drawn flat in the fog's colour). And the clouds'
+ * level is the world's ({@code getCloudHeight}, 320 in the relief and tall worlds by the player's setting): nothing
+ * here holds it to be 192.</p>
  */
 final class CloudRenderer {
 
@@ -42,10 +54,11 @@ final class CloudRenderer {
     /** The least cover drawn, however fair the sky: about a fifth of the cells, scattered fair-weather heaps. */
     static final float FAIR = 0.18f;
     /**
-     * The clouds' fog without a shader pack, blocks round the camera: from here the far cells go into it, gone at the end,
-     * some 50 blocks inside the field's rim (the camera may stand four cells off its middle).
+     * The clouds' fog without a shader pack, blocks round the camera along the ground: from here the far cells go into it,
+     * gone at the end, some 50 blocks inside the field's rim (the camera may stand four cells off its middle).
      */
     private static final float FADE_IN = 200f, FADE_OUT = (R - 6) * CELL;
+    private final float[] fog = new float[2];
     private static final ResourceLocation WHITE = ResourceLocation.parse("textures/misc/white.png");
 
     private VertexBuffer clouds, glow;
@@ -55,8 +68,9 @@ final class CloudRenderer {
     private final float[] base = new float[N * N], top = new float[N * N], dark = new float[N * N];
     private final float[] nextBase = new float[N * N], nextTop = new float[N * N], nextDark = new float[N * N];
     private final float[] sample = new float[4];
-    /** What the mesh was last built for: the camera's cell and height step, the colour and the cloud setting. */
+    /** What the mesh was last built for: the field's corner, the clouds' level, the colour and the cloud setting. */
     private int meshI = Integer.MIN_VALUE, meshJ, meshY;
+    private float meshHeight;
     private Vec3 meshColor;
     private CloudStatus meshType;
     private boolean remesh;
@@ -79,7 +93,8 @@ final class CloudRenderer {
         boolean recolour = shift > 1.0E-2 || shift > 2.0E-4 && (now - meshedAt >= 10 || now < meshedAt);
         // Built from the field's own corner, not the camera's cell: built round the camera's cell, the mesh was built again
         // every time the wind carried the field a cell on, a second or two in a gale.
-        if (remesh || gridI != meshI || gridJ != meshJ || recolour || type != meshType) {
+        // And for another level of the clouds: the player's setting changed, or a world of another height joined.
+        if (remesh || gridI != meshI || gridJ != meshJ || recolour || type != meshType || height != meshHeight) {
             mesh(gridI, gridJ, 0, height, color, type);
             meshedAt = now;
         }
@@ -92,12 +107,19 @@ final class CloudRenderer {
         RenderSystem.setShader(GameRenderer::getRendertypeCloudsShader);
         RenderSystem.setShaderTexture(0, WHITE);
         FogRenderer.levelFogColor();
-        // The far cells into the fog, as the game's own fog takes its clouds at a short render distance.
+        // From the eye, the same whichever way the camera looks (see the class's note): a sphere's distance, not a cylinder's.
+        FogShape fogShape = RenderSystem.getShaderFogShape();
+        RenderSystem.setShaderFogShape(FogShape.SPHERE);
+        // The far cells into the fog over the same stretch of ground at any height of the clouds, brought in by whatever
+        // closes the game's fog in (CloudFog). Under water or lava the game's own fog is kept as it is.
         float fogStart = RenderSystem.getShaderFogStart(), fogEnd = RenderSystem.getShaderFogEnd();
-        boolean ownFog = !ShaderWater.packInUse() && fogEnd > FADE_OUT;
+        GameRenderer game = Minecraft.getInstance().gameRenderer;
+        boolean ownFog = !ShaderWater.packInUse() && game.getMainCamera().getFluidInCamera() == FogType.NONE;
         if (ownFog) {
-            RenderSystem.setShaderFogStart(Math.min(fogStart, FADE_IN));
-            RenderSystem.setShaderFogEnd(FADE_OUT);
+            CloudFog.range(FADE_IN, FADE_OUT, (float) Math.abs(height - camY), game.getDepthFar(), fogStart, fogEnd,
+                    Math.max(game.getRenderDistance(), 32f), fog);
+            RenderSystem.setShaderFogStart(fog[0]);
+            RenderSystem.setShaderFogEnd(fog[1]);
         }
         pose.pushPose();
         // From the field's corner, carried by the wind, to the camera.
@@ -118,6 +140,7 @@ final class CloudRenderer {
             RenderSystem.setShaderFogStart(fogStart);
             RenderSystem.setShaderFogEnd(fogEnd);
         }
+        RenderSystem.setShaderFogShape(fogShape);
         RenderSystem.colorMask(true, true, true, true);
         RenderSystem.depthMask(true);
         RenderSystem.enableCull();
@@ -235,6 +258,7 @@ final class CloudRenderer {
         meshI = ci;
         meshJ = cj;
         meshY = cy;
+        meshHeight = height;
         meshColor = color;
         meshType = type;
         remesh = false;
