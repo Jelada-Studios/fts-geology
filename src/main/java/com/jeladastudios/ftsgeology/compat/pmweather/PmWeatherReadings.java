@@ -68,8 +68,9 @@ public final class PmWeatherReadings {
     private static boolean looked, broken;
     private static Map<?, ?> managers;
     private static Method rainNow, rainAhead, hailNow, getStorms, cloudDensity, samplePoint, pointTemperature, pointDew, pointPressure,
-            getWind, stormTornadic, typeId;
-    private static Field stormPosition, stormVelocity, stormWind, stormStage, stormWidth, stormDying, stormType, stormVisual, stormDead;
+            getWind, stormTornadic, typeId, stormRain, stormHail, stormBaseWind, stormRawWind, stormAddRain, stormWet;
+    private static Field stormPosition, stormVelocity, stormWind, stormStage, stormWidth, stormDying, stormType, stormVisual, stormDead,
+            stormSize, rainStrength;
 
     /** A reading's key: the instrument's place, how far ahead, and whether it is the full reading of now. */
     private record Key(long pos, int advance, boolean now) {}
@@ -116,6 +117,15 @@ public final class PmWeatherReadings {
             stormDead = storm.getField("dead");
             stormTornadic = storm.getMethod("isTornadic");
             typeId = stormType.getType().getMethod("getId");
+            stormRain = storm.getMethod("getPrecipitation", Vec3.class);
+            stormHail = storm.getMethod("getHail", Vec3.class);
+            stormBaseWind = storm.getMethod("getBaseWind", Vec3.class);
+            stormRawWind = storm.getMethod("getRawWind", Vec3.class);
+            stormAddRain = storm.getMethod("addToPrecip", float.class, float.class);
+            stormWet = storm.getMethod("hasPrecipitation");
+            Class<?> config = Class.forName(base + "config.ServerConfig");
+            stormSize = config.getField("stormSize");
+            rainStrength = config.getField("rainStrength");
         } catch (Throwable t) {
             fail(t);
         }
@@ -261,6 +271,87 @@ public final class PmWeatherReadings {
             return List.of();
         }
         return seen;
+    }
+
+    /**
+     * What PMWeather's storms out now bring an instrument {@code ahead} ticks from now, should each go on in the straight
+     * line it is moving in now: their rain and their hail there, 0 to 1, and the wind they add to the background's,
+     * miles an hour towards +x and +z, as its own wind adds them. Each storm is asked about the place that lies as far
+     * behind the instrument as it will have moved by then, which is the same as asking it at the instrument once it has
+     * moved; nothing of a storm is changed, and what it will grow into is not looked at. Null as {@link #now}.
+     */
+    public record StormsAhead(float rain, float hail, double windX, double windZ) {}
+
+    /** What the storms out now bring an instrument {@code ahead} ticks from now (see {@link StormsAhead}). */
+    public static StormsAhead stormsAt(ServerLevel level, BlockPos pos, long ahead) {
+        Object h = handler(level);
+        if (h == null) return null;
+        try {
+            List<?> live = (List<?>) getStorms.invoke(h);
+            double x = pos.getX() + 0.5, y = pos.getY() + 0.5, z = pos.getZ() + 0.5;
+            float rain = 0f, hail = 0f;
+            double wx = 0, wz = 0;
+            for (Object s : live) {
+                if (s == null || stormDead.getBoolean(s) || stormVisual.getBoolean(s)) continue;
+                Vec3 v = (Vec3) stormVelocity.get(s);
+                double back = ahead * STORM_STEP;
+                Vec3 q = v == null ? new Vec3(x, y, z) : new Vec3(x - v.x * back, y, z - v.z * back);
+                if (Boolean.TRUE.equals(stormWet.invoke(s))) {
+                    rain = (float) number(stormAddRain.invoke(s, rain, ((Number) stormRain.invoke(s, q)).floatValue()));
+                    hail += ((Number) stormHail.invoke(s, q)).floatValue();
+                }
+                Vec3 b = (Vec3) stormBaseWind.invoke(s, q), r = (Vec3) stormRawWind.invoke(s, q);
+                if (b != null) {
+                    wx += b.x;
+                    wz += b.z;
+                }
+                if (r != null) {
+                    wx += r.x;
+                    wz += r.z;
+                }
+            }
+            float strength = (float) rainStrength.getDouble(null);
+            float r = Float.isFinite(rain) ? Math.max(0f, Math.min(1f, rain * strength)) : 0f;
+            float hl = Float.isFinite(hail) ? Math.max(0f, Math.min(1f, hail)) : 0f;
+            if (!Double.isFinite(wx) || !Double.isFinite(wz)) wx = wz = 0;
+            return new StormsAhead(r, hl, wx, wz);
+        } catch (Throwable t) {
+            fail(t);
+            return null;
+        }
+    }
+
+    /**
+     * The background's wind at an instrument now, its storms and tornadoes left out, miles an hour towards +x and +z;
+     * null as {@link #now}. With the storms left out it reads no chunk.
+     */
+    public static double[] calmWind(ServerLevel level, BlockPos pos) {
+        Object h = handler(level);
+        if (h == null) return null;
+        try {
+            Vec3 w = (Vec3) getWind.invoke(null, new Vec3(pos.getX(), pos.getY() + 1, pos.getZ()), level, true, true, false, true, false,
+                    pos.getY() + 1);
+            if (w == null || !Double.isFinite(w.x) || !Double.isFinite(w.z)) return new double[]{0, 0};
+            return new double[]{w.x, w.z};
+        } catch (Throwable t) {
+            fail(t);
+            return null;
+        }
+    }
+
+    /**
+     * PMWeather's storm size, blocks, as its server is set (its own tornado sensor warns within twice it, and a storm
+     * throws its lightning within half of it round its middle); no number where it is not PMWeather's to say.
+     */
+    public static double stormSize(ServerLevel level) {
+        if (handler(level) == null) return Double.NaN;
+        try {
+            double d = stormSize.getDouble(null);
+            return d > 0 && Double.isFinite(d) ? d : Double.NaN;
+        } catch (Throwable t) {
+            fail(t);
+            return Double.NaN;
+        }
     }
 
     private static double number(Object o) {

@@ -1,6 +1,7 @@
 package com.jeladastudios.ftsgeology.weather;
 
 import com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat;
+import com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherMath;
 import com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherReadings;
 import com.jeladastudios.ftsgeology.tectonics.DepthScale;
 import net.minecraft.core.BlockPos;
@@ -184,9 +185,12 @@ public final class Meteorology {
 
     // === The forecast =====================================================
 
-    /** A stretch of the days ahead: from which hour, the chances of rain, of a downpour and of thunder, the air. */
+    /**
+     * A stretch of the days ahead: from which hour, the chances of rain, of a downpour and of thunder, the air; and
+     * whether it is PMWeather's (see {@link #forecast}), whose wind ahead is the wind now with its storms' moved on.
+     */
     public record Period(int fromHour, float rain, float heavy, float thunder, float coldest, float warmest, float windKnots,
-                         float pressure) {}
+                         float pressure, boolean pmWeather) {}
 
     /**
      * The days ahead at a station, in stretches of {@code hours} game hours, {@code count} of them. {@code sight}, 0 to
@@ -195,6 +199,10 @@ public final class Meteorology {
      * the systems' course.
      */
     public static List<Period> forecast(ServerLevel level, BlockPos pos, int count, int hours, double sight) {
+        if (PmWeatherCompat.serverYields() && PmWeatherReadings.reads(level)) {
+            List<Period> pm = pmForecast(level, pos, count, hours);
+            if (pm != null) return pm;
+        }
         List<Period> out = new ArrayList<>();
         long now = level.getGameTime();
         double x = pos.getX() + 0.5, z = pos.getZ() + 0.5;
@@ -245,7 +253,69 @@ public final class Meteorology {
             heavyChance = Mth.lerp(doubt, heavyChance, odds * 0.3);
             thunderChance = Mth.lerp(doubt, thunderChance, odds * 0.12);
             out.add(new Period(from, (float) rainChance, (float) heavyChance, (float) thunderChance, (float) coldest, (float) warmest,
-                    (float) knots(windMax), (float) pressure));
+                    (float) knots(windMax), (float) pressure, false));
+        }
+        return out;
+    }
+
+    /**
+     * The days ahead where PMWeather keeps the weather, in the same stretches as this mod's own, or null where any of
+     * it cannot be read: then this mod's own forecast is given.
+     *
+     * <p>PMWeather's background weather is set by the time alone, so its rain and cloud, its air's temperature and its
+     * pressure are read for each sample hour as they will be, exactly. Its storms are not: the ones out now are moved on
+     * along the straight line they are moving in (see {@link PmWeatherReadings#stormsAt}), and trusted less the further
+     * ahead, not at all from {@link PmWeatherMath#STORM_HORIZON} on, for they turn and die and new ones form. What a
+     * storm will grow into is not looked at. Its wind's own future cannot be asked for, so the wind ahead is the
+     * background's wind now with the storms' moved on added; the screen marks it as the wind now.</p>
+     *
+     * <p>A downpour is a sample whose rain reaches {@link Storms#HEAVY} or with hail in it; thunder a storm of a stage
+     * that throws lightning passing within half PMWeather's storm size, or its thundercloud overhead. The season's odds
+     * are not mixed in: the background is known, not guessed. The thermometers read a caldera's ash veil and a volcanic
+     * winter colder, as on this mod's own weather.</p>
+     */
+    private static List<Period> pmForecast(ServerLevel level, BlockPos pos, int count, int hours) {
+        double[] calm = PmWeatherReadings.calmWind(level, pos);
+        if (calm == null) return null;
+        List<PmWeatherReadings.StormSeen> seen = PmWeatherReadings.storms(level);
+        double size = PmWeatherReadings.stormSize(level);
+        double lightning = Double.isNaN(size) ? 0 : size / 2;
+        double px = pos.getX() + 0.5, pz = pos.getZ() + 0.5;
+        List<Period> out = new ArrayList<>();
+        for (int p = 0; p < count; p++) {
+            int from = p * hours;
+            double dry = 1, noHeavy = 1, noThunder = 1, windMax = 0, pressure = 0;
+            double coldest = Double.MAX_VALUE, warmest = -Double.MAX_VALUE;
+            int samples = 3;
+            for (int k = 0; k < samples; k++) {
+                long ahead = (long) ((from + (k + 0.5) * hours / samples) * 1000L);
+                PmWeatherReadings.Air air = PmWeatherReadings.at(level, pos, (int) ahead);
+                PmWeatherReadings.StormsAhead storms = PmWeatherReadings.stormsAt(level, pos, ahead);
+                if (air == null || storms == null) return null;
+                double weight = PmWeatherMath.stormWeight(ahead);
+                double wet = PmWeatherMath.either(PmWeatherMath.wetChance(air.rain(), Storms.WET),
+                        weight * PmWeatherMath.wetChance(storms.rain(), Storms.WET));
+                dry *= 1 - Math.min(0.95, wet);
+                double heavy = Math.max(air.rain() >= Storms.HEAVY ? 0.95 : 0,
+                        weight * (storms.rain() >= Storms.HEAVY || storms.hail() > 0 ? 0.9 : 0));
+                noHeavy *= 1 - heavy;
+                double thunder = PmWeatherMath.thunderChance(air.thunderCloud());
+                for (PmWeatherReadings.StormSeen s : seen) {
+                    if (s.stage() < 1) continue;
+                    if (Math.hypot(s.x() + s.vx() * ahead - px, s.z() + s.vz() * ahead - pz) <= lightning) {
+                        thunder = PmWeatherMath.either(thunder, weight * 0.9);
+                    }
+                }
+                noThunder *= 1 - thunder;
+                double wind = Math.hypot(calm[0] + weight * storms.windX(), calm[1] + weight * storms.windZ());
+                windMax = Math.max(windMax, PmWeatherMath.mphToKnots(wind));
+                pressure += air.seaPressure() / samples;
+                double t = air.temperature() - cooling(level, pos, ahead);
+                coldest = Math.min(coldest, t);
+                warmest = Math.max(warmest, t);
+            }
+            out.add(new Period(from, (float) (1 - dry), (float) (1 - noHeavy), (float) (1 - noThunder), (float) coldest, (float) warmest,
+                    (float) windMax, (float) pressure, true));
         }
         return out;
     }

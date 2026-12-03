@@ -591,6 +591,11 @@ public class WeatherTerminalScreen extends Screen {
         }
         int ly = rowTop + 88;
         g.drawString(font, Component.translatable("gui.fts_geology.terminal.legend", temps ? DEG + "C" : DASH, winds ? "kn" : DASH), x + 6, ly, FAINT, false);
+        // Where the forecast is PMWeather's, its wind row is the wind now (with its storms moved on): said under the legend.
+        if (winds && data.getBoolean("WindNow")) {
+            g.drawString(font, font.plainSubstrByWidth(Component.translatable("gui.fts_geology.terminal.wind_now").getString(), w - 12),
+                    x + 6, ly + 10, WIND & 0xB0FFFFFF, false);
+        }
         text(g, summary(fc), x + 6, y + h - 32, w - 12, TEXT);
     }
 

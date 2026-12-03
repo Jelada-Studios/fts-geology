@@ -90,4 +90,25 @@ class PmWeatherMathTest {
         for (int i = 0; i < mph.length; i++) assertEquals(category[i], PmWeatherMath.hurricaneCategory(mph[i]), mph[i] + " mph");
         assertEquals(0, PmWeatherMath.hurricaneCategory(Double.NaN));
     }
+
+    @Test
+    void stormsCountLessFurtherAhead() {
+        assertEquals(1, PmWeatherMath.stormWeight(0), 0);
+        assertEquals(0.5, PmWeatherMath.stormWeight(3000), 1e-12);
+        assertEquals(0, PmWeatherMath.stormWeight(6000), 0);
+        assertEquals(0, PmWeatherMath.stormWeight(20000), 0);
+    }
+
+    @Test
+    void rainAndThunderChances() {
+        assertEquals(0, PmWeatherMath.wetChance(0, 0.05), 0);
+        assertEquals(0, PmWeatherMath.wetChance(0.02, 0.05), 0);
+        assertEquals(0.5, PmWeatherMath.wetChance(0.05, 0.05), 1e-9);
+        assertEquals(1, PmWeatherMath.wetChance(0.3, 0.05), 0);
+        assertEquals(0, PmWeatherMath.thunderChance(0), 0);
+        assertEquals(0.25, PmWeatherMath.thunderChance(0.1), 1e-9);
+        assertEquals(0.95, PmWeatherMath.thunderChance(1), 0);
+        assertEquals(0.75, PmWeatherMath.either(0.5, 0.5), 1e-12);
+        assertEquals(0.3, PmWeatherMath.either(0.3, 0), 1e-12);
+    }
 }

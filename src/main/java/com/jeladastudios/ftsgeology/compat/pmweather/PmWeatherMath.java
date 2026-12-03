@@ -102,4 +102,41 @@ public final class PmWeatherMath {
         if (mph < 130) return 3;
         return mph < 157 ? 4 : 5;
     }
+
+    /**
+     * Ticks ahead past which the storms out now count for nothing in a forecast: they live some five to fifteen game
+     * hours, turn and die, and new ones form that are not known yet, so a straight line is trusted less the further it
+     * goes, and not at all from six game hours on.
+     */
+    public static final double STORM_HORIZON = 6000;
+
+    /** How much a storm's straight line counts {@code ahead} ticks from now, 1 now down to 0 at {@link #STORM_HORIZON}. */
+    public static double stormWeight(double ahead) {
+        if (!(ahead > 0)) return 1;
+        return Math.max(0, 1 - ahead / STORM_HORIZON);
+    }
+
+    /**
+     * How likely it rains at a time for a rain's strength then, 0 to 1: none under half of {@code wet} (the strength
+     * from which it counts as rain at all), sure from one and a half of it, in a straight ramp between, so that a
+     * reading on the edge is a half chance.
+     */
+    public static double wetChance(double rain, double wet) {
+        if (!(rain > 0) || !(wet > 0)) return 0;
+        return Math.max(0, Math.min(1, (rain - 0.5 * wet) / wet));
+    }
+
+    /**
+     * How likely thunder is in some hours under a thundercloud of a strength, 0 to 1 (its background lightning falls
+     * the oftener the thicker that cloud): two and a half times it, never above 0.95.
+     */
+    public static double thunderChance(double thunderCloud) {
+        if (!(thunderCloud > 0)) return 0;
+        return Math.min(0.95, 2.5 * thunderCloud);
+    }
+
+    /** Two chances of things that do not hang on each other, together: how likely at least one of them is. */
+    public static double either(double a, double b) {
+        return 1 - (1 - a) * (1 - b);
+    }
 }

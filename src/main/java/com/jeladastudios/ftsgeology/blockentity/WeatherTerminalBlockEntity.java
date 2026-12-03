@@ -254,6 +254,8 @@ public class WeatherTerminalBlockEntity extends BlockEntity {
             t.put("Forecast", l);
             t.putBoolean("Temps", at.containsKey(Instrument.THERMOMETER));
             t.putBoolean("Winds", at.containsKey(Instrument.ANEMOMETER));
+            // PMWeather's wind ahead cannot be asked for: its forecast gives the wind now, and the screen says so.
+            if (!fc.isEmpty() && fc.get(0).pmWeather()) t.putBoolean("WindNow", true);
         }
         t.put("Advice", advice(now, fc, soil != null, at.containsKey(Instrument.THERMOMETER)));
         return t;
