@@ -114,6 +114,16 @@ class PmWeatherMathTest {
     }
 
     @Test
+    void thunderRecordingByDistanceAndKind() {
+        assertEquals("negative_next", PmWeatherMath.thunderSound(10, false));
+        assertEquals("negative_near", PmWeatherMath.thunderSound(60, false));
+        assertEquals("negative_far", PmWeatherMath.thunderSound(600, false));
+        assertEquals("positive_next", PmWeatherMath.thunderSound(59.9, true));
+        assertEquals("positive_near", PmWeatherMath.thunderSound(599, true));
+        assertEquals("positive_far", PmWeatherMath.thunderSound(9000, true));
+    }
+
+    @Test
     void keptReadingsGoStale() {
         assertTrue(PmWeatherMath.stale(12345, Long.MIN_VALUE, 20));
         assertTrue(PmWeatherMath.stale(0, Long.MIN_VALUE, 20));

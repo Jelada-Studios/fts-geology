@@ -145,6 +145,22 @@ public final class PmWeatherMath {
      * ({@code at} is {@link Long#MIN_VALUE}, where {@code now - at} would run over to a number below nought), kept
      * {@code keep} ticks or longer, or kept at a tick still to come (the world's clock set back).
      */
+    /** Nearer than this a stroke's thunder is PMWeather's "next" recording, and nearer than the second its "near". */
+    public static final double THUNDER_NEXT = 60, THUNDER_NEAR = 600;
+
+    /**
+     * Which of PMWeather's thunder recordings fits a stroke: its sounds are made for three distances (next to the
+     * listener, near, far) and for two kinds of stroke, the strong positive and the common negative. The path of the
+     * sound's id in PMWeather's namespace.
+     *
+     * @param distance slant distance from the listener to the stroke, blocks
+     * @param strong   one of the strong strokes
+     */
+    public static String thunderSound(double distance, boolean strong) {
+        String kind = strong ? "positive_" : "negative_";
+        return kind + (distance < THUNDER_NEXT ? "next" : distance < THUNDER_NEAR ? "near" : "far");
+    }
+
     public static boolean stale(long now, long at, long keep) {
         return at == Long.MIN_VALUE || now < at || now - at >= keep;
     }

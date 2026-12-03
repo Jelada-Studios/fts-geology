@@ -14,6 +14,7 @@ public final class ClientConfig {
     public static final ModConfigSpec SPEC;
     public static final ModConfigSpec.BooleanValue STORM_CLOUDS;
     public static final ModConfigSpec.BooleanValue PMWEATHER_YIELD;
+    public static final ModConfigSpec.BooleanValue PMWEATHER_THUNDER;
     public static final ModConfigSpec.BooleanValue SHADER_OVERCAST;
     public static final ModConfigSpec.IntValue RELIEF_CLOUD_HEIGHT;
     public static final ModConfigSpec.DoubleValue RAIN_SLANT;
@@ -54,6 +55,11 @@ public final class ClientConfig {
                         "or fog from our rain, PMWeather's rain and sky as it draws them. The ash in the sky and its fog stay.",
                         "Nothing changes without PMWeather.")
                 .define("pmweatherYield", true);
+        PMWEATHER_THUNDER = b
+                .comment("With PMWeather installed, the thunder of an eruption's lightning is played with PMWeather's own",
+                        "thunder recordings, picked by how far off the stroke fell. Off, or if PMWeather's sounds are not",
+                        "found, it is this mod's thunder. Nothing changes without PMWeather.")
+                .define("pmweatherThunder", true);
         SHADER_OVERCAST = b
                 .comment("Under a shader pack, a sky that is overcast wherever it rains: the pack is told the rain is full as",
                         "soon as it really rains where you stand, as vanilla's one weather tells it, and draws its cloud",

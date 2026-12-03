@@ -8,6 +8,8 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
@@ -44,6 +46,11 @@ import java.util.Random;
  *
  * <p>Not more than a few peals sound at once: a column strikes every second or two and each recording lasts seven
  * seconds and more, which played all together made one steady drone.</p>
+ *
+ * <p>With PMWeather installed a peal is one of PMWeather's own thunder recordings in place of this mod's sounds,
+ * picked by the stroke's distance and kind (PmWeatherMath.thunderSound); the queue, the travel time, the loudness
+ * and the side it comes from stay as here. Its sounds are found by their ids only: if one is not there, the peal is
+ * this mod's.</p>
  *
  * <p>Client only. Every peal that starts posts {@link ThunderHeardEvent}.</p>
  */
@@ -299,6 +306,19 @@ public final class ThunderVoice {
             if (layer.voice() != ThunderModel.Voice.CRACK) lowest = Math.min(lowest, pitch);
         }
         if (played.isEmpty()) return;
+        SoundEvent theirs = pmWeatherSound(p.distance, p.strong);
+        if (theirs != null) {
+            // One recording of PMWeather's, made for this distance: played as it is, a little off its pitch.
+            float pitch = low * (0.9f + 0.2f * RANDOM.nextFloat());
+            Sounding peal = new Sounding(clock + Math.round(20 * PEAL_SECONDS / pitch), heard);
+            SOUNDING.add(peal);
+            lastStart = clock;
+            Proxy sound = new Proxy(theirs, Math.min(1f, heard), pitch, eye, dx, dy, dz, false);
+            peal.sounds.add(sound);
+            Minecraft.getInstance().getSoundManager().play(sound);
+            NeoForge.EVENT_BUS.post(new ThunderHeardEvent(p.x, p.y, p.z, p.delay, heard));
+            return;
+        }
         Sounding peal = new Sounding(clock + Math.round(20 * PEAL_SECONDS / lowest), heard);
         SOUNDING.add(peal);
         lastStart = clock;
@@ -316,9 +336,25 @@ public final class ThunderVoice {
             case NEAR -> ModSounds.THUNDER_NEAR.get();
             case ROLL -> ModSounds.THUNDER_ROLL.get();
         };
-        Proxy sound = new Proxy(event, Math.min(1f, layer.volume() * PROXY_GAIN), layer.pitch(), eye, dx, dy, dz);
+        Proxy sound = new Proxy(event, Math.min(1f, layer.volume() * PROXY_GAIN), layer.pitch(), eye, dx, dy, dz, true);
         peal.sounds.add(sound);
         Minecraft.getInstance().getSoundManager().play(sound);
+    }
+
+    /**
+     * PMWeather's thunder recording for a stroke, or null: PMWeather not installed, the setting off, or the sound not
+     * registered under that name (its names have changed between versions), and then the peal is this mod's.
+     */
+    private static SoundEvent pmWeatherSound(double distance, boolean strong) {
+        if (!com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.active()
+                || !com.jeladastudios.ftsgeology.config.ClientConfig.PMWEATHER_THUNDER.get()) return null;
+        // PMWeather has one far recording of a strong stroke and three of a common one: far off, where a column's
+        // strokes mostly are, a strong one takes its own only every other time, or it would be the same sound over and over.
+        boolean positive = strong && (distance < com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherMath.THUNDER_NEAR
+                || RANDOM.nextBoolean());
+        String path = com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherMath.thunderSound(distance, positive);
+        return BuiltInRegistries.SOUND_EVENT.getOptional(ResourceLocation.fromNamespaceAndPath("pmweather", path))
+                .orElse(null);
     }
 
     /** The listener's eye: the camera's place, or the player's own eye before the first frame is drawn. */
@@ -359,7 +395,11 @@ public final class ThunderVoice {
         private final double dx, dy, dz;
         private float fadeStep;
 
-        Proxy(SoundEvent event, float volume, float pitch, Vec3 eye, double dx, double dy, double dz) {
+        /**
+         * @param fades whether the game fades it over the sound's own reach (this mod's sounds, whose reach is known
+         *              and made up for); another mod's sound is played at the loudness given, from the same side
+         */
+        Proxy(SoundEvent event, float volume, float pitch, Vec3 eye, double dx, double dy, double dz, boolean fades) {
             super(event, SoundSource.WEATHER, RandomSource.create());
             this.volume = volume;
             this.pitch = pitch;
@@ -369,7 +409,7 @@ public final class ThunderVoice {
             this.looping = false;
             this.delay = 0;
             this.relative = false;
-            this.attenuation = SoundInstance.Attenuation.LINEAR;
+            this.attenuation = fades ? SoundInstance.Attenuation.LINEAR : SoundInstance.Attenuation.NONE;
             place(eye);
         }
 
