@@ -256,6 +256,11 @@ public class WeatherTerminalBlockEntity extends BlockEntity {
                 l.add(c);
             }
             t.put("Forecast", l);
+            // PMWeather's storms near or on their way, the worst of them, for the line at the top of the screen.
+            if (com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.serverYields()) {
+                CompoundTag warning = com.jeladastudios.ftsgeology.compat.pmweather.StormWarning.at(level, at.get(Instrument.BAROMETER));
+                if (warning != null) t.put("Warning", warning);
+            }
             t.putBoolean("Temps", at.containsKey(Instrument.THERMOMETER));
             t.putBoolean("Winds", at.containsKey(Instrument.ANEMOMETER));
             // PMWeather's wind ahead cannot be asked for: its forecast gives the wind now, and the screen says so.

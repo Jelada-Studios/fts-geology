@@ -420,6 +420,10 @@ public class WeatherTerminalScreen extends Screen {
 
     private void now(GuiGraphics g, int x, int y, int w, int h) {
         CompoundTag now = data.getCompound("Now");
+        // A storm warning takes a line over the tiles.
+        int warned = warning(g, x, y, w);
+        y += warned;
+        h -= warned;
         int tw = (w - 16) / 3, th = (h - 12) / 2;
         WeatherInstrumentBlock.Instrument[] order = {WeatherInstrumentBlock.Instrument.BAROMETER, WeatherInstrumentBlock.Instrument.THERMOMETER,
                 WeatherInstrumentBlock.Instrument.HYGROMETER, WeatherInstrumentBlock.Instrument.ANEMOMETER,
@@ -564,7 +568,8 @@ public class WeatherTerminalScreen extends Screen {
         long dayTime = data.getLong("DayTime");
         int hourNow = (int) ((dayTime / 1000 + 6) % 24);
         long dayNow = Math.floorDiv(dayTime + 6000, 24000);
-        int rowTop = y + 6;
+        // A storm warning takes a line over the columns; the summary under them stays where it is.
+        int rowTop = y + 6 + warning(g, x, y, w);
         for (int i = 0; i < n; i++) {
             CompoundTag p = fc.getCompound(i);
             int colX = x + 4 + i * colW;
@@ -601,6 +606,41 @@ public class WeatherTerminalScreen extends Screen {
                     x + 6, ly + 10, WIND & 0xB0FFFFFF, false);
         }
         text(g, summary(fc), x + 6, y + h - 32, w - 12, TEXT);
+    }
+
+    /**
+     * The storm warning at the top of a page, where PMWeather keeps the weather and the station has one (see
+     * StormWarning): a tornado's or a severe storm's type and wind, how far and which way, when it comes or that it is
+     * moving away, and whether it grows or weakens; or hail or thunder near. Drawn in one line, cut to the page; gives
+     * how much lower the page's own drawing starts, nothing without a warning.
+     */
+    private int warning(GuiGraphics g, int x, int y, int w) {
+        if (!data.contains("Warning")) return 0;
+        CompoundTag wt = data.getCompound("Warning");
+        String kind = wt.getString("Kind");
+        Component line;
+        if (kind.equals("tornado") || kind.equals("severe")) {
+            net.minecraft.network.chat.MutableComponent type = Component.translatable("gui.fts_geology.terminal.storm.type." + wt.getString("Type"));
+            if (wt.contains("Ef")) type = type.append(" ").append(Component.translatable("gui.fts_geology.terminal.storm.ef", wt.getInt("Ef")));
+            else if (wt.contains("Category")) type = type.append(" ").append(Component.translatable("gui.fts_geology.terminal.storm.category", wt.getInt("Category")));
+            float km = wt.getFloat("Km");
+            String far = km < 10 ? String.format(Locale.ROOT, "%.1f", km) : String.format(Locale.ROOT, "%.0f", km);
+            Component toward = Component.translatable("message.fts_geology.compass." + WeatherInstrumentBlock.compass(wt.getFloat("Toward")));
+            net.minecraft.network.chat.MutableComponent tail = Component.empty();
+            if (wt.getBoolean("Leaving")) tail.append(Component.translatable("gui.fts_geology.terminal.storm.leaving")).append(", ");
+            else if (wt.contains("Eta")) tail.append(Component.translatable("gui.fts_geology.terminal.storm.arrives",
+                    String.format(Locale.ROOT, "%.1f", wt.getFloat("Eta")))).append(", ");
+            tail.append(Component.translatable(wt.getBoolean("Dying") ? "gui.fts_geology.terminal.storm.weakening" : "gui.fts_geology.terminal.storm.growing"));
+            line = Component.translatable("gui.fts_geology.terminal.warning." + kind, type, far, toward, tail);
+        } else {
+            line = Component.translatable("gui.fts_geology.terminal.warning." + kind);
+        }
+        int ink = kind.equals("tornado") || kind.equals("severe") ? WARN : SUN;
+        // A tornado's line blinks, as a siren would.
+        if (kind.equals("tornado") && (ticks / 10) % 2 == 1) ink = TEXT;
+        g.fill(x + 2, y + 2, x + w - 2, y + 13, 0xFF2A1E1E);
+        g.drawString(font, font.plainSubstrByWidth(line.getString(), w - 12), x + 6, y + 4, ink, false);
+        return 12;
     }
 
     /** What the next day holds, in a sentence or two. */
