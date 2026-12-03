@@ -354,6 +354,42 @@ public final class PmWeatherReadings {
         }
     }
 
+    /**
+     * Lines for {@code /geology weather} where PMWeather keeps the weather: its air as an instrument at {@code pos}
+     * would read it, and each of its storms with its type, its stage, how far off it is and when its straight line
+     * brings it within twice its storm size (the reach of its own tornado sensor), so that a server can be checked
+     * without a client. Empty where it is not PMWeather's to say.
+     */
+    public static List<String> describe(ServerLevel level, BlockPos pos) {
+        List<String> out = new ArrayList<>();
+        if (handler(level) == null) return out;
+        Air a = now(level, pos);
+        if (a == null) {
+            out.add("PMWeather readings: none here (chunk not loaded or reading failed)");
+        } else {
+            out.add(String.format(java.util.Locale.ROOT,
+                    "PMWeather readings at %d %d %d: T %.1f C, Td %.1f C, RH %.0f%%, p %.1f hPa (sea %.1f), wind %.1f m/s (%.0f kn) from %.0f deg, rain %.2f, hail %.2f, cloud %.2f, thundercloud %.2f",
+                    pos.getX(), pos.getY(), pos.getZ(), a.temperature(), a.dewPoint(), a.humidity() * 100, a.stationPressure(), a.seaPressure(),
+                    a.windSpeed(), a.windSpeed() * PmWeatherMath.KNOTS_PER_MPS, a.windFrom(), a.rain(), a.hail(), a.cloud(), a.thunderCloud()));
+        }
+        double reach = 2 * stormSize(level);
+        List<StormSeen> list = storms(level);
+        out.add(String.format(java.util.Locale.ROOT, "PMWeather storms: %d, warning reach %.0f blocks", list.size(), reach));
+        double px = pos.getX() + 0.5, pz = pos.getZ() + 0.5;
+        for (StormSeen s : list) {
+            double d = Math.hypot(s.x() - px, s.z() - pz);
+            double eta = PmWeatherMath.arrivalTicks(s.x(), s.z(), s.vx(), s.vz(), px, pz, reach);
+            String when = Double.isNaN(eta) ? "does not reach here" : eta == 0 ? "within reach now"
+                    : String.format(java.util.Locale.ROOT, "reaches here in %.1f h", eta / 1000.0);
+            out.add(String.format(java.util.Locale.ROOT,
+                    "  %s stage %d%s%s, %.0f blocks off at %.0f %.0f, moving %.2f blocks/tick, wind %d mph, width %.0f; nearest %.0f blocks; %s",
+                    s.type(), s.stage(), s.tornadic() ? " tornadic" : "", s.dying() ? " dying" : "", d, s.x(), s.z(),
+                    Math.hypot(s.vx(), s.vz()), s.windMph(), s.width(),
+                    PmWeatherMath.closestApproachDistance(s.x(), s.z(), s.vx(), s.vz(), px, pz), when));
+        }
+        return out;
+    }
+
     private static double number(Object o) {
         return ((Number) o).doubleValue();
     }

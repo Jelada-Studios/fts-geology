@@ -595,6 +595,13 @@ public final class TectonicCommands {
                                 GeysersMod.LOGGER.info("{}", line);
                                 ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.AQUA), false);
                             }
+                            // Under PMWeather, what the instruments read of its air here and its storms, for a check over RCON.
+                            if (com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.serverYields()) {
+                                for (String line : com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherReadings.describe(level, at)) {
+                                    GeysersMod.LOGGER.info("{}", line);
+                                    ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GREEN), false);
+                                }
+                            }
                             return 1;
                         }))
                         .then(Commands.literal("debug")
