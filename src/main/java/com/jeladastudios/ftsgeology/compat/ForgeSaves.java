@@ -124,7 +124,9 @@ public final class ForgeSaves {
         }
         boolean failed = false;
         for (String suffix : new String[]{"dat", "dat_old"}) {
-            File file = event.getPlayerFile(suffix);
+            // Built by hand: the event's getPlayerFile refuses "dat", which it keeps for the game's own file, and the
+            // refusal threw out of the login, so a player whose file was there could not join at all.
+            File file = new File(event.getPlayerDirectory(), event.getPlayerUUID() + "." + suffix);
             if (!file.isFile()) continue;
             try {
                 return NbtIo.readCompressed(file.toPath(), NbtAccounter.unlimitedHeap());
