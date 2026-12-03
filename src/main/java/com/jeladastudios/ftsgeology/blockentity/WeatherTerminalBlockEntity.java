@@ -188,6 +188,10 @@ public class WeatherTerminalBlockEntity extends BlockEntity {
         t.putInt("Has", has);
         t.putLong("Slot", lastSlot);
         t.putLong("DayTime", level.getDayTime());
+        // Whose weather the readings are: PMWeather's where this mod's has stepped aside for it. Left out otherwise, so
+        // a screen that does not know the key, and one shown data from before it, read this mod's as ever.
+        if (com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.serverYields()
+                && com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherReadings.reads(level)) t.putBoolean("PmWeather", true);
         CompoundTag now = new CompoundTag();
         BlockPos p;
         if ((p = at.get(Instrument.BAROMETER)) != null) {

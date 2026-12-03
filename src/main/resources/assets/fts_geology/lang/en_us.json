@@ -990,6 +990,7 @@
   "gui.fts_geology.terminal.day.3": "Day 3",
   "gui.fts_geology.terminal.legend": "chance of rain; highs and lows (%s); wind (%s)",
   "gui.fts_geology.terminal.wind_now": "wind: now",
+  "gui.fts_geology.terminal.source.pmweather": "Readings: PMWeather",
   "gui.fts_geology.terminal.summary": "%s %s%% chance of rain in 12 hours, %s%% in 24. %s %s",
   "gui.fts_geology.terminal.summary.pressure.falling_fast": "Pressure falling fast: the weather is worsening.",
   "gui.fts_geology.terminal.summary.pressure.falling": "Pressure falling.",

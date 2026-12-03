@@ -258,8 +258,12 @@ public class WeatherTerminalScreen extends Screen {
         String clock = clock(data.getLong("DayTime"));
         Component heading = data.getString("Name").isEmpty() && StationUi.via(pos, data) == null ? title
                 : StationUi.title(data, "gui.fts_geology.station.terminal", pos);
-        g.drawString(font, font.plainSubstrByWidth(heading.getString(), W - 24 - font.width(clock)), left + 8, top + 5, TEXT, false);
+        // Whose weather it reads, where it is PMWeather's: beside the clock, the heading cut short for it.
+        String source = data.getBoolean("PmWeather") ? Component.translatable("gui.fts_geology.terminal.source.pmweather").getString() : "";
+        int sourceW = source.isEmpty() ? 0 : font.width(source) + 8;
+        g.drawString(font, font.plainSubstrByWidth(heading.getString(), W - 24 - font.width(clock) - sourceW), left + 8, top + 5, TEXT, false);
         g.drawString(font, clock, left + W - 8 - font.width(clock), top + 5, DIM, false);
+        if (!source.isEmpty()) g.drawString(font, source, left + W - 8 - font.width(clock) - sourceW, top + 5, FAINT, false);
         for (int i = 0; i < TABS.length; i++) {
             int x = tabX[i], tw = tabW[i];
             boolean on = i == tab, hover = mx >= x && mx < x + tw && my >= top + 20 && my < top + 34;
