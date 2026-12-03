@@ -19,7 +19,8 @@ import java.util.OptionalLong;
  * that world's seed and its own type, and is left as it is, a Default world included. The choice is made through the
  * screen's own setWorldType, so the dimensions follow it as if the player had picked it, and every other type stays in
  * the list. Left as vanilla's when another terrain mod is loaded, whose own world the player came for. A dedicated
- * server's own default is set in the same way (worldgen.relief.ReliefDefault).</p>
+ * server's own default is set in the same way (worldgen.relief.ReliefDefault). The Default entry itself stays vanilla's
+ * world (round 316): a player who switches back to it gets a world that opens without the mod.</p>
  */
 public final class ReliefByDefault {
 

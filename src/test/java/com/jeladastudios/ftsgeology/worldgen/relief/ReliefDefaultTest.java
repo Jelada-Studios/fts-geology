@@ -39,4 +39,17 @@ class ReliefDefaultTest {
         Files.writeString(dir.resolve("world").resolve("level.dat"), "x");
         assertEquals("minecraft:normal", ReliefDefault.levelTypeFor("minecraft:normal", world));
     }
+
+    @Test
+    void switchedOffKeepsVanilla(@TempDir Path dir) {
+        String world = dir.resolve("world").toString();
+        System.setProperty(ReliefDefault.SWITCH, "false");
+        try {
+            assertEquals("minecraft:normal", ReliefDefault.levelTypeFor("minecraft:normal", world));
+            assertEquals("minecraft:normal", ReliefDefault.levelType("minecraft:normal"));
+        } finally {
+            System.clearProperty(ReliefDefault.SWITCH);
+        }
+        assertEquals(ReliefDefault.LEVEL_TYPE, ReliefDefault.levelTypeFor("minecraft:normal", world));
+    }
 }
