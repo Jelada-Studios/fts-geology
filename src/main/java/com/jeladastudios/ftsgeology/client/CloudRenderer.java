@@ -206,18 +206,19 @@ final class CloudRenderer {
         return (float) (r * t * t * (3 - 2 * t));
     }
 
+    /** The cover and darkness of the cell being worked out; cells are worked out on the client's one thread. */
+    private static final float[] DECK = new float[2];
+
     private static void cell(int fi, int fj, long now, double dx, double dz, float[] sample, float[] out) {
         double x = fi * CELL + CELL / 2.0 + dx, z = fj * CELL + CELL / 2.0 + dz;
         ClientSky.sample(x, z, now, sample);
-        float cover = Math.max(sample[0], FAIR), d = sample[1], tower = sample[2];
+        float tower = sample[2];
         // The rain falling on the player closes the sky over them, whatever the storms' outline says: the server rains
         // more on a mountain's windward side than in a storm's middle, and on a ridge at a storm's edge it rained
-        // through a broken sky.
+        // through a broken sky (Overcast.deck, which the sky's colour under the deck reads too).
         float local = localRain(x, z);
-        if (local > 0.02f) {
-            cover = Math.max(cover, Math.min(1f, 0.9f + 0.1f * Math.min(1f, local / 0.25f)));
-            d = Math.max(d, Math.min(1f, local / 0.7f));
-        }
+        Overcast.deck(sample[0], sample[1], local, DECK);
+        float cover = DECK[0], d = DECK[1];
         float n = noise(fi, fj);
         // The noise's spread is about 0.15 round a half: this share of the cells falls under the line.
         float line = 0.5f + 0.088f * (float) Math.log(cover / (1f - cover));
@@ -276,7 +277,7 @@ final class CloudRenderer {
                 count++;
                 float a = Math.min(1f, 0.85f + 0.2f * d);
                 // Its underside the darker the more cloud above it.
-                float under = 0.72f - 0.28f * d - 0.1f * Math.min(1f, (y1 - y0) / 60f), over = 1f - 0.4f * d;
+                float under = Overcast.underShade(d, y1 - y0), over = 1f - 0.4f * d;
                 // A storm's sides are nearly as dark as its underside: it is one dark mass, not a lit box.
                 float sideX = Mth.lerp(d, 0.9f, under + 0.05f), sideZ = Mth.lerp(d, 0.82f, under + 0.03f);
                 quad(b, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1, r * under, g * under, bl * under, a, 0, -1, 0);

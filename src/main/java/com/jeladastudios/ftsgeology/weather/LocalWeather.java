@@ -125,6 +125,11 @@ public final class LocalWeather {
         return Mth.lerp(partial, oRain, rain) * Mth.lerp(partial, oOverhead, overhead);
     }
 
+    /** Where the player stands against the storm's cloud deck, eased: 1 under it, less in it, 0 above it. */
+    public static float overheadNow(float partial) {
+        return Mth.lerp(partial, oOverhead, overhead);
+    }
+
     public static float thunder(float partial) {
         return Mth.lerp(partial, oThunder, thunder) * Mth.lerp(partial, oOverhead, overhead);
     }
