@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.client;
 
+import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.weather.LocalWeather;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -16,8 +17,10 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.sounds.SoundEvents;
@@ -28,6 +31,7 @@ import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
 
@@ -66,6 +70,25 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
     private float laidSx, laidSz;
     private long laidAt;
     private double laidCamY;
+
+    /** The dimension type of the relief and the tall worlds, 960 blocks high (dimension_type/overworld_tall.json). */
+    private static final ResourceKey<DimensionType> TALL = ResourceKey.create(Registries.DIMENSION_TYPE,
+            new ResourceLocation(GeysersMod.MODID, "overworld_tall"));
+
+    /**
+     * How high the clouds lie: in the relief and the tall worlds the player's own height for them
+     * (ClientConfig.RELIEF_CLOUD_HEIGHT, 320 unless changed), since their mountains stand far over vanilla's 192 and its
+     * clouds cut through their sides; vanilla's 192 in every other world of the overworld's sky, Default and other
+     * mods' among them. Asked every frame by whoever draws clouds (this mod's {@link CloudRenderer}, vanilla, Embeddium,
+     * a shader pack's {@code cloudHeight}), and by the weather for its lightning, the rain's ceiling and the mist in a
+     * cloud, so all of them follow it. The world itself is not changed and the server is not asked.
+     */
+    @Override
+    public float getCloudHeight() {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == null || !level.dimensionTypeRegistration().is(TALL)) return super.getCloudHeight();
+        return com.jeladastudios.ftsgeology.config.ClientConfig.RELIEF_CLOUD_HEIGHT.get();
+    }
 
     /** The weather's clouds where the server tells the sky and the player has them on; vanilla's otherwise. */
     @Override
