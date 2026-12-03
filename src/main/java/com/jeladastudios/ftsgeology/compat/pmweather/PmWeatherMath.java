@@ -140,11 +140,6 @@ public final class PmWeatherMath {
         return 1 - (1 - a) * (1 - b);
     }
 
-    /**
-     * Whether readings kept since tick {@code at} are to be read afresh at tick {@code now}: never kept yet
-     * ({@code at} is {@link Long#MIN_VALUE}, where {@code now - at} would run over to a number below nought), kept
-     * {@code keep} ticks or longer, or kept at a tick still to come (the world's clock set back).
-     */
     /** Nearer than this a stroke's thunder is PMWeather's "next" recording, and nearer than the second its "near". */
     public static final double THUNDER_NEXT = 60, THUNDER_NEAR = 600;
 
@@ -173,6 +168,83 @@ public final class PmWeatherMath {
         return sound.endsWith("_next") ? 9 : 14;
     }
 
+    /**
+     * Whether a sound of PMWeather's is one of its thunder recordings, by the path of its id: the six of its present
+     * line and the two of the line before it ({@code thunder_near}, {@code thunder_far}).
+     */
+    public static boolean thunderPath(String path) {
+        return path.startsWith("positive_") || path.startsWith("negative_") || path.startsWith("thunder_");
+    }
+
+    /**
+     * How loud a peal of PMWeather's own thunder is told to this mod's listeners (ThunderHeardEvent), 0 to 1: by which
+     * of its recordings it plays, since that is chosen by the stroke's distance and strength. Next to the listener
+     * full, near most of it, far the least.
+     */
+    public static float thunderHeard(String path) {
+        if (path.endsWith("_next")) return 1f;
+        return path.endsWith("_near") ? 0.7f : 0.4f;
+    }
+
+    /**
+     * Ticks a sound the game plays "delayed by distance" starts after it is asked for, as the game counts them: a
+     * fortieth of a second a block, and none within ten blocks.
+     */
+    public static int gameSoundDelay(double distance) {
+        return distance > 10 ? (int) (distance / 40.0 * 20.0) : 0;
+    }
+
+    /**
+     * The rolls a client tick makes for the blocks' own effects (steam, drips, sparks), as the game makes them: 667 at
+     * up to 16 blocks from the player and 667 at up to 32. PMWeather takes that loop over to reach far for its fires:
+     * 3072 rolls at up to 32 blocks, twice that at 64 and at 128 and once more at 256, of which nine in ten are dropped
+     * for any block but its fire.
+     */
+    public static final int GAME_ROLLS = 667, PMW_ROLLS = 3072;
+    public static final double PMW_KEPT = 0.1;
+
+    /**
+     * The rolls this mod adds a tick for its own blocks while PMWeather has the loop, at up to 16 blocks and at up to
+     * 32: what the game made less what PMWeather still makes there, so that a steam vent or a hot spring next to the
+     * player smokes as it does without PMWeather. Near the player PMWeather makes about a fifteenth of the game's;
+     * between 16 and 32 blocks most of them, so few are added there.
+     */
+    public static final int OWN_ROLLS_16 = 667, OWN_ROLLS_32 = 270;
+
+    /**
+     * The chance that one roll of the game's loop at {@code range} lands on the block {@code dx, dy, dz} from the
+     * player: each axis is one number under the range less another, so the nearer the likelier.
+     */
+    public static double rollChance(int range, int dx, int dy, int dz) {
+        return axisChance(range, dx) * axisChance(range, dy) * axisChance(range, dz);
+    }
+
+    private static double axisChance(int range, int d) {
+        int a = Math.abs(d);
+        return a >= range ? 0 : (range - a) / (double) (range * range);
+    }
+
+    /** Calls a tick of a block's own effects at {@code dx, dy, dz} from the player, as the game makes them. */
+    public static double gameCalls(int dx, int dy, int dz) {
+        return GAME_ROLLS * (rollChance(16, dx, dy, dz) + rollChance(32, dx, dy, dz));
+    }
+
+    /** The same with PMWeather's loop in the game's place, for a block that is not its fire. */
+    public static double pmWeatherCalls(int dx, int dy, int dz) {
+        return PMW_ROLLS * PMW_KEPT * (rollChance(32, dx, dy, dz) + 2 * rollChance(64, dx, dy, dz)
+                + 2 * rollChance(128, dx, dy, dz) + rollChance(256, dx, dy, dz));
+    }
+
+    /** What this mod's added rolls give one of its own blocks there. */
+    public static double ownCalls(int dx, int dy, int dz) {
+        return OWN_ROLLS_16 * rollChance(16, dx, dy, dz) + OWN_ROLLS_32 * rollChance(32, dx, dy, dz);
+    }
+
+    /**
+     * Whether readings kept since tick {@code at} are to be read afresh at tick {@code now}: never kept yet
+     * ({@code at} is {@link Long#MIN_VALUE}, where {@code now - at} would run over to a number below nought), kept
+     * {@code keep} ticks or longer, or kept at a tick still to come (the world's clock set back).
+     */
     public static boolean stale(long now, long at, long keep) {
         return at == Long.MIN_VALUE || now < at || now - at >= keep;
     }

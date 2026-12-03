@@ -399,6 +399,29 @@ public final class ThunderVoice {
     }
 
     /**
+     * PMWeather's own thunder told to this mod's listeners as this mod's is ({@link ThunderHeardEvent}), so an addon
+     * that ducks its sounds under a peal does so under PMWeather's storms too. Known by the sound's id alone as the
+     * game starts it (after the game's own delay by distance, where PMWeather asks for one): nothing of PMWeather's
+     * is read, and a sound of another name is simply not told. Not this mod's own peals played in PMWeather's
+     * recordings: those are told where they start.
+     */
+    @SubscribeEvent
+    public static void onSound(net.neoforged.neoforge.client.event.sound.PlaySoundEvent event) {
+        if (!com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.active()) return;
+        SoundInstance sound = event.getOriginalSound();
+        if (sound == null || sound instanceof Proxy) return;
+        ResourceLocation id = sound.getLocation();
+        if (!"pmweather".equals(id.getNamespace())
+                || !com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherMath.thunderPath(id.getPath())) return;
+        Vec3 eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        double x = sound.getX(), y = sound.getY(), z = sound.getZ();
+        double distance = Math.sqrt(eye.distanceToSqr(x, y, z));
+        NeoForge.EVENT_BUS.post(new ThunderHeardEvent(x, y, z,
+                com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherMath.gameSoundDelay(distance),
+                com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherMath.thunderHeard(id.getPath())));
+    }
+
+    /**
      * One sound of a peal, kept {@link #PROXY} blocks from the eye on the stroke's side. From where the stroke fell
      * the game would play it at full loudness or not at all; from the eye itself it has no side.
      */

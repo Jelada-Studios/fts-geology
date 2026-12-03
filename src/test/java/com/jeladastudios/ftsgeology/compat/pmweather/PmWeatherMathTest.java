@@ -133,6 +133,36 @@ class PmWeatherMathTest {
     }
 
     @Test
+    void thunderOfPmWeatherKnownByItsPath() {
+        assertTrue(PmWeatherMath.thunderPath("positive_far"));
+        assertTrue(PmWeatherMath.thunderPath("negative_next"));
+        assertTrue(PmWeatherMath.thunderPath("thunder_near"));
+        assertFalse(PmWeatherMath.thunderPath("tornado_roar"));
+        assertEquals(1f, PmWeatherMath.thunderHeard("negative_next"), 0);
+        assertEquals(0.7f, PmWeatherMath.thunderHeard("positive_near"), 0);
+        assertEquals(0.4f, PmWeatherMath.thunderHeard("negative_far"), 0);
+        assertEquals(0, PmWeatherMath.gameSoundDelay(10));
+        assertEquals(200, PmWeatherMath.gameSoundDelay(400));
+    }
+
+    @Test
+    void ownRollsMakeUpWhatPmWeatherLeavesOut() {
+        // Next to the player PMWeather's loop asks about a fifteenth as often as the game's.
+        double game = PmWeatherMath.gameCalls(0, 0, 0), theirs = PmWeatherMath.pmWeatherCalls(0, 0, 0);
+        assertTrue(game / theirs > 12 && game / theirs < 18, "ratio " + game / theirs);
+        // With this mod's rolls added, one of its blocks is asked much as often as without PMWeather, near and at the
+        // edge of the game's own reach; never more than a quarter over.
+        int[][] at = {{0, 0, 0}, {8, 0, 0}, {4, 2, 6}, {15, 0, 0}, {24, 0, 0}, {20, 4, 10}};
+        for (int[] d : at) {
+            double want = PmWeatherMath.gameCalls(d[0], d[1], d[2]);
+            double have = PmWeatherMath.ownCalls(d[0], d[1], d[2]) + PmWeatherMath.pmWeatherCalls(d[0], d[1], d[2]);
+            assertTrue(have > want * 0.9 && have < want * 1.25, d[0] + "," + d[1] + "," + d[2] + ": " + have + " for " + want);
+        }
+        // Beyond the game's reach nothing is added.
+        assertEquals(0, PmWeatherMath.ownCalls(40, 0, 0), 0);
+    }
+
+    @Test
     void keptReadingsGoStale() {
         assertTrue(PmWeatherMath.stale(12345, Long.MIN_VALUE, 20));
         assertTrue(PmWeatherMath.stale(0, Long.MIN_VALUE, 20));
