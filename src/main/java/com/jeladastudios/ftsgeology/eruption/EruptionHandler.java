@@ -81,7 +81,8 @@ public final class EruptionHandler {
     }
 
     private static boolean isScaldable(Entity e) {
-        return e instanceof LivingEntity && e.isAlive() && !e.fireImmune();
+        // A spectator is not there: steam neither scalds nor shoves one.
+        return e instanceof LivingEntity && e.isAlive() && !e.fireImmune() && !e.isSpectator();
     }
 
     /**
@@ -247,7 +248,7 @@ public final class EruptionHandler {
                 mouth.getX() + 1.0, mouth.getY() + 2.0, mouth.getZ() + 1.0
         ).inflate(GeyserClass.liftRadius(cls), 0.0, GeyserClass.liftRadius(cls));
 
-        for (Entity e : level.getEntities((Entity) null, column, ent -> true)) {
+        for (Entity e : level.getEntities((Entity) null, column, ent -> !ent.isSpectator())) {
             Vec3 v = e.getDeltaMovement();
             // Cap the imposed updraft so overlapping vents can't compound into a mega-launch.
             e.setDeltaMovement(v.x * 0.9, Math.min(Math.max(v.y, vy), MAX_UPDRAFT), v.z * 0.9);
