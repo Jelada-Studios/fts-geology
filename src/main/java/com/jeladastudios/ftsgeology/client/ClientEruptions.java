@@ -555,6 +555,11 @@ public final class ClientEruptions {
         // from a kilometre off came twenty-five seconds late.
         float strength = 0.55f + 0.45f * rng.nextFloat();
         ThunderVoice.strike((topX + x) * 0.5, (topY + y) * 0.5, (topZ + z) * 0.5, strength, strength >= 0.9f, DRAW_RANGE);
+        // A strong one, with PMWeather installed, also comes down to the ground under its middle as one of PMWeather's
+        // bolts (PmWeatherBolts).
+        if (strength >= 0.9f) {
+            com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherBolts.under((topX + x) * 0.5, (topZ + z) * 0.5);
+        }
         // Its light: for one near enough the sky and the land flash as under a thunderstorm's stroke (the game's own
         // flash, which the player's "hide lightning flashes" setting turns off). The stroke was a line of bright
         // points that lit nothing.

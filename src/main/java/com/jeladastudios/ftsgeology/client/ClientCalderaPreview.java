@@ -233,6 +233,12 @@ public final class ClientCalderaPreview {
         ThunderVoice.strike(scene.origin().getX() + 0.5 + stroke.x() * unit, scene.origin().getY() + stroke.y() * unit,
                 scene.origin().getZ() + 0.5 + stroke.z() * unit, ThunderModel.strength(stroke.strength()),
                 stroke.strong(), Math.min(profile.sight(), ThunderModel.REACH));
+        // A strong one, with PMWeather installed, also comes down to the ground under the umbrella as one of its bolts
+        // (PmWeatherBolts): at a place drawn from the scene's seed and the stroke's turn, the same for all who watch.
+        if (stroke.strong()) {
+            com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherBolts.underUmbrella(scene.origin().getX() + 0.5,
+                    scene.origin().getZ() + 0.5, profile.space(), scene.seed() * 31L + stroke.burst());
+        }
     }
 
     /** Ash flakes drifting down round the viewer while the umbrella is overhead, thicker nearer the vent. */
