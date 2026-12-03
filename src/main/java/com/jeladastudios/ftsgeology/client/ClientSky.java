@@ -9,8 +9,6 @@ import com.jeladastudios.ftsgeology.weather.LocalWeather;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.neoforged.api.distmarker.Dist;
@@ -34,7 +32,6 @@ public final class ClientSky {
     /** How far the cloud field has drifted on the wind aloft, blocks. */
     private static double driftX, driftZ;
     private static final List<Flash> FLASHES = new ArrayList<>();
-    private static final List<Thunder> THUNDER = new ArrayList<>();
 
     public static void set(SkyPacket p) {
         last = p;
@@ -148,7 +145,8 @@ public final class ClientSky {
         }
     }
 
-    private record Thunder(double x, double y, double z, int[] delay, int heard, float volume, float pitch) {}
+    /** How far off a flash in the clouds is still heard, blocks. */
+    private static final double THUNDER_REACH = 1_600;
 
     static List<Flash> flashes() {
         return FLASHES;
@@ -166,17 +164,6 @@ public final class ClientSky {
         for (Iterator<Flash> it = FLASHES.iterator(); it.hasNext(); ) {
             Flash f = it.next();
             if (++f.age()[0] > f.length()) it.remove();
-        }
-        for (Iterator<Thunder> it = THUNDER.iterator(); it.hasNext(); ) {
-            Thunder t = it.next();
-            if (--t.delay()[0] > 0) continue;
-            // Heard from its direction, a little way off: from where it was, a sound fades out long before a mile.
-            double dx = t.x() - player.getX(), dy = t.y() - player.getY(), dz = t.z() - player.getZ();
-            double len = Math.max(1e-3, Math.sqrt(dx * dx + dy * dy + dz * dz));
-            level.playLocalSound(player.getX() + dx / len * 12, player.getY() + dy / len * 12, player.getZ() + dz / len * 12,
-                    SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.WEATHER, t.volume(), t.pitch(), false);
-            net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new com.jeladastudios.ftsgeology.api.ThunderHeardEvent(t.x(), t.y(), t.z(), t.heard(), t.volume()));
-            it.remove();
         }
         SkyPacket p = last;
         if (p == null || !ready()) return;
@@ -201,11 +188,9 @@ public final class ClientSky {
                     + (fy - player.getY()) * (fy - player.getY()));
             // Near, the whole sky lights up for a moment.
             if (far < 450 && strength > 0.7f) level.setSkyFlashTime(2);
-            // Its thunder after, as far behind as sound takes, rolling low from afar.
-            if (far < 1600) {
-                float volume = (float) (0.9 * (1 - far / 1600) + 0.1) * strength;
-                THUNDER.add(new Thunder(fx, fy, fz, new int[]{(int) (far / 343.0 * 20)}, (int) (far / 343.0 * 20), Math.min(1f, volume), (float) (0.9 - far / 1600 * 0.35)));
-            }
+            // Its thunder after, as far behind as sound takes, from its side and lower and softer the farther
+            // (ThunderVoice, which also tells the addons of each peal as it starts).
+            ThunderVoice.strike(fx, fy, fz, strength, strength > 0.7f, THUNDER_REACH);
         }
     }
 
@@ -213,7 +198,6 @@ public final class ClientSky {
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         last = null;
         FLASHES.clear();
-        THUNDER.clear();
     }
 
     private static float smooth(float t) {

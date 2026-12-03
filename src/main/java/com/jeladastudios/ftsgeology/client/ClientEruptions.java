@@ -475,9 +475,6 @@ public final class ClientEruptions {
      */
     private static final double LEAN = 0.65, DRIFT = 1.7;
 
-    /** How near a stroke of lightning is heard as a crack, blocks; further off only its roll comes. */
-    private static final double THUNDER_CRACK = 160;
-
     /** The crater going off, heard long after it is seen by anyone far away: the game holds a sound back by distance. */
     private static void boom(ClientLevel level, EruptionPacket p, double sx, double sy, double sz, double dist, RandomSource rng) {
         if (level.getGameTime() % 30L != 0L) return;
@@ -539,6 +536,7 @@ public final class ClientEruptions {
         double spread = 1.0 + t * height * 0.10;
         double x = sx + wx * t * t * height * LEAN + rng.nextGaussian() * spread, y = sy + t * height,
                 z = sz + wz * t * t * height * LEAN + rng.nextGaussian() * spread;
+        double topX = x, topY = y, topZ = z;
         double a = rng.nextDouble() * Math.PI * 2;
         double step = Math.max(1.5, dist * 0.012), size = step * 0.6;
         // As long as a good part of the column, however far off it is watched from.
@@ -550,17 +548,13 @@ public final class ClientEruptions {
             z += Math.sin(a) * step;
             y -= step * (0.2 + rng.nextDouble() * 0.8);
         }
-        // Its thunder, heard as far as the column is seen (the game holds it back by how far it has to come): the
-        // crack for those near, and for every second stroke a low roll that carries. It was the crack alone, to 320
-        // blocks and among the weather's sounds: a stroke watched from the next hill was silent.
-        if (dist < THUNDER_CRACK) {
-            level.playLocalSound(x, y, z, net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER, net.minecraft.sounds.SoundSource.BLOCKS,
-                    (float) (THUNDER_CRACK * 2 / 16.0), 1.2f + rng.nextFloat() * 0.3f, true);
-        }
-        if (dist >= THUNDER_CRACK || rng.nextBoolean()) {
-            level.playLocalSound(x, y, z, net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER, net.minecraft.sounds.SoundSource.BLOCKS,
-                    (float) (DRAW_RANGE / 16.0), 0.55f + rng.nextFloat() * 0.2f, true);
-        }
+        // Its thunder, heard as far as the column is seen, from the middle of the stroke and by how far off that is
+        // (ThunderVoice): a crack and a bright peal for those near, a lower and softer roll the farther, late by the
+        // time sound takes. It was the game's thunder put at the stroke with a reach to match, which is played at
+        // full loudness wherever it is heard, and held back by the game's own rule, forty blocks a second: a roll
+        // from a kilometre off came twenty-five seconds late.
+        float strength = 0.55f + 0.45f * rng.nextFloat();
+        ThunderVoice.strike((topX + x) * 0.5, (topY + y) * 0.5, (topZ + z) * 0.5, strength, strength >= 0.9f, DRAW_RANGE);
         // Its light: for one near enough the sky and the land flash as under a thunderstorm's stroke (the game's own
         // flash, which the player's "hide lightning flashes" setting turns off). The stroke was a line of bright
         // points that lit nothing.
