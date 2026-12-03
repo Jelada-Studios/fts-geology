@@ -8,6 +8,9 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector2f;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -68,7 +71,13 @@ public final class PmWeatherReadings {
     private static boolean looked, broken;
     private static Map<?, ?> managers;
     private static Method rainNow, rainAhead, hailNow, getStorms, cloudDensity, samplePoint, pointTemperature, pointDew, pointPressure,
-            getWind, stormTornadic, typeId, stormRain, stormHail, stormBaseWind, stormRawWind, stormAddRain, stormWet;
+            getWind;
+    /**
+     * A storm's own methods, found by name and signature alone. Looking one up through {@code Class.getMethod} makes
+     * the JVM resolve every public method of the class, and PMWeather's storm has one that takes a client-only particle
+     * ({@code pull(Particle, float)}): on a dedicated server that class may not load, and the lookup failed there.
+     */
+    private static MethodHandle stormTornadic, typeId, stormRain, stormHail, stormBaseWind, stormRawWind, stormAddRain, stormWet;
     private static Field stormPosition, stormVelocity, stormWind, stormStage, stormWidth, stormDying, stormType, stormVisual, stormDead,
             stormSize, rainStrength;
 
@@ -115,14 +124,15 @@ public final class PmWeatherReadings {
             stormType = storm.getField("stormType");
             stormVisual = storm.getField("visualOnly");
             stormDead = storm.getField("dead");
-            stormTornadic = storm.getMethod("isTornadic");
-            typeId = stormType.getType().getMethod("getId");
-            stormRain = storm.getMethod("getPrecipitation", Vec3.class);
-            stormHail = storm.getMethod("getHail", Vec3.class);
-            stormBaseWind = storm.getMethod("getBaseWind", Vec3.class);
-            stormRawWind = storm.getMethod("getRawWind", Vec3.class);
-            stormAddRain = storm.getMethod("addToPrecip", float.class, float.class);
-            stormWet = storm.getMethod("hasPrecipitation");
+            MethodHandles.Lookup lookup = MethodHandles.publicLookup();
+            stormTornadic = lookup.findVirtual(storm, "isTornadic", MethodType.methodType(boolean.class));
+            typeId = lookup.findVirtual(stormType.getType(), "getId", MethodType.methodType(String.class));
+            stormRain = lookup.findVirtual(storm, "getPrecipitation", MethodType.methodType(float.class, Vec3.class));
+            stormHail = lookup.findVirtual(storm, "getHail", MethodType.methodType(float.class, Vec3.class));
+            stormBaseWind = lookup.findVirtual(storm, "getBaseWind", MethodType.methodType(Vec3.class, Vec3.class));
+            stormRawWind = lookup.findVirtual(storm, "getRawWind", MethodType.methodType(Vec3.class, Vec3.class));
+            stormAddRain = lookup.findVirtual(storm, "addToPrecip", MethodType.methodType(float.class, float.class, float.class));
+            stormWet = lookup.findVirtual(storm, "hasPrecipitation", MethodType.methodType(boolean.class));
             Class<?> config = Class.forName(base + "config.ServerConfig");
             stormSize = config.getField("stormSize");
             rainStrength = config.getField("rainStrength");
