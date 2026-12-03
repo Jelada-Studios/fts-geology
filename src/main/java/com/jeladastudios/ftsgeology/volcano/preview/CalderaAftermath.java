@@ -656,6 +656,12 @@ public final class CalderaAftermath {
             }
         }
         double[] wind = com.jeladastudios.ftsgeology.weather.Atmosphere.windAt(level, x, z, start);
+        // The wind of that hour as this mod's own weather had it: under PMWeather the eruption blew on PMWeather's
+        // wind, which is not kept, so the ash rebuilt may lie another way than it was seen to fall.
+        if (com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.serverYields()) {
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(
+                    "Plinian aftermath at {} {} rebuilt with this mod's own wind: PMWeather's wind of that hour is not kept", x, z);
+        }
         Kept made = new Kept(EruptionProfile.Kind.PLINIAN, new BlockPos(x, best.top, z), best.seed, start,
                 (float) wind[0], (float) wind[1], 1f, 0f);
         made.repair = true;

@@ -124,6 +124,15 @@ class PmWeatherMathTest {
     }
 
     @Test
+    void thunderCountedByKind() {
+        assertEquals(18, PmWeatherMath.thunderSeconds("positive_far"), 0);
+        assertEquals(18, PmWeatherMath.thunderSeconds("positive_next"), 0);
+        assertEquals(14, PmWeatherMath.thunderSeconds("negative_far"), 0);
+        assertEquals(14, PmWeatherMath.thunderSeconds("negative_near"), 0);
+        assertEquals(9, PmWeatherMath.thunderSeconds("negative_next"), 0);
+    }
+
+    @Test
     void keptReadingsGoStale() {
         assertTrue(PmWeatherMath.stale(12345, Long.MIN_VALUE, 20));
         assertTrue(PmWeatherMath.stale(0, Long.MIN_VALUE, 20));

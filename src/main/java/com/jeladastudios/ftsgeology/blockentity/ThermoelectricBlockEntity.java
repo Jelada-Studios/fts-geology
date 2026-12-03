@@ -80,7 +80,9 @@ public class ThermoelectricBlockEntity extends BlockEntity {
         double dt = Math.max(0, (Double.isNaN(hotSide) ? air : hotSide) - c[0]) * c[1];
         output = (int) Math.min(MOST, COUPLE * dt * dt);
         hot = hotSide;
-        cold = coldOf(level, pos.relative(h.getOpposite()), com.jeladastudios.ftsgeology.weather.Meteorology.temperature(level, pos))[0];
+        // What the fins stand in, for the report until it is asked for: the thermometer's own reading of the air is
+        // taken only then (report), not here twice a second for every generator.
+        cold = c[0];
         setChanged();
     }
 
@@ -127,6 +129,12 @@ public class ThermoelectricBlockEntity extends BlockEntity {
     public List<Component> report() {
         List<Component> out = new ArrayList<>();
         out.add(Component.translatable("block.fts_geology.thermoelectric_generator").withStyle(ChatFormatting.GOLD));
+        double cold = this.cold;
+        // The air as a thermometer there reads it, asked for now that someone looks.
+        if (!Double.isNaN(cold) && getLevel() instanceof ServerLevel server) {
+            cold = coldOf(server, worldPosition.relative(hotFace().getOpposite()),
+                    com.jeladastudios.ftsgeology.weather.Meteorology.temperature(server, worldPosition))[0];
+        }
         if (Double.isNaN(cold)) {
             out.add(Component.translatable("message.fts_geology.thermoelectric.warming"));
         } else if (Double.isNaN(hot)) {

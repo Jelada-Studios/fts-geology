@@ -97,6 +97,8 @@ public final class ThunderVoice {
     private static final double PEAL_SECONDS = 8;
     /** A peal that makes way for a louder one goes out over this many ticks. */
     private static final int FADE_TICKS = 10;
+    /** The tail of another mod's long recording goes out over this many ticks once its counted time is up. */
+    private static final int TAIL_TICKS = 60;
     /** Shut away from the sky, without a mod that muffles sound: this much of the loudness and of the pitch. */
     private static final float INDOOR_VOLUME = 0.45f, INDOOR_PITCH = 0.9f;
     private static final String SOUND_PHYSICS = "sound_physics_remastered";
@@ -133,6 +135,8 @@ public final class ThunderVoice {
         final float volume;
         final List<Proxy> sounds = new ArrayList<>(3);
         boolean fading;
+        /** Another mod's recording, longer than it is counted for: faded out when its time is up. */
+        boolean theirs;
 
         Sounding(long end, float volume) {
             this.end = end;
@@ -209,7 +213,11 @@ public final class ThunderVoice {
         }
         if (level == null || mc.isPaused()) return;
         clock++;
-        SOUNDING.removeIf(s -> s.end <= clock);
+        SOUNDING.removeIf(s -> {
+            if (s.end > clock) return false;
+            if (s.theirs) for (Proxy sound : s.sounds) sound.fadeOut(TAIL_TICKS);
+            return true;
+        });
         Vec3 eye = eye();
         if (eye == null) return;
         // By their place in the lists, not an iterator: one who listens for the event may bring a stroke of its own.
@@ -310,7 +318,10 @@ public final class ThunderVoice {
         if (theirs != null) {
             // One recording of PMWeather's, made for this distance: played as it is, a little off its pitch.
             float pitch = low * (0.9f + 0.2f * RANDOM.nextFloat());
-            Sounding peal = new Sounding(clock + Math.round(20 * PEAL_SECONDS / pitch), heard);
+            double seconds = com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherMath.thunderSeconds(
+                    theirs.getLocation().getPath());
+            Sounding peal = new Sounding(clock + Math.round(20 * seconds / pitch), heard);
+            peal.theirs = true;
             SOUNDING.add(peal);
             lastStart = clock;
             Proxy sound = new Proxy(theirs, Math.min(1f, heard), pitch, eye, dx, dy, dz, false);
@@ -439,7 +450,12 @@ public final class ThunderVoice {
 
         /** Goes out over half a second: a louder peal takes its place. */
         void fadeOut() {
-            if (fadeStep <= 0f) fadeStep = Math.max(0.005f, volume / FADE_TICKS);
+            fadeOut(FADE_TICKS);
+        }
+
+        /** Goes out over this many ticks; one already going out keeps the pace it has. */
+        void fadeOut(int ticks) {
+            if (fadeStep <= 0f) fadeStep = Math.max(0.002f, volume / ticks);
         }
 
         void halt() {

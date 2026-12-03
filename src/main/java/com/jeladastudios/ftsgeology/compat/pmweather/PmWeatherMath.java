@@ -161,6 +161,18 @@ public final class PmWeatherMath {
         return kind + (distance < THUNDER_NEXT ? "next" : distance < THUNDER_NEAR ? "near" : "far");
     }
 
+    /**
+     * How long a peal of PMWeather's thunder is counted as sounding, seconds at its own pitch: its recordings run from
+     * nine seconds to three quarters of a minute, and a peal counted for as long as the longest would keep every
+     * other one out. The body of it is heard; its tail is let go (ThunderVoice fades it out).
+     *
+     * @param sound the path {@link #thunderSound} gave
+     */
+    public static double thunderSeconds(String sound) {
+        if (sound.startsWith("positive_")) return 18;
+        return sound.endsWith("_next") ? 9 : 14;
+    }
+
     public static boolean stale(long now, long at, long keep) {
         return at == Long.MIN_VALUE || now < at || now - at >= keep;
     }
