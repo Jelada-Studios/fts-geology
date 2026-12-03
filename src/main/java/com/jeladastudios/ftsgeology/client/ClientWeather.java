@@ -14,6 +14,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FogType;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.ViewportEvent;
@@ -79,6 +80,7 @@ public final class ClientWeather {
         if (level == null || player == null) return;
         if (mc.isPaused()) return;
         LocalWeather.quietTick();
+        overcastTick(level, player);
         CloudRenderer.local(player.getX(), player.getZ(), LocalWeather.active() ? LocalWeather.storm(1f) : 0f);
         float rain = intensity(level);
         BlockPos at = player.blockPosition();
@@ -94,6 +96,72 @@ public final class ClientWeather {
     private static float smooth(float t) {
         t = Mth.clamp(t, 0f, 1f);
         return t * t * (3 - 2 * t);
+    }
+
+    // === The sky and the fog under the deck =======================================
+
+    /**
+     * How far the sky's and the fog's colour are drawn towards the deck's own grey, eased, and how dark the deck over the
+     * player is (see {@link Overcast}). Worked out once a tick; read each frame.
+     */
+    private static float overcast, oOvercast, deckDark, oDeckDark;
+    private static final float[] SKY = new float[4], DECK = new float[2];
+
+    /**
+     * The deck over the player as it is drawn there: only where this mod's clouds are drawn, without a shader pack (a
+     * pack draws its own sky and fog from the game's colours, which are left to it as they were), and not where a
+     * caldera's ash fills the sky or under its veil, whose own colours win. Eased over some four seconds, as the deck
+     * closes cell by cell.
+     */
+    private static void overcastTick(ClientLevel level, LocalPlayer player) {
+        oOvercast = overcast;
+        oDeckDark = deckDark;
+        if (ShaderWater.packInUse()) {
+            overcast = oOvercast = 0f;
+            return;
+        }
+        float want = 0f, dark = deckDark;
+        if (LocalWeather.active() && ClientSky.ready() && com.jeladastudios.ftsgeology.config.ClientConfig.STORM_CLOUDS.get()
+                && !ClientAshSky.hidesClouds(1f)) {
+            ClientSky.sample(player.getX(), player.getZ(), level.getGameTime(), SKY);
+            Overcast.deck(SKY[0], SKY[1], LocalWeather.storm(1f), DECK);
+            want = Overcast.weight(DECK[0], LocalWeather.overheadNow(1f))
+                    * (1f - Mth.clamp(ClientAshSky.darkness(1f) * 2f, 0f, 1f));
+            dark = DECK[1];
+        }
+        overcast += Mth.clamp(want - overcast, -0.01f, 0.01f);
+        deckDark += Mth.clamp(dark - deckDark, -0.01f, 0.01f);
+    }
+
+    /** How far the sky's and the fog's colour go towards the deck's this frame, 0 under a fair sky. */
+    private static float overcast(float partial) {
+        return Mth.lerp(partial, oOvercast, overcast);
+    }
+
+    /**
+     * The deck's own grey this frame: the game's colour for the clouds (dark at night, warm at sunrise and sunset, ashed
+     * under ash), shaded as a rain deck's underside is drawn.
+     */
+    private static Vec3 deckColour(ClientLevel level, float partial) {
+        Vec3 c = level.getCloudColor(partial);
+        float s = Overcast.deckShade(Mth.lerp(partial, oDeckDark, deckDark));
+        return new Vec3(c.x * s, c.y * s, c.z * s);
+    }
+
+    /**
+     * The sky's colour under the weather's deck (ClientLevelAshSkyMixin, before the ash's own): drawn towards the deck's
+     * grey by as much as the deck is shut over the player, so that from the ground its far edge goes into a sky of nearly
+     * its own colour, where vanilla greyed it only by the rain at the player's place and left a band of fair-weather blue
+     * under its rim. Blended, not replaced: night stays night and a lightning flash still lights the sky.
+     */
+    public static Vec3 overcastSky(ClientLevel level, Vec3 sky, float partial) {
+        float k = overcast(partial);
+        if (k <= 0.001f) return sky;
+        int flash = level.getSkyFlashTime();
+        if (flash > 0) k *= 1f - 0.6f * Mth.clamp(flash - partial, 0f, 1f);
+        Vec3 d = deckColour(level, partial);
+        return new Vec3(Overcast.blend((float) sky.x, (float) d.x, k), Overcast.blend((float) sky.y, (float) d.y, k),
+                Overcast.blend((float) sky.z, (float) d.z, k));
     }
 
     /** How much of the sky the player is under: a three by three spread round the head, open where the sky is seen. */
@@ -188,6 +256,14 @@ public final class ClientWeather {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || !LocalWeather.active()) return;
         var cam = event.getCamera().getPosition();
+        // Under the deck the far view goes into its grey as the sky does (overcastSky), outside water and lava.
+        float k = overcast((float) event.getPartialTick());
+        if (k > 0.001f && event.getCamera().getFluidInCamera() == FogType.NONE) {
+            Vec3 d = deckColour(mc.level, (float) event.getPartialTick());
+            event.setRed(Overcast.blend(event.getRed(), (float) d.x, k));
+            event.setGreen(Overcast.blend(event.getGreen(), (float) d.y, k));
+            event.setBlue(Overcast.blend(event.getBlue(), (float) d.z, k));
+        }
         float mist = Math.max(ClientSky.inCloud(mc.level, cam.x, cam.y, cam.z), 0.85f * groundFog(mc.level, cam));
         if (mist > 0) {
             float day = Mth.clamp(Mth.cos(mc.level.getTimeOfDay((float) event.getPartialTick()) * Mth.TWO_PI) * 2f + 0.5f, 0.1f, 1f);
@@ -214,6 +290,7 @@ public final class ClientWeather {
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         LocalWeather.reset();
+        overcast = oOvercast = deckDark = oDeckDark = 0f;
         ClientRiverMud.reset();
         ClientGroundSteam.reset();
         wet = 0;
