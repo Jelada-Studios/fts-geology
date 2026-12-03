@@ -337,7 +337,12 @@ public final class ClientCalderaPreview {
         boolean afterLevel = event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL;
         if (!sky && !afterLevel) return;
         boolean shaderPack = ShaderWater.packInUse();
-        if (sky && shaderPack) return;
+        // The whole cloud in the one pass after the level, none of it on the sky: under a shader pack, and with
+        // PMWeather installed. PMWeather draws its sky as a screen-wide pass at the end of the sky's stage (its listener
+        // is the stage's last), which sets every pixel to its own sky colour: the column and the umbrella laid on the
+        // sky here before it were painted over, and the pass after the level leaves the sky's pixels to this one.
+        boolean whole = shaderPack || com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.active();
+        if (sky && whole) return;
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null || !level.dimension().location().equals(scene.dimension())) return;
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
@@ -449,7 +454,7 @@ public final class ClientCalderaPreview {
         double[] v2 = CalderaScene.vent(scene.seed(), 2, rs, rt), v3 = CalderaScene.vent(scene.seed(), 3, rs, rt);
         shader.safeGetUniform("VentsA").set(units(v0[0]), units(v0[1]), units(v1[0]), units(v1[1]));
         shader.safeGetUniform("VentsB").set(units(v2[0]), units(v2[1]), units(v3[0]), units(v3[1]));
-        shader.safeGetUniform("Pass").set(shaderPack ? 2 : sky ? 0 : 1);
+        shader.safeGetUniform("Pass").set(whole ? 2 : sky ? 0 : 1);
         shader.safeGetUniform("CloudFogColor").set(FOG[0], FOG[1], FOG[2]);
         shader.safeGetUniform("CloudFogStart").set(FOG[3]);
         shader.safeGetUniform("CloudFogEnd").set(FOG[4]);
@@ -465,7 +470,7 @@ public final class ClientCalderaPreview {
 
         // The ground's top round the viewer, read once a frame: where the ground current runs, and where the light
         // of the blast falls on the open ground and not into caves.
-        if ((sky || shaderPack) && !maskFresh) {
+        if ((sky || whole) && !maskFresh) {
             refreshMask(level, eye);
             maskFresh = true;
         }
