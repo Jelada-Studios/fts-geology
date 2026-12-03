@@ -54,6 +54,13 @@ dependencies {
     } else {
         sourceSets.main.java.exclude 'com/jeladastudios/ftsgeology/compat/create/**'
     }
+    // Unit tests of the pure parts (gradlew test).
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
 }
 
 tasks.withType(JavaCompile).configureEach {

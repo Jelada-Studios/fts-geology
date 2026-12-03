@@ -1,0 +1,105 @@
+package com.jeladastudios.ftsgeology.compat.pmweather;
+
+/**
+ * The sums the readings taken from PMWeather need, kept apart from the game: miles an hour into metres a second and
+ * knots, the air's relative humidity from its temperature and its dew point, where a storm moving in a straight line
+ * comes nearest a place and when it reaches it, and the two public scales a storm's wind is named by. Nothing here is
+ * PMWeather's: the formulas are the textbook's and the scales are the weather services' own. No type of the game is
+ * used, so each can be tried on its own.
+ */
+public final class PmWeatherMath {
+
+    private PmWeatherMath() {}
+
+    /** Metres a second in a mile an hour. */
+    public static final double MPS_PER_MPH = 0.44704;
+
+    /** Knots in a metre a second. */
+    public static final double KNOTS_PER_MPS = 1.94384;
+
+    public static double mphToMps(double mph) {
+        return mph * MPS_PER_MPH;
+    }
+
+    public static double mphToKnots(double mph) {
+        return mph * MPS_PER_MPH * KNOTS_PER_MPS;
+    }
+
+    /**
+     * The air's relative humidity, 0 to 1, from its temperature and its dew point in degrees C, by the Magnus formula:
+     * the vapour the air holds (what would saturate it at the dew point) over what would saturate it as warm as it is.
+     * A dew point over the temperature reads 1; a reading that is no number gives none.
+     */
+    public static double relativeHumidity(double temperature, double dewPoint) {
+        double rh = Math.exp(17.625 * dewPoint / (243.04 + dewPoint) - 17.625 * temperature / (243.04 + temperature));
+        if (Double.isNaN(rh)) return Double.NaN;
+        return Math.max(0, Math.min(1, rh));
+    }
+
+    /**
+     * The bearing a wind comes from, degrees from north through east (0 north, 90 east), for a wind blowing towards
+     * +x and +z: north is -z, and it comes from the other way than it blows.
+     */
+    public static double bearingFrom(double towardX, double towardZ) {
+        return (Math.toDegrees(Math.atan2(-towardX, towardZ)) % 360.0 + 360.0) % 360.0;
+    }
+
+    /**
+     * How long from now a storm at {@code sx, sz} moving {@code vx, vz} a tick is nearest a place, ticks: 0 for one
+     * standing still or already moving away, whose nearest is now.
+     */
+    public static double closestApproachTicks(double sx, double sz, double vx, double vz, double px, double pz) {
+        double v2 = vx * vx + vz * vz;
+        if (!(v2 > 0)) return 0;
+        return Math.max(0, ((px - sx) * vx + (pz - sz) * vz) / v2);
+    }
+
+    /** How near the place that storm comes on its straight line, from now on, in the units of its place. */
+    public static double closestApproachDistance(double sx, double sz, double vx, double vz, double px, double pz) {
+        double t = closestApproachTicks(sx, sz, vx, vz, px, pz);
+        return Math.hypot(sx + vx * t - px, sz + vz * t - pz);
+    }
+
+    /**
+     * How long from now that storm's middle first lies within {@code reach} of the place, ticks: 0 where it already
+     * does, and no number where its straight line never brings it that near (it passes wide, stands still, or is
+     * moving away).
+     */
+    public static double arrivalTicks(double sx, double sz, double vx, double vz, double px, double pz, double reach) {
+        double dx = sx - px, dz = sz - pz;
+        double c = dx * dx + dz * dz - reach * reach;
+        if (c <= 0) return 0;
+        double a = vx * vx + vz * vz;
+        if (!(a > 0)) return Double.NaN;
+        double b = 2 * (dx * vx + dz * vz);
+        double disc = b * b - 4 * a * c;
+        if (disc < 0) return Double.NaN;
+        double t = (-b - Math.sqrt(disc)) / (2 * a);
+        return t >= 0 ? t : Double.NaN;
+    }
+
+    /**
+     * A tornado's place on the Enhanced Fujita scale for its wind in miles an hour, 0 to 5, or -1 for a wind under the
+     * scale's foot of 65: EF0 from 65, EF1 from 86, EF2 from 111, EF3 from 136, EF4 from 166, EF5 over 200.
+     */
+    public static int efScale(double mph) {
+        if (!(mph >= 65)) return -1;
+        if (mph < 86) return 0;
+        if (mph < 111) return 1;
+        if (mph < 136) return 2;
+        if (mph < 166) return 3;
+        return mph <= 200 ? 4 : 5;
+    }
+
+    /**
+     * A tropical cyclone's category on the Saffir-Simpson scale for its wind in miles an hour, 1 to 5, or 0 under a
+     * hurricane's 74: category 1 from 74, 2 from 96, 3 from 111, 4 from 130, 5 from 157.
+     */
+    public static int hurricaneCategory(double mph) {
+        if (!(mph >= 74)) return 0;
+        if (mph < 96) return 1;
+        if (mph < 111) return 2;
+        if (mph < 130) return 3;
+        return mph < 157 ? 4 : 5;
+    }
+}
