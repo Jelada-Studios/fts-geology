@@ -207,6 +207,32 @@ public final class ClientCalderaPreview {
         ClientCalderaBombs.tick(mc.level, scene, age / 20, eye);
         ClientCalderaBombs.dust(mc.level, scene, (age - scene.profile().ignition()) / 20, eye);
         ashFalling(mc.level, scene, age, eye);
+        strokeHeard(scene, age);
+    }
+
+    /** The turn of the lightning's clock last heard as thunder: each stroke rolls once. */
+    private static int thunderBurst = Integer.MIN_VALUE;
+
+    /**
+     * Each stroke of a great column heard as thunder ({@link ThunderVoice}): from where in the world it fell, up the
+     * column, so by its true distance and from its side. Asked a game tick at a time and not as the cloud is drawn:
+     * the stroke is the scene's clock's and seed's alone (CalderaLightning), and a cloud left undrawn (no shader yet,
+     * an eye shut from the sky under a shader pack) thundered no more. The wind's lean on the column is left out.
+     */
+    private static void strokeHeard(CalderaPreviewPacket scene, double age) {
+        var profile = scene.profile();
+        CalderaTimeline.Frame frame = profile.frame(age);
+        double unit = profile.unitBlocks();
+        com.jeladastudios.ftsgeology.volcano.preview.CalderaLightning.Stroke stroke =
+                com.jeladastudios.ftsgeology.volcano.preview.CalderaLightning.at((float) frame.ageSeconds(),
+                        (float) frame.blastSeconds(), (int) (scene.seed() & 0xFFFF),
+                        (float) (CalderaTimeline.COLUMN_HEIGHT * frame.rise() / unit));
+        if (!stroke.struck() || stroke.phase() >= 0.25f || stroke.burst() == thunderBurst) return;
+        thunderBurst = stroke.burst();
+        // As far as the scene is seen, and no farther than thunder carries.
+        ThunderVoice.strike(scene.origin().getX() + 0.5 + stroke.x() * unit, scene.origin().getY() + stroke.y() * unit,
+                scene.origin().getZ() + 0.5 + stroke.z() * unit, ThunderModel.strength(stroke.strength()),
+                stroke.strong(), Math.min(profile.sight(), ThunderModel.REACH));
     }
 
     /** Ash flakes drifting down round the viewer while the umbrella is overhead, thicker nearer the vent. */
@@ -304,31 +330,6 @@ public final class ClientCalderaPreview {
      * greater scene. The flash lights all the land the sky reaches alike, so only the strong strokes bring it.
      */
     private static final double FLASH_REACH = 1500;
-    /** The turn of the lightning's clock last heard as thunder: each stroke rolls once. */
-    private static int thunderBurst = Integer.MIN_VALUE;
-    /**
-     * Thunder for a great column's strokes: how far it carries, blocks (a scene's sight), and how fast sound goes,
-     * blocks a second (air's 343 metres, a block a metre), so a far stroke is seen well before it is heard.
-     */
-    private static final double THUNDER_REACH = 12_000, SOUND_SPEED = 343;
-
-    /**
-     * The thunder of one stroke, {@code distance} blocks off: late by the time sound takes to come that far, softer
-     * and lower the farther it comes, a strong stroke louder. Heard from no place (the roll fills the sky), as the
-     * game's own far thunder is.
-     */
-    private static void thunder(double distance, boolean strong) {
-        if (distance > THUNDER_REACH) return;
-        float near = (float) (1 - distance / THUNDER_REACH);
-        float volume = (strong ? 1.0f : 0.55f) * (0.15f + 0.85f * near * near);
-        float pitch = 0.65f + 0.3f * near;
-        int delay = (int) Math.min(20 * 40, Math.round(distance / SOUND_SPEED * 20));
-        // playDelayed, not the instance's own delay: that one only spaces a looping sound's repeats.
-        Minecraft.getInstance().getSoundManager().playDelayed(new net.minecraft.client.resources.sounds.SimpleSoundInstance(
-                net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER.getLocation(), net.minecraft.sounds.SoundSource.WEATHER,
-                volume, pitch, net.minecraft.util.RandomSource.create(), false, 0,
-                net.minecraft.client.resources.sounds.SoundInstance.Attenuation.NONE, 0, 0, 0, true), delay);
-    }
 
     private static void draw(RenderLevelStageEvent event, CalderaPreviewPacket scene, int slot, boolean last) {
         boolean small = slot >= 0;
@@ -418,11 +419,6 @@ public final class ClientCalderaPreview {
                 && !Minecraft.getInstance().options.hideLightningFlash().get()) {
             flashedBurst = stroke.burst();
             level.setSkyFlashTime(2);
-        }
-        // Each stroke of a great column heard as thunder, after the time its sound takes to come.
-        if (!small && stroke.struck() && stroke.phase() < 0.25f && stroke.burst() != thunderBurst) {
-            thunderBurst = stroke.burst();
-            thunder(distance, stroke.strong());
         }
         shader.safeGetUniform("Detail").set((float) Math.max(0, Math.min(1,
                 (9_000 * profile.space() - distance) / (7_000 * profile.space()))));
