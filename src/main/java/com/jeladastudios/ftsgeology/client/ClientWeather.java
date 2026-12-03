@@ -115,9 +115,10 @@ public final class ClientWeather {
      * closes cell by cell.
      *
      * <p>Not at all in a world with no cloud deck (the Nether, the End): the weather told in the overworld is kept a
-     * while after the last word of it, and would grey the fog of the world gone to. And not while the game draws no
-     * clouds (the Clouds option off, by the player or by a mod such as Distant Horizons): the grey would be that of a
-     * deck nowhere on the screen.</p>
+     * while after the last word of it, and would grey the fog of the world gone to. And not while this mod's clouds are
+     * not drawn ({@link CloudRenderer#drawnLately}): the grey would be that of a deck nowhere on the screen. Under
+     * Distant Horizons they are drawn from the mod's own pass though it switches the Clouds option off (CloudPass), and
+     * the grey follows them there.</p>
      */
     private static void overcastTick(ClientLevel level, LocalPlayer player) {
         oOvercast = overcast;
@@ -132,7 +133,7 @@ public final class ClientWeather {
         }
         float want = 0f, dark = deckDark;
         if (LocalWeather.active() && ClientSky.ready() && com.jeladastudios.ftsgeology.config.ClientConfig.STORM_CLOUDS.get()
-                && Minecraft.getInstance().options.getCloudsType() != net.minecraft.client.CloudStatus.OFF
+                && CloudRenderer.drawnLately()
                 && !ClientAshSky.hidesClouds(1f)) {
             ClientSky.sample(player.getX(), player.getZ(), level.getGameTime(), SKY);
             Overcast.deck(SKY[0], SKY[1], LocalWeather.storm(1f), DECK);

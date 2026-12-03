@@ -13,7 +13,7 @@ import java.io.IOException;
 
 /**
  * The sky preview's procedural cloud material and the pass that lays it over the scene, and the ash's sky after it,
- * reloaded with the client resources.
+ * reloaded with the client resources; and the weather's clouds' shader for the mod's own pass under Distant Horizons.
  */
 @EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
 public final class CalderaCloudShader {
@@ -21,6 +21,7 @@ public final class CalderaCloudShader {
     private static ShaderInstance blit;
     private static ShaderInstance ashSky;
     private static ShaderInstance puff;
+    private static ShaderInstance dhClouds;
 
     private CalderaCloudShader() {}
 
@@ -52,6 +53,17 @@ public final class CalderaCloudShader {
         event.registerShader(new ShaderInstance(event.getResourceProvider(),
                 ResourceLocation.fromNamespaceAndPath(GeysersMod.MODID, "caldera_puff"), DefaultVertexFormat.POSITION_TEX_COLOR),
                 loaded -> puff = loaded);
+        event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                ResourceLocation.fromNamespaceAndPath(GeysersMod.MODID, "dh_clouds"), DefaultVertexFormat.POSITION_TEX_COLOR_NORMAL),
+                loaded -> dhClouds = loaded);
+    }
+
+    /**
+     * The weather's clouds in the mod's own pass under Distant Horizons (client/CloudStage): the game's cloud shader with
+     * a test against the far terrain's depth (null until loaded).
+     */
+    static ShaderInstance dhClouds() {
+        return dhClouds;
     }
 
     /** The bombs' puffs, hidden behind Distant Horizons' far terrain (null until loaded). */

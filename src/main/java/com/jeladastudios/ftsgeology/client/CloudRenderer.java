@@ -47,6 +47,10 @@ import org.joml.Matrix4f;
  * the fog's end, drawn flat in the fog's colour). And the clouds'
  * level is the world's ({@code getCloudHeight}, 320 in the relief and tall worlds by the player's setting): nothing
  * here holds it to be 192.</p>
+ *
+ * <p>Under Distant Horizons they are drawn from the mod's own pass at the same point of the frame (round 318,
+ * {@link CloudPass}): it switches the game's Clouds option off, and the game then never asked for them. There they are
+ * drawn with the mod's own copy of the game's cloud shader, which hides a cloud behind the far terrain nearer than it.</p>
  */
 final class CloudRenderer {
 
@@ -76,13 +80,22 @@ final class CloudRenderer {
     private boolean remesh;
     private long meshedAt;
 
-    boolean render(ClientLevel level, float partial, PoseStack pose, double camX, double camY, double camZ, Matrix4f projection) {
+    /**
+     * Draws the clouds, in the game's cloud call or in the mod's own pass under Distant Horizons ({@link CloudPass}).
+     *
+     * @param type how they are drawn: fancy, in boxes, or fast, their undersides alone
+     * @param dh   Distant Horizons' far terrain's depth as {@code DhDepth.now()} gives it, for the mod's own pass; null in
+     *             the game's call, where the clouds are drawn with the game's own cloud shader
+     */
+    boolean render(ClientLevel level, float partial, PoseStack pose, double camX, double camY, double camZ, Matrix4f projection,
+                   CloudStatus type, float[] dh) {
         float height = level.effects().getCloudHeight();
         if (Float.isNaN(height)) return true;
+        drawnAt = System.nanoTime();
+        long timedFrom = TIMED ? Timing.begin() : 0L;
         double dx = ClientSky.driftX(partial), dz = ClientSky.driftZ(partial);
         int ci = Mth.floor((camX - dx) / CELL), cj = Mth.floor((camZ - dz) / CELL);
         Vec3 color = level.getCloudColor(partial);
-        CloudStatus type = Minecraft.getInstance().options.getCloudsType();
         long now = level.getGameTime();
         if (gridI == Integer.MIN_VALUE || Math.abs(ci - R - gridI) > 4 || Math.abs(cj - R - gridJ) > 4 || now - sampledAt > 40 || now < sampledAt) {
             sampleGrid(ci - R, cj - R, now, dx, dz);
@@ -104,7 +117,17 @@ final class CloudRenderer {
         RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
                 GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
         RenderSystem.depthMask(true);
-        RenderSystem.setShader(GameRenderer::getRendertypeCloudsShader);
+        // In the mod's own pass under Distant Horizons, its shader, the game's own with a test against the far terrain's
+        // depth added (dh_clouds.fsh); in the game's call the game's, which a shader pack may stand in for.
+        ShaderInstance farShader = dh != null ? CalderaCloudShader.dhClouds() : null;
+        if (farShader != null) {
+            RenderSystem.setShader(() -> farShader);
+            farShader.setSampler("DhDepth", (int) dh[0]);
+            farShader.safeGetUniform("DhDepthParams").set(1f, dh[1], dh[2], dh[3]);
+            farShader.safeGetUniform("DhDepthRow").set(dh[4], dh[5], dh[6], dh[7]);
+        } else {
+            RenderSystem.setShader(GameRenderer::getRendertypeCloudsShader);
+        }
         RenderSystem.setShaderTexture(0, WHITE);
         FogRenderer.levelFogColor();
         // From the eye, the same whichever way the camera looks (see the class's note): a sphere's distance, not a cylinder's.
@@ -146,7 +169,76 @@ final class CloudRenderer {
         RenderSystem.enableCull();
         RenderSystem.disableBlend();
         RenderSystem.defaultBlendFunc();
+        if (TIMED) Timing.end(timedFrom, farShader != null);
         return true;
+    }
+
+    /** When the clouds were last drawn (System.nanoTime), in either way; 0 never. */
+    private static volatile long drawnAt;
+
+    /**
+     * Whether this mod's clouds are on the screen now: drawn within the last second, by the game's cloud call or by the
+     * mod's own pass under Distant Horizons. What the overcast grey of the sky and the fog keys on, so that it follows
+     * the clouds wherever they are drawn and is gone wherever they are not (the Clouds option off with nothing to stand
+     * in for it, a shader pack that leaves clouds out).
+     */
+    static boolean drawnLately() {
+        long at = drawnAt;
+        return at != 0L && System.nanoTime() - at < 1_000_000_000L;
+    }
+
+    /**
+     * For measuring only, with the Java option {@code -Dfts.cloudTiming=true}: what drawing the clouds costs, written to
+     * the log at DEBUG every two hundred frames drawn, the processor's time and the graphics card's (timer queries read
+     * back a few frames late, never waited for). Off, nothing of it runs.
+     */
+    private static final boolean TIMED = Boolean.getBoolean("fts.cloudTiming");
+
+    private static final class Timing {
+        private static final int RING = 4, FRAMES = 200;
+        private static final int[] QUERIES = new int[RING];
+        private static final boolean[] USED = new boolean[RING];
+        private static boolean made, supported;
+        private static int slot, frames, gpuRead, own;
+        private static long cpu, gpu, cpuMost;
+
+        static long begin() {
+            if (!made) {
+                made = true;
+                var caps = org.lwjgl.opengl.GL.getCapabilities();
+                supported = caps.OpenGL33 || caps.GL_ARB_timer_query;
+                if (supported) org.lwjgl.opengl.GL15.glGenQueries(QUERIES);
+            }
+            if (supported) {
+                int q = QUERIES[slot];
+                if (USED[slot] && org.lwjgl.opengl.GL15.glGetQueryObjecti(q, org.lwjgl.opengl.GL15.GL_QUERY_RESULT_AVAILABLE) != 0) {
+                    gpu += org.lwjgl.opengl.GL33.glGetQueryObjecti64(q, org.lwjgl.opengl.GL15.GL_QUERY_RESULT);
+                    gpuRead++;
+                }
+                org.lwjgl.opengl.GL15.glBeginQuery(org.lwjgl.opengl.GL33.GL_TIME_ELAPSED, q);
+                USED[slot] = true;
+            }
+            return System.nanoTime();
+        }
+
+        static void end(long from, boolean ownPass) {
+            long took = System.nanoTime() - from;
+            if (supported) {
+                org.lwjgl.opengl.GL15.glEndQuery(org.lwjgl.opengl.GL33.GL_TIME_ELAPSED);
+                slot = (slot + 1) % RING;
+            }
+            cpu += took;
+            cpuMost = Math.max(cpuMost, took);
+            if (ownPass) own++;
+            if (++frames < FRAMES) return;
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.debug(
+                    "Cloud timing over {} frames ({} from the own pass under Distant Horizons): processor {} ms a frame (most {} ms), graphics card {} ms a frame ({} read)",
+                    frames, own, String.format(java.util.Locale.ROOT, "%.3f", cpu / 1.0e6 / frames),
+                    String.format(java.util.Locale.ROOT, "%.3f", cpuMost / 1.0e6),
+                    gpuRead > 0 ? String.format(java.util.Locale.ROOT, "%.3f", gpu / 1.0e6 / gpuRead) : "-", gpuRead);
+            frames = own = gpuRead = 0;
+            cpu = gpu = cpuMost = 0L;
+        }
     }
 
     /** Works out the cloud field round the camera: which cells hold cloud, how low its underside, how high its top. */

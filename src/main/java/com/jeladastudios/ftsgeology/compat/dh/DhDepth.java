@@ -84,11 +84,34 @@ public final class DhDepth {
         }
     }
 
+    /**
+     * Whether Distant Horizons draws clouds of its own (its settings {@code enableGenericRendering} and
+     * {@code enableCloudRendering}, as they stand now, the player's or another mod's through its API). This mod's weather
+     * clouds are then left to the game's cloud call, as before (client/CloudPass), so the sky does not hold two kinds.
+     * False where it cannot say.
+     */
+    public static boolean farClouds() {
+        if (present == null) present = ModList.get().isLoaded("distanthorizons");
+        if (!present) return false;
+        try {
+            return Hooks.farClouds();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** Separate so that {@link DhDepth} itself names nothing of Distant Horizons'. */
     private static final class Hooks {
         static boolean drawingOn() {
             return DhApi.Delayed.configs != null
                     && Boolean.TRUE.equals(DhApi.Delayed.configs.graphics().renderingEnabled().getValue());
+        }
+
+        static boolean farClouds() {
+            if (DhApi.Delayed.configs == null) return false;
+            var generic = DhApi.Delayed.configs.graphics().genericRendering();
+            return Boolean.TRUE.equals(generic.renderingEnabled().getValue())
+                    && Boolean.TRUE.equals(generic.cloudRenderingEnabled().getValue());
         }
 
         static float[] now() {
