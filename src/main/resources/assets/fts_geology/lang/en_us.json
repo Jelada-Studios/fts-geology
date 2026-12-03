@@ -1421,6 +1421,8 @@
   "subtitles.fts_geology.caldera_blast": "Eruption blast",
   "subtitles.fts_geology.caldera_bomb_whistle": "Volcanic bomb whistles",
   "subtitles.fts_geology.caldera_bomb": "Volcanic bomb strikes",
+  "subtitles.fts_geology.thunder_crack": "Lightning cracks",
+  "subtitles.fts_geology.thunder_roll": "Thunder rolls",
   "command.fts_geology.surface.catchup.status": "Surface catch-up: %s; dimension %s; %s done, %s left, %s deferred. Queue limit reached: %s (0 = no).",
   "command.fts_geology.surface.catchup.running": "running",
   "command.fts_geology.surface.catchup.idle": "stopped",
