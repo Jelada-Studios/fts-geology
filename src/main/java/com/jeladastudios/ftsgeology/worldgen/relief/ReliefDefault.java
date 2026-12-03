@@ -14,10 +14,20 @@ import java.util.Set;
  * <p>Left as vanilla's when another terrain mod is loaded, whose own world the player came for. A server keeps what its
  * server.properties says: the default only fills in a {@code level-type} the file does not have yet, as on a new
  * server, and a world already made keeps its own type whatever the file says.</p>
+ *
+ * <p>Vanilla's Default world type itself is vanilla's again (round 316, GitHub #14): the mod no longer ships a data
+ * pack that put the relief world under {@code minecraft:normal}, so a world made as Default opens without the mod.
+ * Relief is only the type picked for the player. A world made under the old pack keeps the relief generator written
+ * into its level.dat. On a dedicated server vanilla's default as written ({@code minecraft:normal}) still counts as no
+ * choice for a world still to be made, so a server that wants vanilla's world is started with the Java option
+ * {@code -Dfts_geology.reliefDefault=false} ({@link #SWITCH}), which leaves server.properties as it is.</p>
  */
 public final class ReliefDefault {
 
     private ReliefDefault() {}
+
+    /** The Java system property that turns the server default off when set to {@code false}. */
+    public static final String SWITCH = "fts_geology.reliefDefault";
 
     /** The relief world's preset, as server.properties names it. */
     public static final String LEVEL_TYPE = "fts_geology:geology_relief";
@@ -43,7 +53,7 @@ public final class ReliefDefault {
 
     /** The {@code level-type} a server.properties without one gets: the relief world, or vanilla's with another terrain mod. */
     public static String levelType(String vanilla) {
-        return otherTerrain() ? vanilla : LEVEL_TYPE;
+        return otherTerrain() || switchedOff() ? vanilla : LEVEL_TYPE;
     }
 
     /**
@@ -53,7 +63,7 @@ public final class ReliefDefault {
      * another terrain mod keeps vanilla's, and a type named outright is kept.
      */
     public static String levelTypeFor(String written, String levelName) {
-        if (written == null || otherTerrain()) return written;
+        if (written == null || otherTerrain() || switchedOff()) return written;
         if (!isVanillaDefault(written)) return written;
         try {
             if (Files.exists(Path.of(levelName, "level.dat"))) return written;
@@ -64,6 +74,11 @@ public final class ReliefDefault {
         // Through levelType, so that an addon giving the relief world's place to its own (as FT's Deep Waters does)
         // is asked here too, where a hosting panel wrote vanilla's default before the first start.
         return levelType(written);
+    }
+
+    /** Whether the server was started with {@code -Dfts_geology.reliefDefault=false}. */
+    static boolean switchedOff() {
+        return "false".equalsIgnoreCase(System.getProperty(SWITCH, "").trim());
     }
 
     /** Whether a level-type as server.properties writes it is vanilla's default world. */
