@@ -539,7 +539,7 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("AirFit").set(air.code, (float) WeatherHaze.REACH, (float) (air.most * strength),
                 air != WeatherHaze.Mode.OFF ? (float) (1 - gate) : 0f);
         float[] tone = WeatherHaze.tone(air);
-        shader.safeGetUniform("AirTone").set(tone[0], tone[1]);
+        shader.safeGetUniform("AirTone").set(tone[0], tone[1], tone[2]);
         try {
             // A second cloud's march is timed apart and counted with the first's: the one budget covers both.
             int timed = (afterLevel ? 1 : 0) + (last ? 0 : 2);

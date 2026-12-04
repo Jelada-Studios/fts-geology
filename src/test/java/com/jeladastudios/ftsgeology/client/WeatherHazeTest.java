@@ -40,9 +40,9 @@ class WeatherHazeTest {
         assertEquals(0, Mode.OFF.most);
         assertEquals(0.45, Mode.SCENE.most, 1e-12);
         assertEquals(0.5, Mode.PACK.most, 1e-12);
-        assertArrayEquals(new float[]{1f, 0f}, WeatherHaze.tone(Mode.OFF));
-        assertArrayEquals(new float[]{0.85f, 0f}, WeatherHaze.tone(Mode.SCENE));
-        assertArrayEquals(new float[]{0.8f, 0.15f}, WeatherHaze.tone(Mode.PACK));
+        assertArrayEquals(new float[]{1f, 0f, 0f}, WeatherHaze.tone(Mode.OFF));
+        assertArrayEquals(new float[]{0.85f, 0f, 0f}, WeatherHaze.tone(Mode.SCENE));
+        assertArrayEquals(new float[]{0.8f, 0.15f, 0.75f}, WeatherHaze.tone(Mode.PACK));
     }
 
     @Test void nearTheVentNothingChanges() {

@@ -71,6 +71,13 @@ final class WeatherHaze {
     /** Under a pack, how bright the haze colour is taken, against the fog colour as the game has it; and how much of
      * the share the cloud is greyed by besides. */
     static final double PACK_TONE = 0.8, PACK_GREY = 0.15;
+    /**
+     * Under a pack, how much of the haze colour's hue is taken out before the cloud is taken toward it: the fog colour
+     * is a clear blue, too blue for ash seen through haze, and the pack lays its own blue on far things after (round
+     * 323: the column went cool blue-grey, blue over red by 25 of 255 against 7 without it). Three quarters out leaves
+     * a quarter of that shift, about 11.
+     */
+    static final double PACK_HUE_OUT = 0.75;
     /** How much of its own colour the fire in the ash keeps against the air: as the bombs' glow keeps in the haze. */
     static final double FIRE_KEEPS = 0.6;
     /**
@@ -113,13 +120,14 @@ final class WeatherHaze {
 
     /**
      * AirTone for the shader: how bright the air the cloud is taken toward is (the picture round it, or the haze colour
-     * under a pack), and the greying, which only the pack's way has; (1, 0) when off.
+     * under a pack), the greying of the cloud, and how much of the haze colour's hue is taken out: the last two only the
+     * pack's way has; (1, 0, 0) when off.
      */
     static float[] tone(Mode mode) {
         return switch (mode) {
-            case PACK -> new float[]{(float) PACK_TONE, (float) PACK_GREY};
-            case SCENE -> new float[]{(float) SCENE_TONE, 0f};
-            default -> new float[]{1f, 0f};
+            case PACK -> new float[]{(float) PACK_TONE, (float) PACK_GREY, (float) PACK_HUE_OUT};
+            case SCENE -> new float[]{(float) SCENE_TONE, 0f, 0f};
+            default -> new float[]{1f, 0f, 0f};
         };
     }
 

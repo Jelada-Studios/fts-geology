@@ -96,11 +96,13 @@ uniform float CloudFogEnd;
 // SceneKey is the picture as it stood before this cloud, PMWeather's clouds, rain and grey already on it, a quarter of
 // the screen across with its smaller levels (keepSceneKey). With x 2 no picture is read: under a shader pack the target
 // the cloud is drawn into is the pack's own, before its lighting, fog and grading, so the cloud is taken toward the
-// haze colour (as the far cloud's own haze is) instead, and greyed by AirTone.y of its share; the pack then grades it
-// with the land round it. Either air is taken at AirTone.x of its brightness, so the ash stays darker than its air.
+// haze colour (as the far cloud's own haze is) instead, AirTone.z of its hue taken out (the fog colour is too blue for
+// ash seen through haze, and the pack adds its own blue to far things after), and the cloud greyed by AirTone.y of its
+// share; the pack then grades it with the land round it. Either air is taken at AirTone.x of its brightness, so the ash
+// stays darker than its air. AirTone.y and .z are 0 without a pack.
 uniform sampler2D SceneKey;
 uniform vec4 AirFit;
-uniform vec2 AirTone;
+uniform vec3 AirTone;
 out vec4 fragColor;
 
 const float NEUTRAL = 2.7;   // the umbrella's level
@@ -1017,10 +1019,11 @@ void main() {
     // copy's fourth smaller level), so a sunlit field or a dark ridge just behind a thin edge is averaged away. This
     // picture is the ash's own size, the copy the screen's quarter: the same share of each.
     // Under a shader pack (AirFit.x 2) the haze colour instead: the pack lays its own grading on it. Either a little
-    // darker (AirTone.x).
+    // darker (AirTone.x); the haze colour with most of its hue taken out (AirTone.z).
     vec3 seen = textureLod(SceneKey, gl_FragCoord.xy / max(HalfSize, vec2(1.0)), 4.0).rgb;
     float airPack = step(1.5, AirFit.x);
-    vec3 air = mix(seen, haze, airPack) * AirTone.x;
+    vec3 hazeAsh = mix(haze, vec3(dot(haze, vec3(0.2126, 0.7152, 0.0722))), AirTone.z);
+    vec3 air = mix(seen, hazeAsh, airPack) * AirTone.x;
     float airOn = step(0.5, AirFit.x);
     float airShoulder = airOn * (1.0 - clamp(AirFit.w, 0.0, 1.0));
     float airMost = airShoulder * AirFit.z;
