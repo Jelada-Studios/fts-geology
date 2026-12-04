@@ -611,7 +611,7 @@ public class WeatherTerminalScreen extends Screen {
     /**
      * The storm warning at the top of a page, where PMWeather keeps the weather and the station has one (see
      * StormWarning): a tornado's or a severe storm's type and wind, how far and which way, when it comes or that it is
-     * moving away, and whether it grows or weakens; or hail or thunder near. Drawn in one line, cut to the page; gives
+     * moving away, and whether it grows or weakens; or hail or thunder near. Drawn in one line, slid along where it is longer than the page (TextSlide); gives
      * how much lower the page's own drawing starts, nothing without a warning.
      */
     private int warning(GuiGraphics g, int x, int y, int w) {
@@ -639,7 +639,11 @@ public class WeatherTerminalScreen extends Screen {
         // A tornado's line blinks, as a siren would.
         if (kind.equals("tornado") && (ticks / 10) % 2 == 1) ink = TEXT;
         g.fill(x + 2, y + 2, x + w - 2, y + 13, 0xFF2A1E1E);
-        g.drawString(font, font.plainSubstrByWidth(line.getString(), w - 12), x + 6, y + 4, ink, false);
+        // A line longer than the page slides to its end and back, so the whole of it can be read.
+        int over = font.width(line) - (w - 12);
+        g.enableScissor(x + 5, y + 2, x + w - 5, y + 13);
+        g.drawString(font, line.getString(), x + 6 - TextSlide.shift(over, ticks), y + 4, ink, false);
+        g.disableScissor();
         return 12;
     }
 
