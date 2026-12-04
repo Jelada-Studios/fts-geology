@@ -119,6 +119,24 @@ public final class CalderaSight {
         return (float) (1 - covered * Math.min(1, opacity));
     }
 
+    /**
+     * How deep in the eruption's own cloud a point stands, 0 to 1: its main column (to its smooth shape, without the
+     * lobes {@link #throughCloud} reads out to), its umbrella and the ground current, eased in from twenty blocks (at
+     * the caldera's unit) outside the shapes to five, times the cloud's opacity. The ring's vents' columns are left
+     * out. Positions as {@link #throughCloud}'s. For the cloud's shader, its view from inside: worked out once a frame
+     * here rather than by every pixel of its march (ClientCalderaBombs.eyeInAsh).
+     */
+    public static float inCloud(double x, double y, double z, double top, double linger, double umbrella,
+                                double driftX, double driftZ, double opacity, Current current, double unit,
+                                Column shape) {
+        if (opacity <= 0) return 0;
+        double ux = x / unit, uy = y / unit, uz = z / unit;
+        double inside = Math.max(column(ux, uy, uz, top / unit, linger, driftX / unit, driftZ / unit, shape),
+                umbrella(ux, uy, uz, umbrella / unit, driftX / unit, driftZ / unit));
+        if (current != null) inside = Math.max(inside, surge(ux, uy, uz, current, unit));
+        return (float) (step(-0.02, -0.005, inside) * Math.min(1, opacity));
+    }
+
     /** How far inside the main column a point is, units (negative outside). */
     static double column(double x, double y, double z, double top, double linger, double driftX, double driftZ) {
         return column(x, y, z, top, linger, driftX, driftZ, Column.CALDERA);

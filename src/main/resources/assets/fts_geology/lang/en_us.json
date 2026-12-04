@@ -1375,6 +1375,8 @@
   "screen.fts_geology.client_config.riverFoamSheet.tooltip": "Draw the foam as a sheet lying on the water. Off, it is drawn as particles.",
   "screen.fts_geology.client_config.eruptionClouds": "Eruption clouds and lightning",
   "screen.fts_geology.client_config.eruptionClouds.tooltip": "The cloud spreading off the top of an explosive eruption's column, seen from a long way off, and the lightning in it. Turn it off if an eruption on the horizon costs you frames.",
+  "screen.fts_geology.client_config.eruptionWeatherHaze": "Weather haze",
+  "screen.fts_geology.client_config.eruptionWeatherHaze.tooltip": "With PMWeather, a far eruption cloud takes the colour of the air drawn round it, so it sits in the hazy distance and not in front of it. Its fire keeps its glow. Nothing changes without PMWeather, nor under a shader pack.",
   "screen.fts_geology.client_config.eruptionCloudQuality": "Caldera ash cloud quality",
   "screen.fts_geology.client_config.eruptionCloudQuality.tooltip": "How finely the great caldera eruption's ash cloud is drawn. Medium is the usual; High and Ultra draw it sharper and with finer billows, and cost more frames (High some one and a half times Medium, Ultra four to five times).",
   "screen.fts_geology.client_config.eruptionCloudQuality.low": "Low",

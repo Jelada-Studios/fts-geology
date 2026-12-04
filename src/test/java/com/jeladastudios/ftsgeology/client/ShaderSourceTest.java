@@ -9,7 +9,11 @@ import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -44,6 +48,56 @@ class ShaderSourceTest {
         assertEquals(List.of(), grouped("vec4 c = vec4(a > 0.0 ? x : y, max(a, b > 1.0 ? 2.0 : 3.0));"));
         assertEquals(List.of(), grouped("if (w > 0.5 ? d <= 0.1 : d >= 0.9) discard;"));
         assertEquals(List.of(), grouped("float x = 1.0; // was t + (a ? b : c)\n/* (a ? b : c) */"));
+    }
+
+    /**
+     * Every uniform and sampler a core shader's sources name is declared in its JSON: Veil, where PMWeather is installed,
+     * sets every uniform the JSON does not declare back to nothing each time the shader is applied (round 318), so one
+     * set from the code but left out of the JSON is lost (the eruption cloud's SceneKey and AirFit, round 323). The two
+     * noise cubes are bound to their units by hand (ClientCalderaPreview.bindNoise) and are not in it.
+     */
+    @Test void everyUniformIsDeclaredInItsJson() throws IOException {
+        Path core = SHADERS.resolve("core");
+        List<String> found = new ArrayList<>();
+        Pattern named = Pattern.compile("\"name\"\\s*:\\s*\"(\\w+)\"");
+        Pattern source = Pattern.compile("\"(vertex|fragment)\"\\s*:\\s*\"fts_geology:(\\w+)\"");
+        Pattern uniform = Pattern.compile("(?m)^\\s*uniform\\s+\\w+\\s+(\\w+)");
+        try (Stream<Path> files = Files.list(core)) {
+            for (Path json : (Iterable<Path>) files.filter(f -> f.toString().endsWith(".json"))::iterator) {
+                String text = Files.readString(json, StandardCharsets.UTF_8);
+                Set<String> declared = new HashSet<>(Set.of("Noise", "DetailNoise"));
+                for (Matcher m = named.matcher(text); m.find(); ) declared.add(m.group(1));
+                for (Matcher m = source.matcher(text); m.find(); ) {
+                    Path glsl = core.resolve(m.group(2) + (m.group(1).equals("vertex") ? ".vsh" : ".fsh"));
+                    if (!Files.exists(glsl)) continue;
+                    for (Matcher u = uniform.matcher(keepLines(Files.readString(glsl, StandardCharsets.US_ASCII)));
+                         u.find(); ) {
+                        if (!declared.contains(u.group(1))) found.add(json.getFileName() + ": " + u.group(1));
+                    }
+                }
+            }
+        }
+        assertTrue(found.isEmpty(), "uniforms the JSON does not declare: " + found);
+    }
+
+    /** The eruption cloud's weather haze, declared and read as the code sets it (WeatherHaze). */
+    @Test void theCloudDeclaresItsWeatherHaze() throws IOException {
+        Path core = SHADERS.resolve("core");
+        String json = Files.readString(core.resolve("caldera_cloud.json"), StandardCharsets.UTF_8);
+        String fsh = keepLines(Files.readString(core.resolve("caldera_cloud.fsh"), StandardCharsets.US_ASCII));
+        assertTrue(json.contains("\"name\": \"SceneKey\""), "SceneKey sampler");
+        assertTrue(Pattern.compile("\"name\": \"AirFit\",\\s*\"type\": \"float\",\\s*\"count\": 4").matcher(json).find(),
+                "AirFit as four floats");
+        assertTrue(fsh.contains("uniform sampler2D SceneKey;") && fsh.contains("uniform vec4 AirFit;"));
+        // Read once a pixel, before the march: not at every sample.
+        assertEquals(1, count(fsh, "textureLod(SceneKey"));
+        assertTrue(fsh.indexOf("textureLod(SceneKey") < fsh.indexOf("for (int i = 0; i < steps && t < leave; i++)"));
+    }
+
+    private static int count(String s, String part) {
+        int n = 0;
+        for (int i = s.indexOf(part); i >= 0; i = s.indexOf(part, i + 1)) n++;
+        return n;
     }
 
     private static boolean glsl(Path file) {

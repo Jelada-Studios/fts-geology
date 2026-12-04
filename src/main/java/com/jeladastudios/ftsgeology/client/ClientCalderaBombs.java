@@ -135,6 +135,12 @@ final class ClientCalderaBombs {
         SHOWER_LANDED.clear();
         listScene = null;
         ClientCalderaGround.clear();
+        // No cloud until the next scene's first tick: the eye read in its ash (eyeInAsh) as it stood in the last one's.
+        cloudTop = 0;
+        cloudLinger = 0;
+        cloudUmbrella = 0;
+        cloudOpacity = 0;
+        cloudCurrent = null;
     }
 
     static void tick(ClientLevel level, CalderaPreviewPacket scene, double seconds, Vec3 camera) {
@@ -474,6 +480,16 @@ final class ClientCalderaBombs {
         return CalderaSight.throughCloud(eye.x - ventX, eye.y - ventY, eye.z - ventZ, x - ventX, y - ventY, z - ventZ,
                 cloudTop, cloudLinger, cloudUmbrella, cloudDriftX, cloudDriftZ, cloudOpacity, cloudCurrent, cloudUnit,
                 cloudColumn);
+    }
+
+    /**
+     * How deep in the eruption's own cloud the eye stands, 0 to 1, from the bombs' copy of its shapes this tick
+     * (CalderaSight.inCloud): for the cloud's shader, which takes no haze of the weather round it from inside the ash
+     * (ClientCalderaPreview, AirFit). 0 before the scene's first tick.
+     */
+    static float eyeInAsh(Vec3 eye) {
+        return CalderaSight.inCloud(eye.x - ventX, eye.y - ventY, eye.z - ventZ, cloudTop, cloudLinger, cloudUmbrella,
+                cloudDriftX, cloudDriftZ, cloudOpacity, cloudCurrent, cloudUnit, cloudColumn);
     }
 
     private static Puff seen(Puff p, float seen) {

@@ -24,6 +24,7 @@ public final class ClientConfig {
     public static final ModConfigSpec.BooleanValue RIVER_FOAM_SHEET;
     public static final ModConfigSpec.BooleanValue RIVER_DEBRIS;
     public static final ModConfigSpec.BooleanValue ERUPTION_CLOUDS;
+    public static final ModConfigSpec.BooleanValue ERUPTION_WEATHER_HAZE;
     public static final ModConfigSpec.BooleanValue VOLCANIC_WINTER_HAZE;
     public static final ModConfigSpec.EnumValue<CloudQuality> ERUPTION_CLOUD_QUALITY;
     public static final ModConfigSpec.IntValue ERUPTION_CLOUD_BUDGET;
@@ -107,6 +108,13 @@ public final class ClientConfig {
                 .comment("The cloud spreading off the top of an explosive eruption's column, seen from a long way off, and the",
                         "lightning in it. Big and few: turn it off if an eruption on the horizon costs you frames.")
                 .define("eruptionClouds", true);
+        ERUPTION_WEATHER_HAZE = b
+                .comment("Under PMWeather the far eruption cloud takes the colour of the air drawn round it: PMWeather lays its",
+                        "clouds and the grey of its rain over the land before the eruption's cloud is drawn, so without this",
+                        "the column stands sharp and sunlit in front of a hazy, grey distance. The farther the cloud, the more",
+                        "of the air round it it takes (about half at 1200 blocks, none from inside the ash); its fire keeps its",
+                        "own glow. Nothing changes without PMWeather, nor under a shader pack.")
+                .define("eruptionWeatherHaze", true);
         VOLCANIC_WINTER_HAZE = b
                 .comment("The slight haze in the sky through a volcanic winter (the years after Yellowstone's eruption): the",
                         "daylight a little dimmer, the sun a little paler. Turn it off if it troubles a shader pack.")

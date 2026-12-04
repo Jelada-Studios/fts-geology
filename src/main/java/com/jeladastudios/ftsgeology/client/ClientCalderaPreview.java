@@ -515,6 +515,12 @@ public final class ClientCalderaPreview {
                 dh != null ? dh[3] : 0f);
         if (dh != null) shader.safeGetUniform("DhDepthRow").set(dh[4], dh[5], dh[6], dh[7]);
         shader.safeGetUniform("FarTerrain").set(com.jeladastudios.ftsgeology.compat.dh.DhDepth.installed() ? 1f : 0f);
+        // Under PMWeather, the air it drew round the cloud (weatherHaze): the picture as it stands now, before this
+        // cloud is laid on it, copied small; the sampler pointed at any 2D texture and the uniform off otherwise.
+        int key = weatherHaze(small, afterLevel, shaderPack) ? keepSceneKey(framebuffer) : 0;
+        shader.setSampler("SceneKey", key != 0 ? key : mask.getId());
+        shader.safeGetUniform("AirFit").set(key != 0 ? 1f : 0f, (float) WeatherHaze.REACH, (float) WeatherHaze.MOST,
+                key != 0 ? ClientCalderaBombs.eyeInAsh(eye) : 0f);
         try {
             // A second cloud's march is timed apart and counted with the first's: the one budget covers both.
             int timed = (afterLevel ? 1 : 0) + (last ? 0 : 2);
@@ -602,6 +608,74 @@ public final class ClientCalderaPreview {
     }
 
     /**
+     * Whether the cloud drawn now takes the colour of the weather's air round it (WeatherHaze: under PMWeather, a
+     * scene the server sent, after the level, no shader pack, the player's switch on).
+     */
+    private static boolean weatherHaze(boolean small, boolean afterLevel, boolean shaderPack) {
+        return WeatherHaze.on(small, afterLevel, shaderPack,
+                com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.active(),
+                ClientConfig.ERUPTION_WEATHER_HAZE.get());
+    }
+
+    /** The picture before the cloud (keepSceneKey): its texture, the framebuffer that writes it, and its size. */
+    private static int keyTexture, keyFramebuffer, keyWidth, keyHeight;
+
+    /**
+     * The picture the given framebuffer holds now (under PMWeather the game's own, with PMWeather's air already laid on
+     * it), copied to a quarter of the viewport's size with its smaller levels made: what the cloud's shader reads round
+     * each pixel, widely blurred, to fit the far ash to that air (caldera_cloud.fsh, AirFit). Two small copies on the
+     * graphics card, nothing read back; asked once a frame, as only a scene the server sent asks for it and that is
+     * drawn once after the level. The framebuffer is bound again after; 0 where the copy cannot be made. As the Forge
+     * line's copy of a shader pack's picture.
+     */
+    private static int keepSceneKey(int framebuffer) {
+        int w = Math.max(16, VIEWPORT[2] / 4), h = Math.max(16, VIEWPORT[3] / 4);
+        if (keyTexture == 0 || w != keyWidth || h != keyHeight) {
+            if (keyTexture == 0) {
+                keyTexture = GlStateManager._genTexture();
+                keyFramebuffer = GlStateManager.glGenFramebuffers();
+            }
+            GlStateManager._bindTexture(keyTexture);
+            GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
+            GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+            GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+            GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+            GlStateManager._texImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, w, h, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE,
+                    null);
+            GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+            GlStateManager._bindTexture(0);
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, keyFramebuffer);
+            GlStateManager._glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D,
+                    keyTexture, 0);
+            boolean whole = GlStateManager.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER) == GL30.GL_FRAMEBUFFER_COMPLETE;
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
+            if (!whole) return 0;
+            keyWidth = w;
+            keyHeight = h;
+        }
+        GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, framebuffer);
+        GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, keyFramebuffer);
+        GlStateManager._glBlitFrameBuffer(VIEWPORT[0], VIEWPORT[1], VIEWPORT[0] + VIEWPORT[2], VIEWPORT[1] + VIEWPORT[3],
+                0, 0, w, h, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_LINEAR);
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
+        GlStateManager._bindTexture(keyTexture);
+        GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+        GlStateManager._bindTexture(0);
+        return keyTexture;
+    }
+
+    /** The copy's texture and framebuffer given back: the scene is over or the player left. */
+    private static void releaseSceneKey() {
+        if (keyTexture == 0) return;
+        GlStateManager._deleteTexture(keyTexture);
+        GlStateManager._glDeleteFramebuffers(keyFramebuffer);
+        keyTexture = 0;
+        keyFramebuffer = 0;
+        keyWidth = 0;
+        keyHeight = 0;
+    }
+
+    /**
      * The noise cubes on the graphics card: made off the render thread the first time, uploaded once they are ready,
      * each with its smaller levels (mipmaps) so the fine billows far off are read already blended, and do not sparkle
      * as the eye or the cloud moves.
@@ -666,6 +740,7 @@ public final class ClientCalderaPreview {
     }
 
     private static void releaseDepth() {
+        releaseSceneKey();
         if (half != null) {
             half.destroyBuffers();
             half = null;

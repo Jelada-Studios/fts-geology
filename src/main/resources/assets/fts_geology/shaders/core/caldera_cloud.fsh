@@ -89,6 +89,13 @@ uniform vec2 HalfSize;   // the ash's own picture, pixels; the scene's depth is 
 uniform vec3 CloudFogColor;
 uniform float CloudFogStart;
 uniform float CloudFogEnd;
+// The weather's air round the cloud (ClientCalderaPreview.weatherHaze, under PMWeather only): SceneKey is the picture as
+// it stood before this cloud, PMWeather's clouds, rain and grey already on it, a quarter of the screen across with its
+// smaller levels (keepSceneKey). AirFit: x 1 on (0: nothing of this, the colour exactly as before), y how far off,
+// blocks, the cloud has taken most of that air, z the most it takes, w how deep in the ash the eye stands (none from
+// inside it).
+uniform sampler2D SceneKey;
+uniform vec4 AirFit;
 out vec4 fragColor;
 
 const float NEUTRAL = 2.7;   // the umbrella's level
@@ -1001,6 +1008,13 @@ void main() {
     float strikeY = strikeAt.y;
 
     vec3 haze = CloudFogEnd > 0.0 ? CloudFogColor : SkyColor * 1.05 + 0.03;
+    // The weather's air round this pixel, read once for the whole march: a sixty-fourth of the screen across (the
+    // copy's fourth smaller level), so a sunlit field or a dark ridge just behind a thin edge is averaged away. This
+    // picture is the ash's own size, the copy the screen's quarter: the same share of each.
+    vec3 air = textureLod(SceneKey, gl_FragCoord.xy / max(HalfSize, vec2(1.0)), 4.0).rgb;
+    float airOn = step(0.5, AirFit.x);
+    float airMost = airOn * AirFit.z * (1.0 - clamp(AirFit.w, 0.0, 1.0));
+    float airReach = max(AirFit.y, 1.0);
     vec3 colour = vec3(0.0);
     float transmittance = 1.0;
     float t = enter;
@@ -1146,6 +1160,17 @@ void main() {
             // own darker brown against the fogged land. A real fog closing in (gameFog) covers it as before.
             float hazeRate = 0.00006 * (1.0 - 0.45 * lowWeight * (1.0 - smoothstep(0.15, 0.5, p.y - groundY)));
             c = mix(c, haze, max(1.0 - exp(-at * UnitBlocks * hazeRate), gameFog(at)));
+            if (airOn > 0.5) {
+                // Under PMWeather: the air it drew round the cloud lies in front of it too. A soft shoulder first, so
+                // the sunlit crowns no longer clip to white where the weather's own clouds top out well under it; then
+                // the far cloud taken toward that air by its distance. The fire's own share keeps three fifths of its
+                // colour, as the bombs' glow does in the haze (PuffHaze), and is not put through the shoulder.
+                float hot = sat(fire * 2.0);
+                vec3 soft = c / (1.0 + 0.6 * max(c - 0.7, vec3(0.0)));
+                c = mix(soft, c, hot);
+                float airShare = airMost * (1.0 - exp(-at * UnitBlocks / airReach));
+                c = mix(c, air, airShare * (1.0 - 0.6 * hot));
+            }
             float alpha = 1.0 - exp(-d * SIGMA * seg);
             colour += c * alpha * transmittance;
             transmittance *= 1.0 - alpha;
