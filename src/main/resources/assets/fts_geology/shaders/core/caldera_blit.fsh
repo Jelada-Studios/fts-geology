@@ -78,7 +78,10 @@ void main() {
         float there = surfaceDistance(middle / HalfSize, texelFetch(SceneDepth, ivec2(middle * ratio), 0).r);
         float gap = abs(there - here) / max(min(there, here), 0.05);
         vec4 c = texelFetch(Cloud, texel, 0);
-        float plain = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y);
+        // Each conditional named first, not held in parentheses (see caldera_cloud.fsh's head).
+        float plainX = o.x == 1 ? f.x : 1.0 - f.x;
+        float plainY = o.y == 1 ? f.y : 1.0 - f.y;
+        float plain = plainX * plainY;
         // A gap of a few hundredths (a slope seen at a slant) costs little; a gap of a tenth or more, a surface
         // somewhere else, nearly all. Each texel keeps a small floor of weight, so one that saw this pixel's surface
         // wins over one that did not even when the pixel lies right on the other.

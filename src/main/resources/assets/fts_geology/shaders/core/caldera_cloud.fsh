@@ -10,6 +10,11 @@
 //  - the pressure wave's condensation: flat grey discs at a few heights and a ring of dust on the ground, running out
 //    at the speed of sound.
 // Light comes from the game's sun (or moon), through the cloud, and from the sky all round.
+//
+// A conditional (a ? b : c) is never held in grouping parentheses here: it gets a name of its own first. Veil's GLSL
+// processor (it rewrites every core shader where PMWeather is installed) prints such a conditional back without its
+// parentheses, so t + (c ? a : b) came out as (t + c ? a : b): the march stepped back to the eye and never reached
+// the column, and the pressure waves stood at full strength. ShaderSourceTest keeps the rule.
 // The lobes move with the ash: up and a little out along the columns, out from the middle through the umbrella, out
 // over the ground in the current. Each layer of lobes is read twice from the noise, carried along that flow by two
 // clocks half a cycle apart, and the two are faded into each other, each reset to a new place in the noise while it is
@@ -234,7 +239,8 @@ float groundAt(vec2 xz) {
     // Far out, the coarse ground (or none known: the vent's height).
     float far = coarseTop(blocks);
     // None known: the vent's level for the caldera; for a summit's eruption the low land round it, not the summit's.
-    float coarse = far < 0.0 ? (UnitBlocks > 999.0 ? 0.0 : GroundLow)
+    float unknown = UnitBlocks > 999.0 ? 0.0 : GroundLow;
+    float coarse = far < 0.0 ? unknown
             : clamp((far - MaskCorner.y) / UnitBlocks, GroundLow, 500.0 / UnitBlocks);
     vec2 cell = (blocks - MaskCorner.xz) / MaskCell;
     ivec2 size = textureSize(SurfaceMask, 0);
@@ -367,7 +373,8 @@ float umbrellaRho(vec2 m, float lobed) {
         float wind = min(1.0, dl / (0.35 * Shape.w));
         vec2 w = Drift / dl;
         float s = dot(m, w), t = dot(m, vec2(-w.y, w.x));
-        q = vec2(s / (s >= 0.0 ? 1.0 + 0.8 * wind : 1.0 - 0.3 * wind), t / (1.0 - 0.1 * wind));
+        float downwind = s >= 0.0 ? 1.0 + 0.8 * wind : 1.0 - 0.3 * wind;
+        q = vec2(s / downwind, t / (1.0 - 0.1 * wind));
         rho = length(q);
     }
     if (lobed <= 0.0 || rho < 1.0e-4) return rho;
@@ -728,19 +735,23 @@ void waveLayer(int k, vec3 ray, float far, vec3 lit) {
     for (int j = 0; j < 10; j++) {
         vec3 x = Eye + ray * mix(ta, tb, (float(j) + 0.5) / 10.0);
         float behind = rw - length(x.xz);
-        float band = exp(-behind * behind / (w * w)) + (behind > 0.0 ? tail * exp(-behind / (tailW * w)) : 0.0);
+        float trail = behind > 0.0 ? tail * exp(-behind / (tailW * w)) : 0.0;
+        float band = exp(-behind * behind / (w * w)) + trail;
         float across = k == 3 ? 1.0 - sat(x.y / th) : 1.0 - pow(sat(abs(x.y - level) / th), 2.0);
         float patches = smoothstep(0.25, 0.75, textureLod(Noise, vec3(x.xz * 1.1, 0.2 * float(k) + Seed), 0.0).r);
         depth += band * across * mix(0.2, 1.0, patches);
     }
     // Boosted, no thicker as it spreads (the band's width grows with it), and fading by how far it has run: strong
     // round the vent, half gone by a kilometre, gone by some two and a half.
-    depth *= (tb - ta) / 10.0 * (k == 3 ? 10.0 : 16.0 * mix(1.0, 0.15 / w, WaveBoost));
+    float boost = k == 3 ? 10.0 : 16.0 * mix(1.0, 0.15 / w, WaveBoost);
+    depth *= (tb - ta) / 10.0 * boost;
     float spread = 1.0 - smoothstep(0.25, 3.0, rw);
     spread *= spread;
-    float fade = (k == 3 ? smoothstep(0.2, 2.5, age) : mix(smoothstep(0.2, 2.5, age), smoothstep(0.2, 1.0, age) * spread, WaveBoost))
-            * (1.0 - smoothstep(life * 0.45, life, age));
-    waveA[k] = (1.0 - exp(-depth)) * fade * (k == 3 ? 0.7 : mix(0.5, 0.85, WaveBoost));
+    float rise = k == 3 ? smoothstep(0.2, 2.5, age)
+            : mix(smoothstep(0.2, 2.5, age), smoothstep(0.2, 1.0, age) * spread, WaveBoost);
+    float fade = rise * (1.0 - smoothstep(life * 0.45, life, age));
+    float most = k == 3 ? 0.7 : mix(0.5, 0.85, WaveBoost);
+    waveA[k] = (1.0 - exp(-depth)) * fade * most;
     waveT[k] = (ta + tb) * 0.5;
     // Grey, lit like a thin cloud; never pure white.
     waveC[k] = k == 3 ? vec3(0.62, 0.53, 0.42) * lit
@@ -964,7 +975,8 @@ void main() {
     // The caldera's, where this ray's depth is known, down to the lowest ground too: its current runs out over land
     // lower than the vent, and a floor forty blocks under the vent cut it off in the far valleys. A ray that knows no
     // depth (the sky pass) keeps the shallow floor, or the current would be drawn under the hills it runs behind.
-    float floorY = UnitBlocks > 999.0 ? (far < 59.0 ? GroundLow - 0.03 : -0.04) : GroundLow - 30.0 / UnitBlocks;
+    float shallow = far < 59.0 ? GroundLow - 0.03 : -0.04;
+    float floorY = UnitBlocks > 999.0 ? shallow : GroundLow - 30.0 / UnitBlocks;
     vec3 low = vec3(-reach, min(-0.3, floorY - 0.05), -reach), high = vec3(reach, top, reach);
     vec3 inverse = 1.0 / mix(vec3(0.00001), ray, greaterThan(abs(ray), vec3(0.00001)));
     vec3 a = (low - Eye) * inverse, b = (high - Eye) * inverse;
@@ -1056,7 +1068,8 @@ void main() {
         if (d <= 0.0) {
             // In the lobes' reach but outside them: on by about the distance to their surface.
             outside = at;
-            float on = t + (-shell > 3.0 * stride ? -shell * 0.6 : stride);
+            float ahead = -shell > 3.0 * stride ? -shell * 0.6 : stride;
+            float on = t + ahead;
             t = t < lastStretch && on > lastStretch ? lastStretch : on;
             continue;
         }
