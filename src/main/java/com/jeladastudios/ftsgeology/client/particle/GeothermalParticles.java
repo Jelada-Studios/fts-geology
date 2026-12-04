@@ -265,10 +265,12 @@ public final class GeothermalParticles {
             float radius = getQuadSize(partial);
             camera.rotation().transform(RIGHT.set(radius, 0, 0));
             camera.rotation().transform(UP.set(0, radius, 0));
-            vertex(buffer, px, py, pz, -1, -1, getU1(), getV1(), light);
-            vertex(buffer, px, py, pz, -1, 1, getU1(), getV0(), light);
-            vertex(buffer, px, py, pz, 1, 1, getU0(), getV0(), light);
-            vertex(buffer, px, py, pz, 1, -1, getU0(), getV1(), light);
+            // The corner order of 1.21, where the camera's rotation is turned half way round: the other order
+            // faces every puff away from the eye and the game skips it.
+            vertex(buffer, px, py, pz, 1, -1, getU1(), getV1(), light);
+            vertex(buffer, px, py, pz, 1, 1, getU1(), getV0(), light);
+            vertex(buffer, px, py, pz, -1, 1, getU0(), getV0(), light);
+            vertex(buffer, px, py, pz, -1, -1, getU0(), getV1(), light);
         }
 
         private void vertex(VertexConsumer buffer, float x, float y, float z, int across, int up,
