@@ -302,8 +302,11 @@ public final class ClientGeysers {
         boolean night = day >= 13000 && day <= 23000;
         boolean shaders = ShaderWater.packInUse();
         boolean vanillaPass = switch (ClientConfig.GEYSER_STEAM_SHADER_MODE.get()) {
-            case AUTO -> shaders;
-            case VANILLA -> true;
+            // Clouds, ours and other mods' alike, are drawn after the particles and tested against the depth they
+            // find. The soft custom pass writes no depth, so a cloud behind the column would paint over it; the
+            // vanilla pass writes depth and keeps the column in front. Automatic therefore always takes the vanilla
+            // pass, with or without a shader pack, and the soft pass stays there for whoever chooses it.
+            case AUTO, VANILLA -> true;
             case CUSTOM -> false;
         };
         boolean localWeather = LocalWeather.active();
