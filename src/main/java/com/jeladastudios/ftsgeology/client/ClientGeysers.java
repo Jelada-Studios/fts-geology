@@ -301,7 +301,9 @@ public final class ClientGeysers {
         boolean night = day >= 13000 && day <= 23000;
         boolean shaders = ShaderWater.packInUse();
         boolean vanillaPass = switch (ClientConfig.GEYSER_STEAM_SHADER_MODE.get()) {
-            case AUTO -> shaders;
+            // PMWeather paints its clouds after the particles by depth: the custom pass writes none, so a cloud behind
+            // the column would cover it. The vanilla pass writes depth and stays in front.
+            case AUTO -> shaders || com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.active();
             case VANILLA -> true;
             case CUSTOM -> false;
         };

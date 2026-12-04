@@ -159,7 +159,7 @@ public final class ClientConfig {
                 .comment("Draw fewer steam puffs while a shader pack is active.")
                 .define("geyserSteamShaderReduction", true);
         GEYSER_STEAM_SHADER_MODE = b
-                .comment("Steam particle pass: AUTO uses vanilla under shaders and custom otherwise.")
+                .comment("Steam particle pass: AUTO uses vanilla under shaders or with PMWeather and custom otherwise.")
                 .defineEnum("geyserSteamShaderMode", SteamShaderMode.AUTO);
         GEYSER_STEAM_WIND_DRIFT = b
                 .comment("Scale how far the wind bends the upper half of a geyser's steam column (at most four blocks at 1). Zero keeps it upright.")
