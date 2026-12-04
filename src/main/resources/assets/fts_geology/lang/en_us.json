@@ -137,6 +137,7 @@
   "command.fts_geology.report.folder": "The report's files are in %s",
   "message.fts_geology.report.saved": "Server report saved: %s",
   "message.fts_geology.report.failed": "The server report could not be saved: %s",
+  "message.fts_geology.pmweather.found": "FT's Geology: PMWeather found. Weather, clouds and wind come from PMWeather.",
   "command.fts_geology.plinian.aftermath.start": "The Plinian eruption of the summit at %s, %s (%s blocks off) is kept with the world again: the land its current and ash went over is finished as it is loaded, and in the background. Chunks mostly under ash already are left as they are.",
   "command.fts_geology.plinian.aftermath.kept": "The Plinian eruption of the summit at %s, %s is kept with the world already: its land is being finished.",
   "command.fts_geology.plinian.aftermath.running": "The Plinian eruption of the summit at %s, %s is still going on: it is kept with the world as it runs.",

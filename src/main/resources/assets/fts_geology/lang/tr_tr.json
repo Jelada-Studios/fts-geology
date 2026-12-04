@@ -137,6 +137,7 @@
   "command.fts_geology.report.folder": "Raporun dosyaları burada: %s",
   "message.fts_geology.report.saved": "Sunucu raporu kaydedildi: %s",
   "message.fts_geology.report.failed": "Sunucu raporu kaydedilemedi: %s",
+  "message.fts_geology.pmweather.found": "FT's Geology: PMWeather bulundu. Hava, bulutlar ve rüzgar PMWeather'dan geliyor.",
   "command.fts_geology.plinian.aftermath.start": "%s, %s zirvesinin Plinius patlaması (%s blok ötede) dünyaya yeniden kaydedildi: akıntısının ve külünün geçtiği araziler yüklendikçe ve arka planda tamamlanacak. Zaten çoğu küllü olan chunk'lara dokunulmaz.",
   "command.fts_geology.plinian.aftermath.kept": "%s, %s zirvesinin Plinius patlaması zaten dünyaya kayıtlı: arazisi tamamlanıyor.",
   "command.fts_geology.plinian.aftermath.running": "%s, %s zirvesinin Plinius patlaması hâlâ sürüyor: sürerken dünyaya kaydediliyor.",
