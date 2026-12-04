@@ -24,7 +24,7 @@ public final class ClientConfig {
     public static final ModConfigSpec.BooleanValue RIVER_FOAM_SHEET;
     public static final ModConfigSpec.BooleanValue RIVER_DEBRIS;
     public static final ModConfigSpec.BooleanValue ERUPTION_CLOUDS;
-    public static final ModConfigSpec.BooleanValue ERUPTION_WEATHER_HAZE;
+    public static final ModConfigSpec.DoubleValue ERUPTION_WEATHER_HAZE;
     public static final ModConfigSpec.BooleanValue VOLCANIC_WINTER_HAZE;
     public static final ModConfigSpec.EnumValue<CloudQuality> ERUPTION_CLOUD_QUALITY;
     public static final ModConfigSpec.IntValue ERUPTION_CLOUD_BUDGET;
@@ -112,9 +112,12 @@ public final class ClientConfig {
                 .comment("Under PMWeather the far eruption cloud takes the colour of the air drawn round it: PMWeather lays its",
                         "clouds and the grey of its rain over the land before the eruption's cloud is drawn, so without this",
                         "the column stands sharp and sunlit in front of a hazy, grey distance. The farther the cloud, the more",
-                        "of the air round it it takes (about half at 1200 blocks, none from inside the ash); its fire keeps its",
-                        "own glow. Nothing changes without PMWeather, nor under a shader pack.")
-                .define("eruptionWeatherHaze", true);
+                        "of the air round it it takes (about three tenths at 1200 blocks); its fire keeps its own glow. Under a",
+                        "shader pack, whose fog never reaches the cloud, it takes the colour of the haze instead (about a third",
+                        "at 1200 blocks) and the pack grades it with the land. Seen from within 400 blocks of the vent, or from",
+                        "inside the ash, the cloud is as it always was. How strongly: 1 as made, 0 not at all, up to 1.5.",
+                        "Nothing changes without PMWeather.")
+                .defineInRange("eruptionWeatherHaze", 1.0, 0.0, 1.5);
         VOLCANIC_WINTER_HAZE = b
                 .comment("The slight haze in the sky through a volcanic winter (the years after Yellowstone's eruption): the",
                         "daylight a little dimmer, the sun a little paler. Turn it off if it troubles a shader pack.")

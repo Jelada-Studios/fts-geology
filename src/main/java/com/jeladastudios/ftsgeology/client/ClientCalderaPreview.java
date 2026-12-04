@@ -350,7 +350,12 @@ public final class ClientCalderaPreview {
         boolean whole = shaderPack || com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.active();
         if (sky && whole) return;
         ClientLevel level = Minecraft.getInstance().level;
-        if (level == null || !level.dimension().location().equals(scene.dimension())) return;
+        if (level == null || !level.dimension().location().equals(scene.dimension())) {
+            // Away from the scene's world its copy of the picture is not needed (made again on coming back): its time
+            // may run out meanwhile, and draw() would not reach the end of the scene to give it back.
+            if (!small) releaseSceneKey();
+            return;
+        }
         float partial = event.getPartialTick().getGameTimeDeltaPartialTick(false);
         double age = level.getGameTime() - scene.startTick() + partial;
         if (!small && age >= scene.profile().duration()) {
@@ -515,12 +520,26 @@ public final class ClientCalderaPreview {
                 dh != null ? dh[3] : 0f);
         if (dh != null) shader.safeGetUniform("DhDepthRow").set(dh[4], dh[5], dh[6], dh[7]);
         shader.safeGetUniform("FarTerrain").set(com.jeladastudios.ftsgeology.compat.dh.DhDepth.installed() ? 1f : 0f);
-        // Under PMWeather, the air it drew round the cloud (weatherHaze): the picture as it stands now, before this
-        // cloud is laid on it, copied small; the sampler pointed at any 2D texture and the uniform off otherwise.
-        int key = weatherHaze(small, afterLevel, shaderPack) ? keepSceneKey(framebuffer) : 0;
+        // Under PMWeather, the air round the cloud (WeatherHaze): without a shader pack the picture as it stands now,
+        // before this cloud is laid on it, copied small; under one the haze colour the shader already has. The sampler
+        // is pointed at any 2D texture where no copy is read, and the uniforms are off where neither way runs.
+        // The player's strength read every frame (the client's file is read again when it changes); near the vent or
+        // inside the ash none of it (WeatherHaze.gate): the picture there is exactly the old one, with no copy made.
+        double strength = ClientConfig.ERUPTION_WEATHER_HAZE.get();
+        WeatherHaze.Mode air = weatherHaze(small, afterLevel, shaderPack, strength);
+        double gate = air == WeatherHaze.Mode.OFF ? 0 : WeatherHaze.gate(distance, ClientCalderaBombs.eyeInAsh(eye));
+        if (!(gate > 0)) air = WeatherHaze.Mode.OFF;
+        // No copy wanted for the scene's cloud now (strength 0, a shader pack turned on, near): any given back.
+        if (air != WeatherHaze.Mode.SCENE && !small && afterLevel) releaseSceneKey();
+        int key = air == WeatherHaze.Mode.SCENE ? keepSceneKey(framebuffer) : 0;
+        // A copy that could not be made: nothing, rather than the mask read as the air.
+        if (air == WeatherHaze.Mode.SCENE && key == 0) air = WeatherHaze.Mode.OFF;
         shader.setSampler("SceneKey", key != 0 ? key : mask.getId());
-        shader.safeGetUniform("AirFit").set(key != 0 ? 1f : 0f, (float) WeatherHaze.REACH, (float) WeatherHaze.MOST,
-                key != 0 ? ClientCalderaBombs.eyeInAsh(eye) : 0f);
+        // w: how much of the effect is held back for this view (1 - gate), shoulder and share alike.
+        shader.safeGetUniform("AirFit").set(air.code, (float) WeatherHaze.REACH, (float) (air.most * strength),
+                air != WeatherHaze.Mode.OFF ? (float) (1 - gate) : 0f);
+        float[] tone = WeatherHaze.tone(air);
+        shader.safeGetUniform("AirTone").set(tone[0], tone[1]);
         try {
             // A second cloud's march is timed apart and counted with the first's: the one budget covers both.
             int timed = (afterLevel ? 1 : 0) + (last ? 0 : 2);
@@ -608,13 +627,13 @@ public final class ClientCalderaPreview {
     }
 
     /**
-     * Whether the cloud drawn now takes the colour of the weather's air round it (WeatherHaze: under PMWeather, a
-     * scene the server sent, after the level, no shader pack, the player's switch on).
+     * Which way the cloud drawn now takes the colour of the weather's air round it (WeatherHaze: under PMWeather, a
+     * scene the server sent, after the level, the player's switch on; the picture round it, or under a shader pack the
+     * haze colour).
      */
-    private static boolean weatherHaze(boolean small, boolean afterLevel, boolean shaderPack) {
-        return WeatherHaze.on(small, afterLevel, shaderPack,
-                com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.active(),
-                ClientConfig.ERUPTION_WEATHER_HAZE.get());
+    private static WeatherHaze.Mode weatherHaze(boolean small, boolean afterLevel, boolean shaderPack, double strength) {
+        return WeatherHaze.mode(small, afterLevel, shaderPack,
+                com.jeladastudios.ftsgeology.compat.pmweather.PmWeatherCompat.active(), strength);
     }
 
     /** The picture before the cloud (keepSceneKey): its texture, the framebuffer that writes it, and its size. */

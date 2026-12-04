@@ -509,6 +509,15 @@
         0.0,
         0.0
       ]
+    },
+    {
+      "name": "AirTone",
+      "type": "float",
+      "count": 2,
+      "values": [
+        1.0,
+        0.0
+      ]
     }
   ]
 }

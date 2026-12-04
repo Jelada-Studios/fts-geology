@@ -136,10 +136,15 @@ public final class ClientConfigScreen extends Screen {
             addRenderableWidget(button);
         }
         y += gap + 8;
-        // The cloud and its weather haze share a row (the haze in the third column of the row above), so Done stays on
-        // screen at the smallest scaled height.
+        // The cloud and its weather haze's strength share a row (the haze in the third column of the row above), so
+        // Done stays on screen at the smallest scaled height. A share of the strength as made, 0% to 150%.
         toggle(ClientConfig.ERUPTION_CLOUDS, "eruptionClouds", x, y, 205, h);
-        y = toggle(ClientConfig.ERUPTION_WEATHER_HAZE, "eruptionWeatherHaze", x + 210, y, 100, h) + gap;
+        slider("eruptionWeatherHaze", x + 210, y, 100, (int) Math.round(ClientConfig.ERUPTION_WEATHER_HAZE.get() * 100),
+                150, "%", v -> {
+                    ClientConfig.ERUPTION_WEATHER_HAZE.set(v / 100.0);
+                    ClientConfig.SPEC.save();
+                });
+        y += gap;
         String smallKey = PREFIX + "smallEruptions";
         addRenderableWidget(CycleButton.<Boolean>builder(cloud ->
                         Component.translatable(smallKey + (cloud ? ".cloud" : ".particles")))

@@ -89,13 +89,18 @@ uniform vec2 HalfSize;   // the ash's own picture, pixels; the scene's depth is 
 uniform vec3 CloudFogColor;
 uniform float CloudFogStart;
 uniform float CloudFogEnd;
-// The weather's air round the cloud (ClientCalderaPreview.weatherHaze, under PMWeather only): SceneKey is the picture as
-// it stood before this cloud, PMWeather's clouds, rain and grey already on it, a quarter of the screen across with its
-// smaller levels (keepSceneKey). AirFit: x 1 on (0: nothing of this, the colour exactly as before), y how far off,
-// blocks, the cloud has taken most of that air, z the most it takes, w how deep in the ash the eye stands (none from
-// inside it).
+// The weather's air round the cloud (WeatherHaze, under PMWeather only). AirFit: x 0 off (nothing of this, the colour
+// exactly as before), 1 the picture round it, 2 the haze colour under a shader pack; y how far off, blocks, the cloud has
+// taken most of that air, z the most it takes (times the player's strength), w how much of it all is held back for
+// this view (1 - WeatherHaze.gate: within 400 blocks of the vent, or from inside the ash, all of it). With x 1,
+// SceneKey is the picture as it stood before this cloud, PMWeather's clouds, rain and grey already on it, a quarter of
+// the screen across with its smaller levels (keepSceneKey). With x 2 no picture is read: under a shader pack the target
+// the cloud is drawn into is the pack's own, before its lighting, fog and grading, so the cloud is taken toward the
+// haze colour (as the far cloud's own haze is) instead, and greyed by AirTone.y of its share; the pack then grades it
+// with the land round it. Either air is taken at AirTone.x of its brightness, so the ash stays darker than its air.
 uniform sampler2D SceneKey;
 uniform vec4 AirFit;
+uniform vec2 AirTone;
 out vec4 fragColor;
 
 const float NEUTRAL = 2.7;   // the umbrella's level
@@ -1011,9 +1016,14 @@ void main() {
     // The weather's air round this pixel, read once for the whole march: a sixty-fourth of the screen across (the
     // copy's fourth smaller level), so a sunlit field or a dark ridge just behind a thin edge is averaged away. This
     // picture is the ash's own size, the copy the screen's quarter: the same share of each.
-    vec3 air = textureLod(SceneKey, gl_FragCoord.xy / max(HalfSize, vec2(1.0)), 4.0).rgb;
+    // Under a shader pack (AirFit.x 2) the haze colour instead: the pack lays its own grading on it. Either a little
+    // darker (AirTone.x).
+    vec3 seen = textureLod(SceneKey, gl_FragCoord.xy / max(HalfSize, vec2(1.0)), 4.0).rgb;
+    float airPack = step(1.5, AirFit.x);
+    vec3 air = mix(seen, haze, airPack) * AirTone.x;
     float airOn = step(0.5, AirFit.x);
-    float airMost = airOn * AirFit.z * (1.0 - clamp(AirFit.w, 0.0, 1.0));
+    float airShoulder = airOn * (1.0 - clamp(AirFit.w, 0.0, 1.0));
+    float airMost = airShoulder * AirFit.z;
     float airReach = max(AirFit.y, 1.0);
     vec3 colour = vec3(0.0);
     float transmittance = 1.0;
@@ -1161,14 +1171,17 @@ void main() {
             float hazeRate = 0.00006 * (1.0 - 0.45 * lowWeight * (1.0 - smoothstep(0.15, 0.5, p.y - groundY)));
             c = mix(c, haze, max(1.0 - exp(-at * UnitBlocks * hazeRate), gameFog(at)));
             if (airOn > 0.5) {
-                // Under PMWeather: the air it drew round the cloud lies in front of it too. A soft shoulder first, so
+                // Under PMWeather: the air round the cloud lies in front of it too. A soft shoulder first, so
                 // the sunlit crowns no longer clip to white where the weather's own clouds top out well under it; then
                 // the far cloud taken toward that air by its distance. The fire's own share keeps three fifths of its
-                // colour, as the bombs' glow does in the haze (PuffHaze), and is not put through the shoulder.
+                // colour, as the bombs' glow does in the haze (PuffHaze), and is not put through the shoulder. From
+                // inside the ash neither is done (airShoulder, airMost): the view from in or under the column is as it was.
                 float hot = sat(fire * 2.0);
                 vec3 soft = c / (1.0 + 0.6 * max(c - 0.7, vec3(0.0)));
-                c = mix(soft, c, hot);
+                c = mix(c, mix(soft, c, hot), airShoulder);
                 float airShare = airMost * (1.0 - exp(-at * UnitBlocks / airReach));
+                // Under a shader pack a little greyer as well, by the same share (AirTone.y; 0 otherwise, no change).
+                c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), AirTone.y * airShare * (1.0 - hot));
                 c = mix(c, air, airShare * (1.0 - 0.6 * hot));
             }
             float alpha = 1.0 - exp(-d * SIGMA * seg);

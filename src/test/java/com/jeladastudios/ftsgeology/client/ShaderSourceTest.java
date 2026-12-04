@@ -88,10 +88,35 @@ class ShaderSourceTest {
         assertTrue(json.contains("\"name\": \"SceneKey\""), "SceneKey sampler");
         assertTrue(Pattern.compile("\"name\": \"AirFit\",\\s*\"type\": \"float\",\\s*\"count\": 4").matcher(json).find(),
                 "AirFit as four floats");
-        assertTrue(fsh.contains("uniform sampler2D SceneKey;") && fsh.contains("uniform vec4 AirFit;"));
+        assertTrue(Pattern.compile("\"name\": \"AirTone\",\\s*\"type\": \"float\",\\s*\"count\": 2").matcher(json).find(),
+                "AirTone as two floats");
+        assertTrue(fsh.contains("uniform sampler2D SceneKey;") && fsh.contains("uniform vec4 AirFit;")
+                && fsh.contains("uniform vec2 AirTone;"));
         // Read once a pixel, before the march: not at every sample.
         assertEquals(1, count(fsh, "textureLod(SceneKey"));
         assertTrue(fsh.indexOf("textureLod(SceneKey") < fsh.indexOf("for (int i = 0; i < steps && t < leave; i++)"));
+    }
+
+    /**
+     * The numbers the haze's lines are written with are WeatherHaze's (whose tests check what they come to): the
+     * shoulder's knee and bend, the fire's kept share; and both the shoulder and the air's share are gated by the eye in
+     * the ash. A tuning of one and not the other fails here.
+     */
+    @Test void theCloudsHazeLinesHoldWeatherHazesNumbers() throws IOException {
+        String fsh = keepLines(Files.readString(SHADERS.resolve("core/caldera_cloud.fsh"), StandardCharsets.US_ASCII));
+        List<String> lines = List.of(
+                // The way (WeatherHaze.Mode.code): 1 the picture round it, 2 the haze colour under a pack.
+                "float airPack = step(1.5, AirFit.x);",
+                "vec3 air = mix(seen, haze, airPack) * AirTone.x;",
+                "float airOn = step(0.5, AirFit.x);",
+                "float airShoulder = airOn * (1.0 - clamp(AirFit.w, 0.0, 1.0));",
+                "c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), AirTone.y * airShare * (1.0 - hot));",
+                "float airMost = airShoulder * AirFit.z;",
+                "vec3 soft = c / (1.0 + " + WeatherHaze.BEND + " * max(c - " + WeatherHaze.KNEE + ", vec3(0.0)));",
+                "c = mix(c, mix(soft, c, hot), airShoulder);",
+                "float airShare = airMost * (1.0 - exp(-at * UnitBlocks / airReach));",
+                "c = mix(c, air, airShare * (1.0 - " + WeatherHaze.FIRE_KEEPS + " * hot));");
+        for (String line : lines) assertEquals(1, count(fsh, line), line);
     }
 
     private static int count(String s, String part) {
