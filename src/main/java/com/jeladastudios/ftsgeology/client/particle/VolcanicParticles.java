@@ -30,8 +30,8 @@ public final class VolcanicParticles {
     /**
      * Drawn as the game's translucent particles are, but with the fog pushed back while they are: fog ends at the render
      * distance, and past it a particle is the colour of the sky behind it, so a column a kilometre off would not be seen at
-     * all. Terrain out there still is fog; what stands up out of it shows. A geyser's steam is drawn in it too when the
-     * automatic pass is chosen without a shader pack ({@link SteamPass}): it writes depth as the game's pass does.
+     * all. Terrain out there still is fog; what stands up out of it shows. A geyser's steam takes the same fog when the
+     * automatic pass is chosen without a shader pack ({@link SteamPass}), through {@link #pushFog}.
      */
     static final ParticleRenderType OVER_FOG = new ParticleRenderType() {
         private float start, end;
@@ -61,6 +61,20 @@ public final class VolcanicParticles {
 
     /** Where the haze starts on what is drawn over the fog, blocks. */
     private static final float FAR_FOG = 1500.0f;
+
+    /**
+     * Pushes the fog back for what is drawn next, by a share of the way to the far fog, and not at all where the air is
+     * not clear. The caller keeps the fog it found and puts it back.
+     */
+    static void pushFog(float share) {
+        if (!(share > 0) || !com.jeladastudios.ftsgeology.client.ClientEruptions.clearAir()) return;
+        float start = com.mojang.blaze3d.systems.RenderSystem.getShaderFogStart();
+        float end = com.mojang.blaze3d.systems.RenderSystem.getShaderFogEnd();
+        com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(share >= 1 ? FAR_FOG
+                : net.minecraft.util.Mth.lerp(share, start, FAR_FOG));
+        com.mojang.blaze3d.systems.RenderSystem.setShaderFogEnd(share >= 1 ? FAR_FOG * 2.0f
+                : net.minecraft.util.Mth.lerp(share, end, FAR_FOG * 2.0f));
+    }
 
     /** Black billowing smoke from the throat and the lower column, glowing for its first moments. */
     public static class Smoke extends TextureSheetParticle {

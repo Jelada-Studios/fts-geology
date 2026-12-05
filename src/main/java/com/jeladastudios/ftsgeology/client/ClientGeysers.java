@@ -509,7 +509,7 @@ public final class ClientGeysers {
         boolean loaded = level.hasChunk(mouth.getX() >> 4, mouth.getZ() >> 4);
         float temperature = loaded ? level.getBiome(mouth).value().getBaseTemperature() : 0.8f;
         // Sample light at the source once, instead of reading the world for every puff every frame.
-        // A mouth open to the sky lights its column with the full sky, whatever light its chunk has come in with yet.
+        // A mouth under the open sky lights its column with the full sky, though its own block may read darker.
         int light = loaded ? SteamPass.columnLight(LevelRenderer.getLightColor(level, mouth),
                 level.canSeeSky(mouth.above())) : LightTexture.pack(0, 15);
         double climate = Mth.clamp(1.0 + (0.8 - temperature) * 0.20
