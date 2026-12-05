@@ -1379,7 +1379,7 @@
   "screen.fts_geology.client_config.geyserSteamShaderReduction": "Gölgelendirici açıkken buharı azalt",
   "screen.fts_geology.client_config.geyserSteamShaderReduction.tooltip": "Shader paketi açıkken daha az buhar parçacığı çiz.",
   "screen.fts_geology.client_config.geyserSteamShaderMode": "Buhar shader çizimi",
-  "screen.fts_geology.client_config.geyserSteamShaderMode.tooltip": "Parçacık çizim yolunu seç. Otomatik ve Minecraft, buharı bulutların önünde tutar. Özel daha yumuşaktır ama buharın arkasındaki bulut onu örter.",
+  "screen.fts_geology.client_config.geyserSteamShaderMode.tooltip": "Parçacık çizim yolunu seç. Otomatik ve Minecraft, buharı bulutların önünde tutar; shader paketi yokken Otomatik uzak sütunları sisin dışında da gösterir. Özel daha yumuşaktır ama buharın arkasındaki bulut onu örter.",
   "screen.fts_geology.client_config.geyserSteamShaderMode.auto": "Otomatik",
   "screen.fts_geology.client_config.geyserSteamShaderMode.vanilla": "Minecraft",
   "screen.fts_geology.client_config.geyserSteamShaderMode.custom": "Özel",
