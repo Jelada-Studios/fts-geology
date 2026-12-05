@@ -3,6 +3,7 @@ package com.jeladastudios.ftsgeology.client;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.block.GeyserNozzleBlock;
 import com.jeladastudios.ftsgeology.client.particle.GeothermalParticles;
+import com.jeladastudios.ftsgeology.client.particle.SteamPass;
 import com.jeladastudios.ftsgeology.client.particle.SteamShear;
 import com.jeladastudios.ftsgeology.config.ClientConfig;
 import com.jeladastudios.ftsgeology.eruption.GeyserClass;
@@ -98,7 +99,7 @@ public final class ClientGeysers {
     private static final int PUFF_LIFE = 38;
 
     /** Weather and settings common to all geysers this tick. */
-    private record SteamStyle(double density, int cap, boolean reduce, boolean shaderLighting, boolean vanillaPass,
+    private record SteamStyle(double density, int cap, boolean reduce, boolean shaderLighting, SteamPass pass,
                               float rain, boolean night, double windX, double windZ, double driftScale) {}
     /** Lips of block geysers in the loaded chunks, packed position to class. */
     private static final Long2IntOpenHashMap LIPS = new Long2IntOpenHashMap();
@@ -301,18 +302,14 @@ public final class ClientGeysers {
         long day = Math.floorMod(level.getDayTime(), 24000);
         boolean night = day >= 13000 && day <= 23000;
         boolean shaders = ShaderWater.packInUse();
-        boolean vanillaPass = switch (ClientConfig.GEYSER_STEAM_SHADER_MODE.get()) {
-            // Clouds, ours and other mods' alike, are drawn after the particles and tested against the depth they
-            // find. The soft custom pass writes no depth, so a cloud behind the column would paint over it; the
-            // vanilla pass writes depth and keeps the column in front. Automatic therefore always takes the vanilla
-            // pass, with or without a shader pack, and the soft pass stays there for whoever chooses it.
-            case AUTO, VANILLA -> true;
-            case CUSTOM -> false;
-        };
+        // Clouds are drawn after the particles and tested against the depth they find, so the automatic pass writes
+        // depth as the game's does; without a shader pack it also keeps the far fog, so a column past the render
+        // distance still stands out of it (see SteamPass).
+        SteamPass pass = SteamPass.choose(ClientConfig.GEYSER_STEAM_SHADER_MODE.get(), shaders);
         boolean localWeather = LocalWeather.active();
         float rain = localWeather ? LocalWeather.rain(1) : level.getRainLevel(1);
         SteamStyle style = new SteamStyle(density, cap,
-                shaders && ClientConfig.GEYSER_STEAM_SHADER_REDUCTION.get(), shaders, vanillaPass, rain, night,
+                shaders && ClientConfig.GEYSER_STEAM_SHADER_REDUCTION.get(), shaders, pass, rain, night,
                 localWeather ? LocalWeather.windX() : 0, localWeather ? LocalWeather.windZ() : 0,
                 ClientConfig.GEYSER_STEAM_WIND_DRIFT.get());
         double setting = switch (mc.options.particles().get()) {
@@ -512,7 +509,9 @@ public final class ClientGeysers {
         boolean loaded = level.hasChunk(mouth.getX() >> 4, mouth.getZ() >> 4);
         float temperature = loaded ? level.getBiome(mouth).value().getBaseTemperature() : 0.8f;
         // Sample light at the source once, instead of reading the world for every puff every frame.
-        int light = loaded ? LevelRenderer.getLightColor(level, mouth) : LightTexture.pack(0, 15);
+        // A mouth open to the sky lights its column with the full sky, whatever light its chunk has come in with yet.
+        int light = loaded ? SteamPass.columnLight(LevelRenderer.getLightColor(level, mouth),
+                level.canSeeSky(mouth.above())) : LightTexture.pack(0, 15);
         double climate = Mth.clamp(1.0 + (0.8 - temperature) * 0.20
                 + style.rain() * 0.21 + (style.night() ? 0.12 : 0), 0.76, 1.35);
         int target = cls == GeyserClass.SMALL ? 300 : cls == GeyserClass.MEDIUM ? 450 : 650;
@@ -558,7 +557,7 @@ public final class ClientGeysers {
                              SteamStyle style) {
         GeothermalParticles.Column puff = new GeothermalParticles.Column(level, x, y, z, height,
                 driftX, driftZ, windX, windZ, size, life, style.shaderLighting() ? LightTexture.FULL_BRIGHT : light,
-                style.vanillaPass(), style.shaderLighting());
+                style.pass(), style.shaderLighting());
         PUFFS.addLast(puff);
         Minecraft.getInstance().particleEngine.add(puff);
         if (LOG) logMade++;

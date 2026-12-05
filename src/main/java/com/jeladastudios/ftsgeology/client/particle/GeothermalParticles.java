@@ -179,12 +179,13 @@ public final class GeothermalParticles {
         private final double startX, startY, startZ, height, driftX, driftZ, windX, windZ;
         private final float size, wobble;
         private final int variant, light;
-        private final boolean vanillaPass, shaderLighting;
+        private final SteamPass pass;
+        private final boolean shaderLighting;
         private long expiresAt;
 
         public Column(ClientLevel level, double x, double y, double z, double height,
                       double driftX, double driftZ, double windX, double windZ, float size, int life, int light,
-                      boolean vanillaPass, boolean shaderLighting) {
+                      SteamPass pass, boolean shaderLighting) {
             super(level, x, y, z);
             this.startX = x;
             this.startY = y;
@@ -198,7 +199,7 @@ public final class GeothermalParticles {
             this.wobble = random.nextFloat() * Mth.TWO_PI;
             this.variant = random.nextInt(6);
             this.light = light;
-            this.vanillaPass = vanillaPass;
+            this.pass = pass;
             this.shaderLighting = shaderLighting;
             this.lifetime = life;
             this.expiresAt = level.getGameTime() + life + 2;
@@ -278,7 +279,11 @@ public final class GeothermalParticles {
 
         @Override
         public ParticleRenderType getRenderType() {
-            return vanillaPass ? ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT : STEAM;
+            return switch (pass) {
+                case SOFT -> STEAM;
+                case VANILLA -> ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
+                case VANILLA_FAR_FOG -> VolcanicParticles.OVER_FOG;
+            };
         }
     }
 

@@ -30,7 +30,8 @@ public final class VolcanicParticles {
     /**
      * Drawn as the game's translucent particles are, but with the fog pushed back while they are: fog ends at the render
      * distance, and past it a particle is the colour of the sky behind it, so a column a kilometre off would not be seen at
-     * all. Terrain out there still is fog; what stands up out of it shows.
+     * all. Terrain out there still is fog; what stands up out of it shows. A geyser's steam is drawn in it too when the
+     * automatic pass is chosen without a shader pack ({@link SteamPass}): it writes depth as the game's pass does.
      */
     static final ParticleRenderType OVER_FOG = new ParticleRenderType() {
         private float start, end;
