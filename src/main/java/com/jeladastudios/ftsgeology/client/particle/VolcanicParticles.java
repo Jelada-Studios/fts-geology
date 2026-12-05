@@ -30,22 +30,14 @@ public final class VolcanicParticles {
     /**
      * Drawn as the game's translucent particles are, but with the fog pushed back while they are: fog ends at the render
      * distance, and past it a particle is the colour of the sky behind it, so a column a kilometre off would not be seen at
-     * all. Terrain out there still is fog; what stands up out of it shows. A geyser's steam is drawn in it too when the
-     * automatic pass is chosen without a shader pack or PMWeather ({@link SteamPass}): it writes depth as the game's
-     * pass does.
+     * all. Terrain out there still is fog; what stands up out of it shows. A geyser's steam takes the same fog when the
+     * automatic pass is chosen without a shader pack or PMWeather ({@link SteamPass}), through {@link #pushFog}.
      */
     static final ParticleRenderType OVER_FOG = new ParticleRenderType() {
         @Override
         public com.mojang.blaze3d.vertex.BufferBuilder begin(com.mojang.blaze3d.vertex.Tesselator tesselator, net.minecraft.client.renderer.texture.TextureManager textures) {
             com.mojang.blaze3d.vertex.BufferBuilder builder = ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT.begin(tesselator, textures);
-            if (!com.jeladastudios.ftsgeology.client.ClientEruptions.clearAir()) return builder;
-            if (!pushed) {
-                pushed = true;
-                fogStart = com.mojang.blaze3d.systems.RenderSystem.getShaderFogStart();
-                fogEnd = com.mojang.blaze3d.systems.RenderSystem.getShaderFogEnd();
-            }
-            com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(FAR_FOG);
-            com.mojang.blaze3d.systems.RenderSystem.setShaderFogEnd(FAR_FOG * 2.0f);
+            pushFog(1.0f);
             return builder;
         }
 
@@ -57,6 +49,28 @@ public final class VolcanicParticles {
 
     private static boolean pushed;
     private static float fogStart, fogEnd;
+
+    /**
+     * Pushes the fog back for what is drawn next, by a share of the way to the far fog, and not at all where the air is
+     * not clear. The fog found is kept for {@link #restoreFog}.
+     */
+    static void pushFog(float share) {
+        if (!(share > 0) || !com.jeladastudios.ftsgeology.client.ClientEruptions.clearAir()) return;
+        if (!pushed) {
+            pushed = true;
+            fogStart = com.mojang.blaze3d.systems.RenderSystem.getShaderFogStart();
+            fogEnd = com.mojang.blaze3d.systems.RenderSystem.getShaderFogEnd();
+        }
+        com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(share >= 1 ? FAR_FOG
+                : net.minecraft.util.Mth.lerp(share, fogStart, FAR_FOG));
+        com.mojang.blaze3d.systems.RenderSystem.setShaderFogEnd(share >= 1 ? FAR_FOG * 2.0f
+                : net.minecraft.util.Mth.lerp(share, fogEnd, FAR_FOG * 2.0f));
+    }
+
+    /** Where the terrain fog ends as the game set it, whether or not it is pushed back just now. */
+    static float terrainFogEnd() {
+        return pushed ? fogEnd : com.mojang.blaze3d.systems.RenderSystem.getShaderFogEnd();
+    }
 
     /**
      * Whether {@code ParticleEngineStateMixin} has run at least once, and whether it has been said that it has not.

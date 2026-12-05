@@ -173,6 +173,26 @@ public final class GeothermalParticles {
     };
 
     /**
+     * The game's translucent pass, depth written as there, with the fog pushed back as the volcanoes' far smoke has it,
+     * but only as far as the air is open ({@link SteamPass#farFogShare}): in a ground fog, inside a cloud or in a
+     * downpour the column goes into the fog with the ground it stands on. The fog is put back as the far smoke's is.
+     */
+    private static final ParticleRenderType STEAM_FAR = new ParticleRenderType() {
+        @Override
+        public BufferBuilder begin(Tesselator tesselator, TextureManager textures) {
+            BufferBuilder builder = ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT.begin(tesselator, textures);
+            VolcanicParticles.pushFog(SteamPass.farFogShare(VolcanicParticles.terrainFogEnd(),
+                    net.minecraft.client.Minecraft.getInstance().gameRenderer.getRenderDistance()));
+            return builder;
+        }
+
+        @Override
+        public String toString() {
+            return "FTS_GEOLOGY_GEYSER_STEAM_FAR";
+        }
+    };
+
+    /**
      * A puff moves fast at the mouth and slows as it reaches the height the geyser reports. Every puff of a column
      * follows the same pillar: straight up through its lower half, the upper half bent gently with the wind
      * ({@link SteamShear}), and it ends at the top. Four frames break up the same shape as it ages.
@@ -287,7 +307,7 @@ public final class GeothermalParticles {
             return switch (pass) {
                 case SOFT -> STEAM;
                 case VANILLA -> ParticleRenderType.PARTICLE_SHEET_TRANSLUCENT;
-                case VANILLA_FAR_FOG -> VolcanicParticles.OVER_FOG;
+                case VANILLA_FAR_FOG -> STEAM_FAR;
             };
         }
     }

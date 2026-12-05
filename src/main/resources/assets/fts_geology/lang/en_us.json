@@ -1363,7 +1363,7 @@
   "screen.fts_geology.client_config.geyserSteamShaderReduction": "Reduce steam under shaders",
   "screen.fts_geology.client_config.geyserSteamShaderReduction.tooltip": "Draw fewer steam puffs while a shader pack is active.",
   "screen.fts_geology.client_config.geyserSteamShaderMode": "Steam shader pass",
-  "screen.fts_geology.client_config.geyserSteamShaderMode.tooltip": "Choose the particle pass. Automatic and Vanilla keep the steam in front of clouds; without a shader pack Automatic also keeps far columns out of the fog. Custom is softer, but a cloud behind the steam paints over it.",
+  "screen.fts_geology.client_config.geyserSteamShaderMode.tooltip": "Choose the particle pass. Automatic and Vanilla keep the steam in front of clouds; without a shader pack or PMWeather Automatic also keeps far columns out of the fog. Custom is softer, but a cloud behind the steam paints over it.",
   "screen.fts_geology.client_config.geyserSteamShaderMode.auto": "Automatic",
   "screen.fts_geology.client_config.geyserSteamShaderMode.vanilla": "Vanilla",
   "screen.fts_geology.client_config.geyserSteamShaderMode.custom": "Custom",

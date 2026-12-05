@@ -21,7 +21,7 @@ public enum SteamPass {
     SOFT,
     /** The game's own translucent particle pass, fog and all. */
     VANILLA,
-    /** The game's translucent pass, depth written as there, with the far fog of the volcanoes' smoke. */
+    /** The game's translucent pass, depth written as there, with the far fog of the volcanoes' smoke while the air is open. */
     VANILLA_FAR_FOG;
 
     /** The pass for the client's setting, whether a shader pack is drawing the world and whether PMWeather is there. */
@@ -37,12 +37,28 @@ public enum SteamPass {
     private static final int SKY_SHIFT = 20;
 
     /**
-     * The light a column is drawn with, from the light read at its mouth. Steam rises into open air, and where the mouth
-     * sees the sky that air has full sky light, which the game still darkens at night. A chunk at the very edge of what
-     * the client holds can answer no sky light at all before its light has come in, and a column lit by that would stand
-     * black against the sky; so where the mouth is open to the sky the sky part is full, and the block light is kept.
+     * The light a column is drawn with, from the light read at its mouth. Steam rises into open air, and where the block
+     * over the mouth sees the sky that air has full sky light, which the game still darkens at night. The mouth's own
+     * block can read darker than the air over it (a vent block, or the water of its pool), and a column lit by that
+     * would stand dark against the sky; so there the sky part is full, and the block light is kept.
      */
     public static int columnLight(int packed, boolean openSky) {
         return openSky ? (packed & ~(0xF << SKY_SHIFT)) | (15 << SKY_SHIFT) : packed;
+    }
+
+    /** Where the terrain fog ends, as a share of the render distance: closed in at and under the first, open from the second. */
+    private static final float CLOSED_IN = 0.75f, OPEN = 0.95f;
+
+    /**
+     * How much of the far fog the automatic pass may take, 0 to 1, from where the terrain fog ends and the render
+     * distance. In clear air the fog ends at the render distance and the column takes the far fog whole. Where
+     * something has closed the view in (the mod's ground fog, the mist inside a cloud, a downpour, a volcanic winter,
+     * another mod's fog) the column goes into that fog as the ground under it does, so none of it is taken; between the
+     * two it is taken by degrees, so that a fog coming on does not make the column jump.
+     */
+    public static float farFogShare(float fogEnd, float renderDistance) {
+        if (!(renderDistance > 0)) return 1.0f;
+        float t = (fogEnd / renderDistance - CLOSED_IN) / (OPEN - CLOSED_IN);
+        return !(t > 0) ? 0.0f : Math.min(t, 1.0f);
     }
 }
