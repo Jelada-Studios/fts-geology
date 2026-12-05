@@ -70,10 +70,8 @@ public final class VolcanicParticles {
         if (!(share > 0) || !com.jeladastudios.ftsgeology.client.ClientEruptions.clearAir()) return;
         float start = com.mojang.blaze3d.systems.RenderSystem.getShaderFogStart();
         float end = com.mojang.blaze3d.systems.RenderSystem.getShaderFogEnd();
-        com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(share >= 1 ? FAR_FOG
-                : net.minecraft.util.Mth.lerp(share, start, FAR_FOG));
-        com.mojang.blaze3d.systems.RenderSystem.setShaderFogEnd(share >= 1 ? FAR_FOG * 2.0f
-                : net.minecraft.util.Mth.lerp(share, end, FAR_FOG * 2.0f));
+        com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(SteamPass.fogBetween(share, start, FAR_FOG));
+        com.mojang.blaze3d.systems.RenderSystem.setShaderFogEnd(SteamPass.fogBetween(share, end, FAR_FOG * 2.0f));
     }
 
     /** Black billowing smoke from the throat and the lower column, glowing for its first moments. */
