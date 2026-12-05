@@ -140,6 +140,9 @@ public final class PmWeatherCompat {
         long k = net.minecraft.world.level.ChunkPos.asLong(cx, cz);
         double[] w = WIND.get(k);
         if (w != null) return w;
+        // Only where PMWeather keeps a weather of its own, as for its rain: elsewhere (the Nether, the End) this mod's
+        // wind is kept, as when PMWeather is not there.
+        if (managers.get(level.dimension()) == null) return null;
         try {
             // A whole number of blocks up, so that the place lies a full sixteen under the ground it is told of.
             int y = level.getSeaLevel() + 16;
