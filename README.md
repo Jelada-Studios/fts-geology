@@ -8,6 +8,8 @@ A Minecraft mod that builds the world from a model of plate tectonics. Each plat
 
 The [wiki](https://github.com/Jelada-Studios/fts-geology/wiki) explains everything in detail. In game, the field guide (book + copper ingot) does the same.
 
+Questions, screenshots and ideas are welcome on the [Discord server](https://discord.gg/cgDVKHvxvr). Bugs go to the [issues page](https://github.com/Jelada-Studios/fts-geology/issues) with your log.
+
 ## What it adds
 
 - **Terrain.** The default world type is FT's Geology (Relief): 960 blocks tall (y -64 to 896), 10 m to a block both ways, the sea at y 63. Mountain belts are pieced together from real range data, with forest, treeline, alpine meadow, scree, snowfields and glaciers following each range's climate. Everest, K2 and the Matterhorn are real terrain from 30 m data, one of each. "FT's Geology" (normal height) is still under World Type, and worlds made as "FT's Geology (Tall)" still open.
