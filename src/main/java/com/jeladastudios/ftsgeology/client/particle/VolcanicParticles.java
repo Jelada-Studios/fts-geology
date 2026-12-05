@@ -61,10 +61,8 @@ public final class VolcanicParticles {
             fogStart = com.mojang.blaze3d.systems.RenderSystem.getShaderFogStart();
             fogEnd = com.mojang.blaze3d.systems.RenderSystem.getShaderFogEnd();
         }
-        com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(share >= 1 ? FAR_FOG
-                : net.minecraft.util.Mth.lerp(share, fogStart, FAR_FOG));
-        com.mojang.blaze3d.systems.RenderSystem.setShaderFogEnd(share >= 1 ? FAR_FOG * 2.0f
-                : net.minecraft.util.Mth.lerp(share, fogEnd, FAR_FOG * 2.0f));
+        com.mojang.blaze3d.systems.RenderSystem.setShaderFogStart(SteamPass.fogBetween(share, fogStart, FAR_FOG));
+        com.mojang.blaze3d.systems.RenderSystem.setShaderFogEnd(SteamPass.fogBetween(share, fogEnd, FAR_FOG * 2.0f));
     }
 
     /** Where the terrain fog ends as the game set it, whether or not it is pushed back just now. */

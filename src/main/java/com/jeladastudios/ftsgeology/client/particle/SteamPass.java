@@ -47,18 +47,31 @@ public enum SteamPass {
     }
 
     /** Where the terrain fog ends, as a share of the render distance: closed in at and under the first, open from the second. */
-    private static final float CLOSED_IN = 0.75f, OPEN = 0.95f;
+    private static final float CLOSED_IN = 0.88f, OPEN = 0.98f;
 
     /**
      * How much of the far fog the automatic pass may take, 0 to 1, from where the terrain fog ends and the render
      * distance. In clear air the fog ends at the render distance and the column takes the far fog whole. Where
-     * something has closed the view in (the mod's ground fog, the mist inside a cloud, a downpour, a volcanic winter,
-     * another mod's fog) the column goes into that fog as the ground under it does, so none of it is taken; between the
-     * two it is taken by degrees, so that a fog coming on does not make the column jump.
+     * something has closed the view in (the mod's ground fog, the mist inside a cloud, rain, a volcanic winter, another
+     * mod's fog) the column goes into that fog as the ground under it does, so none of it is taken; in the narrow band
+     * between the two it is taken by degrees ({@link #fogBetween}), so that a fog coming on does not make the column
+     * jump.
      */
     public static float farFogShare(float fogEnd, float renderDistance) {
         if (!(renderDistance > 0)) return 1.0f;
         float t = (fogEnd / renderDistance - CLOSED_IN) / (OPEN - CLOSED_IN);
         return !(t > 0) ? 0.0f : Math.min(t, 1.0f);
+    }
+
+    /**
+     * A fog distance a share of the way from the one found out to the far fog's, 0 to 1. By ratio and not by blocks:
+     * the far fog lies some thirty times further off than the terrain's, and a twentieth of that way in blocks would
+     * already clear a column that the fog should still hold. A fog found beyond the far one is left where it is.
+     */
+    public static float fogBetween(float share, float found, float far) {
+        if (!(share > 0)) return found;
+        if (share >= 1) return far;
+        if (!(found < far)) return found;
+        return found > 1.0f ? found * (float) Math.pow(far / found, share) : found + share * (far - found);
     }
 }
