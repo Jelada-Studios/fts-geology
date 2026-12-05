@@ -4,13 +4,13 @@ A Minecraft mod that builds the world from a model of plate tectonics. Each plat
 
 ![A wooded mountain range above a winding river](https://raw.githubusercontent.com/wiki/Jelada-Studios/fts-geology/images/01-mountain-range.jpg)
 
-**Minecraft 1.21.1, NeoForge 21.1 or newer. No other mods needed.** A Forge 1.20.1 version is available too.
+**Minecraft 1.21.1, NeoForge 21.1 or newer. No other mods needed.** 0.12 is a beta. A Forge 1.20.1 version is available too.
 
 The [wiki](https://github.com/Jelada-Studios/fts-geology/wiki) explains everything in detail. In game, the field guide (book + copper ingot) does the same.
 
 ## What it adds
 
-- **Terrain.** The default world type is FT's Geology (Relief): 960 blocks tall (y -64 to 896), 10 m to a block both ways, the sea at y 63. Mountain belts are pieced together from real range data, with forest, treeline, alpine meadow, scree, snowfields and glaciers following each range's climate. Everest, K2 and the Matterhorn are real terrain from 30 m data, one of each. "FT's Geology" (normal height) and "FT's Geology (Tall)" are still under World Type.
+- **Terrain.** The default world type is FT's Geology (Relief): 960 blocks tall (y -64 to 896), 10 m to a block both ways, the sea at y 63. Mountain belts are pieced together from real range data, with forest, treeline, alpine meadow, scree, snowfields and glaciers following each range's climate. Everest, K2 and the Matterhorn are real terrain from 30 m data, one of each. "FT's Geology" (normal height) is still under World Type, and worlds made as "FT's Geology (Tall)" still open.
 - **Plate boundaries.** Rifts, subduction zones, collision belts and transform faults, each with its own landforms, rock layers and ore deposits.
 - **Ores.** Ore bodies you can find from the surface: porphyry copper under a rusty gossan cap and gold-bearing quartz reefs. Pan a stream for gold to find the reef upstream, tap the ground with the hammer to read the ore below, and keep finds in a field notebook.
 - **Rivers and lakes.** A river network traced from the land. Each river runs in a valley of its own, U-shaped where slow and V-shaped where rocky, and tributaries join at an angle. Lakes have shelving shores and spill over their lowest sill; dry basins end in playas and salt crust. River water is its own block and still works as water for boats, farms and Create.
@@ -49,10 +49,10 @@ Terralith and TerraBlender mods such as Biomes O' Plenty grow their biomes on th
 
 ## Check your download
 
-From 0.12.0-beta.1 on, release jars are built from the tagged source by GitHub Actions, not on anyone's computer, and each comes with its SHA-256 sum (`SHA256SUMS.txt` on the release) and a signed build provenance attestation.
+From 0.12.0-beta.1 on, the Forge release jars are built from the tagged source by GitHub Actions, not on anyone's computer, and each comes with its SHA-256 sum (`SHA256SUMS.txt` on the release) and a signed build provenance attestation. The NeoForge jar is built from this branch on the developer's computer: it has a SHA-256 sum on the release page, and no attestation yet.
 
 - Compare the sum: `certutil -hashfile fts-geology-<version>.jar SHA256` on Windows, `sha256sum fts-geology-<version>.jar` on Linux, `shasum -a 256 fts-geology-<version>.jar` on macOS. The same sum is on the release page and on [jeladastudios.com](https://jeladastudios.com/fts-geology/).
-- Check where it was built, with the [GitHub CLI](https://cli.github.com): `gh attestation verify fts-geology-<version>.jar --repo Jelada-Studios/fts-geology`
+- Check where a Forge jar was built, with the [GitHub CLI](https://cli.github.com): `gh attestation verify fts-geology-<version>.jar --repo Jelada-Studios/fts-geology`
 
 Only download the mod from [CurseForge](https://www.curseforge.com/minecraft/mc-mods/fts-geology), this repository's [releases](https://github.com/Jelada-Studios/fts-geology/releases) or [jeladastudios.com](https://jeladastudios.com/fts-geology/), which links to them.
 
