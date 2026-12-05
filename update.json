@@ -1,17 +1,19 @@
 {
   "homepage": "https://github.com/Jelada-Studios/fts-geology/releases",
   "promos": {
-    "1.20.1-latest": "0.12.0-beta.1",
-    "1.20.1-recommended": "0.12.0-beta.1",
-    "1.21.1-latest": "0.11.3",
-    "1.21.1-recommended": "0.11.3"
+    "1.20.1-latest": "0.12.0-beta.2",
+    "1.20.1-recommended": "0.12.0-beta.2",
+    "1.21.1-latest": "0.12.0-beta.2",
+    "1.21.1-recommended": "0.12.0-beta.2"
   },
   "1.20.1": {
+    "0.12.0-beta.2": "World settings page for singleplayer, per-ore switches, a Volcano page on the terminal, animals in new relief chunks, Distant Horizons far land no longer black, bombs no longer drop items, fixes.",
     "0.12.0-beta.1": "Beta: the Relief world type by default, Yellowstone and its super-eruption, Plinian eruptions, volcanic winter, geothermal heating, fixes.",
     "0.11.3": "Ore bodies at the surface, shallower and more natural rivers, Streams Reflowing support, a settings screen, fixes.",
     "0.11.0": "See the release notes on GitHub."
   },
   "1.21.1": {
+    "0.12.0-beta.2": "The 0.12 update on NeoForge: the Relief world type, Yellowstone, Plinian eruptions, volcanic winter, geothermal heating, PMWeather compatibility, and everything in Forge 0.12.0-beta.2.",
     "0.11.3": "First NeoForge release, with everything in Forge 0.11.3."
   }
 }
