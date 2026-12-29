@@ -85,6 +85,7 @@ class BuildingMaterialsDataTest {
         for (String i : ITEMS) ours.add("fts_geology:" + i);
         ours.add("fts_geology:volcanic_ash");
         ours.add("fts_geology:lime_stones");
+        ours.add("fts_geology:welded_tuff"); // an aggregate of the mix (AshBedBlocksDataTest)
         Pattern id = Pattern.compile("\"(?:item|tag|result|name)\"\\s*:\\s*\"([a-z0-9_]+:[a-z0-9_/]+)\"");
         List<String> bad = new ArrayList<>();
         for (String r : RECIPES) {

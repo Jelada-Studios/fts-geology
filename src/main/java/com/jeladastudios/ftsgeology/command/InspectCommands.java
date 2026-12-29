@@ -137,7 +137,7 @@ public final class InspectCommands {
                     line.append(Component.literal("*").withStyle(ChatFormatting.LIGHT_PURPLE));
                     continue;
                 }
-                PlateSample s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sampleCached(level, wx, wz);
+                PlateSample s = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.platesCached(level, wx, wz);
                 line.append(Component.literal(String.valueOf(glyph(s))).withStyle(colorOf(s.faultType())));
             }
             rows.add(line);
@@ -360,7 +360,7 @@ public final class InspectCommands {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
         BlockPos at = BlockPos.containing(source.getPosition());
-        PlateSample s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, at.getX(), at.getZ());
+        PlateSample s = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.plates(level, at.getX(), at.getZ());
 
         int top = com.jeladastudios.ftsgeology.worldgen.TerrainProbe.groundY(level, at.getX(), at.getZ());
         if (top == Integer.MIN_VALUE) top = level.getHeight(

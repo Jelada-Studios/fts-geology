@@ -37,4 +37,14 @@ class FaultClocksTest {
         }
         assertTrue(Math.abs(mean - MEAN) < 0.005 * MEAN, "mean " + mean);
     }
+
+    /** The risk panel's chance in game days is the clocks' own chance in ticks: the same renewal, any unit. */
+    @Test
+    void chanceInDaysIsTheClocksOwn() {
+        double meanDays = MEAN / 24000.0;
+        for (double heldDays : new double[]{0, meanDays / 2, meanDays, 3 * meanDays}) {
+            double ticks = FaultClocks.breakChance(heldDays * 24000.0, MEAN, 24000);
+            assertEquals(ticks, FaultClocks.chanceWithinDays(heldDays, meanDays, 1), 1e-12, "held " + heldDays);
+        }
+    }
 }

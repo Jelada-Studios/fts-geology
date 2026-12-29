@@ -35,6 +35,9 @@ public final class Relief {
     /** How dry each 64-block square is, once worked out. */
     private static final com.jeladastudios.ftsgeology.util.ColumnCache<Double> ARID =
             new com.jeladastudios.ftsgeology.util.ColumnCache<>(14);
+    /** The same as the biomes see it, at the world's own biome size and temperature (ReliefClimate), once worked out. */
+    private static final com.jeladastudios.ftsgeology.util.ColumnCache<Double> ARID_SHOWN =
+            new com.jeladastudios.ftsgeology.util.ColumnCache<>(14);
     /** Under this dryness a hollow fills and spills; over it, it holds its water under its brim. */
     static final double ARID_FROM = 0.3;
 
@@ -73,6 +76,7 @@ public final class Relief {
         ReliefYellowstone.clear();
         ReliefValleys.clear();
         ARID.clear();
+        ARID_SHOWN.clear();
         active = true;
     }
 
@@ -81,6 +85,7 @@ public final class Relief {
         params = null;
         climate = null;
         ARID.clear();
+        ARID_SHOWN.clear();
         LargeForm.clear();
         ReliefGround.clear();
         ReliefBasins.clear();
@@ -94,31 +99,54 @@ public final class Relief {
     public static void climate(net.minecraft.world.level.biome.Climate.Sampler sampler) {
         climate = sampler;
         ARID.clear();
+        ARID_SHOWN.clear();
     }
 
     /**
      * How dry the country round a place is, 0 to 1: 1 where the biomes are desert and badlands, about a half where they
      * are savanna, 0 where it is wet enough for its hollows to fill and spill. Read off the same climate the biomes are,
      * at the middle of the 64-block square the place lies in, so it is the same whoever asks first.
+     *
+     * <p>The noise's own, at today's biome size and temperature, whatever the world's are (ReliefClimate): the lakes,
+     * the playas and the plains the rivers filled are the ground, and a world's climate settings change its biomes, never
+     * its ground. The salt on a playa is drawn by {@link #aridityShown}, the dryness the biomes round it have.</p>
      */
     public static double aridity(int x, int z) {
+        return aridity(x, z, true);
+    }
+
+    /**
+     * How dry the country round a place is as its biomes see it: {@link #aridity} at the world's own biome size and
+     * temperature (ReliefClimate). The same in a world with today's.
+     */
+    public static double aridityShown(int x, int z) {
+        return aridity(x, z, ClimatePatches.today(ReliefClimate.size(), ReliefClimate.offset()));
+    }
+
+    private static double aridity(int x, int z, boolean own) {
         net.minecraft.world.level.biome.Climate.Sampler s = climate;
         if (s == null) return 0.0;
         int cx = x >> 6, cz = z >> 6;
         long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(cx, cz);
-        Double known = ARID.get(key);
+        com.jeladastudios.ftsgeology.util.ColumnCache<Double> cache = own ? ARID : ARID_SHOWN;
+        Double known = cache.get(key);
         if (known != null) return known;
         // Only the temperature and the humidity, which are noise and nothing else: the whole climate asks for the
         // continentalness and erosion, which are this world's own ground, and asked while that ground was being worked
         // out it waited on itself.
         int bx = (cx << 6) + 32, bz = (cz << 6) + 32;
         var at = new net.minecraft.world.level.levelgen.DensityFunction.SinglePointContext(bx, 0, bz);
-        double t = s.temperature().compute(at), h = s.humidity().compute(at);
+        net.minecraft.world.level.levelgen.DensityFunction tf = s.temperature(), hf = s.humidity();
+        if (own) {
+            tf = ClimateDensity.own(tf);
+            hf = ClimateDensity.own(hf);
+        }
+        double t = tf.compute(at), h = hf.compute(at);
         // Vanilla's deserts and badlands are its hottest band, whatever the humidity; its savannas the warm band's driest.
         double hot = ReliefGround.smooth((t - 0.45) / 0.2);
         double savanna = 0.6 * ReliefGround.smooth((-0.05 - h) / 0.35) * ReliefGround.smooth((t - 0.05) / 0.2);
         double a = Math.max(hot, savanna);
-        ARID.put(key, a);
+        cache.put(key, a);
         return a;
     }
 
@@ -173,7 +201,7 @@ public final class Relief {
     public static boolean salty(int x, int z, double ground) {
         if (!active) return false;
         double[] p = ReliefBasins.playa(x, z);
-        if (p == null || !inPlaya(x, z, p[1]) || aridity(x, z) < SALT_DRY) return false;
+        if (p == null || !inPlaya(x, z, p[1]) || aridityShown(x, z) < SALT_DRY) return false;
         double reach = PLAYA_ABOVE * (1.0 + 0.45 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(x + 133, z + 977, 9.0));
         return ground - p[0] <= reach;
     }

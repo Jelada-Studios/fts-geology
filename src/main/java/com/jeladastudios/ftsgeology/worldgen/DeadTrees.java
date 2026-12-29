@@ -293,10 +293,10 @@ public final class DeadTrees {
             long k = taken.getLong(i);
             m.set(BlockPos.getX(k), BlockPos.getY(k), BlockPos.getZ(k));
             level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
-            // Snow lying on a leaf goes with it.
-            m.move(Direction.UP);
-            if (level.getBlockState(m).is(Blocks.SNOW)) level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
         }
+        // Snow lying on a leaf goes with it, and any other layer or carpet that stood on one: asked once every leaf is
+        // gone, so what one leaf held is not asked while the next still stands.
+        for (int i = 0; i < taken.size(); i++) TerrainProbe.dropUnheldAbove(level, BlockPos.of(taken.getLong(i)), FLAGS);
         LEAVES.add(leaves);
         if (remove) {
             for (long k : ownLogs) {
@@ -309,6 +309,8 @@ public final class DeadTrees {
                     if (s.is(Blocks.BEE_NEST) || s.is(Blocks.COCOA) || s.is(Blocks.VINE)) level.setBlock(q, Blocks.AIR.defaultBlockState(), FLAGS);
                 }
             }
+            // Snow or a layer lying on a log's top, once the whole trunk is gone.
+            for (long k : ownLogs) TerrainProbe.dropUnheldAbove(level, BlockPos.of(k), FLAGS);
         }
         // Leaves of another tree that hung on through this one's crown and now hang on nothing: vanilla's rule, a log within
         // six steps through leaves. Such a leaf is within six steps through leaves of one taken, so only those are asked.
@@ -338,7 +340,7 @@ public final class DeadTrees {
             BlockState s = level.getBlockState(p);
             if (!s.is(BlockTags.LEAVES) || TerrainProbe.crownHeld(level, p, s)) continue;
             level.setBlock(p, Blocks.AIR.defaultBlockState(), FLAGS);
-            if (level.getBlockState(p.above()).is(Blocks.SNOW)) level.setBlock(p.above(), Blocks.AIR.defaultBlockState(), FLAGS);
+            TerrainProbe.dropUnheldAbove(level, p, FLAGS);
             LOOSE_LEAVES.increment();
         }
         if (remove) {

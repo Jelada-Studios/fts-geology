@@ -18,8 +18,12 @@ class CalderaSceneTest {
                 assertArrayEquals(v, CalderaScene.vent(seed, i));
             }
             // The ring vents open after the main blast, all within the two minutes their bursts last.
-            assertTrue(CalderaScene.ventOpens(0) > CalderaTimeline.IGNITION_TICK / 20.0);
-            assertTrue(CalderaScene.ventOpens(CalderaScene.VENTS - 1) < CalderaTimeline.IGNITION_TICK / 20.0 + 100);
+            for (int i = 0; i < CalderaScene.VENTS; i++) {
+                double opens = CalderaScene.ventOpens(seed, i, 1, 0);
+                assertTrue(opens >= CalderaScene.firstVentOpens(), "vent " + i + " opens at " + opens);
+                assertTrue(opens <= CalderaScene.firstVentOpens() + CalderaScene.UNZIP + 1e-9, "vent " + i + " opens at " + opens);
+            }
+            assertEquals(CalderaScene.firstVentOpens(), CalderaScene.ventOpens(seed, 0, 1, 0), 1e-9);
         }
     }
 

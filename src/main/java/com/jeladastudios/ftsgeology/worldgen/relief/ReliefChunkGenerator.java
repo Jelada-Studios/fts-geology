@@ -145,7 +145,10 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
             int lowest = Integer.MAX_VALUE;
             for (int t : top) lowest = Math.min(lowest, t);
             net.minecraft.world.level.biome.BiomeManager biomes = surface(chunk, random, structures, lowest - BAND - 1);
-            if (biomes != null) carve(chunk, random, biomes, top, pool);
+            if (biomes != null) {
+                carve(chunk, random, biomes, top, pool);
+                CaveBiomeGround.lay(this, chunk, random);
+            }
             geology(chunk);
             drift(chunk, top, part);
             salt(chunk, top);
@@ -280,9 +283,7 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         for (int j = -8; j <= 8; j++) {
             for (int k = -8; k <= 8; k++) {
                 net.minecraft.world.level.ChunkPos from = new net.minecraft.world.level.ChunkPos(pos.x + j, pos.z + k);
-                var settings = getBiomeGenerationSettings(biomeSource.getNoiseBiome(
-                        net.minecraft.core.QuartPos.fromBlock(from.getMinBlockX()), 0,
-                        net.minecraft.core.QuartPos.fromBlock(from.getMinBlockZ()), sampler));
+                var settings = getBiomeGenerationSettings(carverBiome(from, sampler));
                 int l = 0;
                 for (var holder : settings.getCarvers(step)) {
                     var carver = holder.value();
@@ -296,6 +297,24 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
     }
 
     private static final LongAdder CARVE_NANOS = new LongAdder();
+
+    /**
+     * The biome whose carvers start in a chunk: vanilla's, the one at the chunk's corner at the height of nought.
+     * Alex's Caves' biomes have no carvers of their own; in vanilla's world their caves are its noise's, which go on
+     * through them, but the relief world has no caves but the carvers' (MOD_CAVE_BIOMES). Where one of those biomes
+     * lay at nought, no carver started in the chunk, and a cave biome found by its name came out solid rock: the
+     * carvers there are the ones of the ground's biome over it instead, and its caves are then laid with that mod's
+     * own ground ({@link CaveBiomeGround}).
+     */
+    private net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> carverBiome(net.minecraft.world.level.ChunkPos from,
+            net.minecraft.world.level.biome.Climate.Sampler sampler) {
+        int qx = net.minecraft.core.QuartPos.fromBlock(from.getMinBlockX()), qz = net.minecraft.core.QuartPos.fromBlock(from.getMinBlockZ());
+        var at = biomeSource.getNoiseBiome(qx, 0, qz, sampler);
+        if (!com.jeladastudios.ftsgeology.compat.AlexsCavesBiomes.isCave(at)) return at;
+        var over = biomeSource.getNoiseBiome(qx, net.minecraft.core.QuartPos.fromBlock(top(from.getMinBlockX(), from.getMinBlockZ())),
+                qz, sampler);
+        return com.jeladastudios.ftsgeology.compat.AlexsCavesBiomes.isCave(over) ? at : over;
+    }
 
     /** How far under the sea's floor the carvers are kept off, in blocks. */
     private static final int SEA_ROOF = 8;
@@ -653,7 +672,8 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
 
     /** The same, and the counts started again: what the chunks made since the last asking cost (/geology debug cost). */
     public static String summaryAndReset() {
-        String s = summary();
+        // Alex's Caves' ground in its biomes, where any was laid (MOD_CAVE_BIOMES): told after the rest.
+        String s = summary() + CaveBiomeGround.summaryAndReset();
         CHUNKS.reset();
         NANOS.reset();
         SURFACE_NANOS.reset();

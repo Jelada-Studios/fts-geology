@@ -1,0 +1,8 @@
+{
+  "type": "minecraft:stonecutting",
+  "ingredient": {
+    "item": "fts_geology:welded_tuff"
+  },
+  "result": "fts_geology:welded_tuff_brick_wall",
+  "count": 1
+}

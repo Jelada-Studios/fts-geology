@@ -151,6 +151,7 @@ public class GeysersMod {
         com.jeladastudios.ftsgeology.instrument.SeismicNetwork.clear();
         if (com.jeladastudios.ftsgeology.quake.FaultClocks.rolled() > 0) com.jeladastudios.ftsgeology.util.Diagnostics.info("{}", com.jeladastudios.ftsgeology.quake.FaultClocks.summary());
         com.jeladastudios.ftsgeology.quake.FaultClocks.clear();
+        com.jeladastudios.ftsgeology.quake.SiteResponse.clear();
         String modOres = com.jeladastudios.ftsgeology.worldgen.OreGenesis.modOresSummary();
         if (modOres != null) com.jeladastudios.ftsgeology.util.Diagnostics.info("{}", modOres);
         com.jeladastudios.ftsgeology.compat.OreUnification.clear();
@@ -282,6 +283,8 @@ public class GeysersMod {
             event.accept(ModItems.TRAVERTINE.get());
             event.accept(ModItems.RHYOLITE.get());
             event.accept(ModItems.ALTERED_RHYOLITE.get());
+            event.accept(ModItems.ASH_BED.get());
+            event.accept(ModItems.WELDED_TUFF.get());
             event.accept(ModItems.GABBRO.get());
             event.accept(ModItems.PERIDOTITE.get());
             event.accept(ModItems.SERPENTINITE.get());
@@ -335,6 +338,14 @@ public class GeysersMod {
             event.accept(ModItems.TUFF_BRICKS.get());
         }
         event.accept(ModItems.PUMICE_BLOCK.get());
+        event.accept(ModItems.POLISHED_WELDED_TUFF.get());
+        event.accept(ModItems.WELDED_TUFF_SLAB.get());
+        event.accept(ModItems.WELDED_TUFF_STAIRS.get());
+        event.accept(ModItems.WELDED_TUFF_WALL.get());
+        event.accept(ModItems.WELDED_TUFF_BRICKS.get());
+        event.accept(ModItems.WELDED_TUFF_BRICK_SLAB.get());
+        event.accept(ModItems.WELDED_TUFF_BRICK_STAIRS.get());
+        event.accept(ModItems.WELDED_TUFF_BRICK_WALL.get());
         event.accept(ModItems.ROMAN_CONCRETE_MIX.get());
         event.accept(ModItems.ROMAN_CONCRETE.get());
     }

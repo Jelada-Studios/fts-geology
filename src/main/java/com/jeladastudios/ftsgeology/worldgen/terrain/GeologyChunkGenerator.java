@@ -123,7 +123,8 @@ public class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
      * over it with nothing under it: the river stopped at the canyon's lip on one side and started again on the other,
      * with water hanging down the wall between. Each column in or just beside a channel or a lake is marked as already
      * carved from a little under its bed to over its water, so a carver passing through leaves it standing; a canyon
-     * meets the river as a bridge of rock under it, and a cave passes deeper.
+     * meets the river as a bridge of rock under it, and a cave passes deeper. In a world made since RIVER_BANKS the
+     * columns of a river's dry bank, lowered toward the water, are kept the same way out to the bank's end.
      */
     @Override
     public void applyCarvers(net.minecraft.server.level.WorldGenRegion region, long seed,
@@ -148,7 +149,8 @@ public class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
                 for (int dz = 0; dz < 16; dz++) {
                     RiverNetwork.At a = RiverNetwork.at(minX + dx, minZ + dz);
                     if (a.distance() == Double.MAX_VALUE) continue;
-                    if (!a.lake() && a.distance() > a.halfWidth() + side) continue;
+                    // A river's dry bank (RIVER_BANKS) is lowered toward the water: the carvers keep off it too.
+                    if (!a.lake() && a.distance() > a.halfWidth() + side && a.bank() == null) continue;
                     int from = Math.max(bottom, (int) Math.floor(a.bed()) - under);
                     int to = Math.min(top, (int) Math.ceil(a.water()) + 2 * under);
                     for (int y = from; y <= to; y++) mask.set(dx, y, dz);
@@ -181,8 +183,10 @@ public class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
     public void createStructures(RegistryAccess registries, ChunkGeneratorStructureState state,
                                  StructureManager structures, ChunkAccess chunk, StructureTemplateManager templates) {
         super.createStructures(registries, state, structures, chunk, templates);
-        if (!RiverNetwork.ready()) return;
         Registry<Structure> all = registries.registryOrThrow(Registries.STRUCTURE);
+        // Nor a structure that belongs under the ground standing on the sea floor (SEA_STRUCTURES).
+        if (WorldgenRevision.has(WorldgenRevision.SEA_STRUCTURES)) keepUnderGround(all, chunk);
+        if (!RiverNetwork.ready()) return;
         for (Map.Entry<Structure, StructureStart> e : new ArrayList<>(chunk.getAllStarts().entrySet())) {
             Structure structure = e.getKey();
             StructureStart start = e.getValue();
@@ -297,6 +301,115 @@ public class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
         return false;
     }
 
+    /** Structures that belong under the ground and are not built where the sea's floor would lay them bare. */
+    private static final TagKey<Structure> KEPT_UNDER_GROUND = TagKey.create(Registries.STRUCTURE,
+            new ResourceLocation("fts_geology", "kept_under_ground"));
+
+    /**
+     * How far under the sea's floor a piece's top may stay and still be in the water, in blocks: a corridor roofed by two
+     * blocks of floor is all but open.
+     */
+    private static final int SEA_REACH = 2;
+    /** Blocks between the columns a whole start is first looked over at, to pass by one nowhere near the sea. */
+    private static final int SEA_COARSE = 16;
+    /**
+     * How far over the sea's surface the ground may stand at those columns and still have the sea between them: a
+     * cliff's foot or a narrow inlet between two samples sixteen blocks apart lies at most this much lower.
+     */
+    private static final double SEA_NEAR = 16.0;
+
+    /** The ground's height at a column, in blocks, for {@link #reachesSeaFloor}. */
+    @FunctionalInterface
+    interface Ground {
+        double at(int x, int z);
+    }
+
+    /**
+     * Every start of a structure that belongs under the ground ({@link #KEPT_UNDER_GROUND}) is taken away whole where
+     * one of its pieces reaches up to the sea's floor. The trial chambers start at a fixed depth, twenty to forty under
+     * nought, and the relief world's open sea is deeper than that nearly everywhere: their halls stood bare on the floor
+     * with the sea over them. Taken away whole, not piece by piece: a chamber missing its rooms leaves corridors open into
+     * the rock and spawners in broken halls. Read off the ground's own function ({@link RawGround#coarseAt}, the broad
+     * ground in the relief world) and never a block, so it answers the same on any thread and in any order.
+     */
+    private static void keepUnderGround(Registry<Structure> all, ChunkAccess chunk) {
+        for (Map.Entry<Structure, StructureStart> e : new ArrayList<>(chunk.getAllStarts().entrySet())) {
+            StructureStart start = e.getValue();
+            if (!start.isValid()) continue;
+            Holder<Structure> holder = all.wrapAsHolder(e.getKey());
+            if (!holder.is(KEPT_UNDER_GROUND)) continue;
+            UNDER.increment();
+            List<BoundingBox> boxes = new ArrayList<>();
+            for (StructurePiece piece : start.getPieces()) boxes.add(piece.getBoundingBox());
+            if (reachesSeaFloor(boxes, start.getBoundingBox(), RawGround::coarseAt)) {
+                chunk.setStartForStructure(e.getKey(), StructureStart.INVALID_START);
+                UNDER_GONE.increment();
+                tellUnder(holder, start);
+            }
+        }
+    }
+
+    /**
+     * Whether any of the boxes reaches up to within {@link #SEA_REACH} of the ground at a column the sea covers, the
+     * columns taken every {@link #STEP} blocks across each box, its edges too. The whole box is first looked over every
+     * {@link #SEA_COARSE} blocks: where no column there comes near the sea's surface, none of the pieces is looked at.
+     * A ground that cannot be read (NaN) is never the sea's.
+     */
+    static boolean reachesSeaFloor(List<BoundingBox> boxes, BoundingBox whole, Ground ground) {
+        if (boxes.isEmpty()) return false;
+        boolean near = false;
+        for (int x = whole.minX(); !near; x = Math.min(x + SEA_COARSE, whole.maxX())) {
+            for (int z = whole.minZ(); ; z = Math.min(z + SEA_COARSE, whole.maxZ())) {
+                if (ground.at(x, z) < SEA_DRY + SEA_NEAR) {
+                    near = true;
+                    break;
+                }
+                if (z == whole.maxZ()) break;
+            }
+            if (x == whole.maxX()) break;
+        }
+        if (!near) return false;
+        // Pieces overlap and share columns: each column is read once.
+        it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap seen = new it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap();
+        for (BoundingBox box : boxes) {
+            for (int x = box.minX(); ; x = nextColumn(x, box.maxX())) {
+                for (int z = box.minZ(); ; z = nextColumn(z, box.maxZ())) {
+                    long key = ((long) x << 32) | (z & 0xFFFFFFFFL);
+                    double g;
+                    if (seen.containsKey(key)) {
+                        g = seen.get(key);
+                    } else {
+                        g = ground.at(x, z);
+                        seen.put(key, g);
+                    }
+                    if (g < SEA_DRY && box.maxY() >= g - SEA_REACH) return true;
+                    if (z == box.maxZ()) break;
+                }
+                if (x == box.maxX()) break;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The next column across a box: the next multiple of {@link #STEP}, so that boxes side by side read the same columns,
+     * and the box's far edge last.
+     */
+    static int nextColumn(int at, int max) {
+        return Math.min(Math.floorDiv(at, STEP) * STEP + STEP, max);
+    }
+
+    private static final LongAdder UNDER = new LongAdder(), UNDER_GONE = new LongAdder();
+    private static final AtomicInteger TOLD_UNDER = new AtomicInteger();
+
+    private static void tellUnder(Holder<Structure> holder, StructureStart start) {
+        if (TOLD_UNDER.incrementAndGet() > 100) return;
+        BoundingBox b = start.getBoundingBox();
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("{} at {} {}: reaches the sea floor, not built; so far {} of {}",
+                holder.unwrapKey().map(k -> k.location().toString()).orElse("?"), (b.minX() + b.maxX()) / 2, (b.minZ() + b.maxZ()) / 2,
+                UNDER_GONE.sum(), UNDER.sum());
+    }
+
     /**
      * For tools (round 183): the structures that start in a square of chunks round a place, the chunks made up to
      * their starts where they are not yet, by kind: how many, and how many of them stand in the water.
@@ -335,8 +448,10 @@ public class GeologyChunkGenerator extends NoiseBasedChunkGenerator {
     /** How the villages have fared so far, for the river log line. */
     public static String summary() {
         return String.format(Locale.ROOT, "%d villages laid out, %d of their %d pieces in the water taken away, "
-                + "%d not built; %d other surface structures, %d of them in the water not built; %d columns kept from the carvers",
-                VILLAGES.sum(), DROPPED.sum(), PIECES.sum(), GONE.sum(), OTHERS.sum(), OTHERS_GONE.sum(), GUARDED.sum());
+                + "%d not built; %d other surface structures, %d of them in the water not built; %d columns kept from the carvers; "
+                + "%d structures kept under the ground, %d of them reaching the sea floor not built",
+                VILLAGES.sum(), DROPPED.sum(), PIECES.sum(), GONE.sum(), OTHERS.sum(), OTHERS_GONE.sum(), GUARDED.sum(),
+                UNDER.sum(), UNDER_GONE.sum());
     }
 
     private static final LongAdder OTHERS = new LongAdder(), OTHERS_GONE = new LongAdder();

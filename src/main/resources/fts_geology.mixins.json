@@ -31,6 +31,7 @@
     "SurfaceSteepMixin",
     "SurfaceLazyConditionAccessor",
     "SurfaceContextAccessor",
+    "SurfaceContextInvoker",
     "ChunkStatusFeaturesMixin",
     "IOWorkerLoadCopyMixin",
     "StructureSearchExactMixin",
@@ -55,7 +56,8 @@
     "GasFurnaceSmokeMixin",
     "ClientLevelAshSkyMixin",
     "LevelRendererAshCloudsMixin",
-    "CreateWorldReliefMixin"
+    "CreateWorldReliefMixin",
+    "ToastComponentAccessor"
   ],
   "server": [
     "ServerReliefDefaultMixin"

@@ -60,6 +60,10 @@ public final class Earthquake {
         final long seed;
         final boolean mayBreak;
         final List<QuakePlanner.TracePoint> trace;
+        /** The rupture its shaking comes from: the trace carried on along its strike ({@link FeltShaking#rupture}). */
+        final List<QuakePlanner.TracePoint> felt;
+        /** Whether it may set volcanoes off once its ground has settled; an experiment's quake does not. */
+        final boolean wakes;
         /** Chunks that went away while their ground was moving: the rest of their edits wait for them. */
         final it.unimi.dsi.fastutil.longs.LongOpenHashSet parked = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         /** When the ground may start moving: the warning window lets seismographs sound first. */
@@ -71,7 +75,8 @@ public final class Earthquake {
         boolean shaking;
 
         Running(ResourceKey<Level> dimension, QuakePlanner.Plan plan, long startAt, FaultType type,
-                double depthMetres, long seed, boolean mayBreak, List<QuakePlanner.TracePoint> trace) {
+                double depthMetres, long seed, boolean mayBreak, List<QuakePlanner.TracePoint> trace,
+                List<QuakePlanner.TracePoint> felt, boolean wakes) {
             this.dimension = dimension;
             this.epicentre = plan.epicentre();
             this.plan = plan;
@@ -81,6 +86,8 @@ public final class Earthquake {
             this.seed = seed;
             this.mayBreak = mayBreak;
             this.trace = trace;
+            this.felt = felt;
+            this.wakes = wakes;
             this.pending = new ArrayDeque<>(plan.edits());
             // The camera shake is capped even when the edits run for minutes: real strong motion
             // lasts tens of seconds.
@@ -96,7 +103,8 @@ public final class Earthquake {
 
     private record Preparing(ResourceKey<Level> dimension, QuakePlanner.SnapshotJob job, List<QuakePlanner.TracePoint> trace,
                              BlockPos epicentre, FaultType type, double magnitude, double depthMetres, long seed,
-                             boolean mayBreak, long startAt, RiverShield shield, java.util.Set<Long> loaded) {}
+                             boolean mayBreak, long startAt, RiverShield shield, java.util.Set<Long> loaded,
+                             List<QuakePlanner.TracePoint> felt, boolean wakes) {}
 
     /** Quakes a worker is planning: neither reading nor moving, and a server going down must not lose them. */
     private static final java.util.Set<Preparing> PLANNING = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -158,8 +166,9 @@ public final class Earthquake {
     }
 
     /**
-     * Triggers a quake at a column, taking the fault type and strike from the tectonic model.
-     * Returns false when the column is not on a fault - plate interiors do not rupture.
+     * Triggers a quake at a column, taking the fault type and strike from the boundary as the ground shows it
+     * ({@code ShownBoundary}: its direction as its line lies in the world, a named mountain's fault only on the
+     * mountain's own ground). Returns false when the column is not on a fault - plate interiors do not rupture.
      */
     public static boolean triggerHere(ServerLevel level, BlockPos at, double magnitudeOverride) {
         return !Double.isNaN(triggerHereMagnitude(level, at, magnitudeOverride));
@@ -168,7 +177,7 @@ public final class Earthquake {
     /** As {@link #triggerHere}, and what it rolled: the magnitude of the quake set off, NaN where none was. */
     public static double triggerHereMagnitude(ServerLevel level, BlockPos at, double magnitudeOverride) {
         if (!hasPlates(level)) return Double.NaN;
-        PlateSample s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, at.getX(), at.getZ());
+        PlateSample s = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.sample(level, at.getX(), at.getZ());
         if (s.faultType() == FaultType.INTERIOR) return Double.NaN;
         double magnitude = magnitudeOverride > 0 ? magnitudeOverride
                 : rollMagnitude(s.faultType(), s.stress(), level.random);
@@ -187,7 +196,7 @@ public final class Earthquake {
 
     /** The fault a quake set off here would break: for a command to name it. */
     public static FaultType faultHere(ServerLevel level, BlockPos at) {
-        return com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, at.getX(), at.getZ()).faultType();
+        return com.jeladastudios.ftsgeology.tectonics.ShownBoundary.plates(level, at.getX(), at.getZ()).faultType();
     }
 
     /** A fault's name as the API gives it: subduction, collision, rift, transform, or none inside a plate. */
@@ -248,14 +257,20 @@ public final class Earthquake {
                                double magnitude, double strikeX, double strikeZ, boolean forced, boolean aftershock) {
         if (!GeyserConfig.QUAKES_ENABLED.get() || type == FaultType.INTERIOR || !hasPlates(level)) return;
 
-        // Put the hypocentre on the fault first, so quakes fired from different spots follow one line.
+        // Put the hypocentre on the fault first, so quakes fired from different spots follow one line: walked across to
+        // the line as it lies in the world, a few steps where it bends (a single jump from a few hundred blocks out
+        // landed off a bend by a fifth of the way).
         BlockPos epi = epicentre;
-        PlateSample here = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, epicentre.getX(), epicentre.getZ());
+        PlateSample here = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.sample(level, epicentre.getX(), epicentre.getZ());
         if (here.onFault() && here.faultDistance() > 1.0) {
-            epi = new BlockPos(
-                    epicentre.getX() + (int) Math.round(here.faultNormalX() * here.faultDistance()),
-                    epicentre.getY(),
-                    epicentre.getZ() + (int) Math.round(here.faultNormalZ() * here.faultDistance()));
+            com.jeladastudios.ftsgeology.tectonics.ShownBoundary.OnLine on = com.jeladastudios.ftsgeology.tectonics.ShownBoundary
+                    .nearest(level, epicentre.getX(), epicentre.getZ(), 2.0 * here.faultDistance() + 64.0);
+            epi = on != null
+                    ? new BlockPos((int) Math.round(on.x()), epicentre.getY(), (int) Math.round(on.z()))
+                    : new BlockPos(
+                            epicentre.getX() + (int) Math.round(here.faultNormalX() * here.faultDistance()),
+                            epicentre.getY(),
+                            epicentre.getZ() + (int) Math.round(here.faultNormalZ() * here.faultDistance()));
         }
         // A rift's quake starts on its valley's axis, where the basalt strip is, and runs down it.
         if (type == FaultType.DIVERGENT) {
@@ -305,8 +320,37 @@ public final class Earthquake {
         // What breaks the ground breaks in the crust, unless a lesson asked for a depth.
         double depthM = Double.isNaN(nextDepthMetres) ? crustalDepthMetres(type, level.random) : nextDepthMetres;
         nextDepthMetres = Double.NaN;
+        launch(level, epicentreOnFault, type, magnitude, sx, sz, trace, FeltShaking.rupture(trace, magnitude), depthM,
+                level.random.nextLong(), aftershock, true, true);
+    }
+
+    /**
+     * A quake an experiment sets off (see {@link FixedQuake}): broken exactly where it is asked, along the trace it is
+     * given, this deep, its shaking coming from {@code felt}, and its plan drawn from {@code seed}, so the same command
+     * makes the same quake. Not moved onto a fault or a rift's axis, no aftershocks, no foreshock, and no volcano set
+     * off by it. False where quakes are off or there are no plates. Server thread.
+     */
+    public static boolean fixed(ServerLevel level, BlockPos epicentre, FaultType type, double magnitude, double depthM,
+                                List<QuakePlanner.TracePoint> trace, List<QuakePlanner.TracePoint> felt, long seed) {
+        if (!GeyserConfig.QUAKES_ENABLED.get() || type == FaultType.INTERIOR || !hasPlates(level) || trace.isEmpty()) return false;
+        QuakePlanner.TracePoint first = trace.get(0);
+        launch(level, epicentre, type, magnitude, first.strikeX(), first.strikeZ(), trace, felt, depthM, seed, false, false, false);
+        // The fault's clocks: the stretches it broke start again, and those beyond its ends are brought on.
+        FaultClocks.ruptured(level, trace, type);
+        return true;
+    }
+
+    /**
+     * What every quake that breaks the ground does once its trace is known: its corridor registered, filed, announced,
+     * felt, its aftershocks scheduled ({@code sequence}) and its ground read for the planner.
+     */
+    private static void launch(ServerLevel level, BlockPos epicentreOnFault, FaultType type, double magnitude, double sx,
+                               double sz, List<QuakePlanner.TracePoint> trace, List<QuakePlanner.TracePoint> felt,
+                               double depthM, long seed, boolean aftershock, boolean sequence, boolean wakes) {
+        // An experiment's houses are loaded and kept so before the corridor is looked at (see Experiments).
+        Experiments.quakeStarted(level, !wakes);
+        long t1 = System.nanoTime();
         boolean mayBreak = GeyserConfig.QUAKES_BREAK_BUILDS.get();
-        long seed = level.random.nextLong();
         ResourceKey<Level> dim = level.dimension();
 
         RiverShield shield = RiverShield.survey(level, trace, type, magnitude);
@@ -323,11 +367,12 @@ public final class Earthquake {
         // Filed for the instruments; a station in an unloaded chunk reads back what it missed.
         com.jeladastudios.ftsgeology.instrument.SeismicNetwork
                 .record(level, epicentreOnFault, type, magnitude, depthM);
+        // And kept with the world for the risk panel's time terms: when and where the ground last broke.
+        QuakeHistory.record(level, trace, type, magnitude, level.getGameTime() + GeyserConfig.QUAKE_WARNING_TICKS.get(), aftershock);
 
         // The ground is held back by the warning window, which gives the planning below that long; the waves leave
         // when it moves, and the instruments know of the quake only as its P wave reaches them.
         long startAt = level.getGameTime() + GeyserConfig.QUAKE_WARNING_TICKS.get();
-        List<QuakePlanner.TracePoint> felt = FeltShaking.rupture(trace, magnitude);
         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new com.jeladastudios.ftsgeology.api.QuakeEvent(
                 level, epicentreOnFault, magnitude, depthM, startAt, true, aftershock, faultName(type), sx, sz, points(felt)));
         announce(level, trace, epicentreOnFault, type.name().toLowerCase(Locale.ROOT), magnitude, depthM, aftershock, startAt);
@@ -335,10 +380,11 @@ public final class Earthquake {
         FeltShaking.start(level, epicentreOnFault, felt, magnitude, depthM, startAt);
         // And the fault goes on slipping for days.
         // A main shock has its sequence; a large aftershock a small one of its own, as aftershocks breed theirs (ETAS).
-        if (!aftershock) Aftershocks.afterMain(level, trace, type, magnitude);
-        else if (magnitude >= Aftershocks.BREEDS) Aftershocks.afterMain(level, trace, type, magnitude, true);
+        if (sequence && !aftershock) Aftershocks.afterMain(level, trace, type, magnitude);
+        else if (sequence && magnitude >= Aftershocks.BREEDS) Aftershocks.afterMain(level, trace, type, magnitude, true);
 
-        PREPARING.add(new Preparing(dim, job, trace, epicentreOnFault, type, magnitude, depthM, seed, mayBreak, startAt, shield, java.util.Set.copyOf(loaded.keySet())));
+        PREPARING.add(new Preparing(dim, job, trace, epicentreOnFault, type, magnitude, depthM, seed, mayBreak, startAt, shield,
+                java.util.Set.copyOf(loaded.keySet()), felt, wakes));
     }
 
     /** Reads the ground of the quakes being prepared, a slice a tick, and has each planned once it is all in. */
@@ -380,10 +426,10 @@ public final class Earthquake {
                 .thenAcceptAsync(plan -> {
                     // Called off, or the server gone down, while it was being worked out.
                     if (!level.getServer().isSameThread() || !PLANNING.remove(p)) return;
-                    ACTIVE.add(new Running(dim, plan, startAt, type, depthM, seed, mayBreak, trace));
+                    ACTIVE.add(new Running(dim, plan, startAt, type, depthM, seed, mayBreak, trace, p.felt(), p.wakes()));
                     // Everything geothermal in the corridor stands down until the ground has
                     // stopped moving AND the debris has landed. See QuakeQuiet.
-                    QuakeQuiet.open(level, plan.epicentre(), plan.ruptureLength(), plan.magnitude());
+                    QuakeQuiet.open(level, plan.epicentre(), plan.ruptureLength(), plan.magnitude(), p.wakes());
                     com.jeladastudios.ftsgeology.util.Diagnostics.info("quake apply starting: {} edits queued", plan.edits().size());
                 }, level.getServer())
                 .exceptionally(t -> {
@@ -407,6 +453,7 @@ public final class Earthquake {
                               double strikeX, double strikeZ, boolean aftershock, double depthM) {
         if (!GeyserConfig.QUAKES_ENABLED.get() || type == FaultType.INTERIOR || !hasPlates(level)) return;
         long startAt = level.getGameTime() + GeyserConfig.QUAKE_WARNING_TICKS.get();
+        Experiments.quakeStarted(level, false);
         List<QuakePlanner.TracePoint> shaken = shake(level, at, type, kindKey(type, depthM), magnitude, strikeX, strikeZ, aftershock, depthM, startAt);
         ShakingDamage.start(level, at, shaken, magnitude, depthM, startAt);
         Landslides.start(level, at, shaken, magnitude, depthM, startAt);
@@ -460,6 +507,54 @@ public final class Earthquake {
         ShakingDamage.clear();
         Liquefaction.clear();
         Landslides.clear();
+        return n;
+    }
+
+    /**
+     * Stops the quakes of a level where they are ({@code /geology quake stop}, {@code FtsGeologyApi#stopQuakes}): for a
+     * lesson whose quake should not run its whole two minutes. Unlike {@link #callOff} nothing goes on: the ground a
+     * rupture has broken stays as it is broken and the rest of it is never written (not even in chunks that went away
+     * on the way), nothing settles after it, and the shaking, the walls it was bringing down, the ground it was
+     * liquefying and the slides stop with it, as do the aftershocks it had in store. A quake still being worked out is
+     * forgotten. Only the overworld has plates, so the damage queues, kept for every level together, are emptied whole.
+     * How many quakes were stopped, those still only shaking included. Server thread.
+     */
+    public static int stop(ServerLevel level) {
+        net.minecraft.server.MinecraftServer server = level.getServer();
+        ResourceKey<Level> dim = level.dimension();
+        int n = 0;
+        for (java.util.Iterator<Preparing> it = PREPARING.iterator(); it.hasNext(); ) {
+            Preparing p = it.next();
+            if (!p.dimension().equals(dim)) continue;
+            PendingEdits.forget(server, p.seed());
+            it.remove();
+            n++;
+        }
+        for (java.util.Iterator<Preparing> it = PLANNING.iterator(); it.hasNext(); ) {
+            Preparing p = it.next();
+            if (!p.dimension().equals(dim)) continue;
+            PendingEdits.forget(server, p.seed());
+            it.remove();
+            n++;
+        }
+        for (java.util.Iterator<Running> it = ACTIVE.iterator(); it.hasNext(); ) {
+            Running run = it.next();
+            if (!run.dimension.equals(dim)) continue;
+            run.pending.clear();
+            PendingEdits.dropParked(level, run.parked);
+            PendingEdits.forget(server, run.seed);
+            it.remove();
+            n++;
+        }
+        NEWS.removeIf(news -> news.dimension().equals(dim));
+        // A quake whose ground is all written still shakes: count it too, once.
+        n = Math.max(n, FeltShaking.stop(dim));
+        ShakingDamage.clear();
+        Liquefaction.clear();
+        Landslides.clear();
+        Collapse.clear();
+        Aftershocks.clear(level);
+        GeysersMod.LOGGER.info("Quakes stopped in {}: {}", dim.location(), n);
         return n;
     }
 
@@ -612,7 +707,7 @@ public final class Earthquake {
             if (!run.shaking) {
                 run.shaking = true;
                 // Shaken all along the rupture, out past where the ground was moved.
-                List<QuakePlanner.TracePoint> shaken = FeltShaking.rupture(run.trace, run.plan.magnitude());
+                List<QuakePlanner.TracePoint> shaken = run.felt;
                 ShakingDamage.start(level, run.epicentre, shaken, run.plan.magnitude(), run.depthMetres, level.getGameTime());
                 Liquefaction.start(level, run.epicentre, shaken, run.plan.magnitude(), run.depthMetres, level.getGameTime());
                 Landslides.start(level, run.epicentre, shaken, run.plan.magnitude(), run.depthMetres, level.getGameTime());

@@ -145,10 +145,11 @@ public class GeologyMapItem extends Item {
             if (data.colors[px + pz * 128] != 0) continue;
             int wx = data.centerX + (px - 64) * scale, wz = data.centerZ + (pz - 64) * scale;
             if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, new BlockPos(wx, level.getSeaLevel(), wz))) continue;
-            PlateSample s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sampleCached(level, wx, wz);
+            PlateSample s = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.platesCached(level, wx, wz);
             data.updateColor(px, pz, colour(level, wx, wz, scale, s, px, pz));
             if (onLine(s, scale) && Math.floorMod((int) Math.round(s.along() / scale), ARROW_EVERY) == 0) {
-                arrows(data, px, pz, s);
+                // The arrows square to the line as it lies in the world.
+                arrows(data, px, pz, com.jeladastudios.ftsgeology.tectonics.ShownBoundary.sample(level, wx, wz));
             }
             if (++painted >= PER_UPDATE) break;
         }
@@ -161,7 +162,7 @@ public class GeologyMapItem extends Item {
 
     /** The colour of the ground at one point: its boundary line, water, or the rock under the soil, hatched in a fault zone. */
     public static byte colour(ServerLevel level, int x, int z, int scale) {
-        return colour(level, x, z, scale, com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sampleCached(level, x, z),
+        return colour(level, x, z, scale, com.jeladastudios.ftsgeology.tectonics.ShownBoundary.platesCached(level, x, z),
                 x / scale, z / scale);
     }
 

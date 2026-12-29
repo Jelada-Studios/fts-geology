@@ -188,6 +188,30 @@ public final class ModItems {
     public static final RegistryObject<Item> PUMICE_BLOCK = ITEMS.register("pumice_block",
             () -> new DescribedBlockItem(ModBlocks.PUMICE_BLOCK.get(), new Item.Properties(), 1));
 
+    // --- Buried ash beds -----------------------------------------------------
+
+    public static final RegistryObject<Item> ASH_BED = ITEMS.register("ash_bed",
+            () -> new DescribedBlockItem(ModBlocks.ASH_BED.get(), new Item.Properties(), 2));
+    /** With Create a line more: it mills to pozzolana. */
+    public static final RegistryObject<Item> WELDED_TUFF = ITEMS.register("welded_tuff",
+            () -> new DescribedBlockItem(ModBlocks.WELDED_TUFF.get(), new Item.Properties(), 2, "create"));
+    public static final RegistryObject<Item> POLISHED_WELDED_TUFF = ITEMS.register("polished_welded_tuff",
+            () -> new BlockItem(ModBlocks.POLISHED_WELDED_TUFF.get(), new Item.Properties()));
+    public static final RegistryObject<Item> WELDED_TUFF_BRICKS = ITEMS.register("welded_tuff_bricks",
+            () -> new BlockItem(ModBlocks.WELDED_TUFF_BRICKS.get(), new Item.Properties()));
+    public static final RegistryObject<Item> WELDED_TUFF_SLAB = ITEMS.register("welded_tuff_slab",
+            () -> new BlockItem(ModBlocks.WELDED_TUFF_SLAB.get(), new Item.Properties()));
+    public static final RegistryObject<Item> WELDED_TUFF_STAIRS = ITEMS.register("welded_tuff_stairs",
+            () -> new BlockItem(ModBlocks.WELDED_TUFF_STAIRS.get(), new Item.Properties()));
+    public static final RegistryObject<Item> WELDED_TUFF_WALL = ITEMS.register("welded_tuff_wall",
+            () -> new BlockItem(ModBlocks.WELDED_TUFF_WALL.get(), new Item.Properties()));
+    public static final RegistryObject<Item> WELDED_TUFF_BRICK_SLAB = ITEMS.register("welded_tuff_brick_slab",
+            () -> new BlockItem(ModBlocks.WELDED_TUFF_BRICK_SLAB.get(), new Item.Properties()));
+    public static final RegistryObject<Item> WELDED_TUFF_BRICK_STAIRS = ITEMS.register("welded_tuff_brick_stairs",
+            () -> new BlockItem(ModBlocks.WELDED_TUFF_BRICK_STAIRS.get(), new Item.Properties()));
+    public static final RegistryObject<Item> WELDED_TUFF_BRICK_WALL = ITEMS.register("welded_tuff_brick_wall",
+            () -> new BlockItem(ModBlocks.WELDED_TUFF_BRICK_WALL.get(), new Item.Properties()));
+
     // --- Worked rock forms (polished, slab, stairs, wall) -------------------
 
     public static final RegistryObject<Item> POLISHED_TRAVERTINE = ITEMS.register("polished_travertine",

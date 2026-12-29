@@ -3,6 +3,7 @@ package com.jeladastudios.ftsgeology.volcano;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A volcano a player lit is fitted to the room there is; the world's own are laid out as they always were. */
@@ -43,5 +44,42 @@ class VolcanoPlanFitTest {
         }
         assertEquals(3, VolcanoPlan.wetAllowed(false, true));
         assertEquals(1, VolcanoPlan.wetAllowed(true, true));
+    }
+
+    @Test
+    void lowGroundIsRefusedOnlyBySeaForALitVolcano() {
+        int sea = 63;
+        // Ground at Y 64: refused at a coast (a beach biome near, or deep water under a quarter of the rings), taken inland.
+        assertTrue(VolcanoPlan.lowGroundRefused(64, sea, true, 1, 0));
+        assertTrue(VolcanoPlan.lowGroundRefused(64, sea, true, 0, VolcanoPlan.COAST_DEEP_WATER));
+        assertFalse(VolcanoPlan.lowGroundRefused(64, sea, true, 0, 0));
+        assertFalse(VolcanoPlan.lowGroundRefused(64, sea, true, 0, VolcanoPlan.COAST_DEEP_WATER - 1));
+        // The world's own and those put by command keep the old rule.
+        assertTrue(VolcanoPlan.lowGroundRefused(64, sea, false, 0, 0));
+        assertTrue(VolcanoPlan.lowGroundRefused(sea + 2, sea, false, 0, 0));
+        // Three blocks over the sea is never too low, by the sea or not.
+        assertFalse(VolcanoPlan.lowGroundRefused(sea + 3, sea, false, 5, 24));
+        assertFalse(VolcanoPlan.lowGroundRefused(sea + 3, sea, true, 5, 24));
+    }
+
+    @Test
+    void theCeilingRefusalSaysHowMuchLowerItFits() {
+        int ceiling = 320 - 12;
+        // Lit: lowered by the figure, the least cone fits, and one block less does not.
+        int lower = VolcanoPlan.lowerBy(306, ceiling, 30, false, true);
+        assertEquals(4, lower);
+        assertTrue(VolcanoPlan.fittedCone(30, ceiling - 1 - (306 - lower), false, true) >= 0);
+        assertEquals(-1, VolcanoPlan.fittedCone(30, ceiling - 1 - (306 - lower + 1), false, true));
+        // Put by command: the whole cone must fit.
+        lower = VolcanoPlan.lowerBy(280, ceiling, 40, false, false);
+        assertEquals(13, lower);
+        assertEquals(-1, VolcanoPlan.fittedCone(40, ceiling - 1 - (280 - lower), false, false));
+        assertTrue(280 - lower + 40 < ceiling);
+        // A large one: three fifths of it.
+        lower = VolcanoPlan.lowerBy(260, ceiling, 100, true, false);
+        assertEquals(13, lower);
+        assertTrue(VolcanoPlan.fittedCone(100, ceiling - 1 - (260 - lower), true, false) >= 0);
+        // Never less than a block.
+        assertEquals(1, VolcanoPlan.lowerBy(100, ceiling, 30, false, true));
     }
 }

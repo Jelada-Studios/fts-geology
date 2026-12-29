@@ -70,11 +70,18 @@ public final class CalderaSight {
 
     /**
      * The main column's own look, units (EruptionProfile): its radius at the vent, its jet's top (0 none), and how far
-     * under the origin its vent stands now.
+     * under the origin its vent stands now; and as the cloud draws its start (EruptionProfile.columnGrow, the shader's
+     * ColumnGrow), the share of its width it has grown to and whether its head is drawn yet (1, or 0 before the main
+     * blast).
      */
-    public record Column(double base, double jet, double drop) {
+    public record Column(double base, double jet, double drop, double grow, double head) {
         /** The caldera's: a column BASE wide at the origin, no jet. */
         public static final Column CALDERA = new Column(0.30, 0, 0);
+
+        /** One grown to its full width, its head drawn. */
+        public Column(double base, double jet, double drop) {
+            this(base, jet, drop, 1, 1);
+        }
     }
 
     /**
@@ -119,6 +126,24 @@ public final class CalderaSight {
         return (float) (1 - covered * Math.min(1, opacity));
     }
 
+    /**
+     * How deep in the eruption's own cloud a point stands, 0 to 1: its main column (to its smooth shape, without the
+     * lobes {@link #throughCloud} reads out to), its umbrella and the ground current, as the cloud shader read its
+     * shapes at the eye before (shapeAt, eased in from twenty blocks outside to five), times the cloud's opacity.
+     * The ring's vents' columns are the shader's own to add. Positions as {@link #throughCloud}'s.
+     */
+    public static float inCloud(double x, double y, double z, double top, double linger, double umbrella,
+                                double driftX, double driftZ, double opacity, Current current, double unit,
+                                Column shape) {
+        if (opacity <= 0) return 0;
+        double ux = x / unit, uy = y / unit, uz = z / unit;
+        double inside = Math.max(column(ux, uy, uz, top / unit, linger, driftX / unit, driftZ / unit, shape,
+                        umbrella / unit, false),
+                umbrella(ux, uy, uz, umbrella / unit, driftX / unit, driftZ / unit));
+        if (current != null) inside = Math.max(inside, surge(ux, uy, uz, current, unit));
+        return (float) (step(-0.02, -0.005, inside) * Math.min(1, opacity));
+    }
+
     /** How far inside the main column a point is, units (negative outside). */
     static double column(double x, double y, double z, double top, double linger, double driftX, double driftZ) {
         return column(x, y, z, top, linger, driftX, driftZ, Column.CALDERA);
@@ -133,7 +158,7 @@ public final class CalderaSight {
         double cx = driftX * k * k * 0.5, cz = driftZ * k * k * 0.5;
         double h = yc + shape.drop();
         double jet = shape.jet() > 0 ? shape.base() * 0.6 * Math.min(h, shape.jet()) / shape.jet() : 0;
-        double r = (shape.base() + jet + 0.15 * Math.max(h - shape.jet(), 0)) * linger;
+        double r = (shape.base() + jet + 0.15 * Math.max(h - shape.jet(), 0)) * linger * shape.grow();
         double dy = (y - yc) * 1.15;
         double d = r - Math.sqrt((x - cx) * (x - cx) + dy * dy + (z - cz) * (z - cz));
         return shape.jet() > 0 ? Math.min(d, y + shape.drop()) : d;
@@ -145,16 +170,23 @@ public final class CalderaSight {
      */
     static double column(double x, double y, double z, double top, double linger, double driftX, double driftZ,
                          Column shape, double umbrella) {
+        return column(x, y, z, top, linger, driftX, driftZ, shape, umbrella, true);
+    }
+
+    /** The same, out to its lobes ({@code lobes}) or only to its smooth shape, as the shader's columnShape draws it. */
+    static double column(double x, double y, double z, double top, double linger, double driftX, double driftZ,
+                         Column shape, double umbrella, boolean lobes) {
         if (top <= 0 || linger <= 0) return -10;
         double yc = Math.max(-shape.drop(), Math.min(top, y));
         double k = Math.max(yc, 0) / 4.0;
         double cx = driftX * k * k * 0.5, cz = driftZ * k * k * 0.5;
         double h = yc + shape.drop();
-        double head = (1 - step(0.2, 1.2, umbrella)) * step(top - 1.0, top, yc) * 0.5;
+        // No head before the main blast: the narrow column the scene starts from has none (ColumnGrow).
+        double head = (1 - step(0.2, 1.2, umbrella)) * step(top - 1.0, top, yc) * 0.5 * shape.head();
         if (shape.jet() > 0) head *= step(shape.jet(), shape.jet() + 1.0, h);
         double jet = shape.jet() > 0 ? shape.base() * 0.6 * Math.min(h, shape.jet()) / shape.jet() : 0;
-        double r = (shape.base() + jet + 0.15 * Math.max(h - shape.jet(), 0)) * (1 + head) * linger;
-        r += Math.min(LOBE_MOST, LOBE_SHARE * r);
+        double r = (shape.base() + jet + 0.15 * Math.max(h - shape.jet(), 0)) * (1 + head) * linger * shape.grow();
+        if (lobes) r += Math.min(LOBE_MOST, LOBE_SHARE * r);
         double dy = (y - yc) * 1.15;
         double d = r - Math.sqrt((x - cx) * (x - cx) + dy * dy + (z - cz) * (z - cz));
         return shape.jet() > 0 ? Math.min(d, y + shape.drop()) : d;
@@ -173,17 +205,41 @@ public final class CalderaSight {
         double e = Math.sqrt((qx / fx) * (qx / fx) + (qz / fz) * (qz / fz));
         if (e >= 1.0) return -10;
         double wall = 0.06 + 0.20 * step(0.55, 0.97, e) * 1.35 + 0.08 * Math.min(1, fx / 2);
-        double lofting = 0.55 * step(0.25, 0.7, e) * (1 - step(0.8, 0.97, e)) * Math.min(1, fx / 1.5);
-        wall *= c.left() * step(1.0, 0.78, e);
-        lofting *= c.left();
+        double top, guard;
+        if (oldCurrentShape) {
+            double lofting = 0.55 * step(0.25, 0.7, e) * (1 - step(0.8, 0.97, e)) * Math.min(1, fx / 1.5);
+            top = wall * c.left() * step(1.0, 0.78, e) + lofting * c.left();
+            guard = (1 - e) * Math.min(fx, fz);
+        } else {
+            // As the shader's: the lofting clouds faded from halfway out to nine tenths, the wall to the rim from seven
+            // tenths, the top gone by the rim, and the rim's guard loose (four times), so the top slopes down to the
+            // rim and does not stand as a wall round it. The shader lobes the rim's outline by its noise; here none.
+            double lofting = 0.55 * step(0.25, 0.7, e) * (1 - step(0.55, 0.90, e)) * Math.min(1, fx / 1.5);
+            top = (wall * step(1.0, 0.70, e) + lofting) * c.left() * (1 - step(0.97, 1.0, e));
+            guard = (1 - e) * Math.min(fx, fz) * 4.0;
+        }
         // Over the cloud's top wherever the ground under it stands: no need to ask for the ground.
-        if (y - 500 / unit >= wall + lofting) return -10;
+        if (y - 500 / unit >= top) return -10;
         double g = c.ground() == null ? Double.NaN : c.ground().at(x * unit, z * unit);
         // As the shader's groundAt: down to its lowest ground (GroundLow); where none is known, the vent's height for a
         // caldera, the lowest ground for a summit's eruption.
         double low = c.lowBlocks() / unit;
         g = Double.isNaN(g) ? (c.caldera() ? 0 : low) : Math.max(low, Math.min(500 / unit, g / unit));
-        return Math.min(wall + lofting - (y - g), (1 - e) * Math.min(fx, fz));
+        return Math.min(top - (y - g), guard);
+    }
+
+    /**
+     * The ground current's old shape, as the shader draws it while AshDebug's bit 4096 is set: so the bombs are hidden
+     * in the current that is drawn. Set by the client; false (the shape drawn now) wherever nothing sets it.
+     */
+    public static volatile boolean oldCurrentShape;
+
+    /**
+     * How far inside the ground current's cloud a point is, blocks from the vent at its height (as {@link Current}),
+     * in units of {@code unit} blocks; negative outside, and outside where there is no current ({@code c} null).
+     */
+    public static double inCurrent(double x, double y, double z, Current c, double unit) {
+        return c == null ? -10 : surge(x / unit, y / unit, z / unit, c, unit);
     }
 
     /** GLSL's smoothstep, edges either way round. */

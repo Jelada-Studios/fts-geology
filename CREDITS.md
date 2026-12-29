@@ -43,7 +43,7 @@ CC0 (public domain):
 Thank you to both recordists.
 
 The caldera preview's blast, bomb whistle and bomb strikes are from HBM's Nuclear Tech Mod (the 1.20 port,
-`hbm_m`), released under the GNU General Public License v3.0, used with its authors' leave.
+`hbm_m`), released under the GNU General Public License v3.0 and used under that licence.
 
 ## Built on
 

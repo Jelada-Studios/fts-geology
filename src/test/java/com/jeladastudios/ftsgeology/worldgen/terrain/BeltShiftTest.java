@@ -117,7 +117,7 @@ class BeltShiftTest {
 
     @Test
     void theRevisionIsTheNewestAndAnOlderWorldLacksIt() {
-        assertEquals(WorldgenRevision.CURRENT, WorldgenRevision.BELT_FACES);
+        assertTrue(WorldgenRevision.CURRENT >= WorldgenRevision.BELT_FACES);
         WorldgenRevision.setForTests(WorldgenRevision.BELT_FACES - 1);
         assertTrue(!WorldgenRevision.has(WorldgenRevision.BELT_FACES));
         WorldgenRevision.setForTests(WorldgenRevision.CURRENT);

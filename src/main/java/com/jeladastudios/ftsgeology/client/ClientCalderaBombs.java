@@ -135,6 +135,12 @@ final class ClientCalderaBombs {
         SHOWER_LANDED.clear();
         listScene = null;
         ClientCalderaGround.clear();
+        // No cloud until the next scene's first tick: the eye read in its ash (eyeInAsh) as it stood in the last one's.
+        cloudTop = 0;
+        cloudLinger = 0;
+        cloudUmbrella = 0;
+        cloudOpacity = 0;
+        cloudCurrent = null;
     }
 
     static void tick(ClientLevel level, CalderaPreviewPacket scene, double seconds, Vec3 camera) {
@@ -374,7 +380,10 @@ final class ClientCalderaBombs {
         double[] before = bomb.at(Math.max(0, t - step));
         double bx0 = ox + before[0], by0 = oy + before[1], bz0 = oz + before[2];
         double run = Math.sqrt((x - bx0) * (x - bx0) + (y - by0) * (y - by0) + (z - bz0) * (z - bz0));
-        int puffs = Math.min(budget, Math.min(4, 1 + (int) (run / (size * 0.6))));
+        // Half the puffs of old, twice as far apart (round 310; the old count on AshDebug 33554432).
+        boolean old = AshDebug.off(OLD_TRAILS);
+        int puffs = Math.min(budget, old ? Math.min(4, 1 + (int) (run / (size * 0.6)))
+                : Math.min(2, 1 + (int) (run / (size * 1.2))));
         for (int k = 0; k < puffs; k++) {
             double f = (k + rng.nextDouble()) / puffs;
             Puff p = seen(add(bx0 + (x - bx0) * f, by0 + (y - by0) * f, bz0 + (z - bz0) * f, rng, size,
@@ -386,6 +395,9 @@ final class ClientCalderaBombs {
         }
         return puffs;
     }
+
+    /** AshDebug's bit for the shaded style's bomb trails at their old count of puffs. */
+    static final int OLD_TRAILS = 33_554_432;
 
     /**
      * How big a puff grows to, from {@code from}: {@code to}, but no bigger than {@link #NEAR_GROWN} blocks, however
@@ -446,15 +458,19 @@ final class ClientCalderaBombs {
         double ticks = seconds * 20;
         CalderaTimeline.Frame frame = scene.profile().frame(ticks);
         cloudUnit = scene.profile().unitBlocks();
+        // The column as the cloud draws it: narrow as the scene starts, no head before its blast, and come in over the
+        // same time (ClientCalderaPreview, ColumnGrow; the old start with AshDebug 524288).
+        boolean oldStart = AshDebug.off(524288);
         cloudColumn = new CalderaSight.Column(scene.profile().columnBase(), scene.profile().jetTop(),
-                scene.ventDropAt(frame.blastSeconds()) / cloudUnit);
+                scene.ventDropAt(frame.blastSeconds()) / cloudUnit, oldStart ? 1 : scene.profile().columnGrow(ticks),
+                oldStart || frame.blastSeconds() >= 0 ? 1 : 0);
         cloudTop = CalderaTimeline.COLUMN_HEIGHT * frame.rise();
         cloudLinger = frame.columnLeft();
         cloudUmbrella = CalderaTimeline.UMBRELLA_RADIUS * frame.umbrella();
         double drift = Math.max(0, Math.min(ticks, 4_000));
         cloudDriftX = scene.windX() * drift;
         cloudDriftZ = scene.windZ() * drift;
-        cloudOpacity = frame.opacity();
+        cloudOpacity = frame.opacity() * (oldStart ? 1 : scene.profile().startFade(ticks));
         ventX = scene.origin().getX() + 0.5;
         LAYER.pivotX = ventX;
         LAYER.pivotZ = scene.origin().getZ() + 0.5;
@@ -468,12 +484,28 @@ final class ClientCalderaBombs {
                 scene.profile().ringVents() ? -200 : ClientCalderaPreview.groundLowBlocks(), scene.profile().ringVents());
     }
 
+    /** The ground current's cloud this tick as the bombs' sight reads it, blocks from the vent; null when there is none. */
+    static CalderaSight.Current current() {
+        return cloudCurrent;
+    }
+
     /** How much of a point the eruption's own cloud leaves in sight: a bomb behind the column or over the umbrella is
      * hidden in the ash, as the cloud is drawn opaque over it. */
     private static float cloud(Vec3 eye, double x, double y, double z) {
         return CalderaSight.throughCloud(eye.x - ventX, eye.y - ventY, eye.z - ventZ, x - ventX, y - ventY, z - ventZ,
                 cloudTop, cloudLinger, cloudUmbrella, cloudDriftX, cloudDriftZ, cloudOpacity, cloudCurrent, cloudUnit,
                 cloudColumn);
+    }
+
+    /**
+     * How deep in the eruption's own cloud the eye stands, 0 to 1, from the bombs' copy of its shapes as the shader read
+     * them at the eye (CalderaSight.inCloud: full from five blocks outside the smooth shape): for the cloud's shader,
+     * its view from inside, worked out here once a frame rather than by every pixel of its march. The ring's vents'
+     * columns the shader adds itself.
+     */
+    static float eyeInAsh(Vec3 eye) {
+        return CalderaSight.inCloud(eye.x - ventX, eye.y - ventY, eye.z - ventZ, cloudTop, cloudLinger, cloudUmbrella,
+                cloudDriftX, cloudDriftZ, cloudOpacity, cloudCurrent, cloudUnit, cloudColumn);
     }
 
     private static Puff seen(Puff p, float seen) {
@@ -617,12 +649,11 @@ final class ClientCalderaBombs {
     /**
      * Draws the puffs, after the level (PuffLayer.render).
      *
-     * @param daylight   how much the sun lights the smoke, 0 to 1
      * @param sceneDepth the level's depth as drawn (ClientCalderaPreview's snapshot of it): Distant Horizons' far
      *                   terrain hides a puff only where the game itself drew no terrain
      */
-    static void render(Camera camera, Matrix4f projection, float partial, float daylight, int sceneDepth) {
-        LAYER.render(camera, projection, partial, daylight, sceneDepth);
+    static void render(Camera camera, Matrix4f projection, float partial, int sceneDepth) {
+        LAYER.render(camera, projection, partial, sceneDepth);
     }
 
     /**

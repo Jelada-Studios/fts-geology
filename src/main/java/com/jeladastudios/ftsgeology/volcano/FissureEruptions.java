@@ -18,7 +18,6 @@ import com.jeladastudios.ftsgeology.tectonics.FaultType;
 import com.jeladastudios.ftsgeology.tectonics.GeologyParams;
 import com.jeladastudios.ftsgeology.tectonics.HotspotMap;
 import com.jeladastudios.ftsgeology.tectonics.PlateSample;
-import com.jeladastudios.ftsgeology.tectonics.TectonicMap;
 import com.jeladastudios.ftsgeology.util.Diagnostics;
 import com.jeladastudios.ftsgeology.util.Loaded;
 import com.jeladastudios.ftsgeology.util.TickBudget;
@@ -429,7 +428,7 @@ public final class FissureEruptions {
         Site s = here != null ? new Site((int) Math.round(here[2]), (int) Math.round(here[3]), here[0], here[1], false)
                 : site(level, at.getX(), at.getZ(), 0, 480, true);
         if (s == null || s.hotspot()) return "no rift axis here or on land within 480 blocks";
-        PlateSample ps = TectonicMap.sampleCached(level, s.x(), s.z());
+        PlateSample ps = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.sample(level, s.x(), s.z());
         double n = ps == null ? 0 : Math.hypot(ps.faultStrikeX(), ps.faultStrikeZ());
         double px = n > 1e-3 ? ps.faultStrikeX() / n : 1, pz = n > 1e-3 ? ps.faultStrikeZ() / n : 0;
         double turn = Math.toDegrees(Math.acos(Math.min(1, Math.abs(px * s.sx() + pz * s.sz()))));
@@ -1867,7 +1866,8 @@ public final class FissureEruptions {
         Site s;
         if (here) {
             double[] along = GeologyWorld.isOwn(level) ? axisStrike(level.getSeed(), GeologyParams.current(), at.getX(), at.getZ()) : null;
-            PlateSample ps = TectonicMap.sampleCached(level, at.getX(), at.getZ());
+            // Off a rift's axis, along the plate boundary as its line lies in the world.
+            PlateSample ps = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.sample(level, at.getX(), at.getZ());
             double n = ps == null ? 0 : Math.hypot(ps.faultStrikeX(), ps.faultStrikeZ());
             double a = level.random.nextDouble() * Math.PI;
             s = along != null ? new Site(at.getX(), at.getZ(), along[0], along[1], false)

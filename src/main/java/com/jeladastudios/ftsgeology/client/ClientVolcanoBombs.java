@@ -372,14 +372,6 @@ public final class ClientVolcanoBombs {
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null || level != flightsLevel) return;
         float partial = event.getPartialTick();
-        LAYER.render(event.getCamera(), event.getProjectionMatrix(), partial, daylight(level, partial),
-                ClientCalderaPreview::sceneDepthNow);
-    }
-
-    /** How much it is day, 0 to 1, as the eruptions' clouds take it: the sun over the horizon. */
-    private static float daylight(ClientLevel level, float partial) {
-        float sy = (float) Math.cos(level.getSunAngle(partial));
-        float t = Mth.clamp((sy + 0.05f) / 0.15f, 0f, 1f);
-        return t * t * (3 - 2 * t);
+        LAYER.render(event.getCamera(), event.getProjectionMatrix(), partial, ClientCalderaPreview::sceneDepthNow);
     }
 }

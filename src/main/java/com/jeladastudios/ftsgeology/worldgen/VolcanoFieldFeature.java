@@ -36,12 +36,22 @@ public class VolcanoFieldFeature extends Feature<NoneFeatureConfiguration> {
             boolean any = false;
             if (GeyserConfig.LARGE_VOLCANOES.get()) {
                 long t0 = System.nanoTime();
-                for (VolcanoField.Site site : VolcanoField.sitesTouching(level.getLevel(), cp)) {
+                java.util.List<VolcanoField.Site> touching = VolcanoField.sitesTouching(level.getLevel(), cp);
+                long ta = System.nanoTime();
+                // The large volcanoes' ash beds (ASH_BEDS), in the plain country rock, before any mountain goes up.
+                try {
+                    any |= com.jeladastudios.ftsgeology.worldgen.relief.AshBeds.layVolcanoes(level, cp) > 0;
+                } catch (RuntimeException e) {
+                    GeysersMod.LOGGER.warn("Ash beds failed for chunk {}: {}", cp, e.toString());
+                }
+                long tb = System.nanoTime();
+                GenCost.add(GenCost.ASH, tb - ta);
+                for (VolcanoField.Site site : touching) {
                     any |= VolcanoBuilder.generateFieldChunk(level, context.chunkGenerator(), cp, site) > 0;
                 }
                 long t1 = System.nanoTime();
                 if (GeyserConfig.OCEAN_VOLCANOES.get()) any |= SeamountField.generate(level, cp) > 0;
-                GenCost.add(GenCost.VOLCANO, t1 - t0);
+                GenCost.add(GenCost.VOLCANO, (ta - t0) + (t1 - tb));
                 GenCost.add(GenCost.SEAMOUNT, System.nanoTime() - t1);
             }
             // Old explosion craters in the geothermal basins (EXPLOSION_CRATERS): after the volcanoes, before the trees.

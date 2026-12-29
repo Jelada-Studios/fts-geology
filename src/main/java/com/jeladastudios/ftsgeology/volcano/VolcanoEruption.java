@@ -415,6 +415,8 @@ public final class VolcanoEruption {
                     continue;
                 }
                 ended(level, b, f, com.jeladastudios.ftsgeology.network.VolcanoBombPacket.LANDED);
+                // Where it could not lie as a block it would have shattered to nothing: set it on the nearest firm spot.
+                settleBomb(level, b.blockPosition());
                 landed(level, b.position());
                 LANDED++;
                 LANDED_AT += Math.hypot(b.getX() - f.summit.getX() - 0.5, b.getZ() - f.summit.getZ() - 0.5);
@@ -454,12 +456,12 @@ public final class VolcanoEruption {
     private static long bombTick = -1;
 
     /** Bombs thrown, sunk in lava and landed, and how far from their vent all the landed ones came down, for the log. */
-    private static long THROWN, MELTED, LANDED;
+    private static long THROWN, MELTED, LANDED, SETTLED;
     private static double LANDED_AT;
 
     public static String bombSummary() {
-        return String.format(java.util.Locale.ROOT, "bombs: %d thrown, %d sank in lava, %d landed %.0f blocks out on average",
-                THROWN, MELTED, LANDED, LANDED == 0 ? 0.0 : LANDED_AT / LANDED);
+        return String.format(java.util.Locale.ROOT, "bombs: %d thrown, %d sank in lava, %d landed %.0f blocks out on average, %d set beside where they fell",
+                THROWN, MELTED, LANDED, LANDED == 0 ? 0.0 : LANDED_AT / LANDED, SETTLED);
     }
 
     /**
@@ -478,6 +480,47 @@ public final class VolcanoEruption {
         at.set(p.x + v.x, p.y + v.y - 1, p.z + v.z);
         return v.y < 0 && level.getFluidState(at).is(net.minecraft.tags.FluidTags.LAVA);
     }
+
+    /**
+     * A bomb that came down where it could not lie as a block was lost: on a slab, a path, deep snow or a fence, and
+     * most often caught by the edge of a step or a crown with nothing under its own cell, when the game breaks a falling
+     * block rather than set it down. More than half of an eruption's bombs went so (round 351), and the flanks kept
+     * fewer than it threw, and none on the ground a player had built over. Set it instead on
+     * the nearest spot within {@link #SETTLE_REACH} blocks where a block could stand: room (air, grass, a snow layer)
+     * over firm ground, in a loaded chunk, where nobody stands. Nothing a player set is replaced, since only blocks the
+     * game itself replaces are written over. Where it did come to lie, as basalt at its place, nothing is done.
+     */
+    private static void settleBomb(ServerLevel level, BlockPos at) {
+        if (level.getBlockState(at).is(Blocks.BASALT)) return;
+        BlockPos best = null;
+        int bestD = Integer.MAX_VALUE;
+        BlockPos.MutableBlockPos c = new BlockPos.MutableBlockPos();
+        for (int dy = 1; dy >= -1; dy--) {
+            for (int dx = -SETTLE_REACH; dx <= SETTLE_REACH; dx++) {
+                for (int dz = -SETTLE_REACH; dz <= SETTLE_REACH; dz++) {
+                    int d = BombFlight.settleCost(dx, dy, dz);
+                    if (d >= bestD) continue;
+                    c.set(at.getX() + dx, at.getY() + dy, at.getZ() + dz);
+                    if (!level.isLoaded(c)) continue;
+                    net.minecraft.world.level.block.state.BlockState here = level.getBlockState(c);
+                    if (!here.canBeReplaced() || !here.getFluidState().isEmpty()) continue;
+                    BlockPos under = c.below();
+                    if (!level.getBlockState(under).isFaceSturdy(level, under, net.minecraft.core.Direction.UP)) continue;
+                    // Not onto whoever stands there: a block set inside an animal or a player smothers it.
+                    if (!level.isUnobstructed(Blocks.BASALT.defaultBlockState(), c,
+                            net.minecraft.world.phys.shapes.CollisionContext.empty())) continue;
+                    best = c.immutable();
+                    bestD = d;
+                }
+            }
+        }
+        if (best == null) return;
+        level.setBlock(best, Blocks.BASALT.defaultBlockState(), 3);
+        SETTLED++;
+    }
+
+    /** How far to the side a bomb that could not lie where it came down may be set instead, blocks. */
+    private static final int SETTLE_REACH = 2;
 
     /**
      * The thud of a bomb coming down: sparks and chips of rock thrown out, seen near by as the game shows any particle;

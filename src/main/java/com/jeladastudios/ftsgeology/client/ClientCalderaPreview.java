@@ -34,10 +34,6 @@ import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GL30;
-import org.lwjgl.system.MemoryUtil;
-
-import java.nio.ByteBuffer;
-import java.util.concurrent.CompletableFuture;
 
 /**
  * Draws the caldera preview: one world-space volume of ash, marched per pixel by the {@code caldera_cloud} shader,
@@ -46,11 +42,13 @@ import java.util.concurrent.CompletableFuture;
  * <p>Without a shader pack it is drawn twice a frame: once right after the sky, whole, so the terrain drawn later hides
  * what stands behind it (Distant Horizons' far terrain too); and once after the level, only over the terrain and only
  * the part of the volume in front of it, with the light the blast throws on the ground. With a shader pack the sky
- * pass is not ours to use, and the late pass draws the whole, stopped at the terrain's depth.</p>
+ * pass is not ours to use, and the late pass draws the whole, stopped at the terrain's depth. Without a
+ * shader pack, what stands behind glass, water or ice and in front of the terrain behind them is laid under them
+ * after the level too (keepBeforeSeeThrough): the late pass stops at the glass.</p>
  *
  * <p>The shape is carved from a repeating cube of cellular noise ({@link CloudNoise}), made once off the render thread
- * and kept on the graphics card as a 3D texture, with a small cube of finer billows for the lobes' edges. Light comes
- * from the game's own sun or moon, through the cloud. How finely it is all drawn is the player's
+ * before it is needed and kept on the graphics card as a 3D texture (ClientCloudNoise), with a small cube of finer
+ * billows for the lobes' edges. Light comes from the game's own sun or moon, through the cloud. How finely it is all drawn is the player's
  * {@link ClientConfig#ERUPTION_CLOUD_QUALITY}.</p>
  */
 @Mod.EventBusSubscriber(modid = GeysersMod.MODID, value = Dist.CLIENT)
@@ -119,8 +117,6 @@ public final class ClientCalderaPreview {
     /** The ash's own picture, at the share of the screen's size its quality sets (half of it at MEDIUM). */
     private static TextureTarget half;
     private static final int[] VIEWPORT = new int[4];
-    private static CompletableFuture<byte[][]> noiseMaking;
-    private static int noiseTexture, detailTexture;
 
     /**
      * What each of the player's qualities ({@link ClientConfig.CloudQuality}) sets: the most of the screen's size the
@@ -129,7 +125,8 @@ public final class ClientCalderaPreview {
      * lobes and the finest billows are drawn; which level of the noise cube the lobes are read from (1: the cube at
      * half its size, the 64 texels of old); the most steps of the march, and how many halvings find a surface.
      *
-     * <p>MEDIUM is what the preview always drew: half the screen up to 1000 pixels across, the same steps and light,
+     * <p>MEDIUM is what the preview always drew: half the screen up to 1000 pixels across (two fifths since round 310,
+     * the sky pass's picture smoothed back up sharper to make up for it: caldera_blit.fsh), the same steps and light,
      * the lobes from the cube's half-size level (the 64 texels the cube used to have). It halves to a surface three
      * times and not four (the surface then to within a block or two near the eye), which pays for most of the second
      * reads the moving lobes take.</p>
@@ -143,7 +140,14 @@ public final class ClientCalderaPreview {
                            int steps, int halvings) {}
 
     private static final Quality LOW = new Quality(0.5, 640, 1.3f, 2, 2.5f, 1, 96, 2);
-    private static final Quality MEDIUM = new Quality(0.5, 1_000, 1.0f, 3, 4.0f, 1, 128, 3);
+    private static final Quality MEDIUM = new Quality(0.4, 1_000, 1.0f, 3, 4.0f, 1, 128, 3);
+    /**
+     * The cost levers of round 310, each with its old way on a bit of {@code /ftsdebug ash} so the frames and the
+     * pictures of each can be set beside the old: MEDIUM's picture at half the screen and laid on the sky smoothed
+     * plainly (OLD_SIZE); the far samples' light in three steps (2097152, in the shader) and the march going on to
+     * the last fiftieth of the light (4194304, in the shader); the sky pass marched over terrain too (OLD_SKY_ALL).
+     */
+    private static final int OLD_SIZE = 1_048_576, OLD_SKY_ALL = 8_388_608;
     private static final Quality HIGH = new Quality(0.6, 1_280, 0.9f, 3, 6.0f, 0, 144, 4);
     private static final Quality ULTRA = new Quality(1.0, Integer.MAX_VALUE, 0.65f, 4, 13.0f, 0, 192, 5);
 
@@ -168,6 +172,8 @@ public final class ClientCalderaPreview {
 
     public static void receive(CalderaPreviewPacket packet) {
         active = packet.active() ? packet : null;
+        // The noise made now if nothing asked for it before, and in haste: the cloud comes in a moment.
+        if (active != null) ClientCloudNoise.hurry();
         CloudBudget.reset();
         if (active == null) {
             releaseDepth();
@@ -190,6 +196,17 @@ public final class ClientCalderaPreview {
     public static void onClientTick(net.minecraftforge.event.TickEvent.ClientTickEvent event) {
         CalderaPreviewPacket scene = active;
         Minecraft mc = Minecraft.getInstance();
+        if (event.phase == net.minecraftforge.event.TickEvent.Phase.END && mc.level != null) {
+            // Yellowstone's unrest under way, or due within a game day: its cloud will be wanted, so its noise is made
+            // now, long before (ClientCloudNoise). The scene's cloud is drawn whatever eruptionClouds says. Not once the
+            // unrest is over (PrecursorSchedule.noiseWanted): the server keeps the window after the eruption.
+            com.jeladastudios.ftsgeology.eruption.GeyserClock.Window unrest =
+                    com.jeladastudios.ftsgeology.eruption.GeyserClock.window();
+            if (unrest != null && com.jeladastudios.ftsgeology.volcano.preview.PrecursorSchedule.noiseWanted(
+                    mc.level.getGameTime(), unrest.from(), unrest.end())) {
+                ClientCloudNoise.prepare();
+            }
+        }
         // A summit's cloud comes in over a second and goes out over ten once its eruption is named no more.
         if (event.phase == net.minecraftforge.event.TickEvent.Phase.END && mc.level != null && !mc.isPaused()) {
             for (int i = 0; i < SUMMITS; i++) {
@@ -204,9 +221,11 @@ public final class ClientCalderaPreview {
         double age = mc.level.getGameTime() - scene.startTick();
         if (age < 0 || age >= scene.profile().duration()) return;
         Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
+        com.jeladastudios.ftsgeology.volcano.preview.CalderaSight.oldCurrentShape = AshDebug.off(4096);
         ClientCalderaBombs.tick(mc.level, scene, age / 20, eye);
         ClientCalderaBombs.dust(mc.level, scene, (age - scene.profile().ignition()) / 20, eye);
         ashFalling(mc.level, scene, age, eye);
+        if (!AshDebug.off(65536)) grainInCurrent(mc.level, scene, eye);
         strokeHeard(scene, age);
     }
 
@@ -235,6 +254,49 @@ public final class ClientCalderaPreview {
                 stroke.strong(), Math.min(profile.sight(), ThunderModel.REACH));
     }
 
+    /** The grit blown past the eye inside the current: at most this many alive at once, and this many new a tick. */
+    private static final int GRAIN_MOST = 250, GRAIN_PER_TICK = 8;
+    /** How far round the eye the grit is laid, blocks. */
+    private static final double GRAIN_REACH = 24;
+    /** Ticks an ash flake lives at most (VolcanicParticles.AshFlake): how long one laid is counted as alive. */
+    private static final int GRAIN_LIFE = 140;
+    /** The grit laid in each of the last ticks, a ring GRAIN_LIFE long, and their sum: the ones still alive. */
+    private static final int[] GRAIN_LAID = new int[GRAIN_LIFE];
+    private static int grainAlive;
+
+    /**
+     * Grit blown past the eye while it is inside the ground current (CalderaSight's copy of it, the bombs' own): ash
+     * flakes laid round the eye, flying out from the vent at the current's pace, so the inside of the current moves
+     * and the view has something near to hold on to, not one still colour. Vanilla particles, the ash flake's sprite.
+     */
+    private static void grainInCurrent(ClientLevel level, CalderaPreviewPacket scene, Vec3 eye) {
+        int slot = (int) Math.floorMod(level.getGameTime(), (long) GRAIN_LIFE);
+        grainAlive -= GRAIN_LAID[slot];
+        GRAIN_LAID[slot] = 0;
+        double vx = eye.x - (scene.origin().getX() + 0.5), vy = eye.y - scene.origin().getY();
+        double vz = eye.z - (scene.origin().getZ() + 0.5);
+        double inside = com.jeladastudios.ftsgeology.volcano.preview.CalderaSight.inCurrent(vx, vy, vz,
+                ClientCalderaBombs.current(), scene.profile().unitBlocks());
+        if (inside <= 0) return;
+        int lay = Math.min(GRAIN_PER_TICK, GRAIN_MOST - grainAlive);
+        if (lay <= 0) return;
+        double out = Math.hypot(vx, vz);
+        double ox = out > 1 ? vx / out : 1, oz = out > 1 ? vz / out : 0;
+        net.minecraft.util.RandomSource rng = level.getRandom();
+        for (int k = 0; k < lay; k++) {
+            double x = eye.x + (rng.nextDouble() - 0.5) * 2 * GRAIN_REACH;
+            double z = eye.z + (rng.nextDouble() - 0.5) * 2 * GRAIN_REACH;
+            double y = eye.y - 3 + rng.nextDouble() * 9;
+            // Out from the vent at 0.3 to 0.8 blocks a tick, a little lifted and scattered.
+            double pace = 0.3 + 0.5 * rng.nextDouble();
+            level.addParticle(com.jeladastudios.ftsgeology.registry.ModParticles.ASH_FLAKE.get(), x, y, z,
+                    ox * pace + (rng.nextDouble() - 0.5) * 0.1, 0.01 + rng.nextDouble() * 0.04,
+                    oz * pace + (rng.nextDouble() - 0.5) * 0.1);
+        }
+        GRAIN_LAID[slot] = lay;
+        grainAlive += lay;
+    }
+
     /** Ash flakes drifting down round the viewer while the umbrella is overhead, thicker nearer the vent. */
     private static void ashFalling(ClientLevel level, CalderaPreviewPacket scene, double age, Vec3 eye) {
         double umbrella = CalderaTimeline.UMBRELLA_RADIUS * scene.profile().frame(age).umbrella();
@@ -261,10 +323,247 @@ public final class ClientCalderaPreview {
         stageDepth = 0;
         maskFresh = false;
         // The fog kept whether or not a cloud is drawn: the small eruptions' puffs take its colour for their haze.
-        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) keepFog();
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
+            keepFog();
+            keepSkyDepth(event);
+        }
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) keepBeforeSeeThrough();
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+            // The noise cubes sent to the graphics card a share a frame, and a frame after the last share the shader
+            // drawn once, before any cloud is (ClientCloudNoise).
+            if (ClientCloudNoise.warmDue()) warm();
+            ClientCloudNoise.frame();
+        }
         if (!AshDebug.off(16)) renderClouds(event);
-        // The small eruptions' bombs, after any cloud of this stage: over the ash, as the caldera's bombs are.
-        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) ClientVolcanoBombs.render(event);
+        // The steam and ash before a great eruption (fading out under the scene's cloud as it takes over), and the small
+        // eruptions' bombs, after any cloud of this stage: over the ash, as the caldera's bombs are.
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+            PrecursorPlume.render(event);
+            ClientVolcanoBombs.render(event);
+            frameNo++;
+        }
+    }
+
+    /**
+     * The frame's count, one up after each late stage; the frame the sky pass last marched a cloud in, and the frame
+     * whose mask {@link #skyMask} holds: the sky pass reads it only the frame after it was made.
+     */
+    private static int frameNo, skyMarchedFrame = -1, skyDepthFrame = -1;
+
+    /** AshDebug's bit for the ash laid on a shader pack's picture as it was drawn, not fitted to it (round 313). */
+    private static final int OLD_PACK = 268_435_456;
+    /** The pack's picture before the ash (keepSceneKey): its texture, framebuffer, size, and the frame it was kept in. */
+    private static int keyTexture, keyFramebuffer, keyWidth, keyHeight, keyFrame = -1;
+
+    /**
+     * The picture the given framebuffer holds now (a shader pack's finished one, before the ash is laid on it), copied
+     * once a frame to a quarter of the viewport's size with its smaller levels made: what the blit reads round each
+     * pixel to fit the ash to the pack (caldera_blit.fsh, packFit). Two small copies on the graphics card, nothing read
+     * back. The framebuffer is bound again after; 0 where the copy cannot be made.
+     */
+    private static int keepSceneKey(int framebuffer) {
+        if (keyFrame == frameNo && keyTexture != 0) return keyTexture;
+        int w = Math.max(16, VIEWPORT[2] / 4), h = Math.max(16, VIEWPORT[3] / 4);
+        if (keyTexture == 0 || w != keyWidth || h != keyHeight) {
+            if (keyTexture == 0) {
+                keyTexture = GlStateManager._genTexture();
+                keyFramebuffer = GlStateManager.glGenFramebuffers();
+            }
+            GlStateManager._bindTexture(keyTexture);
+            GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
+            GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+            GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+            GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+            GlStateManager._texImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, w, h, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE,
+                    null);
+            GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+            GlStateManager._bindTexture(0);
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, keyFramebuffer);
+            GlStateManager._glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D,
+                    keyTexture, 0);
+            boolean whole = GlStateManager.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER) == GL30.GL_FRAMEBUFFER_COMPLETE;
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
+            if (!whole) return 0;
+            keyWidth = w;
+            keyHeight = h;
+        }
+        GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, framebuffer);
+        GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, keyFramebuffer);
+        GlStateManager._glBlitFrameBuffer(VIEWPORT[0], VIEWPORT[1], VIEWPORT[0] + VIEWPORT[2], VIEWPORT[1] + VIEWPORT[3],
+                0, 0, w, h, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_LINEAR);
+        GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
+        GlStateManager._bindTexture(keyTexture);
+        GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+        GlStateManager._bindTexture(0);
+        keyFrame = frameNo;
+        return keyTexture;
+    }
+    /**
+     * What the level's depth after its entities came to for each texel of the ash's picture (caldera_skymask.fsh),
+     * made in a frame the sky pass marched a cloud in, for the next frame's sky pass to leave out what terrain covered
+     * (caldera_cloud.fsh, coveredLastFrame); that frame's turn of the view times its projection; and where the eye
+     * stood.
+     */
+    private static TextureTarget skyMask;
+    private static final Matrix4f LAST_VIEW = new Matrix4f();
+    private static Vec3 skyDepthEye = Vec3.ZERO;
+    /** Texels of the ash's picture round a ray that must all have met terrain; the nearest terrain that counts, blocks. */
+    private static final float SKY_MARGIN = 2.5f, SKY_NEAREST = 24f;
+    /**
+     * The most pixels of the screen a texel of the ash's picture may span across, for the mask to be made: each texel
+     * reads all of its own (caldera_skymask.fsh). Past it (a very large screen at a low share) the sky pass marches all.
+     */
+    private static final int SKY_MOST_SPAN = 12;
+
+    /**
+     * After the entities, the frame's opaque terrain is all drawn and nothing see-through yet (glass, water, the game's
+     * clouds): what its depth comes to for each texel of the ash's picture is kept for the next frame's sky pass, where
+     * a cloud was marched in this one's. Read straight from the game's depth, which is not drawn into meanwhile: the
+     * mask is drawn into its own target. Not under a shader pack, which has no sky pass of ours.
+     */
+    private static void keepSkyDepth(RenderLevelStageEvent event) {
+        if (skyMarchedFrame != frameNo || ShaderWater.packInUse() || AshDebug.off(OLD_SKY_ALL) || half == null) return;
+        ShaderInstance reduce = CalderaCloudShader.skyMask();
+        RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+        if (reduce == null || main.getDepthTextureId() <= 0) return;
+        int w = half.width, h = half.height;
+        if (main.width > SKY_MOST_SPAN * w || main.height > SKY_MOST_SPAN * h) return;
+        int framebuffer = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
+        GL11.glGetIntegerv(GL11.GL_VIEWPORT, VIEWPORT);
+        if (skyMask == null || skyMask.width != w || skyMask.height != h) {
+            if (skyMask != null) skyMask.destroyBuffers();
+            skyMask = new TextureTarget(w, h, false, Minecraft.ON_OSX);
+            skyMask.setFilterMode(GL11.GL_NEAREST);
+        }
+        reduce.setSampler("Depth", main.getDepthTextureId());
+        reduce.safeGetUniform("InverseProjection").set(new Matrix4f(event.getProjectionMatrix()).invert());
+        reduce.safeGetUniform("MaskSize").set((float) w, (float) h);
+        try {
+            skyMask.bindWrite(true);
+            quad(reduce, false);
+        } finally {
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
+            GlStateManager._viewport(VIEWPORT[0], VIEWPORT[1], VIEWPORT[2], VIEWPORT[3]);
+        }
+        var camera = event.getCamera();
+        Matrix4f toView = new Matrix4f().rotationYXZ((float) Math.toRadians(180 - camera.getYRot()),
+                (float) Math.toRadians(-camera.getXRot()), (float) Math.toRadians(-ClientShake.roll())).transpose();
+        LAST_VIEW.set(event.getProjectionMatrix()).mul(toView);
+        skyDepthEye = camera.getPosition();
+        skyDepthFrame = frameNo;
+    }
+
+    /** AshDebug's bit for the ash behind glass, water and ice left out, as before round 352. */
+    private static final int OLD_GLASS = 67_108_864;
+    /**
+     * The level as it stood just before its see-through blocks (glass, water, ice, the game's translucent layer) were
+     * drawn: its depth and its picture; the picture as it stands after the level, copied for the ash under the glass;
+     * the frame they were kept in; and the clear colour put back after the frame's alpha is cleared.
+     */
+    private static TextureTarget opaqueDepth, beforeColour, sceneColour;
+    private static int seeThroughFrame = -1;
+    private static final float[] CLEAR_COLOUR = new float[4];
+
+    /**
+     * After the block entities, the last stage before the see-through blocks: the level's depth and picture are kept,
+     * and the frame's alpha cleared, so that once the see-through blocks are laid over it (each by its own cover, with
+     * "over" blending) the alpha holds how much of what lies behind them they hide. The late pass then lays the ash that
+     * stands behind them under them (behindSeeThrough). Before, the column behind a window, the sea's surface seen from
+     * under it or a sheet of ice was drawn only where the sky lay behind them (the sky pass), and where terrain lay
+     * behind, not at all: the late pass stops at the nearest depth, which is the glass's.
+     *
+     * <p>Only without a shader pack (its pipeline keeps its own pictures and depths), not under the game's fabulous
+     * graphics (the see-through blocks are drawn into a picture of their own there, and the frame's depth is the
+     * opaque level's anyway), only while a cloud is shown, and only into the game's own target. Two copies of the
+     * screen's size and one clear, nothing read back.</p>
+     */
+    private static void keepBeforeSeeThrough() {
+        if (ShaderWater.packInUse() || Minecraft.useShaderTransparency() || AshDebug.off(OLD_GLASS) || AshDebug.off(16)
+                || !cloudWanted()) return;
+        RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+        if (main.getDepthTextureId() <= 0 || main.getColorTextureId() <= 0) return;
+        int framebuffer = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
+        if (framebuffer != main.frameBufferId) return;
+        GL11.glGetIntegerv(GL11.GL_VIEWPORT, VIEWPORT);
+        try {
+            opaqueDepth = depthLike(opaqueDepth, main);
+            opaqueDepth.copyDepthFrom(main);
+            beforeColour = colourLike(beforeColour, main);
+            copyColour(framebuffer, main, beforeColour);
+        } finally {
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
+            GlStateManager._viewport(VIEWPORT[0], VIEWPORT[1], VIEWPORT[2], VIEWPORT[3]);
+        }
+        GL11.glGetFloatv(GL11.GL_COLOR_CLEAR_VALUE, CLEAR_COLOUR);
+        RenderSystem.colorMask(false, false, false, true);
+        GlStateManager._clearColor(0, 0, 0, 0);
+        GlStateManager._clear(GL11.GL_COLOR_BUFFER_BIT, Minecraft.ON_OSX);
+        RenderSystem.colorMask(true, true, true, true);
+        GlStateManager._clearColor(CLEAR_COLOUR[0], CLEAR_COLOUR[1], CLEAR_COLOUR[2], CLEAR_COLOUR[3]);
+        seeThroughFrame = frameNo;
+    }
+
+    /** Whether a cloud may be drawn this frame: the scene's in this world, or a summit's; the noise on the card. */
+    private static boolean cloudWanted() {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == null || !ClientCloudNoise.ready()) return false;
+        CalderaPreviewPacket scene = active;
+        if (scene != null) return level.dimension().location().equals(scene.dimension());
+        for (int i = 0; i < SUMMITS; i++) if (summit[i] != null && summitFade[i] > 0f) return true;
+        return false;
+    }
+
+    /** A target with a colour picture of the main target's size, no depth: this one, or a new one. */
+    private static TextureTarget colourLike(TextureTarget target, RenderTarget main) {
+        if (target != null && target.width == main.width && target.height == main.height) return target;
+        if (target != null) target.destroyBuffers();
+        TextureTarget made = new TextureTarget(main.width, main.height, false, Minecraft.ON_OSX);
+        made.setFilterMode(GL11.GL_NEAREST);
+        return made;
+    }
+
+    /** The given framebuffer's picture copied whole into the target, as it is; the framebuffer is not bound again here. */
+    private static void copyColour(int framebuffer, RenderTarget main, TextureTarget into) {
+        GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, framebuffer);
+        GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, into.frameBufferId);
+        GlStateManager._glBlitFrameBuffer(0, 0, main.width, main.height, 0, 0, into.width, into.height,
+                GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+    }
+
+    /**
+     * The ash behind glass, water or ice (pass 5 of caldera_cloud.fsh: from the see-through surface to the terrain the
+     * level had drawn behind it before, Distant Horizons' far terrain where the level shows the sky, or on to the sky
+     * where {@code skyBehind}), marched into the ash's picture and laid
+     * under the see-through blocks (caldera_under.fsh), before the late pass lays the ash in front of them over all.
+     * The cloud's shader is left as the late pass wants it: its pass {@code pass}, the late depth {@code depth}.
+     */
+    private static void behindSeeThrough(ShaderInstance shader, RenderTarget main, Quality quality, int framebuffer,
+                                         int depth, int pass, boolean skyBehind) {
+        ShaderInstance under = CalderaCloudShader.under();
+        if (under == null || opaqueDepth == null || beforeColour == null) return;
+        try {
+            shader.safeGetUniform("Pass").set(5);
+            shader.safeGetUniform("SkyBehind").set(skyBehind ? 1f : 0f);
+            shader.setSampler("SceneDepth", opaqueDepth.getDepthTextureId());
+            shader.setSampler("NearDepth", depth);
+            drawHalf(shader, main, quality);
+            // The picture as it stands, its alpha the see-through blocks' cover.
+            sceneColour = colourLike(sceneColour, main);
+            copyColour(framebuffer, main, sceneColour);
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
+            GlStateManager._viewport(VIEWPORT[0], VIEWPORT[1], VIEWPORT[2], VIEWPORT[3]);
+            under.setSampler("Cloud", half.getColorTextureId());
+            under.setSampler("Scene", sceneColour.getColorTextureId());
+            under.setSampler("Before", beforeColour.getColorTextureId());
+            under.setSampler("SceneDepth", opaqueDepth.getDepthTextureId());
+            under.setSampler("NearDepth", depth);
+            quad(under, false);
+        } finally {
+            shader.safeGetUniform("Pass").set(pass);
+            shader.safeGetUniform("SkyBehind").set(0f);
+            shader.setSampler("SceneDepth", depth);
+            shader.setSampler("NearDepth", depth);
+        }
     }
 
     /**
@@ -335,9 +634,9 @@ public final class ClientCalderaPreview {
         boolean small = slot >= 0;
         boolean sky = event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY;
         boolean afterLevel = event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL;
-        if (!sky && !afterLevel) return;
         boolean shaderPack = ShaderWater.packInUse();
         if (sky && shaderPack) return;
+        if (!sky && !afterLevel) return;
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null || !level.dimension().location().equals(scene.dimension())) return;
         float partial = event.getPartialTick();
@@ -356,7 +655,9 @@ public final class ClientCalderaPreview {
         var profile = scene.profile();
         unitBlocks = profile.unitBlocks();
         CalderaTimeline.Frame frame = profile.frame(age);
-        float opacity = (float) frame.opacity() * (small ? summitFade[slot] : 1f);
+        // The scene's start drawn the old way (AshDebug 524288): whole and full width at once, its head on it.
+        boolean oldStart = AshDebug.off(524288);
+        float opacity = (float) (frame.opacity() * (oldStart ? 1 : profile.startFade(age))) * (small ? summitFade[slot] : 1f);
         if (opacity <= 0) return;
         Vec3 eye = event.getCamera().getPosition();
         double x = eye.x - (scene.origin().getX() + 0.5);
@@ -398,6 +699,10 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("Shape").set(units(CalderaTimeline.COLUMN_HEIGHT * frame.rise()),
                 units(CalderaTimeline.FRONT_X * frame.front()), units(CalderaTimeline.FRONT_Z * frame.front()),
                 units(CalderaTimeline.UMBRELLA_RADIUS * frame.umbrella()));
+        // The column narrow as the scene starts, widening to its blast and opening out after it, and with no head before
+        // it (EruptionProfile.columnGrow): the vent clearing, then the blast sudden.
+        shader.safeGetUniform("ColumnGrow").set(oldStart ? 1f : (float) profile.columnGrow(age),
+                oldStart || frame.blastSeconds() >= 0 ? 1f : 0f);
         // The current turned with its caldera, as the server sweeps it (CalderaFallout.inCurrent).
         shader.safeGetUniform("CurrentTurn").set((float) Math.cos(scene.turn()), (float) Math.sin(scene.turn()));
         shader.safeGetUniform("Clock").set((float) frame.ageSeconds(), (float) frame.blastSeconds(),
@@ -423,8 +728,6 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("Detail").set((float) Math.max(0, Math.min(1,
                 (9_000 * profile.space() - distance) / (7_000 * profile.space()))));
         shader.safeGetUniform("UnitBlocks").set((float) unitBlocks);
-        // No ring of vents (a Plinian eruption's): theirs never open.
-        shader.safeGetUniform("VentDelay").set(profile.ringVents() ? 0f : 1.0e6f);
         // The column's own look; its vent down in the bowl once the summit is blown from round it.
         shader.safeGetUniform("VentDrop").set(units(scene.ventDropAt(frame.blastSeconds())));
         shader.safeGetUniform("ColumnBase").set((float) profile.columnBase());
@@ -443,13 +746,13 @@ public final class ClientCalderaPreview {
         shader.safeGetUniform("AshDark").set(ClientAshSky.darkness(partial));
         shader.safeGetUniform("Reach").set(units(Minecraft.getInstance().options.getEffectiveRenderDistance() * 16));
         shader.safeGetUniform("Linger").set((float) frame.columnLeft(), (float) frame.currentLeft());
-        float daylight = setLight(shader, level, eye, partial);
-        double rs = scene.ringScale(), rt = scene.turn();
-        double[] v0 = CalderaScene.vent(scene.seed(), 0, rs, rt), v1 = CalderaScene.vent(scene.seed(), 1, rs, rt);
-        double[] v2 = CalderaScene.vent(scene.seed(), 2, rs, rt), v3 = CalderaScene.vent(scene.seed(), 3, rs, rt);
-        shader.safeGetUniform("VentsA").set(units(v0[0]), units(v0[1]), units(v1[0]), units(v1[1]));
-        shader.safeGetUniform("VentsB").set(units(v2[0]), units(v2[1]), units(v3[0]), units(v3[1]));
+        setLight(shader, level, eye, partial);
+        setRing(shader, scene, profile.ringVents(), frame.ageSeconds());
         shader.safeGetUniform("Pass").set(shaderPack ? 2 : sky ? 0 : 1);
+        // The looks drawn the old way, for pictures of the old beside the new (AshDebug, 4096 and up).
+        shader.safeGetUniform("OldLook").set(AshDebug.oldLook());
+        // Whether the eye is in the scene's ash, from the bombs' copy of its shapes (a summit's cloud: never).
+        shader.safeGetUniform("EyeInside").set(small ? 0f : ClientCalderaBombs.eyeInAsh(eye));
         shader.safeGetUniform("CloudFogColor").set(FOG[0], FOG[1], FOG[2]);
         shader.safeGetUniform("CloudFogStart").set(FOG[3]);
         shader.safeGetUniform("CloudFogEnd").set(FOG[4]);
@@ -489,12 +792,19 @@ public final class ClientCalderaPreview {
         int depth;
         if (afterLevel) {
             if (main.getDepthTextureId() <= 0) return;
-            if (stageDepth == 0) stageDepth = snapshotDepth(main);
+            if (stageDepth == 0) {
+                stageDepth = snapshotDepth(main);
+                // The copy ends by binding framebuffer 0 (RenderTarget.copyDepthFrom): the target the stage had bound is
+                // bound again at once, so that whatever is drawn next goes into the stage's picture.
+                GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
+                GlStateManager._viewport(VIEWPORT[0], VIEWPORT[1], VIEWPORT[2], VIEWPORT[3]);
+            }
             depth = stageDepth;
         } else {
             depth = mask.getId();   // unread in the sky pass; any 2D texture will do
         }
         shader.setSampler("SceneDepth", depth);
+        shader.setSampler("NearDepth", depth);
         // Distant Horizons' far terrain, not in the game's depth: the late pass lays the ash in front of it too.
         // Distant Horizons' far terrain's depth: its own, or under a shader pack the one the pack's pipeline keeps.
         float[] dh = !afterLevel ? null : shaderPack ? com.jeladastudios.ftsgeology.compat.dh.OculusDhDepth.now()
@@ -504,12 +814,28 @@ public final class ClientCalderaPreview {
                 dh != null ? dh[3] : 0f);
         if (dh != null) shader.safeGetUniform("DhDepthRow").set(dh[4], dh[5], dh[6], dh[7]);
         shader.safeGetUniform("FarTerrain").set(com.jeladastudios.ftsgeology.compat.dh.DhDepth.installed() ? 1f : 0f);
+        // The sky pass leaves out what last frame's terrain covered all round (keepSkyDepth): the terrain drawn after
+        // it hides that ash anyway. Only with last frame's mask, of the size the ash's picture has now (AshDebug
+        // 8388608: as before).
+        if (sky) ensureHalf(main, quality);
+        boolean skip = sky && !AshDebug.off(OLD_SKY_ALL) && skyMask != null && skyDepthFrame == frameNo - 1
+                && skyMask.width == half.width && skyMask.height == half.height;
+        if (sky) skyMarchedFrame = frameNo;
+        shader.setSampler("LastDepth", skip ? skyMask.getColorTextureId() : depth);
+        if (skip) shader.safeGetUniform("LastView").set(LAST_VIEW);
+        shader.safeGetUniform("LastSky").set(skip ? 1f : 0f, SKY_MARGIN, (float) (skip ? eye.distanceTo(skyDepthEye) : 0),
+                SKY_NEAREST);
         try {
             // A second cloud's march is timed apart and counted with the first's: the one budget covers both.
             int timed = (afterLevel ? 1 : 0) + (last ? 0 : 2);
             CloudBudget.begin(timed);
+            // The ash behind glass, water and ice first, laid under them (keepBeforeSeeThrough kept what it needs).
+            if (afterLevel && !shaderPack && seeThroughFrame == frameNo) {
+                behindSeeThrough(shader, main, quality, framebuffer, depth, 1, false);
+            }
             drawHalf(shader, main, quality);
             CloudBudget.end(timed);
+            ClientCloudNoise.warmed();
         } finally {
             GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
             GlStateManager._viewport(VIEWPORT[0], VIEWPORT[1], VIEWPORT[2], VIEWPORT[3]);
@@ -540,6 +866,22 @@ public final class ClientCalderaPreview {
         blit.safeGetUniform("HalfSize").set((float) half.width, (float) half.height);
         // The depth-aware upsample only in the game's own late pass: under a shader pack the ash's edges stay as they were.
         blit.safeGetUniform("DepthAware").set(afterLevel && !shaderPack ? 1 : 0);
+        // Where it is smoothed up plainly (the sky pass, a shader pack's pass), the sharp way: MEDIUM's picture is
+        // smaller than it was (AshDebug 1048576 the old plain way).
+        blit.safeGetUniform("Sharp").set(AshDebug.off(OLD_SIZE) ? 0 : 1);
+        // Under a shader pack, fitted to the pack's own picture (AshDebug 268435456: laid on it as drawn).
+        boolean fit = shaderPack && afterLevel && !AshDebug.off(OLD_PACK);
+        int key = fit ? keepSceneKey(framebuffer) : 0;
+        if (key != 0) {
+            blit.setSampler("SceneKey", key);
+            float[] k = EruptionLight.SKY;
+            float behind = 0.6f * (0.2126f * FOG[0] + 0.7152f * FOG[1] + 0.0722f * FOG[2])
+                    + 0.4f * (0.2126f * k[0] + 0.7152f * k[1] + 0.0722f * k[2]);
+            blit.safeGetUniform("PackFit").set(1f, 1f, behind, small ? 0f : ClientCalderaBombs.eyeInAsh(eye));
+        } else {
+            blit.setSampler("SceneKey", half.getColorTextureId());
+            blit.safeGetUniform("PackFit").set(0f, 0f, 0.5f, 0f);
+        }
         quad(blit, true);
         // The bombs, in front of the ash and behind the terrain; and the pressure wave's arrival. Once a frame, in the
         // late pass.
@@ -549,94 +891,95 @@ public final class ClientCalderaPreview {
                 return;
             }
             waveArrives(level, eye, scene, frame);
-            if (!AshDebug.off(32)) ClientCalderaBombs.render(event.getCamera(), event.getProjectionMatrix(), partial, daylight,
-                    depth);
+            if (!AshDebug.off(32)) ClientCalderaBombs.render(event.getCamera(), event.getProjectionMatrix(), partial, depth);
         }
     }
 
     /**
-     * The light on the cloud: the sun's direction and colour (warm and weak low in the sky), or the moon's at night,
-     * and the sky's colour for the light that comes from all round. Returns how much it is day, 0 to 1.
+     * The light on the cloud, as the puffs take it too (EruptionLight): the sun's direction and colour, or the moon's at
+     * night, the sky's light from all round, the weather's and the night's share for the fire's glow. Returns how much
+     * it is day, 0 to 1.
      */
     private static float setLight(ShaderInstance shader, ClientLevel level, Vec3 eye, float partial) {
-        // Vanilla turns the sun about the north-south axis: overhead at noon, in the east (+x) at dawn.
-        double angle = level.getSunAngle(partial);
-        float sx = (float) -Math.sin(angle), sy = (float) Math.cos(angle);
-        float day = smooth(-0.05f, 0.10f, sy), night = smooth(-0.05f, 0.10f, -sy);
-        float warm = smooth(0.0f, 0.40f, sy);
-        float r, g, b;
-        if (day >= night) {
-            r = 1.30f * day;
-            g = (0.62f + 0.36f * warm) * 1.30f * day;
-            b = (0.36f + 0.56f * warm) * 1.30f * day;
-            shader.safeGetUniform("SunDir").set(sx, sy, 0.12f);
-        } else {
-            r = 0.10f * night;
-            g = 0.12f * night;
-            b = 0.17f * night;
-            shader.safeGetUniform("SunDir").set(-sx, -sy, 0.12f);
-        }
-        shader.safeGetUniform("SunColor").set(r, g, b);
-        // The sky's light before the ash took it: the shader darkens the cloud under its own umbrella itself, and the
-        // ashed sky here took it down a second time (the umbrella's underside near black without a shader pack).
-        Vec3 skyColour = ClientAshSky.unashed(level.getSkyColor(eye, partial));
-        shader.safeGetUniform("SkyColor").set((float) skyColour.x + 0.015f, (float) skyColour.y + 0.015f,
-                (float) skyColour.z + 0.02f);
-        return day;
-    }
-
-    private static float smooth(float a, float b, float v) {
-        float t = Math.max(0, Math.min(1, (v - a) / (b - a)));
-        return t * t * (3 - 2 * t);
+        EruptionLight.update(level, eye, partial);
+        float[] d = EruptionLight.SUN_DIR, s = EruptionLight.SUN, k = EruptionLight.SKY;
+        shader.safeGetUniform("SunDir").set(d[0], d[1], d[2]);
+        shader.safeGetUniform("SunColor").set(s[0], s[1], s[2]);
+        shader.safeGetUniform("SkyColor").set(k[0], k[1], k[2]);
+        shader.safeGetUniform("LightState").set(EruptionLight.nightness, EruptionLight.overcast);
+        return EruptionLight.day;
     }
 
     /**
-     * The noise cubes on the graphics card: made off the render thread the first time, uploaded once they are ready,
-     * each with its smaller levels (mipmaps) so the fine billows far off are read already blended, and do not sparkle
-     * as the eye or the cloud moves.
+     * The noise cubes on the graphics card (ClientCloudNoise): asked for here too, in haste, should nothing have asked
+     * before (the cloud of a small volcano's eruption seen from far off), and drawn from once they are all there.
      */
     private static boolean noiseReady() {
-        if (noiseTexture != 0) return true;
-        if (noiseMaking == null) {
-            noiseMaking = CompletableFuture.supplyAsync(() -> new byte[][]{CloudNoise.build(0x5EEDCA1DL),
-                    CloudNoise.buildDetail(0x5EEDCA1DL)});
-        }
-        if (!noiseMaking.isDone()) return false;
-        byte[][] cubes = noiseMaking.join();
-        // Whatever the last image upload left in the unpack state would skew the cubes.
-        GlStateManager._pixelStore(GL11.GL_UNPACK_ROW_LENGTH, 0);
-        GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
-        GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
-        GL11.glPixelStorei(GL12.GL_UNPACK_IMAGE_HEIGHT, 0);
-        GL11.glPixelStorei(GL12.GL_UNPACK_SKIP_IMAGES, 0);
-        detailTexture = upload(cubes[1], CloudNoise.DETAIL_SIZE, GL30.GL_R8, GL11.GL_RED, 1);
-        noiseTexture = upload(cubes[0], CloudNoise.SIZE, GL11.GL_RGBA8, GL11.GL_RGBA, 4);
-        GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, 4);
-        noiseMaking = null;
-        return true;
+        if (ClientCloudNoise.ready()) return true;
+        ClientCloudNoise.hurry();
+        return false;
     }
 
-    /** One repeating cube as a 3D texture, filtered between texels and between its levels. */
-    private static int upload(byte[] cube, int n, int internal, int format, int alignment) {
-        ByteBuffer buffer = MemoryUtil.memAlloc(cube.length);
+    /**
+     * The cloud's shader and its blit drawn once each into a single pixel, the frame after the noise is on the card
+     * and before the cloud is first drawn: a driver may finish making a long shader only when it is first used, and
+     * the first frame of ash took some tens of milliseconds more than the next (round 309). Nothing of it is seen:
+     * the cloud's own picture is cleared before it is drawn, and the blit goes into a pixel of its own.
+     */
+    private static void warm() {
+        ShaderInstance shader = CalderaCloudShader.shader();
+        ShaderInstance blit = CalderaCloudShader.blit();
+        RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+        if (shader == null || blit == null || main.getColorTextureId() <= 0) {
+            ClientCloudNoise.warmed();
+            return;
+        }
+        int framebuffer = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING);
+        GL11.glGetIntegerv(GL11.GL_VIEWPORT, VIEWPORT);
+        TextureTarget pixel = null;
+        // Any 2D texture for the samplers it reads: the frame's colour, never the target drawn into.
+        int any = main.getColorTextureId();
         try {
-            buffer.put(cube).flip();
-            GlStateManager._pixelStore(GL11.GL_UNPACK_ALIGNMENT, alignment);
-            int id = GL11.glGenTextures();
-            GL11.glBindTexture(GL12.GL_TEXTURE_3D, id);
-            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
-            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
-            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
-            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL12.GL_TEXTURE_WRAP_R, GL11.GL_REPEAT);
-            GL12.glTexImage3D(GL12.GL_TEXTURE_3D, 0, internal, n, n, n, 0, format, GL11.GL_UNSIGNED_BYTE, buffer);
-            GL30.glGenerateMipmap(GL12.GL_TEXTURE_3D);
-            GL11.glBindTexture(GL12.GL_TEXTURE_3D, 0);
-            return id;
+            ensureHalf(main, quality());
+            for (String name : WARM_SAMPLERS) shader.setSampler(name, any);
+            shader.safeGetUniform("Opacity").set(0f);
+            shader.safeGetUniform("HalfSize").set(1f, 1f);
+            half.bindWrite(false);
+            GlStateManager._viewport(0, 0, 1, 1);
+            bindNoise(shader);
+            try {
+                for (int pass : WARM_PASSES) {
+                    shader.safeGetUniform("Pass").set(pass);
+                    quad(shader, pass == 3);
+                }
+            } finally {
+                unbindNoise();
+            }
+            pixel = new TextureTarget(1, 1, false, Minecraft.ON_OSX);
+            blit.setSampler("Cloud", half.getColorTextureId());
+            blit.setSampler("SceneDepth", any);
+            blit.setSampler("DhDepth", any);
+            blit.safeGetUniform("HalfSize").set(1f, 1f);
+            blit.safeGetUniform("DepthAware").set(0);
+            blit.safeGetUniform("Sharp").set(1);
+            pixel.bindWrite(true);
+            quad(blit, true);
         } finally {
-            MemoryUtil.memFree(buffer);
+            // The samplers left unset again, as a real draw finds them: it sets each it reads.
+            for (String name : WARM_SAMPLERS) shader.setSampler(name, null);
+            blit.setSampler("SceneDepth", null);
+            blit.setSampler("DhDepth", null);
+            if (pixel != null) pixel.destroyBuffers();
+            GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
+            GlStateManager._viewport(VIEWPORT[0], VIEWPORT[1], VIEWPORT[2], VIEWPORT[3]);
+            ClientCloudNoise.warmed();
         }
     }
+
+    /** The samplers of the cloud's shader set for the warm-up, and the passes it is drawn in: the sky's, the late, the light. */
+    private static final String[] WARM_SAMPLERS = {"SceneDepth", "SurfaceMask", "CoarseMask", "DhDepth", "LastDepth",
+            "NearDepth"};
+    private static final int[] WARM_PASSES = {0, 1, 3};
 
     /** Copy before sampling so the draw never reads the depth attachment it is drawing into. */
     private static int snapshotDepth(RenderTarget main) {
@@ -644,14 +987,19 @@ public final class ClientCalderaPreview {
         // game's target a stencil (Forge's enableStencil) made it depth and stencil, the copy plain depth, and the copy
         // stayed as cleared. Under a shader pack that read as ground right in front of the eye everywhere and the whole
         // cloud was gone; without one as open sky, and hills hid nothing (round 260, the owner's pack).
-        if (depthCopy == null || depthCopy.width != main.width || depthCopy.height != main.height
-                || depthCopy.isStencilEnabled() != main.isStencilEnabled()) {
-            if (depthCopy != null) depthCopy.destroyBuffers();
-            depthCopy = new TextureTarget(main.width, main.height, true, Minecraft.ON_OSX);
-            if (main.isStencilEnabled()) depthCopy.enableStencil();
-        }
+        depthCopy = depthLike(depthCopy, main);
         depthCopy.copyDepthFrom(main);
         return depthCopy.getDepthTextureId();
+    }
+
+    /** A target whose depth the main target's can be copied into: this one, or a new one of its size and format. */
+    private static TextureTarget depthLike(TextureTarget target, RenderTarget main) {
+        if (target != null && target.width == main.width && target.height == main.height
+                && target.isStencilEnabled() == main.isStencilEnabled()) return target;
+        if (target != null) target.destroyBuffers();
+        TextureTarget made = new TextureTarget(main.width, main.height, true, Minecraft.ON_OSX);
+        if (main.isStencilEnabled()) made.enableStencil();
+        return made;
     }
 
     private static void releaseDepth() {
@@ -663,6 +1011,23 @@ public final class ClientCalderaPreview {
             depthCopy.destroyBuffers();
             depthCopy = null;
         }
+        if (skyMask != null) {
+            skyMask.destroyBuffers();
+            skyMask = null;
+        }
+        if (opaqueDepth != null) {
+            opaqueDepth.destroyBuffers();
+            opaqueDepth = null;
+        }
+        if (beforeColour != null) {
+            beforeColour.destroyBuffers();
+            beforeColour = null;
+        }
+        if (sceneColour != null) {
+            sceneColour.destroyBuffers();
+            sceneColour = null;
+        }
+        skyDepthFrame = -1;
         if (mask != null) {
             mask.close();
             mask = null;
@@ -807,25 +1172,79 @@ public final class ClientCalderaPreview {
     /** Blocks to the shader's unit for the scene drawn now: BLOCKS_PER_UNIT times its profile's space. */
     private static double unitBlocks = BLOCKS_PER_UNIT;
 
+    /** The uniforms of the ring's vents, the age's seconds after the scene's start. */
+    private static final String[] VENT_UNIFORMS = new String[CalderaScene.RING_MOST];
+    private static final float[] VENT_AGES = new float[CalderaScene.RING_MOST];
+    private static final int[] NO_VENTS = new int[0];
+
+    static {
+        for (int i = 0; i < VENT_UNIFORMS.length; i++) VENT_UNIFORMS[i] = "Vent" + i;
+    }
+
+    /**
+     * The ring's vents for the shader (CalderaScene.ring), in the order they open: each one's place, its column's top
+     * and foot by how long it has been open, and how long that is; how many are open (OpenVents, where the shader's
+     * loops over them stop); the ring's columns' widening at its climax. None open in an eruption with no ring of
+     * vents (a Plinian one's). And which of them are the later ones between the first four (FillMask), and the band
+     * they stand in (RingSpan: their least and greatest distance from the middle, the tallest top, the widest foot),
+     * so the shader leaves them out of its sums away from it.
+     */
+    private static void setRing(ShaderInstance shader, CalderaPreviewPacket scene, boolean ringVents, double age) {
+        CalderaScene.Ring ring = ringVents ? CalderaScene.ring(scene.seed(), scene.ringScale(), scene.turn()) : null;
+        int[] order = ring == null ? NO_VENTS : ring.order();
+        // How many of them are drawn by the quality: all from HIGH up, the first four alone at MEDIUM and LOW
+        // (CalderaScene.drawn). At MEDIUM every other one between the first four cost half as much again as the
+        // first four at the ring's climax (round 341); MEDIUM is the default, and kept its old cost.
+        int share = switch (ClientConfig.ERUPTION_CLOUD_QUALITY.get()) {
+            case HIGH, ULTRA -> 2;
+            default -> 0;
+        };
+        int open = 0;
+        int fills = 0;
+        float least = Float.MAX_VALUE, most = 0, tallest = 0, widest = 0;
+        for (int k = 0; k < order.length && open < VENT_UNIFORMS.length; k++) {
+            double since = age - ring.opens()[order[k]];
+            if (since <= 0) break;
+            if (!CalderaScene.drawn(ring, order[k], share)) continue;
+            boolean first = CalderaScene.isFirst(ring, order[k]);
+            double[] v = ring.at()[order[k]];
+            float top = (float) CalderaScene.ventTop(since, first);
+            float foot = (float) CalderaScene.ventFoot(since, first);
+            shader.safeGetUniform(VENT_UNIFORMS[open]).set(units(v[0]), units(v[1]), top, foot);
+            float out = units(Math.hypot(v[0], v[1]));
+            least = Math.min(least, out);
+            most = Math.max(most, out);
+            tallest = Math.max(tallest, top);
+            widest = Math.max(widest, foot);
+            if (!first) fills |= 1 << open;
+            VENT_AGES[open++] = (float) since;
+        }
+        if (open == 0) least = 0;
+        shader.safeGetUniform("FillMask").set(fills);
+        shader.safeGetUniform("RingSpan").set(least, most, tallest, widest);
+        for (int i = open; i < VENT_UNIFORMS.length; i++) {
+            shader.safeGetUniform(VENT_UNIFORMS[i]).set(0f, 0f, 0f, 0f);
+            VENT_AGES[i] = -1.0e6f;
+        }
+        shader.safeGetUniform("VentAgeA").set(VENT_AGES[0], VENT_AGES[1], VENT_AGES[2], VENT_AGES[3]);
+        shader.safeGetUniform("VentAgeB").set(VENT_AGES[4], VENT_AGES[5], VENT_AGES[6], VENT_AGES[7]);
+        shader.safeGetUniform("VentAgeC").set(VENT_AGES[8], VENT_AGES[9], VENT_AGES[10], VENT_AGES[11]);
+        shader.safeGetUniform("OpenVents").set(open);
+        shader.safeGetUniform("RingWide").set(ring == null ? 1f
+                : (float) (1 + CalderaScene.CLIMAX_WIDEN * CalderaScene.climax(ring, age)));
+    }
+
     private static float units(double blocks) {
         return (float) (blocks / unitBlocks);
     }
 
     /**
-     * The ash is marched at a share of the screen's width and height (half of each, a quarter of the pixels, at MEDIUM)
-     * into its own target, colour already multiplied by opacity; then laid over the scene, smoothed back up.
+     * The ash is marched at a share of the screen's width and height (two fifths of each, a sixth of the pixels, at
+     * MEDIUM) into its own target, colour already multiplied by opacity; then laid over the scene, smoothed back up.
      */
     private static void drawHalf(ShaderInstance shader, RenderTarget main, Quality quality) {
-        // The quality's share of the screen, and never wider than its most pixels: on a large screen the cost would
-        // grow with it.
-        double scale = Math.min(quality.share(), quality.maxWidth() / (double) main.width) * CloudBudget.scale();
-        int w = Math.max(1, (int) Math.round(main.width * scale)), h = Math.max(1, (int) Math.round(main.height * scale));
-        if (half == null || half.width != w || half.height != h) {
-            if (half != null) half.destroyBuffers();
-            half = new TextureTarget(w, h, false, Minecraft.ON_OSX);
-            halfFloat(half);
-            half.setFilterMode(GL11.GL_LINEAR);
-        }
+        ensureHalf(main, quality);
+        int w = half.width, h = half.height;
         shader.safeGetUniform("HalfSize").set((float) w, (float) h);
         half.bindWrite(true);
         GlStateManager._clearColor(0, 0, 0, 0);
@@ -835,6 +1254,23 @@ public final class ClientCalderaPreview {
             quad(shader, false);
         } finally {
             unbindNoise();
+        }
+    }
+
+    /**
+     * The ash's own picture at the size this frame wants: the quality's share of the screen, and never wider than its
+     * most pixels (on a large screen the cost would grow with it), times the budget's scale (CloudBudget).
+     */
+    private static void ensureHalf(RenderTarget main, Quality quality) {
+        // MEDIUM's old half of the screen, for pictures of the old beside the new (AshDebug 1048576).
+        double share = quality == MEDIUM && AshDebug.off(OLD_SIZE) ? 0.5 : quality.share();
+        double scale = Math.min(share, quality.maxWidth() / (double) main.width) * CloudBudget.scale();
+        int w = Math.max(1, (int) Math.round(main.width * scale)), h = Math.max(1, (int) Math.round(main.height * scale));
+        if (half == null || half.width != w || half.height != h) {
+            if (half != null) half.destroyBuffers();
+            half = new TextureTarget(w, h, false, Minecraft.ON_OSX);
+            halfFloat(half);
+            half.setFilterMode(GL11.GL_LINEAR);
         }
     }
 
@@ -882,9 +1318,9 @@ public final class ClientCalderaPreview {
     /** The noise cubes are not among the shader instance's samplers: bound and pointed at by hand. */
     private static void bindNoise(ShaderInstance shader) {
         GlStateManager._activeTexture(GL13.GL_TEXTURE0 + NOISE_UNIT);
-        GL11.glBindTexture(GL12.GL_TEXTURE_3D, noiseTexture);
+        GL11.glBindTexture(GL12.GL_TEXTURE_3D, ClientCloudNoise.noise());
         GlStateManager._activeTexture(GL13.GL_TEXTURE0 + DETAIL_UNIT);
-        GL11.glBindTexture(GL12.GL_TEXTURE_3D, detailTexture);
+        GL11.glBindTexture(GL12.GL_TEXTURE_3D, ClientCloudNoise.detail());
         GlStateManager._activeTexture(GL13.GL_TEXTURE0);
         ProgramManager.glUseProgram(shader.getId());
         int at = GL20.glGetUniformLocation(shader.getId(), "Noise");

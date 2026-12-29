@@ -164,7 +164,9 @@ public final class ClientAshSky {
             haze += (wantHaze - haze) * FOLLOW;
             if (Math.abs(wantHaze - haze) < 0.0005f) haze = wantHaze;
         }
-        float want = (float) Mth.clamp(Math.max(umbrella, thick), 0, 1), wantLayer = (float) Mth.clamp(thick, 0, 1);
+        // Before a great eruption, a little under the ash of its clearing column downwind (PrecursorPlume).
+        float before = PrecursorPlume.overhead(eye.x, eye.z);
+        float want = (float) Mth.clamp(Math.max(Math.max(umbrella, thick), before), 0, 1), wantLayer = (float) Mth.clamp(thick, 0, 1);
         float open = level.getBrightness(LightLayer.SKY, BlockPos.containing(eye)) / 15f;
         lastDarkness = darkness;
         lastLayer = layer;

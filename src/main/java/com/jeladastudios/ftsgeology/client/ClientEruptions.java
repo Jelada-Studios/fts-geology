@@ -47,7 +47,7 @@ public final class ClientEruptions {
     /** Two missed heartbeats and the eruption is taken to be over. */
     private static final int GRACE_TICKS = 90;
 
-    private record Active(EruptionPacket state, long expires, long heard) {
+    private record Active(EruptionPacket state, long expires, long heard, long rumbleFrom) {
         /** Ticks the eruption has gone on, from the last heartbeat and the time since. */
         int age(long now) {
             return state.age() + (int) Math.max(0, now - heard);
@@ -106,9 +106,51 @@ public final class ClientEruptions {
             Minecraft.getInstance().gui.getChat().addMessage(net.minecraft.network.chat.Component.translatable(
                     "message.fts_geology.eruption_settings_hint").withStyle(net.minecraft.ChatFormatting.GRAY));
         }
+        // A cloud may come: a volcano waking for a Plinian eruption (the server's scene, drawn whatever the settings),
+        // or one erupting with a column whose cloud may be drawn (cloudMayCome). The cloud's noise made now, before it
+        // is drawn (ClientCloudNoise).
+        if (p.plinian() && p.phase() != 0 || cloudMayCome(level, p)) {
+            ClientCloudNoise.prepare();
+        }
         if (p.phase() == 0) ACTIVE.remove(p.summit());
         // The core stops beating when its chunk falls out of the range blocks tick in: the eruption it told of goes on.
-        else ACTIVE.put(p.summit(), new Active(p, level.getGameTime() + Math.max(GRACE_TICKS, p.left()), level.getGameTime()));
+        else {
+            // When its rumbling was first heard, kept while it rumbles (the packet tells only that it does).
+            long now = level.getGameTime();
+            long rumbleFrom = p.phase() != 1 ? 0 : was != null && was.state().phase() == 1 ? was.rumbleFrom() : now;
+            ACTIVE.put(p.summit(), new Active(p, now + Math.max(GRACE_TICKS, p.left()), now, rumbleFrom));
+        }
+    }
+
+    /**
+     * A volcano waking for a great Plinian eruption, as PrecursorPlume draws the steam and ash over it: its summit, the
+     * wind over it, and how far its waking has gone on the unrest's scale (PrecursorSchedule.strato).
+     */
+    record Waking(BlockPos summit, float windX, float windZ, double progress) {}
+
+    /**
+     * The volcanoes heard waking for a Plinian eruption now, restless or rumbling: the ones the server's heartbeat
+     * tells of (within 1024 blocks), kept as long as the others are and dropped as their eruption begins.
+     */
+    static java.util.List<Waking> plinianWakings(long now) {
+        java.util.List<Waking> out = new java.util.ArrayList<>(2);
+        for (Active a : ACTIVE.values()) {
+            EruptionPacket p = a.state();
+            if (!p.plinian() || (p.phase() != 3 && p.phase() != 1) || now > a.expires()) continue;
+            double rumbled = p.phase() == 1 ? (now - a.rumbleFrom()) / (double) rumbleTicks() : 0;
+            double progress = com.jeladastudios.ftsgeology.volcano.preview.PrecursorSchedule.strato(p.phase(), p.unrest(), rumbled);
+            if (progress >= 0) out.add(new Waking(p.summit(), p.windX(), p.windZ(), progress));
+        }
+        return out;
+    }
+
+    /** How long a volcano rumbles before it erupts, ticks: the server's setting, which it sends its players. */
+    private static int rumbleTicks() {
+        try {
+            return Math.max(20, com.jeladastudios.ftsgeology.config.GeyserConfig.VOLCANO_RUMBLE_TICKS.get());
+        } catch (RuntimeException notLoaded) {
+            return 600;
+        }
     }
 
     /**
@@ -212,6 +254,32 @@ public final class ClientEruptions {
     private static final double SUMMIT_NEAR = 0.9;
     /** From what share of the particles' reach the cloud takes over an eruption drawn with particles. */
     static final double FAR_HANDOVER = 0.85;
+
+    /**
+     * From what share of the particles' reach the cloud's noise is made for an eruption drawn with particles: somewhat
+     * short of where the cloud takes over ({@link #FAR_HANDOVER}), so a viewer going away from it finds the noise made.
+     */
+    private static final double NOISE_HANDOVER = 0.7;
+
+    /**
+     * Whether this eruption's column may be drawn with the cloud, so that the cloud's noise is wanted: as
+     * {@link #nameSummit} picks them, with eruptionClouds on and a column to draw, near only with smallEruptionClouds
+     * on, and otherwise only where the far plane cuts the particles short and the viewer stands near where the cloud
+     * takes over. Where it never can (the particles reach as far as the cloud would be drawn), none is made: a cloud
+     * that does come later asks for the noise itself, in haste.
+     */
+    private static boolean cloudMayCome(ClientLevel level, EruptionPacket p) {
+        if (p.phase() != 2 || !ClientConfig.ERUPTION_CLOUDS.get()
+                || p.eruptionStyle() == com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) return false;
+        if (columnFull(level, p) < com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.SUMMIT_LEAST) return false;
+        if (ClientConfig.SMALL_ERUPTION_CLOUDS.get()) return true;
+        Minecraft mc = Minecraft.getInstance();
+        double drawn = Math.min(DRAW_RANGE, mc.gameRenderer.getDepthFar());
+        if (drawn >= DRAW_RANGE) return false;
+        Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
+        double d = Math.hypot(eye.x - (p.summit().getX() + 0.5), eye.z - (p.summit().getZ() + 0.5));
+        return d >= drawn * NOISE_HANDOVER;
+    }
 
     /**
      * The eruptions drawn with the big eruptions' cloud (ClientCalderaPreview.showSummit): the two nearest that are

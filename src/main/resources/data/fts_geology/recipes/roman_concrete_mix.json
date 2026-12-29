@@ -22,15 +22,7 @@
         "item": "minecraft:tuff"
       },
       {
-        "item": "fts_geology:pumice"
-      }
-    ],
-    [
-      {
-        "tag": "forge:gravel"
-      },
-      {
-        "item": "minecraft:tuff"
+        "item": "fts_geology:welded_tuff"
       },
       {
         "item": "fts_geology:pumice"
@@ -44,6 +36,9 @@
         "item": "minecraft:tuff"
       },
       {
+        "item": "fts_geology:welded_tuff"
+      },
+      {
         "item": "fts_geology:pumice"
       }
     ],
@@ -53,6 +48,23 @@
       },
       {
         "item": "minecraft:tuff"
+      },
+      {
+        "item": "fts_geology:welded_tuff"
+      },
+      {
+        "item": "fts_geology:pumice"
+      }
+    ],
+    [
+      {
+        "tag": "forge:gravel"
+      },
+      {
+        "item": "minecraft:tuff"
+      },
+      {
+        "item": "fts_geology:welded_tuff"
       },
       {
         "item": "fts_geology:pumice"

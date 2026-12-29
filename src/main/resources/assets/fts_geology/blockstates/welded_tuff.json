@@ -1,0 +1,21 @@
+{
+  "variants": {
+    "": [
+      {
+        "model": "fts_geology:block/welded_tuff"
+      },
+      {
+        "model": "fts_geology:block/welded_tuff",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/welded_tuff",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/welded_tuff",
+        "y": 270
+      }
+    ]
+  }
+}

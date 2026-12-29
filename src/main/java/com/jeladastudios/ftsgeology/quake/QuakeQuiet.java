@@ -62,6 +62,8 @@ public final class QuakeQuiet {
         final long radiusSq;
         /** The quake itself, for volcanoes deciding whether it set them off. */
         final double magnitude, ruptureLength;
+        /** Whether a volcano may take this quake for one that sets it off: not an experiment's (Experiments). */
+        boolean wakes = true;
         Phase phase = Phase.RUPTURING;
         /** Game time the grace period ends, and then the time the zone was released. */
         long graceEnds;
@@ -93,12 +95,20 @@ public final class QuakeQuiet {
 
     /** Opens a zone as a quake begins. Held until the ground and its debris are both still. */
     public static synchronized void open(ServerLevel level, BlockPos epicentre, double ruptureLength, double magnitude) {
+        open(level, epicentre, ruptureLength, magnitude, true);
+    }
+
+    /** As {@link #open(ServerLevel, BlockPos, double, double)}; with {@code wakes} false no volcano is set off by it. */
+    public static synchronized void open(ServerLevel level, BlockPos epicentre, double ruptureLength, double magnitude,
+                                         boolean wakes) {
         int radius = (int) Math.round(ruptureLength / 2.0) + MARGIN;
         // Never under the world's clock: a spring keeps the number it last answered with its world, and numbered from one
         // after a restart the quakes that followed were all taken for ones it had answered.
         nextSequence = Math.max(nextSequence, level.getGameTime());
-        ZONES.add(new Zone(nextSequence++, level.dimension(),
-                epicentre.getX(), epicentre.getZ(), radius, magnitude, ruptureLength));
+        Zone zone = new Zone(nextSequence++, level.dimension(),
+                epicentre.getX(), epicentre.getZ(), radius, magnitude, ruptureLength);
+        zone.wakes = wakes;
+        ZONES.add(zone);
     }
 
     /** A released quake as a volcano sees it: how strong, how far, and how far out it could set one off. */
@@ -112,7 +122,7 @@ public final class QuakeQuiet {
         Zone best = null;
         double bestD = 0.0;
         for (Zone zone : ZONES) {
-            if (zone.phase != Phase.RELEASED || !zone.dimension.equals(level.dimension())) continue;
+            if (zone.phase != Phase.RELEASED || !zone.wakes || !zone.dimension.equals(level.dimension())) continue;
             double d = Math.hypot(x - zone.x, z - zone.z);
             if (d > triggerReach(zone)) continue;
             if (best == null || zone.sequence > best.sequence) {

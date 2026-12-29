@@ -50,6 +50,11 @@ public final class RiverSpill {
         // Where an eruption boiled the rivers off, none is let out again.
         if (com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.boiled(level, pos.getX(), pos.getZ())) return;
         FluidState here = level.getFluidState(pos);
+        if (here.getType() instanceof RiverWaterFluid && !here.isSource() && !RiverWaterFluid.running(here)
+                && from.getY() < pos.getY()) {
+            curtainHole(level, pos, from);
+            return;
+        }
         if (!(here.getType() instanceof RiverWaterFluid) || !here.isSource()) return;
         // Only a river lets water out: a block of its water standing alone, pushed up out of the channel on top of
         // something put into it, is no river, and kept a spring of water running off it without end.
@@ -78,6 +83,31 @@ public final class RiverSpill {
         level.setBlock(from, run.createLegacyBlock(), Block.UPDATE_ALL);
         opened++;
     }
+
+    /** The most blocks of a fall's curtain laid again at once under a gap: the tallest curtain the generator hangs. */
+    static final int CURTAIN_MOST = 48;
+
+    /**
+     * A gap opened in the falling water hung down a step or a fall (the falling form that does not run): a block a player
+     * put into the curtain and took out again, or the curtain under it gone. Water falls on through it: the curtain's own
+     * block is laid in the gap and on down through whatever is open under it, as far as the tallest curtain reaches, so
+     * the fall comes down whole again. Laid without its neighbours told, so nothing else is set moving by it; it is the
+     * river's own water, which Flowing Fluids leaves alone.
+     */
+    private static void curtainHole(ServerLevel level, BlockPos pos, BlockPos from) {
+        if (from.getX() != pos.getX() || from.getZ() != pos.getZ()) return;
+        BlockState fall = level.getBlockState(pos);
+        BlockPos.MutableBlockPos at = from.mutable();
+        int laid = 0;
+        while (laid < CURTAIN_MOST && level.getBlockState(at).isAir()) {
+            level.setBlock(at, fall, Block.UPDATE_CLIENTS);
+            laid++;
+            at.move(Direction.DOWN);
+        }
+        if (laid > 0) curtains++;
+    }
+
+    private static long curtains;
 
     /**
      * Plain water that came onto a river's surface -- poured from a bucket, run there by another mod's counted water,
@@ -118,15 +148,15 @@ public final class RiverSpill {
     }
 
     public static String summary() {
-        return String.format(Locale.ROOT, "river spills: %d gaps the rivers ran out through, %d holes in a river closed, %d blocks of plain water taken off the rivers",
-                opened, refilled, absorbed);
+        return String.format(Locale.ROOT, "river spills: %d gaps the rivers ran out through, %d holes in a river closed, %d gaps in falling water closed, %d blocks of plain water taken off the rivers",
+                opened, refilled, curtains, absorbed);
     }
 
     public static boolean any() {
-        return opened + refilled + absorbed > 0;
+        return opened + refilled + curtains + absorbed > 0;
     }
 
     public static void clear() {
-        opened = refilled = absorbed = 0;
+        opened = refilled = curtains = absorbed = 0;
     }
 }

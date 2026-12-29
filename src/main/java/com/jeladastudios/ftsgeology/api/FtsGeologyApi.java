@@ -35,7 +35,10 @@ import java.util.Optional;
  * {@link ThunderHeardEvent} on the client when a peal of the mod's thunder is played. For a mod that runs the rivers'
  * water ({@link #registerHydraulics}): {@link RiverBlocksChangedEvent}, {@link FloodEvent}, {@link DroughtEvent}.</p>
  *
- * <p>Version 7 adds, on the client, a shelter from the rain for a mod whose roofs are no blocks of the world, a ship's
+ * <p>Version 8 adds, for a lesson, the nearest plate boundary as the ground shows it ({@link #nearestBoundary}) and
+ * starting a quake of a given kind along a given strike ({@link #startQuakeAlong}), and stopping the quakes of a level
+ * where they are ({@link #stopQuakes}).
+ * Version 7 adds, on the client, a shelter from the rain for a mod whose roofs are no blocks of the world, a ship's
  * decks ({@link Client#registerShelter}, {@link Client#invalidatePrecipitation}), and the same for the server
  * ({@link #registerRainRoof}).
  * Version 6 adds, for a lesson, the plates at a column ({@link #plates}), a quake's fault and rupture on
@@ -53,7 +56,7 @@ public final class FtsGeologyApi {
     private FtsGeologyApi() {}
 
     /** This API's version: raised when something is added, never when something is taken away. Ask {@code >= 3}. */
-    public static final int VERSION = 7;
+    public static final int VERSION = 8;
 
     /** Version of the additive magma reading API, independent of the existing API version constant. */
     public static final int MAGMA_FIELD_VERSION = 1;
@@ -809,14 +812,86 @@ public final class FtsGeologyApi {
                          double normalX, double normalZ, String plate, String neighbour, double plateVelX,
                          double plateVelZ, double convergence, double shear, boolean downGoing, double stress) {}
 
-    /** The plates at a column, the named mountains' faults among them; null outside the mod's world. Any thread. Since API 6. */
+    /**
+     * The plates at a column, as the ground shows the boundary: {@code distance}, {@code strike} and {@code normal} as
+     * the line lies in the world, and a named mountain's fault in place of the plates' line on the mountain's own
+     * ground (round 363; before, the plate model's straight direction, and a mountain's fault read kilometres past it).
+     * Null outside the mod's world. Any thread. Since API 6.
+     */
     public static Plates plates(ServerLevel level, int x, int z) {
         if (!isGeologyWorld(level)) return null;
-        var s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, x, z);
+        var s = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.sample(level, x, z);
         return new Plates(com.jeladastudios.ftsgeology.quake.Earthquake.faultName(s.boundaryType()), s.onFault(),
                 s.faultDistance(), s.faultStrikeX(), s.faultStrikeZ(), s.faultNormalX(), s.faultNormalZ(),
                 s.plateKind().isOceanic() ? "oceanic" : "continental", s.neighbourKind().isOceanic() ? "oceanic" : "continental",
                 s.plateVelX(), s.plateVelZ(), s.convergence(), s.shear(), s.downGoing(), s.stress());
+    }
+
+    /**
+     * The nearest plate boundary from a point, as the ground shows it, for a lesson that takes the class to a fault.
+     *
+     * @param boundary what it does: {@code subduction}, {@code collision}, {@code rift} or {@code transform}
+     * @param x        a point on its line, the one the walk across to it ended on
+     * @param distance blocks from the point asked about to that point
+     * @param strikeX  which way the line runs there, a unit vector
+     * @param bearing  the same as a compass bearing, degrees clockwise from north, 0 to 180
+     * @param landmark whether it is a named mountain's fault or belt
+     */
+    public record Boundary(String boundary, double x, double z, double distance, double strikeX, double strikeZ,
+                           double bearing, boolean landmark) {}
+
+    /**
+     * The nearest plate boundary from a point, within {@code reach} blocks, as the ground shows it: the line where it
+     * truly lies (the relief world bends its plates, and {@link Plates#normalX} is the unbent model's), and a named
+     * mountain's fault only on that mountain's own ground. Null outside the mod's world or where the line is further
+     * than {@code reach}. Any thread. Since API 8.
+     */
+    public static Boundary nearestBoundary(ServerLevel level, double x, double z, double reach) {
+        if (!isGeologyWorld(level)) return null;
+        var on = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.nearest(level, x, z, reach);
+        if (on == null) return null;
+        var r = on.reading();
+        return new Boundary(com.jeladastudios.ftsgeology.quake.Earthquake.faultName(r.type()), on.x(), on.z(), on.walked(),
+                r.strikeX(), r.strikeZ(), com.jeladastudios.ftsgeology.quake.RuptureLine.bearing(r.strikeX(), r.strikeZ()),
+                r.landmark());
+    }
+
+    /**
+     * Breaks a fault of a given kind at a place along a given strike ({@code strikeX, strikeZ}, a direction; east-west
+     * where it is none): {@code subduction}, {@code collision}, {@code rift} or {@code transform}, as
+     * {@link #startQuake(ServerLevel, BlockPos, String, double)} does with the strike of the plate model. For a lesson
+     * that has found its fault with {@link #nearestBoundary}. A magnitude of 0 or less rolls one for the kind; a depth
+     * of NaN rolls one too, otherwise kilometres (1 to 700). Server thread. Since API 8.
+     */
+    public static QuakeStart startQuakeAlong(ServerLevel level, BlockPos at, String fault, double magnitude, double depthKm,
+                                             double strikeX, double strikeZ) {
+        if (!com.jeladastudios.ftsgeology.config.GeyserConfig.QUAKES_ENABLED.get()) return new QuakeStart(false, "quakes_off", 0.0);
+        if (!com.jeladastudios.ftsgeology.quake.Earthquake.hasPlates(level)) return new QuakeStart(false, "no_plates", 0.0);
+        var type = com.jeladastudios.ftsgeology.quake.FixedQuake.fault(fault == null ? "" : fault);
+        if (type == null) return new QuakeStart(false, "none", 0.0);
+        double len = Math.hypot(strikeX, strikeZ);
+        double sx = len > 1e-9 ? strikeX / len : 1.0, sz = len > 1e-9 ? strikeZ / len : 0.0;
+        var s = com.jeladastudios.ftsgeology.tectonics.TectonicMap.sample(level, at.getX(), at.getZ());
+        double m = magnitude > 0 ? magnitude
+                : com.jeladastudios.ftsgeology.quake.Earthquake.rollMagnitude(type, Math.max(0.6, s.stress()), level.random);
+        if (!Double.isNaN(depthKm)) {
+            com.jeladastudios.ftsgeology.quake.Earthquake.depthOnce(Math.max(1.0, Math.min(700.0, depthKm)) * 1000.0);
+        }
+        try {
+            com.jeladastudios.ftsgeology.quake.Earthquake.trigger(level, at, type, m, sx, sz, true);
+        } finally {
+            if (!Double.isNaN(depthKm)) com.jeladastudios.ftsgeology.quake.Earthquake.depthOnce(Double.NaN);
+        }
+        return new QuakeStart(true, fault, m);
+    }
+
+    /**
+     * Stops the quakes of a level where they are, for a lesson that should not wait out a whole quake: the shaking, the
+     * walls coming down, the liquefied ground, the slides and the aftershocks end at once, and the ground a rupture has
+     * broken stays as it is, the rest of it never written. How many quakes were stopped. Server thread. Since API 8.
+     */
+    public static int stopQuakes(ServerLevel level) {
+        return com.jeladastudios.ftsgeology.quake.Earthquake.stop(level);
     }
 
     /**
@@ -826,7 +901,8 @@ public final class FtsGeologyApi {
      * @param sent      the tick the rupture front passes that point and sends its waves
      * @param pWave     the tick the P wave arrives: a short, quick jolt
      * @param sWave     the tick the S wave arrives: the strong shaking, which lasts {@code shaking} ticks
-     * @param intensity the shaking on the mod's own scale, soft ground and the rupture's way counted
+     * @param intensity the shaking on the mod's own scale, soft ground, the lie of the land (a hilltop shaken harder,
+     *                  since round 363) and the rupture's way counted
      * @param mercalli  the same as a Modified Mercalli class, 1 to 12
      * @param felt      whether it is felt there at all
      */
@@ -885,7 +961,7 @@ public final class FtsGeologyApi {
             default -> null;
         };
         if (type == null) return new QuakeStart(false, "none", 0.0);
-        var s = com.jeladastudios.ftsgeology.tectonics.TectonicMap.sample(level, at.getX(), at.getZ());
+        var s = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.sample(level, at.getX(), at.getZ());
         double sx = s.onFault() ? s.faultStrikeX() : 1.0, sz = s.onFault() ? s.faultStrikeZ() : 0.0;
         double m = magnitude > 0 ? magnitude
                 : com.jeladastudios.ftsgeology.quake.Earthquake.rollMagnitude(type, Math.max(0.6, s.stress()), level.random);

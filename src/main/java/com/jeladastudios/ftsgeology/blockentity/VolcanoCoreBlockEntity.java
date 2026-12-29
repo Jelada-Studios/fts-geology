@@ -155,6 +155,15 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
 
     public void setCraterRadius(int r) { this.craterR = Math.max(1, r); setChanged(); }
 
+    /** Its magnitude, 4 to 40: how big its eruptions are. */
+    public int magnitude() { return magnitude; }
+
+    /** The radius of its crater, blocks. */
+    public int craterRadius() { return craterR; }
+
+    /** What kind of volcano it is, or null for a core saved before its kind was kept. */
+    public com.jeladastudios.ftsgeology.volcano.VolcanoType volcanoKind() { return kind != null ? kind : type; }
+
     /** Sequence number of the last quake this volcano has already recharged for. */
     private long rechargedFor = Long.MIN_VALUE;
 
@@ -166,7 +175,8 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
      * at Cordon Caulle a day and a half later. Asked once per quake; if it takes, the quiet left is cut to minutes.
      */
     private void answerQuake(ServerLevel level, BlockPos pos) {
-        if (!GeyserConfig.QUAKE_TRIGGERS_ERUPTIONS.get()) return;
+        // An experiment's quakes are compared with each other: none of them sets a volcano off.
+        if (!GeyserConfig.QUAKE_TRIGGERS_ERUPTIONS.get() || GeyserConfig.EXPERIMENT_MODE.get()) return;
         com.jeladastudios.ftsgeology.quake.QuakeQuiet.Trigger q =
                 com.jeladastudios.ftsgeology.quake.QuakeQuiet.trigger(level, pos.getX(), pos.getZ());
         if (q == null || q.sequence() <= triggeredFor) return;
@@ -219,6 +229,13 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
     /** How far its waking has gone (0 to 1) and how many steam blasts it has thrown, for its signs (not saved). */
     private float unrest;
     private int blasts;
+
+    /**
+     * The length of a waking an operator asked for ({@code /geology volcano unrest}), ticks: its unrest runs over this
+     * instead of volcanoUnrestTicks, so the signs grow from nothing at the command to their full strength as it erupts.
+     * Zero for a volcano's own waking. Saved, so a restart half way through keeps the waking's pace; gone as it rumbles.
+     */
+    private int commandWindow;
 
     /** Ticks a waking for a Plinian eruption lasts (stratoPlinianUnrestMinutes). */
     private static int plinianUnrestTicks() {
@@ -665,6 +682,9 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
             holdGround(server, pos, 2);
             // Its crater's ground to those who watch it wake, so its smoke is hidden behind its rim (SummitGround.waking).
             com.jeladastudios.ftsgeology.volcano.SummitGround.waking(server, summit);
+        } else if (be.commandWindow > 0) {
+            // Woken by an operator with its signs switched off (volcanoUnrest): not restless, but its clock runs on.
+            holdGround(server, pos, 2);
         }
         if (!be.soilFiled) be.fileSoil(server);
 
@@ -705,6 +725,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 // A waking for a Plinian eruption goes on without it: lava taken from round the core does not hold it back.
                 if (!be.plinian && !hasLava(server, pos)) {
                     // Dead until it has lava again: a waking stops where it was, and its signs with it.
+                    be.commandWindow = 0;
                     if (be.restless) {
                         be.restless = false;
                         be.unrest = 0;
@@ -716,6 +737,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 // Eruptions switched off, or held back for a lesson: it sleeps on with its lazy smoke, its clock
                 // stopped, no swarm and no quake to wake it. Its crater still breathes gas, which volcanicGas governs.
                 if (!GeyserConfig.VOLCANO_ERUPTIONS.get() || com.jeladastudios.ftsgeology.quake.NaturalHazards.held()) {
+                    be.commandWindow = 0;
                     if (be.restless) {
                         be.restless = false;
                         be.unrest = 0;
@@ -731,7 +753,9 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 }
                 be.answerQuake(server, pos);
                 // The last minutes before it erupts: magma rising, a swarm under the mountain, the springs warming.
-                int window = com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.window(be.sealed);
+                // One an operator woke runs its waking over the time asked for (commandWindow).
+                int window = be.commandWindow > 0 ? be.commandWindow
+                        : com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.window(be.sealed);
                 // A waking for a Plinian eruption is long: its signs grow over minutes, not the ordinary few.
                 if (be.plinian) window = Math.max(window, plinianUnrestTicks());
                 double unrest = 0.0;
@@ -776,6 +800,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
                 if ((be.timer -= 20) <= 0) {
                     GeysersMod.LOGGER.debug("Volcano at {} begins to rumble", pos);
                     if (be.sealed) be.unseal(server, pos);
+                    be.commandWindow = 0;
                     be.phase = Phase.RUMBLING;
                     be.timer = GeyserConfig.VOLCANO_RUMBLE_TICKS.get();
                     be.broadcastEruption(server, summit);
@@ -915,6 +940,11 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
      * let run longer (volcanoLavaCoolSeconds), so a long flow's tongue is cooled too and not left molten past the sweep.
      */
     private int lavaReach() {
+        return lavaReach(magnitude);
+    }
+
+    /** {@link #lavaReach} for a volcano of this magnitude, blocks. */
+    public static int lavaReach(int magnitude) {
         int cool = GeyserConfig.VOLCANO_LAVA_COOL_SECONDS.get();
         return 20 + magnitude + 6 * Math.max(0, cool - 3);
     }
@@ -1010,6 +1040,7 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         if (fieldPending) tag.putBoolean(FIELD_PENDING, true);
         if (plinian) tag.putBoolean("Plinian", true);
         if (plinianDrawn) tag.putBoolean("PlinianDrawn", true);
+        if (commandWindow > 0) tag.putInt("CommandWindow", commandWindow);
     }
 
     @Override
@@ -1063,6 +1094,116 @@ public class VolcanoCoreBlockEntity extends BlockEntity {
         fieldPending = tag.getBoolean(FIELD_PENDING);
         plinian = tag.getBoolean("Plinian");
         plinianDrawn = tag.getBoolean("PlinianDrawn");
+        // Absent on a core saved before the command, or with no commanded waking: its own waking's length.
+        commandWindow = Math.max(0, tag.getInt("CommandWindow"));
+    }
+
+    /** What an operator's command to a volcano came to ({@code /geology volcano}). */
+    public enum Answer { DONE, ERUPTING, RUMBLING, COLD, UNFINISHED }
+
+    /**
+     * {@code /geology volcano erupt}: this volcano erupts at its next second. Asleep, it skips its quiet and its
+     * rumble (a sealed one's crater opening first, as it would); rumbling, its rumble is cut short. It erupts as its
+     * own rules have it: a large stratovolcano that has already drawn a Plinian eruption for this waking has that one,
+     * and none is drawn here. Refused for a volcano with no lava under it, as its own clock would stand still, and for
+     * a large volcano's marker still to finish its summit.
+     */
+    public Answer eruptNow(ServerLevel level) {
+        if (fieldPending) return Answer.UNFINISHED;
+        if (phase == Phase.ERUPTING) return Answer.ERUPTING;
+        if (phase == Phase.DORMANT) {
+            if (!plinian && !hasLava(level, worldPosition)) return Answer.COLD;
+            if (sealed) unseal(level, worldPosition);
+            phase = Phase.RUMBLING;
+        }
+        // The rumble's count runs out at its next second, and the eruption opens as it always does.
+        timer = 20;
+        commandWindow = 0;
+        setChanged();
+        // Its ground held ticking from now, as a rumbling core holds it each second: a core found in loaded ground
+        // beyond the simulation distance would otherwise wait for a player to come near.
+        holdGround(level, worldPosition, 2);
+        broadcastEruption(level, worldPosition.above());
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano at {} made to erupt by command", worldPosition);
+        return Answer.DONE;
+    }
+
+    /**
+     * {@code /geology volcano unrest <minutes>}: its waking begins now and the eruption comes {@code ticks} from now,
+     * the rumble at the end included (VolcanoClock.unrestTimer). The swarm, the warming springs and the steam blasts
+     * are its own, drawn out or hurried to the time asked for. Its Plinian draw is made here, as the waking begins, by
+     * the rules of a waking of its own: a large stratovolcano may draw one, and then wakes for as long as such a waking
+     * lasts ({@link #ticksToEruption} tells the time it keeps). With the signs switched off (volcanoUnrest) none is
+     * drawn, as none is then for a waking of its own, and it erupts at the time asked for.
+     */
+    public Answer unrestFor(ServerLevel level, int ticks) {
+        if (fieldPending) return Answer.UNFINISHED;
+        if (phase == Phase.ERUPTING) return Answer.ERUPTING;
+        if (phase == Phase.RUMBLING) return Answer.RUMBLING;
+        if (!plinian && !hasLava(level, worldPosition)) return Answer.COLD;
+        int t = com.jeladastudios.ftsgeology.volcano.VolcanoClock.unrestTimer(ticks, GeyserConfig.VOLCANO_RUMBLE_TICKS.get());
+        // A large stratovolcano's far clock let go first: taken up at its next second, it would put its own time back.
+        com.jeladastudios.ftsgeology.volcano.FarPlinian.forget(level, worldPosition);
+        timer = t;
+        commandWindow = t;
+        unrest = 0;
+        if (GeyserConfig.VOLCANO_UNREST.get() && !plinian && !plinianDrawn) {
+            plinianDrawn = true;
+            plinian = plinianDue(level, worldPosition.above());
+            // Its waking drawn out to a Plinian waking's own length, from now.
+            if (plinian) {
+                timer = Math.max(t, plinianUnrestTicks());
+                commandWindow = timer;
+            }
+        }
+        setChanged();
+        // Its ground held ticking from now, as a restless core holds it each second (see eruptNow).
+        holdGround(level, worldPosition, 2);
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano at {} made restless by command, eruption in about {} s",
+                worldPosition, ticksToEruption() / 20);
+        return Answer.DONE;
+    }
+
+    /** The phase it is in, for {@code /geology volcano status}. */
+    public Phase phase() {
+        return phase;
+    }
+
+    /** Whether its waking has begun: its swarm and its other signs under way, the eruption minutes off. */
+    public boolean isRestless() {
+        return phase == Phase.DORMANT && restless;
+    }
+
+    /** Whether this waking ends in a great Plinian eruption, drawn already. */
+    public boolean plinianComing() {
+        return plinian;
+    }
+
+    /** Whether it has no lava under it, so its clock stands still and it does not erupt. */
+    public boolean cold(ServerLevel level) {
+        return phase == Phase.DORMANT && !plinian && !hasLava(level, worldPosition);
+    }
+
+    /** Ticks until it erupts by its own clock, while its chunk ticks; none while it erupts. */
+    public int ticksToEruption() {
+        return com.jeladastudios.ftsgeology.volcano.VolcanoClock.ticksToEruption(phase.ordinal(), timer,
+                GeyserConfig.VOLCANO_RUMBLE_TICKS.get());
+    }
+
+    /** Ticks its eruption still has to run; none unless it erupts. */
+    public int eruptionLeft() {
+        return phase == Phase.ERUPTING ? Math.max(0, timer) : 0;
+    }
+
+    /**
+     * The key of its kind under {@code volcano.fts_geology.kind.}, as {@code /geology find} names a site's: a rift's
+     * stratovolcano has its own. Null for a core saved before its kind was kept and whose shape says nothing.
+     */
+    public String kindKey() {
+        com.jeladastudios.ftsgeology.volcano.VolcanoType k = kind != null ? kind : type;
+        if (k == null) return null;
+        String t = k.name().toLowerCase(java.util.Locale.ROOT);
+        return rift && k == com.jeladastudios.ftsgeology.volcano.VolcanoType.STRATOVOLCANO ? t + "_rift" : t;
     }
 
     /**

@@ -86,14 +86,16 @@ public final class ClientConfigScreen extends Screen {
         y = toggle(ClientConfig.RIVER_FOAM, "riverFoam", x, y, w, h) + gap;
         y = toggle(ClientConfig.RIVER_FOAM_SHEET, "riverFoamSheet", x, y, w, h) + gap;
         y = toggle(ClientConfig.RIVER_DEBRIS, "riverDebris", x, y, w, h) + gap + 8;
-        // Storm clouds and the screen shake share a row, so the page keeps its height.
-        toggle(ClientConfig.STORM_CLOUDS, "stormClouds", x, y, 152, h);
-        slider("screenShake", x + 158, y, 152, (int) Math.round(ClientConfig.SCREEN_SHAKE.get() * 100), 100, "%", v -> {
+        // Two to a row, so the page keeps its height: what quakes and eruptions do to the player's screen, the shake and
+        // their lines (hazardMessages), then the sky's two.
+        slider("screenShake", x, y, 152, (int) Math.round(ClientConfig.SCREEN_SHAKE.get() * 100), 100, "%", v -> {
             ClientConfig.SCREEN_SHAKE.set(v / 100.0);
             ClientConfig.SPEC.save();
         });
+        toggle(ClientConfig.HAZARD_MESSAGES, "hazardMessages", x + 158, y, 152, h);
         y += gap;
-        y = toggle(ClientConfig.SHADER_OVERCAST, "shaderOvercast", x, y, w, h) + gap + 8;
+        toggle(ClientConfig.STORM_CLOUDS, "stormClouds", x, y, 152, h);
+        y = toggle(ClientConfig.SHADER_OVERCAST, "shaderOvercast", x + 158, y, 152, h) + gap + 8;
         // The three pages in one row, as the eruption page's ready settings are: a row of its own for the world's
         // settings put Done under the foot of a screen 240 high (it stood at height / 6 + 204).
         addRenderableWidget(Button.builder(Component.translatable(PREFIX + "eruptions"),
@@ -130,6 +132,7 @@ public final class ClientConfigScreen extends Screen {
                         ClientConfig.ERUPTION_CLOUD_QUALITY.set(preset.quality);
                         ClientConfig.ERUPTION_CLOUD_BUDGET.set(preset.budget);
                         ClientConfig.ERUPTION_DETAIL_DISTANCE.set(preset.detail);
+                        ClientConfig.ERUPTION_PRECURSOR.set(preset.precursor);
                         ClientConfig.SPEC.save();
                         rebuildWidgets();
                     })
@@ -138,7 +141,11 @@ public final class ClientConfigScreen extends Screen {
             addRenderableWidget(button);
         }
         y += gap + 8;
-        y = toggle(ClientConfig.ERUPTION_CLOUDS, "eruptionClouds", x, y, w, h) + gap;
+        // The cloud and what rises before a great eruption side by side: a row more put Done under the foot of a
+        // screen 240 high.
+        int half = (w - 4) / 2;
+        toggle(ClientConfig.ERUPTION_CLOUDS, "eruptionClouds", x, y, half, h);
+        y = toggle(ClientConfig.ERUPTION_PRECURSOR, "eruptionPrecursor", x + w - half, y, half, h) + gap;
         String smallKey = PREFIX + "smallEruptions";
         addRenderableWidget(CycleButton.<Boolean>builder(cloud ->
                         Component.translatable(smallKey + (cloud ? ".cloud" : ".particles")))

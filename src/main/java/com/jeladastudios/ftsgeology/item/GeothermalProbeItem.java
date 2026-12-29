@@ -62,9 +62,8 @@ public class GeothermalProbeItem extends Item {
         double hot = Math.max(fit.volcano(), Math.max(fit.geyser(), fit.hotSpring()));
         // A normal continent warms by about 25 degrees a kilometre down; over a plume or a magma body many times that.
         // Suitability runs past 1 in the best places, where it stops being a temperature: the gradient levels off.
-        double felt = hot <= 1.0 ? hot : 2.0 - 1.0 / hot;
         double unrest = com.jeladastudios.ftsgeology.volcano.VolcanoUnrest.near(level, new BlockPos(x, ground, z));
-        int gradient = (int) Math.round(25 + 125 * felt + 100 * unrest);
+        int gradient = com.jeladastudios.ftsgeology.panel.GeoMath.gradient(hot, unrest);
         int kmBlocks = (int) Math.round(1000.0 / com.jeladastudios.ftsgeology.tectonics.DepthScale.readingMetresPerBlock());
         out.add(Component.translatable("probe.fts_geology.header", gradient, 15 + gradient, kmBlocks)
                 .withStyle(ChatFormatting.GOLD));

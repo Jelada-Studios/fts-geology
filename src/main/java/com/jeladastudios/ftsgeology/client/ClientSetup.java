@@ -103,9 +103,25 @@ public final class ClientSetup {
             "key.fts_geology.eruption_settings", com.mojang.blaze3d.platform.InputConstants.UNKNOWN.getValue(),
             "key.categories.fts_geology");
 
+    /**
+     * Opens the live data panel (ClientLivePanel) and goes through its tabs, closing it after the last: F7, which neither
+     * vanilla nor its F3 combinations use, unless the player changes it.
+     */
+    public static final net.minecraft.client.KeyMapping LIVE_PANEL = new net.minecraft.client.KeyMapping(
+            "key.fts_geology.live_panel", net.minecraftforge.client.settings.KeyConflictContext.IN_GAME,
+            com.mojang.blaze3d.platform.InputConstants.Type.KEYSYM, org.lwjgl.glfw.GLFW.GLFW_KEY_F7,
+            "key.categories.fts_geology");
+
     @SubscribeEvent
     public static void registerKeys(net.minecraftforge.client.event.RegisterKeyMappingsEvent event) {
         event.register(ERUPTION_SETTINGS);
+        event.register(LIVE_PANEL);
+    }
+
+    /** The live data panel, over everything else on the screen, as the F3 screen is. */
+    @SubscribeEvent
+    public static void registerOverlays(net.minecraftforge.client.event.RegisterGuiOverlaysEvent event) {
+        event.registerAboveAll("live_panel", ClientLivePanel::render);
     }
 
     @SubscribeEvent

@@ -1,0 +1,25 @@
+{
+  "vertex": "fts_geology:caldera_blit",
+  "fragment": "fts_geology:caldera_under",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [
+    {
+      "name": "Cloud"
+    },
+    {
+      "name": "Scene"
+    },
+    {
+      "name": "Before"
+    },
+    {
+      "name": "SceneDepth"
+    },
+    {
+      "name": "NearDepth"
+    }
+  ],
+  "uniforms": []
+}

@@ -17,6 +17,7 @@ public final class ClientConfig {
     public static final ForgeConfigSpec.IntValue RELIEF_CLOUD_HEIGHT;
     public static final ForgeConfigSpec.DoubleValue RAIN_SLANT;
     public static final ForgeConfigSpec.DoubleValue SCREEN_SHAKE;
+    public static final ForgeConfigSpec.BooleanValue HAZARD_MESSAGES;
     public static final ForgeConfigSpec.BooleanValue RIVER_FOAM;
     public static final ForgeConfigSpec.BooleanValue RIVER_FOAM_SHEET;
     public static final ForgeConfigSpec.BooleanValue RIVER_DEBRIS;
@@ -27,6 +28,7 @@ public final class ClientConfig {
     public static final ForgeConfigSpec.BooleanValue ERUPTION_CLOUD_TIMINGS;
     public static final ForgeConfigSpec.DoubleValue ERUPTION_DETAIL_DISTANCE;
     public static final ForgeConfigSpec.BooleanValue SMALL_ERUPTION_CLOUDS;
+    public static final ForgeConfigSpec.BooleanValue ERUPTION_PRECURSOR;
     public static final ForgeConfigSpec.BooleanValue ERUPTION_HINT_SHOWN;
     public static final ForgeConfigSpec.IntValue SOUND_STREAMS;
     public static final ForgeConfigSpec.DoubleValue GEYSER_STEAM_DENSITY;
@@ -70,6 +72,13 @@ public final class ClientConfig {
                 .comment("How hard earthquakes, eruptions and their blasts shake the camera: 1 is the full shake, 0.5 half of it,",
                         "0 none, for anyone the swaying makes unwell. Only the camera: the ground still moves and things still fall.")
                 .defineInRange("screenShake", 1.0, 0.0, 1.0);
+        HAZARD_MESSAGES = b
+                .comment("Show the lines about earthquakes and volcanoes, over the hotbar and in the chat: the P and S waves",
+                        "and the early warning, a quake's size and place read off a seismograph, being woken by the shaking,",
+                        "a pyroclastic flow coming down, a great volcano waking, Yellowstone erupting and the volcanic",
+                        "winter. Off, they are hidden on this machine; the sounds, the shaking and the instruments' screens",
+                        "stay. What a command answers is always shown.")
+                .define("hazardMessages", true);
         b.pop();
         b.push("rivers");
         RIVER_FOAM = b
@@ -124,6 +133,11 @@ public final class ClientConfig {
                         "the particles faster, so it is off. Needs eruptionClouds on. Also on the settings screen",
                         "(Mods, FT's Geology, Config, Eruptions).")
                 .define("smallEruptionClouds", false);
+        ERUPTION_PRECURSOR = b
+                .comment("The steam and ash that rise over a volcano or Yellowstone in the hours before a great eruption: thin",
+                        "steam first, then grey bursts, then a growing column. Off: nothing shows until the eruption starts.",
+                        "Drawn with fewer puffs where eruptionDetailDistance is under 1 (half of them at 0.5).")
+                .define("eruptionPrecursor", true);
         ERUPTION_HINT_SHOWN = b
                 .comment("Whether the one line of chat telling where the eruption settings are has been shown, at the first",
                         "eruption seen. Set it to false to see it once more.")

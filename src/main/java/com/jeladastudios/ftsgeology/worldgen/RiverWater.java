@@ -63,6 +63,8 @@ public final class RiverWater {
     private static final int PLUG_DEEP = 12;
     /** The highest step down whose face is hung with falling water, in blocks. */
     private static final int CURTAIN_MAX = 16;
+    /** Curtains four blocks high or more: a river's fall (RIVER_FALLS), a lake's, a crack's; for the log only. */
+    private static final LongAdder FALL_CURTAINS = new LongAdder();
     /** The blocks at the top of the sea in a river's mouth that are the river's water. */
     private static final int MOUTH_TOP = 3;
     /** How far under the water ground in a river's mouth may stand and still be dug to the drawn floor (MOUTH_BEDS). */
@@ -248,6 +250,8 @@ public final class RiverWater {
                             && !com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.wet(x, z)) {
                         sides(level, at, x, z, sea - 1, water.setValue(RiverWaterFluid.FLOW, RiverWaterFluid.wayOf(a.fx(), a.fz())));
                     }
+                    // RIVER_BANKS: a bend's point bar is gravel and sand on its dry flat as it is under the water.
+                    if (!a.lake() && a.bankBar()) bar(level, at, x, z, w, (int) Math.floor(a.bank().lip()), w - sea);
                     continue;
                 }
                 boolean mouth = w <= sea;
@@ -363,13 +367,15 @@ public final class RiverWater {
                     level.setBlock(at, Blocks.ICE.defaultBlockState(), FLAGS);
                     ICED.increment();
                 }
-                if (here > 0) sediment(level, at, x, z, g, w - sea, a.lake(), a.halfWidth(), a.bedKind());
+                if (here > 0) sediment(level, at, x, z, g, w - sea, a.lake(), a.trendHalf(), a.bedKind());
                 if (a.isHead()) placed += spring(level, at, x, z, g, water);
             }
         }
         placed += easeLakeFloor(level, cp, at, water);
         placed += banks(level, cp, sea, at);
-        placed += curtains(level, cp, sea, at);
+        RiverNetwork.At[] own = new RiverNetwork.At[256];
+        placed += curtains(level, cp, sea, at, own);
+        placed += shoulders(level, cp, sea, at, own);
         placed += crackFalls(level, cp, sea, at);
         placed += walls(level, cp, sea, at);
         placed += lakeRims(level, cp, sea, at);
@@ -378,9 +384,9 @@ public final class RiverWater {
         if (CHUNKS.incrementAndGet() % 100 == 0) {
             com.jeladastudios.ftsgeology.util.Diagnostics.info("River water over {} chunks: {} columns in a channel, {} kept, {} of them wet, "
                             + "{} levelled, {} let go, {} springs, {} blocks, {} banks built up, {} left as cliffs, "
-                            + "{} lake columns iced, {} glacier columns, {} hollows stopped up, {} steps hung with falling water, {} lake shore columns taken down, {} lake necks filled, {} plants cleared off the water, {} lake floor columns eased, {} floors under the water dug to the drawn floor, {} sea floor columns by a mouth laid with sand, {} blocks of another mod's water taken back, {} estuary beds raised, {} blocks at the sides of a river at sea level made its own, {} river edges made bank over a drop, {} left, {} curtains trimmed, {} lake falls, {} lake edges made shore, {} left; {}; {}; {}",
+                            + "{} lake columns iced, {} glacier columns, {} hollows stopped up, {} steps hung with falling water ({} four or more high), {} lake shore columns taken down, {} lake necks filled, {} plants cleared off the water, {} lake floor columns eased, {} floors under the water dug to the drawn floor, {} sea floor columns by a mouth laid with sand, {} blocks of another mod's water taken back, {} estuary beds raised, {} blocks at the sides of a river at sea level made its own, {} river edges made bank over a drop, {} left, {} curtains trimmed, {} lake falls, {} lake edges made shore, {} left, {} dry point bar columns laid; {}; {}; {}",
                     CHUNKS.get(), CANDIDATES.sum(), KEPT.sum(), WET.sum(), LEVELLED.sum(), DROPPED.sum(),
-                    SPRINGS.sum(), BLOCKS.sum(), BANKED.sum(), CLIFFS.sum(), ICED.sum(), GLACIERS.sum(), PLUGGED.sum(), CURTAINS.sum(), SHORED.sum(), GAPS.sum(), REEDS.sum(), EASED.sum(), DEEPENED.sum(), SEA_FLOORS.sum(), RECLAIMED.sum(), RAISED.sum(), SIDES_TAKEN.sum(), WALLS.sum(), WALLS_LEFT.sum(), WALL_CURTAINS.sum(), SPILLS.sum(), RIMS.sum(), RIMS_LEFT.sum(),
+                    SPRINGS.sum(), BLOCKS.sum(), BANKED.sum(), CLIFFS.sum(), ICED.sum(), GLACIERS.sum(), PLUGGED.sum(), CURTAINS.sum(), FALL_CURTAINS.sum(), SHORED.sum(), GAPS.sum(), REEDS.sum(), EASED.sum(), DEEPENED.sum(), SEA_FLOORS.sum(), RECLAIMED.sum(), RAISED.sum(), SIDES_TAKEN.sum(), WALLS.sum(), WALLS_LEFT.sum(), WALL_CURTAINS.sum(), SPILLS.sum(), RIMS.sum(), RIMS_LEFT.sum(), BARS.sum(),
                     RiverNetwork.summary(), GeologyChunkGenerator.summary(), SnowCover.summary() + "; " + SnowLineSpawns.summary() + "; " + KarstCaves.summary() + "; " + Dolines.summary());
         }
         return placed;
@@ -443,7 +449,11 @@ public final class RiverWater {
      * river network alone, so a column can tell what its neighbour in the next chunk will hold without reading it.
      */
     private static int waterTop(int x, int z, int sea) {
-        RiverNetwork.At a = RiverNetwork.at(x, z);
+        return waterTop(RiverNetwork.at(x, z), x, z, sea);
+    }
+
+    /** {@link #waterTop(int, int, int)} with the network's answer for the column already in hand. */
+    private static int waterTop(RiverNetwork.At a, int x, int z, int sea) {
         if (a.distance() == Double.MAX_VALUE || a.sunk()) return Integer.MIN_VALUE;
         if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackGap(x, z, a)) return Integer.MIN_VALUE;
         int w = (int) Math.floor(a.water());
@@ -482,14 +492,16 @@ public final class RiverWater {
      * edge over the river leaving it stood as a sheet of water with nothing falling from it. The neighbour's water is
      * read off the network, so the next chunk need not be built.
      */
-    private static int curtains(WorldGenLevel level, ChunkPos cp, int sea, BlockPos.MutableBlockPos at) {
+    private static int curtains(WorldGenLevel level, ChunkPos cp, int sea, BlockPos.MutableBlockPos at, RiverNetwork.At[] own) {
         BlockState falling = ModBlocks.RIVER_WATER.get().defaultBlockState().setValue(LiquidBlock.LEVEL, 8);
         BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
         int placed = 0;
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int x = cp.getMinBlockX() + dx, z = cp.getMinBlockZ() + dz;
-                int w = waterTop(x, z, sea);
+                RiverNetwork.At here = RiverNetwork.at(x, z);
+                own[dx * 16 + dz] = here;
+                int w = waterTop(here, x, z, sea);
                 if (w == Integer.MIN_VALUE || !level.getBlockState(at.set(x, w, z)).is(ModBlocks.RIVER_WATER.get())) continue;
                 int top = w;
                 int[] from = null;
@@ -521,8 +533,7 @@ public final class RiverWater {
                 if (top <= w) continue;
                 // Falling the way the water comes over the step: from the higher water beside, down into this column. Drawn
                 // the way the river runs instead, a curtain where a river met a lake higher than itself ran up the fall.
-                RiverNetwork.At a = RiverNetwork.at(x, z);
-                int way = from != null ? RiverWaterFluid.wayOf(-from[0], -from[1]) : RiverWaterFluid.wayOf(a.fx(), a.fz());
+                int way = from != null ? RiverWaterFluid.wayOf(-from[0], -from[1]) : RiverWaterFluid.wayOf(here.fx(), here.fz());
                 BlockState fall = falling.setValue(RiverWaterFluid.FLOW, way);
                 int laid = 0;
                 for (int y = w + 1; y <= top; y++) {
@@ -531,6 +542,7 @@ public final class RiverWater {
                     laid++;
                 }
                 if (laid > 0) CURTAINS.increment();
+                if (laid >= 4) FALL_CURTAINS.increment();
                 if (laid > 0 && spill) SPILLS.increment();
                 placed += laid;
             }
@@ -701,6 +713,71 @@ public final class RiverWater {
         return placed;
     }
 
+    /**
+     * RIVER_FALLS (round 316): the dry ground beside a curtain of falling water built up to the curtain's top, a shoulder
+     * of the step's own rock. A fall's lip may lie anywhere along its length, and where the valley floor beside the pool
+     * stands no higher than the pool, the curtain hung down the lip's row stood two to six blocks over the dry ground at
+     * its side, water in the open. Worked out for this chunk's own dry columns, the curtain beside them read off the
+     * network as {@link #curtains} lays it, so the columns either side of a chunk's edge agree whichever is built first.
+     * The relief world only.
+     */
+    private static int shoulders(WorldGenLevel level, ChunkPos cp, int sea, BlockPos.MutableBlockPos at, RiverNetwork.At[] own) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief() || !WorldgenRevision.has(WorldgenRevision.RIVER_FALLS)) return 0;
+        int placed = 0;
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int x = cp.getMinBlockX() + dx, z = cp.getMinBlockZ() + dz;
+                RiverNetwork.At a = own[dx * 16 + dz];
+                // Only a column close by a river's water: the rest are never beside a curtain.
+                if (a == null || a.distance() == Double.MAX_VALUE || a.distance() > a.halfWidth() * 1.5 + SHOULDER_NEAR) continue;
+                if (waterTop(a, x, z, sea) != Integer.MIN_VALUE) continue;
+                // The highest curtain on a side of this column: a river column beside it whose own neighbour stands higher.
+                int hang = Integer.MIN_VALUE;
+                for (int[] d : SIDES) {
+                    int cx = x + d[0], cz = z + d[1];
+                    int wc = waterTop(cx, cz, sea);
+                    if (wc == Integer.MIN_VALUE) continue;
+                    int top = wc;
+                    for (int[] e : SIDES) {
+                        if (cx + e[0] == x && cz + e[1] == z) continue;
+                        top = Math.max(top, waterTop(cx + e[0], cz + e[1], sea));
+                    }
+                    top = Math.min(top, wc + SPILL_MAX);
+                    if (top - wc >= WALL_DROP) hang = Math.max(hang, top);
+                }
+                if (hang == Integer.MIN_VALUE) continue;
+                // This column's ground, under plants and snow; a tree or anything else standing on it is left alone.
+                int g = level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z) - 1;
+                BlockState ground = Blocks.AIR.defaultBlockState();
+                for (; g > level.getMinBuildHeight(); g--) {
+                    ground = level.getBlockState(at.set(x, g, z));
+                    if (ground.isAir() || TerrainProbe.isVegetation(ground) || ground.is(Blocks.SNOW)) continue;
+                    break;
+                }
+                if (hang - g < WALL_DROP || !ground.isSolidRender(level, at.set(x, g, z)) || TerrainProbe.isTreePart(ground)) continue;
+                BlockState fill = ground.is(Blocks.GRASS_BLOCK) || ground.is(Blocks.MYCELIUM) || ground.is(Blocks.PODZOL)
+                        ? Blocks.DIRT.defaultBlockState() : ground;
+                int laid = 0;
+                for (int y = g + 1; y <= hang; y++) {
+                    BlockState was = level.getBlockState(at.set(x, y, z));
+                    if (!was.isAir() && !TerrainProbe.isVegetation(was) && !was.is(Blocks.SNOW)) break;
+                    level.setBlock(at, y == hang ? ground : fill, FLAGS);
+                    laid++;
+                }
+                if (laid > 0) {
+                    if (fill != ground) level.setBlock(at.set(x, g, z), fill, FLAGS);
+                    SHOULDERS.increment();
+                }
+                placed += laid;
+            }
+        }
+        return placed;
+    }
+
+    private static final LongAdder SHOULDERS = new LongAdder();
+    /** How far past a river's widened edge a dry column is looked at for a curtain beside it, blocks. */
+    private static final double SHOULDER_NEAR = 4.0;
+
     /** How far the river's water may stand over the column beside it, not the river's, before it is a wall (RIVER_WALLS). */
     private static final int WALL_DROP = 2;
     /** The deepest water a column is made bank through: deeper than that it is not a river's edge. */
@@ -752,6 +829,10 @@ public final class RiverWater {
             }
         }
         if (!any) return 0;
+        // RIVER_FALLS: beside a fall's lip the plunge pool's piece reaches under the upper water's edge, where the ground
+        // beside stands over the pool's water: dry ground, not a step of the river's, and the upper water stood over it.
+        boolean falls = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
+                && WorldgenRevision.has(WorldgenRevision.RIVER_FALLS);
         int placed = 0;
         for (int i = 0; i < 18; i++) {
             for (int j = 0; j < 18; j++) {
@@ -765,8 +846,10 @@ public final class RiverWater {
                     if (qi < 0 || qj < 0 || qi >= 18 || qj >= 18 || kind[qi * 18 + qj] != 2) continue;
                     if (!inside && (qi < 1 || qi > 16 || qj < 1 || qj > 16)) continue;
                     if (t - top[qi * 18 + qj] < WALL_DROP) continue;
-                    // A column of the river's own is a step, hung with falling water, or a bank made before.
-                    if (waterTop(x0 + qi, z0 + qj, sea) != Integer.MIN_VALUE) continue;
+                    // A column of the river's own is a step, hung with falling water, or a bank made before; since
+                    // RIVER_FALLS not where its own water lies under its ground (see above).
+                    int nw = waterTop(x0 + qi, z0 + qj, sea);
+                    if (nw != Integer.MIN_VALUE && !(falls && nw < top[qi * 18 + qj])) continue;
                     wall = true;
                 }
                 if (!wall) continue;
@@ -1119,6 +1202,52 @@ public final class RiverWater {
             level.setBlock(at.set(x, y, z), put, FLAGS);
         }
     }
+
+    /**
+     * The dry flat of a bend's point bar (RIVER_BANKS, BankProfile): its top laid with gravel, or near the sea sand with
+     * gravel in patches ({@link BankProfile#barSand}), two blocks deep, and the plants on it cleared, where its ground
+     * and the bar's lip (its block {@code lipY}) stand level with the river's own top block of water {@code w}. A column a
+     * block over the water is the bank rising behind the bar, or a lip held up by higher water close by, and keeps its
+     * ground: laid too, its gravel or sand showed on the riser through the snow, a block at a time. Only this column of
+     * this chunk is read or changed. Snow lying on it stays, and a top of anything but soil, sand, gravel, bare rock or an
+     * ore is left as it is.
+     */
+    private static void bar(WorldGenLevel level, BlockPos.MutableBlockPos at, int x, int z, int w, int lipY, int overSea) {
+        int g = TerrainProbe.groundY(level, x, z);
+        if (g == Integer.MIN_VALUE || g != w || lipY != w) return;
+        BlockState lay = com.jeladastudios.ftsgeology.hydrology.BankProfile.barSand(overSea, ValueNoise.noise(x, z, 5.0))
+                ? Blocks.SAND.defaultBlockState() : Blocks.GRAVEL.defaultBlockState();
+        int deep = 2;
+        boolean laid = false;
+        for (int y = g; y > g - deep; y--) {
+            BlockState was = level.getBlockState(at.set(x, y, z));
+            boolean ore = was.is(net.minecraftforge.common.Tags.Blocks.ORES) || looksLikeOre(was);
+            if (!was.is(BlockTags.DIRT) && !was.is(BlockTags.SAND) && !was.is(Blocks.GRAVEL)
+                    && !was.is(BlockTags.BASE_STONE_OVERWORLD) && !ore) break;
+            if (EruptionHandler.isPlayerPlaced(was)) break;
+            // Sand and gravel fall: never over a hole.
+            if (!level.getBlockState(at.set(x, y - 1, z)).isSolidRender(level, at)) break;
+            level.setBlock(at.set(x, y, z), lay, FLAGS);
+            laid = true;
+        }
+        if (!laid) return;
+        clearBarPlants(level, at, x, g + 1, z);
+        BARS.increment();
+    }
+
+    /**
+     * Clears the plants standing on a point bar from {@code y} up, as {@link #clearPlants} does, but a snow layer lying
+     * on the bar stays: in a snowy valley the snow lies to the water's edge, on the gravel as on the grass.
+     */
+    private static void clearBarPlants(WorldGenLevel level, BlockPos.MutableBlockPos at, int x, int y, int z) {
+        for (int k = y; k < y + 3; k++) {
+            BlockState s = level.getBlockState(at.set(x, k, z));
+            if (s.isAir() || s.is(Blocks.SNOW) || !TerrainProbe.isVegetation(s) || EruptionHandler.isPlayerPlaced(s)) return;
+            level.setBlock(at, Blocks.AIR.defaultBlockState(), FLAGS);
+        }
+    }
+
+    private static final LongAdder BARS = new LongAdder();
 
     /**
      * An ore block of a mod that leaves it out of {@code forge:ores}: by its name. In a pack, other mods' ores stood bare

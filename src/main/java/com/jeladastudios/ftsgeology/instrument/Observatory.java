@@ -70,7 +70,7 @@ public final class Observatory {
     /** The plate's motion in millimetres a year and its bearing, and how far a restless volcano has lifted the ground, in cm. */
     public static double[] gps(ServerLevel level, BlockPos pos) {
         // The same plate and the same reading as the fault compass: centimetres a year, here in millimetres.
-        com.jeladastudios.ftsgeology.tectonics.PlateSample s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, pos.getX(), pos.getZ());
+        com.jeladastudios.ftsgeology.tectonics.PlateSample s = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.plates(level, pos.getX(), pos.getZ());
         double mm = s.plateSpeed() * com.jeladastudios.ftsgeology.tectonics.PlateSample.CM_PER_YEAR * 10.0;
         double bearing = s.plateBearing();
         VolcanoUnrest.Restless r = VolcanoUnrest.nearest(level, pos.getX(), pos.getZ());

@@ -52,6 +52,17 @@ public class GeologyFeature extends Feature<NoneFeatureConfiguration> {
         int placed = 0, ore = 0;
         try {
             if (!GeyserConfig.GEOLOGY_AT_GENERATION.get()) return false;
+            // Yellowstone's ash beds (ASH_BEDS) first, in the plain country rock: the ore bodies, tubes, karst,
+            // structures, geodes and features that come after are written over them, not turned (the mod's own ore bodies
+            // take them as host rock, OreGenesis.isOreHost; the game's and other mods' ore features do not, as the beds
+            // are not in stone_ore_replaceables). A large volcano's beds come with its mountain (VolcanoFieldFeature).
+            long ta = System.nanoTime();
+            try {
+                com.jeladastudios.ftsgeology.worldgen.relief.AshBeds.layYellowstone(level, cp);
+            } catch (RuntimeException e) {
+                GeysersMod.LOGGER.warn("Ash beds failed for chunk {}: {}", cp, e.toString());
+            }
+            GenCost.add(GenCost.ASH, System.nanoTime() - ta);
             long t0 = System.nanoTime();
             DeepStructure.Report report = new DeepStructure.Report();
             // In the mod's own world type the rock went down with the ground (LithologyRule); this is for worlds made

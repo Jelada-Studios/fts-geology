@@ -44,6 +44,12 @@ import java.util.concurrent.atomic.LongAdder;
  * <p>Only on natural ground: a slope a player or a village built on is left to {@link ShakingDamage}. Only away from
  * water, so a slide does not dam a river in a way nothing ever clears. The steeper, the harder shaken and the wetter
  * the slope, the likelier; once a slope goes, the ground round it on the same slope goes with it.</p>
+ *
+ * <p>A slope high on a hill is shaken harder than one at its foot: the shaking each slope is read at has the hilltop
+ * term in it ({@link SiteResponse#topography} at the slope itself, from the ground loaded round it, never a chunk loaded
+ * for it), so ridges and crests let go first, as they do in real quakes. The soft ground's own term is left out here:
+ * a slide is the loose cover giving way, already counted by how wet the slope is, and the sinking of soaked ground is
+ * {@link Liquefaction}'s, which has no hilltop term either.</p>
  */
 @Mod.EventBusSubscriber(modid = GeysersMod.MODID)
 public final class Landslides {
@@ -162,8 +168,18 @@ public final class Landslides {
     /** Ticks for the earth thrown down a slope to come to rest. */
     private static final int SETTLE = 100;
 
+    /**
+     * How far from the fault slopes are looked over: out to where the shaking, with the most a hilltop can add, still
+     * reaches the onset of slides. With {@code topographicAmplification} off the hill adds nothing and the ring is the
+     * chunk's own onset distance, as it always was.
+     */
     static double reach(double magnitude) {
-        return Math.min(GeyserConfig.QUAKE_DAMAGE_RANGE.get(), Math.max(0.0, FeltShaking.distanceFor(magnitude, ONSET)));
+        return Math.min(GeyserConfig.QUAKE_DAMAGE_RANGE.get(), Math.max(0.0, FeltShaking.distanceFor(magnitude, ONSET - mostHill())));
+    }
+
+    /** The most the hilltop term can add to a slope's shaking, in intensity: 0 with {@code topographicAmplification} off. */
+    private static double mostHill() {
+        return SiteResponse.topographyMercalli(Topography.FULL) / ShakingMeasures.MMI_PER_INTENSITY;
     }
 
     public static void start(ServerLevel level, BlockPos epicentre, List<QuakePlanner.TracePoint> trace,
@@ -231,13 +247,13 @@ public final class Landslides {
         double[] far = new double[1];
         QuakePlanner.TracePoint at = FeltShaking.nearest(job.trace(), cp.getMiddleBlockX(), cp.getMiddleBlockZ(), far);
         double intensity = FeltShaking.intensity(job.magnitude(), far[0], job.depthMetres());
-        if (intensity < ONSET) return;
-        double strength = intensity - ONSET;
+        // The most a hill can add: a chunk short of the onset by more than that has no slope that goes.
+        double mostHill = mostHill();
+        if (strength(intensity, mostHill) < 0) return;
         long now = level.getGameTime();
         long arrives = Math.max(now, job.startAt()) + FeltShaking.ruptureDelay(job.epicentre(), at)
                 + FeltShaking.travelTicks(far[0], job.depthMetres(), SeismicWave.VS);
         int lasts = Math.max(20, FeltShaking.durationTicks(job.magnitude(), far[0]));
-        int radius = Math.min(6, 2 + (int) Math.round(strength * 1.5));
         LongSet placed = PlayerBuilt.inChunk(level, cp.x, cp.z);
         List<BoundingBox> built = ShakingDamage.structureBoxes(level, chunk, level.getMinBuildHeight());
         int here = 0;
@@ -260,6 +276,10 @@ public final class Landslides {
                 if (down == null || drop < STEEP) continue;
                 if (cover(level, x, top, z) == 0 || built(placed, built, x, top, z) || nearWater(level, x, top, z)
                         || QuakeShelters.coversColumn(level, x, z, SHELTER_CLEAR) || Isolation.coversColumn(level, x, z, SHELTER_CLEAR)) continue;
+                // The shaking at this slope: the chunk's, and more high on a hill. Read only for the slopes still in
+                // the running, so the ground round is read for a few columns of a chunk, not all of them.
+                double strength = strength(intensity, mostHill > 0 ? SiteResponse.topography(level, x, z) : 0.0);
+                if (strength < 0) continue;
                 // Steeper and harder shaken, likelier; a wet slope likelier still.
                 double chance = 0.04 * (strength + 0.5) * Math.min(3.0, drop / (double) STEEP);
                 int table = com.jeladastudios.ftsgeology.hydrology.WaterTable.tableYBefore(level, x, z, scanDeadline);
@@ -268,10 +288,20 @@ public final class Landslides {
                 if (level.random.nextDouble() >= chance) continue;
                 if (job.counts()[0]++ >= MOST) return;
                 here++;
+                int radius = Math.min(6, 2 + (int) Math.round(strength * 1.5));
                 DUE.add(new Slide(level.dimension(), new BlockPos(x, top, z), down, radius,
                         arrives + level.random.nextInt(lasts), job.counts(), false));
             }
         }
+    }
+
+    /**
+     * How far past the onset of slides a slope is shaken, in intensity: the chunk's shaking and the hilltop term at the
+     * slope ({@link SiteResponse#topography}, 0 on flat ground and in a hollow), less {@link #ONSET}. Below zero, the
+     * slope holds.
+     */
+    static double strength(double intensity, double hilltop) {
+        return intensity + Math.max(0.0, hilltop) - ONSET;
     }
 
     /** How many blocks of loose cover a column has at its top: soil, scree, sand, snow. */
@@ -435,6 +465,11 @@ public final class Landslides {
         }
         BlockPos at = new BlockPos(x, y + 1, z);
         if (com.jeladastudios.ftsgeology.util.Loaded.around(level, at) && level.getBlockState(at).canBeReplaced()) level.setBlock(at, block, Block.UPDATE_ALL);
+    }
+
+    /** Whether a slope is still to be worked out or to come down: an experiment waits for it. */
+    public static boolean busy() {
+        return !JOBS.isEmpty() || !DUE.isEmpty();
     }
 
     public static String summary() {

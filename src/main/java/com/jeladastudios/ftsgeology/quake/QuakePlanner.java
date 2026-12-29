@@ -126,6 +126,11 @@ public final class QuakePlanner {
      * Walks the boundary out from the epicentre in both directions, following its curve. Stops early
      * where the fault stops being the same kind of fault, or fades out - so a rupture naturally ends
      * at a triple junction instead of ploughing on across a neighbouring plate.
+     *
+     * <p>The boundary is read as the ground shows it ({@code ShownBoundary}, round 363): the plate model's own
+     * direction is the straight one of the bent coordinates the relief world reads its plates on, up to fifty-odd
+     * degrees off the line as it lies, and a rupture that followed it walked off the line into the plate. A natural
+     * rupture is also turned back towards the line where it has drifted from it ({@link #steer}).</p>
      */
     public static List<TracePoint> traceFault(ServerLevel level, BlockPos epicentre,
                                               FaultType type, double magnitude,
@@ -177,15 +182,17 @@ public final class QuakePlanner {
             double px = x, pz = z;
             x += sx * TRACE_STEP * sign;
             z += sz * TRACE_STEP * sign;
-            PlateSample s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, (int) Math.round(x), (int) Math.round(z));
+            int rx = (int) Math.round(x), rz = (int) Math.round(z);
             // A rift breaks along its valley's axis, the line its young basalt is laid on, not along the plates' line,
-            // which the valley's warp carries off it.
+            // which the valley's warp carries off it. There the step takes its way from the axis, so only the kind and
+            // the stress are read (one plate reading, not the five of the line's direction).
             if (type == FaultType.DIVERGENT) {
                 double[] on = onRiftAxis(level.getSeed(), x, z);
                 if (on != null) {
+                    PlateSample rs = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.plates(level, rx, rz);
                     x = on[0];
                     z = on[1];
-                    if (!forced && (s.faultType() != type || s.stress() <= 0.02)) break;
+                    if (!forced && (rs.faultType() != type || rs.stress() <= 0.02)) break;
                     double nsx = (x - px) * sign, nsz = (z - pz) * sign, nlen = Math.hypot(nsx, nsz);
                     if (nlen > 1.0e-6 && nsx * sx + nsz * sz > 0) {
                         sx = nsx / nlen;
@@ -194,18 +201,42 @@ public final class QuakePlanner {
                     continue;
                 }
             }
+            com.jeladastudios.ftsgeology.tectonics.ShownBoundary.Reading shown =
+                    com.jeladastudios.ftsgeology.tectonics.ShownBoundary.at(level, rx, rz);
+            PlateSample s = shown.sample();
             // A natural rupture ends where the boundary changes kind. A forced one (the command)
             // keeps going so a style can be shown anywhere.
             if (!forced && (s.faultType() != type || s.stress() <= 0.02)) break;
             if (forced && s.faultType() != type) continue;   // keep the current strike and carry on
 
-            double nsx = s.faultStrikeX(), nsz = s.faultStrikeZ();
+            double nsx = shown.strikeX(), nsz = shown.strikeZ();
             // The strike is a line, not an arrow: flip it if it points back the way we came.
             if (nsx * sx + nsz * sz < 0) { nsx = -nsx; nsz = -nsz; }
+            // A natural rupture keeps to the line; a forced one only takes its way. The step goes against the strike on
+            // the way back ({@code sign}), so the pull towards the line is turned with it.
+            if (!forced) {
+                double[] t = steer(nsx, nsz, shown.normalX() * sign, shown.normalZ() * sign, shown.distance(), TRACE_STEP);
+                nsx = t[0];
+                nsz = t[1];
+            }
             double nlen = Math.sqrt(nsx * nsx + nsz * nsz);
             if (nlen > 1.0e-6) { sx = nsx / nlen; sz = nsz / nlen; }
         }
         return pts;
+    }
+
+    /**
+     * The way a rupture's next step goes: along the line ({@code strikeX, strikeZ}), turned towards it ({@code towardX,
+     * towardZ}, the way across to the line) by how far off it the trace stands, {@code off} blocks, at most half a step
+     * in a step: some twenty-seven degrees, so a trace that has drifted off a bend comes back over a few steps and one on
+     * the line goes straight along it. A unit vector. Pure.
+     */
+    static double[] steer(double strikeX, double strikeZ, double towardX, double towardZ, double off, double step) {
+        double pull = Math.max(0.0, Math.min(off, 0.5 * step)) / step;
+        double x = strikeX + towardX * pull, z = strikeZ + towardZ * pull;
+        double l = Math.hypot(x, z);
+        if (l < 1.0e-9) return new double[]{strikeX, strikeZ};
+        return new double[]{x / l, z / l};
     }
 
     /** How far from a rift's axis a point is still moved onto it, blocks. */

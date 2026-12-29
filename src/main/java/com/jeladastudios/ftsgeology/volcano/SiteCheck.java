@@ -181,8 +181,10 @@ final class SiteCheck {
                     double a = Math.PI * 2 * i / count + ring * 0.39;
                     var at = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(x + (int) Math.round(Math.cos(a) * r),
                             z + (int) Math.round(Math.sin(a) * r));
+                    // By the width the network laid (trendHalf): where a river's width wanders (RIVER_REACHES), the site
+                    // is the one it was.
                     if (at.distance() != Double.MAX_VALUE && !at.lake() && !at.sunk()
-                            && at.halfWidth() >= VolcanoGorge.CREEK_HALF && at.distance() - at.halfWidth() <= 45.0) found[0] = true;
+                            && at.trendHalf() >= VolcanoGorge.CREEK_HALF && at.distance() - at.trendHalf() <= 45.0) found[0] = true;
                 }
             }
         });

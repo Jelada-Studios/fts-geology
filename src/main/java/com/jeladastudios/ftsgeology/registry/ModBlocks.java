@@ -164,7 +164,7 @@ public final class ModBlocks {
                     () -> (net.minecraft.world.level.material.FlowingFluid) ModFluids.CRUDE_OIL.get(),
                     BlockBehaviour.Properties.copy(Blocks.WATER).mapColor(MapColor.COLOR_BLACK).noLootTable()));
 
-    /** A seismic isolator: a rubber bearing a building is set on, which a quake does not shake it through. */
+    /** A seismic isolator: a rubber bearing a building is set on, which takes most of a quake's shaking off it. */
     public static final RegistryObject<Block> SEISMIC_ISOLATOR = BLOCKS.register("seismic_isolator",
             () -> new com.jeladastudios.ftsgeology.block.SeismicIsolatorBlock(BlockBehaviour.Properties.copy(Blocks.IRON_BLOCK)
                     .mapColor(MapColor.COLOR_GRAY)
@@ -669,6 +669,46 @@ public final class ModBlocks {
                     .mapColor(MapColor.TERRACOTTA_WHITE)
                     .strength(0.8F, 2.0F)
                     .sound(SoundType.TUFF)));
+
+    // --- Buried ash beds: the far ash and the near ash flows of great eruptions ----
+
+    /**
+     * Ash bed: the fine ash an eruption rained over the country far round, buried and packed into a pale, thinly
+     * laminated bed, each lamina a puff of the eruption or a shower on a different wind. Soft as clay; a shovel breaks it
+     * back into the ash it was, four handfuls a block, as clay breaks into its balls.
+     */
+    public static final RegistryObject<Block> ASH_BED = BLOCKS.register("ash_bed",
+            () -> new Block(BlockBehaviour.Properties.copy(Blocks.CLAY)
+                    .mapColor(MapColor.QUARTZ)
+                    .strength(0.6F)
+                    .sound(SoundType.SAND)));
+    /**
+     * Welded tuff (ignimbrite): an ash flow that came to rest so hot its glass shards and pumice sagged and welded
+     * together under their own weight. The pumice lumps were squashed flat into the dark lenses lying level in it, the
+     * fiamme; the light flecks are crystals the magma carried. It lies in thick sheets round a caldera.
+     */
+    public static final RegistryObject<Block> WELDED_TUFF = BLOCKS.register("welded_tuff",
+            () -> new Block(BlockBehaviour.Properties.copy(Blocks.STONE)
+                    .mapColor(MapColor.TERRACOTTA_WHITE)
+                    .strength(1.5F, 6.0F)));
+    /** Welded tuff dressed smooth: the flattened pumice shows as dark streaks across its face. */
+    public static final RegistryObject<Block> POLISHED_WELDED_TUFF = BLOCKS.register("polished_welded_tuff",
+            () -> new Block(BlockBehaviour.Properties.copy(WELDED_TUFF.get())));
+    /** Welded tuff cut into bricks. */
+    public static final RegistryObject<Block> WELDED_TUFF_BRICKS = BLOCKS.register("welded_tuff_bricks",
+            () -> new Block(BlockBehaviour.Properties.copy(WELDED_TUFF.get())));
+    public static final RegistryObject<Block> WELDED_TUFF_SLAB = BLOCKS.register("welded_tuff_slab",
+            () -> new SlabBlock(BlockBehaviour.Properties.copy(WELDED_TUFF.get())));
+    public static final RegistryObject<Block> WELDED_TUFF_STAIRS = BLOCKS.register("welded_tuff_stairs",
+            () -> new StairBlock(() -> WELDED_TUFF.get().defaultBlockState(), BlockBehaviour.Properties.copy(WELDED_TUFF.get())));
+    public static final RegistryObject<Block> WELDED_TUFF_WALL = BLOCKS.register("welded_tuff_wall",
+            () -> new WallBlock(BlockBehaviour.Properties.copy(WELDED_TUFF.get())));
+    public static final RegistryObject<Block> WELDED_TUFF_BRICK_SLAB = BLOCKS.register("welded_tuff_brick_slab",
+            () -> new SlabBlock(BlockBehaviour.Properties.copy(WELDED_TUFF_BRICKS.get())));
+    public static final RegistryObject<Block> WELDED_TUFF_BRICK_STAIRS = BLOCKS.register("welded_tuff_brick_stairs",
+            () -> new StairBlock(() -> WELDED_TUFF_BRICKS.get().defaultBlockState(), BlockBehaviour.Properties.copy(WELDED_TUFF_BRICKS.get())));
+    public static final RegistryObject<Block> WELDED_TUFF_BRICK_WALL = BLOCKS.register("welded_tuff_brick_wall",
+            () -> new WallBlock(BlockBehaviour.Properties.copy(WELDED_TUFF_BRICKS.get())));
 
     // --- Microbial mats ------------------------------------------------------
     //

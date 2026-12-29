@@ -333,7 +333,9 @@ final class VolcanoGorge {
             for (int j = 0; j < n; j++) {
                 int x = x0 + i * grid, z = z0 + j * grid;
                 RiverNetwork.At a = RiverNetwork.at(x, z);
-                if (a.distance() == Double.MAX_VALUE || a.lake() || a.sunk() || a.halfWidth() < CREEK_HALF) continue;
+                // Creek or river by the width the network laid (trendHalf): one whose width wanders across the line
+                // (RIVER_REACHES) is the one or the other all along its course.
+                if (a.distance() == Double.MAX_VALUE || a.lake() || a.sunk() || a.trendHalf() < CREEK_HALF) continue;
                 // The channel's middle, from the point: the way across to it is not known, so the point itself stands
                 // for it, off by its distance either way; the exact river is read near the water (valley).
                 if (a.distance() > a.halfWidth() + grid * 0.75) continue;
@@ -383,9 +385,10 @@ final class VolcanoGorge {
         if (dist <= VolcanoEdifice.craterEdge(c, ang) * SUMMIT_KEEP) return null;
         RiverNetwork.At a = RiverNetwork.at(gx, gz);
         double side = Double.NaN, water = Double.NaN, near = Double.NaN;
-        // A creek near (CREEK_GULLIES): its gully, with whatever valley of a river stands here too.
+        // A creek near (CREEK_GULLIES): its gully, with whatever valley of a river stands here too. Creek or river by
+        // the width the network laid (trendHalf), as the course reads it; the distance past its edge by its own width.
         double creekWater = Double.NaN, creekOver = Double.NaN;
-        if (a.distance() != Double.MAX_VALUE && !a.lake() && !a.sunk() && a.halfWidth() < CREEK_HALF
+        if (a.distance() != Double.MAX_VALUE && !a.lake() && !a.sunk() && a.trendHalf() < CREEK_HALF
                 && WorldgenRevision.has(WorldgenRevision.CREEK_GULLIES)) {
             double over = a.distance() - a.halfWidth();
             int w = (int) Math.floor(a.water());
@@ -394,7 +397,7 @@ final class VolcanoGorge {
                 creekOver = over;
             }
         }
-        if (a.distance() != Double.MAX_VALUE && !a.lake() && !a.sunk() && a.halfWidth() >= CREEK_HALF) {
+        if (a.distance() != Double.MAX_VALUE && !a.lake() && !a.sunk() && a.trendHalf() >= CREEK_HALF) {
             near = a.distance();
             int w = (int) Math.floor(a.water());
             if (w <= RIVER_SEA) return null;

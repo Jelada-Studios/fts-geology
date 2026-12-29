@@ -48,7 +48,7 @@ public final class CalderaPreview {
                 .then(Commands.literal("erupt").requires(com.jeladastudios.ftsgeology.command.CommandAccess::op).executes(ctx -> {
                     var site = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.site();
                     if (site == null) {
-                        ctx.getSource().sendFailure(Component.translatable("command.fts_geology.yellowstone.none"));
+                        ctx.getSource().sendFailure(YellowstoneUnrest.none());
                         return 0;
                     }
                     // Yellowstone is the overworld's, wherever the command is given.
@@ -156,7 +156,7 @@ public final class CalderaPreview {
         if (busy(source, level) || locked(source, level, true)) return null;
         BlockPos origin = beginPlinian(level, at, ventY, seconds, blast, site);
         source.sendSuccess(() -> Component.translatable("command.fts_geology.plinian.start",
-                origin.getX(), origin.getY(), origin.getZ()), true);
+                origin.getX(), origin.getY(), origin.getZ()), false);
         GeysersMod.LOGGER.info("Plinian eruption at {}, {} s in", origin, seconds);
         return origin;
     }
@@ -327,7 +327,7 @@ public final class CalderaPreview {
     private static int where(CommandSourceStack source) {
         var site = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.site();
         if (site == null) {
-            source.sendFailure(Component.translatable("command.fts_geology.yellowstone.none"));
+            source.sendFailure(YellowstoneUnrest.none());
             return 0;
         }
         int d = (int) Math.round(Math.hypot(site.x() - source.getPosition().x, site.z() - source.getPosition().z));

@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "fts_geology:block/welded_tuff_brick_slab"
+    },
+    "type=double": {
+      "model": "fts_geology:block/welded_tuff_bricks"
+    },
+    "type=top": {
+      "model": "fts_geology:block/welded_tuff_brick_slab_top"
+    }
+  }
+}

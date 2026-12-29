@@ -1271,6 +1271,15 @@ public final class SoilWater {
     }
 
     /** The ground a cell stands on, by its top block; what lies over it, if it is a fluid, makes it water. */
+    /**
+     * The soil a block of ground is, for a reader that has found the ground itself: under a house, say, where the
+     * ordinary reading would take the roof for the top of the column. Sand, loam, clay, rock or water; NONE for anything
+     * that is not ground.
+     */
+    public static Soil soilOfGround(BlockState ground) {
+        return soilOf(ground, Blocks.AIR.defaultBlockState());
+    }
+
     static Soil soilOf(BlockState top, BlockState over) {
         if (!top.getFluidState().isEmpty() || !over.getFluidState().isEmpty()) return Soil.WATER;
         // Other mods' soils first: their earthen clay and sandy dirt are in the game's dirt, and would be taken for loam.

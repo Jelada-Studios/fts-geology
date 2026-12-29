@@ -37,8 +37,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * by five patch, from its own height {@link #HEIGHT} blocks up; isolators whose patches touch carry one building
  * between them.
  *
- * <p>Over its patch nothing is shaken off or down (ShakingDamage, Collapse), the ground does not sink as it turns to
- * liquid (Liquefaction) or slide away (Landslides). A rupture through the patch does not tear the building: the ground
+ * <p>Over its patch the shaking does a tenth of its harm ({@link #shakingShare}, the config's isolatorShakingShare):
+ * the odds of each block being shaken off (ShakingDamage) or brought down with its column (Structural, Collapse) are
+ * that much smaller, as real bearings take most of the shaking off a building and not all of it. Within a few blocks
+ * of the rupture the bearings help far less (isolatorNearFault, isolatorNearFaultShare): the ground there lurches
+ * further than they can travel. The ground under the patch does not sink as it turns to liquid (Liquefaction) or
+ * slide away (Landslides), and the rock of a cliff over it does not come off. A rupture through the patch does not tear the building: the ground
  * under the whole of it rises or drops as one, by what the ground under the isolators does, and the building rides on
  * it, chests and all ({@link #lift}). Real isolators are for shaking only, and a fault through a building breaks it
  * whatever it stands on; here the building is lifted whole, a game's kindness for the player who thought ahead.</p>
@@ -149,6 +153,61 @@ public final class Isolation {
 
     public static boolean covers(Level level, BlockPos p) {
         return covers(level, p.getX(), p.getY(), p.getZ());
+    }
+
+    /** Whether an isolator stands in this chunk or one beside it: whether {@link #covers} can be true anywhere in it. */
+    public static boolean near(Level level, int cx, int cz) {
+        Store s = STORES.get(level.dimension());
+        if (s == null) return false;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (s.in(cx + dx, cz + dz).length > 0) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * How much of the shaking's harm reaches a block, as a share of what it would take on bare ground: 1 where no
+     * isolator carries it; where one does, the config's isolatorShakingShare, or isolatorNearFaultShare within
+     * isolatorNearFault blocks of the rupture the shaking comes from ({@code trace}, its points joined in order). The
+     * odds of the block being shaken off or brought down are multiplied by it.
+     */
+    public static double shakingShare(Level level, int x, int y, int z, List<QuakePlanner.TracePoint> trace) {
+        if (!covers(level, x, y, z)) return 1.0;
+        return share(true, faultDistance(trace, x, z), com.jeladastudios.ftsgeology.config.GeyserConfig.ISOLATOR_NEAR_FAULT.get(),
+                com.jeladastudios.ftsgeology.config.GeyserConfig.ISOLATOR_NEAR_FAULT_SHARE.get(),
+                com.jeladastudios.ftsgeology.config.GeyserConfig.ISOLATOR_SHAKING_SHARE.get());
+    }
+
+    /**
+     * The share of the shaking's harm that reaches a block: all of it unless an isolator carries it; {@code nearShare}
+     * within {@code nearFault} blocks of the rupture (none, for {@code nearFault} 0), {@code share} further out. Pure.
+     */
+    static double share(boolean carried, double faultDistance, double nearFault, double nearShare, double share) {
+        if (!carried) return 1.0;
+        double s = nearFault > 0 && faultDistance <= nearFault ? nearShare : share;
+        return Math.max(0.0, Math.min(1.0, s));
+    }
+
+    /**
+     * How far across a point is from a rupture, its points joined in order by straight lines: points carried on past
+     * the broken ground lie a few dozen blocks apart (FeltShaking#rupture), and a block half way between two is on the
+     * fault, not that far from it. As far as can be for no rupture at all. Pure.
+     */
+    static double faultDistance(List<QuakePlanner.TracePoint> trace, double x, double z) {
+        if (trace == null || trace.isEmpty()) return Double.MAX_VALUE;
+        QuakePlanner.TracePoint a = trace.get(0);
+        double best = (a.x() - x) * (a.x() - x) + (a.z() - z) * (a.z() - z);
+        for (int i = 1; i < trace.size(); i++) {
+            QuakePlanner.TracePoint b = trace.get(i);
+            double ex = b.x() - a.x(), ez = b.z() - a.z(), len = ex * ex + ez * ez;
+            double t = len == 0 ? 0 : Math.max(0.0, Math.min(1.0, ((x - a.x()) * ex + (z - a.z()) * ez) / len));
+            double px = a.x() + t * ex - x, pz = a.z() + t * ez - z;
+            best = Math.min(best, px * px + pz * pz);
+            a = b;
+        }
+        return Math.sqrt(best);
     }
 
     /** Whether an isolator's patch is over a column, {@code margin} blocks round it included, at any height. */

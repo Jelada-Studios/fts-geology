@@ -117,13 +117,16 @@ public final class RiverDensity implements DensityFunction {
         if (!RiverNetwork.ready() || BARE.get()[0]) return ground;
         // A gap in a lake's rim is closed by a dam before any channel is cut (relief world, the only caller).
         double dam = RiverNetwork.damAt(x, z);
-        if (dam > ground) ground = dam;
+        boolean dammed = dam > ground;
+        if (dammed) ground = dam;
         double y = RiverNetwork.floorAt(x, z);
-        if (y == Double.MAX_VALUE) return ground;
+        // RIVER_BANKS: past the channel's wall the dry bank lies back to the valley floor, never over a dam.
+        if (y == Double.MAX_VALUE) return dammed ? ground : RiverNetwork.bankAt(x, z, ground);
         y = surfaceCut(x, z, y);
         double shave = RiverNetwork.shaveAt(x, z, MAX_SHAVE, LAKE_SHAVE);
         if (ground < SEA_FLOOR) shave = Math.min(shave, SEA_SCOUR);
-        return Math.min(ground, Math.max(y, ground - shave));
+        double cut = Math.min(ground, Math.max(y, ground - shave));
+        return dammed ? cut : Math.min(cut, RiverNetwork.bankAt(x, z, ground));
     }
 
     /** Whether this thread is reading the ground with no channel cut ({@link #bare}). */

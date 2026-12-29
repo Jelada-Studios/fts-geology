@@ -92,8 +92,44 @@ public final class TerrainProbe {
             BlockPos p = new BlockPos(x, y, z);
             BlockState s = level.getBlockState(p);
             if (!isCrown(s) || crownHeld(level, p, s)) continue;
-            level.setBlock(p, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s));
+            int flags = com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s);
+            level.setBlock(p, Blocks.AIR.defaultBlockState(), flags);
+            dropUnheldAbove(level, p, flags);
         }
+    }
+
+    /** How many blocks up {@link #dropUnheldAbove} follows a stack that loses its footing: a tall plant, a lamp on a post. */
+    static final int UNHELD_STACK = 3;
+
+    /**
+     * Takes what stood on a block just cleared and can stand there no longer: snow on a leaf, another mod's sleet or ash
+     * layer, a carpet, a flower, and whatever stood on that in turn. The clearing writes with UPDATE_KNOWN_SHAPE, so
+     * vanilla never asks the block above whether it still survives, and it was left hanging in the air; a layer of sleet
+     * that fell on a crown before the surface pass reached it stayed floating over the deposit. Vines are left to the
+     * crown rules, which take them with their tree: a vine holds on by its sides, not by what is under it. A block
+     * holding water is left as it is. In a running world (a crater or a spring's site laid into it) a block whose
+     * footing is asked of the blocks beside it (a torch on a wall, cocoa, lichen) is asked only where those are in, and
+     * a block of a player's (a torch, a lantern, a carpet, a rail) drops as it would when broken.
+     */
+    public static void dropUnheldAbove(net.minecraft.world.level.LevelAccessor level, BlockPos cleared, int flags) {
+        BlockPos.MutableBlockPos m = cleared.mutable();
+        for (int i = 0; i < UNHELD_STACK; i++) {
+            m.move(net.minecraft.core.Direction.UP);
+            if (m.getY() >= level.getMaxBuildHeight()) return;
+            BlockState s = level.getBlockState(m);
+            if (s.isAir() || !unheld(level, m, s)) return;
+            if (level instanceof ServerLevel live && com.jeladastudios.ftsgeology.eruption.EruptionHandler.isPlayerPlaced(s)) {
+                net.minecraft.world.level.block.Block.dropResources(s, live, m.immutable());
+            }
+            level.setBlock(m, Blocks.AIR.defaultBlockState(), flags);
+        }
+    }
+
+    private static boolean unheld(LevelReader level, BlockPos p, BlockState s) {
+        if (s.is(Blocks.SNOW)) return true;
+        if (s.getBlock() instanceof net.minecraft.world.level.block.VineBlock || !s.getFluidState().isEmpty()) return false;
+        if (level instanceof ServerLevel && !com.jeladastudios.ftsgeology.util.Loaded.around(level, p)) return false;
+        return !s.canSurvive(level, p);
     }
 
     /** A block of a tree's or a huge mushroom's crown that has to be held up by a trunk: leaves that rot, caps. */

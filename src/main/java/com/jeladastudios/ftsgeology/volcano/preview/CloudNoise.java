@@ -23,8 +23,12 @@ package com.jeladastudios.ftsgeology.volcano.preview;
  * keeps its shapes. The detail cube is cellular noise of 4, 8 and 16 cells: billows a few tens of blocks across,
  * read only where the ray is near a lobe's surface.</p>
  *
- * <p>Pure arithmetic: made once, off the render thread, the big cube's slices shared out over the common pool's
- * threads (some 1.6 seconds on one core, a sixth of a second shared over a desktop's).</p>
+ * <p>Pure arithmetic: made once, off the render thread, some 1.6 seconds on one core. The big cube's slices were shared
+ * out over the common pool's threads all at once, and the eruption's first second had every core busy with it while
+ * the game made its chunks: the start of a great eruption froze for most of a second. Now a {@link Slices} makes them
+ * a few at a time, one task after another on the game's own worker pool, well before the cloud is first drawn; and
+ * the cube's smaller levels ({@link #mips}) are made here too, so the graphics card is handed them ready and does not
+ * work them out in one frame.</p>
  */
 public final class CloudNoise {
 
@@ -40,20 +44,109 @@ public final class CloudNoise {
         return build(seed, SIZE);
     }
 
-    /** A cube of this many texels a side; each slice of z made apart, so the slices can be shared out. */
+    /** A cube of this many texels a side, all its slices of z in turn, on the calling thread. */
     static byte[] build(long seed, int size) {
-        byte[] out = new byte[size * size * size * 4];
-        Field field = new Field(seed);
-        java.util.stream.IntStream.range(0, size).parallel().forEach(z -> {
-            int i = z * size * size * 4;
+        Slices slices = new Slices(seed, size);
+        slices.next(size);
+        return slices.cube();
+    }
+
+    /**
+     * The big cube made a few slices of z at a time, so the work can be handed out in small tasks one after another
+     * rather than all at once over every core. Each slice is its own: {@link #make} makes any run of them, and two
+     * threads may make two runs that do not overlap at once ({@link #next} goes on in order, one thread at a time).
+     */
+    public static final class Slices {
+        private final Field field;
+        private final int size;
+        private final byte[] out;
+        private int made;
+
+        public Slices(long seed) {
+            this(seed, SIZE);
+        }
+
+        Slices(long seed, int size) {
+            this.field = new Field(seed);
+            this.size = size;
+            this.out = new byte[size * size * size * 4];
+        }
+
+        /** Makes up to {@code n} more slices, in order; whether the cube is then whole. */
+        public boolean next(int n) {
+            int to = Math.min(size, made + n);
+            make(made, to);
+            made = to;
+            return done();
+        }
+
+        /** Makes slices {@code from} to {@code to} (not counting it), whatever was made before. */
+        public void make(int from, int to) {
             double[] c = new double[4];
-            for (int y = 0; y < size; y++) {
-                for (int x = 0; x < size; x++) {
-                    field.texel((x + 0.5) / size, (y + 0.5) / size, (z + 0.5) / size, c);
-                    for (int k = 0; k < 4; k++) out[i++] = (byte) Math.round(clamp01(c[k]) * 255);
+            for (int z = from; z < Math.min(to, size); z++) {
+                int i = z * size * size * 4;
+                for (int y = 0; y < size; y++) {
+                    for (int x = 0; x < size; x++) {
+                        field.texel((x + 0.5) / size, (y + 0.5) / size, (z + 0.5) / size, c);
+                        for (int k = 0; k < 4; k++) out[i++] = (byte) Math.round(clamp01(c[k]) * 255);
+                    }
                 }
             }
-        });
+        }
+
+        /** Slices of z in the whole cube. */
+        public int size() {
+            return size;
+        }
+
+        public boolean done() {
+            return made >= size;
+        }
+
+        /** The cube as RGBA bytes, x fastest, as {@link CloudNoise#build(long)} gives it (whole once all are made). */
+        public byte[] cube() {
+            return out;
+        }
+    }
+
+    /**
+     * A cube's smaller levels, each half the last a side, down to one texel: level 1 first. Each texel the plain mean
+     * of the eight it stands for, rounded, channel by channel; a box filter, as the graphics card's own
+     * {@code glGenerateMipmap} makes them, so the far billows read the same.
+     *
+     * @param cube     the cube, x fastest, then y, then z; {@code channels} bytes a texel
+     * @param size     texels a side, a power of two
+     * @param channels bytes a texel
+     */
+    public static byte[][] mips(byte[] cube, int size, int channels) {
+        int levels = Integer.numberOfTrailingZeros(size);
+        byte[][] out = new byte[levels][];
+        byte[] from = cube;
+        int n = size;
+        for (int l = 0; l < levels; l++) {
+            int m = n / 2;
+            byte[] to = new byte[m * m * m * channels];
+            int i = 0;
+            for (int z = 0; z < m; z++) {
+                for (int y = 0; y < m; y++) {
+                    for (int x = 0; x < m; x++) {
+                        for (int k = 0; k < channels; k++) {
+                            int sum = 0;
+                            for (int dz = 0; dz < 2; dz++) {
+                                for (int dy = 0; dy < 2; dy++) {
+                                    int row = (((2 * z + dz) * n + 2 * y + dy) * n + 2 * x) * channels + k;
+                                    sum += (from[row] & 0xFF) + (from[row + channels] & 0xFF);
+                                }
+                            }
+                            to[i++] = (byte) ((sum + 4) >> 3);
+                        }
+                    }
+                }
+            }
+            out[l] = to;
+            from = to;
+            n = m;
+        }
         return out;
     }
 

@@ -807,13 +807,136 @@ public final class WorldgenRevision {
      * blocks: across a mountain's face the scree began along a ruled line. The relief world only.
      */
     public static final int BELT_FACES = 91;
-    /** What a world made now gets. */
-    public static final int CURRENT = 91;
     /**
-     * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata). A world
-     * made now records them as missing, so it never takes that change up when a later jar brings it under its number.
+     * A river's valley floor slopes down to its water over a few blocks (BankProfile): it stood two or three blocks over
+     * the water about two blocks out, and the channel's wall, cut only to two blocks over the water, left that height
+     * standing as a step all along the river, a trench with a lip a block wide at the water. Past the water's edge the
+     * ground now lies back from a lip a block over the water to the valley floor, wider on a broad river; on a bend's
+     * inner side wider still, flat and low, a point bar of gravel or sand level with the water, and on its outer side
+     * narrow, the cut bank steep as it was. Only dry ground is lowered, never under the water's top block, and never
+     * under the highest water of any river or pond within a few blocks of it: the water and every wet column are as
+     * they were. Not beside a lake, at the sea, in a gorge, where the water is laid out by design, over a crack's fall,
+     * nor in a world whose streams are Streams Reflowing's. The relief world only.
      */
-    static final int[] ABSENT = {52, 60};
+    public static final int RIVER_BANKS = 92;
+    /**
+     * A river's width varies along its course (ReachWidth): the network lays a river's width once a length and holds
+     * the change from one length to the next down hard, so a river ran between two ruled lines for hundreds of blocks.
+     * Its edges now swing in and out over a few dozen blocks, a narrower stretch a little deeper and a wider one a
+     * little shallower, never under the river's own narrowest and never more than three blocks a side; a stream under
+     * a block and a half either side keeps its width, and near another river, a join, a lake's way or a pond, at the
+     * sea, over a crack's fall and toward water laid out by design the width is as it was. The bank's lip stands level
+     * with the water on some stretches and a block over it on others, and the bank rises from it at once and is wider
+     * or narrower along the river, where every straight reach had the same kerb a block high. A bank no longer stands
+     * two blocks over the lower pool just under a water step: the river's own length above the step holds it up only
+     * near its own water. The water levels, the lakes and every river's course stay as they were. The relief world only.
+     */
+    public static final int RIVER_REACHES = 93;
+    /**
+     * A river no longer climbs out of a shallow hollow it runs through (RiverPieces.course and join). Where the lattice
+     * floods a hollow too shallow to be drawn as a lake, the river runs on through it, and the water it is held up at
+     * from a lake or the sea a few rivers down was held under the hollow's floor for the river running into it, while
+     * the river in the hollow itself was held up to the lake: the water went down into the hollow and a couple of
+     * blocks up again at the next node, by as much as two. The river into such a hollow is now
+     * held up as far as the hollow's own water would stand, so the backwater reaches up past the hollow as it does
+     * anywhere else. And a river's way into a lake is held at the lake's level by the lake's own water beside it, as a
+     * lake's way out has been since LAKE_WAYS_HELD: the banks of its last points lie in the lake, and read as the lake's
+     * bed they let the way down under the lake's water before it came up to it. The lakes, their levels and their
+     * masks, the rivers' courses and widths stay as they were. The relief world only.
+     */
+    public static final int RIVER_HOLDS = 94;
+    /**
+     * A lake's second way out, laid where another of its members' ways out made the river it joins, is held at the lake's
+     * level by the lake's own water beside it, as the lake's own way out has been since LAKE_WAYS_HELD: the banks of its
+     * first points lay in the lake and, read as its bed, let the way down a block or two under the lake before the river
+     * it joins held it up again. Where that river stands over the lake, the way stands at the river's water end to end.
+     * And where one river joins another the banks round the junction no longer fade out: the faded share is laid as one
+     * bank both rivers share, from the nearest water's edge up to the valley floor, never under the highest water near,
+     * where the channel's cut wall stood, two blocks for every block out, a step of two beside the water. The lakes, their
+     * levels and their masks, the rivers' courses and widths, and which columns beside a junction are wet stay as they
+     * were. The relief world only.
+     */
+    public static final int RIVER_JOINS = 95;
+    /**
+     * A river's steep reach comes down as a waterfall at its top (RiverPieces, FallPlan). Where a stream comes into a deep
+     * valley its banks fell with the valley's side and took the water down with them, three quarters of a block for every
+     * block: a stair of one-block steps, a curtain of falling water on every second column and nowhere a fall. A run of
+     * steep lengths dropping six blocks or more now comes down as a mountain stream's does: a fall at the run's head, more
+     * down it at uneven spacing, one to four of the stream's widths apart, of uneven heights (a few high, most low, none
+     * over sixteen blocks where the run allows), rather where hard rock crosses the stream, with rapids between them and
+     * a lip now narrow, now wide; under each fall a plunge pool is dug. The step stays sharp in the water beside each lip,
+     * and the banks beside a lip stand at the upper water, shoulders of rock either side of the fall. The water is only
+     * ever lowered. The lakes and their levels, the water at every node, the
+     * rivers' courses, and their widths away from the falls stay as they were. The relief world only.
+     */
+    public static final int RIVER_FALLS = 96;
+    /**
+     * A river's bank lip is held up by water near it only where that water can reach the bank. The river's own lengths
+     * met end to end hold it within a couple of blocks of their own water however steeply they fall (a fall's lip piece
+     * still holds it far), and another river's water lying on or past the middle of the bank's own river, a tributary
+     * standing over the main at the junction, holds it no more once the column is clear of that water's widest edge.
+     * Held at the water of a reach a few blocks upstream, a bank stood two to four blocks over the river beside it, a
+     * wall of ground at the water's edge. The water, the rivers' courses and widths, the lakes and the falls stay as they
+     * were; only the ground beside the rivers changes. The relief world only.
+     */
+    public static final int RIVER_LIPS = 97;
+    /**
+     * A hot spring's pipe is laid together with the pipes of the springs round it (HotSpringSites, NaturalPipe): the next
+     * spring's chamber, sealed round with rock, and its pipe's skin no longer close a neighbour's pipe where they cross it,
+     * and a neighbour's pipe closed so is laid whole again. In a terrace chain or a pair the sources sit a few blocks apart
+     * at about the same depth, and a small spring's pipe ended in rock half way up. The relief world only.
+     */
+    public static final int SHARED_PIPES = 97;
+    /**
+     * Ash beds of past eruptions buried in the country rock (AshBeds): round the relief world's Yellowstone one bed for
+     * each of its three caldera eruptions, the oldest deepest, thick by the caldera and thinning out over thousands of
+     * blocks, farther downwind; round a large stratovolcano or caldera two or three thinner ones of its own, a few
+     * hundred blocks out. Ash bed and welded tuff, laid under the broad lie of the land, so a valley or a cave cuts
+     * through them. Only rock is turned: ore, caves, water and soil stay as they were. The relief world only. (98 to 100
+     * are held for other branches' changes.)
+     */
+    public static final int ASH_BEDS = 101;
+    /**
+     * A data pack's own overworld ground (OverworldSurfaceRule) is laid only on the biomes that are neither vanilla's nor
+     * the mod's: the pack's own. Handed every column the mod's own rules left, it painted vanilla's biomes too, and under
+     * William Wythers' Expanded Ecosphere it emptied a river's dry banks down to the rock, two and three dozen blocks,
+     * the water standing between two walls. Vanilla's biomes and the mod's take the mod's copy of vanilla's rule again;
+     * a world without such a pack is as it was. The relief and tall worlds (round 340).
+     */
+    public static final int FOREIGN_GROUND_OWN = 102;
+    /**
+     * The open sea's continentalness stops a little short of vanilla's border with the mushroom fields (ReliefGround):
+     * the abyss read exactly -1.05, the border itself, a tie between the deep oceans and the mushroom fields that vanilla's
+     * climate table gave to the mushroom fields wherever the water is lukewarm or warm, two fifths of the open sea with
+     * no kelp, no seagrass, no coral and no fish. It now reads -1.02, as the tall world's deep sea has long done, and the
+     * slope lerps up from there: the warm abyss is a deep lukewarm or a warm ocean. Only the sea's biomes change, not its
+     * ground. The relief world only (round 351; 99 and 100 stay held for the other branches).
+     */
+    public static final int SEA_BIOMES = 103;
+    /**
+     * A structure that belongs under the ground ({@code fts_geology:kept_under_ground}: the trial chambers) is not built
+     * where any of its pieces reaches up to the sea's floor (GeologyChunkGenerator): it starts at a fixed depth, and the
+     * relief world's open sea is deeper than that, so its corridors stood bare in the water on the sea floor. The start is
+     * taken away whole, read off the ground's own function alone. The mod's world types (round 351).
+     */
+    public static final int SEA_STRUCTURES = 104;
+    /**
+     * Alex's Caves' own cave biomes (the magnetic caves, the primordial caves, the toxic caves, the abyssal chasm, the
+     * forlorn hollows, the candy cavity) under the mod's world types, where that mod is installed (AlexsCavesBiomes): it
+     * lays them through the climate's source, which the mod's source wraps, and only told the world's seed and its biomes
+     * does that source answer with them. Left untold it answered nothing at all where one would lie, and a hole in the
+     * biomes was filled from round it. They lie under the ground only, by Alex's Caves' own depth; a world without that
+     * mod is as it was (round 352).
+     */
+    public static final int MOD_CAVE_BIOMES = 105;
+    /** What a world made now gets. */
+    public static final int CURRENT = 105;
+    /**
+     * Numbers under {@link #CURRENT} that this jar does not have: held for a change still to come (52, the strata; 60,
+     * the volcanoes kept off the rivers; 98 to 100, changes made on other branches). A world made now records them as
+     * missing, so it never takes that change up when a later jar brings it under its number.
+     */
+    static final int[] ABSENT = {52, 60, 98, 99, 100};
 
     private static final String DATA = "fts_geology_worldgen";
     private static volatile int revision = CURRENT;

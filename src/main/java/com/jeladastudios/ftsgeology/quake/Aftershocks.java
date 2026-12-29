@@ -37,14 +37,21 @@ public final class Aftershocks {
     /** From this size up an aftershock breaks the ground like any quake; below it, it is only felt. */
     static final double RUPTURE_MIN = 5.5;
     /** Bath's law: the largest aftershock is about this much smaller than the main shock. */
-    private static final double BATH = 1.2;
-    /** Omori's p, and c in ticks: the rate falls a little faster than one over the time, from half a minute in. */
-    private static final double P = 1.1, C = 600.0;
+    public static final double BATH = 1.2;
+    /**
+     * Omori's p, and c in ticks: the rate falls a little faster than one over the time, from half a minute in. Public
+     * for the risk panel's aftershock rate ({@code DynamicRisk}), which works with the same numbers.
+     */
+    public static final double P = 1.1, C = 600.0;
     /**
      * The smallest aftershock scheduled, and how far under the main shock the ones worth following start: a real
      * sequence has thousands, of which the three to five that are felt and remembered lie within two magnitudes of it.
      */
-    private static final double SMALLEST = 4.0, NOTABLE = 1.8;
+    public static final double SMALLEST = 4.0, NOTABLE = 1.8;
+    /** Ticks from a main shock's start (when its ground moves) to the first moment its aftershocks are timed from. */
+    public static final long FIRST_AFTER = 100;
+    /** How far under the main shock the largest aftershock drawn by Gutenberg-Richter may be. */
+    public static final double LARGEST_UNDER = 0.5;
     /** Share of a great ambient earthquake that is announced minutes before by a foreshock. */
     private static final double GREAT = 7.0;
 
@@ -116,7 +123,24 @@ public final class Aftershocks {
     /** An aftershock this large has a few of its own. */
     public static final double BREEDS = 6.0;
     /** How many a large aftershock has at most. */
-    private static final int BRED_MOST = 3;
+    public static final int BRED_MOST = 3;
+
+    /** The smallest aftershock a main shock of this size is given: two magnitudes under it at most, never below 4. */
+    public static double smallestOf(double magnitude) {
+        return Math.max(SMALLEST, magnitude - NOTABLE);
+    }
+
+    /**
+     * How many aftershocks a quake of this size is given: Bath's law and Gutenberg-Richter, {@code 10^(M - 1.2 -
+     * smallest)} times the config's {@code rate}, at least one and at most {@code most}; half that for an aftershock
+     * that has its own ({@code secondary}), at most {@link #BRED_MOST}. Pure: the config's numbers come in.
+     */
+    public static int sequenceSize(double magnitude, double rate, int most, boolean secondary) {
+        int n = (int) Math.round(Math.pow(10.0, magnitude - BATH - smallestOf(magnitude)) * rate);
+        n = Mth.clamp(n, 1, most);
+        if (secondary) n = Mth.clamp(n / 2, 1, BRED_MOST);
+        return n;
+    }
 
     /**
      * The same for an aftershock large enough to have its own ({@code secondary}): fewer, and only from its own size
@@ -124,12 +148,11 @@ public final class Aftershocks {
      */
     public static void afterMain(ServerLevel level, List<QuakePlanner.TracePoint> trace, FaultType type, double magnitude,
                                  boolean secondary) {
-        if (!GeyserConfig.QUAKE_AFTERSHOCKS.get() || magnitude < MAIN_MIN || trace.isEmpty()) return;
-        double smallest = Math.max(SMALLEST, magnitude - NOTABLE);
-        double largest = magnitude - 0.5;
-        int n = (int) Math.round(Math.pow(10.0, magnitude - BATH - smallest) * GeyserConfig.AFTERSHOCK_RATE.get());
-        n = Mth.clamp(n, 1, GeyserConfig.AFTERSHOCK_MAX.get());
-        if (secondary) n = Mth.clamp(n / 2, 1, BRED_MOST);
+        if (!GeyserConfig.QUAKE_AFTERSHOCKS.get() || GeyserConfig.EXPERIMENT_MODE.get() || magnitude < MAIN_MIN
+                || trace.isEmpty()) return;
+        double smallest = smallestOf(magnitude);
+        double largest = magnitude - LARGEST_UNDER;
+        int n = sequenceSize(magnitude, GeyserConfig.AFTERSHOCK_RATE.get(), GeyserConfig.AFTERSHOCK_MAX.get(), secondary);
         double span = GeyserConfig.AFTERSHOCK_DAYS.get() * 24000.0;
         RandomSource rng = level.random;
         long now = level.getGameTime();
@@ -148,7 +171,7 @@ public final class Aftershocks {
             double off = (rng.nextDouble() * 2 - 1) * reach;
             int x = t.x() + (int) Math.round(-t.strikeZ() * off);
             int z = t.z() + (int) Math.round(t.strikeX() * off);
-            schedule.add(new Shock(now + GeyserConfig.QUAKE_WARNING_TICKS.get() + 100 + times.get(i), x, z, m, type,
+            schedule.add(new Shock(now + GeyserConfig.QUAKE_WARNING_TICKS.get() + FIRST_AFTER + times.get(i), x, z, m, type,
                     t.strikeX(), t.strikeZ(), false));
         }
         com.jeladastudios.ftsgeology.util.Diagnostics.info("aftershocks: {}{} scheduled over {} days after an M{}, M{} to M{}",
@@ -168,7 +191,7 @@ public final class Aftershocks {
      */
     public static boolean foreshock(ServerLevel level, BlockPos at, FaultType type, double magnitude,
                                     double strikeX, double strikeZ) {
-        if (!GeyserConfig.QUAKE_AFTERSHOCKS.get() || magnitude < GREAT
+        if (!GeyserConfig.QUAKE_AFTERSHOCKS.get() || GeyserConfig.EXPERIMENT_MODE.get() || magnitude < GREAT
                 || level.random.nextDouble() >= GeyserConfig.FORESHOCK_SHARE.get()) {
             return false;
         }
@@ -191,6 +214,8 @@ public final class Aftershocks {
             if (s.due.get(0).at() > now) continue;
             Shock shock = s.due.remove(0);
             s.setDirty();
+            // Experiment mode: a shock still due from before is let go unfelt, so no run is shaken by another's sequence.
+            if (GeyserConfig.EXPERIMENT_MODE.get()) continue;
             fire(level, shock);
         }
     }

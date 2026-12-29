@@ -82,6 +82,9 @@ public final class YellowstoneUnrest {
     /**
      * The unrest's window for the block geysers' clocks (GeyserClock): from its start to the eruption, kept after the
      * eruption so the geysers keep the lead they gained; none where the world has no Yellowstone or it is not to erupt.
+     * With it the caldera's middle and its basins' on the ground ({@link #points}, worked out once for the site), for
+     * the plumes the clients draw over them before the eruption: the window is the same record as long as it holds,
+     * so it is still sent only when it changes.
      */
     static com.jeladastudios.ftsgeology.eruption.GeyserClock.Window window(ServerLevel level) {
         ReliefYellowstone.Site site = ReliefYellowstone.site();
@@ -91,7 +94,7 @@ public final class YellowstoneUnrest {
         if (s.eruptAt == 0) return null;
         long from = s.manualLength > 0 ? s.manualFrom : s.eruptAt - unrestTicks();
         return new com.jeladastudios.ftsgeology.eruption.GeyserClock.Window(from, s.eruptAt, site.x(), site.z(),
-                (float) site.turn());
+                (float) site.turn(), java.util.List.of(points(level, site)));
     }
 
     /**
@@ -237,9 +240,26 @@ public final class YellowstoneUnrest {
         for (ServerPlayer p : level.players()) p.sendSystemMessage(message);
     }
 
+    /**
+     * Why this world has no Yellowstone, for every command that finds none (plan 328): a world of another type than the
+     * mod's relief one, where it is never made; a relief world made before it was (0.12); or one where no place was
+     * found for it. The world setting yellowstoneEruptions does not make one, so a player asking needs to know which.
+     */
+    public static Component none() {
+        if (!com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
+            return Component.translatable("command.fts_geology.yellowstone.none.relief",
+                    Component.translatable("generator.fts_geology.geology_relief"));
+        }
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.YELLOWSTONE)) {
+            return Component.translatable("command.fts_geology.yellowstone.none.old");
+        }
+        return Component.translatable("command.fts_geology.yellowstone.none");
+    }
+
     /** {@code /geology yellowstone status}: where things stand. */
     public static Component status(ServerLevel level) {
-        if (ReliefYellowstone.site() == null) return Component.translatable("command.fts_geology.yellowstone.none");
+        if (ReliefYellowstone.site() == null) return none();
         State s = state(level);
         if (!runs(s)) return Component.translatable("command.fts_geology.yellowstone.off");
         if (s.erupted) return Component.translatable("command.fts_geology.yellowstone.done");
@@ -267,7 +287,7 @@ public final class YellowstoneUnrest {
      * to watch the whole thing without waiting for its day. Sets the world's eruption anew, even after one.
      */
     public static Component hurry(ServerLevel level, int minutes) {
-        if (ReliefYellowstone.site() == null) return Component.translatable("command.fts_geology.yellowstone.none");
+        if (ReliefYellowstone.site() == null) return none();
         State s = state(level);
         s.erupted = false;
         s.told = false;
@@ -286,7 +306,7 @@ public final class YellowstoneUnrest {
      * nothing is left running.
      */
     public static Component calm(ServerLevel level) {
-        if (ReliefYellowstone.site() == null) return Component.translatable("command.fts_geology.yellowstone.none");
+        if (ReliefYellowstone.site() == null) return none();
         State s = state(level);
         if (s.manualLength <= 0 || s.erupted) return Component.translatable("command.fts_geology.yellowstone.calm_none");
         s.manualLength = 0;

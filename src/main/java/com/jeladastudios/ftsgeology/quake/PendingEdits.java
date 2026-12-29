@@ -198,6 +198,12 @@ public final class PendingEdits {
         for (ServerLevel level : server.getAllLevels()) changed(level);
     }
 
+    /** A rupture stopped where it was: the edits kept for its chunks that went away are dropped, never written. */
+    public static void dropParked(ServerLevel level, it.unimi.dsi.fastutil.longs.LongSet chunks) {
+        for (long ck : chunks) EDITS.remove(key(level.dimension(), ChunkPos.getX(ck), ChunkPos.getZ(ck)));
+        changed(level);
+    }
+
     /** Keeps one edit of a running rupture for its chunk, which went away before it was written. */
     public static void parkEdit(ServerLevel level, QuakePlanner.Edit e) {
         EDITS.computeIfAbsent(key(level.dimension(), e.pos().getX() >> 4, e.pos().getZ() >> 4),

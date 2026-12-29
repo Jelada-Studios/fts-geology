@@ -139,6 +139,12 @@ public final class VolcanoPlan {
 
     private static final ThreadLocal<Refusal> REFUSAL = ThreadLocal.withInitial(() -> Refusal.NONE);
     /**
+     * The figure that goes with the last refusal on this thread, for the igniter to tell the player: for
+     * {@link Refusal#SEA} the lowest ground Y a volcano may stand on by the sea, for {@link Refusal#CEILING} how many
+     * blocks lower it must be lit. Zero for the others.
+     */
+    private static final ThreadLocal<Integer> REFUSAL_FIGURE = ThreadLocal.withInitial(() -> 0);
+    /**
      * Whether the volcano being laid out on this thread is one a player lit (the igniter): it is fitted to the room
      * there is, a cone under the world's ceiling cut down to it, and stands on wetter and rougher ground than one
      * the world raises by itself would be given. The world's own are laid out as they always were.
@@ -149,6 +155,29 @@ public final class VolcanoPlan {
 
     public static Refusal refusal() {
         return REFUSAL.get();
+    }
+
+    /**
+     * The message that tells a player why the last volcano asked for on this thread could not be raised, with its
+     * figure ({@link #refusalFigure}) for the two that need one. {@link Refusal#NONE} after a failure means the queue
+     * of volcanoes being built was full. Shared by the igniter and {@code /geology place}.
+     */
+    public static String refusalKey() {
+        return switch (refusal()) {
+            case FLOOR -> "message.fts_geology.volcano_failed.floor";
+            case SEA -> "message.fts_geology.volcano_failed.sea";
+            case WET -> "message.fts_geology.volcano_failed.wet";
+            case SPRING -> "message.fts_geology.volcano_failed.spring";
+            case ROUGH -> "message.fts_geology.volcano_failed.rough";
+            case HOLLOW -> "message.fts_geology.volcano_failed.hollow";
+            case CEILING -> "message.fts_geology.volcano_failed";
+            case NONE -> "message.fts_geology.volcano_failed.busy";
+        };
+    }
+
+    /** The figure that goes with {@link #refusal()}; see {@link #REFUSAL_FIGURE}. */
+    public static int refusalFigure() {
+        return REFUSAL_FIGURE.get();
     }
 
     /** {@link #layout} for a volcano a player lit: fitted to the place (see {@link #FITTED}). */
@@ -162,7 +191,12 @@ public final class VolcanoPlan {
     }
 
     private static <T> T refuse(Refusal why, T answer) {
+        return refuse(why, 0, answer);
+    }
+
+    private static <T> T refuse(Refusal why, int figure, T answer) {
         REFUSAL.set(why);
+        REFUSAL_FIGURE.set(figure);
         return answer;
     }
 
@@ -177,6 +211,15 @@ public final class VolcanoPlan {
         return fitted && !excavates ? 3 : 1;
     }
 
+    /**
+     * How many blocks lower a volcano refused under the ceiling must stand for its cone to fit ({@link #fittedCone}):
+     * a large one most of its cone, one a player lit {@link #FIT_LEAST} blocks of it, any other all of it.
+     */
+    static int lowerBy(int baseY, int ceiling, int coneHeight, boolean large, boolean fitted) {
+        int least = large ? (int) Math.ceil(coneHeight * 0.6) : fitted ? FIT_LEAST : coneHeight;
+        return Math.max(1, baseY - (ceiling - 1 - Math.max(1, least)));
+    }
+
     /** The cone a volcano keeps where only {@code fit} blocks are free under the ceiling, or -1 if it cannot stand. */
     static int fittedCone(int coneHeight, int fit, boolean large, boolean fitted) {
         if (coneHeight == 0) return -1;
@@ -187,6 +230,7 @@ public final class VolcanoPlan {
     static Ctx layout(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,
                               VolcanoSize size) {
         REFUSAL.set(Refusal.NONE);
+        REFUSAL_FIGURE.set(0);
         // A large one raised after generation (/geology place ... large) keeps the table's size: scaled to the world's
         // mountains it would cover a square kilometre and more of land already played on.
         Ctx c = size == VolcanoSize.LARGE
@@ -252,7 +296,8 @@ public final class VolcanoPlan {
             // stands. Anything else is refused, as it always was.
             int fit = ceiling - 1 - c.baseY;
             int cone = fittedCone(c.coneHeight, fit, size == VolcanoSize.LARGE, FITTED.get());
-            if (cone < 0) return refuse(Refusal.CEILING, null);
+            if (cone < 0) return refuse(Refusal.CEILING,
+                    lowerBy(c.baseY, ceiling, c.coneHeight, size == VolcanoSize.LARGE, FITTED.get()), null);
             c.coneHeight = cone;
         }
         c.summitY = c.baseY + c.coneHeight;
@@ -427,6 +472,54 @@ public final class VolcanoPlan {
         return c;
     }
 
+    /** Rings the sea is looked for on round a volcano a player lit on low ground: three, sixteen blocks apart. */
+    static final int COAST_RINGS = 3, COAST_RING_STEP = 16, COAST_BEARINGS = 8;
+    /** Ring samples on deep water that make a body of water as large as the sea's edge: a quarter of them. */
+    static final int COAST_DEEP_WATER = COAST_RINGS * COAST_BEARINGS / 4;
+    /** How deep under the sea's level the ground under water must lie for the water to count as the sea's. */
+    static final int COAST_DEEP = 3;
+
+    /**
+     * Whether ground at {@code ground} is too low for a volcano: at the sea's level or within two blocks over it. The
+     * world's own and those put by command are refused there as they always were; one a player lit only where the
+     * sea is near: an ocean or beach biome among the samples round it ({@code seaBiomes}), or deep water under a
+     * quarter of them ({@code deepWater}), a body of water as large as the sea. A river plain or a low valley far
+     * inland is not a shore, and takes the volcano.
+     */
+    static boolean lowGroundRefused(int ground, int seaLevel, boolean fitted, int seaBiomes, int deepWater) {
+        if (ground > seaLevel + 2) return false;
+        if (!fitted) return true;
+        return seaBiomes > 0 || deepWater >= COAST_DEEP_WATER;
+    }
+
+    /**
+     * The sea round a place, as {@link #lowGroundRefused} reads it: of the place itself and {@link #COAST_RINGS} rings
+     * of {@link #COAST_BEARINGS} points round it out to 48 blocks, how many lie in an ocean or beach biome, and how many
+     * under water over ground at least {@link #COAST_DEEP} blocks below the sea's level. Loaded ground only, once a
+     * lighting: some twenty-five columns.
+     */
+    static int[] seaNear(ServerLevel level, int x, int z) {
+        int seaLevel = level.getSeaLevel();
+        int biomes = 0, deep = 0;
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int ring = 0; ring <= COAST_RINGS; ring++) {
+            int n = ring == 0 ? 1 : COAST_BEARINGS;
+            for (int k = 0; k < n; k++) {
+                double a = 2.0 * Math.PI * k / n;
+                int sx = x + (int) Math.round(Math.cos(a) * ring * COAST_RING_STEP);
+                int sz = z + (int) Math.round(Math.sin(a) * ring * COAST_RING_STEP);
+                if (!com.jeladastudios.ftsgeology.util.Loaded.chunk(level, sx >> 4, sz >> 4)) continue;
+                var biome = level.getBiome(at.set(sx, seaLevel, sz));
+                if (com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.ocean(biome)
+                        || com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.beach(biome)) biomes++;
+                int g = TerrainProbe.groundY(level, sx, sz);
+                if (g != Integer.MIN_VALUE && g <= seaLevel - COAST_DEEP
+                        && level.getFluidState(at.set(sx, g + 1, sz)).is(net.minecraft.tags.FluidTags.WATER)) deep++;
+            }
+        }
+        return new int[]{biomes, deep};
+    }
+
     /**
      * Checks the ground can carry this volcano: refuses a shoreline, a mostly wet site, a hot spring
      * anywhere under the cone or apron, or, for a caldera, which excavates a flat floor, seriously
@@ -435,7 +528,15 @@ public final class VolcanoPlan {
     static boolean siteIsSuitable(ServerLevel level, Ctx c) {
         int centre = TerrainProbe.groundY(level, c.x, c.z);
         if (centre == Integer.MIN_VALUE) return refuse(Refusal.HOLLOW, false);
-        if (centre <= level.getSeaLevel() + 2) return refuse(Refusal.SEA, false);      // not on a shoreline or seabed
+        // Not on a shoreline or the sea floor. Ground this low far from the sea, as the plains of a Relief world's
+        // rivers are, is no shore: a volcano a player lit is refused there only with the sea near (seaNear).
+        if (centre <= level.getSeaLevel() + 2) {
+            boolean fitted = FITTED.get();
+            int[] sea = fitted ? seaNear(level, c.x, c.z) : new int[2];
+            if (lowGroundRefused(centre, level.getSeaLevel(), fitted, sea[0], sea[1])) {
+                return refuse(Refusal.SEA, level.getSeaLevel() + 3, false);
+            }
+        }
         if (centre <= level.getMinBuildHeight() + 24) return refuse(Refusal.FLOOR, false);
 
         int radius = Math.max(8, c.coneBaseR);

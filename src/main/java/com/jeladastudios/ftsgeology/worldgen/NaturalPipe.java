@@ -149,6 +149,37 @@ public final class NaturalPipe {
      * @return the cells set to water
      */
     public static int lay(ServerLevel level, List<BlockPos> cells, BlockState skin) {
+        return lay(level, cells, skin, null);
+    }
+
+    /** A pipe's way and the deposit it is skinned in. */
+    public record Laid(List<BlockPos> cells, BlockState skin) {}
+
+    /**
+     * Lays a spring's pipe ({@code cells}, skinned in {@code skin}) together with the pipes of the springs round it
+     * ({@code others}, SHARED_PIPES): no skin is set in any of their cells, nor in the column of a chamber under one (the
+     * three blocks under its first cell, where it opens into its source's chamber), and each of theirs is laid again, so
+     * where this spring's chamber was sealed across one or another's skin closed it, it runs whole again.
+     *
+     * @return this pipe's cells set to water
+     */
+    public static int layShared(ServerLevel level, List<BlockPos> cells, BlockState skin, List<Laid> others) {
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet keep = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        keepAll(keep, cells);
+        for (Laid o : others) keepAll(keep, o.cells());
+        for (Laid o : others) lay(level, o.cells(), o.skin(), keep);
+        return lay(level, cells, skin, keep);
+    }
+
+    private static void keepAll(it.unimi.dsi.fastutil.longs.LongOpenHashSet keep, List<BlockPos> cells) {
+        if (cells.isEmpty()) return;
+        for (BlockPos p : cells) keep.add(p.asLong());
+        BlockPos first = cells.get(0);
+        for (int dy = 1; dy <= 3; dy++) keep.add(first.below(dy).asLong());
+    }
+
+    /** {@link #lay(ServerLevel, List, BlockState)}, setting no skin in a cell of {@code keep} (null for none). */
+    static int lay(ServerLevel level, List<BlockPos> cells, BlockState skin, it.unimi.dsi.fastutil.longs.LongOpenHashSet keep) {
         List<BlockPos> laid = new ArrayList<>(cells.size());
         int stopAt = Integer.MAX_VALUE;
         for (BlockPos p : cells) if (!fits(level.getBlockState(p))) stopAt = Math.min(stopAt, p.getY());
@@ -164,7 +195,7 @@ public final class NaturalPipe {
             for (Direction d : Direction.values()) {
                 if (d == Direction.UP || d == Direction.DOWN && p.getY() == bottom) continue;
                 BlockPos q = p.relative(d);
-                if (in.contains(q.asLong())) continue;
+                if (in.contains(q.asLong()) || keep != null && keep.contains(q.asLong())) continue;
                 BlockState s = level.getBlockState(q);
                 if (!(s.isAir() || !s.getFluidState().isEmpty() || TerrainProbe.isVegetation(s))) continue;
                 if (s.hasBlockEntity() || EruptionHandler.isPlayerPlaced(s) && s.getFluidState().isEmpty()) continue;

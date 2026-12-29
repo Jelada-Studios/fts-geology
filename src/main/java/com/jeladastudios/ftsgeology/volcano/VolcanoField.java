@@ -179,6 +179,36 @@ public final class VolcanoField {
         return out;
     }
 
+    /**
+     * The chosen large volcanoes of the cells {@link #sitesTouching} reads for this chunk, however far their footprint
+     * reaches: for what lies round a mountain past its foot (the ash beds, AshBeds). The same cells, so no cell is
+     * worked out that the chunk's own volcanoes did not already ask for.
+     */
+    public static List<Site> sitesAround(ServerLevel level, ChunkPos cp) {
+        List<Site> out = new ArrayList<>(2);
+        int cx0 = Math.floorDiv(cp.getMiddleBlockX(), cell()), cz0 = Math.floorDiv(cp.getMiddleBlockZ(), cell());
+        for (int ox = -1; ox <= 1; ox++) {
+            for (int oz = -1; oz <= 1; oz++) {
+                Site s = site(level, cx0 + ox, cz0 + oz);
+                if (s != null && s.chosen()) out.add(s);
+            }
+        }
+        return out;
+    }
+
+    /** Every chosen large volcano among the cells round this column (the nine cells, as {@link #nearestLarge} reads). */
+    public static List<Site> largeAround(ServerLevel level, int x, int z) {
+        int cx0 = Math.floorDiv(x, cell()), cz0 = Math.floorDiv(z, cell());
+        List<Site> out = new ArrayList<>(2);
+        for (int ox = -1; ox <= 1; ox++) {
+            for (int oz = -1; oz <= 1; oz++) {
+                Site s = site(level, cx0 + ox, cz0 + oz);
+                if (s != null && s.chosen()) out.add(s);
+            }
+        }
+        return out;
+    }
+
     /** The chosen large volcano nearest this column among the cells round it, or null. */
     public static Site nearestLarge(ServerLevel level, int x, int z) {
         int cx0 = Math.floorDiv(x, cell()), cz0 = Math.floorDiv(z, cell());

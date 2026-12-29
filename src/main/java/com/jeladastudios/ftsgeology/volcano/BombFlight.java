@@ -96,4 +96,13 @@ public final class BombFlight {
         }
         return h >= out;
     }
+
+    /**
+     * How far a spot is from where a bomb came down, for setting one that could not lie there (VolcanoEruption.settle):
+     * the nearer to the side the better, and at the same height before one higher, one higher before one lower.
+     * Lower is better.
+     */
+    public static int settleCost(int dx, int dy, int dz) {
+        return (dx * dx + dz * dz) * 4 + (dy == 0 ? 0 : dy > 0 ? dy : -3 * dy);
+    }
 }

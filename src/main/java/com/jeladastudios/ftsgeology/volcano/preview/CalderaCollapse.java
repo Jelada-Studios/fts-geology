@@ -298,18 +298,24 @@ public final class CalderaCollapse {
             }
             break;
         }
-        // Lava in the vents along the ring.
-        double vent = Double.MAX_VALUE;
-        for (int i = 0; i < CalderaScene.VENTS; i++) {
-            double[] v = CalderaScene.vent(seed, i, scale, turn);
+        // Lava in the vents along the ring, all of them (CalderaScene.ring, round 340: the four first ones alone before).
+        // The pipe below goes down only at the first four, the vents a magma conduit rises under; the others
+        // have their pool over a floor of magma blocks.
+        CalderaScene.Ring vents = CalderaScene.ring(seed, scale, turn);
+        double[][] at = vents.at();
+        double vent = Double.MAX_VALUE, conduit = Double.MAX_VALUE;
+        for (double[] v : at) {
             vent = Math.min(vent, Math.hypot(x + 0.5 - ox - v[0], z + 0.5 - oz - v[1]));
+        }
+        for (int f : vents.first()) {
+            conduit = Math.min(conduit, Math.hypot(x + 0.5 - ox - at[f][0], z + 0.5 - oz - at[f][1]));
         }
         double pool = 34 + 10 * Math.sin(Math.atan2(z - oz, x - ox) * 5 + seed);
         if (vent < pool) {
             level.setBlock(m.set(x, y, z), Blocks.LAVA.defaultBlockState(), Block.UPDATE_CLIENTS);
             // At the vent's throat the lava goes on down: a pipe of it to the conduit the magma rose by
             // (ReliefMagma, under each of the ring's vents in Yellowstone's worlds), met within some fifty blocks.
-            if (vent < THROAT) {
+            if (conduit < THROAT) {
                 boolean own = false;
                 for (int d = 1; d <= THROAT_DEPTH && !own; d++) {
                     own = built.contains(BlockPos.asLong(x, y - d, z)) && holds(level.getBlockState(m.set(x, y - d, z)));

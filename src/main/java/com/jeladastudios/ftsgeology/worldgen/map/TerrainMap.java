@@ -275,6 +275,13 @@ public final class TerrainMap {
                     ground = shelved && ground < top ? top + 0.5 : Math.min(ground, top + 0.5);
                     water = w;
                 }
+            } else if (cone == null && a.bank() != null) {
+                // A river's dry bank lies back to the valley floor (RIVER_BANKS), drawn far off as the chunks lay it.
+                double laid = RiverNetwork.bankAt(x, z, ground);
+                if (laid < ground) {
+                    ground = laid;
+                    top = clamp((int) Math.floor(ground));
+                }
             }
         }
         Holder<Biome> biome = biomes.getNoiseBiome(x >> 2, Math.max(top, sea) >> 2, z >> 2, sampler);

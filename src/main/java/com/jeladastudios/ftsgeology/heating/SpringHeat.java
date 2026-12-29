@@ -118,6 +118,27 @@ public final class SpringHeat {
         return best;
     }
 
+    /** The fresh spring whose outlet is nearest a column within {@code radius} blocks across, or null (the live panel). */
+    public static Spring nearest(ServerLevel level, int x, int z, int radius) {
+        long now = level.getGameTime();
+        Spring best = null;
+        long bestD = (long) radius * radius;
+        synchronized (LOCK) {
+            Long2ObjectOpenHashMap<Spring> m = LEVELS.get(level);
+            if (m == null) return null;
+            for (Spring s : m.values()) {
+                if (!fresh(now, s.seen())) continue;
+                long dx = x - s.x(), dz = z - s.z();
+                long d = dx * dx + dz * dz;
+                if (d <= bestD) {
+                    bestD = d;
+                    best = s;
+                }
+            }
+        }
+        return best;
+    }
+
     /** Forgets every spring: the server is going down. */
     public static void clearAll() {
         synchronized (LOCK) {

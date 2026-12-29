@@ -621,7 +621,7 @@ public final class OreOutcrops {
         void set(int x, int y, int z, Block b) {
             BlockPos p = new BlockPos(x, y, z);
             BlockState s = level.getBlockState(p);
-            if (s.hasBlockEntity() || !OreGenesis.isHostRock(s)) return;
+            if (s.hasBlockEntity() || !OreGenesis.isOreHost(s)) return;
             BlockState put = TfcCompat.translate(level, p, b.defaultBlockState());
             // An ore the pack has turned off (disabledOres): the host rock stays. The body's barren rock (its granite,
             // pyrite rock, gossan, quartz) is laid as before.

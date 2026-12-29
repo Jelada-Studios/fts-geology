@@ -106,8 +106,46 @@ public record EruptionProfile(Kind kind, double space, double time, boolean ring
         return ignition() / 20.0;
     }
 
-    /** How far off the scene is drawn at all, blocks. */
+    /**
+     * How wide the main column is drawn as the scene starts, as a share of its full width, and at its main blast; and
+     * the seconds after the blast it takes to open out to all of it. Only the picture (the cloud, and the bombs' sight
+     * of it): the frame the server reads for the current and the burn is not touched.
+     */
+    public static final double GROW_START = 0.15, GROW_BLAST = 0.45, GROW_OPEN = 4;
+    /** Ticks of the caldera's clock the cloud takes to come in at the start, before it is drawn whole. */
+    public static final int START_FADE = 60;
+
+    /**
+     * How much of its width the main column is drawn with {@code age} ticks into the scene: narrow at the start, a
+     * vent clearing (the steam and ash before it, PrecursorPlume, stood some forty-five blocks round at Yellowstone,
+     * a sixth of this column), widening as it climbs to the blast, and then opening out to all of it within
+     * {@link #GROW_OPEN} seconds. Before, the column had its full width, a wide head on it, from the first frame: a
+     * dome some 450 blocks round came up over Yellowstone in a second and a quarter, and the blast added little to it.
+     * A small volcano's own (SUMMIT) is drawn as it always was.
+     */
+    public double columnGrow(double age) {
+        if (kind == Kind.SUMMIT) return 1;
+        int blast = ignition();
+        if (age < blast) return GROW_START + (GROW_BLAST - GROW_START) * ease(age, 0, blast);
+        return GROW_BLAST + (1 - GROW_BLAST) * ease(age, blast, blast + GROW_OPEN * 20);
+    }
+
+    /**
+     * How far the cloud has come in {@code age} ticks into the scene, 0 to 1, on top of the frame's own opacity: over
+     * {@link #START_FADE} ticks of the caldera's clock rather than the frame's 25, so its first frame is not a whole
+     * column at once. A small volcano's keeps its own.
+     */
+    public double startFade(double age) {
+        if (kind == Kind.SUMMIT) return 1;
+        return ease(age / time, 0, START_FADE);
+    }
+
+    /**
+     * How far off the scene is drawn at all, blocks. A caldera's column stands tens of kilometres high and is seen from
+     * anywhere in the world (Tambora's and Pinatubo's from hundreds of kilometres); the lesser ones within their own reach.
+     */
     public double sight() {
+        if (kind == Kind.CALDERA) return CALDERA_SIGHT;
         // A small volcano's column a few hundred blocks high is still seen a kilometre off, as far as it is told of.
         if (kind == Kind.SUMMIT) return Math.max(SUMMIT_SIGHT, CalderaTimeline.SIGHT * space);
         return CalderaTimeline.SIGHT * space;
@@ -115,6 +153,9 @@ public record EruptionProfile(Kind kind, double space, double time, boolean ring
 
     /** How far off a summit's eruption is drawn at least, blocks: a little past the 1024 its news is sent to. */
     public static final double SUMMIT_SIGHT = 1_150;
+
+    /** How far off a caldera's eruption is drawn: farther than anyone plays from it. */
+    public static final double CALDERA_SIGHT = 1_000_000;
 
     /** Blocks in a unit of the cloud's shader (CalderaTimeline's 1000, times {@link #space}). */
     public double unitBlocks() {

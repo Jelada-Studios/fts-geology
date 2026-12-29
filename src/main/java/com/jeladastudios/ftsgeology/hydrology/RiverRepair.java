@@ -423,7 +423,9 @@ public final class RiverRepair {
                 fall[i] = false;
                 flow[i] = (byte) RiverWaterFluid.wayOf(a.fx(), a.fz());
                 lake[i] = a.lake();
-                narrow[i] = !a.lake() && a.halfWidth() <= 2.5;
+                // By the width the network laid (trendHalf): a stream whose width wanders (RIVER_REACHES) dries all along
+                // or not at all, not in patches.
+                narrow[i] = !a.lake() && a.trendHalf() <= 2.5;
                 if (lx >= 0 && lx < 16 && lz >= 0 && lz < 16) any = true;
             }
         }
@@ -468,7 +470,13 @@ public final class RiverRepair {
                 }
                 int x = cp.getMinBlockX() + lx, z = cp.getMinBlockZ() + lz;
                 if (Reservoirs.heldBack(x, z)) continue;       // a reservoir filling upstream takes this water
-                clearOver(level, chunk, x, z, w, m);
+                // The falling water hung down this column's step from the higher river beside it: kept, and laid again
+                // where it is gone (not in the dry season, when the rivers are down a block).
+                int fallFrom = seasonLow ? -1 : curtainSide(plan, lx, lz, w);
+                int fallTop = fallFrom < 0 ? Integer.MIN_VALUE
+                        : Math.min(w + CURTAIN_MOST, plan.waterAt(lx + SIDES[fallFrom][0], lz + SIDES[fallFrom][1]));
+                clearOver(level, chunk, x, z, w, fallTop, m);
+                if (fallFrom >= 0) keepCurtain(level, chunk, x, z, w, fallTop, SIDES[fallFrom], water, m);
                 // Another mod's decoration lying on the river's water (Burnt's sulphur, laid after the chunk was made),
                 // never what a player put there.
                 BlockState over = chunk.getBlockState(m.set(x, w + 1, z));
@@ -707,12 +715,15 @@ public final class RiverRepair {
      * The river's own water raised whole -- a flood, the spring's high water, a reservoir -- has more of it beside it
      * and stays.
      */
-    private static void clearOver(ServerLevel level, LevelChunk chunk, int x, int z, int w, BlockPos.MutableBlockPos m) {
+    private static void clearOver(ServerLevel level, LevelChunk chunk, int x, int z, int w, int fallTop,
+                                  BlockPos.MutableBlockPos m) {
         for (int y = w + 1; y <= w + STRAY_REACH; y++) {
             BlockState s = chunk.getBlockState(m.set(x, y, z));
             if (s.getFluidState().isEmpty() || !(s.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock)) return;
             boolean stray;
             if (s.is(ModBlocks.RIVER_WATER.get())) {
+                // The curtain hung down this column's step belongs here, however narrow the stream.
+                if (y <= fallTop) continue;
                 // Water a river let out through a bank, running over or falling into this one (RiverSpill), runs as
                 // vanilla's water does and goes when its river no longer reaches it; it is not taken away here.
                 if (com.jeladastudios.ftsgeology.fluid.RiverWaterFluid.running(s.getFluidState())) continue;
@@ -727,6 +738,55 @@ public final class RiverRepair {
             CLEARED.increment();
         }
     }
+
+    /** The tallest curtain kept, blocks: as tall as the generator hangs one. */
+    private static final int CURTAIN_MOST = RiverSpill.CURTAIN_MOST;
+
+    /**
+     * The side of a river column whose river stands higher than its own water {@code w}: the step the generator hung a
+     * curtain of falling water down (RiverWater's curtains), from the highest such river beside it; -1 where none does.
+     * Lakes are left out: a lake's edge over a river gets its fall only where the generator judged it one.
+     */
+    static int curtainSide(Plan plan, int lx, int lz, int w) {
+        int best = -1, top = w;
+        for (int i = 0; i < SIDES.length; i++) {
+            int nx = lx + SIDES[i][0], nz = lz + SIDES[i][1];
+            int n = plan.waterAt(nx, nz);
+            if (n == Integer.MIN_VALUE || plan.lake()[Plan.index(nx, nz)] || n <= top) continue;
+            top = n;
+            best = i;
+        }
+        return best;
+    }
+
+    /**
+     * Keeps the curtain of falling water hung down a river's step or fall, from over this column's water {@code w} up
+     * to {@code top}, the water of the river beside it at side {@code d}: whatever of it is gone -- a block a player put
+     * into it and took out, the curtain under it run off -- is laid again, as long as the river's water stands at the
+     * top beside it and at the foot here. Anything else standing in the curtain (a player's block, rock) is left, and the
+     * curtain over it with it.
+     */
+    private static void keepCurtain(ServerLevel level, LevelChunk chunk, int x, int z, int w, int top, int[] d,
+                                    BlockState water, BlockPos.MutableBlockPos m) {
+        if (!chunk.getBlockState(m.set(x, w, z)).is(ModBlocks.RIVER_WATER.get())) return;
+        int bx = x + d[0], bz = z + d[1];
+        LevelChunk nc = (bx >> 4) == (x >> 4) && (bz >> 4) == (z >> 4) ? chunk
+                : level.getChunkSource().getChunkNow(bx >> 4, bz >> 4);
+        if (nc == null || !nc.getBlockState(m.set(bx, top, bz)).is(ModBlocks.RIVER_WATER.get())) return;
+        BlockState fall = water.setValue(net.minecraft.world.level.block.LiquidBlock.LEVEL, 8)
+                .setValue(RiverWaterFluid.FLOW, RiverWaterFluid.wayOf(-d[0], -d[1]));
+        int laid = 0;
+        for (int y = w + 1; y <= top; y++) {
+            BlockState s = chunk.getBlockState(m.set(x, y, z));
+            if (s.is(ModBlocks.RIVER_WATER.get())) continue;
+            if (!s.isAir()) break;
+            level.setBlock(m, fall, FLAGS);
+            laid++;
+        }
+        if (laid > 0) CURTAINS_KEPT.add(laid);
+    }
+
+    private static final LongAdder CURTAINS_KEPT = new LongAdder();
 
     /** How dry a region's spell is for its lakes to go down a block (see Storms#spell). */
     private static final double DROUGHT = 0.2;
@@ -863,8 +923,8 @@ public final class RiverRepair {
 
     public static String summary() {
         return String.format(java.util.Locale.ROOT,
-                "river repair: %d chunks laid again, %d blocks of water, %d channels cut through, %d edge columns let down filled, %d banks built up, %d stream columns run dry, %d lake columns down a block in a drought, %d blocks of stray water cleared off the rivers, %d of another mod's water taken back",
-                CHUNKS.sum(), LAID.sum(), RECUT_COLUMNS.sum(), EDGES.sum(), BANKS.sum(), DRIED_COLUMNS.sum(), RECEDED.sum(), CLEARED.sum(), RECLAIMED.sum());
+                "river repair: %d chunks laid again, %d blocks of water, %d channels cut through, %d edge columns let down filled, %d banks built up, %d stream columns run dry, %d lake columns down a block in a drought, %d blocks of stray water cleared off the rivers, %d of another mod's water taken back, %d blocks of falling water laid again",
+                CHUNKS.sum(), LAID.sum(), RECUT_COLUMNS.sum(), EDGES.sum(), BANKS.sum(), DRIED_COLUMNS.sum(), RECEDED.sum(), CLEARED.sum(), RECLAIMED.sum(), CURTAINS_KEPT.sum());
     }
 
     @SubscribeEvent

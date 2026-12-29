@@ -114,6 +114,14 @@ public class GeologyBiomeSource extends BiomeSource {
         return parent;
     }
 
+    /**
+     * The source another mod's source keeps inside its own (see {@link #of}); null for vanilla's, which wrap nothing, and
+     * for a source that keeps none. For a mod that has to find the climate's source under the one it is handed.
+     */
+    public static BiomeSource wrappedIn(BiomeSource outer) {
+        return outer == null ? null : inner(outer);
+    }
+
     @Override
     protected Codec<? extends BiomeSource> codec() {
         return CODEC;
@@ -151,8 +159,12 @@ public class GeologyBiomeSource extends BiomeSource {
             java.util.function.Predicate<Holder<Biome>> wanted, Climate.Sampler sampler,
             net.minecraft.world.level.LevelReader level) {
         // Searched on the ground unless what is wanted lives underground: a desert looked for at fifteen heights a
-        // column took three minutes over the tall world and found none (round 167).
-        boolean surface = parent.possibleBiomes().stream().filter(wanted).noneMatch(this::underground);
+        // column took three minutes over the tall world and found none (round 167). Read off this source's own list in a
+        // world with other mods' cave biomes (MOD_CAVE_BIOMES): Alex's Caves adds its caves to the world's source, not to
+        // the climate's under it, and its caves were looked for on the ground, where they never are.
+        java.util.Set<Holder<Biome>> listed = WorldgenRevision.has(WorldgenRevision.MOD_CAVE_BIOMES)
+                ? possibleBiomes() : parent.possibleBiomes();
+        boolean surface = listed.stream().filter(wanted).noneMatch(this::underground);
         // A mountain's belts go by height: up in the sky every column is the snowfield, and a forest belt was never
         // found. Each column is asked at its own ground instead, where the offset puts it.
         if (surface && RawGround.ready()) {
@@ -1038,6 +1050,10 @@ public class GeologyBiomeSource extends BiomeSource {
             String p = k.location().getPath();
             int bits = 0;
             if (p.contains("cave") || p.contains("deep_dark")) bits |= UNDERGROUND;
+            // Alex's Caves' biomes are all caves, the abyssal chasm, the forlorn hollows and the candy cavity too
+            // (MOD_CAVE_BIOMES): taken for land, the belts and a named mountain were laid over them.
+            if (k.location().getNamespace().equals(com.jeladastudios.ftsgeology.compat.AlexsCavesBiomes.MODID)
+                    && WorldgenRevision.has(WorldgenRevision.MOD_CAVE_BIOMES)) bits |= UNDERGROUND;
             if (k.location().getNamespace().equals("minecraft") && (p.equals("meadow") || p.equals("grove")
                     || p.equals("snowy_slopes") || p.endsWith("_peaks"))) bits |= MOUNTAIN;
             if (p.startsWith("snowy") || p.startsWith("frozen") || p.startsWith("ice")

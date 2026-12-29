@@ -44,6 +44,39 @@ class IsolationTest {
     }
 
     @Test
+    void shareIsAllOffAnIsolator() {
+        assertEquals(1.0, Isolation.share(false, 0.0, 10, 0.7, 0.1), 1e-12);
+        assertEquals(1.0, Isolation.share(false, 500.0, 10, 0.7, 0.1), 1e-12);
+    }
+
+    @Test
+    void shareOnAnIsolatorFarAndNearTheFault() {
+        assertEquals(0.1, Isolation.share(true, 50.0, 10, 0.7, 0.1), 1e-12);
+        assertEquals(0.1, Isolation.share(true, 10.5, 10, 0.7, 0.1), 1e-12);
+        assertEquals(0.7, Isolation.share(true, 10.0, 10, 0.7, 0.1), 1e-12, "on the edge of the near band");
+        assertEquals(0.7, Isolation.share(true, 0.0, 10, 0.7, 0.1), 1e-12);
+        assertEquals(0.1, Isolation.share(true, 0.0, 0, 0.7, 0.1), 1e-12, "a near band of 0 is none");
+        assertEquals(0.1, Isolation.share(true, Double.MAX_VALUE, 10, 0.7, 0.1), 1e-12, "no rupture at all");
+        assertEquals(0.0, Isolation.share(true, 50.0, 10, 0.7, 0.0), 1e-12, "0 is full protection");
+        assertEquals(1.0, Isolation.share(true, 50.0, 10, 0.7, 1.5), 1e-12, "held to one");
+    }
+
+    private static QuakePlanner.TracePoint tp(int x, int z) {
+        return new QuakePlanner.TracePoint(x, z, 1.0, 0.0, 0.0);
+    }
+
+    @Test
+    void faultDistanceIsToTheLineNotItsPoints() {
+        List<QuakePlanner.TracePoint> trace = List.of(tp(0, 0), tp(32, 0), tp(64, 32));
+        assertEquals(0.0, Isolation.faultDistance(trace, 16, 0), 1e-9, "half way between two points is on the fault");
+        assertEquals(5.0, Isolation.faultDistance(trace, 16, 5), 1e-9);
+        assertEquals(5.0, Isolation.faultDistance(trace, -3, 4), 1e-9, "past the end, from the end point");
+        assertEquals(Math.sqrt(2) * 4, Isolation.faultDistance(trace, 48, 24), 1e-9, "off the bent stretch, square to it");
+        assertEquals(5.0, Isolation.faultDistance(List.of(tp(10, 10)), 13, 14), 1e-9, "a single point");
+        assertEquals(Double.MAX_VALUE, Isolation.faultDistance(List.of(), 0, 0));
+    }
+
+    @Test
     void footprintKeysMatchSnapshotKeys() {
         List<LongList> g = Isolation.groups(new long[]{at(-3, 64, -7)});
         assertTrue(Isolation.footprint(g.get(0)).contains(Isolation.key(-5, -9)));

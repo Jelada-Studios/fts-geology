@@ -1,5 +1,6 @@
 package com.jeladastudios.ftsgeology.command;
 
+import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.tree.CommandNode;
@@ -9,7 +10,9 @@ import net.minecraft.commands.CommandSourceStack;
 import java.util.Set;
 
 /**
- * Who may use the mod's commands: operators (permission 2), except report and repair, open to every player.
+ * Who may use the mod's commands: operators, and every player where the server allows it (geologyCommandsForAll); report, repair and risk are open to all.
+ * Find and field are open to players as well while playerFinding is on, with a rough answer only (PlayerFinding).
+ * Asked as the command tree is sent to a player, so a change of the setting reaches them when they join again.
  */
 public final class CommandAccess {
 
@@ -17,9 +20,17 @@ public final class CommandAccess {
 
     /**
      * The commands under {@code /geology} every player may use whatever the server allows the rest (round 297): the
-     * server's report and the repair of a large volcano left unfinished.
+     * server's report and the repair of a large volcano left unfinished; and the risk score of a place or a named house
+     * (round 361), which only reads and makes a player wait a little between two readings ({@code RiskCommands}).
      */
-    public static final Set<String> OPEN = Set.of("report", "repair");
+    public static final Set<String> OPEN = Set.of("report", "repair", "risk");
+
+    /**
+     * The commands under {@code /geology} a player who may not use the rest may still ask while the server allows it
+     * ({@code playerFinding}, round 352): where the nearest setting or large volcano is, told roughly
+     * ({@link PlayerFinding}). Their {@code tp} and {@code seams} keep to {@link #op} on their own.
+     */
+    public static final Set<String> PLAYER_FIND = Set.of("find", "field");
 
     /**
      * Registers a command tree with its root open to everyone and each branch under it kept to who may use the mod's
@@ -33,22 +44,24 @@ public final class CommandAccess {
         LiteralCommandNode<CommandSourceStack> root = new LiteralCommandNode<>(built.getLiteral(), built.getCommand(),
                 s -> true, built.getRedirect(), built.getRedirectModifier(), built.isFork());
         for (CommandNode<CommandSourceStack> branch : built.getChildren())
-            root.addChild(OPEN.contains(branch.getName()) ? branch : guarded(branch));
+            root.addChild(OPEN.contains(branch.getName()) ? branch
+                    : guarded(branch, PLAYER_FIND.contains(branch.getName()) ? PlayerFinding::mayAsk : CommandAccess::op));
         dispatcher.getRoot().addChild(root);
         return root;
     }
 
-    /** The same branch with {@link #op} besides its own requirement. */
-    private static CommandNode<CommandSourceStack> guarded(CommandNode<CommandSourceStack> branch) {
+    /** The same branch with {@code who} besides its own requirement. */
+    private static CommandNode<CommandSourceStack> guarded(CommandNode<CommandSourceStack> branch,
+                                                           java.util.function.Predicate<CommandSourceStack> who) {
         if (!(branch instanceof LiteralCommandNode<CommandSourceStack> lit)) return branch;
         LiteralCommandNode<CommandSourceStack> copy = new LiteralCommandNode<>(lit.getLiteral(), lit.getCommand(),
-                lit.getRequirement().and(CommandAccess::op), lit.getRedirect(), lit.getRedirectModifier(), lit.isFork());
+                lit.getRequirement().and(who), lit.getRedirect(), lit.getRedirectModifier(), lit.isFork());
         for (CommandNode<CommandSourceStack> child : lit.getChildren()) copy.addChild(child);
         return copy;
     }
 
     public static boolean op(CommandSourceStack source) {
-        return source.hasPermission(2);
+        return source.hasPermission(2) || GeyserConfig.COMMANDS_FOR_ALL.get();
     }
 
     /**

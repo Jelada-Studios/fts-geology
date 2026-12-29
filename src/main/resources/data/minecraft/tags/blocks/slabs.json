@@ -11,6 +11,8 @@
     "fts_geology:marble_slab",
     "fts_geology:quartzite_slab",
     "fts_geology:shale_slab",
-    "fts_geology:chert_slab"
+    "fts_geology:chert_slab",
+    "fts_geology:welded_tuff_slab",
+    "fts_geology:welded_tuff_brick_slab"
   ]
 }

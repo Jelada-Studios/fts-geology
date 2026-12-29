@@ -501,6 +501,7 @@ public final class ExplosionCraters {
                     if (s.isAir()) continue;
                     if (!TerrainProbe.isTreePart(s) && !TerrainProbe.isVegetation(s)) break;
                     level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
+                    TerrainProbe.dropUnheldAbove(level, m, FLAGS);
                 }
                 return true;
             }

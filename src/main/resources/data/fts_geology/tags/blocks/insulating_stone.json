@@ -26,6 +26,15 @@
     {"id": "trials:chiseled_tuff_bricks", "required": false},
     {"id": "trials:tuff_brick_slab", "required": false},
     {"id": "trials:tuff_brick_stairs", "required": false},
-    {"id": "trials:tuff_brick_wall", "required": false}
+    {"id": "trials:tuff_brick_wall", "required": false},
+    "fts_geology:welded_tuff",
+    "fts_geology:polished_welded_tuff",
+    "fts_geology:welded_tuff_bricks",
+    "fts_geology:welded_tuff_slab",
+    "fts_geology:welded_tuff_stairs",
+    "fts_geology:welded_tuff_wall",
+    "fts_geology:welded_tuff_brick_slab",
+    "fts_geology:welded_tuff_brick_stairs",
+    "fts_geology:welded_tuff_brick_wall"
   ]
 }

@@ -193,6 +193,28 @@ public class SpringSourceBlockEntity extends BlockEntity {
         return stage;
     }
 
+    /**
+     * Whether its water lays travertine (calcite) rather than silica sinter: the carbonate rock its conduit came up
+     * through against the volcanic ({@link #deposit}). For the live panel.
+     */
+    public boolean laysTravertine() {
+        return carbonate >= volcanic;
+    }
+
+    /** The carbonate and the volcanic wall blocks its conduit was seen to pass, {@link #laysTravertine}'s count. */
+    public int carbonateSeen() {
+        return carbonate;
+    }
+
+    public int volcanicSeen() {
+        return volcanic;
+    }
+
+    /** Whether it has gone dormant: its outlet at the waterline, or the ground boiled off under it. */
+    public boolean isDormant() {
+        return dormant;
+    }
+
     /** The oldest this spring may get ({@link #setMaxStage}): lower for a terrace chain or a pool on a slope. */
     public int maxStage() {
         return maxStage;

@@ -225,6 +225,8 @@ public final class FeltShaking {
             for (int dx = -view; dx <= view; dx++) for (int dz = -view; dz <= view; dz++) candidates.add(net.minecraft.world.level.ChunkPos.asLong(pcx + dx, pcz + dz));
         }
         candidates.addAll(level.getForcedChunks());
+        // An experiment's houses, kept loaded while it runs (Experiments), however far from any player.
+        candidates.addAll(Experiments.houseChunks(level));
         BlockPos spawn = level.getSharedSpawnPos();
         for (int dx = -12; dx <= 12; dx++) for (int dz = -12; dz <= 12; dz++) {
             candidates.add(net.minecraft.world.level.ChunkPos.asLong((spawn.getX() >> 4) + dx, (spawn.getZ() >> 4) + dz));
@@ -332,7 +334,7 @@ public final class FeltShaking {
     /**
      * When a quake's waves reach a column, reckoned as a player standing there feels them: the distance to the
      * rupture's nearest point, the tick that point sends its waves, the P and S arrivals, how long the shaking lasts and
-     * how hard it is there (soft ground and the rupture's way counted where it is felt at all).
+     * how hard it is there (soft ground, the lie of the land and the rupture's way counted where it is felt at all).
      */
     public record Arrival(double distance, long sent, long pWave, long sWave, int lasts, double intensity) {}
 
@@ -343,7 +345,8 @@ public final class FeltShaking {
         if (at == null) return new Arrival(Double.MAX_VALUE, startAt, startAt, startAt, 0, 0.0);
         double intensity = intensity(magnitude, d[0], depthMetres);
         if (intensity >= FELT - 1.2) {
-            intensity += SiteResponse.ground(level, Mth.floor(x), Mth.floor(z)) + SiteResponse.directivity(epicentre, at, trace);
+            intensity += SiteResponse.ground(level, Mth.floor(x), Mth.floor(z)) + SiteResponse.topography(level, Mth.floor(x), Mth.floor(z))
+                    + SiteResponse.directivity(epicentre, at, trace);
         }
         long sent = startAt + ruptureDelay(epicentre, at);
         return new Arrival(d[0], sent, sent + travelTicks(d[0], depthMetres, SeismicWave.VP),
@@ -413,9 +416,67 @@ public final class FeltShaking {
         return out;
     }
 
+    /**
+     * A quake as the live data panel reads it for one player: where and how large it is, how far the player is from
+     * its rupture, the ticks its waves set out and arrive, and the shaking there split into its parts, the law by
+     * distance ({@code law}) and what the ground, the lie of the land and the rupture's way add ({@code ground},
+     * {@code topography}, {@code directivity}), all on
+     * the mod's intensity scale. The same sums {@link #feel} does for the player each tick, read and kept nowhere.
+     *
+     * @param range how far out the quake is felt at all, blocks
+     * @param felt  whether the player is near enough, and the shaking strong enough, for it to be felt where they stand
+     */
+    public record Live(BlockPos epicentre, double magnitude, double depthMetres, long startAt, double range,
+                       double distance, long sent, long pWave, long sWave, int lasts, double law, double ground,
+                       double topography, double directivity, boolean felt) {
+
+        /** The shaking where the player stands, on the mod's scale: the law, the ground, the land and the rupture's way. */
+        public double intensity() {
+            return law + ground + topography + directivity;
+        }
+    }
+
+    /**
+     * The quake shaking a player hardest, or about to, as {@link Live}; null when no quake is going on in their
+     * dimension. Server thread; only the panel asks, and only for a player who has it open.
+     */
+    public static Live live(ServerPlayer p) {
+        if (QUAKES.isEmpty()) return null;
+        ServerLevel level = p.serverLevel();
+        long now = level.getGameTime();
+        double[] d = new double[1];
+        Live best = null;
+        for (Quake q : QUAKES) {
+            if (q.dimension != level.dimension() || now > q.endAt) continue;
+            QuakePlanner.TracePoint at = nearest(q.trace, p.getX(), p.getZ(), d);
+            if (at == null) continue;
+            double law = intensity(q.magnitude, d[0], q.depthMetres);
+            double ground = 0.0, land = 0.0, way = 0.0;
+            if (law >= FELT - 1.2) {
+                ground = SiteResponse.ground(level, p.getBlockX(), p.getBlockZ());
+                land = SiteResponse.topography(level, p.getBlockX(), p.getBlockZ());
+                way = SiteResponse.directivity(q.epicentre, at, q.trace);
+            }
+            long sent = q.startAt + ruptureDelay(q.epicentre, at);
+            boolean felt = d[0] <= q.range && law + ground + land + way >= floor();
+            Live l = new Live(q.epicentre, q.magnitude, q.depthMetres, q.startAt, q.range, d[0], sent,
+                    sent + travelTicks(d[0], q.depthMetres, SeismicWave.VP), sent + travelTicks(d[0], q.depthMetres, SeismicWave.VS),
+                    durationTicks(q.magnitude, d[0]), law, ground, land, way, felt);
+            if (best == null || l.intensity() > best.intensity()) best = l;
+        }
+        return best;
+    }
+
+    /** Whether any quake is going on, anywhere: one look, for the panel's note that the quake tab has something. */
+    public static boolean anyGoingOn() {
+        return !QUAKES.isEmpty();
+    }
+
     public static void tick(MinecraftServer server) {
+        if (!LAY_DOWN.isEmpty()) sendBackUp(server);
         if (QUAKES.isEmpty()) {
             STILL.clear();
+            SLEEPLESS.clear();
             return;
         }
         for (ServerPlayer p : server.getPlayerList().getPlayers()) watchStill(p, server.overworld().getGameTime());
@@ -458,9 +519,11 @@ public final class FeltShaking {
         QuakePlanner.TracePoint at = nearest(q.trace, p.getX(), p.getZ(), d);
         if (at == null || d[0] > q.range) return;
         double intensity = intensity(q.magnitude, d[0], q.depthMetres);
-        // Felt harder on soft ground and where the rupture ran toward (see SiteResponse); only where it is felt at all.
+        // Felt harder on soft ground, on a hilltop and where the rupture ran toward (see SiteResponse); only where it is
+        // felt at all.
         if (intensity >= FELT - 1.2) {
-            intensity += SiteResponse.ground(level, p.getBlockX(), p.getBlockZ()) + SiteResponse.directivity(q.epicentre, at, q.trace);
+            intensity += SiteResponse.ground(level, p.getBlockX(), p.getBlockZ()) + SiteResponse.topography(level, p.getBlockX(), p.getBlockZ())
+                    + SiteResponse.directivity(q.epicentre, at, q.trace);
         }
         double floor = floor();
         if (intensity < floor) return;
@@ -494,6 +557,7 @@ public final class FeltShaking {
         if (now > sAt + lasts) return;
 
         Felt f = q.felt.computeIfAbsent(p.getUUID(), u -> new Felt());
+        keepAwake(p, intensity, now >= sAt, now);
         if (f.informedAt == NEVER) {
             f.informedAt = com.jeladastudios.ftsgeology.instrument.QuakeNews.informedAt(level, p, q.epicentre.getX(), q.epicentre.getZ(),
                     q.magnitude, q.depthMetres, q.startAt);
@@ -612,6 +676,82 @@ public final class FeltShaking {
         }
     }
 
+    /**
+     * The last tick each player stood in shaking strong enough to wake a sleeper (quakeWakesSleepers), game time: nobody
+     * lies down to sleep while the house still shakes. Renewed every tick the shaking where they stand is that strong,
+     * so one who walks out of it, or goes to another dimension, may sleep a moment later. Filled only for the players
+     * a quake already shakes, so it costs nothing between quakes; emptied with the last quake.
+     */
+    private static final Map<UUID, Long> SLEEPLESS = new HashMap<>();
+
+    /** Players who lay down in a bed while still shaken, to be got up again at the next tick (onSleep). */
+    private static final java.util.Set<UUID> LAY_DOWN = new java.util.HashSet<>();
+
+    /**
+     * Ticks after the last tick of strong shaking at a player's place that they still count as shaken: the shaking is
+     * read once a tick, and a bed may be clicked between two reads.
+     */
+    static final long SHAKEN_GRACE = 20;
+
+    /**
+     * Whether shaking this strong (the mod's scale) wakes a sleeper at {@code wakesAt} on the Mercalli scale
+     * (quakeWakesSleepers): Mercalli VI, the default, is the strong shaking that wakes everyone. Read on the whole
+     * Mercalli class the S wave's line names ({@link #mercalli}), so shaking told as VI wakes at 6. 0 never.
+     */
+    static boolean wakesSleepers(double intensity, double wakesAt) {
+        return wakesAt > 0 && mercalli(intensity) >= wakesAt - 1e-9;
+    }
+
+    /** Whether a player last shaken hard at {@code lastShaken} still is at {@code now} ({@link #SHAKEN_GRACE}). */
+    static boolean stillShaken(long lastShaken, long now) {
+        return now >= lastShaken && now - lastShaken <= SHAKEN_GRACE;
+    }
+
+    /** Whether the shaking where this player stands is, or was a moment ago, strong enough to wake a sleeper. */
+    public static boolean sleepless(ServerPlayer p) {
+        Long last = SLEEPLESS.get(p.getUUID());
+        return last != null && stillShaken(last, p.level().getGameTime());
+    }
+
+    /**
+     * From each tick a player is shaken, the P wave on: shaking strong enough to wake a sleeper where they stand keeps
+     * them from their bed while it lasts there, and as the S wave comes in, a player asleep is thrown awake, out of bed,
+     * as a strong quake wakes people in the night. Told over the hotbar.
+     */
+    private static void keepAwake(ServerPlayer p, double intensity, boolean sWave, long now) {
+        if (!wakesSleepers(intensity, GeyserConfig.QUAKE_WAKES_SLEEPERS.get())) return;
+        SLEEPLESS.put(p.getUUID(), now);
+        if (!sWave || !p.isSleeping()) return;
+        p.stopSleepInBed(true, true);
+        p.displayClientMessage(Component.translatable("message.fts_geology.quake_woke").withStyle(ChatFormatting.RED), true);
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("felt: {} woken by the shaking, MMI {}", p.getName().getString(),
+                mercalli(intensity));
+    }
+
+    /**
+     * A player shaken hard enough to be woken does not get to sleep while it lasts (keepAwake). Forge asks this before
+     * the game's own checks, and before the bed becomes the player's spawn point: refused here, a bed clicked in a
+     * shaken house set no spawn, and by day said nothing of the night. So the bed is let be: the game sets the spawn
+     * point and says its own no by day or with monsters near, and one who did lie down is got up again at the next
+     * tick (sendBackUp), before a night can pass.
+     */
+    @SubscribeEvent
+    public static void onSleep(net.minecraftforge.event.entity.player.PlayerSleepInBedEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer p) || event.getResultStatus() != null) return;
+        if (sleepless(p)) LAY_DOWN.add(p.getUUID());
+    }
+
+    /** Gets up those who lay down in a bed while the ground under them still shook hard (onSleep). */
+    private static void sendBackUp(MinecraftServer server) {
+        for (UUID id : LAY_DOWN) {
+            ServerPlayer p = server.getPlayerList().getPlayer(id);
+            if (p == null || !p.isSleeping() || !sleepless(p)) continue;
+            p.stopSleepInBed(true, true);
+            p.displayClientMessage(Component.translatable("message.fts_geology.quake_no_sleep").withStyle(ChatFormatting.GOLD), true);
+        }
+        LAY_DOWN.clear();
+    }
+
     private static String roman(int n) {
         return new String[]{"", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"}[n];
     }
@@ -620,8 +760,21 @@ public final class FeltShaking {
         return String.format(java.util.Locale.ROOT, "felt: %d players jolted, %d told the shaking", jolts, told);
     }
 
+    /**
+     * The quakes of one level stop shaking at once ({@link Earthquake#stop}). How many were still shaking: a rupture
+     * writes its broken ground in seconds, while its shaking runs on for minutes, so this is what the teacher sees.
+     */
+    public static int stop(ResourceKey<Level> dimension) {
+        int before = QUAKES.size();
+        QUAKES.removeIf(q -> q.dimension.equals(dimension));
+        if (QUAKES.isEmpty()) SLEEPLESS.clear();
+        return before - QUAKES.size();
+    }
+
     public static void clear() {
         QUAKES.clear();
+        SLEEPLESS.clear();
+        LAY_DOWN.clear();
     }
 
     @SubscribeEvent

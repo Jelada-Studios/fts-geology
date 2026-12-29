@@ -46,7 +46,7 @@ class CalderaAimedBombTest {
     @Test
     void fromANearRingVentOnceOpen() {
         double[] v = CalderaScene.vent(42L, 2);
-        double land = CalderaScene.ventOpens(2) + 60;
+        double land = CalderaScene.ventOpens(42L, 2, 1, 0) + 60;
         CalderaScene.Bomb b = CalderaScene.aimed(v[0] + 30, 0, v[1] + 30, land, 0.7, 42L, 1, 0, IGNITION);
         assertEquals(v[0], b.x(), 1e-9);
         assertEquals(v[1], b.z(), 1e-9);

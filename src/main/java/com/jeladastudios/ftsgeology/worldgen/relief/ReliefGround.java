@@ -453,11 +453,15 @@ public final class ReliefGround {
     /** The drop that counts as a stream's channel open over a crack where the ground is not to be worked out (see {@link #crackHole}). */
     private static final double FALL_BLUNT = 2.0;
 
-    /** Whether a stream falls into a crack it meets (CRACK_FALLS); never once a crack is plugged under it (CRACK_PLUGS). */
+    /**
+     * Whether a stream falls into a crack it meets (CRACK_FALLS); never once a crack is plugged under it (CRACK_PLUGS).
+     * By the width the network laid (trendHalf), as {@link #bankClear} is asked: a river whose width wanders
+     * (RIVER_REACHES) keeps the crack off all along.
+     */
     private static boolean fallsIn(com.jeladastudios.ftsgeology.hydrology.RiverNetwork.At a) {
         return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CRACK_FALLS) && !plugs()
-                && !a.lake() && !a.sunk() && a.halfWidth() < FALL_HALF;
+                && !a.lake() && !a.sunk() && a.trendHalf() < FALL_HALF;
     }
 
     /**
@@ -504,6 +508,26 @@ public final class ReliefGround {
         }
         return false;
     }
+
+    /**
+     * How much of a river's dry bank is laid at a column (RIVER_BANKS), for a stream {@code halfWidth} either side of its
+     * middle: none near a rift's crack such a stream falls into, where {@link #crackGap} may hold its lip and its crack
+     * open, and all of it from {@link #BANK_CRACK_OVER} blocks past the farthest such a column can be. Read off the rift's
+     * field alone, never the ground, since the ground's own cut asks it.
+     */
+    public static double bankClear(int x, int z, double halfWidth) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CRACK_FALLS) || plugs()
+                || halfWidth >= FALL_HALF || !Relief.active()) return 1.0;
+        PlateSample s = LargeForm.riftAt(Relief.seed(), Relief.params(), x, z);
+        if (s == null) return 1.0;
+        double edge = FISSURE_STEP + FISSURE_WANDER + FISSURE_HALF_MAX + FISSURE_WALL + 1.0 + FALL_RIM;
+        double t = Math.max(0.0, Math.min(1.0, (s.faultDistance() - edge) / BANK_CRACK_OVER));
+        return t * t * (3.0 - 2.0 * t);
+    }
+
+    /** Over how many blocks past a crack's reach a stream's bank comes in (RIVER_BANKS). */
+    private static final double BANK_CRACK_OVER = 8.0;
 
     /**
      * Whether a column with no water of its own takes what falls from a stream beside it (CRACK_FALLS): a {@link #crackGap},
@@ -748,6 +772,17 @@ public final class ReliefGround {
         double base = metres(seed, p, x, z, s[0], s[1], false);
         double tex = texture(seed, x, z, s[1]);
         return ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, 0.0, 1000.0, 0.0), 0.0);
+    }
+
+    /**
+     * The broad lie of the land at a column, in blocks: the large form with the basins filled and Yellowstone on it, but
+     * neither the real ground's texture nor any valley cut into it, worked out on its own with no tile. What the buried
+     * ash beds lie under ({@link AshBeds}): a smooth surface the valleys and the hollows of the texture later cut down
+     * through.
+     */
+    public static double broadAt(int x, int z) {
+        double[][] s = COARSE_SCRATCH.get();
+        return blocks(metres(Relief.seed(), Relief.params(), x, z, s[0], s[1], false));
     }
 
     /**
@@ -1265,9 +1300,25 @@ public final class ReliefGround {
 
     /** The climate's continentalness: deep sea, sea, coast, near and far inland, as vanilla's biomes read it. */
     private static double continents(double[] fields, double metres) {
+        return continents(fields, metres, com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEA_BIOMES));
+    }
+
+    /**
+     * The continentalness of the deep sea. Vanilla's deep oceans begin at -1.05 and its mushroom fields end there; read
+     * exactly on the border, a lukewarm or warm abyss came out mushroom fields (SEA_BIOMES). Under the change the abyss
+     * stays a little inside the deep oceans' band, as the tall world's does ({@code TerrainFields}).
+     */
+    static double abyss(boolean seaBiomes) {
+        return seaBiomes ? -1.02 : -1.05;
+    }
+
+    /** {@link #continents(double[], double)}, told whether the world has SEA_BIOMES: for the unit tests. */
+    static double continents(double[] fields, double metres, boolean seaBiomes) {
         if (metres < 0) {
-            if (metres < -2500) return -1.05;
-            if (metres < -200) return lerp((metres + 2500) / 2300, -1.05, -0.3);
+            double abyss = abyss(seaBiomes);
+            if (metres < -2500) return abyss;
+            if (metres < -200) return lerp((metres + 2500) / 2300, abyss, -0.3);
             return lerp((metres + 200) / 200, -0.3, -0.2);
         }
         double inland = clamp(fields[LargeForm.CRUST], 0, 1);

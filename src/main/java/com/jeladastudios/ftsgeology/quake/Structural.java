@@ -187,6 +187,15 @@ public final class Structural {
     }
 
     /**
+     * Whether a block is one of the mod's seismic isolators. It stands in the ground as a footing's blocks do, and the
+     * blocks round it count as buried beside it, but it is not counted as footing, nor as any other work in the ground:
+     * what it does is the isolation's own ({@link Isolation}).
+     */
+    static boolean isolator(BlockState s) {
+        return s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.SEISMIC_ISOLATOR.get());
+    }
+
+    /**
      * What a block weighs on what carries it, as a share of an ordinary stone: tuff and its cut forms about six tenths
      * ({@code fts_geology:light_stone}), pumice about a third ({@code fts_geology:lightest_stone}), everything else 1.
      */
@@ -207,7 +216,19 @@ public final class Structural {
 
     /** The same roll for a few blocks round, for one quake. */
     private static double house(int x, int z, long when) {
-        long h = (x >> 3) * 0x9E3779B97F4A7C15L ^ (z >> 3) * 0xC2B2AE3D27D4EB4FL ^ (when / 2400L) * 0x165667B19E3779F9L;
+        return roll(x, z, when, 0L);
+    }
+
+    /**
+     * The roll for whether a house's seismic isolators hold for one quake: made for a few blocks round, as {@link #house} is but on
+     * its own, so a house on them comes down or stands near enough as one.
+     */
+    private static double bearings(int x, int z, long when) {
+        return roll(x, z, when, 0x5851F42D4C957F2DL);
+    }
+
+    private static double roll(int x, int z, long when, long salt) {
+        long h = (x >> 3) * 0x9E3779B97F4A7C15L ^ (z >> 3) * 0xC2B2AE3D27D4EB4FL ^ (when / 2400L) * 0x165667B19E3779F9L ^ salt;
         h ^= h >>> 29;
         h *= 0xBF58476D1CE4E5B9L;
         h ^= h >>> 32;
@@ -215,12 +236,25 @@ public final class Structural {
     }
 
     /**
+     * Whether the seismic isolators under a block keep a failure off it this quake: the bearings' roll against the share
+     * of the shaking they let through (Isolation#shakingShare), so the odds of its coming down are that much smaller.
+     * Never, with no rupture given: no isolator stands near.
+     */
+    private static boolean spared(ServerLevel level, int x, int y, int z, long when, List<QuakePlanner.TracePoint> trace) {
+        if (trace == null) return false;
+        double share = Isolation.shakingShare(level, x, y, z, trace);
+        return share < 1.0 && bearings(x, z, when) >= share;
+    }
+
+    /**
      * Reads the buildings in one chunk shaken at {@code intensity}; what fails is brought down at a moment of the
-     * shaking by {@link Collapse}.
+     * shaking by {@link Collapse}. {@code isolated}, the rupture the shaking comes from where a seismic isolator stands
+     * near and null where none does, spares what stands on one as often as the bearings take the shaking off it.
      */
     static void chunk(ServerLevel level, LevelChunk chunk, double intensity, LongSet placed, List<BoundingBox> pieces,
-                      LongSet made, long from, int spread) {
-        if (intensity < LOOSE_ONSET || !GeyserConfig.SHAKING_LOOSENS_BUILDS.get()) return;
+                      LongSet made, long from, int spread, List<QuakePlanner.TracePoint> isolated, List<HouseHills.Hill> hills,
+                      FootingReads reads) {
+        if (intensity + HouseHills.mostAbove(hills) < LOOSE_ONSET || !GeyserConfig.SHAKING_LOOSENS_BUILDS.get()) return;
         ChunkPos cp = chunk.getPos();
         double left = left(intensity);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
@@ -243,16 +277,21 @@ public final class Structural {
             int x = BlockPos.getX(c), z = BlockPos.getZ(c);
             int[] ground = QuakePlanner.naturalGround(chunk, x, z, placed, pieces, m);
             if (ground == null || ground[1] == Integer.MIN_VALUE) continue;
-            column(level, chunk, x, z, ground[0], left, intensity, placed, pieces, failing, m, from, spread);
+            // A marked experiment house is shaken by its own hilltop term (HouseHills); every other column by the chunk's.
+            double hill = HouseHills.offset(hills, x, z);
+            double here = intensity + hill;
+            if (here < LOOSE_ONSET) continue;
+            column(level, chunk, x, z, ground[0], hill == 0 ? left : left(here), here, placed, pieces, failing, m, from, spread, isolated,
+                    reads);
         }
     }
 
     private static void column(ServerLevel level, LevelChunk chunk, int x, int z, int ground, double left, double intensity,
                                LongSet placed, List<BoundingBox> pieces, LongSet failing, BlockPos.MutableBlockPos m,
-                               long from, int spread) {
+                               long from, int spread, List<QuakePlanner.TracePoint> isolated, FootingReads reads) {
         // What was done under and into the building: a deep footing, an isolating course, bracing. It shakes the
         // building as if the quake were that much weaker.
-        double work = groundwork(level, chunk, x, z, ground, placed, pieces, m);
+        double work = reads.groundwork(chunk, x, z, ground, m);
         if (work != 0) {
             intensity += work;
             left = left(intensity);
@@ -286,6 +325,7 @@ public final class Structural {
             double load = above[y - ground];
             if (load == 0) break;
             if (load > strength(s) * left) {
+                if (spared(level, x, y, z, from, isolated)) break;
                 bringDown(level, x, y, top, z, from, spread, 0, 0, failing, m, placed, pieces);
                 FAILED.increment();
                 return;
@@ -306,7 +346,8 @@ public final class Structural {
             double at = stands[n / 2] - TALL * Math.max(0, top - ground - 6);
             double chance = Math.max(0.0, Math.min(1.0, 0.5 + (intensity - at) / SPREAD));
             // A house comes down or stands, near enough as one: rolled column by column one was left in stripes.
-            if (chance > 0 && 0.75 * house(x, z, from) + 0.25 * level.random.nextDouble() < chance) {
+            if (chance > 0 && 0.75 * house(x, z, from) + 0.25 * level.random.nextDouble() < chance
+                    && !spared(level, x, lowest, z, from, isolated)) {
                 bringDown(level, x, lowest, top, z, from, spread, 0, 0, failing, m, placed, pieces);
                 SHAKEN.increment();
                 return;
@@ -320,6 +361,7 @@ public final class Structural {
             if (!chunk.getBlockState(m.set(x, y - 1, z)).isAir()) continue;
             int reach = (int) Math.floor(span(s) * left);
             if (!supported(level, x, y, z, reach, placed, pieces)) {
+                if (spared(level, x, y, z, from, isolated)) break;
                 bringDown(level, x, y, top, z, from, spread, 0, 0, failing, m, placed, pieces);
                 OVERHANG.increment();
                 return;
@@ -337,7 +379,8 @@ public final class Structural {
                     round = Math.max(round, h);
                 }
             }
-            if (height > 3 * Math.max(1, round) && level.random.nextDouble() < Math.min(0.9, (intensity - 6.0) / 3.0)) {
+            if (height > 3 * Math.max(1, round) && level.random.nextDouble() < Math.min(0.9, (intensity - 6.0) / 3.0)
+                    && !spared(level, x, ground + Math.max(2, height / 3), z, from, isolated)) {
                 Direction way = Direction.Plane.HORIZONTAL.getRandomDirection(level.random);
                 bringDown(level, x, ground + Math.max(2, height / 3), top, z, from, spread, way.getStepX(), way.getStepZ(),
                         failing, m, placed, pieces);
@@ -347,7 +390,7 @@ public final class Structural {
     }
 
     /** Strong blocks of a footing, and the most of them that count. */
-    private static final int FOOTING_MOST = 8;
+    static final int FOOTING_MOST = 8;
     /**
      * Intensity taken off per block of footing, more for concrete, for a footing down to rock, for an isolating course,
      * per brace.
@@ -370,21 +413,23 @@ public final class Structural {
      *   <li><b>A footing</b> of stone, brick, concrete or metal standing in the ground, the ground on all four sides of
      *   it: the deeper the better, concrete best, and better again where it reaches rock. Where the walls have one and
      *   where they have not is told column by column, so a house with a footing under part of its walls is spared there
-     *   only.</li>
+     *   only. The building's floor is never footing ({@link FootingRule}): a house whose floor is a concrete slab, on
+     *   the ground or laid into it, gains nothing from the slab; what is dug into the ground under the floor counts.</li>
      *   <li><b>An isolating course</b>: slime or honey under the walls, which give and spring back and let the ground move
      *   under the building without shaking it as hard, as a modern building's rubber bearings do.</li>
      *   <li><b>Bracing</b>: iron bars and chains in the column, tying it across.</li>
      * </ul>
      * That soft ground shakes harder whatever stands on it is the ground's own (see {@link SiteResponse}).
      */
-    static double groundwork(ServerLevel level, LevelChunk chunk, int x, int z, int ground, LongSet placed,
-                             List<BoundingBox> pieces, BlockPos.MutableBlockPos m) {
+    static double groundwork(ServerLevel level, LevelChunk chunk, int x, int z, int ground, FootingReads reads,
+                             BlockPos.MutableBlockPos m) {
         double work = 0;
-        int footing = 0, weak = 0, y = ground + 1;
+        int[] span = FootingRule.span(reads.around(x, z), ground);
+        int footing = 0, weak = 0, y = span[0];
         boolean concrete = false;
-        for (; y <= ground + FOOTING_MOST * 2; y++) {
-            BlockState s = chunk.getBlockState(m.set(x, y, z));
-            if (s.isAir() || !Collapse.built(level, s, m, placed, pieces) || !buried(level, x, y, z, placed, pieces)) break;
+        for (int k = ground + 1; k < span[1]; k++) {
+            BlockState s = chunk.getBlockState(m.set(x, k, z));
+            if (isolator(s)) continue;
             if (footing(s)) {
                 footing++;
                 Fabric f = fabric(s);
@@ -419,25 +464,28 @@ public final class Structural {
         return work;
     }
 
+    /**
+     * How many blocks of footing stand in the ground under a column, as {@link #groundwork} counts them
+     * ({@link FootingRule}): stone, brick, concrete or metal, built, standing in the ground, from the block over
+     * {@code ground} up to the block under the building's floor, the floor and seismic isolators never counted. Only the first
+     * {@link #FOOTING_MOST} count against the shaking; this gives them all, up to twice that. For an experiment's house
+     * record and the risk score's h.
+     */
+    static int footingDepth(LevelChunk chunk, int x, int z, int ground, FootingReads reads, BlockPos.MutableBlockPos m) {
+        int top = FootingRule.span(reads.around(x, z), ground)[1];
+        int footing = 0;
+        for (int y = ground + 1; y < top; y++) {
+            BlockState s = chunk.getBlockState(m.set(x, y, z));
+            if (footing(s) && !isolator(s)) footing++;
+        }
+        return footing;
+    }
+
     /** Ground that gives way under a wall: sand, gravel, mud, clay, snow, ash. */
     private static boolean loose(BlockState s) {
         return s.getBlock() instanceof FallingBlock || s.is(BlockTags.SAND) || s.is(Tags.Blocks.GRAVEL) || s.is(Blocks.MUD)
                 || s.is(Blocks.CLAY) || s.is(BlockTags.SNOW) || s.is(Blocks.SOUL_SAND) || s.is(Blocks.SOUL_SOIL)
                 || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.VOLCANIC_ASH.get());
-    }
-
-    /** Whether a built block stands in the ground: natural ground on all four sides of it. */
-    private static boolean buried(ServerLevel level, int x, int y, int z, LongSet placed, List<BoundingBox> pieces) {
-        BlockPos.MutableBlockPos n = new BlockPos.MutableBlockPos();
-        for (Direction d : Direction.Plane.HORIZONTAL) {
-            n.set(x + d.getStepX(), y, z + d.getStepZ());
-            if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, n)) return false;
-            BlockState s = level.getBlockState(n);
-            // A neighbour of the footing itself counts: a slab of footing is buried at its edges only.
-            if (s.isAir() || !s.getFluidState().isEmpty()) return false;
-            if (Collapse.built(level, s, n, placed, pieces) && !footing(s)) return false;
-        }
-        return true;
     }
 
     /** Whether a supported block of the same floor lies within {@code reach} along the building from this one. */

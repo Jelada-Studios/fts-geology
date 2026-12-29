@@ -14,8 +14,9 @@ import net.minecraft.server.level.ServerLevel;
  * says plate interior. Read off the fields the ground itself was laid by, which take no ground to work out. Click by
  * click: nothing that runs every tick should ask this.
  *
- * @param here     the plate reading at the column, the mountains' faults among it: the plate to name, as the GPS does,
- *                 and the line the fault's clocks go by
+ * @param here     the plate reading at the column as the ground shows its boundary ({@link ShownBoundary}: the line's
+ *                 distance and direction as it lies in the world, a named mountain's fault only on the mountain's own
+ *                 ground): the plate to name, as the GPS does, and the line the fault's clocks go by
  * @param boundary the boundary to name: a rift's own where the column lies in one, otherwise {@code here}. Where
  *                 boundaries meet, the column's reading can be an ocean's plate on a rift's floor
  * @param setting  what the column stands in. An arc or a belt is not always the nearest boundary's: well behind a trench
@@ -46,7 +47,7 @@ public record GroundReading(PlateSample here, PlateSample boundary, Setting sett
     private static final double IN = 0.3;
 
     public static GroundReading at(ServerLevel level, int x, int z) {
-        PlateSample s = LandmarkFaults.sample(level, x, z);
+        PlateSample s = ShownBoundary.sample(level, x, z);
         if (!GeologyWorld.isOwn(level)) return new GroundReading(s, s, Setting.NONE);
         if (Relief.active()) {
             if (Relief.graben(x, z) >= IN) {

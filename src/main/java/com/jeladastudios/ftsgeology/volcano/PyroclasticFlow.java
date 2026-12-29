@@ -143,6 +143,16 @@ public final class PyroclasticFlow {
         }
     }
 
+    /**
+     * The farthest a flow could run before its energy line meets the ground, blocks: from a column collapsing
+     * {@link #FALL} and {@link #FALL_PER_MAGNITUDE} per magnitude over a summit at {@code summitY}, down to ground at
+     * {@code groundY}. An upper bound: a real flow also runs out of volume, and the ground on the way can stop it.
+     */
+    public static double energyLineRun(int summitY, int magnitude, int groundY) {
+        double top = summitY + FALL + FALL_PER_MAGNITUDE * magnitude;
+        return Math.max(0.0, (top - groundY) / HEIM);
+    }
+
     /** What is built in one chunk, read once per flow. */
     private record Built(LongSet placed, List<BoundingBox> pieces) {}
 

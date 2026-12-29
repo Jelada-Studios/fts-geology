@@ -2,7 +2,6 @@ package com.jeladastudios.ftsgeology.quake;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.tectonics.FaultType;
-import com.jeladastudios.ftsgeology.tectonics.PlateSample;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
@@ -45,6 +44,15 @@ import java.util.Map;
  * along its fault (from 5.5 up, unless it is deep in the slab) with the parts nobody has loaded waiting for them; one
  * nobody feels is only filed for the seismographs, which read it off when they next look. A rupture resets the clocks
  * of the stretches it ran along; one deep in the slab runs along nothing, and resets only its own.</p>
+ *
+ * <p>What a rupture lets go of is passed on to the stretches just beyond its ends ({@code quakes.stressTransfer}):
+ * their clocks are put forward by a share of their own cycle, the whole share next to the rupture's end and less
+ * further out ({@code TimeTerms.stressPush}), and how far each has been put forward since it last broke is kept, for
+ * the risk panel to show. An experiment's fixed quake ({@link #ruptured}) resets and passes on as a natural one does,
+ * though the faults' own quakes stay held back in experiment mode.</p>
+ *
+ * <p>Time here is game time: ticks of the world's clock, 24000 to a game day. A clock does not run while the world is
+ * not running.</p>
  */
 public final class FaultClocks {
 
@@ -68,7 +76,7 @@ public final class FaultClocks {
     private static final Map<ResourceKey<Level>, LongOpenHashSet> QUEUED = new HashMap<>();
     private static final Segment NONE = new Segment(0, 0, FaultType.INTERIOR, 0, 0, 0);
     private static int timer;
-    private static long rolled, broke, felt, filed, loaded, small, smallFelt;
+    private static long rolled, broke, felt, filed, loaded, small, smallFelt, lookups, lookupNanos;
     /** The smallest of the small quakes. */
     static final double SMALL_FROM = 2.5;
 
@@ -76,14 +84,31 @@ public final class FaultClocks {
     static final class Clocks extends SavedData {
         /** Cell to the game time its stretch last broke (possibly before the world began). */
         final Long2LongOpenHashMap last = new Long2LongOpenHashMap();
+        /** Cell to the ticks its clock has been put forward by ruptures beside it since it last broke. */
+        final Long2LongOpenHashMap pushed = new Long2LongOpenHashMap();
         final LongOpenHashSet stations = new LongOpenHashSet();
 
         static Clocks load(CompoundTag tag) {
             Clocks c = new Clocks();
             long[] k = tag.getLongArray("Cells"), t = tag.getLongArray("Last");
             for (int i = 0; i < Math.min(k.length, t.length); i++) c.last.put(k[i], t[i]);
+            long[] pk = tag.getLongArray("PushCells"), pt = tag.getLongArray("Pushed");
+            for (int i = 0; i < Math.min(pk.length, pt.length); i++) c.pushed.put(pk[i], pt[i]);
             for (long s : tag.getLongArray("Stations")) c.stations.add(s);
             return c;
+        }
+
+        /** The stretch in this cell broke now: its clock starts again, and what was passed on to it is spent. */
+        void broke(long k, long now) {
+            last.put(k, now);
+            pushed.remove(k);
+        }
+
+        /** The stretch in this cell is brought on by {@code ticks}: its clock put forward, and the push kept. */
+        void push(long k, long ticks) {
+            if (ticks <= 0) return;
+            last.put(k, last.get(k) - ticks);
+            pushed.addTo(k, ticks);
         }
 
         @Override
@@ -93,6 +118,11 @@ public final class FaultClocks {
             int i = 0;
             for (long k : last.keySet()) t[i++] = last.get(k);
             tag.putLongArray("Last", t);
+            long[] pk = pushed.keySet().toLongArray();
+            long[] pt = new long[pk.length];
+            for (int j = 0; j < pk.length; j++) pt[j] = pushed.get(pk[j]);
+            tag.putLongArray("PushCells", pk);
+            tag.putLongArray("Pushed", pt);
             tag.putLongArray("Stations", stations.toLongArray());
             return tag;
         }
@@ -141,7 +171,7 @@ public final class FaultClocks {
         TODO.clear();
         QUEUED.clear();
         timer = 0;
-        rolled = broke = felt = filed = loaded = small = smallFelt = 0;
+        rolled = broke = felt = filed = loaded = small = smallFelt = lookups = lookupNanos = 0;
     }
 
     private static long cell(int cx, int cz) {
@@ -185,8 +215,9 @@ public final class FaultClocks {
         lookUp(level);
         if (++timer < interval) return;
         timer = 0;
-        // Held back for a lesson: no stretch is rolled, and what might have broken meanwhile is not made up after.
-        if (NaturalHazards.held()) return;
+        // Held back for a lesson, or for an experiment (experimentMode): no stretch is rolled, and what might have broken
+        // meanwhile is not made up after.
+        if (NaturalHazards.held() || GeyserConfig.EXPERIMENT_MODE.get()) return;
         roll(level, interval);
     }
 
@@ -196,27 +227,37 @@ public final class FaultClocks {
         if (todo == null || todo.isEmpty()) return;
         Long2ObjectOpenHashMap<Segment> cells = CELLS.computeIfAbsent(level.dimension(), k -> new Long2ObjectOpenHashMap<>());
         LongOpenHashSet queued = QUEUED.get(level.dimension());
+        long t0 = System.nanoTime();
         for (int n = 0; n < LOOKUPS_PER_TICK && !todo.isEmpty(); n++) {
             long k = todo.dequeueLong();
             queued.remove(k);
             cells.put(k, segmentIn(level, ChunkPos.getX(k), ChunkPos.getZ(k)));
+            lookups++;
         }
+        lookupNanos += System.nanoTime() - t0;
     }
 
     /**
      * The stretch of boundary a cell holds: the point on the line nearest the cell's middle, if that point is inside
      * the cell. Every stretch of a line through the world falls in one cell or another.
+     *
+     * <p>The line as the ground shows it ({@code ShownBoundary}, round 363): its point straight across from the
+     * middle and its direction as it lies in the world, a named mountain's fault only on the mountain's own ground.
+     * That costs five plate readings where one did, so a cell whose middle is plainly far from any line is let go on
+     * one: the line as it lies is never nearer than a quarter of the plates' own distance ({@code ShownBoundary}
+     * takes no slope below a quarter).</p>
      */
     static Segment segmentIn(ServerLevel level, int cx, int cz) {
-        int x0 = cx * SEG, z0 = cz * SEG;
-        PlateSample s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, x0 + SEG / 2, z0 + SEG / 2);
-        double d = s.faultDistance();
+        int x0 = cx * SEG, z0 = cz * SEG, mx = x0 + SEG / 2, mz = z0 + SEG / 2;
+        if (!(com.jeladastudios.ftsgeology.tectonics.ShownBoundary.plates(level, mx, mz).faultDistance() < 4.0 * SEG)) return NONE;
+        com.jeladastudios.ftsgeology.tectonics.ShownBoundary.Reading s = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.at(level, mx, mz);
+        double d = s.distance();
         if (!(d < SEG)) return NONE;
-        int px = (int) Math.round(x0 + SEG / 2 + s.faultNormalX() * d), pz = (int) Math.round(z0 + SEG / 2 + s.faultNormalZ() * d);
+        int px = (int) Math.round(mx + s.normalX() * d), pz = (int) Math.round(mz + s.normalZ() * d);
         if (px < x0 || px >= x0 + SEG || pz < z0 || pz >= z0 + SEG) return NONE;
-        PlateSample on = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, px, pz);
-        if (on.faultType() == FaultType.INTERIOR) return NONE;
-        return new Segment(px, pz, on.faultType(), on.stress(), on.faultStrikeX(), on.faultStrikeZ());
+        com.jeladastudios.ftsgeology.tectonics.ShownBoundary.Reading on = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.at(level, px, pz);
+        if (on.sample().faultType() == FaultType.INTERIOR) return NONE;
+        return new Segment(px, pz, on.sample().faultType(), on.sample().stress(), on.strikeX(), on.strikeZ());
     }
 
     /** The cells within {@code reach} blocks of a point, looked up already or queued for it. */
@@ -290,12 +331,11 @@ public final class FaultClocks {
      * one nobody came near for years is no more ready to go than that, or coming back sets the whole boundary off.
      */
     static double breakChance(double held, double mean, int ticks) {
-        double age = Mth.clamp(held, 0, OVERDUE * mean);
-        double a = Math.PI / 4.0 / (mean * mean);
-        return 1.0 - Math.exp(-a * ((age + ticks) * (age + ticks) - age * age));
+        return com.jeladastudios.ftsgeology.quake.risk.TimeTerms.chanceWithin(held, mean, ticks, OVERDUE);
     }
 
-    private static final double OVERDUE = 2.5;
+    /** How many means a stretch counts as having held at most, however long it has. */
+    static final double OVERDUE = 2.5;
 
     /**
      * The small quakes between the large ones, 2.5 to 5: each stretch has them at its own rate by its stress, sizes by
@@ -355,7 +395,7 @@ public final class FaultClocks {
         long now = level.getGameTime();
         broke++;
         if (!inSlab) ranAlong(level, clocks, s, m, now);
-        clocks.last.put(cell(Math.floorDiv(s.x(), SEG), Math.floorDiv(s.z(), SEG)), now);
+        clocks.broke(cell(Math.floorDiv(s.x(), SEG), Math.floorDiv(s.z(), SEG)), now);
         clocks.setDirty();
 
         // Felt by anyone? Then it is a quake as any; otherwise only the seismographs hear of it.
@@ -419,25 +459,203 @@ public final class FaultClocks {
                 if (o == null || o == NONE || o.type() != s.type()) continue;
                 double d2 = Mth.square((double) o.x() - s.x()) + Mth.square((double) o.z() - s.z());
                 if (d2 > Mth.square((double) half + SEG / 2)) continue;
-                clocks.last.put(k, now);
+                clocks.broke(k, now);
             }
         }
         // What the rupture let go of is passed on to the stretches just beyond its ends: they are loaded the more, and
         // brought nearer their own breaking, as each great quake on the North Anatolian Fault from 1939 to 1999 brought on
-        // the next one west of it. Each by up to a third of its cycle, the more the nearer.
-        int beyond = r + 2;
+        // the next one west of it. Each by up to stressTransferShare of its cycle (a third), the more the nearer, out to
+        // stressTransferReach stretches (two) past the stretches the rupture reset.
+        if (!GeyserConfig.STRESS_TRANSFER.get()) return;
+        int reach = GeyserConfig.STRESS_TRANSFER_REACH.get();
+        double share = GeyserConfig.STRESS_TRANSFER_SHARE.get();
+        int beyond = r + reach;
         for (int cx = ccx - beyond; cx <= ccx + beyond; cx++) {
             for (int cz = ccz - beyond; cz <= ccz + beyond; cz++) {
                 long k = cell(cx, cz);
                 Segment o = cells.get(k);
                 if (o == null || o == NONE || o.type() != s.type() || !clocks.last.containsKey(k)) continue;
                 double d = Math.sqrt(Mth.square((double) o.x() - s.x()) + Mth.square((double) o.z() - s.z()));
-                if (d <= half + SEG / 2.0 || d > half + SEG * 2.5) continue;
-                double push = (1.0 - (d - half - SEG / 2.0) / (SEG * 2.0)) * meanTicks(o) / 3.0;
-                clocks.last.put(k, clocks.last.get(k) - (long) Math.max(0, push));
+                if (d <= half + SEG / 2.0) continue;
+                double push = com.jeladastudios.ftsgeology.quake.risk.TimeTerms.stressPush(d - half - SEG / 2.0, reach, share,
+                        meanTicks(o), SEG);
+                if (!(push > 0)) continue;
+                clocks.push(k, (long) push);
                 loaded++;
             }
         }
+    }
+
+    // === Experiments and the risk panel ======================================
+
+    /** The stretch of boundary in a cell, looked up now if it has not been. Server thread. */
+    private static Segment segmentAt(ServerLevel level, long k) {
+        Long2ObjectOpenHashMap<Segment> cells = CELLS.computeIfAbsent(level.dimension(), d -> new Long2ObjectOpenHashMap<>());
+        Segment s = cells.get(k);
+        if (s == null) {
+            s = segmentIn(level, ChunkPos.getX(k), ChunkPos.getZ(k));
+            cells.put(k, s);
+        }
+        return s;
+    }
+
+    /** A stretch nobody has watched is given its past, as it would be when first watched. */
+    private static void ensureClock(ServerLevel level, Clocks clocks, long k, Segment s) {
+        if (clocks.last.containsKey(k)) return;
+        double mean = meanTicks(s);
+        long age = (long) (mean * Math.sqrt(2.0 / Math.PI) * Math.abs(level.random.nextGaussian()));
+        clocks.last.put(k, level.getGameTime() - age);
+        clocks.setDirty();
+    }
+
+    /**
+     * An experiment's fixed quake broke the ground along {@code trace} ({@code Earthquake.fixed}): the stretches of
+     * boundary within half a stretch of the trace have let go and their clocks start again (of whatever kind: the
+     * experiment chooses the quake's kind, and may choose another than the boundary's), and what they let
+     * go of is passed on to the stretches just beyond the trace's two ends ({@code quakes.stressTransfer}), each by
+     * {@code TimeTerms.stressPush} of its own cycle from its distance past the end. A stretch beside the trace but not
+     * beyond an end is left as it is. The cells round the trace and its ends are looked up here if nobody has looked at
+     * them yet (in experiment mode nobody rolls the clocks), once each: some dozens of plate readings for a large quake,
+     * once. The faults' own quakes stay held back; only the clocks move. Overworld only, where the clocks run.
+     */
+    public static void ruptured(ServerLevel level, List<QuakePlanner.TracePoint> trace, FaultType type) {
+        if (trace.isEmpty() || type == FaultType.INTERIOR || !level.dimension().equals(Level.OVERWORLD)) return;
+        Clocks clocks = of(level);
+        long now = level.getGameTime();
+        LongOpenHashSet near = new LongOpenHashSet();
+        for (QuakePlanner.TracePoint t : trace) {
+            int cx = Math.floorDiv(t.x(), SEG), cz = Math.floorDiv(t.z(), SEG);
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) near.add(cell(cx + dx, cz + dz));
+            }
+        }
+        LongOpenHashSet broken = new LongOpenHashSet();
+        for (long k : near) {
+            Segment o = segmentAt(level, k);
+            if (o == NONE) continue;
+            if (RuptureLine.distance(trace, o.x(), o.z()) > SEG / 2.0) continue;
+            clocks.broke(k, now);
+            broken.add(k);
+        }
+        int moved = 0;
+        if (GeyserConfig.STRESS_TRANSFER.get()) {
+            int reach = GeyserConfig.STRESS_TRANSFER_REACH.get();
+            double share = GeyserConfig.STRESS_TRANSFER_SHARE.get();
+            QuakePlanner.TracePoint first = trace.get(0), end = trace.get(trace.size() - 1);
+            Long2LongOpenHashMap push = new Long2LongOpenHashMap();
+            beyondEnd(level, first, end, -1, reach, share, broken, push);
+            beyondEnd(level, end, first, 1, reach, share, broken, push);
+            for (long k : push.keySet()) {
+                Segment o = segmentAt(level, k);
+                ensureClock(level, clocks, k, o);
+                clocks.push(k, push.get(k));
+                moved++;
+                loaded++;
+            }
+        }
+        clocks.setDirty();
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("fault clocks: a fixed quake reset {} stretches and brought on {} beyond its ends",
+                broken.size(), moved);
+    }
+
+    /**
+     * The stretches beyond one end of a rupture, and how far each is brought on (into {@code out}, the larger where two
+     * ends reach one stretch). Outward is from the other end to this one; where the two are one point, along the strike
+     * ({@code sign} picks the way).
+     */
+    private static void beyondEnd(ServerLevel level, QuakePlanner.TracePoint end, QuakePlanner.TracePoint other, int sign,
+                                  int reach, double share, LongOpenHashSet broken, Long2LongOpenHashMap out) {
+        if (reach <= 0 || !(share > 0)) return;
+        double ux = end.x() - other.x(), uz = end.z() - other.z();
+        double n = Math.hypot(ux, uz);
+        if (n < 1.0) {
+            ux = sign * end.strikeX();
+            uz = sign * end.strikeZ();
+            n = Math.hypot(ux, uz);
+        }
+        if (n < 1e-6) return;
+        ux /= n;
+        uz /= n;
+        int r = reach + 1, ecx = Math.floorDiv(end.x(), SEG), ecz = Math.floorDiv(end.z(), SEG);
+        for (int cx = ecx - r; cx <= ecx + r; cx++) {
+            for (int cz = ecz - r; cz <= ecz + r; cz++) {
+                long k = cell(cx, cz);
+                if (broken.contains(k)) continue;
+                // A cell whose middle lies well behind the end cannot hold a stretch beyond it: not looked up.
+                double mx = cx * (double) SEG + SEG / 2.0 - end.x(), mz = cz * (double) SEG + SEG / 2.0 - end.z();
+                if (mx * ux + mz * uz < -SEG) continue;
+                Segment o = segmentAt(level, k);
+                if (o == NONE) continue;
+                double ox = o.x() - end.x(), oz = o.z() - end.z();
+                if (ox * ux + oz * uz <= 0) continue;
+                double beyond = Math.max(0.0, Math.hypot(ox, oz) - SEG / 2.0);
+                long ticks = (long) com.jeladastudios.ftsgeology.quake.risk.TimeTerms.stressPush(beyond, reach, share, meanTicks(o), SEG);
+                if (ticks > out.get(k)) out.put(k, ticks);
+            }
+        }
+    }
+
+    /**
+     * The stretch of boundary nearest a place, for the risk panel and {@code /geology risk}: where it is, how far, and
+     * where it is in its cycle, in game days.
+     *
+     * @param x          the stretch's point on the boundary
+     * @param z          the stretch's point on the boundary
+     * @param distance   blocks from the place to that point
+     * @param heldDays   game days since it last broke (counting what ruptures beside it have brought it on)
+     * @param meanDays   its mean game days between breaks
+     * @param pushedDays game days its clock has been put forward by ruptures beside it since it last broke
+     */
+    public record Nearest(int x, int z, double distance, double heldDays, double meanDays, double pushedDays) {}
+
+    /** How many rings of cells round a place {@link #nearest} looks through at most: a thousand blocks and more. */
+    private static final int NEAREST_RINGS = 4;
+
+    /**
+     * The nearest stretch of boundary within {@link #NEAREST_RINGS} cells of a place, or null where there is none (or
+     * outside the overworld). Looked through ring by ring outwards, and no further once one is found nearer than the
+     * next ring could hold; a cell nobody has looked at is looked up now, once (it is kept), so a first reading in new
+     * country costs some plate readings and the next ones nearly nothing. A stretch nobody has watched is given its past
+     * here, as {@link #cycle} gives it. Server thread.
+     */
+    public static Nearest nearest(ServerLevel level, int x, int z) {
+        if (!level.dimension().equals(Level.OVERWORLD)) return null;
+        int ccx = Math.floorDiv(x, SEG), ccz = Math.floorDiv(z, SEG);
+        long best = 0;
+        Segment bs = null;
+        double bd = Double.MAX_VALUE;
+        for (int r = 0; r <= NEAREST_RINGS; r++) {
+            for (int cx = ccx - r; cx <= ccx + r; cx++) {
+                for (int cz = ccz - r; cz <= ccz + r; cz++) {
+                    if (Math.max(Math.abs(cx - ccx), Math.abs(cz - ccz)) != r) continue;
+                    long k = cell(cx, cz);
+                    Segment s = segmentAt(level, k);
+                    if (s == NONE) continue;
+                    double d = Math.hypot((double) s.x() - x, (double) s.z() - z);
+                    if (d < bd) {
+                        bd = d;
+                        bs = s;
+                        best = k;
+                    }
+                }
+            }
+            // Every point of a cell in the next ring is at least r cells away.
+            if (bs != null && bd <= (double) r * SEG) break;
+        }
+        if (bs == null) return null;
+        Clocks clocks = of(level);
+        ensureClock(level, clocks, best, bs);
+        double day = com.jeladastudios.ftsgeology.quake.risk.TimeTerms.TICKS_PER_DAY;
+        return new Nearest(bs.x(), bs.z(), bd, Math.max(0, level.getGameTime() - clocks.last.get(best)) / day,
+                meanTicks(bs) / day, clocks.pushed.get(best) / day);
+    }
+
+    /**
+     * The chance a stretch that has held {@code heldDays} of a mean cycle of {@code meanDays} breaks within the next
+     * {@code days}, by the clocks' own Rayleigh renewal (held capped at {@link #OVERDUE} means). Game days throughout.
+     */
+    public static double chanceWithinDays(double heldDays, double meanDays, double days) {
+        return com.jeladastudios.ftsgeology.quake.risk.TimeTerms.chanceWithin(heldDays, meanDays, days, OVERDUE);
     }
 
     /** The largest a boundary of this kind breaks in. */
@@ -467,7 +685,8 @@ public final class FaultClocks {
             cells += m.size();
             for (Segment s : m.values()) if (s != NONE) segments++;
         }
-        return String.format(Locale.ROOT, "fault clocks: %d cells looked up, %d stretches of boundary, %d rolls, %d broke (%d felt, %d filed), %d stretches beyond them loaded, %d small quakes (%d felt)",
-                cells, segments, rolled, broke, felt, filed, loaded, small, smallFelt);
+        return String.format(Locale.ROOT, "fault clocks: %d cells looked up (%d in the ticks, %.1f ms, %.3f ms a cell), %d stretches of boundary, %d rolls, %d broke (%d felt, %d filed), %d stretches beyond them loaded, %d small quakes (%d felt)",
+                cells, lookups, lookupNanos / 1e6, lookups == 0 ? 0.0 : lookupNanos / 1e6 / lookups, segments, rolled, broke,
+                felt, filed, loaded, small, smallFelt);
     }
 }

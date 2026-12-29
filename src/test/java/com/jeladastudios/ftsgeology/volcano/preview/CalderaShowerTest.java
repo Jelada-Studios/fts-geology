@@ -11,13 +11,16 @@ class CalderaShowerTest {
 
     private static final double IGNITION = CalderaTimeline.IGNITION_TICK / 20.0;
 
-    /** The real bombs (each a crater on the server) are exactly the ones before the shower came in. */
+    /**
+     * The real bombs (each a crater on the server) stay as they are: the shower never changes them (round 340: the ring's
+     * first four vents opening as the ring unzips, so their bursts start later and these sums changed once).
+     */
     @Test
     void realBombsUnchanged() {
-        assertEquals(-6161892972525074611L, checksum(CalderaScene.bombs(42L, 30.0)));
-        assertEquals(-8303743736713478710L, checksum(CalderaScene.bombs(-7L, 30.0)));
-        assertEquals(2018933130131236063L, checksum(CalderaScene.bombs(123456789L, 30.0)));
-        assertEquals(336, CalderaScene.bombs(42L, 30.0).size());
+        assertEquals(7776006304078112491L, checksum(CalderaScene.bombs(42L, 30.0)));
+        assertEquals(-1419720336797669334L, checksum(CalderaScene.bombs(-7L, 30.0)));
+        assertEquals(-6861492591589313489L, checksum(CalderaScene.bombs(123456789L, 30.0)));
+        assertEquals(302, CalderaScene.bombs(42L, 30.0).size());
     }
 
     @Test
@@ -62,7 +65,7 @@ class CalderaShowerTest {
                 assertEquals(0, end[1], 1e-6);
                 double d = Math.hypot(end[0], end[2]);
                 assertTrue(d < 3_200, "lands " + d + " off");
-                if (b.start() >= CalderaScene.ventOpens(0) && b.start() < CalderaScene.ventOpens(0) + 2) vents++;
+                if (b.start() >= CalderaScene.firstVentOpens() && b.start() < CalderaScene.firstVentOpens() + 2) vents++;
                 if (b.start() < IGNITION + 28) blast++;
                 else after++;
             }

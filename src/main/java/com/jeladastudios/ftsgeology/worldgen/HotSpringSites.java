@@ -777,22 +777,18 @@ public final class HotSpringSites {
      */
     public static int joinConduit(ServerLevel level, BlockPos source, int waterY) {
         int x = source.getX(), z = source.getZ();
-        int floor = waterY;
-        while (floor > source.getY() + 4 && level.getBlockState(new BlockPos(x, floor, z)).is(Blocks.WATER)) floor--;
-        // No pool water over the vent (its column left out of the pool), or nothing solid under it to be the neck: the
-        // pipe is left where it is rather than run up open.
-        if (floor == waterY || floor <= source.getY() + 4) return 0;
-        BlockState neck = level.getBlockState(new BlockPos(x, floor, z));
-        if (neck.isAir() || !neck.getFluidState().isEmpty() || TerrainProbe.isVegetation(neck)) return 0;
+        int floor = pipeFloor(level, x, z, waterY, source.getY());
+        if (floor == Integer.MIN_VALUE) return 0;
         BlockState water = Blocks.WATER.defaultBlockState();
-        BlockState skin = (ThermalDeposit.travertine(level, x, z) ? ModBlocks.TRAVERTINE.get() : ModBlocks.SINTER.get())
-                .defaultBlockState();
+        BlockState skin = pipeSkin(level, x, z);
         // NATURAL_PIPES: up along a wandering way (NaturalPipe), held a block inside the source's chunk, into the neck.
         if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.NATURAL_PIPES)) {
-            int minX = (x & ~15) + 1, minZ = (z & ~15) + 1;
-            return NaturalPipe.lay(level, NaturalPipe.course(level.getSeed(), x, z, source.getY() + 4, floor - 1, false,
-                    minX, minX + 13, minZ, minZ + 13), skin);
+            List<BlockPos> course = pipeCourse(level, source, floor);
+            // SHARED_PIPES: the springs round it keep their pipes; this one's skin never closes one of theirs, and each
+            // of theirs is laid again where this one's chamber or skin closed it.
+            if (sharedPipes()) return NaturalPipe.layShared(level, course, skin, neighbourPipes(level, source));
+            return NaturalPipe.lay(level, course, skin);
         }
         int set = 0;
         // Top down: the cells that change are at the top, where the last build floored over the pipe.
@@ -817,6 +813,75 @@ public final class HotSpringSites {
             set++;
         }
         return set;
+    }
+
+    /**
+     * The neck under a spring's pool at its vent column, {@code x}, {@code z}: walked down from the water line {@code waterY}
+     * through the pool's water, never to within four of the source at {@code sourceY}. {@link Integer#MIN_VALUE} where no
+     * pool water stands over the vent (its column left out of the pool) or nothing solid lies under it to be the neck: the
+     * pipe is left where it is rather than run up open.
+     */
+    static int pipeFloor(ServerLevel level, int x, int z, int waterY, int sourceY) {
+        int floor = waterY;
+        while (floor > sourceY + 4 && level.getBlockState(new BlockPos(x, floor, z)).is(Blocks.WATER)) floor--;
+        if (floor == waterY || floor <= sourceY + 4) return Integer.MIN_VALUE;
+        BlockState neck = level.getBlockState(new BlockPos(x, floor, z));
+        if (neck.isAir() || !neck.getFluidState().isEmpty() || TerrainProbe.isVegetation(neck)) return Integer.MIN_VALUE;
+        return floor;
+    }
+
+    /** The deposit a spring's pipe is skinned in where it stands open: travertine on carbonate rock, sinter elsewhere. */
+    static BlockState pipeSkin(ServerLevel level, int x, int z) {
+        return (ThermalDeposit.travertine(level, x, z) ? ModBlocks.TRAVERTINE.get() : ModBlocks.SINTER.get()).defaultBlockState();
+    }
+
+    /** A spring's pipe's way (NATURAL_PIPES), from four over its source to under its neck at {@code floor}. */
+    static List<BlockPos> pipeCourse(ServerLevel level, BlockPos source, int floor) {
+        int x = source.getX(), z = source.getZ();
+        int minX = (x & ~15) + 1, minZ = (z & ~15) + 1;
+        return NaturalPipe.course(level.getSeed(), x, z, source.getY() + 4, floor - 1, false, minX, minX + 13, minZ, minZ + 13);
+    }
+
+    /**
+     * Whether a spring's pipe is laid with its neighbours' (SHARED_PIPES): in a terrace chain or a pair the pools stand a
+     * few blocks apart and their sources at about the same depth, so the next spring's chamber, sealed round with rock,
+     * and its pipe's skin closed the last one's pipe where they crossed it, deep under the pools: a pipe ending half way
+     * up, in rock. The relief world only.
+     */
+    static boolean sharedPipes() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
+                && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHARED_PIPES);
+    }
+
+    /** How far from a spring's source another's may stand for their pipes to be laid together, blocks either way. */
+    static final int SHARED_REACH = 16;
+
+    /**
+     * The pipes of the springs whose sources lie within {@link #SHARED_REACH} of {@code source}, in the loaded chunks round
+     * it, each with its own skin: only a spring whose source lies under its vent and whose pool still stands over it.
+     */
+    static List<NaturalPipe.Laid> neighbourPipes(ServerLevel level, BlockPos source) {
+        List<NaturalPipe.Laid> out = new java.util.ArrayList<>();
+        int cx = source.getX() >> 4, cz = source.getZ() >> 4;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(cx + dx, cz + dz);
+                if (chunk == null) continue;
+                for (net.minecraft.world.level.block.entity.BlockEntity be : chunk.getBlockEntities().values()) {
+                    if (!(be instanceof SpringSourceBlockEntity spring)) continue;
+                    BlockPos p = be.getBlockPos();
+                    if (p.equals(source) || Math.abs(p.getX() - source.getX()) > SHARED_REACH
+                            || Math.abs(p.getZ() - source.getZ()) > SHARED_REACH) continue;
+                    BlockPos vent = spring.vent();
+                    if (vent == null || vent.getX() != p.getX() || vent.getZ() != p.getZ()) continue;
+                    int floor = pipeFloor(level, p.getX(), p.getZ(), vent.getY(), p.getY());
+                    if (floor == Integer.MIN_VALUE) continue;
+                    out.add(new NaturalPipe.Laid(pipeCourse(level, p, floor), pipeSkin(level, p.getX(), p.getZ())));
+                }
+            }
+        }
+        return out;
     }
 
     /** Seats a mineral water line with no spring yet, as a quake does; it bores up and grows a spring over days. */
@@ -932,7 +997,10 @@ public final class HotSpringSites {
                     if (s.isAir()) continue;
                     if (!TerrainProbe.isTreePart(s) && !TerrainProbe.isVegetation(s)) break;   // something real: stop
                     if (s.is(net.minecraft.tags.BlockTags.LOGS) || s.is(Blocks.MUSHROOM_STEM)) trunks.add(columnKey(gx, gz));
-                    level.setBlock(p, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s));
+                    int flags = com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s);
+                    level.setBlock(p, Blocks.AIR.defaultBlockState(), flags);
+                    // A carpet or another mod's layer on the crown, which the walk would stop at, left hanging.
+                    TerrainProbe.dropUnheldAbove(level, p, flags);
                 }
             }
         }

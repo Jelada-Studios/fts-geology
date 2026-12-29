@@ -53,12 +53,16 @@ public final class TerrainContext {
         boolean tall = isTall(event.getServer());
         TerrainContext.tall = tall;
         WorldgenRevision.open(event.getServer());
+        // Alex's Caves' cave biomes (MOD_CAVE_BIOMES): told to the climate's source before any level reads it.
+        com.jeladastudios.ftsgeology.compat.AlexsCavesBiomes.open(event.getServer(), seed);
         com.jeladastudios.ftsgeology.compat.TerraBlenderRegions.open(event.getServer(), seed);
         GeologyParams.take(tall ? TALL_HORIZONTAL : 1.0);
         // The relief world lays its plates wider than the tall one, at the same ten metres a block.
         if (isRelief(event.getServer())) {
             GeologyParams.take(com.jeladastudios.ftsgeology.worldgen.relief.Relief.widen(GeologyParams.current()));
             com.jeladastudios.ftsgeology.worldgen.relief.Relief.open(seed, GeologyParams.current());
+            // The world's own biome size and temperature, before anything reads the climate (round 352).
+            com.jeladastudios.ftsgeology.worldgen.relief.ReliefClimate.open(event.getServer());
             // The relief world's climate, for the ground to ask before any chunk is made: the same noises the biomes read.
             try {
                 var access = event.getServer().registryAccess();
@@ -72,6 +76,7 @@ public final class TerrainContext {
             }
         } else {
             com.jeladastudios.ftsgeology.worldgen.relief.Relief.close();
+            com.jeladastudios.ftsgeology.worldgen.relief.ReliefClimate.reset();
         }
         ownMetres = ownOverworld(event.getServer()) ? TerrainFields.METRES_PER_BLOCK / GeologyParams.current().horizontal() : 0.0;
         com.jeladastudios.ftsgeology.compat.ThinAirHeights.open(tall, TALL_HORIZONTAL, seaLevel(event.getServer()));
@@ -133,6 +138,7 @@ public final class TerrainContext {
         GeologyWorld.clear();
         OverworldSurfaceRule.clear();
         com.jeladastudios.ftsgeology.compat.TerraBlenderRegions.close();
+        com.jeladastudios.ftsgeology.compat.AlexsCavesBiomes.close();
         LandmarkSites.clear();
         RawGround.clear();
         RiverNetwork.clear();

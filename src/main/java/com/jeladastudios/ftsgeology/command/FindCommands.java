@@ -36,6 +36,23 @@ public final class FindCommands {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
         BlockPos at = BlockPos.containing(source.getPosition());
+        // A player without the full commands (PlayerFinding): one of the listed settings only, since an unknown word
+        // spirals all the way out for nothing; no teleport; a wait between two searches and one such search at a time.
+        final boolean full = PlayerFinding.full(source);
+        if (!full) {
+            if (teleport || !java.util.Arrays.asList(TectonicCommands.SETTINGS).contains(what)) {
+                source.sendFailure(Component.translatable("command.fts_geology.find.unknown", what));
+                return 0;
+            }
+            Component no = PlayerFinding.begin(source);
+            if (no != null) {
+                source.sendFailure(no);
+                return 0;
+            }
+        }
+        final long started = System.nanoTime();
+        // A player's spiral gives way to a server that has fallen behind and stops when its budget is spent.
+        final Spiral spiral = full ? null : new Spiral(level.getServer(), SearchBudget.seconds(PlayerFinding.workSeconds()));
 
         source.sendSuccess(() -> Component.translatable("command.fts_geology.searching_for_the_nearest_s", what)
                 .withStyle(ChatFormatting.GRAY), false);
@@ -45,23 +62,41 @@ public final class FindCommands {
         // over the seed, so it runs on a worker and only the answer comes back.
         CompletableFuture
                 .supplyAsync(() -> {
-                    Hit hit = search(level, at, what);
+                    Hit hit = search(level, at, what, spiral);
                     // The generator's own surface there. The chunk is usually not loaded, and reading it would give
                     // the bottom of the world or build the chunk inside the tick.
                     if (hit == null) return null;
                     var oil = what.equals("oil") ? com.jeladastudios.ftsgeology.worldgen.PetroleumFields.nearest(level, hit.x(), hit.z(), 0) : null;
                     return new Located(hit, surfaceY(level, hit.x(), hit.z()), oil);
-                }, Util.backgroundExecutor())
+                }, full ? Util.backgroundExecutor() : PlayerFinding.executor())
+                .whenComplete((f, t) -> {
+                    if (!full) PlayerFinding.end(source);
+                })
                 .thenAcceptAsync(found -> {
                     if (found == null) {
-                        source.sendFailure(Component.translatable("command.fts_geology.no_s_found_within_about_21000_blocks_try", what));
+                        // A player's search that ran out of time says how far out it looked, roughly.
+                        if (spiral != null && spiral.budget.cut()) {
+                            GeysersMod.LOGGER.info("No {} found for {} within {} blocks, stopped after {} ms", what,
+                                    source.getTextName(), spiral.budget.reached(), (System.nanoTime() - started) / 1_000_000);
+                            source.sendFailure(Component.translatable("command.fts_geology.find.cut", what,
+                                    String.valueOf(RoughBearing.rounded(spiral.budget.reached()))));
+                            return;
+                        }
+                        GeysersMod.LOGGER.info("No {} found, searched in {} ms", what, (System.nanoTime() - started) / 1_000_000);
+                        // No Yellowstone is no matter of distance: the world has none, and why, as /geology yellowstone says.
+                        source.sendFailure(what.equals("yellowstone")
+                                ? com.jeladastudios.ftsgeology.volcano.preview.YellowstoneUnrest.none()
+                                : Component.translatable("command.fts_geology.no_s_found_within_about_21000_blocks_try", what));
                         return;
                     }
                     Hit hit = found.hit();
+                    long ms = (System.nanoTime() - started) / 1_000_000;
                     // Also to the log, for a console over RCON, which never sees the reply.
-                    GeysersMod.LOGGER.info("Nearest {}: {} {} {}, {} blocks away", what, hit.x(), found.y(), hit.z(),
-                            hit.distance());
-                    source.sendSuccess(() -> Component.translatable("command.fts_geology.nearest_s_d_d_d_about_d_blocks_away", what, hit.x(), found.y(), hit.z(), hit.distance()).withStyle(ChatFormatting.GREEN), false);
+                    GeysersMod.LOGGER.info("Nearest {}: {} {} {}, {} blocks away, found in {} ms{}", what, hit.x(), found.y(), hit.z(),
+                            hit.distance(), ms, full ? "" : " for " + source.getTextName() + ", told roughly");
+                    if (full) source.sendSuccess(() -> Component.translatable("command.fts_geology.nearest_s_d_d_d_about_d_blocks_away", what, hit.x(), found.y(), hit.z(), hit.distance()).withStyle(ChatFormatting.GREEN), false);
+                    else source.sendSuccess(() -> PlayerFinding.answer("command.fts_geology.find", what,
+                            hit.x() - at.getX(), hit.z() - at.getZ()), false);
                     // Where the oil is, under that crest: the height the coordinates give is the ground's, and a well
                     // taken down to the bottom of the world from there went past it.
                     var f = found.oil();
@@ -72,7 +107,8 @@ public final class FindCommands {
                                 f.crest()).withStyle(ChatFormatting.GREEN), false);
                     }
                     // A named mountain's own fault: which, and where it passes nearest the summit.
-                    var fault = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.nearest(level, what);
+                    // Its coordinates are the operators' only.
+                    var fault = full ? com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.nearest(level, what) : null;
                     if (fault != null) {
                         GeysersMod.LOGGER.info("{} fault: {} at {} {}, {} blocks from the summit", what, fault.name(),
                                 fault.x(), fault.z(), fault.distance());
@@ -80,7 +116,7 @@ public final class FindCommands {
                                 Component.translatable("landmark_fault.fts_geology." + what), fault.distance(), fault.x(),
                                 fault.z()).withStyle(ChatFormatting.GOLD), false);
                     }
-                    if (teleport) SiteTeleport.request(source, level, hit.x(), hit.z());
+                    if (teleport && full) SiteTeleport.request(source, level, hit.x(), hit.z());
                 }, level.getServer())
                 .exceptionally(t -> {
                     source.sendFailure(Component.translatable("command.fts_geology.search_failed_s", t));
@@ -102,14 +138,51 @@ public final class FindCommands {
                 level.getChunkSource().randomState());
     }
 
+    /**
+     * A player's spiral (round 352): before each of its points it may wait for a server that has fallen behind
+     * ({@link ServerPace}), and it stops once its {@link SearchBudget} is spent or the server shuts down, noting how far out
+     * it had looked all the way round. An operator's spiral has none and runs as it always has, only stopping with the
+     * server.
+     */
+    static final class Spiral {
+        /** A look at the server's pace every so many points: a point costs a millisecond or two at the most. */
+        private static final int PACE_EVERY = 32;
+
+        private final MinecraftServer server;
+        final SearchBudget budget;
+        private final ServerPace pace = new ServerPace();
+        private int points;
+
+        Spiral(MinecraftServer server, SearchBudget budget) {
+            this.server = server;
+            this.budget = budget;
+        }
+
+        /** Before a point {@code done} blocks out of a full ring already looked at: whether to stop here. */
+        boolean stop(int done) {
+            if (++points % PACE_EVERY == 0) budget.waited(pace.pace(server, () -> !server.isRunning()));
+            if (!server.isRunning() || budget.spent()) {
+                budget.reached(done);
+                return true;
+            }
+            return false;
+        }
+    }
+
+    /** Whether a spiral stops before a point: a player's when its budget is spent, any when the server shuts down. */
+    private static boolean stop(ServerLevel level, Spiral spiral, int done, int i) {
+        if (spiral != null) return spiral.stop(done);
+        return i == 0 && !level.getServer().isRunning();
+    }
+
     /** Spirals outward looking for the requested setting. Pure maths - runs off the server thread. */
-    static Hit search(ServerLevel level, BlockPos at, String what) {
+    static Hit search(ServerLevel level, BlockPos at, String what, Spiral spiral) {
         // A lava tube is a point on a seeded grid, not a setting to spiral for: the nearest start is worked out directly.
         if (what.equals("tube")) {
             int[] s = com.jeladastudios.ftsgeology.worldgen.LavaTubes.nearestStart(level, at.getX(), at.getZ());
             return s == null ? null : new Hit(s[0], s[1], (int) Math.round(Math.hypot(s[0] - at.getX(), s[1] - at.getZ())));
         }
-        if (what.equals("valley")) return searchValley(level, at);
+        if (what.equals("valley")) return searchValley(level, at, spiral);
         // An oil field is a dome on a seeded grid: the nearest crest is worked out directly.
         if (what.equals("oil")) {
             var f = com.jeladastudios.ftsgeology.worldgen.PetroleumFields.nearest(level, at.getX(), at.getZ(), 8000);
@@ -181,6 +254,7 @@ public final class FindCommands {
         for (int ring = 1; ring <= maxRings; ring++) {
             int r = ring * step;
             for (int i = 0; i < ring * 8; i++) {
+                if (stop(level, spiral, r - step, i)) return null;
                 double ang = (Math.PI * 2 * i) / (ring * 8);
                 int x = at.getX() + (int) Math.round(Math.cos(ang) * r);
                 int z = at.getZ() + (int) Math.round(Math.sin(ang) * r);
@@ -197,13 +271,15 @@ public final class FindCommands {
      * grid cuts on the skew. It is a valley when both flanks stand {@code VALLEY_FLANK} blocks over the floor at
      * {@code VALLEY_REACH}; the nearest ring with a valley on it is taken, and the deepest valley on that ring.
      */
-    static Hit searchValley(ServerLevel level, BlockPos at) {
+    static Hit searchValley(ServerLevel level, BlockPos at, Spiral spiral) {
         int step = 96, maxRings = 220;
         Hit best = null;
         int bestDepth = 0;
         for (int ring = 1; ring <= maxRings && best == null; ring++) {
             int r = ring * step;
             for (int i = 0; i < ring * 8; i++) {
+                // A valley found on this ring already is kept: the deepest of those looked at so far.
+                if (stop(level, spiral, r - step, i)) return best;
                 double ang = (Math.PI * 2 * i) / (ring * 8);
                 int x = at.getX() + (int) Math.round(Math.cos(ang) * r);
                 int z = at.getZ() + (int) Math.round(Math.sin(ang) * r);
@@ -334,19 +410,43 @@ public final class FindCommands {
         ServerLevel level = source.getLevel();
         BlockPos at = BlockPos.containing(source.getPosition());
         final int rings = 8;
+        // A player without the full commands (PlayerFinding): no teleport, a wait between two searches, and never
+        // while another volcano search runs, which theirs would call off.
+        final boolean full = PlayerFinding.full(source);
+        if (!full) {
+            if (teleport) return 0;
+            if (FIELD_SEARCH.get() != null) {
+                source.sendFailure(Component.translatable("command.fts_geology.find.busy"));
+                return 0;
+            }
+            Component no = PlayerFinding.begin(source);
+            if (no != null) {
+                source.sendFailure(no);
+                return 0;
+            }
+        }
+        FieldSearch mine = new FieldSearch(source, level, rings);
+        if (full) {
+            // One search at a time: a new one calls the last off, whose cells worked out so far stay known.
+            FieldSearch before = FIELD_SEARCH.getAndSet(mine);
+            if (before != null) before.stop();
+        } else if (!FIELD_SEARCH.compareAndSet(null, mine)) {
+            PlayerFinding.cancel(source);
+            source.sendFailure(Component.translatable("command.fts_geology.find.busy"));
+            return 0;
+        }
         source.sendSuccess(() -> Component.translatable("command.fts_geology.field.searching")
                 .withStyle(ChatFormatting.GRAY), false);
-        // One search at a time: a new one calls the last off, whose cells worked out so far stay known.
-        FieldSearch mine = new FieldSearch(source, level, rings);
-        FieldSearch before = FIELD_SEARCH.getAndSet(mine);
-        if (before != null) before.stop();
         long started = System.nanoTime();
         // A cell is worked out from the generator's own terrain the first time it is asked about,
         // which is slow; like find, it runs off the server thread and only the answer comes back.
         CompletableFuture
                 .supplyAsync(() -> VolcanoField.nearest(level, at.getX(), at.getZ(), rings, only, onlySetting, onlyActivity, mine),
                         FIELD_THREAD)
-                .whenComplete((f, t) -> FIELD_SEARCH.compareAndSet(mine, null))
+                .whenComplete((f, t) -> {
+                    FIELD_SEARCH.compareAndSet(mine, null);
+                    if (!full) PlayerFinding.end(source);
+                })
                 .thenAcceptAsync(found -> {
                     if (found == null) return;   // called off, and told so
                     long ms = (System.nanoTime() - started) / 1_000_000;
@@ -366,18 +466,24 @@ public final class FindCommands {
                     if (found.site() == null) {
                         source.sendFailure(Component.translatable("command.fts_geology.field.none",
                                 rings * VolcanoField.cell()));
-                        source.sendSuccess(() -> refusedLine, false);
+                        if (full) source.sendSuccess(() -> refusedLine, false);
                         return;
                     }
                     VolcanoField.Site s = found.site();
                     int distance = (int) Math.round(Math.hypot(s.x() - at.getX(), s.z() - at.getZ()));
                     // Also to the log: the reply arrives after the command has returned, which a
                     // console connected over RCON never sees.
-                    GeysersMod.LOGGER.info("Nearest large volcano: {} at {} {} base {} summit {} reach {}, {} blocks away, {} in the search {}, setting {} {}, {}, activity on land and live islands {}",
+                    GeysersMod.LOGGER.info("Nearest large volcano: {} at {} {} base {} summit {} reach {}, {} blocks away, {} in the search {}, setting {} {}, {}, activity on land and live islands {}{}",
                             s.type(), s.x(), s.z(), s.baseY(), s.summitY(), s.reach(), distance, found.count(),
                             java.util.Arrays.toString(found.byType()), s.setting(),
                             java.util.Arrays.toString(found.bySetting()), s.activity(),
-                            java.util.Arrays.toString(found.byActivity()));
+                            java.util.Arrays.toString(found.byActivity()),
+                            full ? "" : ", for " + source.getTextName() + ", told roughly");
+                    if (!full) {
+                        source.sendSuccess(() -> PlayerFinding.answer("command.fts_geology.field", kindName(s),
+                                s.x() - at.getX(), s.z() - at.getZ()), false);
+                        return;
+                    }
                     source.sendSuccess(() -> Component.translatable("command.fts_geology.field.found",
                             kindName(s), s.x(), s.z(),
                             s.baseY(), s.summitY(), distance, found.count()).withStyle(ChatFormatting.GREEN), false);
@@ -441,39 +547,15 @@ public final class FindCommands {
         /**
          * Before each cell and each of its probes: while the server has fallen behind, or has not ticked for a while --
          * held up in a tick, waiting for a chunk the generator's workers have not finished -- the search waits, at most
-         * so long at a time, and the workers have the processor. Costs nothing while the server keeps time.
+         * so long at a time, and the workers have the processor ({@link ServerPace}). Costs nothing while the server
+         * keeps time.
          */
         @Override
         public void pace() {
-            MinecraftServer server = level.getServer();
-            for (long waited = 0; waited < PACE_MOST_MS && !stopped(); waited += PACE_MS) {
-                int tick = server.getTickCount();
-                long now = System.nanoTime();
-                if (tick != seenTick) {
-                    seenTick = tick;
-                    seenAt = now;
-                }
-                boolean stuck = now - seenAt > STUCK_NS;
-                if (!stuck && server.getAverageTickTime() <= BEHIND_MS) return;
-                try {
-                    Thread.sleep(PACE_MS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-            }
+            pace.pace(level.getServer(), this::stopped);
         }
 
-        /** The last tick count seen, and when it was first seen (nanos). */
-        private volatile int seenTick = -1;
-        private volatile long seenAt;
-
-        /**
-         * Over this many ms a tick on average the server is behind; with no new tick for this long it is held up in one;
-         * how long a wait lasts before a look; the most a wait lasts.
-         */
-        private static final float BEHIND_MS = 45f;
-        private static final long STUCK_NS = 150_000_000L, PACE_MS = 100, PACE_MOST_MS = 30_000;
+        private final ServerPace pace = new ServerPace();
 
         @Override
         public void ring(int done, int of) {

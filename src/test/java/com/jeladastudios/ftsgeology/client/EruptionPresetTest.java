@@ -22,6 +22,11 @@ class EruptionPresetTest {
     }
 
     @Test
+    void everyReadySettingShowsTheSignsBeforeAnEruption() {
+        for (EruptionPreset p : EruptionPreset.values()) assertTrue(p.precursor, p.name());
+    }
+
+    @Test
     void balancedIsWhatANewInstallHas() {
         assertEquals(4, EruptionPreset.BALANCED.budget);
         assertEquals(1.0, EruptionPreset.BALANCED.detail, 1e-9);

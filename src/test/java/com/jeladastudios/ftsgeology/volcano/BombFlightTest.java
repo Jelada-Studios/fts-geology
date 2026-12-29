@@ -93,4 +93,14 @@ class BombFlightTest {
         assertTrue(SummitGround.stale(1201, 1000));
         assertTrue(SummitGround.stale(500, 1000));
     }
+
+    @Test
+    void settlingPrefersTheNearestSpotAtTheSameHeight() {
+        assertEquals(0, BombFlight.settleCost(0, 0, 0));
+        assertTrue(BombFlight.settleCost(0, 1, 0) < BombFlight.settleCost(0, -1, 0));
+        assertTrue(BombFlight.settleCost(0, -1, 0) < BombFlight.settleCost(1, 0, 0));
+        assertTrue(BombFlight.settleCost(1, 0, 0) < BombFlight.settleCost(1, 1, 1));
+        assertTrue(BombFlight.settleCost(1, 1, 1) < BombFlight.settleCost(2, 0, 0));
+        assertEquals(BombFlight.settleCost(2, 0, -1), BombFlight.settleCost(-1, 0, 2));
+    }
 }

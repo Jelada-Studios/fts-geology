@@ -13,15 +13,17 @@ import java.util.List;
 public final class CalderaScene {
 
     /**
-     * The vents that open along the ring fracture. As in a caldera-forming eruption, they come after the opening
-     * Plinian column, one after another as the roof begins to founder in the main blast: a single column first, the
-     * ring of them later.
+     * The first ring's vents along the ring fracture: where Yellowstone's conduits rise and its lava shows before the
+     * eruption, and the ones that throw the real bombs. As in a caldera-forming eruption, the ring's vents come after
+     * the opening Plinian column, as the roof begins to founder in the main blast: a single column first, then the
+     * fracture unzipping round the ring from there, more vents opening between these four
+     * ({@link #ring(long, double, double)}) till the whole ring stands as a curtain of columns round the caldera.
      */
     public static final int VENTS = 4;
     /** The ring fracture's radius, blocks. */
     public static final double RING = 900;
-    /** Seconds after the main blast the first ring vent opens, and between one vent and the next. */
-    public static final double FIRST_VENT = 20.0, VENT_GAP = 12.0;
+    /** Seconds after the main blast the first ring vent opens. */
+    public static final double FIRST_VENT = 20.0;
     /** Gravity on a bomb, blocks a second squared: the relief scale's ten metres a block, slowed for the eye. */
     public static final double GRAVITY = 30;
     /** Seconds of smoke trail behind a bomb. */
@@ -50,9 +52,271 @@ public final class CalderaScene {
         return SeedHash.rand01(SeedHash.hash(seed, 0, 0, 0x7A17L)) * Math.PI * 2;
     }
 
-    /** Seconds after the start vent i opens (the shader's ventAge counts the same, from the main blast). */
-    public static double ventOpens(int i) {
-        return CalderaTimeline.IGNITION_TICK / 20.0 + FIRST_VENT + i * VENT_GAP;
+    /** Seconds after the start the first of the ring's vents opens: {@link #FIRST_VENT} after the main blast. */
+    public static double firstVentOpens() {
+        return CalderaTimeline.IGNITION_TICK / 20.0 + FIRST_VENT;
+    }
+
+    /** Seconds after the start the first ring's vent i (of {@link #VENTS}) opens: when the unzipping ring reaches it. */
+    public static double ventOpens(long seed, int i, double scale, double turn) {
+        Ring r = ring(seed, scale, turn);
+        return r.opens()[r.first()[i]];
+    }
+
+    // ---- The whole ring (round 340)
+
+    /**
+     * Seconds after the start a ring vent's bursts end: two minutes after the main blast, as they always did, or forty
+     * seconds after it opened if it opened late in the unzipping ring.
+     */
+    static double burstsEnd(double opens, double ignition) {
+        return Math.max(ignition + 120, opens + 40);
+    }
+
+    /**
+     * Blocks along the ring fracture between one vent and the next, about: the ring has as many vents as this goes
+     * into its length, {@link #RING_LEAST} to {@link #RING_MOST} (nine on the preview's own ring, eleven on
+     * Yellowstone's).
+     */
+    public static final double VENT_SPACING = 520;
+    public static final int RING_LEAST = 8, RING_MOST = 12;
+    /**
+     * Seconds the ring takes to unzip from the first vent to the far side of the ring, when it unzips from the one
+     * place; from two, each half of that way and so about twice as fast.
+     */
+    public static final double UNZIP = 75;
+    /** Seconds after the first vent that the second starting place opens, in a scene that has one. */
+    public static final double SECOND_LAG = 12;
+    /** Seconds after the last vent opens till the ring's columns stand at their widest, one curtain. */
+    public static final double CLIMAX_RISE = 40;
+    /** How much wider each column of the ring stands at the climax than on its own. */
+    public static final double CLIMAX_WIDEN = 0.2;
+    /**
+     * The columns of the vents between the first four, against theirs: this much as tall, their feet this much as
+     * wide. A curtain of lower fountains between the four great columns; and each such column, near the eye, costs
+     * the graphics card about as much as one of the four.
+     */
+    public static final double FILL_TOP = 0.7, FILL_FOOT = 0.8;
+
+    /**
+     * The ring fracture's vents, in order round it. {@code at}: each one's {x, z} blocks from the main vent;
+     * {@code opens}: the seconds after the scene's start it opens; {@code first}: where in that order the first ring's
+     * four vents stand ({@link #vent(long, int, double, double)}, the ones Yellowstone's conduits rise to and its lava
+     * shows at before the eruption), the first of them, {@code first[0]}, the one it unzips from; {@code order}: the
+     * vents by when they open, first to last ({@link #openingOrder}).
+     */
+    public record Ring(double[][] at, double[] opens, int[] first, int[] order) {
+        public int count() {
+            return at.length;
+        }
+
+        /** Seconds after the start the last vent opens. */
+        public double closes() {
+            double last = 0;
+            for (double o : opens) last = Math.max(last, o);
+            return last;
+        }
+    }
+
+    /**
+     * The ring's vents by when they open, first to last (the shader takes them so, and stops at the first still
+     * closed); two opening together keep their order round the ring.
+     */
+    static int[] openingOrder(double[] opens) {
+        Integer[] order = new Integer[opens.length];
+        for (int k = 0; k < order.length; k++) order[k] = k;
+        java.util.Arrays.sort(order, (x, y) -> Double.compare(opens[x], opens[y]));
+        int[] out = new int[order.length];
+        for (int k = 0; k < out.length; k++) out[k] = order[k];
+        return out;
+    }
+
+    /** How many vents a ring {@code scale} times the preview's own has: one about every {@link #VENT_SPACING} blocks. */
+    public static int ringCount(double scale) {
+        double a = RING * Math.abs(scale), b = a * 0.7;
+        // Ramanujan's length of an ellipse.
+        double around = Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
+        return (int) Math.max(RING_LEAST, Math.min(RING_MOST, Math.round(around / VENT_SPACING)));
+    }
+
+    private static final Object RING_LOCK = new Object();
+    private static long ringSeed;
+    private static double ringScale = Double.NaN, ringTurn = Double.NaN;
+    private static Ring lastRing;
+
+    /**
+     * The ring of vents of a scene: the first ring's four where they always stood, the others between them, as many
+     * to each stretch as its length takes, a little in and out along the line from one to the next. They open from
+     * the first vent outwards both ways round the ring, as the fracture unzips; in half the scenes from a second place
+     * too, the vent across the ring from the first, a little later. Pure arithmetic from the seed; the last asked for
+     * is kept.
+     */
+    public static Ring ring(long seed, double scale, double turn) {
+        synchronized (RING_LOCK) {
+            if (lastRing != null && seed == ringSeed && Double.compare(scale, ringScale) == 0
+                    && Double.compare(turn, ringTurn) == 0) {
+                return lastRing;
+            }
+        }
+        Ring made = makeRing(seed, scale, turn);
+        synchronized (RING_LOCK) {
+            ringSeed = seed;
+            ringScale = scale;
+            ringTurn = turn;
+            lastRing = made;
+        }
+        return made;
+    }
+
+    private static Ring makeRing(long seed, double scale, double turn) {
+        int n = ringCount(scale);
+        // The first ring's four, by their angle round the ring and their distance out (as vent() lays them).
+        double[] angle = new double[VENTS + 1], out = new double[VENTS + 1];
+        for (int i = 0; i < VENTS; i++) {
+            angle[i] = turn(seed) + i * 1.571 + 0.7 * (SeedHash.rand01(SeedHash.hash(seed, i, 1, 0x7E17L)) - 0.5);
+            out[i] = RING * scale * (0.75 + 0.4 * SeedHash.rand01(SeedHash.hash(seed, i, 2, 0x7E17L)));
+        }
+        angle[VENTS] = angle[0] + Math.PI * 2;
+        out[VENTS] = out[0];
+        // Each stretch's length, and the vents shared out over them by it (the largest remainders first).
+        double[] length = new double[VENTS];
+        double whole = 0;
+        for (int k = 0; k < VENTS; k++) {
+            double[] last = place(angle[k], out[k], turn);
+            for (int s = 1; s <= 8; s++) {
+                double f = s / 8.0;
+                double[] p = place(angle[k] + f * (angle[k + 1] - angle[k]), out[k] + f * (out[k + 1] - out[k]), turn);
+                length[k] += Math.hypot(p[0] - last[0], p[1] - last[1]);
+                last = p;
+            }
+            whole += length[k];
+        }
+        int[] more = new int[VENTS];
+        int left = n - VENTS;
+        double[] rest = new double[VENTS];
+        for (int k = 0; k < VENTS; k++) {
+            double want = (n - VENTS) * length[k] / whole;
+            more[k] = (int) Math.floor(want);
+            rest[k] = want - more[k];
+            left -= more[k];
+        }
+        for (; left > 0; left--) {
+            int best = 0;
+            for (int k = 1; k < VENTS; k++) if (rest[k] > rest[best]) best = k;
+            more[best]++;
+            rest[best] = -1;
+        }
+        double[][] at = new double[n][];
+        int[] first = new int[VENTS];
+        int m = 0;
+        for (int k = 0; k < VENTS; k++) {
+            first[k] = m;
+            at[m++] = vent(seed, k, scale, turn);
+            for (int j = 1; j <= more[k]; j++) {
+                long h = SeedHash.hash(seed, k * 16 + j, 3, 0x7E18L);
+                double f = (j + 0.3 * (SeedHash.rand01(h) - 0.5)) / (more[k] + 1);
+                double r = (out[k] + f * (out[k + 1] - out[k]))
+                        * (1 + 0.08 * (SeedHash.rand01(SeedHash.hash(seed, k * 16 + j, 4, 0x7E18L)) - 0.5));
+                at[m++] = place(angle[k] + f * (angle[k + 1] - angle[k]), r, turn);
+            }
+        }
+        double[] opens = unzip(seed, at, first);
+        return new Ring(at, opens, first, openingOrder(opens));
+    }
+
+    /** {x, z} blocks of a place at this angle and distance out on the ring, squashed north-south and turned. */
+    private static double[] place(double a, double r, double turn) {
+        double u = Math.cos(a) * r, v = Math.sin(a) * r * 0.7;
+        double c = Math.cos(turn), n = Math.sin(turn);
+        return new double[]{u * c + v * n, -u * n + v * c};
+    }
+
+    /**
+     * When each vent of the ring opens, seconds after the start: the first at {@link #firstVentOpens}, and from there
+     * the fracture running round the ring both ways, the far side reached {@link #UNZIP} seconds later; in half the
+     * scenes it starts at the third of the first four as well, {@link #SECOND_LAG} later, and the two meet between.
+     */
+    static double[] unzip(long seed, double[][] at, int[] first) {
+        int n = at.length;
+        double[] along = new double[n + 1];
+        for (int k = 1; k <= n; k++) {
+            double[] a = at[k - 1], b = at[k % n];
+            along[k] = along[k - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]);
+        }
+        double around = along[n], half = around / 2;
+        boolean two = unzipsFromTwo(seed);
+        double[] opens = new double[n];
+        for (int k = 0; k < n; k++) {
+            opens[k] = from(along, k, first[0], half, firstVentOpens());
+            if (two) opens[k] = Math.min(opens[k], from(along, k, first[2], half, firstVentOpens() + SECOND_LAG));
+        }
+        return opens;
+    }
+
+    private static double from(double[] along, int k, int start, double half, double at) {
+        double d = Math.abs(along[k] - along[start]);
+        d = Math.min(d, 2 * half - d);
+        return at + UNZIP * d / half;
+    }
+
+    /** Whether a scene's ring unzips from two places (see {@link #unzip}). */
+    public static boolean unzipsFromTwo(long seed) {
+        return SeedHash.rand01(SeedHash.hash(seed, 0, 5, 0x7E19L)) < 0.5;
+    }
+
+    /**
+     * How tall a ring vent's column stands {@code age} seconds after it opened, units of a thousand blocks (the
+     * caldera's own, as the shader counts): quick at first, then slower, to some seventeen hundred blocks (round 340:
+     * as the old first vent came to by the column's fall, opened twenty seconds after the main blast).
+     */
+    public static double ventTop(double age) {
+        if (age <= 0) return 0;
+        return 0.05 + 1.75 * (1 - Math.exp(-age / 18));
+    }
+
+    /** The same for a vent of the ring: one of the first four ({@code first}) or one between them ({@link #FILL_TOP}). */
+    public static double ventTop(double age, boolean first) {
+        return first ? ventTop(age) : FILL_TOP * ventTop(age);
+    }
+
+    /** The same for a vent of the ring ({@link #FILL_FOOT}). */
+    public static double ventFoot(double age, boolean first) {
+        return first ? ventFoot(age) : FILL_FOOT * ventFoot(age);
+    }
+
+    /** Whether vent k of the ring (in order round it) is one of the first four. */
+    public static boolean isFirst(Ring ring, int k) {
+        for (int f : ring.first()) if (f == k) return true;
+        return false;
+    }
+
+    /**
+     * Whether the cloud draws vent k's column at a quality of drawing: {@code share} 2 all of them, 1 the first four
+     * and every other one between them, 0 the first four alone. (Their bombs and their lava are there whatever is
+     * drawn.)
+     */
+    public static boolean drawn(Ring ring, int k, int share) {
+        if (share >= 2 || isFirst(ring, k)) return true;
+        if (share <= 0) return false;
+        // Every other one, counted from the first-four vent before it.
+        int back = 0;
+        for (int j = k; !isFirst(ring, j); j = (j - 1 + ring.count()) % ring.count()) back++;
+        return back % 2 == 0;
+    }
+
+    /** A ring vent's column's width at its foot, units, {@code age} seconds after it opened: from fifty blocks to 110. */
+    public static double ventFoot(double age) {
+        if (age <= 0) return 0;
+        return 0.05 + 0.06 * (1 - Math.exp(-age / 40));
+    }
+
+    /**
+     * How far the ring has come to its climax, 0 to 1, at {@code age} seconds after the start: nothing till its last
+     * vent opens, all its columns standing as one curtain {@link #CLIMAX_RISE} seconds later.
+     */
+    public static double climax(Ring ring, double age) {
+        double t = Math.max(0, Math.min(1, (age - ring.closes()) / CLIMAX_RISE));
+        return t * t * (3 - 2 * t);
     }
 
     /**
@@ -101,10 +365,12 @@ public final class CalderaScene {
     public static List<Bomb> bombs(long seed, double ignition, double scale, double turn, double amount) {
         List<Bomb> out = new ArrayList<>();
         long n = 0;
+        Ring ring = ring(seed, scale, turn);
         for (int i = 0; i < VENTS; i++) {
             double[] v = vent(seed, i, scale, turn);
+            double opens = ring.opens()[ring.first()[i]];
             // A burst about every three seconds, as the shader's fire bursts in the vent's column.
-            for (double t = ventOpens(i) + 1.5; t < ignition + 120; t += 2.86) {
+            for (double t = opens + 1.5; t < burstsEnd(opens, ignition); t += 2.86) {
                 int count = 1 + (int) (SeedHash.rand01(SeedHash.hash(seed, i, (int) (t * 10), 0xB0B1L)) * 2);
                 count = times(count, amount, SeedHash.hash(seed, i, (int) (t * 10), 0xB0B5L));
                 for (int k = 0; k < count; k++) out.add(thrown(seed, n++, t, v[0], v[1], 12, 40, 70, 150, 0.15, 0.55));
@@ -177,9 +443,10 @@ public final class CalderaScene {
                              double ignition, boolean ring) {
         Bomb best = null;
         double bestDistance = Double.MAX_VALUE;
+        Ring vents = ring ? ring(seed, scale, turn) : null;
         for (int i = -1; i < (ring ? VENTS : 0); i++) {
             double[] v = i < 0 ? new double[]{0, 0} : vent(seed, i, scale, turn);
-            double opens = i < 0 ? ignition : ventOpens(i);
+            double opens = i < 0 ? ignition : vents.opens()[vents.first()[i]];
             double d = Math.hypot(x - v[0], z - v[1]);
             Bomb b = arc(v[0], v[1], x, y, z, land, size);
             if (b.start() >= opens && d < bestDistance) {
@@ -349,11 +616,24 @@ public final class CalderaScene {
         // Its own rolls: a shower bomb is never one of the real ones drawn twice.
         long s = SeedHash.hash(seed, 0, 0, 0x5B0E7A1L);
         long n = 0;
-        for (int i = 0; i < VENTS; i++) {
-            double[] v = vent(seed, i, scale, turn);
-            // The same bursts as the real ones from this vent, three to seven to each.
-            for (double t = ventOpens(i) + 1.5; t < ignition + 120; t += 2.86) {
-                int count = 3 + (int) (SeedHash.rand01(SeedHash.hash(s, i, (int) (t * 10), 0xC0B1L)) * 5);
+        Ring ring = ring(seed, scale, turn);
+        for (int slot = 0; slot < ring.count(); slot++) {
+            double[] v = ring.at()[slot];
+            // The first ring's four by their own numbers (their rolls as before), the vents between them after.
+            int i = 100 + slot;
+            boolean old = false;
+            for (int f = 0; f < VENTS; f++) {
+                if (ring.first()[f] == slot) {
+                    i = f;
+                    old = true;
+                }
+            }
+            double opens = ring.opens()[slot];
+            // The same bursts as the real ones from the first four, three to seven to each; from the vents between,
+            // which throw none of the real ones, one to three.
+            for (double t = opens + 1.5; t < burstsEnd(opens, ignition); t += 2.86) {
+                double roll = SeedHash.rand01(SeedHash.hash(s, i, (int) (t * 10), 0xC0B1L));
+                int count = old ? 3 + (int) (roll * 5) : 1 + (int) (roll * 3);
                 count = times(count, amount, SeedHash.hash(s, i, (int) (t * 10), 0xC0B5L));
                 for (int k = 0; k < count; k++) {
                     // Spread a little over the burst's second, not all in the one tick.

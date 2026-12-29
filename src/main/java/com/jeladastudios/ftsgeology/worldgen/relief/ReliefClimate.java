@@ -1,0 +1,159 @@
+package com.jeladastudios.ftsgeology.worldgen.relief;
+
+import com.jeladastudios.ftsgeology.GeysersMod;
+import com.jeladastudios.ftsgeology.config.GeyserConfig;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+import java.io.File;
+import java.util.Locale;
+
+/**
+ * A relief world's own climate settings (round 352): how big its biome patches are and how much colder or warmer its
+ * climate runs ({@link ClimatePatches}). Chosen before the world is made -- on the world creation screen in single player
+ * (ClimateButtons), else from the server config (reliefBiomeSize, reliefTemperatureOffset; a pack's defaultconfigs reach
+ * every new world) -- and kept in the world's own data from the moment it is made, so a later change to the config
+ * cannot draw a seam of other biomes through the chunks already generated. A world made before the settings existed
+ * has no record and keeps today's patches, which is what it was made with.
+ *
+ * <p>Read before any level is made (TerrainContext, as the worldgen revision is), from the world's file, and written
+ * into it once the overworld is loaded.</p>
+ */
+@Mod.EventBusSubscriber(modid = GeysersMod.MODID)
+public final class ReliefClimate {
+
+    private ReliefClimate() {}
+
+    private static final String DATA = "fts_geology_climate";
+
+    private static volatile double size = ClimatePatches.SIZE_DEFAULT;
+    private static volatile double offset = ClimatePatches.OFFSET_DEFAULT;
+    /** What the world creation screen chose for the next world this game makes; NaN when it did not ask. */
+    private static volatile double chosenSize = Double.NaN, chosenOffset = Double.NaN;
+    /** Whether the world's record was there and could not be read: then it is not written over. */
+    private static boolean unread;
+
+    /** The running world's biome size: 1 in any world but a relief one, and in a relief world made before round 352. */
+    public static double size() {
+        return size;
+    }
+
+    /** The running world's temperature offset, in the climate's units; 0 likewise. */
+    public static double offset() {
+        return offset;
+    }
+
+    /** From the world creation screen: the settings the next world made in this game gets. */
+    public static void choose(double biomeSize, double temperatureOffset) {
+        chosenSize = biomeSize;
+        chosenOffset = temperatureOffset;
+    }
+
+    /** For the unit tests: a world with these settings. */
+    static void setForTests(double biomeSize, double temperatureOffset) {
+        size = biomeSize;
+        offset = temperatureOffset;
+    }
+
+    /** For the unit tests and the other world types: today's patches. */
+    public static void reset() {
+        size = ClimatePatches.SIZE_DEFAULT;
+        offset = ClimatePatches.OFFSET_DEFAULT;
+    }
+
+    /**
+     * Before the levels are made, a relief world only: a new world takes the screen's choice or the config's values, an
+     * existing one what it was made with (today's patches if it has no record).
+     */
+    public static void open(MinecraftServer server) {
+        unread = false;
+        double s, o;
+        String from;
+        if (!server.getWorldData().overworldData().isInitialized()) {
+            boolean screen = !Double.isNaN(chosenSize);
+            s = screen ? chosenSize : GeyserConfig.RELIEF_BIOME_SIZE.get();
+            o = screen ? chosenOffset : GeyserConfig.RELIEF_TEMPERATURE_OFFSET.get();
+            from = screen ? "chosen on the world creation screen" : "from the server config";
+        } else {
+            s = ClimatePatches.SIZE_DEFAULT;
+            o = ClimatePatches.OFFSET_DEFAULT;
+            from = "made before the setting, as it was";
+            File file = server.getWorldPath(LevelResource.ROOT).resolve("data").resolve(DATA + ".dat").toFile();
+            if (file.isFile()) {
+                try {
+                    CompoundTag data = NbtIo.readCompressed(file).getCompound("data");
+                    s = read(data, "biomeSize", ClimatePatches.SIZE_DEFAULT);
+                    o = read(data, "temperatureOffset", ClimatePatches.OFFSET_DEFAULT);
+                    from = "kept since the world was made";
+                } catch (Exception e) {
+                    unread = true;
+                    from = "its record unreadable, today's for this session";
+                    GeysersMod.LOGGER.error("Could not read {} ({}): this session draws the biomes at today's size and "
+                            + "temperature, which may seam with the world's own; the file is left as it was.", file, e.toString());
+                }
+            }
+        }
+        chosenSize = Double.NaN;
+        chosenOffset = Double.NaN;
+        size = ClimatePatches.size(s);
+        offset = ClimatePatches.offset(o);
+        GeysersMod.LOGGER.info("Relief climate: biome size {}, temperature offset {} ({})", fmt(size), fmt(offset), from);
+        double cs = GeyserConfig.RELIEF_BIOME_SIZE.get(), co = GeyserConfig.RELIEF_TEMPERATURE_OFFSET.get();
+        if (server.getWorldData().overworldData().isInitialized() && (cs != size || co != offset)) {
+            GeysersMod.LOGGER.info("Relief climate: the config's biome size {} and temperature offset {} are for new worlds; "
+                    + "this world keeps its own", fmt(cs), fmt(co));
+        }
+    }
+
+    /** The settings as a line for a command: "biome size 1.00, temperature offset +0.00". */
+    public static String describe() {
+        return String.format(Locale.ROOT, "biome size %.2f, temperature offset %+.2f", size, offset);
+    }
+
+    /** A value of the record, or today's where it has none. */
+    private static double read(CompoundTag tag, String key, double today) {
+        return tag.contains(key, net.minecraft.nbt.Tag.TAG_DOUBLE) ? tag.getDouble(key) : today;
+    }
+
+    private static String fmt(double v) {
+        return String.format(Locale.ROOT, "%.2f", v);
+    }
+
+    static final class Stamp extends SavedData {
+        double size = ClimatePatches.SIZE_DEFAULT, offset = ClimatePatches.OFFSET_DEFAULT;
+
+        static Stamp load(CompoundTag tag) {
+            Stamp s = new Stamp();
+            s.size = read(tag, "biomeSize", ClimatePatches.SIZE_DEFAULT);
+            s.offset = read(tag, "temperatureOffset", ClimatePatches.OFFSET_DEFAULT);
+            return s;
+        }
+
+        @Override
+        public CompoundTag save(CompoundTag tag) {
+            tag.putDouble("biomeSize", size);
+            tag.putDouble("temperatureOffset", offset);
+            return tag;
+        }
+    }
+
+    @SubscribeEvent
+    public static void onLevelLoad(LevelEvent.Load event) {
+        if (!(event.getLevel() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD || !Relief.active()) return;
+        level.getDataStorage().computeIfAbsent(Stamp::load, () -> {
+            Stamp s = new Stamp();
+            s.size = size;
+            s.offset = offset;
+            if (!unread) s.setDirty();
+            return s;
+        }, DATA);
+    }
+}
