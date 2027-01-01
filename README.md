@@ -51,7 +51,7 @@ Terralith and TerraBlender mods such as Biomes O' Plenty grow their biomes on th
 
 ## Check your download
 
-From 0.12.0-beta.1 on, release jars are built from the tagged source by GitHub Actions, not on anyone's computer, and each comes with its SHA-256 sum (`SHA256SUMS.txt` on the release) and a signed build provenance attestation.
+From 0.12.0-beta.1 on, release jars are built from the tagged source by GitHub Actions, not on anyone's computer, and each comes with its SHA-256 sum (`SHA256SUMS.txt` on the release) and a signed build provenance attestation. The one exception is 0.13.0-beta.1: Forge's server was down that day, so it was built on our own computer from the same tagged source and has the sum but no attestation.
 
 - Compare the sum: `certutil -hashfile fts-geology-<version>.jar SHA256` on Windows, `sha256sum fts-geology-<version>.jar` on Linux, `shasum -a 256 fts-geology-<version>.jar` on macOS. The same sum is on the release page and on [jeladastudios.com](https://jeladastudios.com/fts-geology/).
 - Check where it was built, with the [GitHub CLI](https://cli.github.com): `gh attestation verify fts-geology-<version>.jar --repo Jelada-Studios/fts-geology`
