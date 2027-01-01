@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.command;
 
 import com.mojang.brigadier.arguments.DoubleArgumentType;
@@ -13,7 +14,6 @@ import com.jeladastudios.ftsgeology.tectonics.DepthScale;
 import net.minecraft.Util;
 import com.jeladastudios.ftsgeology.tectonics.FaultType;
 import com.jeladastudios.ftsgeology.tectonics.PlateSample;
-import com.jeladastudios.ftsgeology.tectonics.TectonicMap;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -67,17 +67,21 @@ public final class TectonicCommands {
                         .then(com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.command())
                         .then(com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.yellowstone())
                         .then(com.jeladastudios.ftsgeology.volcano.preview.CalderaPreview.plinian())
+                        .then(com.jeladastudios.ftsgeology.volcano.VolcanoCommand.command())
                         .then(com.jeladastudios.ftsgeology.util.ServerReport.command())
                         .then(com.jeladastudios.ftsgeology.volcano.VolcanoRepair.command())
                         .then(com.jeladastudios.ftsgeology.volcano.preview.BombScar.command())
+                        .then(com.jeladastudios.ftsgeology.volcano.preview.BurntLand.command())
                         .then(com.jeladastudios.ftsgeology.volcano.preview.BombMarks.command())
                         .then(com.jeladastudios.ftsgeology.volcano.preview.AshVeil.command())
                         .then(com.jeladastudios.ftsgeology.volcano.preview.VolcanicWinter.command())
                         .then(com.jeladastudios.ftsgeology.compat.ToughAsNailsTemperature.command())
                         .then(com.jeladastudios.ftsgeology.heating.HeatNetwork.command())
                         .then(com.jeladastudios.ftsgeology.hydrology.FertileTicks.command())
+                        .then(com.jeladastudios.ftsgeology.hydrology.Reservoirs.command())
                         .then(Commands.literal("suitability").executes(InspectCommands::suitability))
                         .then(Commands.literal("column").executes(InspectCommands::column))
+                        .then(com.jeladastudios.ftsgeology.panel.GeoPanel.command())
                         .then(Commands.literal("magma")
                                 .executes(ctx -> {
                                     BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
@@ -90,6 +94,8 @@ public final class TectonicCommands {
                                                         IntegerArgumentType.getInteger(ctx, "z"))))))
                         .then(Commands.literal("soil").executes(InspectCommands::soil))
                         .then(BuiltCommands.node())
+                        .then(ExperimentCommands.node())
+                        .then(RiskCommands.node())
                         .then(Commands.literal("slope").executes(ctx -> {
                             BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
                             String s = com.jeladastudios.ftsgeology.quake.SlopeSupport.describe(ctx.getSource().getLevel(),
@@ -117,21 +123,35 @@ public final class TectonicCommands {
                                         .executes(ctx -> mapItem(ctx,
                                                 IntegerArgumentType.getInteger(ctx, "blocksPerPixel")))))
                         .then(Commands.literal("find")
+                                // The small composite volcanoes, from their seeded slots (FindCommands.findVolcano).
+                                .then(Commands.literal("volcano")
+                                        .executes(ctx -> findVolcano(ctx, null, false))
+                                        .then(Commands.literal("tp").requires(CommandAccess::op).executes(ctx -> findVolcano(ctx, null, true)))
+                                        .then(Commands.argument("activity", StringArgumentType.word())
+                                                .suggests((c, b) -> SharedSuggestionProvider.suggest(VOLCANO_ACTIVITIES, b))
+                                                .executes(ctx -> findVolcano(ctx,
+                                                        StringArgumentType.getString(ctx, "activity"), false))
+                                                .then(Commands.literal("tp").requires(CommandAccess::op).executes(ctx -> findVolcano(ctx,
+                                                        StringArgumentType.getString(ctx, "activity"), true)))))
+                                // Yellowstone as a word of its own, so its named places follow it with Tab.
+                                .then(yellowstoneFind())
                                 .then(Commands.argument("setting", StringArgumentType.word())
                                         .suggests((c, b) -> SharedSuggestionProvider.suggest(SETTINGS, b))
                                         .executes(ctx -> find(ctx,
                                                 StringArgumentType.getString(ctx, "setting"), false))
-                                        .then(Commands.literal("tp").executes(ctx -> find(ctx,
+                                        // tp and seams are the operators' only; find and field themselves are open to
+                                        // players where the server allows it (CommandAccess.PLAYER_FIND, PlayerFinding).
+                                        .then(Commands.literal("tp").requires(CommandAccess::op).executes(ctx -> find(ctx,
                                                 StringArgumentType.getString(ctx, "setting"), true)))))
                         .then(Commands.literal("field")
                                 .executes(ctx -> field(ctx, null, false))
-                                .then(Commands.literal("tp").executes(ctx -> field(ctx, null, true)))
-                                .then(Commands.literal("seams").executes(FindCommands::fieldSeams))
+                                .then(Commands.literal("tp").requires(CommandAccess::op).executes(ctx -> field(ctx, null, true)))
+                                .then(Commands.literal("seams").requires(CommandAccess::op).executes(FindCommands::fieldSeams))
                                 .then(Commands.argument("type", StringArgumentType.word())
                                         .suggests((c, b) -> SharedSuggestionProvider.suggest(VOLCANO_TYPES, b))
                                         .executes(ctx -> field(ctx,
                                                 StringArgumentType.getString(ctx, "type"), false))
-                                        .then(Commands.literal("tp").executes(ctx -> field(ctx,
+                                        .then(Commands.literal("tp").requires(CommandAccess::op).executes(ctx -> field(ctx,
                                                 StringArgumentType.getString(ctx, "type"), true)))))
                         .then(Commands.literal("quake")
                                 .executes(ctx -> quake(ctx, null, 0))
@@ -139,8 +159,18 @@ public final class TectonicCommands {
                                     int n = com.jeladastudios.ftsgeology.quake.Earthquake.callOff(ctx.getSource().getServer());
                                     int v = com.jeladastudios.ftsgeology.volcano.VolcanoJob.clear();
                                     ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.cancelled_s_running_earthquake_s_and_s_v", n, v)
-                                            .withStyle(ChatFormatting.YELLOW), true);
+                                            .withStyle(ChatFormatting.YELLOW), false);
                                     return 1;
+                                }))
+                                // The quakes of this level stopped where they are: shaking, falling walls and slides end,
+                                // the broken ground stays as it is (Earthquake.stop). Operators only, whoever else may
+                                // use the mod's commands.
+                                .then(Commands.literal("stop").requires(src -> src.hasPermission(2)).executes(ctx -> {
+                                    int n = com.jeladastudios.ftsgeology.quake.Earthquake.stop(ctx.getSource().getLevel());
+                                    ctx.getSource().sendSuccess(() -> Component.translatable(n > 0
+                                            ? "command.fts_geology.quake_stopped" : "command.fts_geology.quake_stopped_none",
+                                            String.valueOf(n)).withStyle(ChatFormatting.YELLOW), true);
+                                    return n;
                                 }))
                                 // A box the quakes leave alone, as an addon lays one (FtsGeologyApi.protectFromQuakes); for a test.
                                 .then(Commands.literal("shelter")
@@ -153,11 +183,13 @@ public final class TectonicCommands {
                                                                     net.minecraft.world.level.levelgen.structure.BoundingBox.fromCorners(a, b);
                                                             com.jeladastudios.ftsgeology.api.FtsGeologyApi.protectFromQuakes(ctx.getSource().getLevel(), box);
                                                             int n = com.jeladastudios.ftsgeology.quake.QuakeShelters.count(ctx.getSource().getLevel());
-                                                            ctx.getSource().sendSuccess(() -> Component.literal("Quake shelter " + box + ", " + n + " in this level"), true);
+                                                            ctx.getSource().sendSuccess(() -> Component.literal("Quake shelter " + box + ", " + n + " in this level"), false);
                                                             return 1;
                                                         }))))
                                 // A quake right here that moves no ground: felt, recorded and shaken, as the faults' small
                                 // ones are; a strong one tries what is built round it.
+                                // An experiment's quake: everything given, nothing rolled (FixedQuake).
+                                .then(ExperimentCommands.fixed())
                                 .then(Commands.literal("tremor").then(Commands.argument("magnitude", DoubleArgumentType.doubleArg(1.0, 9.5))
                                         .executes(ctx -> tremor(ctx, -1))
                                         // Broken this many kilometres down, for tests that want the same shaking each time.
@@ -168,7 +200,7 @@ public final class TectonicCommands {
                                         .then(Commands.literal("clear").executes(ctx -> {
                                             int n = com.jeladastudios.ftsgeology.quake.Aftershocks.clear(ctx.getSource().getLevel());
                                             ctx.getSource().sendSuccess(() -> Component.translatable(
-                                                    "command.fts_geology.aftershocks_cleared", n).withStyle(ChatFormatting.YELLOW), true);
+                                                    "command.fts_geology.aftershocks_cleared", n).withStyle(ChatFormatting.YELLOW), false);
                                             return n;
                                         })))
                                 .then(Commands.argument("faultType", StringArgumentType.word())
@@ -180,6 +212,13 @@ public final class TectonicCommands {
                                                         StringArgumentType.getString(ctx, "faultType"),
                                                         DoubleArgumentType.getDouble(ctx, "magnitude"))))))
                         .then(Commands.literal("place")
+                                // One of the big trees here: a species, and how old (any of the three where not told).
+                                .then(Commands.literal("tree").then(Commands.argument("species", StringArgumentType.word())
+                                        .suggests((c, b) -> SharedSuggestionProvider.suggest(TreeCommands.SPECIES, b))
+                                        .executes(ctx -> TreeCommands.place(ctx, null))
+                                        .then(Commands.argument("age", StringArgumentType.word())
+                                                .suggests((c, b) -> SharedSuggestionProvider.suggest(TreeCommands.AGES, b))
+                                                .executes(ctx -> TreeCommands.place(ctx, StringArgumentType.getString(ctx, "age"))))))
                                 .then(Commands.argument("feature", StringArgumentType.word())
                                         .suggests((c, b) -> SharedSuggestionProvider.suggest(FEATURES, b))
                                         .executes(ctx -> place(ctx,
@@ -189,6 +228,10 @@ public final class TectonicCommands {
                                         .then(Commands.literal("medium").executes(ctx -> place(ctx,
                                                 StringArgumentType.getString(ctx, "feature"), 0,
                                                 VolcanoSize.MEDIUM)))
+                                        // A large one where it is asked for, at the table's size.
+                                        .then(Commands.literal("large")
+                                                .executes(ctx -> place(ctx, StringArgumentType.getString(ctx, "feature"), 0,
+                                                        VolcanoSize.LARGE)))
                                         // A hot spring can be built at one stage, to compare stages side by side.
                                         .then(Commands.argument("stage",
                                                         IntegerArgumentType.integer(1, HotSpringShape.MAX_STAGE))
@@ -196,7 +239,7 @@ public final class TectonicCommands {
                                                         StringArgumentType.getString(ctx, "feature"),
                                                         IntegerArgumentType.getInteger(ctx, "stage"))))))
                         // The terrain and the biomes the generator makes, measured without loading a chunk.
-                        .then(Commands.literal("terrain")
+                        .then(Commands.literal("terrain").requires(CommandAccess::op)
                                 // The generator's ground along a line from here, without loading a chunk.
                                 .then(Commands.literal("here").executes(TerrainCommands::terrainHere))
                                 // The season's snow line over this column (Serene Seasons), and with a half-size the snow
@@ -312,6 +355,13 @@ public final class TectonicCommands {
                                                         .executes(ctx -> TerrainCommands.terrainPlains(ctx,
                                                                 IntegerArgumentType.getInteger(ctx, "half"),
                                                                 IntegerArgumentType.getInteger(ctx, "step"))))))
+                                // Where the rock settings meet: a fold belt's grades, its front, shared ground, plutons.
+                                .then(Commands.literal("rocks")
+                                        .then(Commands.argument("half", IntegerArgumentType.integer(64, 32000))
+                                                .then(Commands.argument("step", IntegerArgumentType.integer(4, 2048))
+                                                        .executes(ctx -> RockCommands.rocks(ctx,
+                                                                IntegerArgumentType.getInteger(ctx, "half"),
+                                                                IntegerArgumentType.getInteger(ctx, "step"))))))
                                 // Where coal may go: the land in each rock setting and how much of it is basin.
                                 .then(Commands.literal("coal")
                                         .then(Commands.argument("half", IntegerArgumentType.integer(64, 32000))
@@ -330,6 +380,16 @@ public final class TectonicCommands {
                                                                 .executes(ctx -> TerrainCommands.terrainBiomes(ctx,
                                                                         IntegerArgumentType.getInteger(ctx, "half"),
                                                                         IntegerArgumentType.getInteger(ctx, "step"), true))))))
+                                // The old volcanoes' necks the generator stands within a square round here, to the log.
+                                .then(Commands.literal("necks")
+                                        .then(Commands.argument("half", IntegerArgumentType.integer(256, 12000))
+                                                .executes(ctx -> TerrainCommands.terrainNecks(ctx,
+                                                        IntegerArgumentType.getInteger(ctx, "half")))))
+                                // The lone massifs off the belts round here (relief world).
+                                .then(Commands.literal("massifs")
+                                        .then(Commands.argument("half", IntegerArgumentType.integer(1000, 64000))
+                                                .executes(ctx -> TerrainCommands.terrainMassifs(ctx,
+                                                        IntegerArgumentType.getInteger(ctx, "half")))))
                                 .then(Commands.literal("rivers")
                                         // A fingerprint of the rivers round here: the same world, the same number.
                                         .then(Commands.literal("hash")
@@ -348,6 +408,11 @@ public final class TectonicCommands {
                                                 .then(Commands.argument("half", IntegerArgumentType.integer(256, 32000))
                                                         .executes(ctx -> TerrainCommands.terrainRiversLines(ctx,
                                                                 IntegerArgumentType.getInteger(ctx, "half")))))
+                                        // The bends the rivers round here have left (OXBOWS).
+                                        .then(Commands.literal("oxbows")
+                                                .then(Commands.argument("half", IntegerArgumentType.integer(16, 8000))
+                                                        .executes(ctx -> TerrainCommands.terrainRiversOxbows(ctx,
+                                                                IntegerArgumentType.getInteger(ctx, "half")))))
                                         // Every length of water laid round here, with the water at each end, to a file.
                                         .then(Commands.literal("points")
                                                 .then(Commands.argument("half", IntegerArgumentType.integer(16, 4000))
@@ -357,6 +422,11 @@ public final class TectonicCommands {
                                         .then(Commands.literal("levels")
                                                 .then(Commands.argument("half", IntegerArgumentType.integer(32, 2000))
                                                         .executes(ctx -> TerrainCommands.terrainRiversLevels(ctx,
+                                                                IntegerArgumentType.getInteger(ctx, "half")))))
+                                        // The lakes round here with a biome of their own, and their kinds.
+                                        .then(Commands.literal("lakes")
+                                                .then(Commands.argument("half", IntegerArgumentType.integer(32, 4000))
+                                                        .executes(ctx -> TerrainCommands.terrainRiversLakes(ctx,
                                                                 IntegerArgumentType.getInteger(ctx, "half")))))
                                         // The channels against the water the world holds: dry beds, and what the floor is.
                                         .then(Commands.literal("wet")
@@ -437,6 +507,15 @@ public final class TectonicCommands {
                                         .then(Commands.literal("cones")
                                                 .then(Commands.argument("half", IntegerArgumentType.integer(256, 16000))
                                                         .executes(ctx -> TerrainCommands.terrainRiversCones(ctx,
+                                                                IntegerArgumentType.getInteger(ctx, "half"), false))
+                                                        // The same with a picture of each cone's country written beside the world.
+                                                        .then(Commands.literal("map")
+                                                                .executes(ctx -> TerrainCommands.terrainRiversCones(ctx,
+                                                                        IntegerArgumentType.getInteger(ctx, "half"), true)))))
+                                        // The ground and the large cones' flanks and skirts on it, column by column, to a file.
+                                        .then(Commands.literal("skirts")
+                                                .then(Commands.argument("half", IntegerArgumentType.integer(16, 512))
+                                                        .executes(ctx -> TerrainCommands.terrainSkirts(ctx,
                                                                 IntegerArgumentType.getInteger(ctx, "half")))))
                                         .then(Commands.argument("half", IntegerArgumentType.integer(64, 4000))
                                                 .then(Commands.argument("step", IntegerArgumentType.integer(4, 64))
@@ -488,7 +567,7 @@ public final class TectonicCommands {
                                             boolean ok = ctx.getSource().getPlayer() != null
                                                     ? com.jeladastudios.ftsgeology.instrument.StationNetwork.rename(ctx.getSource().getLevel(), ctx.getSource().getPlayerOrException(), p, StringArgumentType.getString(ctx, "name"))
                                                     : com.jeladastudios.ftsgeology.instrument.StationNetwork.renameAny(ctx.getSource().getLevel(), p, StringArgumentType.getString(ctx, "name"));
-                                            ctx.getSource().sendSuccess(() -> Component.literal(ok ? "renamed" : "no station there").withStyle(ChatFormatting.YELLOW), true);
+                                            ctx.getSource().sendSuccess(() -> Component.literal(ok ? "renamed" : "no station there").withStyle(ChatFormatting.YELLOW), false);
                                             return ok ? 1 : 0;
                                         })))))
                         // The storms round here, and the region's weather (see weather.Storms).
@@ -508,7 +587,7 @@ public final class TectonicCommands {
                                 }))
                                 .then(Commands.literal("next").executes(ctx -> {
                                     String m = com.jeladastudios.ftsgeology.volcano.FissureEruptions.next(ctx.getSource().getLevel());
-                                    ctx.getSource().sendSuccess(() -> Component.literal(m), true);
+                                    ctx.getSource().sendSuccess(() -> Component.literal(m), false);
                                     return 1;
                                 }))
                                 .then(Commands.literal("tp").executes(ctx -> fissureWatch(ctx, 50, 30))
@@ -523,7 +602,7 @@ public final class TectonicCommands {
                                 }))
                                 .then(Commands.literal("stop").executes(ctx -> {
                                     String m = com.jeladastudios.ftsgeology.volcano.FissureEruptions.stop(ctx.getSource().getLevel());
-                                    ctx.getSource().sendSuccess(() -> Component.literal(m), true);
+                                    ctx.getSource().sendSuccess(() -> Component.literal(m), false);
                                     return 1;
                                 })))
                         // The oil field under here set to have this share of its oil taken (for trying what a spent field does).
@@ -536,7 +615,7 @@ public final class TectonicCommands {
                                         var f = com.jeladastudios.ftsgeology.worldgen.PetroleumFields.at(lv, new BlockPos(at.getX(), y, at.getZ()));
                                         if (f == null) continue;
                                         com.jeladastudios.ftsgeology.worldgen.OilReserves.of(lv).spend(f.field(), share);
-                                        ctx.getSource().sendSuccess(() -> Component.literal("the oil field under here: " + share + " of its oil taken"), true);
+                                        ctx.getSource().sendSuccess(() -> Component.literal("the oil field under here: " + share + " of its oil taken"), false);
                                         return 1;
                                     }
                                     ctx.getSource().sendFailure(Component.literal("No oil field under here."));
@@ -549,7 +628,7 @@ public final class TectonicCommands {
                                             var at = BlockPos.containing(ctx.getSource().getPosition());
                                             double rh = com.mojang.brigadier.arguments.DoubleArgumentType.getDouble(ctx, "humidity");
                                             int n = com.jeladastudios.ftsgeology.weather.Moisture.set(ctx.getSource().getLevel(), at, rh, 2);
-                                            ctx.getSource().sendSuccess(() -> Component.literal("the air of " + n + " squares round here at " + rh + " of its mean saturation"), true);
+                                            ctx.getSource().sendSuccess(() -> Component.literal("the air of " + n + " squares round here at " + rh + " of its mean saturation"), false);
                                             return n;
                                         })))
                                 // The rain the land here has in a year, its regime, and this part of the year's share.
@@ -584,7 +663,7 @@ public final class TectonicCommands {
                                                     com.jeladastudios.ftsgeology.weather.Atmosphere.pinWind(ctx.getSource().getLevel(), at.x, at.z, 2000, speed, toward);
                                                     ctx.getSource().sendSuccess(() -> Component.literal(speed > 0
                                                             ? "wind held at " + speed + " blocks/s toward " + toward + " degrees" : "wind freed")
-                                                            .withStyle(ChatFormatting.AQUA), true);
+                                                            .withStyle(ChatFormatting.AQUA), false);
                                                     return 1;
                                                 }))))
                                 .executes(ctx -> {
@@ -596,8 +675,34 @@ public final class TectonicCommands {
                             }
                             return 1;
                         }))
-                        .then(Commands.literal("debug")
+                        .then(Commands.literal("debug").requires(CommandAccess::op)
                                 .then(Commands.literal("cost").executes(TectonicCommands::cost))
+                                // The buried ash beds this column holds, and the volcanoes they came from (ASH_BEDS).
+                                .then(Commands.literal("ashbeds").executes(ctx -> {
+                                    BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+                                    for (String line : com.jeladastudios.ftsgeology.worldgen.relief.AshBeds.describe(
+                                            ctx.getSource().getLevel(), at.getX(), at.getZ())) {
+                                        GeysersMod.LOGGER.info("{}", line);
+                                        ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GRAY), false);
+                                    }
+                                    return 1;
+                                }))
+                                // The big trees in a square of the world, by species and biome, without loading it (round 410).
+                                .then(Commands.literal("trees").then(Commands.argument("half", IntegerArgumentType.integer(64, 32768))
+                                        .executes(TreeCommands::census)))
+                                // The big trees standing in the loaded chunks round here: whole, floating, rotting (round 410).
+                                .then(Commands.literal("treecheck").then(Commands.argument("half", IntegerArgumentType.integer(0, 16))
+                                        .executes(TreeCommands::check)))
+                                // The relief slopes' steps and half steps in the loaded chunks round here (round 367).
+                                .then(Commands.literal("slabs").then(Commands.argument("half", IntegerArgumentType.integer(0, 32)).executes(ctx -> {
+                                    BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+                                    for (String line : com.jeladastudios.ftsgeology.worldgen.relief.SurfaceSlabs.census(
+                                            ctx.getSource().getLevel(), at.getX(), at.getZ(), IntegerArgumentType.getInteger(ctx, "half"))) {
+                                        GeysersMod.LOGGER.info("{}", line);
+                                        ctx.getSource().sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GRAY), false);
+                                    }
+                                    return 1;
+                                })))
                                 // The basins' giant pools' places round here (round 218).
                                 .then(Commands.literal("giants").then(Commands.argument("half", IntegerArgumentType.integer(512, 32768)).executes(ctx -> {
                                     BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
@@ -693,6 +798,16 @@ public final class TectonicCommands {
                                     ctx.getSource().sendSuccess(() -> Component.literal("queued; the answer goes to the log").withStyle(ChatFormatting.GOLD), false);
                                     return 1;
                                 })))
+                                // The far view's columns, as the terrain map draws them for Distant Horizons, against the
+                                // chunks already loaded round here (round 333). Never loads or generates a chunk.
+                                .then(Commands.literal("lodcmp").then(Commands.argument("half", IntegerArgumentType.integer(8, 4096))
+                                        .then(Commands.argument("step", IntegerArgumentType.integer(1, 256)).executes(ctx ->
+                                                com.jeladastudios.ftsgeology.worldgen.map.LodCompare.run(ctx.getSource(),
+                                                        IntegerArgumentType.getInteger(ctx, "half"), IntegerArgumentType.getInteger(ctx, "step"))))))
+                                // Where the terrain map round here draws frozen water and trees in the snow, for lodcmp's sites.
+                                .then(Commands.literal("lodfind").then(Commands.argument("half", IntegerArgumentType.integer(256, 8192))
+                                        .executes(ctx -> com.jeladastudios.ftsgeology.worldgen.map.LodCompare.find(ctx.getSource(),
+                                                IntegerArgumentType.getInteger(ctx, "half")))))
                                 // The server thread's light tiles against the full ones, over a box (round 174).
                                 .then(Commands.literal("lightcmp").then(Commands.argument("half", IntegerArgumentType.integer(64, 40000))
                                         .then(Commands.argument("step", IntegerArgumentType.integer(4, 8192)).executes(ctx -> {
@@ -744,7 +859,7 @@ public final class TectonicCommands {
         sb.append(" now=").append(shown.getCompound("Now"));
         // The volcano page's readings and alert, where an observatory instrument is within reach.
         if (!shown.getCompound("Volcano").isEmpty()) sb.append(" volcano=").append(shown.getCompound("Volcano"));
-        ctx.getSource().sendSuccess(() -> Component.literal(sb.toString()).withStyle(ChatFormatting.AQUA), true);
+        ctx.getSource().sendSuccess(() -> Component.literal(sb.toString()).withStyle(ChatFormatting.AQUA), false);
         return 1;
     }
 
@@ -754,7 +869,7 @@ public final class TectonicCommands {
         BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
         int n = com.jeladastudios.ftsgeology.weather.Storms.spawnHere(ctx.getSource().getLevel(), at.getX(), at.getZ(), peak, radius);
         ctx.getSource().sendSuccess(() -> Component.literal(peak > 0 ? "storm over " + at.toShortString() + ", peak " + peak + ", radius " + radius
-                : "storms over " + at.toShortString() + " cleared: " + n).withStyle(ChatFormatting.AQUA), true);
+                : "storms over " + at.toShortString() + " cleared: " + n).withStyle(ChatFormatting.AQUA), false);
         return 1;
     }
 
@@ -802,14 +917,14 @@ public final class TectonicCommands {
             ctx.getSource().sendFailure(Component.translatable("command.fts_geology.no_plates_in_this_dimension"));
             return 0;
         }
-        PlateSample s = TectonicMap.sample(level, at.getX(), at.getZ());
+        PlateSample s = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.sample(level, at.getX(), at.getZ());
         FaultType type = s.faultType() == FaultType.INTERIOR ? FaultType.TRANSFORM : s.faultType();
         double m = DoubleArgumentType.getDouble(ctx, "magnitude");
         double sx = s.onFault() ? s.faultStrikeX() : 1.0, sz = s.onFault() ? s.faultStrikeZ() : 0.0;
         if (depthKm > 0) Earthquake.tremor(level, at, type, m, sx, sz, false, depthKm * 1000.0);
         else Earthquake.tremor(level, at, type, m, sx, sz, false);
         ctx.getSource().sendSuccess(() -> Component.literal("tremor M" + m + " at " + at.toShortString())
-                .withStyle(ChatFormatting.YELLOW), true);
+                .withStyle(ChatFormatting.YELLOW), false);
         return 1;
     }
 
@@ -826,7 +941,7 @@ public final class TectonicCommands {
         var lv = ctx.getSource().getLevel();
         long ticks = unrest > 0 ? unrest : GeyserConfig.FISSURE_UNREST_TICKS.get();
         String m = com.jeladastudios.ftsgeology.volcano.FissureEruptions.start(lv, BlockPos.containing(ctx.getSource().getPosition()), here, ticks);
-        ctx.getSource().sendSuccess(() -> Component.literal(m), true);
+        ctx.getSource().sendSuccess(() -> Component.literal(m), false);
         return 1;
     }
 
@@ -843,7 +958,7 @@ public final class TectonicCommands {
         int n = com.jeladastudios.ftsgeology.hydrology.SoilWater.fastForward(ctx.getSource().getLevel(), at.getX(), at.getZ(),
                 radius, days, wet);
         ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.water.weather." + (wet ? "wet" : "dry"),
-                days, n).withStyle(ChatFormatting.YELLOW), true);
+                days, n).withStyle(ChatFormatting.YELLOW), false);
         return n;
     }
 
@@ -852,7 +967,7 @@ public final class TectonicCommands {
         com.jeladastudios.ftsgeology.compat.RemovedModBlocks.Filled f = com.jeladastudios.ftsgeology.compat.RemovedModBlocks
                 .fillVoids(ctx.getSource().getLevel(), BlockPos.containing(ctx.getSource().getPosition()), radius);
         ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.fillvoids", f.pockets(), f.niches(),
-                f.blocks(), radius).withStyle(ChatFormatting.YELLOW), true);
+                f.blocks(), radius).withStyle(ChatFormatting.YELLOW), false);
         return f.blocks();
     }
 
@@ -861,7 +976,7 @@ public final class TectonicCommands {
         com.jeladastudios.ftsgeology.compat.LightningMagma.Cleaned c = com.jeladastudios.ftsgeology.compat.LightningMagma
                 .clean(ctx.getSource().getLevel(), BlockPos.containing(ctx.getSource().getPosition()), radius);
         ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.fixlightning", c.blocks(), c.fires(),
-                radius, c.kept()).withStyle(ChatFormatting.YELLOW), true);
+                radius, c.kept()).withStyle(ChatFormatting.YELLOW), false);
         return c.blocks();
     }
 
@@ -875,10 +990,16 @@ public final class TectonicCommands {
         String run = String.format(java.util.Locale.ROOT, "%s; %s; %s; %s",
                 com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
                         ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.runtimeSummary() : "not the relief world",
-                com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.summary() + "; " + com.jeladastudios.ftsgeology.tectonics.ThermalBiomes.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.HotspotSigns.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.riftSummary() + "; " + com.jeladastudios.ftsgeology.worldgen.HotSpringSites.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.SpringForm.summary() + "; " + com.jeladastudios.ftsgeology.eruption.GeyserCone.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.BlockGeysers.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.TravertineTerraces.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.DeadTrees.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.acidSummary() + "; " + com.jeladastudios.ftsgeology.worldgen.ExplosionCraters.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.GiantPools.summary() + "; geyser heartbeats " + com.jeladastudios.ftsgeology.network.ModNetwork.GEYSER_BEATS.sum(),
+                com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.relief.StepClear.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.SnowBelt.summary()
+                + "; " + com.jeladastudios.ftsgeology.worldgen.relief.LiftedSteps.summary() + "; " + com.jeladastudios.ftsgeology.tectonics.ThermalBiomes.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.HotspotSigns.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.riftSummary() + "; " + com.jeladastudios.ftsgeology.worldgen.HotSpringSites.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.SpringForm.summary() + "; " + com.jeladastudios.ftsgeology.eruption.GeyserCone.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.BlockGeysers.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.TravertineTerraces.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.DeadTrees.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.acidSummary() + "; " + com.jeladastudios.ftsgeology.worldgen.ExplosionCraters.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.GiantPools.summary() + "; " + com.jeladastudios.ftsgeology.worldgen.relief.AshBeds.summary() + "; geyser heartbeats " + com.jeladastudios.ftsgeology.network.ModNetwork.GEYSER_BEATS.sum(),
                 com.jeladastudios.ftsgeology.weather.RainClimate.summary(), com.jeladastudios.ftsgeology.weather.Moisture.summary());
         GeysersMod.LOGGER.info("{}", run);
         ctx.getSource().sendSuccess(() -> Component.literal(run).withStyle(ChatFormatting.GOLD), false);
+        // The lakes given a biome of their own so far (LAKE_BIOMES), and each of them in the log alone.
+        String lakes = com.jeladastudios.ftsgeology.worldgen.terrain.GeologyBiomeSource.lakeSummary();
+        GeysersMod.LOGGER.info("{}", lakes);
+        for (String l : com.jeladastudios.ftsgeology.worldgen.terrain.GeologyBiomeSource.lakeList()) GeysersMod.LOGGER.info("lake {}", l);
+        ctx.getSource().sendSuccess(() -> Component.literal(lakes).withStyle(ChatFormatting.GOLD), false);
         // And the relief world's own chunks since the last asking: the fill, the surface, the carvers.
         if (com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()) {
             String fill = com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.summaryAndReset();
@@ -909,9 +1030,28 @@ public final class TectonicCommands {
         return due.size();
     }
 
+    /**
+     * {@code /geology find yellowstone [place] [tp]}: the caldera's middle as before, or one of its named places
+     * ({@link com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone#PLACES}). Brigadier takes a literal word over
+     * the setting argument beside it, so plain {@code yellowstone} comes here and runs as it always did.
+     */
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> yellowstoneFind() {
+        var node = Commands.literal("yellowstone")
+                .executes(ctx -> find(ctx, "yellowstone", false))
+                .then(Commands.literal("tp").requires(CommandAccess::op).executes(ctx -> find(ctx, "yellowstone", true)));
+        for (String place : com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.PLACES) {
+            node.then(Commands.literal(place)
+                    .executes(ctx -> FindCommands.find(ctx, "yellowstone", place, false))
+                    .then(Commands.literal("tp").requires(CommandAccess::op)
+                            .executes(ctx -> FindCommands.find(ctx, "yellowstone", place, true))));
+        }
+        return node;
+    }
+
     static final String[] SETTINGS = {"subduction", "rift", "collision", "transform", "hotspot", "tube", "valley",
-            "everest", "k2", "matterhorn", "yellowstone", "hotcrust", "sinkhole", "swallowhole", "oil", "fossils", "hydrogen", "porphyry", "reef"};
+            "everest", "k2", "matterhorn", "yellowstone", "hotcrust", "sinkhole", "swallowhole", "oil", "fossils", "hydrogen", "porphyry", "reef", "neck", "dike"};
     static final String[] FAULTS = {"subduction", "rift", "collision", "transform"};
+    static final String[] VOLCANO_ACTIVITIES = {"active", "dormant", "extinct", "any"};
     static final String[] VOLCANO_TYPES = {"strato", "shield", "fissure", "caldera", "island", "flooded", "eroded", "atoll",
             "guyot", "active", "dormant", "extinct"};
     static final String[] FEATURES = {"geyser", "hotspring", "giantpool", "terraces", "crater", "volcano",
@@ -948,7 +1088,7 @@ public final class TectonicCommands {
             }
             source.sendSuccess(() -> Component.translatable("command.fts_geology.quake_started",
                     String.format(java.util.Locale.ROOT, "%.1f", rolled), here.name().toLowerCase(java.util.Locale.ROOT),
-                    at.getX(), at.getZ()), true);
+                    at.getX(), at.getZ()), false);
             return 1;
         }
 
@@ -963,9 +1103,9 @@ public final class TectonicCommands {
             source.sendFailure(Component.translatable("command.fts_geology.unknown_fault_type_s", forcedType));
             return 0;
         }
-        // Use the real local strike when there is one, so a forced quake still lines up with the
-        // landscape; otherwise fall back to a fixed direction.
-        PlateSample s = TectonicMap.sample(level, at.getX(), at.getZ());
+        // Use the real local strike when there is one, as the line lies in the world (ShownBoundary), so a forced quake
+        // still lines up with the landscape; otherwise fall back to a fixed direction.
+        PlateSample s = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.sample(level, at.getX(), at.getZ());
         double sx = s.onFault() ? s.faultStrikeX() : 1.0;
         double sz = s.onFault() ? s.faultStrikeZ() : 0.0;
         double mag = magnitude > 0 ? magnitude
@@ -978,7 +1118,7 @@ public final class TectonicCommands {
         }
         Earthquake.trigger(level, at, type, mag, sx, sz, true);   // command picked the type
         source.sendSuccess(() -> Component.translatable("command.fts_geology.quake_started",
-                String.format(java.util.Locale.ROOT, "%.1f", mag), forcedType, at.getX(), at.getZ()), true);
+                String.format(java.util.Locale.ROOT, "%.1f", mag), forcedType, at.getX(), at.getZ()), false);
         return 1;
     }
 
@@ -995,6 +1135,8 @@ public final class TectonicCommands {
         ServerLevel level = source.getLevel();
         BlockPos at = BlockPos.containing(source.getPosition());
         boolean ok;
+        // Why a volcano could not stand here, told after the line that it could not (the igniter's messages).
+        Component why = null;
         switch (what) {
             // With a stage, one spring at that stage, plumbing and all; with none, a whole system as
             // world generation would build it.
@@ -1005,14 +1147,19 @@ public final class TectonicCommands {
             // A warm spring and its stair of travertine pools down the slope, on any rock.
             case "terraces" -> ok = com.jeladastudios.ftsgeology.worldgen.TravertineTerraces.placeAt(level, at.getX(), at.getZ());
             // A basin's giant pool here, on any flat dry ground, without the rule for where they go.
-            case "giantpool" -> ok = HotSpringSites.placeGiantAt(level, at.getX(), at.getZ(), false);
+            case "giantpool" -> ok = HotSpringSites.placeGiantAt(level, at.getX(), at.getZ(), true);
             // An old explosion crater on any flat ground here, its radius by the stage: 7, 10, 12 or 15 blocks (11 without).
             case "crater" -> ok = com.jeladastudios.ftsgeology.worldgen.ExplosionCraters.placeAt(level, at.getX(), at.getZ(),
                     stage >= 1 && stage <= 4 ? new int[] {7, 10, 12, 15}[stage - 1] : 11);
             case "volcano", "shield", "strato", "fissure", "caldera" -> {
                 // Ground, not canopy - see TerrainProbe.
                 int y = com.jeladastudios.ftsgeology.worldgen.TerrainProbe.groundY(level, at.getX(), at.getZ());
-                if (y == Integer.MIN_VALUE) { ok = false; break; }
+                if (y == Integer.MIN_VALUE) {
+                    ok = false;
+                    com.jeladastudios.ftsgeology.GeysersMod.LOGGER.debug("Place {} at {},{}: no ground under it", what, at.getX(), at.getZ());
+                    why = Component.translatable("message.fts_geology.volcano_failed.hollow");
+                    break;
+                }
                 BlockPos base = new BlockPos(at.getX(), y, at.getZ());
                 int mag = size == VolcanoSize.SMALL
                         ? 8 + level.random.nextInt(12) : size.magnitude(level.random.nextDouble());
@@ -1027,6 +1174,13 @@ public final class TectonicCommands {
                 ok = forced == null
                         ? VolcanoBuilder.build(level, base, mag, size)
                         : VolcanoBuilder.build(level, base, mag, forced, size);
+                // Low ground is refused here wherever the sea is: only the igniter looks for it, so its line, which
+                // sends the player away from the shore, would be no help.
+                if (!ok) why = Component.translatable(com.jeladastudios.ftsgeology.volcano.VolcanoPlan.refusal()
+                                == com.jeladastudios.ftsgeology.volcano.VolcanoPlan.Refusal.SEA
+                                ? "message.fts_geology.volcano_failed.low"
+                                : com.jeladastudios.ftsgeology.volcano.VolcanoPlan.refusalKey(),
+                        com.jeladastudios.ftsgeology.volcano.VolcanoPlan.refusalFigure());
             }
             case "geyser" -> {
                 int deepest = level.getMinBuildHeight() + 2;
@@ -1046,6 +1200,10 @@ public final class TectonicCommands {
         source.sendSuccess(() -> Component.translatable(
                 done ? "command.fts_geology.placed_here" : "command.fts_geology.cannot_place_here",
                 named), false);
+        if (!done && why != null) {
+            final Component reason = why.copy().withStyle(ChatFormatting.YELLOW);
+            source.sendSuccess(() -> reason, false);
+        }
         return done ? 1 : 0;
     }
 

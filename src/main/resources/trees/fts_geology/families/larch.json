@@ -1,0 +1,8 @@
+{
+  "common_leaves": "fts_geology:larch_tree",
+  "common_species": "fts_geology:larch",
+  "primitive_log": "minecraft:spruce_log",
+  "primitive_stripped_log": "minecraft:stripped_spruce_log",
+  "max_branch_radius": 8,
+  "max_signal_depth": 64
+}

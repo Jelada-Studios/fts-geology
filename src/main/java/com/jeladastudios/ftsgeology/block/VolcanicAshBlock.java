@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.block;
 
 import net.minecraft.core.BlockPos;
@@ -41,6 +42,10 @@ public class VolcanicAshBlock extends Block {
 
     public static final IntegerProperty LAYERS = BlockStateProperties.LAYERS;   // 1..8
 
+    /** The half step that went under this ash and comes back when the ash is gone ({@link AshStep}). */
+    public static final net.minecraft.world.level.block.state.properties.EnumProperty<AshStep> STEP =
+            net.minecraft.world.level.block.state.properties.EnumProperty.create("step", AshStep.class);
+
     private static final VoxelShape[] SHAPES = new VoxelShape[9];
     static {
         for (int i = 0; i <= 8; i++) {
@@ -50,12 +55,46 @@ public class VolcanicAshBlock extends Block {
 
     public VolcanicAshBlock(Properties properties) {
         super(properties);
-        registerDefaultState(stateDefinition.any().setValue(LAYERS, 1));
+        registerDefaultState(stateDefinition.any().setValue(LAYERS, 1).setValue(STEP, AshStep.NONE));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> b) {
-        b.add(LAYERS);
+        b.add(LAYERS, STEP);
+    }
+
+    /** Layers of ash that fell here: the block's own, less the half step under them. */
+    public static int fallen(BlockState ash) {
+        return ash.getValue(STEP).fallen(ash.getValue(LAYERS));
+    }
+
+    /**
+     * What is left of an ash block with {@code off} layers of it taken: ash, or once the last is gone the half step that
+     * lay under it, and air where none did.
+     */
+    public static BlockState less(BlockState ash, int off, BlockState below) {
+        int left = ash.getValue(STEP).less(ash.getValue(LAYERS), off);
+        return left > 0 ? ash.setValue(LAYERS, left)
+                : com.jeladastudios.ftsgeology.worldgen.relief.SurfaceSlabs.uncovered(ash.getValue(STEP), below);
+    }
+
+    /** What it drops is told by the ash that fell, not by the half step under it. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public java.util.List<net.minecraft.world.item.ItemStack> getDrops(BlockState state,
+                                                                       net.minecraft.world.level.storage.loot.LootParams.Builder params) {
+        return super.getDrops(state.setValue(LAYERS, Math.max(1, fallen(state))), params);
+    }
+
+    /** Dug away by a player: the ash goes, and the half step under it is there again. */
+    @Override
+    public boolean onDestroyedByPlayer(BlockState state, net.minecraft.world.level.Level level, BlockPos pos,
+                                       net.minecraft.world.entity.player.Player player, boolean willHarvest,
+                                       net.minecraft.world.level.material.FluidState fluid) {
+        BlockState step = less(state, 8, level.getBlockState(pos.below()));
+        if (step.isAir()) return super.onDestroyedByPlayer(state, level, pos, player, willHarvest, fluid);
+        playerWillDestroy(level, pos, state, player);
+        return level.setBlock(pos, step, level.isClientSide ? 11 : 3);
     }
 
     @Override
@@ -99,7 +138,8 @@ public class VolcanicAshBlock extends Block {
     public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
         BlockState below = level.getBlockState(pos.below());
         if (below.is(Blocks.ICE) || below.is(Blocks.PACKED_ICE) || below.is(Blocks.BARRIER)) return false;
-        if (below.isAir()) return false;
+        // Ash melts into lava, a crusted plate of a lava lake with it (round 416).
+        if (below.isAir() || MoltenLavaBlock.melt(below)) return false;
         return below.isFaceSturdy(level, pos.below(), Direction.UP)
                 // Tilled soil stands a little short of a full block; ash settles on a field all the same.
                 || below.getBlock() instanceof net.minecraft.world.level.block.FarmBlock
@@ -149,7 +189,9 @@ public class VolcanicAshBlock extends Block {
      * an eruption; what is left is worked into the soil, and the grass comes up through it. Here it goes a layer at a
      * time where the sky is open over it -- with the default {@code ashWeathering} of 0.2 about a layer every five game
      * days, twice as fast in the rain, a little faster on an edge the wind gets at -- so a dusting is gone in about five
-     * days and a full block of ash lasts forty or so. Ash under a roof or under more ash stays.
+     * days and a full block of ash lasts forty or so. Ash under a roof or under more ash stays. Random ticks come only near
+     * a player, so where an eruption's ash fell it is thinned by the land's own clock instead (BurntLand), under trees too, or the ash
+     * would end at the last chunk that ticks; they are left with what a player laid, and an island in the sea.
      */
     @Override
     public boolean isRandomlyTicking(BlockState state) {
@@ -169,6 +211,8 @@ public class VolcanicAshBlock extends Block {
             return;
         }
         if (rate <= 0 || !level.canSeeSky(pos.above())) return;
+        // Where an eruption let it fall it goes by the land's own clock, near a player and far from one alike.
+        if (com.jeladastudios.ftsgeology.volcano.preview.BurntLand.washes(level, pos)) return;
         double chance = PER_TICK * rate;
         if (level.isRainingAt(pos.above())) chance *= 2.0;
         for (Direction d : Direction.Plane.HORIZONTAL) {
@@ -178,8 +222,6 @@ public class VolcanicAshBlock extends Block {
             }
         }
         if (random.nextDouble() >= chance) return;
-        int layers = state.getValue(LAYERS);
-        level.setBlock(pos, layers > 1 ? state.setValue(LAYERS, layers - 1) : Blocks.AIR.defaultBlockState(),
-                Block.UPDATE_ALL);
+        level.setBlock(pos, less(state, 1, level.getBlockState(pos.below())), Block.UPDATE_ALL);
     }
 }

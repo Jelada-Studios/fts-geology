@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -48,7 +49,7 @@ public final class CalderaPreview {
                 .then(Commands.literal("erupt").requires(com.jeladastudios.ftsgeology.command.CommandAccess::op).executes(ctx -> {
                     var site = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.site();
                     if (site == null) {
-                        ctx.getSource().sendFailure(Component.translatable("command.fts_geology.yellowstone.none"));
+                        ctx.getSource().sendFailure(YellowstoneUnrest.none());
                         return 0;
                     }
                     // Yellowstone is the overworld's, wherever the command is given.
@@ -138,7 +139,7 @@ public final class CalderaPreview {
                     }
                     BlockPos at = new BlockPos(site.x(), 0, site.z());
                     // The summit as it stands where it is loaded; as it will stand where it is not built yet.
-                    int ventY = level.hasChunkAt(at)
+                    int ventY = com.jeladastudios.ftsgeology.util.Loaded.at(level, at)
                             ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
                                     site.x(), site.z())
                             : com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.ventHeight(level, site);
@@ -156,7 +157,7 @@ public final class CalderaPreview {
         if (busy(source, level) || locked(source, level, true)) return null;
         BlockPos origin = beginPlinian(level, at, ventY, seconds, blast, site);
         source.sendSuccess(() -> Component.translatable("command.fts_geology.plinian.start",
-                origin.getX(), origin.getY(), origin.getZ()), true);
+                origin.getX(), origin.getY(), origin.getZ()), false);
         GeysersMod.LOGGER.info("Plinian eruption at {}, {} s in", origin, seconds);
         return origin;
     }
@@ -231,7 +232,7 @@ public final class CalderaPreview {
         int depth = SummitBlast.depthOf(seed);
         if (blastTop != Integer.MIN_VALUE) {
             patch.lowerTo((px, pz) -> {
-                int g = SummitBlast.cut(blastTop, depth, seed, px, pz, px - x, pz - z);
+                int g = BlastCrater.cut(blastTop, depth, seed, px, pz, px - x, pz - z);
                 return g == Integer.MAX_VALUE ? Integer.MAX_VALUE : g + 1;
             });
         }
@@ -327,7 +328,7 @@ public final class CalderaPreview {
     private static int where(CommandSourceStack source) {
         var site = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.site();
         if (site == null) {
-            source.sendFailure(Component.translatable("command.fts_geology.yellowstone.none"));
+            source.sendFailure(YellowstoneUnrest.none());
             return 0;
         }
         int d = (int) Math.round(Math.hypot(site.x() - source.getPosition().x, site.z() - source.getPosition().z));
@@ -372,7 +373,7 @@ public final class CalderaPreview {
     /** The vent's height for an eruption at {@code at}: {@code ventY} if given, else the ground there; never under the sea. */
     static int ventHeight(ServerLevel level, BlockPos at, int ventY) {
         // On the ground under where it was asked for, loaded or not: a vent in the air leaves the cloud hanging there.
-        int ground = ventY != Integer.MIN_VALUE ? ventY : level.hasChunkAt(at)
+        int ground = ventY != Integer.MIN_VALUE ? ventY : com.jeladastudios.ftsgeology.util.Loaded.at(level, at)
                 ? level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at.getX(), at.getZ())
                 : level.getChunkSource().getGenerator().getBaseHeight(at.getX(), at.getZ(),
                         net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE_WG, level, level.getChunkSource().randomState());
@@ -415,6 +416,7 @@ public final class CalderaPreview {
         broadcast(level, packet);
         // The lie of the land round it, for the clients to hide its bombs behind hills (sent once worked out).
         CalderaGround.begin(level, seed, origin);
+        CurrentNews.forget(level);
         // The fine ash it puts high into the air, which stays in the sky for weeks after the scene (AshVeil).
         AshVeil.begin(level, origin, now + profile.ignition(), profile.veil(), profile.duration() - profile.ignition());
         // Kept with the world, so the land nobody had loaded while it went on is given its share when it is loaded
@@ -454,6 +456,7 @@ public final class CalderaPreview {
             let(was);
         }
         CalderaGround.forget(level);
+        CurrentNews.forget(level);
         broadcast(level, new CalderaPreviewPacket(level.dimension().location(), BlockPos.ZERO, 0, 0, 0, 0, false));
         AshVeil.clear(level);
         source.sendSuccess(() -> Component.translatable("command.fts_geology.caldera_preview.stop"), false);
@@ -470,12 +473,13 @@ public final class CalderaPreview {
         STRUCK.clear();
         TAKEN_UP.clear();
         BOMBS.clear();
-        CalderaShock.forgetAll();
+        PressureWave.forgetAll();
         CalderaFallout.forgetAll();
         CalderaCollapse.forgetAll();
         CalderaBoil.forgetAll();
         CalderaVillages.forgetAll();
         CalderaGround.forgetGiven();
+        CurrentNews.forgetAll();
         com.jeladastudios.ftsgeology.volcano.SummitGround.forgetAll();
         com.jeladastudios.ftsgeology.volcano.VolcanoEruption.forgetBombs();
     }
@@ -484,7 +488,7 @@ public final class CalderaPreview {
         STRUCK.remove(scene);
         TAKEN_UP.remove(scene);
         BOMBS.remove(scene);
-        CalderaShock.forget(scene);
+        PressureWave.forget(scene);
         CalderaFallout.forget(scene);
         CalderaCollapse.forget(scene);
         CalderaBoil.forget(scene);
@@ -509,9 +513,13 @@ public final class CalderaPreview {
             ACTIVE.remove(level);
             packet = new CalderaPreviewPacket(level.dimension().location(), BlockPos.ZERO, 0, 0, 0, 0, false);
             CalderaGround.forget(level);
+            CurrentNews.forget(level);
         }
         send(player, packet);
-        if (packet.active()) CalderaGround.sync(player);
+        if (packet.active()) {
+            CalderaGround.sync(player);
+            CurrentNews.sync(player);
+        }
     }
 
     @SubscribeEvent
@@ -599,6 +607,7 @@ public final class CalderaPreview {
         EruptionProfile profile = scene.profile();
         if (seconds >= profile.duration() / 20.0) {
             CalderaGround.forget(level);
+            CurrentNews.forget(level);
             CalderaAftermath.handOver(level, scene, CalderaFallout.partly(scene));
             String fallout = CalderaFallout.summary(scene);
             GeysersMod.LOGGER.info("Caldera eruption at {} over: {}; {}", scene.origin(), fallout,
@@ -611,8 +620,10 @@ public final class CalderaPreview {
             CalderaAftermath.considerLoaded(level);
             return;
         }
+        // Where its current will run over the land, for the clients to draw it there.
+        CurrentNews.tick(level, scene);
         if (!com.jeladastudios.ftsgeology.config.GeyserConfig.CALDERA_PREVIEW_IMPACTS.get()) return;
-        CalderaShock.tick(level, scene);
+        PressureWave.tick(level, scene);
         CalderaFallout.tick(level, scene);
         if (profile.collapse()) CalderaCollapse.tick(level, scene);
         if (profile.boil()) CalderaBoil.tick(level, scene);
@@ -771,6 +782,7 @@ public final class CalderaPreview {
                 let(was);
             }
             CHECKED.remove(level);
+            CurrentNews.forget(level);
             BombScar.forget(level);
         }
     }

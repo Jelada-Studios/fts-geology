@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.registry;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -38,6 +39,10 @@ public final class ModParticles {
     public static final RegistryObject<SimpleParticleType> GEYSER_MIST =
             PARTICLES.register("geyser_mist", () -> new SimpleParticleType(false));
 
+    /** A puff of steam where lava runs into water: vanilla's campfire smoke drawn white, on the wind (round 407). */
+    public static final RegistryObject<SimpleParticleType> LAVA_STEAM =
+            PARTICLES.register("lava_steam", () -> new SimpleParticleType(true));
+
     /** A gobbet of hot mud: heavy, arcing, and gone as soon as it lands. */
     public static final RegistryObject<SimpleParticleType> MUD_BLOB =
             PARTICLES.register("mud_blob", () -> new SimpleParticleType(false));
@@ -72,6 +77,10 @@ public final class ModParticles {
     /** A gobbet of lava thrown up out of the crater, cooling as it flies. */
     public static final RegistryObject<SimpleParticleType> LAVA_SPATTER =
             PARTICLES.register("lava_spatter", () -> new SimpleParticleType(false));
+
+    /** A small drop of a lava fountain, an eruption's or a lava flow's (round 385). */
+    public static final RegistryObject<SimpleParticleType> LAVA_DROPLET =
+            PARTICLES.register("lava_droplet", () -> new SimpleParticleType(false));
 
     /** One point of a lightning stroke in an eruption column. */
     public static final RegistryObject<SimpleParticleType> COLUMN_BOLT =

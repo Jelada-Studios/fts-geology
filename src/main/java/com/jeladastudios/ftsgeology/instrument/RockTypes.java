@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.instrument;
 
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
@@ -77,23 +78,23 @@ public final class RockTypes {
         // Everything here is a lava flow or what an eruption threw out. Basalt and blackstone are
         // flow rock, tuff is welded ash, obsidian is lava that cooled too fast to crystallise at
         // all - which is exactly why it has no grain and breaks like glass.
+        // Altered rhyolite is still a lava rock, only rotted by hot acid water from below. Andesite is the lava of
+        // the volcanoes over a sinking plate, between basalt and rhyolite in silica; it erodes as the other lavas do.
         if (s.is(Blocks.BASALT) || s.is(Blocks.SMOOTH_BASALT) || s.is(Blocks.POLISHED_BASALT)
                 || s.is(Blocks.BLACKSTONE) || s.is(Blocks.POLISHED_BLACKSTONE)
                 || s.is(Blocks.TUFF) || s.is(Blocks.OBSIDIAN) || s.is(Blocks.CRYING_OBSIDIAN)
-                || s.is(Blocks.MAGMA_BLOCK) || s.is(Blocks.NETHERRACK)
-                || isRhyolite(s) || s.is(ModBlocks.COOLING_LAVA_CRUST.get()) || s.is(ModBlocks.BASALT_LAYER.get())
-                || s.is(ModBlocks.VOLCANIC_ASH.get())) {
+                || s.is(Blocks.MAGMA_BLOCK) || s.is(Blocks.NETHERRACK) || isAndesite(s)
+                || isRhyolite(s) || s.is(ModBlocks.ALTERED_RHYOLITE.get()) || s.is(ModBlocks.COOLING_LAVA_CRUST.get()) || s.is(ModBlocks.BASALT_LAYER.get())
+                || s.is(ModBlocks.VOLCANIC_ASH.get()) || s.is(ModBlocks.ASH_BED.get()) || isWeldedTuff(s)) {
             return Rock.VOLCANIC;
         }
 
         // --- Igneous, at depth ------------------------------------------------
         // Granite and diorite are magma that never got out: it cooled underground over thousands of
-        // years, which is the only way crystals get big enough to see. Andesite sits between the
-        // two in composition and is put here with them. Gabbro is the same story for basalt, and
-        // peridotite and serpentinite come up from the mantle itself.
-        if (s.is(Blocks.GRANITE) || s.is(Blocks.DIORITE) || s.is(Blocks.ANDESITE)
+        // years, which is the only way crystals get big enough to see. Gabbro is the same story for
+        // basalt, and peridotite and serpentinite come up from the mantle itself.
+        if (s.is(Blocks.GRANITE) || s.is(Blocks.DIORITE)
                 || s.is(Blocks.POLISHED_GRANITE) || s.is(Blocks.POLISHED_DIORITE)
-                || s.is(Blocks.POLISHED_ANDESITE)
                 || isGabbro(s) || isPeridotite(s) || isSerpentinite(s)) {
             return Rock.PLUTONIC;
         }
@@ -128,7 +129,7 @@ public final class RockTypes {
         // The mod's own hot-spring blocks belong here as much as coral does: a sinter terrace is
         // built by silica coming out of solution around the mats growing in it.
         if (s.is(ModBlocks.SINTER.get()) || s.is(ModBlocks.SINTER_CRUST.get())
-                || s.is(ModBlocks.SINTER_SLAB.get()) || s.is(ModBlocks.GEYSER_NOZZLE.get())
+                || com.jeladastudios.ftsgeology.worldgen.relief.LiftedSteps.isGround(s) || s.is(ModBlocks.GEYSER_NOZZLE.get())
                 || s.is(ModBlocks.MICROBIAL_MAT_ORANGE.get())
                 || s.is(ModBlocks.MICROBIAL_MAT_YELLOW.get())
                 || s.is(ModBlocks.MICROBIAL_MAT_BROWN.get())
@@ -156,6 +157,7 @@ public final class RockTypes {
 
         // --- Loose sediment ---------------------------------------------------
         if (s.is(Blocks.SAND) || s.is(Blocks.RED_SAND) || s.is(Blocks.GRAVEL)
+                || s.is(ModBlocks.SAND_SLAB.get()) || s.is(ModBlocks.RED_SAND_SLAB.get())
                 || s.is(Blocks.CLAY) || s.is(Blocks.MUD) || s.is(Blocks.SOUL_SAND)
                 || s.is(Blocks.SOUL_SOIL)) {
             return Rock.SEDIMENT;
@@ -178,16 +180,17 @@ public final class RockTypes {
 
     /**
      * The class the hammer, the core, the notebook and the map give a block. It parts from {@link #classify} only where
-     * that one lumps by behaviour: andesite is a lava, serpentinite is altered mantle, and plain stone is not known to
-     * be granite. Coal stays ore here too, for the prospector; only its origin line differs.
+     * that one lumps by behaviour: serpentinite is altered mantle, and plain stone is not known to be granite. Coal stays ore here too, for the prospector; only its origin line differs.
      */
     public static Rock display(BlockState s) {
-        if (s.is(Blocks.ANDESITE) || s.is(Blocks.POLISHED_ANDESITE)
-                || s.is(ModBlocks.VOLCANIC_BLACK_SAND.get())) return Rock.VOLCANIC;
+        if (isAndesite(s) || s.is(ModBlocks.VOLCANIC_BLACK_SAND.get())) return Rock.VOLCANIC;
         if (isSerpentinite(s)) return Rock.METAMORPHIC;
         if (isPeridotite(s)) return Rock.MANTLE;
         // Red beds, laterite, fresh scoria and a badland's warm bands are all these blocks, so the class names the colour
         // and not a history.
+        for (var slab : ModBlocks.TERRACOTTA_SLABS.entrySet()) {
+            if (s.is(slab.getValue().get())) return display(slab.getKey().defaultBlockState());
+        }
         if (s.is(Blocks.RED_TERRACOTTA) || s.is(Blocks.BROWN_TERRACOTTA) || s.is(Blocks.TERRACOTTA)
                 || s.is(Blocks.ORANGE_TERRACOTTA) || s.is(Blocks.YELLOW_TERRACOTTA)) return Rock.STAINED;
         // A badland's pale bands, and the pale rims of hot springs and reefs. The other dyes are nobody's strata.
@@ -203,14 +206,31 @@ public final class RockTypes {
 
     /** Translation key for a block's one-line origin: its class's, unless the block has a story of its own. */
     public static String originKey(BlockState s) {
+        if (isAndesite(s)) return "rock.fts_geology.origin.andesite";
         if (s.is(BlockTags.COAL_ORES)) return "rock.fts_geology.origin.coal";
         if (isSerpentinite(s)) return "rock.fts_geology.origin.serpentinite";
         if (s.is(ModBlocks.OIL_SANDSTONE.get())) return "rock.fts_geology.origin.oil_sandstone";
         if (s.is(ModBlocks.VOLCANIC_BLACK_SAND.get())) return "rock.fts_geology.origin.black_sand";
+        if (s.is(ModBlocks.ASH_BED.get())) return "rock.fts_geology.origin.ash_bed";
+        if (isWeldedTuff(s)) return "rock.fts_geology.origin.welded_tuff";
+        if (s.is(ModBlocks.ALTERED_RHYOLITE.get())) return "rock.fts_geology.origin.altered_rhyolite";
         return display(s).originKey();
     }
 
     // A rock counts in every worked form - a polished slab of gabbro is still gabbro to the hammer.
+
+    private static boolean isWeldedTuff(BlockState s) {
+        return s.is(ModBlocks.WELDED_TUFF.get()) || s.is(ModBlocks.POLISHED_WELDED_TUFF.get())
+                || s.is(ModBlocks.WELDED_TUFF_BRICKS.get()) || s.is(ModBlocks.WELDED_TUFF_SLAB.get())
+                || s.is(ModBlocks.WELDED_TUFF_STAIRS.get()) || s.is(ModBlocks.WELDED_TUFF_WALL.get())
+                || s.is(ModBlocks.WELDED_TUFF_BRICK_SLAB.get()) || s.is(ModBlocks.WELDED_TUFF_BRICK_STAIRS.get())
+                || s.is(ModBlocks.WELDED_TUFF_BRICK_WALL.get());
+    }
+
+    /** Vanilla's andesite, raw or polished: the mod has no andesite family of its own. */
+    static boolean isAndesite(BlockState s) {
+        return s.is(Blocks.ANDESITE) || s.is(Blocks.POLISHED_ANDESITE);
+    }
 
     private static boolean isRhyolite(BlockState s) {
         return s.is(ModBlocks.RHYOLITE.get()) || s.is(ModBlocks.POLISHED_RHYOLITE.get())

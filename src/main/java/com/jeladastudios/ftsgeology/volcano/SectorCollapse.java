@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.util.SeedHash;
@@ -167,7 +168,7 @@ public final class SectorCollapse {
      * the unbroken mountain's top {@code profile} and the column's ground: never over the profile outside the deposit,
      * never under the column's ground and the seam.
      */
-    static int top(Ctx c, int gx, int gz, int localGround, int profile) {
+    static int top(Ctx c, int gx, int gz, double localGround, int profile) {
         Breach b = c.breach;
         double dx = gx - c.x, dz = gz - c.z;
         double u = dx * b.cos + dz * b.sin, v = -dx * b.sin + dz * b.cos;
@@ -195,7 +196,7 @@ public final class SectorCollapse {
     }
 
     /** The breach as {@link VolcanoEdifice#coneSmoothY} sees it: walls and floor without their roughness, dome or deposit. */
-    static double smoothTop(Ctx c, double px, double pz, double profile, int localGround) {
+    static double smoothTop(Ctx c, double px, double pz, double profile, double localGround) {
         Breach b = c.breach;
         double dx = px - c.x, dz = pz - c.z;
         double u = dx * b.cos + dz * b.sin, v = -dx * b.sin + dz * b.cos;
@@ -225,6 +226,13 @@ public final class SectorCollapse {
      * blocks of sheet and hummock laid there; null off the lobe.
      */
     static double[] lobe(Ctx c, int gx, int gz) {
+        double[] l = lobeLevel(c, gx, gz);
+        if (l != null) l[1] = Math.round(l[1]);
+        return l;
+    }
+
+    /** {@link #lobe} with the deposit's height to a fraction of a block. */
+    static double[] lobeLevel(Ctx c, int gx, int gz) {
         Breach b = c.breach;
         if (b == null) return null;
         double s = c.scale;
@@ -254,7 +262,7 @@ public final class SectorCollapse {
         double inWalls = Mth.clamp(edge(c, b, gx, gz, u, v) / (TALUS_W * s), 0.0, 1.0);
         double lateral = Mth.lerp(hold, inWalls, 1.0);
         if (lateral <= 0) return null;
-        return new double[]{w * lateral, Math.round((sheet + w * hum) * lateral)};
+        return new double[]{w * lateral, (sheet + w * hum) * lateral};
     }
 
     private static double smooth(double t) {

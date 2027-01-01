@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.network;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -31,7 +32,7 @@ public final class ModNetwork {
 
     private ModNetwork() {}
 
-    private static final String VERSION = "26";
+    private static final String VERSION = "35";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(GeysersMod.MODID, "main"),
@@ -150,6 +151,36 @@ public final class ModNetwork {
                 .encoder(ClientReportPacket::encode)
                 .decoder(ClientReportPacket::decode)
                 .consumerMainThread(ClientReportPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(PanelPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(PanelPacket::encode)
+                .decoder(PanelPacket::decode)
+                .consumerMainThread(PanelPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(PanelRequestPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER)
+                .encoder(PanelRequestPacket::encode)
+                .decoder(PanelRequestPacket::decode)
+                .consumerMainThread(PanelRequestPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(LavaFieldPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(LavaFieldPacket::encode)
+                .decoder(LavaFieldPacket::decode)
+                .consumerMainThread(LavaFieldPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(SeaIslandPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(SeaIslandPacket::encode)
+                .decoder(SeaIslandPacket::decode)
+                .consumerMainThread(SeaIslandPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(IslandAgainPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(IslandAgainPacket::encode)
+                .decoder(IslandAgainPacket::decode)
+                .consumerMainThread(IslandAgainPacket::handle)
+                .add();
+        CHANNEL.messageBuilder(CurrentFieldPacket.class, id++, net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(CurrentFieldPacket::encode)
+                .decoder(CurrentFieldPacket::decode)
+                .consumerMainThread(CurrentFieldPacket::handle)
                 .add();
     }
 

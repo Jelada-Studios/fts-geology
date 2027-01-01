@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.block.BasaltLayerBlock;
@@ -28,7 +29,7 @@ import net.minecraft.world.level.levelgen.Heightmap;
  *
  * <p>Read and written over as many ticks as it takes; worked out in one go, in memory.</p>
  */
-final class LavaDress {
+public final class LavaDress {
 
     /** The most columns gone over, how far past what the flow's own record holds they are followed. */
     private static final int MOST = 24000, BEYOND = 6;
@@ -39,13 +40,13 @@ final class LavaDress {
     /** How far down a column's set lava is looked for. */
     private static final int THICK = 8;
     /** How far past the edge the ground is scorched, at the most. */
-    private static final int SCORCH = 3;
 
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
     private final LongArrayFIFOQueue open = new LongArrayFIFOQueue();
     private final LongOpenHashSet seen = new LongOpenHashSet();
     private final LongSet flow, cones;
+    private final boolean scorchOnly;
     /** How far each column gone over is from one of the flow's own. */
     private final Long2IntOpenHashMap gap = new Long2IntOpenHashMap();
     /** In eighths of a block: the top of each column of the flow, its underside, and the ground beside it. */
@@ -60,8 +61,19 @@ final class LavaDress {
     int lowered, raised, scorched;
 
     LavaDress(LongSet flow, LongSet cones) {
+        this(flow, cones, false);
+    }
+
+    /**
+     * With {@code scorchOnly}, the flow's own columns are taken as exactly the set given and left as they are: only the
+     * ground just past their edge is scorched. For the lava flow model (round 306), which knows every column it covered
+     * and has already laid each one's rock to its eighth; the evening-out is for a set flow read back from the world,
+     * and on a basalt flank it took the country rock within six columns for flow and laid layers over its steps.
+     */
+    LavaDress(LongSet flow, LongSet cones, boolean scorchOnly) {
         this.flow = flow;
         this.cones = cones;
+        this.scorchOnly = scorchOnly;
         for (long c : flow) {
             open.enqueue(c);
             seen.add(c);
@@ -86,7 +98,7 @@ final class LavaDress {
     }
 
     /** The column's first solid block from the top, under plants and snow; MIN where water stands on it. */
-    private static int surface(ServerLevel level, int x, int z, BlockPos.MutableBlockPos m) {
+    static int surface(ServerLevel level, int x, int z, BlockPos.MutableBlockPos m) {
         int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
         for (int i = 0; i < 40; i++, y--) {
             BlockState s = level.getBlockState(m.set(x, y, z));
@@ -114,12 +126,23 @@ final class LavaDress {
             BlockState s = level.getBlockState(m.set(cx, y, cz));
             if (PlayerBuilt.contains(level, m) || cones.contains(c)) continue;
             int far = flow.contains(c) ? 0 : gap.get(c);
-            if (!rock(s) || far > BEYOND) {
+            if (!rock(s) || far > BEYOND || scorchOnly && far > 0) {
                 // Rock past that is the country's own, and stands as ground does.
                 if (!flow.contains(c)) out.put(c, eighths(s, y));
                 continue;
             }
             top.put(c, eighths(s, y));
+            if (scorchOnly) {
+                base.put(c, top.get(c));
+                for (int[] d : SIDES) {
+                    long n = col(cx + d[0], cz + d[1]);
+                    if (seen.add(n)) {
+                        gap.put(n, 1);
+                        open.enqueue(n);
+                    }
+                }
+                continue;
+            }
             int under = y;
             while (y - under < THICK && rock(level.getBlockState(m.set(cx, under - 1, cz))) && !PlayerBuilt.contains(level, m)) under--;
             base.put(c, under * 8);
@@ -149,6 +172,12 @@ final class LavaDress {
 
     /** Works out where each column's top should be. */
     private void work() {
+        if (scorchOnly) {
+            writing = new long[0];
+            wanted = new int[0];
+            ring();
+            return;
+        }
         Long2IntOpenHashMap even = new Long2IntOpenHashMap(top.size());
         for (Long2IntOpenHashMap.Entry e : top.long2IntEntrySet()) {
             long c = e.getLongKey();
@@ -190,9 +219,14 @@ final class LavaDress {
         }
         writing = at.toLongArray();
         wanted = want.toIntArray();
+        ring();
+    }
+
+    /** The ground just past the edge to scorch: a ring of a seeded one to three columns round the flow. */
+    private void ring() {
         LongOpenHashSet ring = new LongOpenHashSet();
         for (long c : out.keySet()) {
-            int reach = 1 + Math.floorMod((x(c) >> 1) * 31 + (z(c) >> 1) * 17, SCORCH);
+            int reach = com.jeladastudios.ftsgeology.volcano.lava.ScorchRule.reach(x(c), z(c));
             for (int dx = -reach; dx <= reach; dx++) {
                 for (int dz = -reach; dz <= reach; dz++) {
                     if (dx * dx + dz * dz > reach * reach) continue;
@@ -228,18 +262,56 @@ final class LavaDress {
         else raised++;
     }
 
+    /** A block's id, as the slab soil rule asks it. */
+    static String id(BlockState s) {
+        net.minecraft.resources.ResourceLocation k = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(s.getBlock());
+        return k == null ? "" : k.toString();
+    }
+
+    /**
+     * The slab of the given id in place of a slab, with its half and its water kept (round 402); null where the id is
+     * null, the block is no slab, or no such slab is in the game.
+     */
+    static BlockState slabForm(BlockState was, String toId) {
+        if (toId == null || !(was.getBlock() instanceof net.minecraft.world.level.block.SlabBlock)) return null;
+        Block to = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getValue(new net.minecraft.resources.ResourceLocation(toId));
+        if (!(to instanceof net.minecraft.world.level.block.SlabBlock)) return null;
+        return to.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.SlabBlock.TYPE, was.getValue(net.minecraft.world.level.block.SlabBlock.TYPE))
+                .setValue(net.minecraft.world.level.block.SlabBlock.WATERLOGGED, was.getValue(net.minecraft.world.level.block.SlabBlock.WATERLOGGED));
+    }
+
+    /** The coarse dirt slab a grass or dirt half step scorches or withers to, of the same half; null for anything else. */
+    public static BlockState scorchedSlab(BlockState s) {
+        if (!(s.getBlock() instanceof net.minecraft.world.level.block.SlabBlock)) return null;
+        return slabForm(s, com.jeladastudios.ftsgeology.volcano.lava.SlabSoil.scorched(id(s)));
+    }
+
     private void scorch(ServerLevel level, long c, BlockPos.MutableBlockPos m) {
         int x = x(c), z = z(c);
         if (!Loaded.near(level, x, z, 8)) return;
         int y = surface(level, x, z, m);
         if (y == Integer.MIN_VALUE) return;
+        if (scorchAt(level, x, y, z, m) != null) scorched++;
+    }
+
+    /**
+     * The ground at a column scorched, {@code y} its top (round 406, for the flow model's rim too): grass and dirt to
+     * coarse dirt, a grass or dirt half step to its coarse dirt slab, the plant on it gone. The block set, or null where
+     * the ground is none that scorches.
+     */
+    static BlockState scorchAt(ServerLevel level, int x, int y, int z, BlockPos.MutableBlockPos m) {
         BlockState s = level.getBlockState(m.set(x, y, z));
-        if (!s.is(BlockTags.DIRT) || s.is(Blocks.COARSE_DIRT)) return;
-        level.setBlock(m, TfcCompat.translate(level, m, Blocks.COARSE_DIRT.defaultBlockState()), Block.UPDATE_CLIENTS);
+        // A grass or dirt half step scorches to a coarse dirt slab, of the same half (round 402, SlabSoil).
+        BlockState slab = scorchedSlab(s);
+        if (slab == null && (!s.is(BlockTags.DIRT) || s.is(Blocks.COARSE_DIRT))) return null;
+        BlockState to = slab != null ? slab : TfcCompat.translate(level, m, Blocks.COARSE_DIRT.defaultBlockState());
+        level.setBlock(m, to, Block.UPDATE_CLIENTS);
+        com.jeladastudios.ftsgeology.volcano.preview.ScorchedLand.scorched(level, x, z);
         BlockState over = level.getBlockState(m.set(x, y + 1, z));
         if (TerrainProbe.isVegetation(over) && !TerrainProbe.isTreePart(over) && !over.is(Blocks.SNOW)) {
             level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
         }
-        scorched++;
+        return to;
     }
 }

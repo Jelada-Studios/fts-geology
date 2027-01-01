@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.registry;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -78,6 +79,14 @@ public final class ModFluids {
             FLUIDS.register("crude_oil", () -> new ForgeFlowingFluid.Source(oilProperties()));
     public static final RegistryObject<Fluid> FLOWING_CRUDE_OIL =
             FLUIDS.register("flowing_crude_oil", () -> new ForgeFlowingFluid.Flowing(oilProperties()));
+
+    /**
+     * The lava of the flow model (round 391), handed out by an open {@code molten_lava} block so that the game's fluid
+     * renderer draws it; see {@link com.jeladastudios.ftsgeology.fluid.MoltenLavaFluid}. One fluid, levels one to
+     * eight, never a source, with vanilla lava's fluid type.
+     */
+    public static final RegistryObject<Fluid> MOLTEN_LAVA =
+            FLUIDS.register("molten_lava", com.jeladastudios.ftsgeology.fluid.MoltenLavaFluid::new);
 
     private static ForgeFlowingFluid.Properties oilProperties() {
         return new ForgeFlowingFluid.Properties(CRUDE_OIL_TYPE, CRUDE_OIL, FLOWING_CRUDE_OIL)

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
@@ -7,6 +8,7 @@ import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.tectonics.HotspotMap;
 import com.jeladastudios.ftsgeology.util.ColumnCache;
 import com.jeladastudios.ftsgeology.util.SeedHash;
+import com.jeladastudios.ftsgeology.worldgen.relief.WaterFloor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -38,6 +40,8 @@ public final class LavaTubes {
     private static final int MAX_LENGTH = 220;
     /** The share of grid cells that start a tube, where the ground allows one. */
     private static final double CELL_SHARE = 0.6;
+    /** How steeply a tube goes down to pass under a lake or a river, in blocks a step. */
+    private static final double SINK_SLOPE = 0.3;
 
     /** A tube's course: where each step's centre lies and whether its roof is open there, its bore, and the box it fills. */
     private record Tube(int[] xs, int[] ys, int[] zs, boolean[] sky, double rx, double ry, int shell, int shellY,
@@ -150,6 +154,7 @@ public final class LavaTubes {
         int minX = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
         double x = sx + 0.5, z = sz + 0.5;
         double y = start - depth, targetY = y;
+        double[] at = new double[length];
         for (int t = 0; t < length; t++) {
             if (t % 8 == 0) {
                 heading += (rng.nextDouble() - 0.5) * 0.5;
@@ -162,12 +167,16 @@ public final class LavaTubes {
             z += Math.sin(heading);
             xs[t] = (int) Math.floor(x);
             zs[t] = (int) Math.floor(z);
-            ys[t] = (int) Math.round(y);
+            at[t] = y;
             minX = Math.min(minX, xs[t] - shell);
             maxX = Math.max(maxX, xs[t] + shell);
             minZ = Math.min(minZ, zs[t] - shell);
             maxZ = Math.max(maxZ, zs[t] + shell);
         }
+        // Under a lake or a river the tube goes deeper, with whole rock between it and the bed (WHOLE_WATERS): the water is
+        // laid after the tubes, and a tube at its depth under the ground passed a block or two below the lake's floor.
+        if (WaterFloor.on()) WaterFloor.sink(at, xs, zs, sky, (int) Math.ceil(rx), (int) Math.ceil(ry), SINK_SLOPE);
+        for (int t = 0; t < length; t++) ys[t] = (int) Math.round(at[t]);
         return new Tube(xs, ys, zs, sky, rx, ry, shell, shellY, minX, minZ, maxX, maxZ);
     }
 

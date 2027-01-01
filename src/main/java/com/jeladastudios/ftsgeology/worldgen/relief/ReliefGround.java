@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.relief;
 
 import com.jeladastudios.ftsgeology.tectonics.GeologyParams;
@@ -74,7 +75,12 @@ public final class ReliefGround {
             return size() > KEPT;
         }
     };
-    private static final Map<Long, CompletableFuture<Tile>> PENDING = new ConcurrentHashMap<>();
+    private static final Map<Long, Pending> PENDING = new ConcurrentHashMap<>();
+
+    /** A tile being worked out, with how many of the nodes its valleys come from the threads waiting for it have taken. */
+    private static final class Pending extends CompletableFuture<Tile> {
+        final java.util.concurrent.atomic.AtomicInteger taken = new java.util.concurrent.atomic.AtomicInteger();
+    }
     private static final ThreadLocal<Tile[]> LAST = ThreadLocal.withInitial(() -> new Tile[2]);
     private static volatile int generation;
     private static final ThreadLocal<int[]> LAST_GEN = ThreadLocal.withInitial(() -> new int[] {-1});
@@ -99,22 +105,40 @@ public final class ReliefGround {
         return t;
     }
 
+    /** For the stall report: what of the ground is being worked out now, that other threads may be waiting for. */
+    public static String pending() {
+        return PENDING.size() + " tiles, " + LargeForm.pending() + " broad forms, " + WindRain.pending() + " wind, "
+                + ReliefValleys.pending() + " valleys, " + ReliefBasins.pending() + " hollows";
+    }
+
     private static Tile shared(int tx, int tz) {
         long key = ((long) tx << 32) ^ (tz & 0xFFFFFFFFL);
         synchronized (TILES) {
             Tile hit = TILES.get(key);
             if (hit != null) return hit;
         }
-        CompletableFuture<Tile> mine = new CompletableFuture<>();
-        CompletableFuture<Tile> other = PENDING.putIfAbsent(key, mine);
-        if (other != null) return other.join();
+        Pending mine = new Pending();
+        Pending other = PENDING.putIfAbsent(key, mine);
+        if (other != null) {
+            // Not standing still for it: the drainage its valleys run down is most of a new country's first tile.
+            try {
+                if (!other.isDone()) ReliefValleys.help(tx, tz, other.taken, other::isDone);
+            } catch (RuntimeException e) {
+                // Whatever went wrong goes wrong for the tile's own thread too, and is told there.
+            }
+            return other.join();
+        }
         try {
             long t0 = System.nanoTime();
-            Tile made = compute(Relief.seed(), Relief.params(), tx, tz);
+            // Before the seed: a world opening sets its seed first and empties the tables after, so a new table here
+            // means the new seed, and a tile begun in the old world keeps to the old table and is not kept itself.
+            int gen = generation;
+            java.util.concurrent.atomic.AtomicReferenceArray<Beaches.Nodes> nodes = Beaches.table();
+            Tile made = compute(Relief.seed(), Relief.params(), tx, tz, nodes);
             NANOS.add(System.nanoTime() - t0);
             COMPUTED.increment();
             synchronized (TILES) {
-                TILES.put(key, made);
+                if (generation == gen) TILES.put(key, made);
             }
             mine.complete(made);
             return made;
@@ -123,7 +147,7 @@ public final class ReliefGround {
             mine.completeExceptionally(e);
             throw e;
         } finally {
-            PENDING.remove(key);
+            PENDING.remove(key, mine);
         }
     }
 
@@ -132,6 +156,14 @@ public final class ReliefGround {
             TILES.clear();
             generation++;
         }
+        // Nobody in the new world waits for a tile of the old one.
+        PENDING.clear();
+        Beaches.clear();
+    }
+
+    /** How many tiles have been built since the game began. */
+    public static long computed() {
+        return COMPUTED.sum();
     }
 
     public static String summary() {
@@ -197,6 +229,14 @@ public final class ReliefGround {
      */
     private static final double FIELD_CELL_2 = 400.0, FIELD_SHARE_2 = 0.7, FIELD_EDGE_2 = 60.0;
     private static final double HEAT_NEAR_2 = 24.0, HEAT_FAR_2 = 64.0, HEAT_LONE_2 = 0.5;
+
+    /**
+     * The same since THERMAL_FIELDS: one field to a cell of the axis, somewhere about its middle, two to five hundred
+     * blocks of it, and between the fields too little heat to lay a floor: a vent and a patch of bare ground here and
+     * there. The springs are still sited by the heat between the fields as it was ({@link #springHeat}).
+     */
+    private static final double FIELD_CELL_3 = 1600.0, FIELD_JITTER_3 = 0.34, FIELD_LEAST_3 = 220.0, FIELD_MOST_3 = 500.0;
+    private static final double HEAT_LONE_3 = 0.15;
 
     /** Whether the heat is laid as RIFT_FIELDS has it. */
     private static boolean fields() {
@@ -453,11 +493,15 @@ public final class ReliefGround {
     /** The drop that counts as a stream's channel open over a crack where the ground is not to be worked out (see {@link #crackHole}). */
     private static final double FALL_BLUNT = 2.0;
 
-    /** Whether a stream falls into a crack it meets (CRACK_FALLS); never once a crack is plugged under it (CRACK_PLUGS). */
+    /**
+     * Whether a stream falls into a crack it meets (CRACK_FALLS); never once a crack is plugged under it (CRACK_PLUGS).
+     * By the width the network laid (trendHalf), as {@link #bankClear} is asked: a river whose width wanders
+     * (RIVER_REACHES) keeps the crack off all along.
+     */
     private static boolean fallsIn(com.jeladastudios.ftsgeology.hydrology.RiverNetwork.At a) {
         return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CRACK_FALLS) && !plugs()
-                && !a.lake() && !a.sunk() && a.halfWidth() < FALL_HALF;
+                && !a.lake() && !a.sunk() && a.trendHalf() < FALL_HALF;
     }
 
     /**
@@ -504,6 +548,26 @@ public final class ReliefGround {
         }
         return false;
     }
+
+    /**
+     * How much of a river's dry bank is laid at a column (RIVER_BANKS), for a stream {@code halfWidth} either side of its
+     * middle: none near a rift's crack such a stream falls into, where {@link #crackGap} may hold its lip and its crack
+     * open, and all of it from {@link #BANK_CRACK_OVER} blocks past the farthest such a column can be. Read off the rift's
+     * field alone, never the ground, since the ground's own cut asks it.
+     */
+    public static double bankClear(int x, int z, double halfWidth) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CRACK_FALLS) || plugs()
+                || halfWidth >= FALL_HALF || !Relief.active()) return 1.0;
+        PlateSample s = LargeForm.riftAt(Relief.seed(), Relief.params(), x, z);
+        if (s == null) return 1.0;
+        double edge = FISSURE_STEP + FISSURE_WANDER + FISSURE_HALF_MAX + FISSURE_WALL + 1.0 + FALL_RIM;
+        double t = Math.max(0.0, Math.min(1.0, (s.faultDistance() - edge) / BANK_CRACK_OVER));
+        return t * t * (3.0 - 2.0 * t);
+    }
+
+    /** Over how many blocks past a crack's reach a stream's bank comes in (RIVER_BANKS). */
+    private static final double BANK_CRACK_OVER = 8.0;
 
     /**
      * Whether a column with no water of its own takes what falls from a stream beside it (CRACK_FALLS): a {@link #crackGap},
@@ -564,7 +628,15 @@ public final class ReliefGround {
      * the whole floor by the plate's stress, the springs, the strip and the cracks read as three unrelated things.
      */
     public static double axisHeat(int x, int z) {
-        return axisHeat(x, z, false);
+        return axisHeat(x, z, false, ThermalFields.on() ? HEAT_LONE_3 : HEAT_LONE_2);
+    }
+
+    /**
+     * How far onto a field's floor a place beside a crack lies (THERMAL_FIELDS), flat-topped as {@link #springHeat} is
+     * but cold between the fields; -1 off any continental rift.
+     */
+    public static double fieldHeat(int x, int z) {
+        return axisHeat(x, z, true, HEAT_LONE_3);
     }
 
     /**
@@ -573,10 +645,10 @@ public final class ReliefGround {
      * springs along a crack were left (round 173).
      */
     public static double springHeat(int x, int z) {
-        return axisHeat(x, z, true);
+        return axisHeat(x, z, true, HEAT_LONE_2);
     }
 
-    private static double axisHeat(int x, int z, boolean flatTop) {
+    private static double axisHeat(int x, int z, boolean flatTop, double lone2) {
         if (!Relief.active() || !echelon()) return -1;
         long seed = Relief.seed();
         PlateSample s = LargeForm.riftAt(seed, Relief.params(), x, z);
@@ -587,7 +659,7 @@ public final class ReliefGround {
         double fissure = 1.0 - smooth((riftValley(seed, along) - 0.3) / 0.4);
         double field = fieldAt(seed, along);
         boolean f2 = fields();
-        double lone = f2 ? HEAT_LONE_2 : HEAT_LONE, near = f2 ? HEAT_NEAR_2 : HEAT_NEAR, far = f2 ? HEAT_FAR_2 : HEAT_FAR;
+        double lone = f2 ? lone2 : HEAT_LONE, near = f2 ? HEAT_NEAR_2 : HEAT_NEAR, far = f2 ? HEAT_FAR_2 : HEAT_FAR;
         double warmth = field + lone * (1.0 - field);
         double heat = 0.0;
         if (fissure > 0.0) {
@@ -630,7 +702,15 @@ public final class ReliefGround {
     }
 
     /** How much of a geothermal field there is at a place along the rift, 0 to 1: the fields' cells with soft ends. */
-    private static double fieldAt(long seed, double along) {
+    static double fieldAt(long seed, double along) {
+        if (ThermalFields.on()) {
+            int k = (int) Math.floor(along / FIELD_CELL_3);
+            long g = com.jeladastudios.ftsgeology.util.SeedHash.mix(seed ^ 0x51E1FL ^ (k * 0x9E3779B97F4A7C15L));
+            double middle = (k + 0.5 + FIELD_JITTER_3 * (com.jeladastudios.ftsgeology.util.SeedHash.rand01(g) - 0.5)) * FIELD_CELL_3;
+            double half = 0.5 * (FIELD_LEAST_3 + (FIELD_MOST_3 - FIELD_LEAST_3) * com.jeladastudios.ftsgeology.util.SeedHash.rand01(
+                    com.jeladastudios.ftsgeology.util.SeedHash.mix(g ^ 0x35L)));
+            return smooth((half + 0.5 * FIELD_EDGE_2 - Math.abs(along - middle)) / FIELD_EDGE_2);
+        }
         boolean f2 = fields();
         double cell = f2 ? FIELD_CELL_2 : FIELD_CELL, share = f2 ? FIELD_SHARE_2 : FIELD_SHARE, edge = f2 ? FIELD_EDGE_2 : FIELD_EDGE;
         int j = (int) Math.floor(along / cell);
@@ -734,6 +814,20 @@ public final class ReliefGround {
     }
 
     /**
+     * The broad shape at a column with every filled plain on its straight edge (FillEdges), for whoever asks what kind of
+     * country lies there and not where its ground stands: the biomes, the low country, the named mountains. The moved edge
+     * asks the rivers near it, and a question about country that is not built yet would build their tiles for it.
+     */
+    static double metresStraight(long seed, GeologyParams p, int x, int z, double[] fields, double[] classes) {
+        return FillEdges.straight(() -> metres(seed, p, x, z, fields, classes, false));
+    }
+
+    /** {@link #exactAt} with every filled plain's edge left straight: what the river network's lattice is worked out on. */
+    public static double straightAt(int x, int z) {
+        return FillEdges.on() ? FillEdges.straight(() -> exactAt(x, z)) : exactAt(x, z);
+    }
+
+    /**
      * The ground at a column without its valleys: the broad shape with the real ground's texture over it and any named
      * mountain, worked out on its own with no tile and no drainage (round 174). For the runtime's regional questions
      * -- the climate's rings kilometres out, the air's water over a 512-block square, a storm's slope -- which read the
@@ -745,9 +839,51 @@ public final class ReliefGround {
         double[][] s = COARSE_SCRATCH.get();
         long seed = Relief.seed();
         GeologyParams p = Relief.params();
-        double base = metres(seed, p, x, z, s[0], s[1], false);
+        // A plain's outline asks a valley tile where its river runs (FillEdges): no part of a blunt field.
+        double base = FillEdges.straight(() -> metres(seed, p, x, z, s[0], s[1], false));
         double tex = texture(seed, x, z, s[1]);
-        return ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, 0.0, 1000.0, 0.0), 0.0);
+        double shore = shoreShare(s[0]);
+        return shore(x, z, ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, 0.0, 1000.0, 0.0), 0.0), shore);
+    }
+
+    /**
+     * The start map's sketch of a column, in blocks: the large form with its texture, no hollow filled, no lone massif and
+     * no Yellowstone. It asks nothing of the drainage's tables: drawn while the search for Yellowstone's place is still
+     * on, it left them hollows with no caldera in them, for the full map to read beside its own.
+     */
+    static double sketchAt(int x, int z) {
+        double[][] s = COARSE_SCRATCH.get();
+        long seed = Relief.seed();
+        double base = siteMetres(seed, Relief.params(), x, z, s[0], s[1]);
+        // No fill here, and none left over from the column this thread read last.
+        RAISE.get()[0] = 0;
+        return finish(base, texture(seed, x, z, s[1]), 0.0, 1000.0, 0.0);
+    }
+
+    /** {@link #openAt(int, int, double[][])} with this thread's own scratch. */
+    static double openAt(int x, int z) {
+        return openAt(x, z, COARSE_SCRATCH.get());
+    }
+
+    /**
+     * The ground at a column before its valleys, any named mountain and any beach, in blocks, with the scratch given: what
+     * {@link Beaches} reads the sea's edge and a shore's steepness off.
+     */
+    static double openAt(int x, int z, double[][] s) {
+        long seed = Relief.seed();
+        double base = FillEdges.straight(() -> metres(seed, Relief.params(), x, z, s[0], s[1], false));
+        return finish(base, texture(seed, x, z, s[1]), 0.0, 1000.0, 0.0);
+    }
+
+    /**
+     * The broad lie of the land at a column, in blocks: the large form with the basins filled and Yellowstone on it, but
+     * neither the real ground's texture nor any valley cut into it, worked out on its own with no tile. What the buried
+     * ash beds lie under ({@link AshBeds}): a smooth surface the valleys and the hollows of the texture later cut down
+     * through.
+     */
+    public static double broadAt(int x, int z) {
+        double[][] s = COARSE_SCRATCH.get();
+        return blocks(FillEdges.straight(() -> metres(Relief.seed(), Relief.params(), x, z, s[0], s[1], false)));
     }
 
     /**
@@ -758,12 +894,14 @@ public final class ReliefGround {
         double[][] s = COARSE_SCRATCH.get();
         long seed = Relief.seed();
         GeologyParams p = Relief.params();
-        double base = metres(seed, p, x, z, s[0], s[1], false);
+        // A plain's outline asks a valley tile where its river runs (FillEdges): no part of a blunt field.
+        double base = FillEdges.straight(() -> metres(seed, p, x, z, s[0], s[1], false));
         double tex = texture(seed, x, z, s[1]);
+        double shore = shoreShare(s[0]);
         // The two fields first: the scratch is the coarse ground's too.
         out[1] = continents(s[0], base + tex);
         out[2] = erosionOf(seed, x, z, s[1]);
-        out[0] = ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, 0.0, 1000.0, 0.0), 0.0);
+        out[0] = shore(x, z, ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, 0.0, 1000.0, 0.0), 0.0), shore);
     }
 
     private static final ThreadLocal<double[][]> COARSE_SCRATCH =
@@ -823,8 +961,29 @@ public final class ReliefGround {
                          double[] classes, double[] above) {
         double base = metres(seed, p, x, z, fields, classes, false);
         double tex = texture(seed, x, z, classes);
+        double shore = shoreShare(fields);
         double cut = ReliefYellowstone.cutKept(x, z) * valleys.cut(x, z, ReliefValleys.sides(classes) * wander(seed, x, z), blocks(base), above);
-        return ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, cut, above[0], above[1]), cut);
+        return shore(x, z, ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, cut, above[0], above[1]), cut), shore);
+    }
+
+    /**
+     * How much of a quiet coast's gentle shore the column just read may take (WIDE_BEACHES, {@link Beaches}), 0 to 1: by
+     * its large form and by where the crust puts it, both from the last broad shape read on this thread.
+     */
+    private static double shoreShare(double[] fields) {
+        return Beaches.on() ? Beaches.share(fields, RAISE.get()[1]) : 0.0;
+    }
+
+    /** The ground at a column with that share of the gentle shore laid on it, where the country there is steep, and its dunes. */
+    private static double shore(int x, int z, double ground, double share) {
+        if (share <= 0.0 || !Beaches.near(ground)) return ground;
+        return shore(Beaches.window(), x, z, ground, share);
+    }
+
+    private static double shore(Beaches.Window w, int x, int z, double ground, double share) {
+        if (share <= 0.0 || !Beaches.near(ground)) return ground;
+        double g = Beaches.shaped(ground, share, Beaches.steep(w, x, z));
+        return g + Beaches.dune(w, x, z, g, share);
     }
 
     /** The ground at a column as the valleys leave it, with no named mountain on it: what one is laid into. */
@@ -926,7 +1085,8 @@ public final class ReliefGround {
         return blocks(metres(Relief.seed(), Relief.params(), x, z, s[0], s[1], false));
     }
 
-    private static Tile compute(long seed, GeologyParams p, int tx, int tz) {
+    private static Tile compute(long seed, GeologyParams p, int tx, int tz,
+                                java.util.concurrent.atomic.AtomicReferenceArray<Beaches.Nodes> table) {
         int x0 = tx << SHIFT, z0 = tz << SHIFT;
         float[] h = new float[N * N];
         ReliefValleys.Channels valleys = ReliefValleys.tile(tx, tz);
@@ -937,35 +1097,55 @@ public final class ReliefGround {
         float[] cut = new float[VN * VN], over = new float[VN * VN], ice = new float[VN * VN];
         ReliefValleys.Index index = valleys.own;
         if (index == null) index = valleys.own = valleys.index(x0, z0, x0 + SIZE, z0 + SIZE);
-        for (int i = 0; i < VN; i++) {
-            for (int j = 0; j < VN; j++) {
-                int x = x0 + i * VSTEP, z = z0 + j * VSTEP;
-                double base = metres(seed, p, x, z, fields, classes, false);
-                cut[i * VN + j] = (float) (ReliefYellowstone.cutKept(x, z)
-                        * valleys.cut(x, z, ReliefValleys.sides(classes) * wander(seed, x, z), blocks(base), above, index));
-                over[i * VN + j] = (float) Math.min(1000.0, above[0]);
-                ice[i * VN + j] = (float) above[1];
-            }
-        }
-        boolean rift = false;
+        boolean rift = false, beaches = Beaches.on();
+        // For the nodes of the beaches, not to write over the numbers of the sample at hand.
+        double[] ownFields = beaches ? new double[LargeForm.FIELDS] : null, ownClasses = beaches ? new double[CLASSES] : null;
+        // Each sample's broad shape is worked out once, for the ground, for the valleys' cut on every second line and for
+        // the climate's two fields and the beaches' nodes on every fourth; the cut is read between its own samples only
+        // once they are all there.
+        double[] bases = new double[N * N], texs = new double[N * N], share = beaches ? new double[N * N] : null;
+        float[] cont = new float[CN * CN], eros = new float[CN * CN];
         for (int i = 0; i < N; i++) {
             for (int j = 0; j < N; j++) {
-                int x = x0 + i * STEP, z = z0 + j * STEP;
+                int x = x0 + i * STEP, z = z0 + j * STEP, k = i * N + j;
                 double base = metres(seed, p, x, z, fields, classes, false);
                 rift |= fields[LargeForm.GRABEN] > FISSURE_GRABEN;
                 double tex = texture(seed, x, z, classes);
-                double c = bilinear(cut, VN, VSTEP, i * STEP, j * STEP);
-                h[i * N + j] = (float) ReliefLandmarks.ground(seed, p, x, z, finish(base, tex, c,
-                        bilinear(over, VN, VSTEP, i * STEP, j * STEP), bilinear(ice, VN, VSTEP, i * STEP, j * STEP)), c);
+                bases[k] = base;
+                texs[k] = tex;
+                if (beaches) {
+                    share[k] = shoreShare(fields);
+                    if (Beaches.node(x, z)) {
+                        // As openAt reads a node that no tile has come by yet: on the plains' straight edges.
+                        double open = base;
+                        if (FillEdges.on()) {
+                            open = metresStraight(seed, p, x, z, ownFields, ownClasses);
+                        }
+                        Beaches.known(table, x / Beaches.NODE, z / Beaches.NODE, finish(open, tex, 0.0, 1000.0, 0.0));
+                    }
+                }
+                if (i % (VSTEP / STEP) == 0 && j % (VSTEP / STEP) == 0) {
+                    int v = i / (VSTEP / STEP) * VN + j / (VSTEP / STEP);
+                    cut[v] = (float) (ReliefYellowstone.cutKept(x, z)
+                            * valleys.cut(x, z, ReliefValleys.sides(classes) * wander(seed, x, z), blocks(base), above, index));
+                    over[v] = (float) Math.min(1000.0, above[0]);
+                    ice[v] = (float) above[1];
+                }
+                if (i % (CSTEP / STEP) == 0 && j % (CSTEP / STEP) == 0) {
+                    int c = i / (CSTEP / STEP) * CN + j / (CSTEP / STEP);
+                    cont[c] = (float) continents(fields, base + tex);
+                    eros[c] = (float) erosionOf(seed, x, z, classes);
+                }
             }
         }
-        float[] cont = new float[CN * CN], eros = new float[CN * CN];
-        for (int i = 0; i < CN; i++) {
-            for (int j = 0; j < CN; j++) {
-                int x = x0 + i * CSTEP, z = z0 + j * CSTEP;
-                double m = metres(seed, p, x, z, fields, classes);
-                cont[i * CN + j] = (float) continents(fields, m);
-                eros[i * CN + j] = (float) erosionOf(seed, x, z, classes);
+        Beaches.Window nodes = beaches ? Beaches.window() : null;
+        for (int i = 0; i < N; i++) {
+            for (int j = 0; j < N; j++) {
+                int x = x0 + i * STEP, z = z0 + j * STEP, k = i * N + j;
+                double c = bilinear(cut, VN, VSTEP, i * STEP, j * STEP);
+                double g = ReliefLandmarks.ground(seed, p, x, z, finish(bases[k], texs[k], c,
+                        bilinear(over, VN, VSTEP, i * STEP, j * STEP), bilinear(ice, VN, VSTEP, i * STEP, j * STEP)), c);
+                h[k] = (float) (beaches ? shore(nodes, x, z, g, share[k]) : g);
             }
         }
         return new Tile(tx, tz, h, cont, eros, rift);
@@ -993,15 +1173,34 @@ public final class ReliefGround {
      * its own, each a lake to fill and spill.
      */
     static double metres(long seed, GeologyParams p, int x, int z, double[] fields, double[] classes, boolean texture) {
+        return metres(seed, p, x, z, fields, classes, texture, true);
+    }
+
+    /**
+     * The plain a lone massif would stand on (ReliefMassifs): the broad shape with no massif, no basin filled and no
+     * Yellowstone, which the siting of a massif reads without asking the massifs themselves.
+     */
+    static double siteMetres(long seed, GeologyParams p, int x, int z, double[] fields, double[] classes) {
+        return metres(seed, p, x, z, fields, classes, false, false);
+    }
+
+    private static final ThreadLocal<double[]> LONE_SHARE = ThreadLocal.withInitial(() -> new double[1]);
+
+    private static double metres(long seed, GeologyParams p, int x, int z, double[] fields, double[] classes,
+                                 boolean texture, boolean massifs) {
         LargeForm.sample(seed, p, x, z, fields);
         // The coast wanders through the crust's wide edge: bays and capes from tens of kilometres down to a couple; finer
         // octaves scattered pools of sea over the coastal plains.
         double coastNoise = Simplex.fbm(seed ^ 0xC0A5L, x, z, 22000, 4, 0.55);
         double c = fields[LargeForm.CRUST] + 0.9 * coastNoise;
         // A continent's own ground: broad basins and swells, and here and there a high plateau.
-        double swell = Simplex.fbm(seed ^ 0x5E11L, x, z, 30000, 4, 0.5);
-        double upland = smooth((Simplex.fbm(seed ^ 0x9A1EL, x, z, 60000, 2, 0.5) - 0.12) / 0.3);
-        double landBase = Math.max(25.0, 210.0 + 300.0 * swell + 650.0 * upland);
+        // (Asked for only where the crust stands on them, as each noise below is only where something is made of it.)
+        double landBase = 0.0;
+        if (c > COAST_TOP) {
+            double swell = Simplex.fbm(seed ^ 0x5E11L, x, z, 30000, 4, 0.5);
+            double upland = smooth((Simplex.fbm(seed ^ 0x9A1EL, x, z, 60000, 2, 0.5) - 0.12) / 0.3);
+            landBase = Math.max(25.0, 210.0 + 300.0 * swell + 650.0 * upland);
+        }
         double base = crust(c, landBase);
 
         double collision = fields[LargeForm.COLLISION], strength = fields[LargeForm.STRENGTH];
@@ -1011,9 +1210,11 @@ public final class ReliefGround {
         double landness = smooth((c + 0.05) / 0.35);
         // A belt is not one height along its length: its massifs and its low passes come and go over tens of kilometres.
         // Its passes come down to seven tenths of it, not half: at half, a belt broke up into separate massifs.
-        double along = 0.7 + 0.3 * smooth((Simplex.fbm(seed ^ 0x5717L, x, z, 26000, 2, 0.5) + 0.3) / 0.6);
-        collision *= along;
-        arc *= 0.6 + 0.4 * along;
+        if (collision != 0.0 || arc != 0.0) {
+            double along = 0.7 + 0.3 * smooth((Simplex.fbm(seed ^ 0x5717L, x, z, 26000, 2, 0.5) + 0.3) / 0.6);
+            collision *= along;
+            arc *= 0.6 + 0.4 * along;
+        }
 
         // The broad lifts and drops, each from its own field.
         // A young belt stands two kilometres high on average and more where it is pressed hardest (the Alps, the
@@ -1034,7 +1235,8 @@ public final class ReliefGround {
         base -= 2600.0 * trench * (1 - landness);
         // The rift: its floor let down to a level of its own, its walls coming down in fault blocks, a trough along
         // its axis and the floor between broken by lesser faults (riftDrop); its shoulders lifted either side.
-        base += -riftDrop(seed, p, x, z, graben, base) + RIFT_SHOULDER * shoulder;
+        double[] raise = RAISE.get();
+        base += -riftDrop(seed, p, x, z, graben, base, raise) + RIFT_SHOULDER * shoulder;
         base += 2300.0 * ridge * (1 - landness);
         base += (coastArcs ? lerp(landness, 900.0, 600.0) : landness > 0.5 ? 600.0 : 900.0) * plume;
 
@@ -1047,13 +1249,13 @@ public final class ReliefGround {
         double low = smooth((tect - 0.3) / 0.25) - mtn;
         double hillsBelt = smooth((tect - 0.12) / 0.2) - smooth((tect - 0.3) / 0.25);
         double interior = 1.0 - smooth((tect - 0.12) / 0.2);
-        double n = Simplex.fbm(seed ^ 0x1A7DL, x, z, 14000, 3, 0.5);
+        double n = interior > 0.0 ? Simplex.fbm(seed ^ 0x1A7DL, x, z, 14000, 3, 0.5) : 0.0;
         double hillsIn = interior * 0.8 * smooth((n - 0.05) / 0.3);
         // About a quarter of the land flat plain, as on Earth; the rest of a quiet interior rolls.
         double flat = interior * (1 - smooth((n + 0.22) / 0.3));
         // The trough along a rift's axis is a lake's floor, flat; the rest of the floor rolls as the country does.
         // Flat across the whole floor, a rift was a featureless plain between two walls kilometres apart.
-        flat = Math.max(flat, TROUGH.get()[0] * 0.9);
+        flat = Math.max(flat, raise[2] * 0.9);
         double rolling = Math.max(0, interior - hillsIn - flat);
         classes[FLAT] = flat;
         classes[ROLLING] = rolling;
@@ -1071,7 +1273,22 @@ public final class ReliefGround {
         // patches are too small to carry and the large form too broad to.
         double mid = 0;
         for (int k = 0; k < CLASSES; k++) mid += classes[k] * MASSIF[k];
-        base += landness * mid * 2.5 * Simplex.fbm(seed ^ 0x3A55L, x, z, 10000, 3, 0.5);
+        if (landness > 0.0) base += landness * mid * 2.5 * Simplex.fbm(seed ^ 0x3A55L, x, z, 10000, 3, 0.5);
+        // A lone massif off the belts (LONE_MASSIFS), laid in before the basins and the valleys read the ground, so
+        // the rivers run round it; the country over it goes over to low mountains and hills with its height: an old
+        // worn block, rounded, its texture a low range's and not a high one's crags (those stood as bare rock horns and
+        // held ponds in their hollows).
+        if (massifs && ReliefMassifs.on()) {
+            double[] share = LONE_SHARE.get();
+            double rise = ReliefMassifs.metres(seed, p, x, z, share);
+            if (rise > 0) {
+                base += rise;
+                double w = share[0];
+                for (int k = 0; k < CLASSES; k++) classes[k] *= 1 - w;
+                classes[LOWMTN] += ReliefMassifs.LOW_RANGE * w;
+                classes[HILLS] += (1 - ReliefMassifs.LOW_RANGE) * w;
+            }
+        }
         // Well inland the ground keeps over the sea: a hollow of the broad shape and the texture under the sea's
         // level would stand as sea water in the middle of a continent.
         double inland = smooth((c - 0.3) / 0.3);
@@ -1081,10 +1298,12 @@ public final class ReliefGround {
             double floor = 35.0 + 15.0 * Math.log1p(Math.exp((base - 35.0) / 15.0));
             base = lerp(inland, base, floor);
         }
+        if (!massifs) return base;
         // A hollow nothing keeps open is filled to its brim, and its texture buried under the fill.
         double unfilled = base;
         base = ReliefBasins.filled(x, z, base);
-        RAISE.get()[0] = base - unfilled;
+        raise[0] = base - unfilled;
+        raise[1] = c;
         // Yellowstone's caldera, where this world has it, over the filled ground: the drainage and the rivers read it.
         base = ReliefYellowstone.ground(seed, x, z, base);
         if (!texture) return base;
@@ -1122,9 +1341,6 @@ public final class ReliefGround {
     private static final int FLOOR_FAULTS = 4;
     private static final double FLOOR_THROW = 30.0;
 
-    /** How much of the last column read on this thread lies in a rift's trough, 0 to 1 (for the flat class). */
-    private static final ThreadLocal<double[]> TROUGH = ThreadLocal.withInitial(() -> new double[1]);
-
     /** How far across a rift a column lies from the graben's field, 0 at the axis to 1 at the field's edge. */
     static double riftAcross(double graben) {
         // The field is (1 - t^2)^2 of the distance across, t a share of the half width: read t back off it.
@@ -1137,7 +1353,12 @@ public final class ReliefGround {
      * faults within ({@link #riftInner}).
      */
     static double riftDrop(long seed, GeologyParams p, int x, int z, double graben, double base) {
-        TROUGH.get()[0] = 0.0;
+        return riftDrop(seed, p, x, z, graben, base, RAISE.get());
+    }
+
+    /** The same, {@code read}'s third value told how much of the column lies in the trough ({@link #RAISE}). */
+    private static double riftDrop(long seed, GeologyParams p, int x, int z, double graben, double base, double[] read) {
+        read[2] = 0.0;
         if (graben <= 0.0) return 0.0;
         double t = riftAcross(graben);
         if (t >= RIFT_WALLS) return 0.0;
@@ -1151,7 +1372,7 @@ public final class ReliefGround {
                 PlateSample s = LargeForm.riftAt(seed, p, x, z);
                 if (s != null) valley = riftValley(seed, s.along());
             }
-            down += riftInner(seed, x, z, t, valley);
+            down += riftInner(seed, x, z, t, valley, read);
         }
         return down;
     }
@@ -1160,13 +1381,13 @@ public final class ReliefGround {
      * The trough along the axis and the faults across the floor, as metres down (the faults' tilted blocks stand up,
      * and come out negative). {@code valley} is how much of a trough there is here, 0 to 1.
      */
-    private static double riftInner(long seed, int x, int z, double t, double valley) {
+    private static double riftInner(long seed, int x, int z, double t, double valley, double[] read) {
         // The trough's edge and the faults wander in and out along the rift.
         double u = t + 0.05 * Simplex.fbm(seed ^ 0x1F7EL, x, z, 1800.0, 2, 0.5);
         double edge = smooth((u - (INNER_HALF - INNER_SCARP)) / INNER_SCARP);
         double along = smooth((Simplex.fbm(seed ^ 0x6E2AL, x, z, 6000.0, 2, 0.5) + 0.35) / 0.7);
         double trough = (1.0 - edge) * INNER_DROP * (INNER_LEAST + (1.0 - INNER_LEAST) * along) * valley;
-        TROUGH.get()[0] = (1.0 - edge) * valley;
+        read[2] = (1.0 - edge) * valley;
         double steps = 0.0;
         if (u > INNER_HALF) {
             double faulted = smooth((Simplex.fbm(seed ^ 0x2D4CL, x, z, 3500.0, 2, 0.5) - 0.05) / 0.35);
@@ -1240,7 +1461,12 @@ public final class ReliefGround {
     /** How many metres of a texture's hollow a metre of fill may take up (BASIN_RIMS). */
     private static final double RIM_FILL = 3.0;
 
-    private static final ThreadLocal<double[]> RAISE = ThreadLocal.withInitial(() -> new double[1]);
+    /**
+     * What the last broad shape read on this thread was raised by, where the crust put its column (the coast's
+     * own field), and how much of the column lies in a rift's trough, 0 to 1 (for the flat class). One array for the
+     * three: each is a look through the thread's own table, and a tile makes thousands.
+     */
+    private static final ThreadLocal<double[]> RAISE = ThreadLocal.withInitial(() -> new double[3]);
 
     /** How much the last broad shape read on this thread was raised by filling a hollow, in metres. */
     static double raise() {
@@ -1252,22 +1478,41 @@ public final class ReliefGround {
         return ReliefYellowstone.texture(x, z) * buried(ReliefTexture.available() ? ReliefTexture.metres(seed, x, z, classes) : Detail.metres(seed, x, z, classes));
     }
 
+    /** The crust's field up to which its height is the sea's and the shore's own, whatever the land behind it stands at. */
+    private static final double COAST_TOP = 0.06;
+
     /** The crust's height: the abyss, the slope, the shelf, the coast and the continent's own ground. */
     private static double crust(double c, double land) {
         if (c <= -0.6) return -4200;
         if (c <= -0.25) return lerp(smooth((c + 0.6) / 0.35), -4200, -2700);
         if (c <= -0.08) return lerp(smooth((c + 0.25) / 0.17), -2700, -150);
         if (c <= 0.0) return lerp((c + 0.08) / 0.08, -150, -35);
-        if (c <= 0.06) return lerp(smooth(c / 0.06), -35, 8);
+        if (c <= COAST_TOP) return lerp(smooth(c / COAST_TOP), -35, 8);
         if (c <= 0.45) return lerp(smooth((c - 0.06) / 0.39), 8, 0.55 * land);
         return lerp(smooth(Math.min(1, (c - 0.45) / 0.55)), 0.55 * land, land);
     }
 
     /** The climate's continentalness: deep sea, sea, coast, near and far inland, as vanilla's biomes read it. */
     private static double continents(double[] fields, double metres) {
+        return continents(fields, metres, com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEA_BIOMES));
+    }
+
+    /**
+     * The continentalness of the deep sea. Vanilla's deep oceans begin at -1.05 and its mushroom fields end there; read
+     * exactly on the border, a lukewarm or warm abyss came out mushroom fields (SEA_BIOMES). Under the change the abyss
+     * stays a little inside the deep oceans' band, as the tall world's does ({@code TerrainFields}).
+     */
+    static double abyss(boolean seaBiomes) {
+        return seaBiomes ? -1.02 : -1.05;
+    }
+
+    /** {@link #continents(double[], double)}, told whether the world has SEA_BIOMES: for the unit tests. */
+    static double continents(double[] fields, double metres, boolean seaBiomes) {
         if (metres < 0) {
-            if (metres < -2500) return -1.05;
-            if (metres < -200) return lerp((metres + 2500) / 2300, -1.05, -0.3);
+            double abyss = abyss(seaBiomes);
+            if (metres < -2500) return abyss;
+            if (metres < -200) return lerp((metres + 2500) / 2300, abyss, -0.3);
             return lerp((metres + 200) / 200, -0.3, -0.2);
         }
         double inland = clamp(fields[LargeForm.CRUST], 0, 1);

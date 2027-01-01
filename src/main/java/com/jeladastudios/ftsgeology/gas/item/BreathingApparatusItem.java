@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas.item;
 
 import com.jeladastudios.ftsgeology.gas.Gas;
@@ -52,6 +53,18 @@ public class BreathingApparatusItem extends ArmorItem {
             p.displayClientMessage(Component.translatable("item.fts_geology.breathing_apparatus.empty").withStyle(ChatFormatting.RED), true);
         }
         return true;
+    }
+
+    /**
+     * Before the tank's own answer to a hand, which opens its panel: with oxygen in it and room for some, a plain use fills
+     * the bottle, as the item says. Else the panel opens.
+     */
+    @Override
+    public InteractionResult onItemUseFirst(ItemStack stack, UseOnContext ctx) {
+        GasTank tank = GasCapabilities.tankAt(ctx.getLevel(), ctx.getClickedPos(), ctx.getClickedFace());
+        if (tank == null) tank = GasCapabilities.tankAt(ctx.getLevel(), ctx.getClickedPos(), null);
+        if (tank == null || tank.gas.get(Gas.OXYGEN) < 1e-3 || CAPACITY - getOxygen(stack) < 1e-3) return InteractionResult.PASS;
+        return useOn(ctx);
     }
 
     @Override

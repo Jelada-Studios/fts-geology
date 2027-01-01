@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 
@@ -13,8 +14,8 @@ public final class GenCost {
 
     private GenCost() {}
 
-    public static final int DEEP = 0, RIDGE = 1, ORE = 2, TUBES = 3, SIGNS = 4, BASIN = 5, SOIL = 6, VOLCANO = 7, SEAMOUNT = 8, RIVER = 9, CRATER = 10;
-    private static final String[] NAMES = {"deep", "ridge", "ore", "tubes", "signs", "basin", "soil", "volcano", "seamount", "river", "crater"};
+    public static final int DEEP = 0, RIDGE = 1, ORE = 2, TUBES = 3, SIGNS = 4, BASIN = 5, SOIL = 6, VOLCANO = 7, SEAMOUNT = 8, RIVER = 9, CRATER = 10, ASH = 11, TREES = 12, FLOOR = 13;
+    private static final String[] NAMES = {"deep", "ridge", "ore", "tubes", "signs", "basin", "soil", "volcano", "seamount", "river", "crater", "ash", "trees", "floor"};
 
     /** Chunks between log lines. */
     private static final int EVERY = 2000;

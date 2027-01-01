@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
@@ -33,27 +34,28 @@ public final class VolcanoEruption {
 
     /** Per-tick eruption spectacle: fire fountain particles, the odd bomb, ambient roar. */
     public static void tickEruption(ServerLevel level, BlockPos summit, int magnitude, int craterR, int eruptionTicks) {
-        tickEruption(level, summit, magnitude, craterR, eruptionTicks, EruptionStyle.VULCANIAN, true);
+        tickEruption(level, summit, summit, magnitude, craterR, eruptionTicks, EruptionStyle.VULCANIAN, true);
     }
 
     /**
      * The same by the volcano's style (EruptionStyle): a style that bursts throws its bombs in its bursts
      * ({@link #burst}); one that does not (a shield's fountain) drops a clot of spatter by its vent now and then, while
-     * {@code bombs} (its eruption's budget of them is not spent).
+     * {@code bombs} (its eruption's budget of them is not spent). {@code mouth}: where in its crater it erupts
+     * ({@link CraterMouth}); the clots and the ash come from there.
      *
      * @return whether a clot was thrown
      */
-    public static boolean tickEruption(ServerLevel level, BlockPos summit, int magnitude, int craterR, int eruptionTicks,
-                                       EruptionStyle style, boolean bombs) {
+    public static boolean tickEruption(ServerLevel level, BlockPos summit, BlockPos mouth, int magnitude, int craterR,
+                                       int eruptionTicks, EruptionStyle style, boolean bombs) {
         // The fountain, the smoke column and the booms are the client's, from the state the core sends; see ClientEruptions.
 
         boolean clot = bombs && !style.bursts() && eruptionTicks % SPATTER_EVERY == 0;
-        if (clot) throwBomb(level, summit, magnitude, craterR, style.reach, style.ordinal());
+        if (clot) throwBomb(level, summit, mouth, magnitude, craterR, style.reach, style.ordinal());
         // The ground round the summit, out past where its bombs come down, for the clients to hide the trails behind.
         SummitGround.erupting(level, summit, bombReach(magnitude, craterR, style.reach));
 
         // Ash by its style: a fountain of lava lays next to none.
-        if (level.random.nextDouble() < style.ashChance()) ashfall(level, summit, magnitude);
+        if (level.random.nextDouble() < style.ashChance()) ashfall(level, mouth, magnitude);
         if (eruptionTicks % 100 == 0) com.jeladastudios.ftsgeology.advancement.GeologyTrigger.awardNear(level, summit.getX(), summit.getZ(), 200, "eruption");
         // The mountain shakes while it is going off, and much less far out than a quake does: an
         // eruption is felt on its own slopes, not across a county.
@@ -71,9 +73,10 @@ public final class VolcanoEruption {
     /**
      * One burst of a volcano that erupts in bursts: its bombs thrown together, near for a Strombolian burst and far for a
      * Vulcanian blast, and the mountain jolted. The client draws and sounds it from the core's count of them.
+     * {@code mouth}: where in the crater it goes off ({@link CraterMouth}).
      */
-    public static void burst(ServerLevel level, BlockPos summit, int magnitude, int craterR, EruptionStyle style, int n) {
-        for (int i = 0; i < n; i++) throwBomb(level, summit, magnitude, craterR, style.reach, style.ordinal());
+    public static void burst(ServerLevel level, BlockPos summit, BlockPos mouth, int magnitude, int craterR, EruptionStyle style, int n) {
+        for (int i = 0; i < n; i++) throwBomb(level, summit, mouth, magnitude, craterR, style.reach, style.ordinal());
         com.jeladastudios.ftsgeology.network.ModNetwork.shakeNear(level, summit.getX(), summit.getZ(), 60 + magnitude * 8.0,
                 (float) ((0.6f + magnitude / 18.0f) * style.shake), 14);
     }
@@ -81,6 +84,9 @@ public final class VolcanoEruption {
     // === Ash ================================================================
 
     private static final int ASH_SAMPLES = 16, ASH_FAR_SAMPLES = 2;
+
+    /** Lava, the model's under its crust too: it swallows the ash and the bombs that fall on it. */
+    private static final java.util.function.Predicate<BlockState> MELT = com.jeladastudios.ftsgeology.block.MoltenLavaBlock::melt;
 
     /**
      * Ash settling out of the column onto the ground downwind, as layers of
@@ -126,8 +132,8 @@ public final class VolcanoEruption {
             BlockPos ground = new BlockPos(x, g, z);
             BlockState under = level.getBlockState(ground);
             if (under.is(Blocks.BEDROCK) || !under.getFluidState().isEmpty()) continue;
-            // Not onto a live flow.
-            if (under.is(Blocks.LAVA) || under.is(Blocks.MAGMA_BLOCK)) continue;
+            // Not onto a live flow or a lava lake, its crust neither: ash melts there.
+            if (MELT.test(under) || under.is(Blocks.MAGMA_BLOCK)) continue;
 
             // Ash already lying here reads as the ground, so the fall deepens that layer rather than the cell
             // above it, where a thin layer cannot hold more.
@@ -145,6 +151,8 @@ public final class VolcanoEruption {
      * the ground can be tilled and sown again.</p>
      */
     private static boolean settle(ServerLevel level, BlockPos at) {
+        // On melt nothing is laid, by whatever fall it came down in (round 416).
+        if (MELT.test(level.getBlockState(at.below()))) return false;
         BlockState here = level.getBlockState(at);
         BlockState ash = com.jeladastudios.ftsgeology.registry.ModBlocks.VOLCANIC_ASH.get()
                 .defaultBlockState();
@@ -171,12 +179,38 @@ public final class VolcanoEruption {
         if (below.is(Blocks.DIRT_PATH)) {
             level.setBlock(at.below(), TfcCompat.translate(level, at.below(), Blocks.DIRT.defaultBlockState()), 2);
         }
+        if (buryStep(level, at.below(), below, here, ash)) {
+            AshFall.fell(level, at.getX(), at.getZ());
+            return true;
+        }
         if (!ash.canSurvive(level, at)) return false;
         // Over a plant the block must hear of it, or the top half of a tall one stays in the air.
         if (here.isAir()) layDown(level, at, TfcCompat.translate(level, at, ash));
         else level.setBlock(at, TfcCompat.translate(level, at, ash), 2);
         AshFall.fell(level, at.getX(), at.getZ());
         AshLoad.layered(level, at, 1);
+        return true;
+    }
+
+    /**
+     * The first ash on one of the slope's half steps (round 406): the step goes under it, its place taken by ash as deep
+     * as the step and a layer over, which keeps the step for when the ash is gone ({@link
+     * com.jeladastudios.ftsgeology.block.AshStep}). No ash lies on a half block, and a slope under the ash kept every step bare and green.
+     * What grew on it goes with it. A slab a player laid is left, and stays bare; so is a geyser's own cone, washed at every
+     * eruption, and a slab that lies on something other than the block it is cut from, which could not be told again. The
+     * half steps of a spring's crust and its mats are found again by their colour, the block under them.
+     */
+    private static boolean buryStep(ServerLevel level, BlockPos step, BlockState slab, BlockState over, BlockState ash) {
+        if (!(slab.getBlock() instanceof net.minecraft.world.level.block.SlabBlock)
+                || !com.jeladastudios.ftsgeology.worldgen.relief.SurfaceSlabs.on()
+                || !com.jeladastudios.ftsgeology.worldgen.relief.SurfaceSlabs.isStep(slab, level.getBlockState(step.below()))
+                || com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, step)
+                || com.jeladastudios.ftsgeology.eruption.GeyserCone.holds(level, step, slab)) return false;
+        if (!over.isAir()) level.setBlock(step.above(), Blocks.AIR.defaultBlockState(), 2);
+        level.setBlock(step, TfcCompat.translate(level, step, ash.setValue(
+                        com.jeladastudios.ftsgeology.block.VolcanicAshBlock.LAYERS, com.jeladastudios.ftsgeology.block.AshStep.LAYERS + 1)
+                .setValue(com.jeladastudios.ftsgeology.block.VolcanicAshBlock.STEP,
+                        com.jeladastudios.ftsgeology.block.AshStep.of(LavaDress.id(slab)))), 2);
         return true;
     }
 
@@ -208,7 +242,8 @@ public final class VolcanoEruption {
             BlockPos at = onto ? m.immutable() : m.above();
             if (!settle(level, at)) break;
             laid++;
-            if (!onto) m.move(0, 1, 0);
+            // A half step under it has turned to ash itself: the next layer goes on that.
+            if (!onto && !level.getBlockState(m).is(block)) m.move(0, 1, 0);
         }
         return laid;
     }
@@ -278,6 +313,15 @@ public final class VolcanoEruption {
 
     /** The same, thrown by an eruption of this style (EruptionStyle's ordinal, or VolcanoBombPacket.NO_STYLE). */
     public static void throwBomb(ServerLevel level, BlockPos summit, int magnitude, int craterR, double reach, int style) {
+        throwBomb(level, summit, summit, magnitude, craterR, reach, style);
+    }
+
+    /**
+     * The same, thrown out of the crater's own {@code mouth} ({@link CraterMouth}), which need not lie in the middle of
+     * the crater round {@code summit}: where it comes down is picked round the crater, and the throw is worked out from
+     * the mouth to there, over the rim on that way.
+     */
+    public static void throwBomb(ServerLevel level, BlockPos summit, BlockPos mouth, int magnitude, int craterR, double reach, int style) {
         double inner = craterR + 4;
         double outer = bombReach(magnitude, craterR, reach);
         double d = inner + (outer - inner) * Math.pow(level.random.nextDouble(), 1.5);
@@ -292,18 +336,35 @@ public final class VolcanoEruption {
         // the distance over that time, as a falling block flies -- pulled down, then slowed by the air, every tick.
         // Thrown high enough to clear the crater's rim on its way: from a vent at the foot of a funnel, a low throw hit the
         // funnel's wall and fell back in.
-        BlockPos from = summit.above(2);
+        BlockPos from = mouth.above(2);
+        // Out of the lake's face where it stands that high: the throw empties the cell it starts from.
+        for (int i = 0; i < 8 && level.getFluidState(from).is(net.minecraft.tags.FluidTags.LAVA); i++) from = from.above();
+        // None through what a player built over the vent: the game takes the block there away without a word.
+        BlockState over = level.getBlockState(from);
+        if (!over.isAir() && (over.is(Blocks.BEDROCK) || over.hasBlockEntity()
+                || com.jeladastudios.ftsgeology.eruption.EruptionHandler.isPlayerPlaced(over)
+                || com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, from))) return;
+        int offX = mouth.getX() - summit.getX(), offZ = mouth.getZ() - summit.getZ();
         double dx = Math.cos(a), dz = Math.sin(a);
+        if (offX != 0 || offZ != 0) {
+            double tox = Math.cos(a) * d - offX, toz = Math.sin(a) * d - offZ;
+            d = Math.max(1.0, Math.hypot(tox, toz));
+            dx = tox / d;
+            dz = toz / d;
+        }
+        // The rim on its way: the ground from a little inside the crater's circle to a little outside it, in blocks
+        // from where it is thrown.
+        int[] band = BombFlight.rimBand(offX, offZ, dx, dz, Math.max(1, craterR - 4), craterR + 6);
         int rim = Integer.MIN_VALUE;
-        for (int r = Math.max(1, craterR - 4); r <= craterR + 6; r++) {
+        for (int r = band[0]; r <= band[1]; r++) {
             rim = Math.max(rim, com.jeladastudios.ftsgeology.worldgen.TerrainProbe.groundY(level,
-                    summit.getX() + (int) Math.round(dx * r), summit.getZ() + (int) Math.round(dz * r)));
+                    mouth.getX() + (int) Math.round(dx * r), mouth.getZ() + (int) Math.round(dz * r)));
         }
         for (double rise = 0.9 + level.random.nextDouble() * 0.6; rise <= BOMB_RISE; rise += 0.1) {
             int ticks = BombFlight.ticksToGround(from.getY(), tg + 1.0, rise, BOMB_FLIGHT);
             if (ticks < 0) continue;
             double push = d / BombFlight.carry(ticks);
-            if (!BombFlight.clears(from.getY(), rise, push, Math.max(1, craterR - 4), craterR + 6, rim + 2, BOMB_FLIGHT)) continue;
+            if (!BombFlight.clears(from.getY(), rise, push, band[0], band[1], rim + 2, BOMB_FLIGHT)) continue;
             // Thrown where nothing moves, it would hang in the air over the crater: none is thrown there.
             if (!level.isPositionEntityTicking(from)) return;
             FallingBlockEntity bomb = FallingBlockEntity.fall(level, from, Blocks.BASALT.defaultBlockState());
@@ -361,7 +422,7 @@ public final class VolcanoEruption {
     /** A world closed: the bombs still in its air let go. */
     public static void forgetBombs() {
         IN_FLIGHT.clear();
-        bombTick = -1;
+        BOMB_TICK.clear();
     }
 
     /**
@@ -397,8 +458,8 @@ public final class VolcanoEruption {
     public static void tickBombs(ServerLevel level) {
         if (IN_FLIGHT.isEmpty()) return;
         // Every volcano core in the world calls this each tick; once is enough.
-        if (level.getGameTime() == bombTick) return;
-        bombTick = level.getGameTime();
+        Long last = BOMB_TICK.put(level.dimension(), level.getGameTime());
+        if (last != null && last == level.getGameTime()) return;
         boolean melt = GeyserConfig.VOLCANO_BOMBS_MELT_IN_LAVA.get();
         for (java.util.Iterator<java.util.Map.Entry<FallingBlockEntity, Flying>> it = IN_FLIGHT.entrySet().iterator(); it.hasNext(); ) {
             java.util.Map.Entry<FallingBlockEntity, Flying> e = it.next();
@@ -415,6 +476,8 @@ public final class VolcanoEruption {
                     continue;
                 }
                 ended(level, b, f, com.jeladastudios.ftsgeology.network.VolcanoBombPacket.LANDED);
+                // Where it could not lie as a block it would have shattered to nothing: set it on the nearest firm spot.
+                settleBomb(level, b.blockPosition());
                 landed(level, b.position());
                 LANDED++;
                 LANDED_AT += Math.hypot(b.getX() - f.summit.getX() - 0.5, b.getZ() - f.summit.getZ() - 0.5);
@@ -451,20 +514,23 @@ public final class VolcanoEruption {
     private static final double WHISTLE_FALL = -0.45;
     private static final String WHISTLED = "fts_whistled";
 
-    private static long bombTick = -1;
+    /** The tick each dimension's bombs were last gone through: the game time is the same in all of them. */
+    private static final java.util.Map<net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level>, Long> BOMB_TICK =
+            new java.util.HashMap<>();
 
     /** Bombs thrown, sunk in lava and landed, and how far from their vent all the landed ones came down, for the log. */
-    private static long THROWN, MELTED, LANDED;
+    private static long THROWN, MELTED, LANDED, SETTLED;
     private static double LANDED_AT;
 
     public static String bombSummary() {
-        return String.format(java.util.Locale.ROOT, "bombs: %d thrown, %d sank in lava, %d landed %.0f blocks out on average",
-                THROWN, MELTED, LANDED, LANDED == 0 ? 0.0 : LANDED_AT / LANDED);
+        return String.format(java.util.Locale.ROOT, "bombs: %d thrown, %d sank in lava, %d landed %.0f blocks out on average, %d set beside where they fell",
+                THROWN, MELTED, LANDED, LANDED == 0 ? 0.0 : LANDED_AT / LANDED, SETTLED);
     }
 
     /**
      * Whether a bomb passes through lava before its next tick is over. Looked for along the whole way it is about to
      * move and a block under it, since a fast bomb goes through a shallow lake and sets on its floor in a single tick.
+     * A crusted plate of a lake is lava to it (round 416): a bomb goes through a skin, and lay on it as a block.
      */
     private static boolean headsIntoLava(ServerLevel level, FallingBlockEntity b) {
         Vec3 p = b.position(), v = b.getDeltaMovement().add(0, -0.04, 0);
@@ -473,11 +539,53 @@ public final class VolcanoEruption {
         for (int i = 0; i <= steps; i++) {
             double f = i / (double) steps;
             at.set(p.x + v.x * f, p.y + v.y * f, p.z + v.z * f);
-            if (level.getFluidState(at).is(net.minecraft.tags.FluidTags.LAVA)) return true;
+            if (MELT.test(level.getBlockState(at))) return true;
         }
         at.set(p.x + v.x, p.y + v.y - 1, p.z + v.z);
-        return v.y < 0 && level.getFluidState(at).is(net.minecraft.tags.FluidTags.LAVA);
+        return v.y < 0 && MELT.test(level.getBlockState(at));
     }
+
+    /**
+     * A bomb that came down where it could not lie as a block was lost: on a slab, a path, deep snow or a fence, and
+     * most often caught by the edge of a step or a crown with nothing under its own cell, when the game breaks a falling
+     * block rather than set it down. More than half of an eruption's bombs went so (round 351), and the flanks kept
+     * fewer than it threw, and none on the ground a player had built over. Set it instead on
+     * the nearest spot within {@link #SETTLE_REACH} blocks where a block could stand: room (air, grass, a snow layer)
+     * over firm ground, in a loaded chunk, where nobody stands. Nothing a player set is replaced, since only blocks the
+     * game itself replaces are written over. Where it did come to lie, as basalt at its place, nothing is done.
+     */
+    private static void settleBomb(ServerLevel level, BlockPos at) {
+        if (level.getBlockState(at).is(Blocks.BASALT)) return;
+        BlockPos best = null;
+        int bestD = Integer.MAX_VALUE;
+        BlockPos.MutableBlockPos c = new BlockPos.MutableBlockPos();
+        for (int dy = 1; dy >= -1; dy--) {
+            for (int dx = -SETTLE_REACH; dx <= SETTLE_REACH; dx++) {
+                for (int dz = -SETTLE_REACH; dz <= SETTLE_REACH; dz++) {
+                    int d = BombFlight.settleCost(dx, dy, dz);
+                    if (d >= bestD) continue;
+                    c.set(at.getX() + dx, at.getY() + dy, at.getZ() + dz);
+                    if (!com.jeladastudios.ftsgeology.util.Loaded.block(level, c)) continue;
+                    net.minecraft.world.level.block.state.BlockState here = level.getBlockState(c);
+                    if (!here.canBeReplaced() || !here.getFluidState().isEmpty()) continue;
+                    BlockPos under = c.below();
+                    if (MELT.test(level.getBlockState(under))) continue;
+                    if (!level.getBlockState(under).isFaceSturdy(level, under, net.minecraft.core.Direction.UP)) continue;
+                    // Not onto whoever stands there: a block set inside an animal or a player smothers it.
+                    if (!level.isUnobstructed(Blocks.BASALT.defaultBlockState(), c,
+                            net.minecraft.world.phys.shapes.CollisionContext.empty())) continue;
+                    best = c.immutable();
+                    bestD = d;
+                }
+            }
+        }
+        if (best == null) return;
+        level.setBlock(best, Blocks.BASALT.defaultBlockState(), 3);
+        SETTLED++;
+    }
+
+    /** How far to the side a bomb that could not lie where it came down may be set instead, blocks. */
+    private static final int SETTLE_REACH = 2;
 
     /**
      * The thud of a bomb coming down: sparks and chips of rock thrown out, seen near by as the game shows any particle;
@@ -511,7 +619,15 @@ public final class VolcanoEruption {
 
     /** Seeps lava out of a surface vent during an eruption, with its own spatter and hiss. */
     public static void seepVent(ServerLevel level, BlockPos vent) {
-        boolean opened = level.getBlockState(vent).isAir();
+        seepVent(level, vent, true);
+    }
+
+    /**
+     * As {@link #seepVent(ServerLevel, BlockPos)}; with {@code pour} false the outlet only spits and smokes and lays
+     * no vanilla lava (round 394, Y2: with {@code lavaFlowModel} on no lava spreads the vanilla way).
+     */
+    public static void seepVent(ServerLevel level, BlockPos vent, boolean pour) {
+        boolean opened = pour && com.jeladastudios.ftsgeology.util.Loaded.near(level, vent.getX(), vent.getZ(), 1) && level.getBlockState(vent).isAir();
         if (opened) {
             level.setBlock(vent, TfcCompat.translate(level, vent, Blocks.LAVA.defaultBlockState()), 3);
             level.scheduleTick(vent, Fluids.LAVA, 5);
@@ -529,8 +645,8 @@ public final class VolcanoEruption {
         for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
             if (!level.getBlockState(p.relative(d)).getFluidState()
                     .is(net.minecraft.tags.FluidTags.WATER)) continue;
-            level.sendParticles(ParticleTypes.CLOUD,
-                    p.getX() + 0.5, p.getY() + 1.0, p.getZ() + 0.5, 6, 0.4, 0.3, 0.4, 0.03);
+            level.sendParticles(com.jeladastudios.ftsgeology.registry.ModParticles.LAVA_STEAM.get(),
+                    p.getX() + 0.5, p.getY() + 1.0, p.getZ() + 0.5, 1, 0.4, 0.1, 0.4, 0.0);
             level.playSound(null, p, SoundEvents.LAVA_EXTINGUISH, SoundSource.BLOCKS, 0.6f, 1.2f);
             return;
         }
@@ -554,10 +670,21 @@ public final class VolcanoEruption {
      * what the cells before it became: lava in a hollow sets on the lava that set under it, and a skin already left
      * counts toward the sheet beside it. Ground not in memory waits for a later sweep, the server does not wait for it.
      *
+     * <p>Standing lava (a source) is the volcano's own only at its crater, its outlets and its seal ({@code near} blocks
+     * round the summit, {@code keepVents}, {@code seal}): what runs from them is running lava. Any other source is a
+     * player's or a cave's, and is left; see {@link #ownSource}.</p>
+     *
      * @return the chunks that ground is in, so a caller can sweep again once they are in memory
      */
     public static long[] coolScatteredLava(ServerLevel level, BlockPos summit, int craterR, int reach,
-                                         long[] keepVents, long[] molten) {
+                                         long[] keepVents, long[] molten, long[] seal, int near) {
+        boolean anySource = sourcesSpread(level);
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet own = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        if (!anySource) {
+            if (seal != null) for (long v : seal) own.add(v);
+            // An outlet's lava stands in the cell over it (seepVent).
+            if (keepVents != null) for (long v : keepVents) own.add(BlockPos.of(v).above().asLong());
+        }
         int keep2 = (craterR + 1) * (craterR + 1);
         // The volcano's own outlets stay molten between eruptions, and so do the cells built as lava: summit pool,
         // caldera lake, fissure ponds, shapes a radius cannot express.
@@ -591,9 +718,13 @@ public final class VolcanoEruption {
                             int dx = x - summit.getX(), dz = z - summit.getZ();
                             if (dx * dx + dz * dz <= keep2) continue; // leave the crater lake molten
                             for (int ly = ya; ly <= yb; ly++) {
-                                if (!cools(section.getBlockState(lx, ly, lz))) continue;
+                                BlockState lies = section.getBlockState(lx, ly, lz);
+                                if (!cools(lies)) continue;
                                 int y = (sy << 4) + ly;
                                 if (kept.contains(BlockPos.asLong(x, y, z))) continue;
+                                if (!anySource && lies.is(Blocks.LAVA) && lies.getFluidState().isSource()
+                                        && !ownSource(dx, y - summit.getY(), dz, near)
+                                        && !own.contains(BlockPos.asLong(x, y, z))) continue;
                                 found.add((long) (z - z0) << 40 | (long) (y - y0) << 20 | (x - x0));
                             }
                         }
@@ -618,6 +749,25 @@ public final class VolcanoEruption {
         return missed.toLongArray();
     }
 
+    /**
+     * Whether lava may come to stand as a source where no eruption put one: with Flowing Fluids, whose lava is all
+     * counted alike, or with the game's lavaSourceConversion on. A sweep cannot tell the volcano's own then.
+     */
+    private static boolean sourcesSpread(ServerLevel level) {
+        return FINITE_FLUIDS || level.getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_LAVA_SOURCE_CONVERSION);
+    }
+
+    private static final boolean FINITE_FLUIDS = net.minecraftforge.fml.ModList.get() != null
+            && net.minecraftforge.fml.ModList.get().isLoaded("flowing_fluids");
+
+    /**
+     * Whether a source at this offset from the summit is the volcano's own: within {@code near} blocks of it to the
+     * side, and no deeper than a little more than that.
+     */
+    static boolean ownSource(int dx, int dy, int dz, int near) {
+        return dx * dx + dz * dz <= near * near && dy >= -(near + 8);
+    }
+
     /** What a sweep has anything to do with. */
     private static boolean cools(BlockState s) {
         return s.is(Blocks.FIRE) || (!s.getFluidState().isEmpty() && s.getFluidState().is(net.minecraft.tags.FluidTags.LAVA));
@@ -629,6 +779,10 @@ public final class VolcanoEruption {
         // Any lava resting on solid ground, so a mid-air stream never becomes a spike. Fire it
         // started is put out, unless eruptionsStartFires lets the burn outlive the flow.
         if (here.is(Blocks.FIRE)) {
+            // A player's fireplace burns on: fire on netherrack or the like that a player laid.
+            BlockPos hearth = p.below();
+            if (level.getBlockState(hearth).isFireSource(level, hearth, net.minecraft.core.Direction.UP)
+                    && com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, hearth)) return;
             if (!GeyserConfig.ERUPTIONS_START_FIRES.get()) {
                 level.setBlock(p, TfcCompat.translate(level, p, Blocks.AIR.defaultBlockState()), 2);
             }

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.tectonics;
 
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
@@ -133,28 +134,18 @@ public final class TectonicMap {
 
         // 1. Find the plate centre this column belongs to. A 5x5 neighbourhood is scanned so even a
         //    heavily jittered grid can never miss the true nearest site.
-        double bestD2 = Double.MAX_VALUE;
-        double bx = 0, bz = 0;
-        int bgx = gx, bgz = gz;
-        for (int ox = -2; ox <= 2; ox++) {
-            for (int oz = -2; oz <= 2; oz++) {
-                int cx = gx + ox, cz = gz + oz;
-                double sx = siteX(seed, cx, cz, scale, jitter);
-                double sz = siteZ(seed, cx, cz, scale, jitter);
-                double d2 = (sx - px) * (sx - px) + (sz - pz) * (sz - pz);
-                if (d2 < bestD2) {
-                    bestD2 = d2;
-                    bx = sx; bz = sz; bgx = cx; bgz = cz;
-                }
-            }
-        }
+        Cell home = cell(seed, gx, gz, scale, jitter);
+        int at = home.nearest(px, pz);
+        double bx = home.siteXs[at], bz = home.siteZs[at];
+        int bgx = gx + at / 5 - 2, bgz = gz + at % 5 - 2;
         long plateId = plateId(seed, bgx, bgz);
 
         // 2. The boundaries of this plate's cell. A Voronoi edge is the perpendicular bisector between two centres,
         //    so the distance to an edge is the distance to that bisector: exact, unlike the common
         //    second-nearest-minus-nearest approximation, which bulges where three plates meet.
         java.util.List<double[]> edges = new java.util.ArrayList<>(EDGES_MOST);
-        collectEdges(seed, bgx, bgz, bx, bz, px, pz, scale, jitter, edges);
+        Cell mid = at == 12 ? home : cell(seed, bgx, bgz, scale, jitter);
+        mid.collect(px, pz, edges);
         double[] own = edges.get(0);
         for (double[] e : edges) if (e[0] < own[0]) own = e;
         double faultDistance = Math.max(0.0, own[0]);
@@ -179,13 +170,14 @@ public final class TectonicMap {
             for (int oz = -2; oz <= 2; oz++) {
                 if (ox == 0 && oz == 0) continue;
                 int cx = bgx + ox, cz = bgz + oz;
-                double sx = siteX(seed, cx, cz, scale, jitter), sz = siteZ(seed, cx, cz, scale, jitter);
+                int l = (ox + 2) * 5 + oz + 2;
+                double sx = mid.siteXs[l], sz = mid.siteZs[l];
                 double sep = Math.sqrt((sx - bx) * (sx - bx) + (sz - bz) * (sz - bz));
                 if (sep < 1.0e-6) continue;
                 // That plate lies past the bisector between its centre and this one's, so it is at least this far.
                 if (((sx - px) * (sx - px) + (sz - pz) * (sz - pz) - ownD2) / (2.0 * sep) >= reach) continue;
                 java.util.List<double[]> theirs = new java.util.ArrayList<>(EDGES_MOST);
-                collectEdges(seed, cx, cz, sx, sz, px, pz, scale, jitter, theirs);
+                cell(seed, cx, cz, scale, jitter).collect(px, pz, theirs);
                 double near = Double.MAX_VALUE;
                 for (double[] e : theirs) near = Math.min(near, e[0]);
                 if (near >= reach) continue;
@@ -256,73 +248,159 @@ public final class TectonicMap {
     }
 
     /**
-     * The edges between one plate's cell and every cell round it, as candidate boundaries for a column:
-     * {distance, normal x, normal z, the cell across, the cell that owns the edge}. The distance is to the edge
-     * itself -- the stretch of the bisector between its two junctions -- so the column's own plate and the plate
-     * across the line measure every boundary alike.
+     * A plate's cell as every column near it reads it: the centres of the five by five cells round it, and the edges it
+     * has with them, each as the stretch of its line between the two junctions that end it. None of it depends on the
+     * column, and all of it used to be worked out for every column anew -- fifty centres and, for each of twenty-four
+     * neighbours, the twenty-three others that may cut its line off -- which was a tenth of a new region's work. A cell
+     * is tens of kilometres across, so a handful of them serve every column of a world's workers.
      */
-    private static void collectEdges(long seed, int cgx, int cgz, double cx, double cz,
-                                     double px, double pz, double scale, double jitter, java.util.List<double[]> out) {
-        double[] siteXs = new double[25], siteZs = new double[25];
-        for (int ox = -2; ox <= 2; ox++) {
-            for (int oz = -2; oz <= 2; oz++) {
-                int i = (ox + 2) * 5 + oz + 2;
-                siteXs[i] = siteX(seed, cgx + ox, cgz + oz, scale, jitter);
-                siteZs[i] = siteZ(seed, cgx + ox, cgz + oz, scale, jitter);
+    private static final class Cell {
+        final long seed;
+        final double scale, jitter;
+        final int cgx, cgz;
+        /** The centres round it, the cell's own the thirteenth: down the columns first, as the cells were always gone over. */
+        final double[] siteXs = new double[25], siteZs = new double[25];
+        /** The edges that are any: the slot of the cell across, and the line's normal, middle and two ends along it. */
+        private final int[] across;
+        private final double[] ux, uz, midX, midZ, lo, hi;
+        private final int edges;
+
+        Cell(long seed, int cgx, int cgz, double scale, double jitter) {
+            this.seed = seed;
+            this.scale = scale;
+            this.jitter = jitter;
+            this.cgx = cgx;
+            this.cgz = cgz;
+            for (int ox = -2; ox <= 2; ox++) {
+                for (int oz = -2; oz <= 2; oz++) {
+                    int i = (ox + 2) * 5 + oz + 2;
+                    siteXs[i] = siteX(seed, cgx + ox, cgz + oz, scale, jitter);
+                    siteZs[i] = siteZ(seed, cgx + ox, cgz + oz, scale, jitter);
+                }
             }
-        }
-        for (int ox = -2; ox <= 2; ox++) {
-            for (int oz = -2; oz <= 2; oz++) {
-                int gx = cgx + ox, gz = cgz + oz;
-                if (gx == cgx && gz == cgz) continue;
-                int self = (ox + 2) * 5 + oz + 2;
+            across = new int[EDGES_MOST];
+            ux = new double[EDGES_MOST];
+            uz = new double[EDGES_MOST];
+            midX = new double[EDGES_MOST];
+            midZ = new double[EDGES_MOST];
+            lo = new double[EDGES_MOST];
+            hi = new double[EDGES_MOST];
+            double cx = siteXs[12], cz = siteZs[12];
+            int n = 0;
+            for (int self = 0; self < 25; self++) {
+                if (self == 12) continue;
                 double sx = siteXs[self];
                 double sz = siteZs[self];
                 double dx = sx - cx, dz = sz - cz;
                 double len = Math.sqrt(dx * dx + dz * dz);
                 if (len < 1.0e-6) continue;
-                double ux = dx / len, uz = dz / len;
-                double midX = (cx + sx) * 0.5, midZ = (cz + sz) * 0.5;
-                // Signed offset from that bisector: a column inside the cell always sits on the near side, so the
-                // dot product is negative and negating it gives the perpendicular distance to the edge.
-                double d = -((px - midX) * ux + (pz - midZ) * uz);
-                // How far down the boundary the column lies. The two plates order themselves by their cells, so both
-                // sides of a line measure from the same end and read the same ground.
-                double along = (px - midX) * -uz + (pz - midZ) * ux;
-                double alongOne = (cgx < gx || (cgx == gx && cgz < gz)) ? along : -along;
+                double nx = dx / len, nz = dz / len;
+                double mx = (cx + sx) * 0.5, mz = (cz + sz) * 0.5;
                 // The edge is not the whole bisector but the stretch of it between the junctions, where the cell's
                 // other neighbours cut it off; a neighbour whose bisector they cut away entirely is no neighbour at
                 // all. Measured to that stretch, from whichever side: the plate the column stands in used to measure
                 // its own edges to the whole line, the plate across to the junction, and where a third boundary came
                 // near the two sides gave it different shares -- a hundred-block step down the line between them.
-                double lo = Double.NEGATIVE_INFINITY, hi = Double.POSITIVE_INFINITY;
-                for (int t = 0; t < 25 && lo <= hi; t++) {
+                double from = Double.NEGATIVE_INFINITY, to = Double.POSITIVE_INFINITY;
+                for (int t = 0; t < 25 && from <= to; t++) {
                     if (t == 12 || t == self) continue;
                     double wx = siteXs[t] - cx, wz = siteZs[t] - cz;
-                    double k = -uz * wx + ux * wz;
-                    double r = -((midX - (cx + siteXs[t]) * 0.5) * wx + (midZ - (cz + siteZs[t]) * 0.5) * wz);
+                    double k = -nz * wx + nx * wz;
+                    double r = -((mx - (cx + siteXs[t]) * 0.5) * wx + (mz - (cz + siteZs[t]) * 0.5) * wz);
                     if (Math.abs(k) < 1.0e-9) {
-                        if (r < 0) lo = Double.POSITIVE_INFINITY;
+                        if (r < 0) from = Double.POSITIVE_INFINITY;
                     } else if (k > 0) {
-                        hi = Math.min(hi, r / k);
+                        to = Math.min(to, r / k);
                     } else {
-                        lo = Math.max(lo, r / k);
+                        from = Math.max(from, r / k);
                     }
                 }
-                if (lo > hi) continue;
-                // How far the column stands from the line itself, run on past the junctions: on this cell's side (always,
-                // in the cell it stands in) or, below nothing, the one across.
+                if (from > to) continue;
+                across[n] = self;
+                ux[n] = nx;
+                uz[n] = nz;
+                midX[n] = mx;
+                midZ[n] = mz;
+                lo[n] = from;
+                hi[n] = to;
+                n++;
+            }
+            edges = n;
+        }
+
+        /** The slot of the centre a place lies nearest to. */
+        int nearest(double px, double pz) {
+            double bestD2 = Double.MAX_VALUE;
+            int best = 12;
+            for (int i = 0; i < 25; i++) {
+                double sx = siteXs[i], sz = siteZs[i];
+                double d2 = (sx - px) * (sx - px) + (sz - pz) * (sz - pz);
+                if (d2 < bestD2) {
+                    bestD2 = d2;
+                    best = i;
+                }
+            }
+            return best;
+        }
+
+        /**
+         * The edges between this cell and every cell round it, as candidate boundaries for a column:
+         * {distance, normal x, normal z, the cell across, the cell that owns the edge}. The distance is to the edge
+         * itself -- the stretch of the bisector between its two junctions -- so the column's own plate and the plate
+         * across the line measure every boundary alike.
+         */
+        void collect(double px, double pz, java.util.List<double[]> out) {
+            for (int e = 0; e < edges; e++) {
+                double nx = ux[e], nz = uz[e], mx = midX[e], mz = midZ[e];
+                int gx = cgx + across[e] / 5 - 2, gz = cgz + across[e] % 5 - 2;
+                // Signed offset from that bisector: a column inside the cell always sits on the near side, so the
+                // dot product is negative and negating it gives the perpendicular distance to the edge.
+                double d = -((px - mx) * nx + (pz - mz) * nz);
+                // How far down the boundary the column lies. The two plates order themselves by their cells, so both
+                // sides of a line measure from the same end and read the same ground.
+                double along = (px - mx) * -nz + (pz - mz) * nx;
+                double alongOne = (cgx < gx || (cgx == gx && cgz < gz)) ? along : -along;
+                // How far the column stands from the line itself, run on past the junctions: on this cell's side
+                // (always, in the cell it stands in) or, below nothing, the one across.
                 double side = d;
                 d = Math.abs(d);
                 double beyond = 0.0;
-                if (along < lo || along > hi) {
-                    double t = along < lo ? lo : hi;
-                    d = Math.sqrt(sq(px - (midX - uz * t)) + sq(pz - (midZ + ux * t)));
-                    beyond = along < lo ? lo - along : along - hi;
+                if (along < lo[e] || along > hi[e]) {
+                    double t = along < lo[e] ? lo[e] : hi[e];
+                    d = Math.sqrt(sq(px - (mx - nz * t)) + sq(pz - (mz + nx * t)));
+                    beyond = along < lo[e] ? lo[e] - along : along - hi[e];
                 }
-                out.add(new double[]{d, ux, uz, gx, gz, cgx, cgz, alongOne, 0.0, side, beyond});
+                out.add(new double[]{d, nx, nz, gx, gz, cgx, cgz, alongOne, 0.0, side, beyond});
             }
         }
+    }
+
+    /** The cells read last, each with the seed and the grid it was worked out for, so another world's is not taken. */
+    private static final com.jeladastudios.ftsgeology.util.SetCache<Cell> CELLS = new com.jeladastudios.ftsgeology.util.SetCache<>(8);
+
+    private static Cell cell(long seed, int cgx, int cgz, double scale, double jitter) {
+        long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(cgx, cgz);
+        Cell c = CELLS.get(key);
+        if (c != null && c.seed == seed && c.scale == scale && c.jitter == jitter) return c;
+        c = new Cell(seed, cgx, cgz, scale, jitter);
+        CELLS.put(key, c);
+        return c;
+    }
+
+    /**
+     * The crust of the plate a column belongs to, from the seed alone: what {@link #sampleSeededEdges} says of its first
+     * boundary's own plate, without working any boundary out. For a grid that wants nothing else of it.
+     */
+    public static PlateKind seededKindAt(long seed, int blockX, int blockZ, GeologyParams params) {
+        double scale = params.plateScale(), jitter = params.plateJitter();
+        double px = blockX, pz = blockZ;
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
+            px = com.jeladastudios.ftsgeology.worldgen.relief.LargeForm.warpX(seed, blockX, blockZ);
+            pz = com.jeladastudios.ftsgeology.worldgen.relief.LargeForm.warpZ(seed, blockX, blockZ);
+        }
+        int gx = Mth.floor(px / scale), gz = Mth.floor(pz / scale);
+        int at = cell(seed, gx, gz, scale, jitter).nearest(px, pz);
+        return seededKind(seed, plateId(seed, gx + at / 5 - 2, gz + at % 5 - 2), params);
     }
 
     private static double sq(double d) {
@@ -376,12 +454,29 @@ public final class TectonicMap {
      * {@link #sample} where exactness matters, such as tracing a rupture.
      */
     public static PlateSample sampleCached(ServerLevel level, int blockX, int blockZ) {
+        // The cache is the overworld's: a map opened in the Nether was answered from it, and filled it with the
+        // Nether's plates for the overworld's chunks to be made by.
+        if (level.dimension() != net.minecraft.world.level.Level.OVERWORLD) {
+            return sample(level, (blockX & ~3) + 2, (blockZ & ~3) + 2);
+        }
         long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(blockX >> 2, blockZ >> 2);
         PlateSample hit = SAMPLE_CACHE.get(key);
         if (hit != null) return hit;
         // Sampled at the cell's centre, not where the first asker stood, so the answer does not depend on which chunk
         // generated first.
         PlateSample s = sample(level, (blockX & ~3) + 2, (blockZ & ~3) + 2);
+        SAMPLE_CACHE.put(key, s);
+        return s;
+    }
+
+    /** {@link #sampleCached(ServerLevel, int, int)} for a world that may not be made yet: one of the mod's own, by its seed. */
+    public static PlateSample sampleCached(com.jeladastudios.ftsgeology.worldgen.terrain.SiteWorld world, int blockX, int blockZ) {
+        if (world.level() != null) return sampleCached(world.level(), blockX, blockZ);
+        long key = com.jeladastudios.ftsgeology.util.ColumnCache.key(blockX >> 2, blockZ >> 2);
+        PlateSample hit = SAMPLE_CACHE.get(key);
+        if (hit != null) return hit;
+        PlateSample s = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.sampleAt(world.getSeed(),
+                GeologyParams.current(), (blockX & ~3) + 2, (blockZ & ~3) + 2);
         SAMPLE_CACHE.put(key, s);
         return s;
     }
@@ -413,7 +508,7 @@ public final class TectonicMap {
         return (cz + 0.5 + j) * scale;
     }
 
-    private static long plateId(long seed, int cx, int cz) {
+    static long plateId(long seed, int cx, int cz) {
         return hash(seed, cx, cz, 0x9E3779B9L);
     }
 
@@ -431,10 +526,21 @@ public final class TectonicMap {
 
     // === Crust type, read from the world biome source =======================
 
+    /**
+     * What a plate's crust is kept under: its own grid cell, not its id. Two plates may share an id: the hash gives one
+     * number for a cell and the cell straight across the origin wherever its two coordinates are divisible by the same
+     * power of two, a third of all cells. Kept by the id, both had the crust of whichever was asked about first, so a
+     * boundary, its volcanoes with it, could be another one after a restart. The ids stay as they are, since the plates
+     * of every world already made move by them.
+     */
+    static String kindKey(String dimension, int cx, int cz) {
+        return dimension + "@" + cx + "," + cz;
+    }
+
     private static PlateKind plateKind(ServerLevel level, long seed, int cx, int cz,
                                        double scale, double jitter) {
         long id = plateId(seed, cx, cz);
-        String key = level.dimension().location() + "@" + id;
+        String key = kindKey(level.dimension().location().toString(), cx, cz);
         PlateKind cached = KIND_CACHE.get(key);
         if (cached != null) return cached;
 
@@ -450,6 +556,14 @@ public final class TectonicMap {
      * biome source so no chunk loads. Falls back to a seed-derived split if the generator cannot answer.
      */
     private static PlateKind sampleCrust(ServerLevel level, double sx, double sz, double scale, long id) {
+        // Where the rivers are traced round the volcanoes (CONE_RIVERS) a volcano's site asks for the plates, so the
+        // plates ask for no river: sea or land is the same without them.
+        return com.jeladastudios.ftsgeology.volcano.ConeGround.on()
+                ? com.jeladastudios.ftsgeology.worldgen.terrain.GeologyBiomeSource.withoutRivers(() -> probeCrust(level, sx, sz, scale, id))
+                : probeCrust(level, sx, sz, scale, id);
+    }
+
+    private static PlateKind probeCrust(ServerLevel level, double sx, double sz, double scale, long id) {
         try {
             ServerChunkCache chunkSource = level.getChunkSource();
             Climate.Sampler sampler = chunkSource.randomState().sampler();

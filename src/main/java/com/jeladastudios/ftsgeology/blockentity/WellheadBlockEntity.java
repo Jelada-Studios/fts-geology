@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.blockentity;
 
 import com.jeladastudios.ftsgeology.registry.ModBlockEntities;
@@ -197,7 +198,10 @@ public class WellheadBlockEntity extends BlockEntity {
         double excess = gas.total() - gas.molesAt(1.2);
         if (excess <= 1e-4) return;
         var gm = com.jeladastudios.ftsgeology.gas.world.GasManager.getIfPresent(level);
-        if (gm != null && !gm.isGasTight(level.getBlockState(pos.above()), pos.above())) gm.release(pos.above(), gas.extract(excess));
+        if (gm == null) return;
+        // With no player near it would lie on the wellhead in one block: it is let go.
+        if (!gm.simulated(pos)) gas.extract(excess);
+        else if (!gm.isGasTight(level.getBlockState(pos.above()), pos.above())) gm.release(pos.above(), gas.extract(excess));
     }
 
     /** Hands the oil to whatever takes it on its four sides and its top; its foot is the well. */

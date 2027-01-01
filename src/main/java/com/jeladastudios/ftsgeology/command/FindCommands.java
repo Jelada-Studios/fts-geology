@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.command;
 
 import com.mojang.brigadier.context.CommandContext;
@@ -7,7 +8,6 @@ import com.jeladastudios.ftsgeology.tectonics.HotspotMap;
 import com.jeladastudios.ftsgeology.tectonics.PlateSample;
 import com.jeladastudios.ftsgeology.tectonics.TectonicMap;
 import net.minecraft.ChatFormatting;
-import net.minecraft.Util;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -33,9 +33,39 @@ public final class FindCommands {
      * is pure maths over the seed.
      */
     static int find(CommandContext<CommandSourceStack> ctx, String what, boolean teleport) {
+        return find(ctx, what, null, teleport);
+    }
+
+    /**
+     * As {@link #find(CommandContext, String, boolean)}, for one of Yellowstone's named places when {@code place} is set
+     * ({@link com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone#PLACES}): worked out from the site, no
+     * spiral, and told with the place's name.
+     */
+    static int find(CommandContext<CommandSourceStack> ctx, String what, String place, boolean teleport) {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
         BlockPos at = BlockPos.containing(source.getPosition());
+        // One of the listed settings only, since an unknown word spirals all the way out for nothing. A player without the
+        // full commands (PlayerFinding): no teleport; a wait between two searches and one such search at a time.
+        final boolean full = PlayerFinding.full(source);
+        if (!full && teleport || !java.util.Arrays.asList(TectonicCommands.SETTINGS).contains(what)) {
+            source.sendFailure(Component.translatable("command.fts_geology.find.unknown", what));
+            return 0;
+        }
+        // Yellowstone has an answer of its own for another dimension.
+        if (!what.equals("yellowstone") && noPlates(source, level)) return 0;
+        if (!full) {
+            Component no = PlayerFinding.begin(source);
+            if (no != null) {
+                source.sendFailure(no);
+                return 0;
+            }
+        }
+        final long started = System.nanoTime();
+        // A player's spiral gives way to a server that has fallen behind and stops when its budget is spent.
+        // An operator's has no budget, but a newer one takes its place.
+        final Spiral spiral = new Spiral(level.getServer(), full ? null : SearchBudget.seconds(PlayerFinding.workSeconds()));
+        if (full) takePlace(spiral);
 
         source.sendSuccess(() -> Component.translatable("command.fts_geology.searching_for_the_nearest_s", what)
                 .withStyle(ChatFormatting.GRAY), false);
@@ -45,23 +75,102 @@ public final class FindCommands {
         // over the seed, so it runs on a worker and only the answer comes back.
         CompletableFuture
                 .supplyAsync(() -> {
-                    Hit hit = search(level, at, what);
+                    Hit hit = place != null ? yellowstonePlace(level, at, place) : search(level, at, what, spiral);
+                    // A neck whose dikes give no dry foothold: no place to send anyone. An op is told which neck
+                    // it was (DikeLanding.none); everyone else gets the plain "none found".
+                    if (hit == null && full && what.equals("dike")
+                            && com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) {
+                        var bare = com.jeladastudios.ftsgeology.worldgen.relief.VolcanicNecks.nearest(at.getX(), at.getZ(), 9);
+                        return bare == null ? null : new Located(null, 0, null, bare, java.util.List.of());
+                    }
                     // The generator's own surface there. The chunk is usually not loaded, and reading it would give
                     // the bottom of the world or build the chunk inside the tick.
                     if (hit == null) return null;
                     var oil = what.equals("oil") ? com.jeladastudios.ftsgeology.worldgen.PetroleumFields.nearest(level, hit.x(), hit.z(), 0) : null;
-                    return new Located(hit, surfaceY(level, hit.x(), hit.z()), oil);
-                }, Util.backgroundExecutor())
+                    // A dike's footholds, the same search() went by, for the look at the blocks before a teleport.
+                    var neck = what.equals("dike") ? com.jeladastudios.ftsgeology.worldgen.relief.VolcanicNecks.nearest(at.getX(), at.getZ(), 9) : null;
+                    var holds = neck == null ? null : DikeLanding.footholds(neck);
+                    return new Located(hit, surfaceY(level, hit.x(), hit.z()), oil, neck, holds);
+                }, full ? OPERATOR_THREAD : PlayerFinding.executor())
+                .whenComplete((f, t) -> {
+                    if (!full) PlayerFinding.end(source);
+                    else OPERATOR_SEARCH.compareAndSet(spiral, null);
+                })
                 .thenAcceptAsync(found -> {
+                    if (found == null || found.hit() == null) {
+                        if (spiral.calledOff()) {
+                            source.sendFailure(Component.translatable("command.fts_geology.find.replaced", what));
+                            return;
+                        }
+                    }
                     if (found == null) {
-                        source.sendFailure(Component.translatable("command.fts_geology.no_s_found_within_about_21000_blocks_try", what));
+                        // A player's search that ran out of time says how far out it looked, roughly.
+                        if (spiral.budget != null && spiral.budget.cut()) {
+                            GeysersMod.LOGGER.info("No {} found for {} within {} blocks, stopped after {} ms", what,
+                                    source.getTextName(), spiral.budget.reached(), (System.nanoTime() - started) / 1_000_000);
+                            source.sendFailure(Component.translatable("command.fts_geology.find.cut", what,
+                                    String.valueOf(RoughBearing.rounded(spiral.budget.reached()))));
+                            return;
+                        }
+                        GeysersMod.LOGGER.info("No {} found, searched in {} ms", what, (System.nanoTime() - started) / 1_000_000);
+                        // No Yellowstone is no matter of distance: the world has none, and why, as /geology yellowstone says.
+                        // Asked from another dimension, where it is.
+                        source.sendFailure(what.equals("yellowstone")
+                                && !com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)
+                                && com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.site() != null
+                                ? Component.translatable("command.fts_geology.yellowstone.none.dimension")
+                                : what.equals("yellowstone")
+                                ? com.jeladastudios.ftsgeology.volcano.preview.YellowstoneUnrest.none()
+                                : Component.translatable("command.fts_geology.no_s_found_within_about_21000_blocks_try", what));
+                        return;
+                    }
+                    if (found.hit() == null) {
+                        DikeLanding.none(source, found.neck());
                         return;
                     }
                     Hit hit = found.hit();
+                    long ms = (System.nanoTime() - started) / 1_000_000;
                     // Also to the log, for a console over RCON, which never sees the reply.
-                    GeysersMod.LOGGER.info("Nearest {}: {} {} {}, {} blocks away", what, hit.x(), found.y(), hit.z(),
-                            hit.distance());
-                    source.sendSuccess(() -> Component.translatable("command.fts_geology.nearest_s_d_d_d_about_d_blocks_away", what, hit.x(), found.y(), hit.z(), hit.distance()).withStyle(ChatFormatting.GREEN), false);
+                    GeysersMod.LOGGER.info("Nearest {}{}: {} {} {}, {} blocks away, found in {} ms{}", what,
+                            place != null ? " " + place : hit.name() != null ? " (" + hit.name() + ")" : "", hit.x(), found.y(),
+                            hit.z(), hit.distance(), ms, full ? "" : " for " + source.getTextName() + ", told roughly");
+                    // A dike with a teleport says where the player lands, which the look at the blocks picks
+                    // (DikeLanding.request); the first foothold may not pass.
+                    boolean dikeTp = teleport && full && what.equals("dike") && found.neck() != null
+                            && !found.holds().isEmpty();
+                    if (place != null) {
+                        // One of Yellowstone's named places: told by its name, not as "the nearest" of a kind.
+                        Component name = Component.translatable("yellowstone_place.fts_geology." + place);
+                        if (full) source.sendSuccess(() -> Component.translatable("command.fts_geology.find.yellowstone_place",
+                                name, hit.x(), found.y(), hit.z(), hit.distance()).withStyle(ChatFormatting.GREEN), false);
+                        else source.sendSuccess(() -> PlayerFinding.answer("command.fts_geology.find", name,
+                                hit.x() - at.getX(), hit.z() - at.getZ()), false);
+                    } else if (full && !dikeTp) source.sendSuccess(() -> Component.translatable("command.fts_geology.nearest_s_d_d_d_about_d_blocks_away", what, hit.x(), found.y(), hit.z(), hit.distance()).withStyle(ChatFormatting.GREEN), false);
+                    else if (!full) source.sendSuccess(() -> PlayerFinding.answer("command.fts_geology.find", what,
+                            hit.x() - at.getX(), hit.z() - at.getZ()), false);
+                    // The hotspot found is Yellowstone's: said so (YellowstoneHotspot).
+                    if (YELLOWSTONE.equals(hit.name())) source.sendSuccess(() -> Component.translatable(
+                            "command.fts_geology.find.hotspot_yellowstone").withStyle(ChatFormatting.LIGHT_PURPLE), false);
+                    // A neck's height and its dikes: the coordinates are its middle, the height the plain's round it.
+                    if (what.equals("neck") && full) {
+                        var n = com.jeladastudios.ftsgeology.worldgen.relief.VolcanicNecks.nearest(hit.x(), hit.z(), 0);
+                        if (n != null) source.sendSuccess(() -> Component.translatable("command.fts_geology.find.neck",
+                                n.shape().height(), n.top(), n.shape().dikes().length, n.shape().radius() * 2)
+                                .withStyle(ChatFormatting.GREEN), false);
+                    }
+                    // The dike it stands by: how long, from which neck, and whether a wall or a low ridge. With a
+                    // teleport the blocks are looked at first (DikeLanding), and the line comes with the landing.
+                    if (what.equals("dike") && full && found.neck() != null) {
+                        if (found.holds().isEmpty()) {
+                            DikeLanding.none(source, found.neck());
+                            return;
+                        }
+                        if (teleport) {
+                            DikeLanding.request(source, level, found.neck(), found.holds(), at.getX(), at.getZ());
+                            return;
+                        }
+                        source.sendSuccess(() -> DikeLanding.line(found.neck(), found.holds().get(0)), false);
+                    }
                     // Where the oil is, under that crest: the height the coordinates give is the ground's, and a well
                     // taken down to the bottom of the world from there went past it.
                     var f = found.oil();
@@ -72,7 +181,8 @@ public final class FindCommands {
                                 f.crest()).withStyle(ChatFormatting.GREEN), false);
                     }
                     // A named mountain's own fault: which, and where it passes nearest the summit.
-                    var fault = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.nearest(level, what);
+                    // Its coordinates are the operators' only.
+                    var fault = full ? com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.nearest(level, what) : null;
                     if (fault != null) {
                         GeysersMod.LOGGER.info("{} fault: {} at {} {}, {} blocks from the summit", what, fault.name(),
                                 fault.x(), fault.z(), fault.distance());
@@ -80,7 +190,7 @@ public final class FindCommands {
                                 Component.translatable("landmark_fault.fts_geology." + what), fault.distance(), fault.x(),
                                 fault.z()).withStyle(ChatFormatting.GOLD), false);
                     }
-                    if (teleport) SiteTeleport.request(source, level, hit.x(), hit.z());
+                    if (teleport && full) SiteTeleport.request(source, level, hit.x(), hit.z());
                 }, level.getServer())
                 .exceptionally(t -> {
                     source.sendFailure(Component.translatable("command.fts_geology.search_failed_s", t));
@@ -89,11 +199,63 @@ public final class FindCommands {
         return 1;
     }
 
-    /** A located setting: where it is and roughly how far away. */
-    record Hit(int x, int z, int distance) {}
+    /**
+     * The thread an operator's {@code /geology find} runs on (round 406): one, a daemon, at the lowest priority. It ran on
+     * the game's own workers, which build the chunks: a search that finds nothing takes minutes, and each one asked for
+     * meanwhile held another of them. Not the players' thread, which one such search would keep from them.
+     */
+    private static final java.util.concurrent.ExecutorService OPERATOR_THREAD =
+            java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "FTs Geology operator search");
+                t.setDaemon(true);
+                t.setPriority(Thread.MIN_PRIORITY);
+                return t;
+            });
 
-    /** A located setting and the generator's surface height there; for an oil field, the field. */
-    record Located(Hit hit, int y, com.jeladastudios.ftsgeology.worldgen.PetroleumFields.Field oil) {}
+    /** The operator's search running or waiting to run; a newer one calls it off. */
+    private static final java.util.concurrent.atomic.AtomicReference<Spiral> OPERATOR_SEARCH =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    /** Puts an operator's search in the place of the last one, which stops; null only stops the last one. */
+    private static void takePlace(Spiral mine) {
+        Spiral before = OPERATOR_SEARCH.getAndSet(mine);
+        if (before != null) before.callOff();
+    }
+
+    /**
+     * Refuses a search asked in a dimension without plates: the relief world's volcanoes, necks and settings are the
+     * overworld's, and their places there were given, and players set down at them, in the End's void.
+     */
+    private static boolean noPlates(CommandSourceStack source, ServerLevel level) {
+        if (com.jeladastudios.ftsgeology.quake.Earthquake.hasPlates(level)) return false;
+        source.sendFailure(Component.translatable("command.fts_geology.find.dimension"));
+        return true;
+    }
+
+    /** A located setting: where it is and roughly how far away; {@code name} a named one's, such as {@link #YELLOWSTONE}, or null. */
+    record Hit(int x, int z, int distance, String name) {
+        Hit(int x, int z, int distance) {
+            this(x, z, distance, null);
+        }
+    }
+
+    /** The name a hotspot found at Yellowstone's caldera carries. */
+    static final String YELLOWSTONE = "yellowstone";
+
+    /** One of Yellowstone's named places, from the site alone; null with no site or in another dimension. Pure arithmetic over the seed. */
+    static Hit yellowstonePlace(ServerLevel level, BlockPos at, String place) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) return null;
+        int[] p = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.place(place);
+        return p == null ? null : new Hit(p[0], p[1], (int) Math.round(Math.hypot(p[0] - at.getX(), p[1] - at.getZ())));
+    }
+
+    /**
+     * A located setting and the generator's surface height there; for an oil field, the field; for a dike, its neck and
+     * the footholds by its dikes (DikeLanding), the likeliest first.
+     */
+    record Located(Hit hit, int y, com.jeladastudios.ftsgeology.worldgen.PetroleumFields.Field oil,
+                   com.jeladastudios.ftsgeology.worldgen.relief.VolcanicNecks.Site neck,
+                   java.util.List<com.jeladastudios.ftsgeology.worldgen.relief.NeckShape.Foothold> holds) {}
 
     /** The generator's surface at a column, without loading or building its chunk. Safe off the server thread. */
     static int surfaceY(ServerLevel level, int x, int z) {
@@ -102,14 +264,62 @@ public final class FindCommands {
                 level.getChunkSource().randomState());
     }
 
+    /**
+     * A player's spiral (round 352): before each of its points it may wait for a server that has fallen behind
+     * ({@link ServerPace}), and it stops once its {@link SearchBudget} is spent or the server shuts down, noting how far out
+     * it had looked all the way round. An operator's spiral has no budget and does not wait: it stops with the server, or
+     * when a newer operator's search takes its place.
+     */
+    static final class Spiral {
+        /** A look at the server's pace every so many points: a point costs a millisecond or two at the most. */
+        private static final int PACE_EVERY = 32;
+
+        private final MinecraftServer server;
+        final SearchBudget budget;
+        private final ServerPace pace = new ServerPace();
+        private int points;
+        private volatile boolean off;
+
+        /** Calls the search off: it stops at its next point. */
+        void callOff() {
+            off = true;
+        }
+
+        boolean calledOff() {
+            return off;
+        }
+
+        Spiral(MinecraftServer server, SearchBudget budget) {
+            this.server = server;
+            this.budget = budget;
+        }
+
+        /** Before a point {@code done} blocks out of a full ring already looked at: whether to stop here. */
+        boolean stop(int done) {
+            if (budget == null) return off || !server.isRunning();
+            if (++points % PACE_EVERY == 0) budget.waited(pace.pace(server, () -> !server.isRunning()));
+            if (!server.isRunning() || budget.spent()) {
+                budget.reached(done);
+                return true;
+            }
+            return false;
+        }
+    }
+
+    /** Whether a spiral stops before a point: a player's when its budget is spent, any when the server shuts down. */
+    private static boolean stop(ServerLevel level, Spiral spiral, int done, int i) {
+        if (spiral != null) return spiral.stop(done);
+        return i == 0 && !level.getServer().isRunning();
+    }
+
     /** Spirals outward looking for the requested setting. Pure maths - runs off the server thread. */
-    static Hit search(ServerLevel level, BlockPos at, String what) {
+    static Hit search(ServerLevel level, BlockPos at, String what, Spiral spiral) {
         // A lava tube is a point on a seeded grid, not a setting to spiral for: the nearest start is worked out directly.
         if (what.equals("tube")) {
             int[] s = com.jeladastudios.ftsgeology.worldgen.LavaTubes.nearestStart(level, at.getX(), at.getZ());
             return s == null ? null : new Hit(s[0], s[1], (int) Math.round(Math.hypot(s[0] - at.getX(), s[1] - at.getZ())));
         }
-        if (what.equals("valley")) return searchValley(level, at);
+        if (what.equals("valley")) return searchValley(level, at, spiral);
         // An oil field is a dome on a seeded grid: the nearest crest is worked out directly.
         if (what.equals("oil")) {
             var f = com.jeladastudios.ftsgeology.worldgen.PetroleumFields.nearest(level, at.getX(), at.getZ(), 8000);
@@ -154,11 +364,32 @@ public final class FindCommands {
         }
         // The nearest pocket of Yellowstone's hot ground, for a test: none outside its caldera.
         if (what.equals("hotcrust")) {
+            if (!com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) return null;
             int[] p = com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.nearest(level, at.getX(), at.getZ(), 40);
             return p == null ? null : new Hit(p[0], p[1], (int) Math.round(Math.hypot(p[0] - at.getX(), p[1] - at.getZ())));
         }
-        // Yellowstone: one to a relief world, at its seed's place.
+        // An old volcano's neck with its dikes (DIKES): one at most to a cell of the relief world, from the seed.
+        if (what.equals("neck")) {
+            // The relief world's own, wherever the player stands: asked in the Nether, its places were given there.
+            if (!com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) return null;
+            var n = com.jeladastudios.ftsgeology.worldgen.relief.VolcanicNecks.nearest(at.getX(), at.getZ(), 9);
+            return n == null ? null : new Hit(n.x(), n.z(), (int) Math.round(Math.hypot(n.x() - at.getX(), n.z() - at.getZ())));
+        }
+        // Its dikes: the nearest neck's, at the foot of the likeliest standing stretch clear of the water, so the player
+        // stands by the wall and not on the plug or in a river (DikeLanding). Dikes run out only from necks.
+        if (what.equals("dike")) {
+            if (!com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) return null;
+            var n = com.jeladastudios.ftsgeology.worldgen.relief.VolcanicNecks.nearest(at.getX(), at.getZ(), 9);
+            if (n == null) return null;
+            var holds = DikeLanding.footholds(n);
+            // No dry foothold: no answer, rather than the neck's middle, the plug the footholds keep players off.
+            if (holds.isEmpty()) return null;
+            int[] p = {holds.get(0).footX(), holds.get(0).footZ()};
+            return new Hit(p[0], p[1], (int) Math.round(Math.hypot(p[0] - at.getX(), p[1] - at.getZ())));
+        }
+        // Yellowstone: one to a relief world, at its seed's place; not to its other dimensions.
         if (what.equals("yellowstone")) {
+            if (!com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) return null;
             var y = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.site();
             return y == null ? null : new Hit(y.x(), y.z(), (int) Math.round(Math.hypot(y.x() - at.getX(), y.z() - at.getZ())));
         }
@@ -176,18 +407,28 @@ public final class FindCommands {
             int x = peak != null ? peak.summitX() : site.x(), z = peak != null ? peak.summitZ() : site.z();
             return new Hit(x, z, (int) Math.round(Math.hypot(x - at.getX(), z - at.getZ())));
         }
+        // Yellowstone is a hotspot too, though no cell of the plume grid: its caldera's middle is taken once the spiral
+        // has come out as far as it without a plume (YellowstoneHotspot).
+        Hit yellowstone = null;
+        if (what.equals("hotspot")) {
+            int[] c = com.jeladastudios.ftsgeology.tectonics.YellowstoneHotspot.centre(level);
+            if (c != null) yellowstone = new Hit(c[0], c[1],
+                    (int) Math.round(Math.hypot(c[0] - at.getX(), c[1] - at.getZ())), YELLOWSTONE);
+        }
         int step = 96;
         int maxRings = 220;                 // reaches out about 21k blocks
         for (int ring = 1; ring <= maxRings; ring++) {
             int r = ring * step;
+            if (yellowstone != null && yellowstone.distance() <= r) return yellowstone;
             for (int i = 0; i < ring * 8; i++) {
+                if (stop(level, spiral, r - step, i)) return null;
                 double ang = (Math.PI * 2 * i) / (ring * 8);
                 int x = at.getX() + (int) Math.round(Math.cos(ang) * r);
                 int z = at.getZ() + (int) Math.round(Math.sin(ang) * r);
                 if (matches(level, x, z, what)) return new Hit(x, z, r);
             }
         }
-        return null;
+        return yellowstone;
     }
 
     /**
@@ -197,13 +438,15 @@ public final class FindCommands {
      * grid cuts on the skew. It is a valley when both flanks stand {@code VALLEY_FLANK} blocks over the floor at
      * {@code VALLEY_REACH}; the nearest ring with a valley on it is taken, and the deepest valley on that ring.
      */
-    static Hit searchValley(ServerLevel level, BlockPos at) {
+    static Hit searchValley(ServerLevel level, BlockPos at, Spiral spiral) {
         int step = 96, maxRings = 220;
         Hit best = null;
         int bestDepth = 0;
         for (int ring = 1; ring <= maxRings && best == null; ring++) {
             int r = ring * step;
             for (int i = 0; i < ring * 8; i++) {
+                // A valley found on this ring already is kept: the deepest of those looked at so far.
+                if (stop(level, spiral, r - step, i)) return best;
                 double ang = (Math.PI * 2 * i) / (ring * 8);
                 int x = at.getX() + (int) Math.round(Math.cos(ang) * r);
                 int z = at.getZ() + (int) Math.round(Math.sin(ang) * r);
@@ -255,7 +498,8 @@ public final class FindCommands {
     /** Ground this far below the floor both ways along the line makes it a saddle, not a valley. */
     private static final int SADDLE_DROP = 4;
 
-    static boolean matches(ServerLevel level, int x, int z, String what) {
+    /** Whether a column is the setting asked for, as find's spiral tests it (also the relief world's start place). */
+    public static boolean matches(ServerLevel level, int x, int z, String what) {
         if (what.equals("hotspot")) {
             return HotspotMap.sample(level, x, z).strength() > 0.35;
         }
@@ -333,20 +577,45 @@ public final class FindCommands {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
         BlockPos at = BlockPos.containing(source.getPosition());
+        if (noPlates(source, level)) return 0;
         final int rings = 8;
+        // A player without the full commands (PlayerFinding): no teleport, a wait between two searches, and never
+        // while another volcano search runs, which theirs would call off.
+        final boolean full = PlayerFinding.full(source);
+        if (!full) {
+            if (teleport) return 0;
+            if (FIELD_SEARCH.get() != null) {
+                source.sendFailure(Component.translatable("command.fts_geology.find.busy"));
+                return 0;
+            }
+            Component no = PlayerFinding.begin(source);
+            if (no != null) {
+                source.sendFailure(no);
+                return 0;
+            }
+        }
+        FieldSearch mine = new FieldSearch(source, level, rings);
+        if (full) {
+            // One search at a time: a new one calls the last off, whose cells worked out so far stay known.
+            FieldSearch before = FIELD_SEARCH.getAndSet(mine);
+            if (before != null) before.stop();
+        } else if (!FIELD_SEARCH.compareAndSet(null, mine)) {
+            PlayerFinding.cancel(source);
+            source.sendFailure(Component.translatable("command.fts_geology.find.busy"));
+            return 0;
+        }
         source.sendSuccess(() -> Component.translatable("command.fts_geology.field.searching")
                 .withStyle(ChatFormatting.GRAY), false);
-        // One search at a time: a new one calls the last off, whose cells worked out so far stay known.
-        FieldSearch mine = new FieldSearch(source, level, rings);
-        FieldSearch before = FIELD_SEARCH.getAndSet(mine);
-        if (before != null) before.stop();
         long started = System.nanoTime();
         // A cell is worked out from the generator's own terrain the first time it is asked about,
         // which is slow; like find, it runs off the server thread and only the answer comes back.
         CompletableFuture
                 .supplyAsync(() -> VolcanoField.nearest(level, at.getX(), at.getZ(), rings, only, onlySetting, onlyActivity, mine),
                         FIELD_THREAD)
-                .whenComplete((f, t) -> FIELD_SEARCH.compareAndSet(mine, null))
+                .whenComplete((f, t) -> {
+                    FIELD_SEARCH.compareAndSet(mine, null);
+                    if (!full) PlayerFinding.end(source);
+                })
                 .thenAcceptAsync(found -> {
                     if (found == null) return;   // called off, and told so
                     long ms = (System.nanoTime() - started) / 1_000_000;
@@ -366,18 +635,24 @@ public final class FindCommands {
                     if (found.site() == null) {
                         source.sendFailure(Component.translatable("command.fts_geology.field.none",
                                 rings * VolcanoField.cell()));
-                        source.sendSuccess(() -> refusedLine, false);
+                        if (full) source.sendSuccess(() -> refusedLine, false);
                         return;
                     }
                     VolcanoField.Site s = found.site();
                     int distance = (int) Math.round(Math.hypot(s.x() - at.getX(), s.z() - at.getZ()));
                     // Also to the log: the reply arrives after the command has returned, which a
                     // console connected over RCON never sees.
-                    GeysersMod.LOGGER.info("Nearest large volcano: {} at {} {} base {} summit {} reach {}, {} blocks away, {} in the search {}, setting {} {}, {}, activity on land and live islands {}",
+                    GeysersMod.LOGGER.info("Nearest large volcano: {} at {} {} base {} summit {} reach {}, {} blocks away, {} in the search {}, setting {} {}, {}, activity on land and live islands {}{}",
                             s.type(), s.x(), s.z(), s.baseY(), s.summitY(), s.reach(), distance, found.count(),
                             java.util.Arrays.toString(found.byType()), s.setting(),
                             java.util.Arrays.toString(found.bySetting()), s.activity(),
-                            java.util.Arrays.toString(found.byActivity()));
+                            java.util.Arrays.toString(found.byActivity()),
+                            full ? "" : ", for " + source.getTextName() + ", told roughly");
+                    if (!full) {
+                        source.sendSuccess(() -> PlayerFinding.answer("command.fts_geology.field", kindName(s),
+                                s.x() - at.getX(), s.z() - at.getZ()), false);
+                        return;
+                    }
                     source.sendSuccess(() -> Component.translatable("command.fts_geology.field.found",
                             kindName(s), s.x(), s.z(),
                             s.baseY(), s.summitY(), distance, found.count()).withStyle(ChatFormatting.GREEN), false);
@@ -390,6 +665,152 @@ public final class FindCommands {
                     return null;
                 });
         return 1;
+    }
+
+    /** How many slot cells out {@code /geology find volcano} looks: 8 rings, about 12 km. */
+    static final int SLOT_RINGS = 8;
+
+    /**
+     * {@code /geology find volcano [active|dormant|extinct|any] [tp]}: the nearest small composite volcano, from the
+     * seeded slots ({@link com.jeladastudios.ftsgeology.volcano.CompositeSlots}) in rings round the player and the
+     * record of what stood in each once its chunk generated ({@link com.jeladastudios.ftsgeology.volcano.SmallVolcanoes}).
+     * No block is read. A slot the record knows answers for itself, and one where no cone could stand is passed over;
+     * one it does not know yet is told as a slot that may hold a cone, with the activity its die rolled. Players get the
+     * rough answer and no teleport, as with the other searches (PlayerFinding).
+     */
+    static int findVolcano(CommandContext<CommandSourceStack> ctx, String filter, boolean teleport) {
+        final com.jeladastudios.ftsgeology.volcano.VolcanoActivity want = filter == null ? null : switch (filter) {
+            case "active" -> com.jeladastudios.ftsgeology.volcano.VolcanoActivity.ACTIVE;
+            case "dormant" -> com.jeladastudios.ftsgeology.volcano.VolcanoActivity.DORMANT;
+            case "extinct" -> com.jeladastudios.ftsgeology.volcano.VolcanoActivity.EXTINCT;
+            default -> null;
+        };
+        CommandSourceStack source = ctx.getSource();
+        ServerLevel level = source.getLevel();
+        BlockPos at = BlockPos.containing(source.getPosition());
+        if (noPlates(source, level)) return 0;
+        // The slots stand only where slotVolcano lays them (SurfaceFeatures): the relief world made with VOLC_FIELDS.
+        if (!com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.VOLC_FIELDS)
+                || com.jeladastudios.ftsgeology.config.GeyserConfig.VOLCANO_SPAWN_CHANCE.get() <= 0) {
+            source.sendFailure(Component.translatable("command.fts_geology.find_volcano.off"));
+            return 0;
+        }
+        final boolean full = PlayerFinding.full(source);
+        if (!full) {
+            if (teleport) return 0;
+            Component no = PlayerFinding.begin(source);
+            if (no != null) {
+                source.sendFailure(no);
+                return 0;
+            }
+        }
+        final Component what = Component.translatable("command.fts_geology.find_volcano.what."
+                + (want == null ? "any" : want.name().toLowerCase(Locale.ROOT)));
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.searching_for_the_nearest_s", what)
+                .withStyle(ChatFormatting.GRAY), false);
+        // Taken here, on the server thread; read from the search's thread (its map is a concurrent one).
+        final com.jeladastudios.ftsgeology.volcano.SmallVolcanoes kept = com.jeladastudios.ftsgeology.volcano.SmallVolcanoes.of(level);
+        // With retrogenEnabled off no slot is ever built: only what stands already is named.
+        final boolean building = com.jeladastudios.ftsgeology.config.GeyserConfig.RETROGEN_ENABLED.get();
+        final long seed = level.getSeed();
+        // The heat slotVolcano asks, the same way.
+        final com.jeladastudios.ftsgeology.volcano.CompositeSlots.Fit heat =
+                com.jeladastudios.ftsgeology.config.GeyserConfig.TECTONIC_PLACEMENT.get()
+                        ? (x, z) -> com.jeladastudios.ftsgeology.tectonics.GeothermalSuitability.at(level, x, z).volcano()
+                        : (x, z) -> 1.0;
+        final long started = System.nanoTime();
+        if (full) takePlace(null);
+        CompletableFuture
+                .supplyAsync(() -> withSeat(level, kept, com.jeladastudios.ftsgeology.volcano.CompositeSlots.nearest(seed, at.getX(), at.getZ(),
+                        SLOT_RINGS, (cx, cz) -> {
+                            var cone = kept.get(cx, cz);
+                            if (cone != null) return cone.built()
+                                    && com.jeladastudios.ftsgeology.volcano.CompositeSlots.wanted(want, cone.activity());
+                            return building && com.jeladastudios.ftsgeology.volcano.CompositeSlots.wanted(want,
+                                    com.jeladastudios.ftsgeology.volcano.CompositeSlots.activity(seed, cx, cz))
+                                    && com.jeladastudios.ftsgeology.volcano.CompositeSlots.kept(seed, cx, cz, heat);
+                        })), full ? OPERATOR_THREAD : PlayerFinding.executor())
+                .whenComplete((f, t) -> {
+                    if (!full) PlayerFinding.end(source);
+                })
+                .thenAcceptAsync(cell -> {
+                    long ms = (System.nanoTime() - started) / 1_000_000;
+                    int[] counts = kept.counts();
+                    if (cell == null) {
+                        GeysersMod.LOGGER.info("No small volcano slot ({}) within {} rings of {} {}, {} ms; record {} slots, {} built",
+                                filter, SLOT_RINGS, at.getX(), at.getZ(), ms, counts[0], counts[1]);
+                        if (!building) {
+                            source.sendFailure(Component.translatable("command.fts_geology.find_volcano.not_building", what));
+                            return;
+                        }
+                        source.sendFailure(Component.translatable("command.fts_geology.find_volcano.none", what,
+                                String.valueOf(SLOT_RINGS * com.jeladastudios.ftsgeology.volcano.CompositeSlots.SLOT_CELL),
+                                String.valueOf(com.jeladastudios.ftsgeology.volcano.CompositeSlots.SLOT_CELL)));
+                        return;
+                    }
+                    var cone = kept.get(cell[0], cell[1]);
+                    int x = cone != null ? cone.x() : cell[2], z = cone != null ? cone.z() : cell[3];
+                    int distance = (int) Math.round(Math.hypot(x - at.getX(), z - at.getZ()));
+                    var rolled = cone != null ? cone.activity()
+                            : com.jeladastudios.ftsgeology.volcano.CompositeSlots.activity(seed, cell[0], cell[1]);
+                    // Also to the log, for a console over RCON, which never sees the reply.
+                    GeysersMod.LOGGER.info("Nearest small volcano slot ({}): cell {} {}, {} at {} {}{}, {} blocks away, {} ms; record {} slots, {} built{}",
+                            filter, cell[0], cell[1], cone != null ? "built " + cone.activity() + " " + cone.type()
+                                    : "not recorded, rolled " + rolled, x, z, cone != null ? " summit " + cone.summitY() : "",
+                            distance, ms, counts[0], counts[1], full ? "" : ", for " + source.getTextName() + ", told roughly");
+                    Component kind = cone != null ? smallKind(cone.type(), cone.activity())
+                            : Component.translatable("command.fts_geology.find_volcano.what." + rolled.name().toLowerCase(Locale.ROOT));
+                    if (!full) {
+                        source.sendSuccess(() -> PlayerFinding.answer("command.fts_geology.find", kind,
+                                x - at.getX(), z - at.getZ()), false);
+                        return;
+                    }
+                    if (cone != null) {
+                        source.sendSuccess(() -> Component.translatable("command.fts_geology.find_volcano.built", kind,
+                                x, z, cone.summitY(), cone.magnitude(), distance).withStyle(ChatFormatting.GREEN), false);
+                    } else {
+                        source.sendSuccess(() -> Component.translatable("command.fts_geology.find_volcano.unbuilt", kind,
+                                x, z, distance).withStyle(ChatFormatting.YELLOW), false);
+                        if (rolled != com.jeladastudios.ftsgeology.volcano.VolcanoActivity.ACTIVE) {
+                            source.sendSuccess(() -> Component.translatable("command.fts_geology.find_volcano.strato_only")
+                                    .withStyle(ChatFormatting.GRAY), false);
+                        }
+                    }
+                    source.sendSuccess(() -> Component.translatable("command.fts_geology.find_volcano.record",
+                            counts[0], counts[1]).withStyle(ChatFormatting.GRAY), false);
+                    // Beside the summit rather than on it: an unbuilt slot's cone is raised once its chunk generates.
+                    if (teleport) SiteTeleport.request(source, level, x + SLOT_TP_OFFSET, z);
+                }, level.getServer())
+                .exceptionally(t -> {
+                    source.sendFailure(Component.translatable("command.fts_geology.search_failed_s", t));
+                    return null;
+                });
+        return 1;
+    }
+
+    /**
+     * A slot cell found, with the place its cone will stand at if its chunk is not made yet: the slot's point, or its seat
+     * off the rivers (CONE_RIVERS, SurfaceFeatures.slotSeat). On the search's thread, as it may wait for the rivers there.
+     */
+    private static int[] withSeat(ServerLevel level, com.jeladastudios.ftsgeology.volcano.SmallVolcanoes kept, int[] cell) {
+        if (cell == null) return null;
+        int[] at = kept.get(cell[0], cell[1]) == null && com.jeladastudios.ftsgeology.volcano.ConeGround.on()
+                ? com.jeladastudios.ftsgeology.worldgen.SurfaceFeatures.slotSeat(level, cell[0], cell[1])
+                : com.jeladastudios.ftsgeology.volcano.CompositeSlots.slot(level.getSeed(), cell[0], cell[1]);
+        return new int[] {cell[0], cell[1], at[0], at[1]};
+    }
+
+    /** How far east of a small volcano's summit {@code find volcano tp} sets the player down, in blocks. */
+    static final int SLOT_TP_OFFSET = 32;
+
+    /** A small cone's kind for chat: its shape, and how alive it is when not active. */
+    static Component smallKind(VolcanoType type, com.jeladastudios.ftsgeology.volcano.VolcanoActivity activity) {
+        Component kind = Component.translatable("volcano.fts_geology.kind." + type.name().toLowerCase(Locale.ROOT));
+        return activity != com.jeladastudios.ftsgeology.volcano.VolcanoActivity.ACTIVE
+                ? Component.translatable("volcano.fts_geology.activity." + activity.name().toLowerCase(Locale.ROOT), kind)
+                : kind;
     }
 
     /** The volcano search running now, if any. */
@@ -441,39 +862,15 @@ public final class FindCommands {
         /**
          * Before each cell and each of its probes: while the server has fallen behind, or has not ticked for a while --
          * held up in a tick, waiting for a chunk the generator's workers have not finished -- the search waits, at most
-         * so long at a time, and the workers have the processor. Costs nothing while the server keeps time.
+         * so long at a time, and the workers have the processor ({@link ServerPace}). Costs nothing while the server
+         * keeps time.
          */
         @Override
         public void pace() {
-            MinecraftServer server = level.getServer();
-            for (long waited = 0; waited < PACE_MOST_MS && !stopped(); waited += PACE_MS) {
-                int tick = server.getTickCount();
-                long now = System.nanoTime();
-                if (tick != seenTick) {
-                    seenTick = tick;
-                    seenAt = now;
-                }
-                boolean stuck = now - seenAt > STUCK_NS;
-                if (!stuck && server.getAverageTickTime() <= BEHIND_MS) return;
-                try {
-                    Thread.sleep(PACE_MS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-            }
+            pace.pace(level.getServer(), this::stopped);
         }
 
-        /** The last tick count seen, and when it was first seen (nanos). */
-        private volatile int seenTick = -1;
-        private volatile long seenAt;
-
-        /**
-         * Over this many ms a tick on average the server is behind; with no new tick for this long it is held up in one;
-         * how long a wait lasts before a look; the most a wait lasts.
-         */
-        private static final float BEHIND_MS = 45f;
-        private static final long STUCK_NS = 150_000_000L, PACE_MS = 100, PACE_MOST_MS = 30_000;
+        private final ServerPace pace = new ServerPace();
 
         @Override
         public void ring(int done, int of) {
@@ -527,7 +924,7 @@ public final class FindCommands {
                     double d = Math.hypot(x - s.x(), z - s.z());
                     // The summit, its vents and chimneys are cut live and are meant to be steep.
                     if (d > s.edificeReach() || d < 80) continue;
-                    if (!level.hasChunk(x >> 4, z >> 4)) continue;
+                    if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) continue;
                     int here = com.jeladastudios.ftsgeology.worldgen.TerrainProbe.groundY(level, x, z);
                     if (here == Integer.MIN_VALUE) continue;
                     digest = digest * 0x100000001B3L ^ (x * 73856093L ^ z * 19349663L ^ here);
@@ -563,7 +960,7 @@ public final class FindCommands {
 
     /** Counts one neighbouring pair into {@code into}; returns the step, or -1 if there was none to measure. */
     static int seam(ServerLevel level, int x, int z, int here, long[] into) {
-        if (!level.hasChunk(x >> 4, z >> 4)) return -1;
+        if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) return -1;
         int there = com.jeladastudios.ftsgeology.worldgen.TerrainProbe.groundY(level, x, z);
         if (there == Integer.MIN_VALUE) return -1;
         int step = Math.abs(there - here);

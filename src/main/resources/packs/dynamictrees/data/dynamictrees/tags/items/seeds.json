@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    "fts_geology:cedar_seed",
+    "fts_geology:sequoia_seed",
+    "fts_geology:plane_seed",
+    "fts_geology:stone_pine_seed",
+    "fts_geology:baobab_seed",
+    "fts_geology:larch_seed",
+    "fts_geology:aspen_seed",
+    "fts_geology:maple_seed"
+  ]
+}

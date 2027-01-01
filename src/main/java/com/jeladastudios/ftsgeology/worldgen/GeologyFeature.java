@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -52,6 +53,17 @@ public class GeologyFeature extends Feature<NoneFeatureConfiguration> {
         int placed = 0, ore = 0;
         try {
             if (!GeyserConfig.GEOLOGY_AT_GENERATION.get()) return false;
+            // Yellowstone's ash beds (ASH_BEDS) first, in the plain country rock: the ore bodies, tubes, karst,
+            // structures, geodes and features that come after are written over them, not turned (the mod's own ore bodies
+            // take them as host rock, OreGenesis.isOreHost; the game's and other mods' ore features do not, as the beds
+            // are not in stone_ore_replaceables). A large volcano's beds come with its mountain (VolcanoFieldFeature).
+            long ta = System.nanoTime();
+            try {
+                com.jeladastudios.ftsgeology.worldgen.relief.AshBeds.layYellowstone(level, cp);
+            } catch (RuntimeException e) {
+                GeysersMod.LOGGER.warn("Ash beds failed for chunk {}: {}", cp, e.toString());
+            }
+            GenCost.add(GenCost.ASH, System.nanoTime() - ta);
             long t0 = System.nanoTime();
             DeepStructure.Report report = new DeepStructure.Report();
             // In the mod's own world type the rock went down with the ground (LithologyRule); this is for worlds made
@@ -64,21 +76,27 @@ public class GeologyFeature extends Feature<NoneFeatureConfiguration> {
             // The seed retrogen uses, so a ridge comes out the same whichever path built it.
             RandomSource rng = RandomSource.create(
                     level.getSeed() ^ (((long) cp.x) << 32 | (cp.z & 0xFFFFFFFFL)));
-            OceanicRidge.generate(level, cp, rng);
+            // From here each part by itself: a chunk whose sinkholes were cut and whose caves then failed was done again
+            // from the start, its sinkholes cut twice as deep.
+            RetrogenHandler.part(cp, "sea ridge", () -> OceanicRidge.generate(level, cp, rng));
             long t2 = System.nanoTime();
-            ore = OreGenesis.generate(level, cp);
+            int[] n = new int[2];
+            RetrogenHandler.part(cp, "ores", () -> n[1] += OreGenesis.generate(level, cp));
             long t3 = System.nanoTime();
-            placed += LavaTubes.generate(level, cp);
+            RetrogenHandler.part(cp, "lava tubes", () -> n[0] += LavaTubes.generate(level, cp));
             long t4 = System.nanoTime();
             // Karst: the sinkholes, cut before the plants that grow on their floors; and after the river water, the caves
             // sunk rivers run in, whose swallow holes take the river's water in where it reaches them.
-            placed += Dolines.generate(level, cp);
-            RiverWater.generate(level, cp);
-            placed += KarstCaves.generate(level, cp);
+            RetrogenHandler.part(cp, "sinkholes", () -> n[0] += Dolines.generate(level, cp));
+            RetrogenHandler.part(cp, "river water", () -> RiverWater.generate(level, cp));
+            RetrogenHandler.part(cp, "karst caves", () -> n[0] += KarstCaves.generate(level, cp));
             // After the river water, so pieces of a body can lie in the streams' beds.
-            ore += OreOutcrops.generate(level, cp);
+            RetrogenHandler.part(cp, "ore outcrops", () -> n[1] += OreOutcrops.generate(level, cp));
             // The caves under Yellowstone's caldera, dressed by their heat once every cave of the chunk is cut.
-            placed += com.jeladastudios.ftsgeology.worldgen.relief.CalderaCaves.generate(level, cp);
+            RetrogenHandler.part(cp, "caldera caves",
+                    () -> n[0] += com.jeladastudios.ftsgeology.worldgen.relief.CalderaCaves.generate(level, cp));
+            placed += n[0];
+            ore = n[1];
             long t5 = System.nanoTime();
             GenCost.add(GenCost.DEEP, t1 - t0);
             GenCost.add(GenCost.RIDGE, t2 - t1);

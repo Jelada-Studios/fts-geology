@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
@@ -23,7 +24,9 @@ import net.minecraftforge.event.entity.SpawnPlacementRegisterEvent;
  *
  * <p>Forge lets a mod widen a rule rather than replace it, so vanilla's answer stands everywhere it used to and this
  * one only adds the mod's own water. Which fish may appear in a given river is still the biome's business: the
- * channel carries {@code minecraft:river}, and that biome asks for salmon.</p>
+ * channel carries {@code minecraft:river}, and that biome asks for salmon; in a world made since CLIMATE_RIVERS with a
+ * mod's rivers in the climate (Climate Rivers), the climate's own river, which asks for its own fish. The rule here
+ * reads the block, not the biome, so it holds in any of them.</p>
  */
 public final class RiverSpawns {
 

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.blockentity;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -9,6 +10,7 @@ import com.jeladastudios.ftsgeology.registry.ModBlockEntities;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.worldgen.HotSpringShape;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -88,6 +90,8 @@ public class SpringSourceBlockEntity extends BlockEntity {
 
     /** Set when the outlet came out at the waterline, where no pool can be held. */
     private boolean dormant;
+    /** What the players were last told of that. Not saved. */
+    private boolean coldTold;
 
     /** The pool this spring last built, packed by column: what {@link HotSpringShape#health} measures. */
     private long[] poolCells = new long[0];
@@ -193,6 +197,28 @@ public class SpringSourceBlockEntity extends BlockEntity {
         return stage;
     }
 
+    /**
+     * Whether its water lays travertine (calcite) rather than silica sinter: the carbonate rock its conduit came up
+     * through against the volcanic ({@link #deposit}). For the live panel.
+     */
+    public boolean laysTravertine() {
+        return carbonate >= volcanic;
+    }
+
+    /** The carbonate and the volcanic wall blocks its conduit was seen to pass, {@link #laysTravertine}'s count. */
+    public int carbonateSeen() {
+        return carbonate;
+    }
+
+    public int volcanicSeen() {
+        return volcanic;
+    }
+
+    /** Whether it has gone dormant: its outlet at the waterline, or the ground boiled off under it. */
+    public boolean isDormant() {
+        return dormant;
+    }
+
     /** The oldest this spring may get ({@link #setMaxStage}): lower for a terrace chain or a pool on a slope. */
     public int maxStage() {
         return maxStage;
@@ -211,11 +237,16 @@ public class SpringSourceBlockEntity extends BlockEntity {
 
     public static void serverTick(Level level, BlockPos pos, BlockState state,
                                   SpringSourceBlockEntity be) {
-        if (!(level instanceof ServerLevel server)) return;
+        if (!(level instanceof ServerLevel server) || !com.jeladastudios.ftsgeology.util.Loaded.ringed(server, pos)) return;
         if ((server.getGameTime() + pos.hashCode()) % CHECK_INTERVAL != 0) return;
         // Before anything that may stop the check short: a heat exchanger in the pool's floor goes by this, and a spring
         // still flowing through a quake, with renewal switched off or at the edge of the loaded ground is still warm.
         be.noteHeat(server);
+        // A spring gone dormant steams no more, and one come back does: told to the players near it once.
+        if (be.dormant != be.coldTold) {
+            be.coldTold = be.dormant;
+            be.sendPool(server);
+        }
         if (!GeyserConfig.SPRING_RENEWAL_ENABLED.get()) return;
         // A spring in the ground an eruption boiled off and let down: dry for good, not refilled at its old level.
         if (com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.boiled(server, be.siteX(), be.siteZ())) {
@@ -253,10 +284,17 @@ public class SpringSourceBlockEntity extends BlockEntity {
             be.setChanged();
             return;
         }
-        if (be.dormant) return;
+        if (be.dormant) {
+            // Given up, and its pool empty: its colours die as those of a spring drawn dry do.
+            if (be.stage > 0 && be.surfaced && be.matsFaded < com.jeladastudios.ftsgeology.worldgen.SpringMats.STEPS
+                    && !be.ventOpen(server)) be.tendMats(server, false);
+            return;
+        }
         if (be.adoptOldSave(server)) return;
         // Before the pool's health is read: a pool drawn dry is not a fouled one to be flushed back in.
         if (be.drawnDry(server)) return;
+        be.tendMats(server, true);
+        if (be.mendCut(server)) return;
 
         // A pool somebody has thrown a few blocks into is cleaned out and rebuilt at the age it had
         // reached. Only a pool that is mostly buried counts as a blocked outlet.
@@ -419,18 +457,101 @@ public class SpringSourceBlockEntity extends BlockEntity {
             if (s < DRY_AT) return false;
             drainPool(level);
             dry = true;
+            tendMats(level, false);
             setChanged();
             sendPool(level);
             com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} drawn dry: wells or a drought have its water {} blocks down",
                     siteX(), siteZ(), String.format(java.util.Locale.ROOT, "%.1f", s));
             return true;
         }
-        if (s >= WET_AT) return true;
+        if (s >= WET_AT) {
+            tendMats(level, false);
+            return true;
+        }
         dry = false;
-        applyStage(level, stage);
+        // The same pool, and its own colours come back to it. Where it no longer holds water it is built anew, colours and all.
+        if (refillPool(level)) {
+            sendPool(level);
+            farView(level);
+        } else applyStage(level, stage);
+        tendMats(level, true);
         setChanged();
         com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} flows again: its water has come back up", siteX(), siteZ());
         return false;
+    }
+
+    /** The colours of a spring that has dried, or is growing them back ({@link com.jeladastudios.ftsgeology.worldgen.SpringMats}). */
+    private int[] mats = new int[0];
+    /** How many of their steps the colours have gone, whether the water is away, and the game time of the last step. */
+    private int matsFaded;
+    private boolean matsDry;
+    private long matsSince;
+
+    /** How far from a pool its own runoff's colours reach, blocks; a giant's fan runs on further. */
+    private static final int MAT_REACH = com.jeladastudios.ftsgeology.worldgen.SpringForm.WRITE_REACH, GIANT_MAT_REACH = 98;
+
+    /**
+     * Its colours with its water: when the pool dries they fade a step at a time over springMatDays to the bare crust;
+     * when it flows again they grow out the same way. Costs
+     * nothing while the spring flows with all its colours, and between two steps.
+     */
+    private void tendMats(ServerLevel level, boolean wet) {
+        if (wet && !matsDry && matsFaded == 0) return;
+        double days = GeyserConfig.SPRING_MAT_DAYS.get();
+        if (datumY == Integer.MIN_VALUE || stage <= 0 || !com.jeladastudios.ftsgeology.worldgen.HotSpringShape.springForm()) return;
+        long now = level.getGameTime();
+        int x = siteX(), z = siteZ(), w = waterLine();
+        if (wet == matsDry) {
+            // The water has just gone, or just come back.
+            matsDry = !wet;
+            matsSince = now;
+            if (!wet) findMats(level);
+            com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{}: {} blocks of its colours {}", x, z, mats.length,
+                    wet ? "watered again" : "left dry");
+            farView(level);
+            setChanged();
+            return;
+        }
+        int steps = com.jeladastudios.ftsgeology.worldgen.SpringMats.STEPS;
+        // Told to keep its colours (0 days).
+        if (!wet && (matsFaded >= steps || days <= 0.0)) return;
+        long each = Math.max(CHECK_INTERVAL, (long) (days * DAY / steps));
+        int gone = com.jeladastudios.ftsgeology.worldgen.SpringMats.steps(now - matsSince, each);
+        if (gone <= 0) return;
+        // Those in ground that has come in since are found now.
+        if (!wet) findMats(level);
+        matsFaded = Mth.clamp(matsFaded + (wet ? -gone : gone), 0, steps);
+        matsSince = now;
+        BlockState crust = (com.jeladastudios.ftsgeology.worldgen.ThermalDeposit.travertine(level, x, z)
+                ? ModBlocks.TRAVERTINE.get() : ModBlocks.SINTER.get()).defaultBlockState();
+        int changed = com.jeladastudios.ftsgeology.worldgen.SpringMats.apply(level, x, z, w, mats, matsFaded, crust);
+        if (wet && matsFaded == 0) mats = new int[0];
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{}: its colours {} steps of {} gone ({} blocks turned)",
+                x, z, matsFaded, steps, changed);
+        if (changed > 0) farView(level);
+        setChanged();
+    }
+
+    /** Looks for the mats round it, but for those that stand nearer to another spring's pool. */
+    private void findMats(ServerLevel level) {
+        int x = siteX(), z = siteZ();
+        int reach = stage >= HotSpringShape.GIANT_STAGE ? GIANT_MAT_REACH : MAT_REACH;
+        List<com.jeladastudios.ftsgeology.worldgen.SpringMats.Neighbour> others = new java.util.ArrayList<>();
+        int far = 2 * reach;
+        for (int cx = (x - far) >> 4; cx <= (x + far) >> 4; cx++) {
+            for (int cz = (z - far) >> 4; cz <= (z + far) >> 4; cz++) {
+                net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) continue;
+                for (BlockEntity be : chunk.getBlockEntities().values()) {
+                    if (be instanceof SpringSourceBlockEntity s && s != this && s.surfaced && s.stage > 0) {
+                        others.add(new com.jeladastudios.ftsgeology.worldgen.SpringMats.Neighbour(s.siteX(), s.siteZ(),
+                                HotSpringShape.radiusFor(s.stage)));
+                    }
+                }
+            }
+        }
+        mats = com.jeladastudios.ftsgeology.worldgen.SpringMats.find(level, x, z, waterLine(), HotSpringShape.radiusFor(stage), reach,
+                others, mats);
     }
 
     /**
@@ -704,6 +825,45 @@ public class SpringSourceBlockEntity extends BlockEntity {
         }
     }
 
+    /**
+     * Puts the water back into the pool it was taken out of ({@link #drainPool}), and changes nothing else. A pool built
+     * anew reads the ground as it is now, its own old rim and terraces with it, and comes out in another shape, with the
+     * rings of the first one round it.
+     *
+     * @return false, and nothing done, where the pool is not all loaded or would run out: a rim broken since
+     */
+    private boolean refillPool(ServerLevel level) {
+        if (poolCells.length == 0 || datumY == Integer.MIN_VALUE) return false;
+        int w = waterLine();
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet own = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(poolCells);
+        List<BlockPos> fill = new java.util.ArrayList<>();
+        for (long c : poolCells) {
+            int cx = HotSpringShape.unpackX(c), cz = HotSpringShape.unpackZ(c);
+            if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, cx, cz)) return false;
+            for (int y = w; ; y--) {
+                // No floor within reach: the ground under it has gone.
+                if (y < w - MAX_DATUM_SHIFT) return false;
+                BlockPos p = new BlockPos(cx, y, cz);
+                BlockState s = level.getBlockState(p);
+                if (!s.isAir() && s.getFluidState().isEmpty()) break;
+                for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                    int nx = cx + d.getStepX(), nz = cz + d.getStepZ();
+                    if (own.contains(HotSpringShape.key(nx, nz))) continue;
+                    if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, nx, nz)) return false;
+                    BlockState side = level.getBlockState(p.relative(d));
+                    if (side.canBeReplaced() && side.getFluidState().isEmpty()) return false;
+                }
+                if (s.isAir()) fill.add(p);
+            }
+        }
+        if (fill.isEmpty()) return false;
+        // From the bottom up, so that no water ever stands over air.
+        fill.sort(java.util.Comparator.comparingInt(BlockPos::getY));
+        for (BlockPos p : fill) level.setBlock(p, Blocks.WATER.defaultBlockState(), net.minecraft.world.level.block.Block.UPDATE_CLIENTS | net.minecraft.world.level.block.Block.UPDATE_KNOWN_SHAPE);
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{}: its pool filled again, {} blocks of water", siteX(), siteZ(), fill.size());
+        return true;
+    }
+
     /** The most water cells one body may have and still be taken up as a quake's spill. */
     private static final int LOOSE_BODY_MAX = 20_000;
 
@@ -859,7 +1019,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
 
     /** One step of the climb: bore towards the real ground, not the canopy, and open the vent on arrival. */
     private void climb(ServerLevel level, BlockPos pos) {
-        int probed = TerrainProbe.groundY(level, pos.getX(), pos.getZ());
+        int probed = StepClear.bareY(level, pos.getX(), pos.getZ());
         int ground = probed != Integer.MIN_VALUE
                 ? probed
                 : level.getHeight(Heightmap.Types.WORLD_SURFACE, pos.getX(), pos.getZ());
@@ -988,13 +1148,20 @@ public class SpringSourceBlockEntity extends BlockEntity {
             datumY = HotSpringShape.datumFor(level, outletX, outletZ);
             if (datumY == Integer.MIN_VALUE) return false;
         }
+        // A pool first made now is not cut off along the ground's half steps: those round it lie there by right.
+        if (poolCells.length == 0) stepsLooked = true;
         List<BlockPos> pool =
                 HotSpringShape.build(level, outletX, outletZ, toStage, datumY, clearTrees);
         if (pool.isEmpty()) return false;
         outletY = pool.get(0).getY();
         // Remembered so health() measures the pool that exists.
         poolCells = HotSpringShape.pack(pool);
+        // Colours just painted are whole ones: what it had kept of the old is done with.
+        mats = new int[0];
+        matsFaded = 0;
+        matsDry = false;
         if (level.getChunkSource().chunkMap.getPlayers(new net.minecraft.world.level.ChunkPos(worldPosition), false).size() > 0) sendPool(level);
+        com.jeladastudios.ftsgeology.worldgen.SnowBelt.pool(level, pool);
         // The pipe bored back up to the floor this build laid over it (SPRING_PIPES), from this line's own source under
         // the vent.
         if (com.jeladastudios.ftsgeology.worldgen.HotSpringSites.pipes()
@@ -1007,6 +1174,49 @@ public class SpringSourceBlockEntity extends BlockEntity {
             ringStage = toStage;
         }
         setChanged();
+        return true;
+    }
+
+    /** Whether this pool has been looked over for half steps it was cut off along ({@link #mendCut}); kept with it. */
+    private boolean stepsLooked;
+
+    /** How far over and under its level a cut pool is looked through for the half steps left in it, blocks. */
+    private static final int MEND_REACH = 8;
+
+    /** The tick a cut pool was last looked for in: one pool a tick, so a country of springs coming in is spread out. */
+    private static long lookedAt = Long.MIN_VALUE;
+
+    /**
+     * Mends a pool made before springs took the land's own half steps off their ground (StepClear): it was cut off along
+     * them and its rim left in pieces. Looked over once in its life; where such steps still lie inside its rim and apron,
+     * it is built again at the stage and the level it stands at, as after a quake. Not where a player has placed anything
+     * in the chunks it would write in: then it stays as it is.
+     *
+     * @return true if the pool was built again, which spends this check
+     */
+    private boolean mendCut(ServerLevel level) {
+        if (stepsLooked || !surfaced || stage <= 0 || datumY == Integer.MIN_VALUE || poolCells.length == 0
+                || !HotSpringShape.springForm() || lookedAt == level.getGameTime()) return false;
+        lookedAt = level.getGameTime();
+        stepsLooked = true;
+        setChanged();
+        int steps = StepClear.leftovers(level, siteX(), siteZ(), com.jeladastudios.ftsgeology.worldgen.SpringForm.apronEdge(stage),
+                datumY - MEND_REACH, datumY + MEND_REACH, false);
+        if (steps == 0) return false;
+        int reach = com.jeladastudios.ftsgeology.worldgen.SpringForm.footprint(stage);
+        for (int cx = siteX() - reach >> 4; cx <= siteX() + reach >> 4; cx++) {
+            for (int cz = siteZ() - reach >> 4; cz <= siteZ() + reach >> 4; cz++) {
+                if (com.jeladastudios.ftsgeology.quake.PlayerBuilt.anyIn(level, cx, cz)) return false;
+            }
+        }
+        try (com.jeladastudios.ftsgeology.worldgen.relief.LiftedSteps back =
+                     com.jeladastudios.ftsgeology.worldgen.relief.LiftedSteps.open(level, true)) {
+            StepClear.leftovers(level, siteX(), siteZ(), reach, datumY - MEND_REACH, datumY + MEND_REACH, true);
+            if (!applyStage(level, stage)) return false;
+        }
+        farView(level);
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("Spring at {},{} stood cut off along {} half steps of the ground; built again",
+                siteX(), siteZ(), steps);
         return true;
     }
 
@@ -1025,6 +1235,12 @@ public class SpringSourceBlockEntity extends BlockEntity {
         tag.putInt("Stalled", stalled);
         tag.putBoolean("Dormant", dormant);
         tag.putBoolean("DrawnDry", dry);
+        if (matsDry || matsFaded > 0) {
+            tag.putIntArray("Mats", mats);
+            tag.putInt("MatsFaded", matsFaded);
+            tag.putBoolean("MatsDry", matsDry);
+            tag.putLong("MatsSince", matsSince);
+        }
         tag.putInt("DatumY", datumY);
         if (ringY != Integer.MIN_VALUE) {
             tag.putInt("RingY", ringY);
@@ -1035,6 +1251,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
         tag.putLongArray("PoolCells", poolCells);
         tag.putBoolean("Surfaced", surfaced);
         tag.putInt("Rebuilds", rebuilds);
+        if (stepsLooked) tag.putBoolean("StepsLooked", true);
         tag.putLong("LastRebuild", lastRebuild);
         tag.putLong("ResitedFor", resitedFor);
         if (retryAt != 0) {
@@ -1060,6 +1277,10 @@ public class SpringSourceBlockEntity extends BlockEntity {
         stalled = tag.getInt("Stalled");
         dormant = tag.getBoolean("Dormant");
         dry = tag.getBoolean("DrawnDry");
+        mats = com.jeladastudios.ftsgeology.worldgen.SpringMats.kept(tag.getIntArray("Mats"));
+        matsFaded = tag.getInt("MatsFaded");
+        matsDry = tag.getBoolean("MatsDry");
+        matsSince = tag.getLong("MatsSince");
         datumY = tag.contains("DatumY") ? tag.getInt("DatumY") : Integer.MIN_VALUE;
         ringY = tag.contains("RingY") ? tag.getInt("RingY") : Integer.MIN_VALUE;
         ringStage = tag.getInt("RingStage");
@@ -1071,6 +1292,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
                 ? tag.getBoolean("Surfaced")
                 : outletY != Integer.MIN_VALUE;
         rebuilds = tag.getInt("Rebuilds");
+        stepsLooked = tag.getBoolean("StepsLooked");
         lastRebuild = tag.contains("LastRebuild") ? tag.getLong("LastRebuild") : Long.MIN_VALUE;
         resitedFor = tag.contains("ResitedFor") ? tag.getLong("ResitedFor") : Long.MIN_VALUE;
         retryAt = tag.getLong("RetryAt");
@@ -1102,6 +1324,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
         tag.putLongArray("PoolCells", poolCells);
         tag.putInt("PoolY", outletY);
         tag.putInt("PoolKind", Math.max(0, poolKind));
+        if (dormant) tag.putBoolean("Cold", true);
         return tag;
     }
 
@@ -1116,6 +1339,7 @@ public class SpringSourceBlockEntity extends BlockEntity {
         if (level == null || !level.isClientSide) return;
         com.jeladastudios.ftsgeology.client.ClientPoolTint.put(worldPosition.asLong(), tag.getLongArray("PoolCells"),
                 tag.getInt("PoolKind"), tag.getInt("PoolY"));
+        com.jeladastudios.ftsgeology.client.ClientPoolTint.warm(worldPosition.asLong(), !tag.getBoolean("Cold"));
     }
 
     @Override

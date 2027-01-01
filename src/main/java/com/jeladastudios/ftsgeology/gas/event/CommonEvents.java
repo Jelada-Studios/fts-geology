@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas.event;
 
 import com.jeladastudios.ftsgeology.gas.GasConfig;
@@ -114,6 +115,7 @@ public final class CommonEvents {
         OLD.clear();
         com.jeladastudios.ftsgeology.util.Diagnostics.info("{}", com.jeladastudios.ftsgeology.gas.world.GasFields.summary());
         com.jeladastudios.ftsgeology.gas.world.GasFields.clear();
+        com.jeladastudios.ftsgeology.gas.GasFurnaces.clear();
         GasManager.clearAll();
     }
 

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.config;
 
 import net.minecraftforge.common.ForgeConfigSpec;
@@ -41,6 +42,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue PLINIAN_AFTERMATH;           // default true
     public static final ForgeConfigSpec.DoubleValue CALDERA_BOMB_AMOUNT;          // default 2; 1 = the eruption's own
     public static final ForgeConfigSpec.DoubleValue PLINIAN_BOMB_AMOUNT;          // default 1
+    public static final ForgeConfigSpec.IntValue BURNT_LAND_GREEN_DAYS;         // default 50; 0 = burnt land stays bare
     public static final ForgeConfigSpec.IntValue CALDERA_BOMB_SCAR_HEAL_DAYS;   // default 4; 0 = the scars never heal
     public static final ForgeConfigSpec.BooleanValue ASH_CASTS;                 // default ON
     public static final ForgeConfigSpec.BooleanValue HOT_SPRING_GREENHOUSE;     // default ON
@@ -48,9 +50,11 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue ASH_CASTS_OF_PLAYERS;      // default ON
     public static final ForgeConfigSpec.BooleanValue CALDERA_SHOCK_BREAKS_BUILDS; // default OFF
     public static final ForgeConfigSpec.EnumValue<com.jeladastudios.ftsgeology.volcano.preview.CalderaFallout.Razes> CALDERA_CURRENT_RAZES; // default ALL
-    public static final ForgeConfigSpec.BooleanValue YELLOWSTONE_ERUPTIONS;       // test jars ON; the release OFF
+    public static final ForgeConfigSpec.BooleanValue CALDERA_CURRENT_FOLLOWS_GROUND; // default ON
+    public static final ForgeConfigSpec.BooleanValue YELLOWSTONE_ERUPTIONS;       // default OFF
     public static final ForgeConfigSpec.DoubleValue YELLOWSTONE_ERUPTION_DAYS_MIN;
-    public static final ForgeConfigSpec.DoubleValue STRATO_PLINIAN_CHANCE;        // test jars 0.08; the release 0 (off)
+    public static final ForgeConfigSpec.DoubleValue VOLCANO_FLANK_SHARE;
+    public static final ForgeConfigSpec.DoubleValue STRATO_PLINIAN_CHANCE;        // default 0: never by itself
     public static final ForgeConfigSpec.DoubleValue STRATO_PLINIAN_GAP_DAYS;
     public static final ForgeConfigSpec.DoubleValue STRATO_PLINIAN_UNREST_MINUTES;
     public static final ForgeConfigSpec.DoubleValue STRATO_PLINIAN_MIN_WORLD_DAYS;  // 0: from the start
@@ -102,6 +106,8 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.DoubleValue HOT_SPRING_SPAWN_CHANCE; // per-chunk surface pool
     public static final ForgeConfigSpec.IntValue HOT_SPRING_RADIUS;          // warmth / melt radius
     public static final ForgeConfigSpec.DoubleValue TRAVERTINE_TERRACE_CHANCE; // per fitting chunk, new worlds
+    public static final ForgeConfigSpec.BooleanValue DYNAMIC_TREES;            // our trees as Dynamic Trees, where installed
+    public static final ForgeConfigSpec.DoubleValue BIG_TREES, AUTUMN_TREES, FOREST_FLOOR, WILD_PLANTS;   // share of the designed number, new worlds
     public static final ForgeConfigSpec.DoubleValue EXPLOSION_CRATER_CHANCE;   // per 64-block cell of basin, new worlds
     public static final ForgeConfigSpec.BooleanValue HOT_SPRING_REGEN;       // grant regeneration while soaking
     public static final ForgeConfigSpec.BooleanValue HOT_SPRING_CURE;        // a long soak gives a five-minute cure
@@ -128,6 +134,20 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue VOLCANO_GROUND_BIOME;
     public static final ForgeConfigSpec.BooleanValue ASHFALL_BURIES_CROPS;  // default ON
     public static final ForgeConfigSpec.BooleanValue VOLCANO_ERUPTIONS;     // off: volcanoes sleep for good
+    public static final ForgeConfigSpec.DoubleValue SEA_ISLAND_HOURS;       // an island's birth out of the sea, hours (SeaIslands)
+    public static final ForgeConfigSpec.IntValue SEA_ISLAND_RADIUS;         // half its width, blocks
+    public static final ForgeConfigSpec.IntValue SEA_ISLAND_WRITES;         // blocks it lays a tick at most
+    public static final ForgeConfigSpec.DoubleValue SEA_ISLAND_MS;          // and the milliseconds it may take
+    public static final ForgeConfigSpec.IntValue SEA_ISLAND_KEEP_AWAY;      // from the spawn and from beds, blocks
+    public static final ForgeConfigSpec.BooleanValue SEA_ISLANDS;           // islands born at sea by themselves
+    public static final ForgeConfigSpec.BooleanValue SEA_ISLAND_BURSTS;     // a birth in bursts and rests, not one even growth
+    public static final ForgeConfigSpec.DoubleValue SEA_ISLAND_AGAIN_DAYS;  // between two later eruptions of one, game days
+    public static final ForgeConfigSpec.DoubleValue SEA_ISLAND_DAYS;        // game days between two, on average
+    public static final ForgeConfigSpec.DoubleValue SEA_ISLAND_ORDINARY_DAYS; // how long one waits for a volcanic sea
+    public static final ForgeConfigSpec.DoubleValue SEA_ISLAND_EROSION;     // how fast the waves cut a young island
+    public static final ForgeConfigSpec.BooleanValue PLAYER_FINDING;        // players may ask find/field, told roughly (PlayerFinding)
+    public static final ForgeConfigSpec.IntValue PLAYER_FIND_COOLDOWN;      // seconds between two of a player's searches, 0 = none
+    public static final ForgeConfigSpec.IntValue PLAYER_FIND_SECONDS;       // seconds of work a player's find may do
     public static final ForgeConfigSpec.BooleanValue VOLCANO_UNREST;        // swarm, warming springs before an eruption
     public static final ForgeConfigSpec.IntValue VOLCANO_UNREST_TICKS;
     public static final ForgeConfigSpec.BooleanValue FISSURE_ERUPTIONS;     // Reykjanes-style events on rifts
@@ -221,6 +241,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.IntValue QUAKE_FELT_RANGE;         // farthest a quake's shaking is felt
     public static final ForgeConfigSpec.IntValue QUAKE_DAMAGE_RANGE;       // farthest the shaking loosens builds
     public static final ForgeConfigSpec.BooleanValue QUAKE_AFTERSHOCKS;
+    public static final ForgeConfigSpec.BooleanValue EXPERIMENT_MODE; // default false: quakes for a science experiment
     public static final ForgeConfigSpec.BooleanValue QUAKE_LIQUEFACTION;
     public static final ForgeConfigSpec.BooleanValue QUAKE_LANDSLIDES;
     public static final ForgeConfigSpec.IntValue QUAKE_REPAIR_WAIT_SECONDS; // most a spring/river waits on settling
@@ -233,12 +254,18 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.DoubleValue FORESHOCK_SHARE;
     public static final ForgeConfigSpec.IntValue QUAKE_AMBIENT_INTERVAL;   // ticks between ambient rolls
     public static final ForgeConfigSpec.DoubleValue QUAKE_RECURRENCE_DAYS; // mean interval between ruptures
+    public static final ForgeConfigSpec.BooleanValue STRESS_TRANSFER;      // a rupture brings on the stretches beyond it
+    public static final ForgeConfigSpec.DoubleValue STRESS_TRANSFER_SHARE; // by this share of their cycle at most
+    public static final ForgeConfigSpec.IntValue STRESS_TRANSFER_REACH;    // out to this many stretches past its ends
     public static final ForgeConfigSpec.BooleanValue SMALL_QUAKES;         // magnitude 2.5 to 5 on the faults
     public static final ForgeConfigSpec.BooleanValue INDUCED_QUAKES;       // small quakes under a producing oil field
     public static final ForgeConfigSpec.DoubleValue INDUCED_QUAKE_RATE;
     public static final ForgeConfigSpec.DoubleValue SMALL_QUAKE_RATE;      // small quakes a day per stretch
     public static final ForgeConfigSpec.DoubleValue QUAKE_FELT_FLOOR;      // the faintest shaking felt
     public static final ForgeConfigSpec.BooleanValue QUAKE_FAINT_AT_REST;  // faint quakes felt only standing still
+    public static final ForgeConfigSpec.BooleanValue TOPOGRAPHIC_AMPLIFICATION; // hilltops shaken harder
+    public static final ForgeConfigSpec.DoubleValue TOPOGRAPHIC_AMPLIFICATION_MAX; // its most, Mercalli units
+    public static final ForgeConfigSpec.DoubleValue QUAKE_WAKES_SLEEPERS;  // Mercalli that wakes a sleeping player
     public static final ForgeConfigSpec.BooleanValue QUAKE_INFO_NEEDS_INSTRUMENT; // size and place only off an instrument
     public static final ForgeConfigSpec.IntValue QUAKE_MAX_FISSURE_DEPTH;  // divergent rift depth cap
     public static final ForgeConfigSpec.IntValue QUAKE_MAX_RUPTURE;        // cap on rupture length, blocks
@@ -258,6 +285,7 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.IntValue STALL_REPORT_SECONDS;       // default 30, 0 = off
     public static final ForgeConfigSpec.BooleanValue UPDATE_NOTICE;
     public static final ForgeConfigSpec.BooleanValue OLDER_WORLD_NOTICE;
+    public static final ForgeConfigSpec.BooleanValue LOW_MEMORY_NOTICE;
     public static final ForgeConfigSpec.BooleanValue DH_STATS;
     public static final ForgeConfigSpec.BooleanValue DH_TERRAIN;
     public static final ForgeConfigSpec.BooleanValue REMOVED_MOD_BLOCKS;     // a removed mod's rock stays rock
@@ -280,11 +308,18 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue RIVERS_REFILL;          // lost river water comes back
     public static final ForgeConfigSpec.BooleanValue RIVER_WATER;            // water in the channels (off: dry, for another mod)
     public static final ForgeConfigSpec.EnumValue<com.jeladastudios.ftsgeology.worldgen.terrain.RiverSystem.Kind> NEW_WORLD_RIVERS; // with Streams: whose rivers
+    public static final ForgeConfigSpec.DoubleValue RELIEF_BIOME_SIZE;          // new relief worlds: how big the biome patches are
+    public static final ForgeConfigSpec.DoubleValue RELIEF_TEMPERATURE_OFFSET;  // new relief worlds: colder or warmer climate
+    public static final ForgeConfigSpec.BooleanValue LONE_MASSIFS;              // new relief worlds: lone fault-block massifs
+    public static final ForgeConfigSpec.DoubleValue LONE_MASSIF_CHANCE;         // new relief worlds: how often they are tried
+    public static final ForgeConfigSpec.EnumValue<com.jeladastudios.ftsgeology.worldgen.relief.StartPlace> RELIEF_START_PLACE; // new relief worlds: where the first spawn goes
     public static final ForgeConfigSpec.BooleanValue SOIL_WATER;             // the ground's water, kept per chunk
     public static final ForgeConfigSpec.BooleanValue SOIL_WATER_TINT;        // grass coloured by the water in the ground
     public static final ForgeConfigSpec.BooleanValue SOIL_WATER_GROUND;      // grass dying back, mud, rain-fed farmland
     public static final ForgeConfigSpec.BooleanValue SEA_WATER_SALTY;        // sea water waters no field
     public static final ForgeConfigSpec.BooleanValue DAMS;                   // dammed rivers fill; weak dams break
+    public static final ForgeConfigSpec.IntValue DAM_MAX_AREA;               // most water surface one reservoir layer may cover
+    public static final ForgeConfigSpec.IntValue DAM_MAX_REACH;              // how far from its dam a reservoir may reach
     public static final ForgeConfigSpec.BooleanValue WATER_LOAD_COLLAPSE;    // cave roofs under new water, drained karst
     public static final ForgeConfigSpec.DoubleValue SINKHOLE_WARNING_DAYS;    // days a drawn-down karst roof takes to fall
     public static final ForgeConfigSpec.DoubleValue SUBSIDENCE;               // clay settling over ground the wells drew down
@@ -312,11 +347,34 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.BooleanValue QUAKES_BREAK_STRUCTURES;
     public static final ForgeConfigSpec.ConfigValue<java.util.List<? extends String>> BUILDING_MODS;
     public static final ForgeConfigSpec.BooleanValue SHAKING_LOOSENS_BUILDS;
+    public static final ForgeConfigSpec.BooleanValue RAILS_BREAK_ONLY_ON_RUPTURE;
     public static final ForgeConfigSpec.DoubleValue SHAKING_DAMAGE;
+    public static final ForgeConfigSpec.DoubleValue ISOLATOR_SHAKING_SHARE;   // of the shaking a seismic isolator lets through
+    public static final ForgeConfigSpec.IntValue ISOLATOR_NEAR_FAULT;          // blocks from the rupture where it lets more through
+    public static final ForgeConfigSpec.DoubleValue ISOLATOR_NEAR_FAULT_SHARE;
     public static final ForgeConfigSpec.BooleanValue SHAKING_FELLS_TREES;
+    // The risk score (quake/risk/RiskScore): a student's formula, every constant of it here so he can change it.
+    public static final ForgeConfigSpec.DoubleValue RISK_WEIGHT_FAULT, RISK_WEIGHT_VOLCANO, RISK_WEIGHT_GROUND;
+    public static final ForgeConfigSpec.DoubleValue RISK_FAULT_TOP, RISK_FAULT_OFFSET;
+    public static final ForgeConfigSpec.DoubleValue RISK_VOLCANO_TOP, RISK_VOLCANO_OFFSET, RISK_ASH_FLOOR;
+    public static final ForgeConfigSpec.EnumValue<com.jeladastudios.ftsgeology.quake.risk.RiskScore.VolcanoMode> RISK_VOLCANO_MODE;
+    public static final ForgeConfigSpec.DoubleValue RISK_VOLCANO_POWER_REACH;
+    public static final ForgeConfigSpec.DoubleValue RISK_SOIL_PEAK, RISK_SOIL_WIDTH;
+    public static final ForgeConfigSpec.DoubleValue RISK_SOIL_ROCK, RISK_SOIL_SOIL, RISK_SOIL_WET_SOIL, RISK_SOIL_SAND,
+            RISK_SOIL_SATURATED;
+    public static final ForgeConfigSpec.ConfigValue<java.util.List<? extends String>> RISK_DURABILITY;
+    public static final ForgeConfigSpec.DoubleValue RISK_FOOTING_SCALE, RISK_HEIGHT_SCALE, RISK_TOPOGRAPHY_SCALE;
+    public static final ForgeConfigSpec.DoubleValue RISK_ISOLATOR_FAR, RISK_ISOLATOR_NEAR, RISK_ISOLATOR_NEAR_FAULT;
+    public static final ForgeConfigSpec.DoubleValue RISK_ISOLATOR_SHARE;
+    public static final ForgeConfigSpec.IntValue RISK_COOLDOWN;
+    // The time terms beside the risk score (quake/DynamicRisk): the clock's window, and their weights (0: left out).
+    public static final ForgeConfigSpec.DoubleValue RISK_CLOCK_DAYS, RISK_AFTERSHOCK_WEIGHT, RISK_CLOCK_WEIGHT;
+    // The live data panel (panel/LivePanel): who may open it.
+    public static final ForgeConfigSpec.EnumValue<com.jeladastudios.ftsgeology.panel.LivePanel.Access> LIVE_PANEL;
     public static final ForgeConfigSpec.DoubleValue SPRING_STAGE_ONE_DAYS;
     public static final ForgeConfigSpec.DoubleValue SPRING_STAGE_TWO_DAYS;
     public static final ForgeConfigSpec.DoubleValue SPRING_STAGE_THREE_DAYS;
+    public static final ForgeConfigSpec.DoubleValue SPRING_MAT_DAYS;       // how long a dried spring's colours take to go
     public static final ForgeConfigSpec.BooleanValue QUAKES_OPEN_NEW_SPRINGS;
     public static final ForgeConfigSpec.DoubleValue QUAKE_SPRING_CHANCE;   // per magnitude over 3
     public static final ForgeConfigSpec.DoubleValue OCEAN_SHARE;           // share of plates that are oceanic (own terrain)
@@ -333,6 +391,33 @@ public final class GeyserConfig {
     public static final ForgeConfigSpec.DoubleValue VOLCANIC_CROP_GROWTH; // how much faster crops ripen on volcanic soil
     public static final ForgeConfigSpec.BooleanValue VOLCANIC_SOIL_EXTRA_TICKS; // extra random ticks for plants without the crop event
     public static final ForgeConfigSpec.DoubleValue ASH_FERTILISER_CHANCE; // chance a handful of ash feeds a crop
+
+    // --- Lava flow model (round 306 prototype) ------------------------------
+    public static final ForgeConfigSpec.BooleanValue LAHARS;              // default OFF
+    public static final ForgeConfigSpec.BooleanValue LAHARS_BREAK_BUILDS; // default OFF
+    public static final ForgeConfigSpec.BooleanValue LAHARS_DAM_RIVERS;   // default ON
+    public static final ForgeConfigSpec.DoubleValue LAHAR_VOLUME_SCALE;
+    public static final ForgeConfigSpec.IntValue LAHAR_VOLUME_MOST;
+    public static final ForgeConfigSpec.DoubleValue LAHAR_DRY_DAYS;
+    public static final ForgeConfigSpec.DoubleValue LAHAR_MS_PER_TICK;
+    public static final ForgeConfigSpec.IntValue LAHAR_WRITES_PER_TICK;
+    public static final ForgeConfigSpec.BooleanValue LAVA_FLOW_MODEL;     // volcanoes pour through the model
+    public static final ForgeConfigSpec.DoubleValue LAVA_CRUST_QUIET_MINUTES; // quiet before a crater's lake crusts
+    public static final ForgeConfigSpec.DoubleValue LAVA_TIME_SCALE;      // model seconds a game second
+    public static final ForgeConfigSpec.DoubleValue LAVA_EFFUSION_SCALE;  // times the asked effusion rate
+    public static final ForgeConfigSpec.DoubleValue LAVA_FLOW_MS_PER_TICK; // all flows' share of a tick
+    public static final ForgeConfigSpec.IntValue LAVA_WRITES_PER_TICK;    // blocks set a tick per flow
+    public static final ForgeConfigSpec.BooleanValue LAVA_FRONT_FIRST;    // front columns one by one (round 399)
+    public static final ForgeConfigSpec.BooleanValue LAVA_FILLS_PONDS;    // lava fills small still ponds (round 400)
+    public static final ForgeConfigSpec.IntValue LAVA_MAX_LIVE_CELLS;     // molten columns per flow
+    public static final ForgeConfigSpec.IntValue LAVA_REACH_BLOCKS;       // furthest a flow runs from its crater (round 409)
+    public static final ForgeConfigSpec.IntValue LAVA_MAX_FLOWS;          // flows at once
+    public static final ForgeConfigSpec.DoubleValue LAVA_THICKNESS_SCALE; // written thicker than modelled
+    public static final ForgeConfigSpec.DoubleValue LAVA_CRUST_COLD_DAYS; // game days a set flow's crust glows
+    public static final ForgeConfigSpec.BooleanValue LAVA_WEATHERING;     // set flows weather back into the land
+    public static final ForgeConfigSpec.IntValue LAVA_WEATHER_BREAK_DAYS; // days before thin layers break up
+    public static final ForgeConfigSpec.IntValue LAVA_WEATHER_SOIL_DAYS;  // days before edge rock turns to soil
+    public static final ForgeConfigSpec.IntValue LAVA_WEATHER_MOSS_DAYS;  // days before thick rock takes moss
 
     // --- Instruments ---------------------------------------------------------
     public static final ForgeConfigSpec.IntValue SEISMOGRAPH_RANGE;   // blocks a station can hear
@@ -370,7 +455,7 @@ public final class GeyserConfig {
                         "Lowered so setups don't boil almost instantly -- gives time to react in a base.")
                 .defineInRange("heatPerLavaNeighbor", 0.30D, 0.0D, 100.0D);
         AMBIENT_COOLING_PER_TICK = b
-                .comment("Passive heat loss per tick when no heat source is adjacent.")
+                .comment("Heat the chamber loses per tick, whether or not a heat source is beside it.")
                 .defineInRange("ambientCoolingPerTick", 0.10D, 0.0D, 100.0D);
         BOILING_POINT_C = b
                 .comment("Temperature at which water begins converting to steam pressure.")
@@ -444,10 +529,14 @@ public final class GeyserConfig {
         SURFACE_CATCHUP_AUTO = b.comment("Finish waiting surface work by itself after thirty quiet seconds, unless stopped by hand.")
                 .define("surfaceCatchupAuto", true);
         RETROGEN_ENABLED = b
-                .comment("Master switch for retroactive generation into existing chunks.")
+                .comment("Master switch for the geology laid once a chunk has loaded: into existing chunks, and in new ones",
+                        "the springs, the geysers and the small volcanoes, which none of them get while it is off.")
                 .define("retrogenEnabled", true);
         RETROGEN_MAX_Y = b
-                .comment("SAFETY: generation never touches blocks at or above this Y. Protects builds.")
+                .comment("The highest Y a geyser's chamber may be cut at, and the highest the deep rock goes where",
+                        "deepStructureSurfaceOutcrop is off. Ores, springs and small volcanoes go above it. A world built in",
+                        "before the mod was added is best backed up first: rock and ore are laid into its old chunks",
+                        "too, up to the soil, unless retrogenEnabled is off.")
                 .defineInRange("retrogenMaxY", -30, -64, 320);
         RETROGEN_MIN_Y = b
                 .comment("Deepest Y scanned when carving a chamber.")
@@ -523,9 +612,116 @@ public final class GeyserConfig {
                         "dry ground, away from rivers, a rift's crack and volcanoes. Worlds made before 0.12 never get them.",
                         "0 turns them off.")
                 .defineInRange("explosionCraterChance", 0.2D, 0.0D, 1.0D);
+        BIG_TREES = b
+                .comment("How many big trees stand in new land of the Relief world, as a share of the usual number: cedars of",
+                        "Lebanon on limestone mountains, sequoia groves, planes by the rivers, stone pines near warm coasts,",
+                        "baobabs in the savanna. 0.5 gives about half as many groves, 2 about twice, 0 none. Worlds made before",
+                        "they came never get them.")
+                .defineInRange("bigTrees", 1.0D, 0.0D, 3.0D);
+        AUTUMN_TREES = b
+                .comment("The same for the forests of trees that turn gold, orange and red: Larch Forests down the sunny side of",
+                        "cold, dry mountains and Autumn Forests of aspen and maple in the hills, each a biome of its own, few and",
+                        "wide. 0.5 gives about half as many, 2 about twice as many. With Serene Seasons they turn in its autumn;",
+                        "without it they keep their autumn colours all year. 0 for none.")
+                .defineInRange("autumnTrees", 1.0D, 0.0D, 3.0D);
+        FOREST_FLOOR = b
+                .comment("How much lies on the floor of the woods in new land of the Relief world, as a share of the usual: fallen",
+                        "logs, stumps, mossy stones, litter of podzol and bare earth, moss, ferns. Much in old damp woods, little",
+                        "in dry pine and larch. 0 leaves the woods on bare grass. Worlds made before it came never get it.")
+                .defineInRange("forestFloor", 1.0D, 0.0D, 2.0D);
+        WILD_PLANTS = b
+                .comment("How much grows in the rivers and lakes, on their banks and over the plains in new land of the Relief",
+                        "world, as a share of the usual: seagrass in slow rivers, lakes and under a frozen sea's ice, lilies and",
+                        "reeds at a lake's edge, turf on gravel bars, reeds, bushes and long grass on low banks, drifts of tall",
+                        "grass, fields of flowers and low bushes on the plains. 0 leaves only what the biomes grow themselves.",
+                        "Worlds made before it came never get it.")
+                .defineInRange("wildPlants", 1.0D, 0.0D, 2.0D);
+        DYNAMIC_TREES = b
+                .comment("With Dynamic Trees installed, the forests of this mod's own biomes and its big trees (larch, aspen, maple,",
+                        "cedar, sequoia, plane, stone pine, baobab) grow as trees of that mod. Off, they are ordinary trees of",
+                        "blocks. Read as the world opens and meant for new land: trees already grown stay as they are. Without",
+                        "Dynamic Trees it does nothing.")
+                .translation("config.fts_geology.dynamicTrees")
+                .define("dynamicTrees", true);
         b.pop();
 
         b.push("volcano");
+        SEA_ISLAND_HOURS = b
+                .comment("Hours of play an island takes to be born out of the sea (/geology volcano birth sea), from the first",
+                        "tremor to its last lava. It lays the same island whatever the time: a short one lays more blocks a tick.",
+                        "It grows only while a player is within a thousand blocks of it.")
+                .defineInRange("seaIslandHours", 2.0D, 0.25D, 24.0D);
+        SEA_ISLAND_RADIUS = b
+                .comment("How wide such an island grows: half its width, blocks, more or less. Its height goes with it, a",
+                        "quarter to a third of this. Twice as wide takes some six times the blocks.")
+                .defineInRange("seaIslandRadius", 75, 50, 110);
+        SEA_ISLAND_WRITES = b
+                .comment("The most blocks an island being born lays a tick at speed 1; one that needs more grows slower.")
+                .defineInRange("seaIslandWritesPerTick", 48, 4, 512);
+        SEA_ISLAND_MS = b
+                .comment("The most server time an island being born takes a tick at speed 1, milliseconds.")
+                .defineInRange("seaIslandMsPerTick", 0.6D, 0.1D, 10.0D);
+        SEA_ISLAND_KEEP_AWAY = b
+                .comment("How far from the world's spawn and from players' beds an island may be born, blocks.")
+                .defineInRange("seaIslandKeepAway", 500, 0, 10000);
+        SEA_ISLANDS = b
+                .comment("Islands are born at sea by themselves, now and then, one to four kilometres off a player: on by default.",
+                        "They come only where such islands come in nature: over a live hot spot, in the volcanic arc behind a subduction",
+                        "zone, now and then on a mid-ocean ridge; an ordinary sea will do after a long wait",
+                        "(seaIslandOrdinaryDays). A line in the chat tells players within four kilometres which way the sea boils. A birth",
+                        "changes the sea floor for good and holds 500 to 1400 chunks loaded while a player is near, more in",
+                        "deeper water.",
+                        "Four in ten grow whole, the others fail as most do in the real sea: some never reach the face,",
+                        "some are washed away within a year. One nobody goes to see within ten days dies down with nothing",
+                        "laid. The command /geology volcano birth works either way, and birth sea at any fit sea.")
+                .define("seaIslands", true);
+        SEA_ISLAND_DAYS = b
+                .comment("Game days until the next island born by itself falls due, on average, while anyone is on. It then waits, also",
+                        "over a restart, until a volcanic sea lies within four kilometres of a player, and the count starts anew",
+                        "once it is born.")
+                .defineInRange("seaIslandDays", 30.0D, 0.05D, 10000.0D);
+        SEA_ISLAND_ORDINARY_DAYS = b
+                .comment("Game days such a birth waits for a volcanic sea, while anyone is on, before it takes an ordinary open sea",
+                        "of a fit depth as well: nature has seamounts far from every hot spot and plate edge too. A volcanic sea",
+                        "within reach still goes first. 0: it waits for a volcanic sea for ever.")
+                .defineInRange("seaIslandOrdinaryDays", 10.0D, 0.0D, 10000.0D);
+        SEA_ISLAND_BURSTS = b
+                .comment("An island's birth comes in bursts of different sizes with rests between them, the greatest of which blow",
+                        "out its crater, as such eruptions do. Off, it grows evenly all the way. It takes as long and makes the",
+                        "same island either way.")
+                .define("seaIslandBursts", true);
+        SEA_ISLAND_AGAIN_DAYS = b
+                .comment("Game days an island born at sea rests, on average, before it erupts again and grows a little: a cone of",
+                        "cinders in its crater or on its side, and some lava to its shore. The rests grow longer with its age. Each",
+                        "makes more land than the waves took since the one before, so that an island that lives grows with the years. It",
+                        "goes on only while a player is within a thousand blocks, never breaks out near or uphill of what players",
+                        "built, and not at all while someone's bed is on it. By itself only with seaIslands on; the",
+                        "command /geology volcano birth again works either way. 0: an island that fell quiet stays quiet.")
+                .defineInRange("seaIslandAgainDays", 8.0D, 0.0D, 10000.0D);
+        SEA_ISLAND_EROSION = b
+                .comment("How fast the waves wear an island born at sea. At 1 its coast goes back about a block in the first ten",
+                        "days of the game, some five in a hundred and ever slower after, a little here and a little there; lava",
+                        "goes at less than half of that. An island with lava keeps half its ground whatever is set here; one of ash",
+                        "alone is gone in some ten weeks. 0 leaves every island as it was born.")
+                .defineInRange("seaIslandErosion", 1.0D, 0.0D, 10.0D);
+        PLAYER_FINDING = b
+                .comment("The /geology commands are for operators. Every player may still ask /geology find and /geology field where the",
+                        "nearest setting (an oil field, a rift, a hot spot...) or large volcano is. They are told which way and",
+                        "roughly how far (\"about 3200 blocks to the north-east\"), never the coordinates, and cannot teleport.",
+                        "Operators get the full answer. A player sees a change of this setting when they join again.")
+                .define("playerFinding", true);
+        PLAYER_FIND_COOLDOWN = b
+                .comment("Seconds a player without the full commands waits after a search with /geology find or field ends",
+                        "before the next. Only one such search runs at a time on the whole server, on a thread of its own; one",
+                        "refused costs no wait. 0 = no wait.")
+                .defineInRange("playerFindCooldownSeconds", 60, 0, 86400);
+        PLAYER_FIND_SECONDS = b
+                .comment("Seconds of work a /geology find by such a player may do before it stops and tells them how far out",
+                        "it looked. A setting the world has near is found well within it; one it lacks would otherwise be",
+                        "sought about 21000 blocks out, which for a hot spot took minutes. The search waits, besides, while",
+                        "the server falls behind, and that wait does not count, but the whole search lasts at most five",
+                        "times this. Operators' searches have no such limit.")
+                .defineInRange("playerFindSeconds", 20, 1, 600);
         VOLCANO_ERUPTIONS = b
                 .comment("Volcanoes erupt. Off, every volcano sleeps for good, the ones already in the world too: no warning",
                         "signs, no eruption, no quake setting one off; they keep their lazy smoke and, with volcanicGas, the gas",
@@ -569,7 +765,9 @@ public final class GeyserConfig {
                 .comment("Radius of the summit crater / lava pool.")
                 .defineInRange("volcanoCraterRadius", 3, 1, 12);
         VOLCANO_LAVA_BUDGET = b
-                .comment("How many cells of lava one eruption may pour out of the summit, one a second while it",
+                .comment("0: volcanoes pour no lava at all, with lavaFlowModel on or off. Any other value counts only with",
+                        "lavaFlowModel off (the model's flows are sized by lavaEffusionScale):",
+                        "how many cells of lava one eruption may pour out of the summit, one a second while it",
                         "erupts (so volcanoEruptTicks / 20 caps it too). A real flow chills against the ground and",
                         "stops; left unbounded the crater kept welling until the whole flank was molten and the forest",
                         "was on fire. This sets how much ground the flows cover, not how far they run: for longer flows",
@@ -657,7 +855,10 @@ public final class GeyserConfig {
                 .comment("How fast fallen ash wears away where the sky is open over it: the rain washes it off and the",
                         "wind takes it, a layer about every five game days, twice as fast in the rain, and the ground and its",
                         "grass come back out from under it. A deep bed goes a layer at a time, so it lasts for months.",
-                        "0.2 is the default, 1 a layer a game day, 0 keeps it for good.")
+                        "0.2 is the default, 1 a layer a game day, 0 keeps it for good. The ash an eruption lets fall goes",
+                        "by the land's own clock, near a player or not and under trees too: first where it lies thin and on",
+                        "steep ground, last in hollows. On the land a great eruption's current burnt (burntLandGreenDays) it goes half as fast",
+                        "again, so that the grass can come back in time.")
                 .defineInRange("ashWeathering", 0.2, 0.0, 10.0);
         ASH_LOAD_COLLAPSES_ROOFS = b
                 .comment("Ash piling up on a roof can bring it down, as it did round Pinatubo in 1991: glass and",
@@ -772,6 +973,19 @@ public final class GeyserConfig {
                         "650 that strike over six minutes, and about 2300 more only to look at), up to 8. Each that strikes",
                         "loaded ground leaves a crater, as the caldera's do. 0 throws none.")
                 .defineInRange("plinianBombAmount", 1.0, 0.0, 8.0);
+        BURNT_LAND_GREEN_DAYS = b
+                .comment("In-game days until about half of the land burnt by a great eruption's pyroclastic current (the",
+                        "caldera's or a stratovolcano's Plinian one) is green again; nearly all of it is after three times as",
+                        "many. Nothing grows while ash lies on it. Then tufts and small patches of grass come up and grow",
+                        "together, first at the living edge, along water and in hollows, last on steep slopes and near the",
+                        "vent, slower in cold country and a little in dry; flowers, ferns and tall grass follow later. Deserts and",
+                        "badlands keep their own bare ground. Trees do not come back by themselves. Counted in the world's",
+                        "running time: randomTickSpeed and sleeping do not change it. What players place, dig or till is left",
+                        "alone. Only loaded land changes, a few chunks at a time; land far away catches up when it loads.",
+                        "Bomb scars on burnt land green with it, whatever calderaBombScarHealDays says.",
+                        "The strips of ground an ordinary eruption's lava, gas and mud scorch green by the same clock.",
+                        "0 leaves it bare for good.")
+                .defineInRange("burntLandGreenDays", 50, 0, 10000);
         CALDERA_BOMB_SCAR_HEAL_DAYS = b
                 .comment("In-game days before a bomb scar starts to heal (calderaBombScars): the scorched ring grows grass",
                         "again after this many days, the crater's floor and rim after four times as many, and grass and ferns",
@@ -799,18 +1013,34 @@ public final class GeyserConfig {
                         "only, and what players built shelters what is under it. A box an addon has asked the quakes to",
                         "leave alone is always left.")
                 .defineEnum("calderaCurrentRazes", com.jeladastudios.ftsgeology.volcano.preview.CalderaFallout.Razes.ALL);
+        CALDERA_CURRENT_FOLLOWS_GROUND = b
+                .comment("Let the pyroclastic current of a caldera's or a Plinian eruption follow the ground: down the",
+                        "valleys and further along them, piled in the hollows, thin on the ridges and stopped by rising",
+                        "ground, the land behind a high ridge only scorched. About as much land as before is covered. Off,",
+                        "it covers every column inside a fixed ellipse round the vent, as before. Read as an eruption",
+                        "begins (one already running keeps its own), in the mod's own worlds only.")
+                .define("calderaCurrentFollowsGround", true);
         YELLOWSTONE_ERUPTIONS = b
-                .comment("Let Yellowstone (relief worlds made since 0.12) erupt by itself, once in a world: days of",
-                        "earthquake swarms under the caldera, then the super-eruption, which strips and buries the land",
-                        "for kilometres round it. Off, it erupts only by command: /geology yellowstone erupt at once, or",
-                        "/geology yellowstone unrest <minutes> with its unrest first.")
+                .comment("Let Yellowstone erupt by itself, once in a world: days of earthquake swarms under the caldera,",
+                        "then the super-eruption, which strips and buries the land for kilometres round it. Off, it erupts",
+                        "only by command: /geology yellowstone erupt at once, or /geology yellowstone unrest <minutes> with",
+                        "its unrest first. This does not add Yellowstone to a world: only FT's Geology (Relief) worlds made",
+                        "since 0.12 have one, and in any other world this setting does nothing. Off by default.")
                 .define("yellowstoneEruptions", false);
+        VOLCANO_FLANK_SHARE = b
+                .comment("The share of a shield volcano's eruptions that open on its flank instead of in its crater: small",
+                        "quakes and steam on one side as it wakes, then a row of lava fountains along a crack between a third",
+                        "and three quarters of the way down, which closes to one vent and leaves a small cinder cone. A",
+                        "stratovolcano's is a fifth of it (one eruption in ten at 0.5). 0 never. Not on a volcano too small",
+                        "for it, on a caldera, near anything built or near water; needs lavaFlowModel and volcanoLavaBudget",
+                        "over 0. /geology volcano erupt flank asks for one whatever this says.")
+                .defineInRange("volcanoFlankShare", 0.5, 0.0, 1.0);
         STRATO_PLINIAN_CHANCE = b
                 .comment("The share of a large stratovolcano's eruptions that are a great Plinian eruption instead: a",
                         "column kilometres high, an umbrella cloud, bombs over the mountain, a current down its flanks, and",
                         "its summit blown off for good, thirty to forty blocks. A warning goes out as the mountain wakes.",
                         "0 never; 0.03 rare (about one eruption in thirty); 1 every one. /geology plinian starts one at the",
-                        "nearest whatever this says.")
+                        "nearest whatever this says. Off (0) by default.")
                 .defineInRange("stratoPlinianChance", 0.0, 0.0, 1.0);
         STRATO_PLINIAN_GAP_DAYS = b
                 .comment("The fewest game days between two Plinian eruptions in one world (by stratoPlinianChance). The",
@@ -841,6 +1071,7 @@ public final class GeyserConfig {
                         "months of play). A world that has drawn its day keeps it.")
                 .defineInRange("yellowstoneEruptionDaysMin", 60.0, 1.0, 100_000.0);
         YELLOWSTONE_ERUPTION_DAYS_MAX = b
+                .comment("The most game days, as yellowstoneEruptionDaysMin says.")
                 .defineInRange("yellowstoneEruptionDaysMax", 200.0, 1.0, 100_000.0);
         YELLOWSTONE_UNREST_DAYS = b
                 .comment("How many game days the earthquake swarms under Yellowstone go on before it erupts.")
@@ -915,7 +1146,7 @@ public final class GeyserConfig {
                 .defineInRange("coneBuildEruptions", 1, 1, 100);
         ERUPTION_TICKS_PER_MAGNITUDE = b
                 .comment("Stretches the water phase of every size class (capped by waterSpoutMaxTicks).",
-                        "200 keeps the classes' own: small 10-30 s, middling 30-60 s, large 1-2 min; 400 doubles them.")
+                        "200 keeps the classes' own: small 10-30 s, medium 30-60 s, large 1-2 min; 400 doubles them.")
                 .defineInRange("eruptionTicksPerMagnitude", 200, 20, 720000);
         WATER_SPOUT_MAX_TICKS = b
                 .comment("Hard cap on how long an eruption spouts water. 2400 = 2 minutes. After the",
@@ -933,7 +1164,8 @@ public final class GeyserConfig {
                 .defineInRange("travertineDepositChance", 0.35D, 0.0D, 1.0D);
         CHAMBER_DRAIN_INTERVAL_TICKS = b
                 .comment("While erupting, the basin loses one water cell every N ticks (it visibly",
-                        "empties as it spouts). Lower = drains faster. 60 = one cell per second.")
+                        "empties as it spouts). Lower = drains faster. 60 = one cell every three seconds;",
+                        "20 = one a second, the fastest there is.")
                 .defineInRange("chamberDrainIntervalTicks", 60, 1, 72000);
         CHAMBER_REFILL_INTERVAL_TICKS = b
                 .comment("While recharging/cooling, the basin regains one water cell every N ticks",
@@ -952,7 +1184,7 @@ public final class GeyserConfig {
                 .comment("Allow steam to hurt mobs. Off leaves steam damage to players only.")
                 .define("steamHurtsMobs", true);
         HOT_POOL_SCALD = b
-                .comment("Reserved for scalding at boiling hot spring mouths.")
+                .comment("Not used yet, changes nothing: kept for scalding at boiling hot spring mouths.")
                 .define("hotPoolScald", false);
         HOT_CRUST_BREAKS = b
                 .comment("Let the thin sinter crust of Yellowstone's hot ground give way under what walks on it (worlds made",
@@ -1130,8 +1362,9 @@ public final class GeyserConfig {
                         "chambers under a subduction arc, thinned and fractured crust under a rift, a thick",
                         "magma-free root under a collision belt, and a shattered vertical zone along a strike-slip",
                         "fault. The mod's own world types lay their rock with the ground and do not build these.",
-                        "All of it sits below retrogenMaxY and never replaces player blocks, so it is",
-                        "invisible from the surface and safe on existing worlds.")
+                        "It replaces plain rock only, under the soil (deepStructureSoilDepth), and leaves alone rock that",
+                        "touches planks, bricks, chests and the like. The bare stone walls of a room dug in an old world",
+                        "can still change: back such a world up first, or turn retrogenEnabled off.")
                 .define("deepStructureEnabled", true);
         DEEP_SURFACE_OUTCROP = b
                 .comment("Let boundary rock reach daylight instead of hiding below Y=-30.",
@@ -1159,7 +1392,7 @@ public final class GeyserConfig {
         ORE_GENESIS_ENABLED = b
                 .comment("Lay ore down where the geology that makes it is: porphyry copper with a",
                         "malachite and azurite cap under subduction arcs, orogenic gold and skarn gems in",
-                        "collision belts, massive sulfides at rifts, sulfide lenses on transform faults,",
+                        "collision belts, massive sulphides at rifts, sulphide lenses on transform faults,",
                         "hydrothermal veins through faults and geothermal fields, and coal and ironstone",
                         "seams in the quiet basins between. Applies to chunks that have not had their",
                         "deep geology yet; it never touches player blocks.")
@@ -1221,7 +1454,9 @@ public final class GeyserConfig {
         VOLCANO_SPAWN_CHANCE = b
                 .comment("Per-chunk chance of a natural volcano BEFORE tectonic suitability is applied.",
                         "Deliberately tiny: volcanoes are huge structures and should be landmarks.",
-                        "The suitability gate then removes them entirely outside volcanic settings.")
+                        "The suitability gate then removes them entirely outside volcanic settings.",
+                        "In worlds made at revision 110 and later small volcanoes stand at seeded slots instead; there any",
+                        "value above 0 leaves the slots as they are and 0 turns natural small volcanoes off.")
                 .defineInRange("volcanoSpawnChance", 0.0060D, 0.0D, 1.0D);
         LARGE_VOLCANOES = b
                 .comment("Raise large volcanoes while new terrain generates: on subduction arcs stratovolcanoes about",
@@ -1291,10 +1526,33 @@ public final class GeyserConfig {
                         "dust sifts from the ceiling over a player indoors.",
                         "Separate from quakesBreakBuilds, which lets the rupture itself move a build.")
                 .define("shakingLoosensBuilds", true);
+        RAILS_BREAK_ONLY_ON_RUPTURE = b
+                .comment("Let railway lines come through the shaking: Create's tracks, stations, signals, bogeys and girders,",
+                        "and those of addons built on them, are not shaken off or brought down with a building, however",
+                        "hard the ground shakes. Only the rupture cuts a line, where the fault moves the ground under it",
+                        "(as quakesBreakBuilds allows). Off, a line is a build like any other and the shaking may take it.")
+                .define("railsBreakOnlyOnRupture", true);
         SHAKING_DAMAGE = b
                 .comment("How hard the shaking is on buildings: 1 is the default, 2 about twice as many blocks,",
                         "0.5 half as many.")
                 .defineInRange("shakingDamage", 1.0, 0.0, 10.0);
+        ISOLATOR_SHAKING_SHARE = b
+                .comment("How much of the shaking a building on seismic isolators still feels, as a share of the harm it",
+                        "would take on bare ground: the odds of each of its blocks being shaken off or brought down are",
+                        "multiplied by this. 0.1 is a tenth, as real rubber bearings take most of the shaking off a",
+                        "building but not all of it; 0 is full protection, 1 none from the shaking at all. The ground",
+                        "under the isolators still neither sinks nor slides, and a fault through them still lifts or",
+                        "drops the building whole.")
+                .defineInRange("isolatorShakingShare", 0.1, 0.0, 1.0);
+        ISOLATOR_NEAR_FAULT = b
+                .comment("How near the rupture, in blocks across, a building on seismic isolators takes",
+                        "isolatorNearFaultShare instead: right by the fault the ground lurches further than the bearings",
+                        "can travel. 0 turns this off.")
+                .defineInRange("isolatorNearFault", 10, 0, 256);
+        ISOLATOR_NEAR_FAULT_SHARE = b
+                .comment("How much of the shaking a building on seismic isolators feels within isolatorNearFault of the",
+                        "rupture, as isolatorShakingShare is further out.")
+                .defineInRange("isolatorNearFaultShare", 0.7, 0.0, 1.0);
         SHAKING_FELLS_TREES = b
                 .comment("With Dynamic Trees installed, strong shaking brings its trees down whole, falling over as",
                         "a felled tree does and leaving their logs. Only Dynamic Trees' trees: a vanilla tree stands.")
@@ -1400,6 +1658,13 @@ public final class GeyserConfig {
                         "are felt and recorded.",
                         "Also lets a great earthquake be announced by a foreshock minutes before it.")
                 .define("quakeAftershocks", true);
+        EXPERIMENT_MODE = b
+                .comment("Experiment mode, for comparing quake damage between houses (/geology built, /geology quake",
+                        "fixed). While on: no aftershocks or foreshocks, no volcano set off by a quake, the faults' own",
+                        "quakes held back, and the chunks of every named house (/geology built mark <name>) kept loaded",
+                        "while any quake runs, so a far house is shaken too. Also set with /geology experiment on|off.",
+                        "This file is kept with the world, so the setting is the world's own.")
+                .define("experimentMode", false);
         AFTERSHOCK_RATE = b
                 .comment("How many aftershocks: 1 is the natural number for the main shock's size, 0.5 half as many.")
                 .defineInRange("aftershockRate", 1.0, 0.0, 10.0);
@@ -1428,10 +1693,25 @@ public final class GeyserConfig {
                         "Gutenberg-Richter up to the boundary's largest. Their shaking is felt as far as a real quake's: a",
                         "magnitude 5 some hundred kilometres out. At 16: on a boundary a large quake is felt every week or so",
                         "of game days and shaking that does damage (Mercalli VI) comes about once in two months of game",
-                        "days; a thousand blocks off they are felt as often and damage is rarer. 16 since round 276 (8",
-                        "before, which was about three times as often as a real fault zone feels). The /geology quake",
+                        "days; a thousand blocks off they are felt as often and damage is rarer. The /geology quake",
                         "command fires one at once.")
                 .defineInRange("quakeRecurrenceDays", 16.0, 0.01, 1000.0);
+        STRESS_TRANSFER = b
+                .comment("What a rupture lets go of is passed on to the stretches of boundary just beyond its ends: their",
+                        "clocks are put forward, so they come nearer their own breaking, as each great quake on the North",
+                        "Anatolian Fault from 1939 to 1999 brought on the next one west of it. Also for an experiment's fixed",
+                        "quake (/geology quake fixed), whose rupture resets the clocks of the stretches it ran along; the",
+                        "faults' own quakes stay held back in experiment mode. How far each stretch was put forward is kept",
+                        "and shown by /geology risk and the live panel.")
+                .define("stressTransfer", true);
+        STRESS_TRANSFER_SHARE = b
+                .comment("How far a stretch right past a rupture's end is put forward, as a share of its own mean time",
+                        "between breaks: 0.33 is a third of its cycle. Less further out, in a straight line, down to nothing",
+                        "at stressTransferReach stretches.")
+                .defineInRange("stressTransferShare", 1.0 / 3, 0.0, 1.0);
+        STRESS_TRANSFER_REACH = b
+                .comment("How many stretches of 256 blocks past each end of a rupture are put forward.")
+                .defineInRange("stressTransferReach", 2, 1, 8);
         SMALL_QUAKES = b
                 .comment("Small quakes, magnitude 2.5 to 5, on the boundaries between the larger ones: nothing breaks,",
                         "near the fault they are felt as a faint tremor and a low rumble, and the seismographs record",
@@ -1449,7 +1729,7 @@ public final class GeyserConfig {
                 .comment("How many small quakes there are: at 1, each 256 blocks of a fully stressed boundary has one",
                         "every forty game days in a world of 25 metres a block, and every eighty in the mod's 10-metre tall",
                         "and relief worlds (a sleepier one fewer, by its stress); sizes follow Gutenberg-Richter, most of",
-                        "them small. At 0.5 (since round 276; 1 before), with the large quakes, a player living on a",
+                        "them small. At 0.5, with the large quakes, a player living on a",
                         "boundary feels about one quake an hour of play, a third of them faintly.")
                 .defineInRange("smallQuakeRate", 0.5, 0.0, 50.0);
         QUAKE_FELT_FLOOR = b
@@ -1462,6 +1742,25 @@ public final class GeyserConfig {
                         "two seconds, or is asleep. Walking, riding or flying, it passes unnoticed, as it does in life,",
                         "where only a few people sitting or lying still feel one. The seismographs record it either way.")
                 .define("faintQuakesOnlyAtRest", true);
+        TOPOGRAPHIC_AMPLIFICATION = b
+                .comment("Hilltops and ridge crests are shaken harder than flat ground and valleys at the same distance",
+                        "from the fault, as they are in life (a crest commonly has one and a half to two times the peak",
+                        "acceleration of its foot; a hill in Tarzana near twice its surroundings in 1994). The ground at a",
+                        "place is set against the ground in two rings round it, 16 and 32 blocks out: from 2 blocks over",
+                        "them the shaking grows, up to topographicAmplificationMax at 12 blocks over them. Hollows and",
+                        "flat ground are left as they are. Off: the lie of the land does not count.")
+                .define("topographicAmplification", true);
+        TOPOGRAPHIC_AMPLIFICATION_MAX = b
+                .comment("The most a hilltop adds to the shaking, in Mercalli units. 0.6 is about one and a half times the",
+                        "peak acceleration (Worden et al. 2012: MMI = 3.70 log10(PGA) - 1.60), the common crest; 1.1 would",
+                        "be twice it.")
+                .defineInRange("topographicAmplificationMax", 0.6, 0.0, 2.0);
+        QUAKE_WAKES_SLEEPERS = b
+                .comment("Shaking this strong on the Mercalli scale wakes a sleeping player, and while it goes on round them",
+                        "nobody there can lie down to sleep. 6 is Mercalli VI, strong shaking that wakes everyone, as it",
+                        "does in life; 4 wakes a sleeper at a light quake felt indoors. 0 turns it off: then a player sleeps",
+                        "through any quake.")
+                .defineInRange("quakeWakesSleepers", 6.0, 0.0, 12.0);
         QUAKE_INFO_NEEDS_INSTRUMENT = b
                 .comment("A quake's size, place and depth are told only to a player near a seismograph that recorded",
                         "it (or a station terminal on the network): without one a player only feels it -- the P wave",
@@ -1476,8 +1775,8 @@ public final class GeyserConfig {
                         "game a little slower and never lock it up.",
                         "",
                         "It used to be per-system, and each of the five measured it from its own",
-                        "start - so a bad tick could hand the mod 32 ms of a 20 ms tick. 5 is a",
-                        "quarter of a tick and leaves room for a heavily modded server; raise it if",
+                        "start - so a bad tick could hand the mod 32 ms of a 50 ms tick. 5 is a",
+                        "tenth of a tick and leaves room for a heavily modded server; raise it if",
                         "you want geology to appear faster and have the headroom to spare.")
                 .defineInRange("tickBudgetMs", 5, 1, 40);
         QUAKE_LAYERED = b
@@ -1505,7 +1804,8 @@ public final class GeyserConfig {
                         "the cost of travelling along a boundary stays low.")
                 .defineInRange("deepStructureBudget", 2200, 0, 20000);
         QUAKE_PENDING_LIMIT = b
-                .comment("How many block edits may wait for their chunk to load before being dropped.",
+                .comment("How many chunks may have a quake's ground movement waiting for them to load; past it the rest",
+                        "of a rupture's unloaded chunks are left as they are.",
                         "A long rupture reaches well past the loaded area; rather than force-loading",
                         "chunks, the leftovers are parked and applied as you travel along the fault, so",
                         "the scarp does not simply stop at the edge of your render distance.")
@@ -1521,6 +1821,167 @@ public final class GeyserConfig {
                 .comment("Deepest a rift fissure may open, in blocks. Kept moderate so a quake is",
                         "dramatic without gutting the landscape.")
                 .defineInRange("quakeMaxFissureDepth", 15, 2, 128);
+        b.pop();
+
+        b.comment("The settlement risk score, 0 to 100, written beside each house in the quake experiment file. The",
+                "formula is a student's, for his science project; the mod only applies it, and every number of it is",
+                "here to be changed:",
+                "  Risk = 100 * (a*F + b*V + c*L) * M * T * I * H * G",
+                "  F = faultTop / (d_fault + faultOffset)^2         d_fault: blocks to the nearest plate boundary",
+                "  V = min(1, sum of P * volcanoTop / sqrt(d_volcano + volcanoOffset)) over every volcano whose",
+                "      largest eruption (bombs, pyroclastic flows, lava) reaches the house; d_volcano: blocks to it, P:",
+                "      its power (see volcanoMode); with none reaching, ashFloor",
+                "  L = max(0, 1 - ((s - soilPeak) / soilWidth)^2)    s: the ground under the house",
+                "  M = 1 / D                                        D: the strength of the house's main material, 1-10",
+                "  T = 1 / (1 + h / footingScale)                   h: footing depth, blocks",
+                "  I = 1 without isolators, isolatorFar with them, isolatorNear within isolatorNearFault of the fault",
+                "  H = 1 + height / heightScale                     height: the house's height, blocks (a proposal,",
+                "      not in the student's formula; heightScale 0 leaves it out)",
+                "  G = 1 + clamp(relief - 2, 0, 10) / topographyScale  relief: blocks the ground stands over the",
+                "      ground round it (a proposal, not in the student's formula; off until topographyScale is set)")
+                .push("risk");
+        RISK_WEIGHT_FAULT = b
+                .comment("a: the weight of the fault term F. The three weights are scaled to add up to 1 if they do not.")
+                .defineInRange("weightFault", 1.0 / 3, 0.0, 1.0);
+        RISK_WEIGHT_VOLCANO = b
+                .comment("b: the weight of the volcano term V.")
+                .defineInRange("weightVolcano", 1.0 / 3, 0.0, 1.0);
+        RISK_WEIGHT_GROUND = b
+                .comment("c: the weight of the ground term L.")
+                .defineInRange("weightGround", 1.0 / 3, 0.0, 1.0);
+        RISK_FAULT_TOP = b
+                .comment("The number over the line in F. The student wrote 100 (with faultOffset 10); the default",
+                        "4000000 with faultOffset 2000 makes F 1 on the plate boundary and 0.25 at 2000 blocks, so the",
+                        "score spreads over 0 to 100 where houses are built.")
+                .defineInRange("faultTop", 4_000_000.0, 0.0, 1.0e12);
+        RISK_FAULT_OFFSET = b
+                .comment("What is added to the fault distance in F before it is squared, blocks. The student wrote 10.")
+                .defineInRange("faultOffset", 2000.0, 0.0, 1.0e6);
+        RISK_VOLCANO_TOP = b
+                .comment("The number over the line in V. The student wrote 10 (with volcanoOffset 100); the default 20",
+                        "with volcanoOffset 400 makes V 1 at the vent and 0.5 1200 blocks away.")
+                .defineInRange("volcanoTop", 20.0, 0.0, 1.0e9);
+        RISK_VOLCANO_OFFSET = b
+                .comment("What is added to the volcano distance in V under the square root, blocks. The student wrote 100.")
+                .defineInRange("volcanoOffset", 400.0, 0.0, 1.0e6);
+        RISK_ASH_FLOOR = b
+                .comment("V past the reach of the volcano's largest eruption, and where no volcano is known: ash fall,",
+                        "so V never drops to 0. 0.05 is the V the default formula gives some 160 thousand blocks away.")
+                .defineInRange("ashFloor", 0.05, 0.0, 10.0);
+        RISK_VOLCANO_MODE = b
+                .comment("How the volcanoes whose largest eruption reaches the house make V. SUM: every one counts, by its",
+                        "power P: V = min(1, sum of P * volcanoTop / sqrt(d + volcanoOffset)). STRONGEST: only the one with",
+                        "the largest P * volcanoTop / sqrt(d + volcanoOffset), at most 1. NEAREST_COVERING: only the nearest",
+                        "of them, P left out, as the student first wrote it. In SUM and STRONGEST V is never below ashFloor.")
+                .defineEnum("volcanoMode", com.jeladastudios.ftsgeology.quake.risk.RiskScore.VolcanoMode.SUM);
+        RISK_VOLCANO_POWER_REACH = b
+                .comment("A volcano's power P. The mod gives eruptions no VEI, so P comes from how far the volcano's largest",
+                        "eruption reaches down to sea level (its bombs, pyroclastic flows or lava, whichever goes furthest),",
+                        "divided by this many blocks. 1000 is about a large stratovolcano's reach, so such a volcano counts",
+                        "about 1 and a small cone a few hundredths. 0 = every volcano counts 1.")
+                .defineInRange("volcanoPowerReach", 1000.0, 0.0, 1.0e6);
+        RISK_SOIL_PEAK = b
+                .comment("The s at which the ground term L is highest.")
+                .defineInRange("soilPeak", 0.6, 0.0, 10.0);
+        RISK_SOIL_WIDTH = b
+                .comment("How far s may be from soilPeak before L falls to 0.")
+                .defineInRange("soilWidth", 0.6, 0.0, 10.0);
+        RISK_SOIL_ROCK = b
+                .comment("s for rock under the house: stone, ores, or less than three blocks of loose ground over rock.")
+                .defineInRange("soilRock", 0.0, 0.0, 10.0);
+        RISK_SOIL_SOIL = b
+                .comment("s for soil: dirt, grass, clay and the like, and other mods' soils, when not wet (see soilWetSoil).",
+                        "Clay and other mods' soils stay here wet or not: the game does not liquefy them.")
+                .defineInRange("soilSoil", 0.3, 0.0, 10.0);
+        RISK_SOIL_WET_SOIL = b
+                .comment("s for wet soil: dirt, grass, podzol, farmland and the like (not sand, gravel or mud) with water",
+                        "beside it, or on a river bank, beach, floodplain or swamp, which the mod liquefies in a strong",
+                        "quake as it does sand.")
+                .defineInRange("soilWetSoil", 0.6, 0.0, 10.0);
+        RISK_SOIL_SAND = b
+                .comment("s for sand, gravel or mud above the water table.")
+                .defineInRange("soilSand", 0.6, 0.0, 10.0);
+        RISK_SOIL_SATURATED = b
+                .comment("s for sand, gravel or mud that is soaked: water within a few blocks, a river bank, beach or",
+                        "swamp, or the water table within three blocks of the surface (as the mod decides where",
+                        "ground liquefies).")
+                .defineInRange("soilSaturated", 1.0, 0.0, 10.0);
+        RISK_DURABILITY = b
+                .comment("D for the material most of a house is built of, by the mod's EMS-98 building class, 1 the",
+                        "weakest and 10 the strongest. LOOSE: sand, gravel, concrete powder; FRAIL: glass, wool, ice;",
+                        "A: cobblestone, dirt, mud brick; B: stone, brick; C: concrete; RESISTANT: blocks tagged",
+                        "quake resistant; D: wood; E: metal and very hard blocks; F: obsidian and the like, never shaken",
+                        "down. In the mod wood (D) stands longer than concrete (C). The defaults (LOOSE 1, FRAIL 1.2,",
+                        "A 1.5, B 2, C 3, RESISTANT 4, D 4, E 6, F 10) keep the mod's order and spread M = 1/D from 1",
+                        "to 0.1. Decimals are allowed.")
+                .defineListAllowEmpty(java.util.List.of("durability"),
+                        () -> com.jeladastudios.ftsgeology.quake.risk.RiskScore.DURABILITY_DEFAULT, o -> o instanceof String);
+        RISK_FOOTING_SCALE = b
+                .comment("The footing depth, blocks, at which T is a half. (The mod's own shaking stops gaining from a",
+                        "footing deeper than 8 blocks; the formula goes on.)")
+                .defineInRange("footingScale", 10.0, 0.0, 1.0e6);
+        RISK_HEIGHT_SCALE = b
+                .comment("H = 1 + height / heightScale, the house's height in blocks. This term is not in the student's",
+                        "formula: it is a proposal for him (a taller building sways more and has further to fall). With",
+                        "the default 20 a five-block house gets H 1.25 and a twenty-block one 2. A bare place has H 1.",
+                        "0 = no height term.")
+                .defineInRange("heightScale", 20.0, 0.0, 1.0e6);
+        RISK_TOPOGRAPHY_SCALE = b
+                .comment("G = 1 + clamp(relief - 2, 0, 10) / topographyScale, the relief being how many blocks a place's",
+                        "ground stands over the mean of the ground in two rings 16 and 32 blocks round it. This term is not",
+                        "in the student's formula: it is a proposal for him, and he decides whether to take it (hilltops and",
+                        "ridge crests are shaken harder than flat ground and valleys; the game's own shaking counts it,",
+                        "see quakes.topographicAmplification). G has the shaking's own shape: 1 up to 2 blocks over the",
+                        "rings (flat ground) and in a hollow, then growing in a straight line, and no more growth past 12",
+                        "blocks. With 10 a crest 12 blocks over its surroundings or more gets G 2 and one 7 blocks over 1.5;",
+                        "with 20 they get 1.5 and 1.25.",
+                        "0 = no topography term (the default).")
+                .defineInRange("topographyScale", 0.0, 0.0, 1.0e6);
+        RISK_ISOLATOR_FAR = b
+                .comment("I for a house on seismic isolators further than isolatorNearFault from the plate boundary.")
+                .defineInRange("isolatorFar", 0.1, 0.0, 10.0);
+        RISK_ISOLATOR_NEAR = b
+                .comment("I for a house on seismic isolators within isolatorNearFault of the plate boundary.")
+                .defineInRange("isolatorNear", 0.7, 0.0, 10.0);
+        RISK_ISOLATOR_NEAR_FAULT = b
+                .comment("How near the plate boundary, blocks, isolatorNear is used instead of isolatorFar. For the score only:",
+                        "the shaking itself has a setting of the same name in the quakes section.")
+                .defineInRange("isolatorNearFault", 10.0, 0.0, 1.0e6);
+        RISK_ISOLATOR_SHARE = b
+                .comment("The share of a house's columns that must stand over a seismic isolator for it to count as on",
+                        "isolators.")
+                .defineInRange("isolatorShare", 0.5, 0.0, 1.0);
+        RISK_COOLDOWN = b
+                .comment("Seconds a player without operator rights waits between two readings with /geology risk, which",
+                        "every player may use (it only reads; a house's reading goes through its whole box). Operators",
+                        "and the console never wait. 0 = no wait.")
+                .defineInRange("riskCooldownSeconds", 3, 0, 3600);
+        RISK_CLOCK_DAYS = b
+                .comment("The window of the fault clock's chance shown beside the score (/geology risk, the live panel, the",
+                        "experiment file's clock_prob): the chance the nearest stretch of boundary breaks within this many",
+                        "in-game days, from its clock (Rayleigh renewal, the faults' own). Game days, as the clocks keep time.")
+                .defineInRange("clockDays", 30.0, 0.01, 100000.0);
+        RISK_AFTERSHOCK_WEIGHT = b
+                .comment("A proposal, not in the student's formula, and off until he gives it a weight: the aftershock",
+                        "term A (the aftershock rate now over its rate at the main shock, 1 straight after a quake of 5.5",
+                        "or more here and falling by Omori's law) joined on as Risk x (1 + w_A A + w_K P), at most 100.",
+                        "0 = left out, and the score is exactly the formula's.")
+                .defineInRange("aftershockWeight", 0.0, 0.0, 100.0);
+        RISK_CLOCK_WEIGHT = b
+                .comment("The same for the fault clock term P, the chance the nearest stretch of boundary breaks within",
+                        "clockDays. 0 = left out.")
+                .defineInRange("clockWeight", 0.0, 0.0, 100.0);
+        b.pop();
+
+        b.push("panel");
+        LIVE_PANEL = b
+                .comment("Who may open the live data panel (a key, F7 unless changed in the controls): a side panel with the",
+                        "risk score where the player stands and, while a quake is going on, its magnitude, the distance, the",
+                        "P and S wave arrival times, the local intensity and the ground acceleration, each with its formula.",
+                        "The server sends its numbers only to players who have it open. EVERYONE, OPERATORS (and the",
+                        "single-player host), or OFF. It shows a quake's size and place, which otherwise only an instrument",
+                        "near the player tells, so the default is OPERATORS; a classroom server may set EVERYONE.")
+                .defineEnum("livePanel", com.jeladastudios.ftsgeology.panel.LivePanel.Access.OPERATORS);
         b.pop();
 
         b.push("sulfur");
@@ -1558,6 +2019,11 @@ public final class GeyserConfig {
                         "version of the mod: what a new version changes in the terrain shows only in ground",
                         "generated from then on.")
                 .define("olderWorldNotice", true);
+        LOW_MEMORY_NOTICE = b
+                .comment("Say so when the game was given less than 3 GB of memory, with which chunks may stop loading",
+                        "and the world may not close: to a single-player world's owner in chat, once each time the",
+                        "game is started, and in the log, a server's too, when the world starts.")
+                .define("lowMemoryNotice", true);
         DH_STATS = b.comment("Log distant terrain work and request timings at most once every thirty seconds. Also compare sample columns.")
                 .define("distantHorizonsStats", false);
         DH_TERRAIN = b
@@ -1654,7 +2120,7 @@ public final class GeyserConfig {
                         "eruptions and attempts to stop them. Players' games tell the server, while an eruption is in sight,",
                         "how fast they draw it (frames a second, the cloud's GPU time, shader pack, Distant Horizons).",
                         "/geology report hands the report to whoever asks, saved in their game folder. Nothing leaves the",
-                        "server and its players' games.")
+                        "server and its players' games. Off by default.")
                 .define("serverReports", false);
         SERVER_REPORT_MINUTES = b
                 .comment("How many minutes each line of the report (serverReports) covers.")
@@ -1687,16 +2153,16 @@ public final class GeyserConfig {
         TURBINE_WELL_DEPTH = b
                 .comment("How deep a turbine's well may run, in lengths of well casing. A hot spring's reservoir",
                         "sits thirty to sixty blocks under its pool; a natural geyser's chamber is down near the",
-                        "bottom of the world. Yellowstone's spring chambers lie some 235 blocks down, so the default (256",
-                        "since round 276; 96 before) reaches them.")
+                        "bottom of the world. Yellowstone's spring chambers lie some 235 blocks down, so the default,",
+                        "256, reaches them.")
                 .defineInRange("turbineWellMaxDepth", 256, 1, 512);
         TURBINE_GEYSER_FACTOR = b
                 .comment("How many wells at full heat a turbine capping the largest geyser (magnitude 20, an Old Faithful)",
                         "is worth. The smallest geyser (magnitude 5) is worth one; those between, straight between. What",
                         "it makes also follows the geyser's pressure: a fifth at the boil, all of it once the chamber is at",
-                        "its hottest; a geyser the world made never gives less than one well, as every geyser did before",
-                        "round 276. A geyser a player built over lava is worth one well whatever its size, and nothing",
-                        "under the boil. 1 makes every natural geyser worth one well, as before round 276.")
+                        "its hottest; a geyser the world made never gives less than one well.",
+                        "A geyser a player built over lava is worth one well whatever its size, and nothing",
+                        "under the boil. 1 makes every natural geyser worth one well.")
                 .defineInRange("turbineLargestGeyserFactor", 3.0, 1.0, 10.0);
         WELL_PUMP_RATE = b
                 .comment("Millibuckets a tick a well pump lifts at most. What it lifts is also what the rock at its",
@@ -1814,7 +2280,8 @@ public final class GeyserConfig {
         NEW_WORLD_RIVERS = b
                 .comment("With Streams Reflowing installed, whose rivers a new world gets: STREAMS, the mod's big",
                         "rivers and lakes in its own water with Streams' streams drawn round them, or OURS, the mod's",
-                        "own rivers with Streams' streams beside them. In single player the world creation screen",
+                        "own rivers with Streams still drawing its own small streams beside them; where one meets a",
+                        "river the water can step by a few blocks. In single player the world creation screen",
                         "asks; this is what a dedicated server uses. A world keeps the rivers it was made with.",
                         "Without Streams every world has the mod's own. (Dynamic Waters' rivers are not chosen here:",
                         "a new world of the older types gets them whenever Dynamic Waters is installed.)")
@@ -1937,8 +2404,9 @@ public final class GeyserConfig {
                         "there, never over the ground at large. Needs soilWater. Off by default, like riverFloods.")
                 .define("rainPondsInHollows", false);
         LAKE_LEVELS = b
-                .comment("A lake goes down a block in a region's long drought, its shallow shore drying out, and comes back when the",
-                        "rains do, filling from the water still in it. Needs regionalRain for the region's wet and dry spells.")
+                .comment("A small lake (up to ten chunks across) goes down a block in a region's long drought, its shallow shore",
+                        "drying out, and comes back when the rains do, filling from the water still in it. A larger lake keeps its",
+                        "level. Needs regionalRain for the region's wet and dry spells.")
                 .define("lakesFallInDroughts", true);
         DAMS = b
                 .comment("A river walled across fills up behind the wall, a layer at a time, as fast as the river brings water,",
@@ -1946,6 +2414,17 @@ public final class GeyserConfig {
                         "(stone about as thick as the water is high, concrete a little over half, earth three times, an earth",
                         "bank not overtopped) leaks, creaks and breaks, and the reservoir runs out through the gap.")
                 .define("dams", true);
+        DAM_MAX_AREA = b
+                .comment("The most water surface, in blocks, one layer of a dam's reservoir may cover. A reservoir whose next layer",
+                        "would cover more stops rising there and says so. Larger lets large dams fill wide valleys; each layer is",
+                        "looked for once, when the river has brought enough water for it, and laid a little each tick, so the",
+                        "cost grows with the layer, not with the time it takes. 8000 is the old fixed limit.")
+                .defineInRange("damMaxArea", 8000, 1000, 200000);
+        DAM_MAX_REACH = b
+                .comment("How far from its dam, in blocks along x or z, a dam's reservoir may spread. A reservoir that would",
+                        "reach further stops rising there and says so. Every chunk the next layer reaches must be loaded for it",
+                        "to rise. 160 is the old fixed limit.")
+                .defineInRange("damMaxReach", 160, 48, 512);
         SEA_WATER_SALTY = b
                 .comment("The sea is salt. Water at sea level in an ocean or on a beach waters no field, and a bucket dipped",
                         "in it comes up with sea water, which waters none wherever it is poured. River, lake, well and rain",
@@ -2025,6 +2504,10 @@ public final class GeyserConfig {
                         "The microbial mats come last for a reason: they need a big, warm, stable",
                         "pool to live in, and a spring that opened a few days ago has not got one.")
                 .defineInRange("springStageThreeDays", 12.0D, 0.01D, 400.0D);
+        SPRING_MAT_DAYS = b
+                .comment("Days the colours round a hot spring take to fade to bare travertine or sinter once its",
+                        "water has gone, and to grow back once it flows again. 0 leaves them as they are.")
+                .defineInRange("springMatDays", 3.0D, 0.0D, 400.0D);
         QUAKES_OPEN_NEW_SPRINGS = b
                 .comment("Let an earthquake open a hot spring where there was not one.",
                         "Shaking the crust changes how easily water moves through it: some cracks",
@@ -2090,7 +2573,7 @@ public final class GeyserConfig {
                         "an arc's volcanoes. 0 leaves none, 2 puts one under most of a belt.")
                 .defineInRange("plutons", 1.0D, 0.0D, 2.0D);
         DIKES = b
-                .comment("How close together the gabbro dikes of a rift's shoulders stand. 0 leaves none, 2 halves the",
+                .comment("How close together the dikes of a rift's shoulders stand. 0 leaves none, 2 halves the",
                         "spacing.")
                 .defineInRange("dikes", 1.0D, 0.0D, 4.0D);
         CONTACT_WANDER = b
@@ -2131,8 +2614,7 @@ public final class GeyserConfig {
                         "in the volcanic highland and geothermal basin biomes, on Yellowstone's caldera, and wherever an",
                         "eruption's ash fell once the ash is two days old (fresh ash smothers a field: crops grow half as",
                         "often). Warm ground over a geyser basin adds a quarter; never more than 4 times in all.",
-                        "1 grows them as anywhere else. Bone meal is not changed. 3 since round 276 (2 before): a world",
-                        "whose config file already holds a value keeps it.")
+                        "1 grows them as anywhere else. Bone meal is not changed.")
                 .defineInRange("volcanicCropGrowth", 3.0D, 1.0D, 4.0D);
         VOLCANIC_SOIL_EXTRA_TICKS = b
                 .comment("Plants of other mods that grow in their own random tick and never ask the game's crop event --",
@@ -2147,6 +2629,192 @@ public final class GeyserConfig {
                 .comment("Volcanic ash used on a crop or a sapling is a weak fertiliser: the chance each handful",
                         "grows it as bone meal would. The ash is used up either way. 0 turns it off.")
                 .defineInRange("ashFertiliserChance", 0.5D, 0.0D, 1.0D);
+        RELIEF_BIOME_SIZE = b
+                .comment("How big the climate patches of a new FT's Geology (Relief) world are, against today's: the",
+                        "temperature, the humidity and the weirdness the biomes are chosen by are drawn at this size, so",
+                        "2 lays their warm and cold, wet and dry patches out twice as wide and 0.5 half as wide. The",
+                        "ground is not changed, and most biome borders in a relief world are the ground's: the height",
+                        "belts (tree line, snow, peaks), the coasts and beaches, the rivers and the mountain biomes. Those",
+                        "stay where they are, so the biomes as seen change much less than this number: hardly at all",
+                        "among mountains, most on wide lowland. Read once, when a world is made, and kept in the world",
+                        "from then on: a later change here does nothing to a world already made (no seams). In single",
+                        "player the world creation screen asks; this is what a dedicated server and defaultconfigs",
+                        "give. 1 is the mod's own size.")
+                .defineInRange("reliefBiomeSize", com.jeladastudios.ftsgeology.worldgen.relief.ClimatePatches.SIZE_DEFAULT,
+                        com.jeladastudios.ftsgeology.worldgen.relief.ClimatePatches.SIZE_MIN,
+                        com.jeladastudios.ftsgeology.worldgen.relief.ClimatePatches.SIZE_MAX);
+        RELIEF_TEMPERATURE_OFFSET = b
+                .comment("How much colder (below 0) or warmer (above 0) the climate of a new FT's Geology (Relief)",
+                        "world runs, in the climate's own units: its temperature bands are about 0.35 wide, so 0.35",
+                        "moves the world about one band (the sea some 5 to 9 C warmer), -0.5 leaves few deserts and",
+                        "more taiga and snow, 0.5 more savanna and desert. The biomes, the tree and snow lines and the",
+                        "seasons all read the shifted climate; the ground is not changed. Read once, when a world is",
+                        "made, and kept in it, as reliefBiomeSize. 0 is the mod's own climate.")
+                .defineInRange("reliefTemperatureOffset", com.jeladastudios.ftsgeology.worldgen.relief.ClimatePatches.OFFSET_DEFAULT,
+                        com.jeladastudios.ftsgeology.worldgen.relief.ClimatePatches.OFFSET_MIN,
+                        com.jeladastudios.ftsgeology.worldgen.relief.ClimatePatches.OFFSET_MAX);
+        LONE_MASSIFS = b
+                .comment("Lone mountains in a new FT's Geology (Relief) world: here and there on a continent's quiet",
+                        "plain, near the front of a mountain belt, a transform fault or an old worn belt, a fault-block",
+                        "massif stands up alone, as Uludag does over the plain of Bursa: long, one face steep, a broad",
+                        "crest, wooded flanks and alpine meadows over the tree line. Read once, when a world is made, and",
+                        "kept in it, as reliefBiomeSize: a later change does nothing to a world already made (a massif",
+                        "half laid would end in a wall on a chunk's edge). Off: no lone massifs.")
+                .define("loneMassifs", true);
+        LONE_MASSIF_CHANCE = b
+                .comment("How often a lone massif is tried: the share of the world's squares of some 80 km a side that",
+                        "try for one before the ground is asked (a low plain near a belt's front, clear of volcanoes and",
+                        "rifts; about one in eight of the squares that try keeps one). 0.7 is the mod's own. Read once, when",
+                        "a world is made, and kept in it, as loneMassifs.")
+                .defineInRange("loneMassifChance", com.jeladastudios.ftsgeology.worldgen.relief.ReliefMassifs.CHANCE, 0.0D, 1.0D);
+        RELIEF_START_PLACE = b
+                .comment("Where the first spawn of a new FT's Geology (Relief) world goes. RANDOM: where the world puts",
+                        "it, as always. MOUNTAIN_FOOT, VOLCANO, RIFT, COAST, RIVER_PLAIN, YELLOWSTONE: on dry, level",
+                        "ground near the nearest such place to the normal spawn point, 300 to 1500 blocks from it (out",
+                        "of a volcano's reach; the coast and the river plain 40 to 300 blocks from the water). The",
+                        "ground itself is not changed, only where the spawn is. The search has a few seconds; with",
+                        "nothing found in time the spawn goes where the world puts it and the first player to join is",
+                        "told. Read once, when a world is made: a later change does nothing to a world already made. In",
+                        "single player the world creation screen asks; this is what a dedicated server and",
+                        "defaultconfigs give.")
+                .defineEnum("reliefStartPlace", com.jeladastudios.ftsgeology.worldgen.relief.StartPlace.RANDOM,
+                        com.jeladastudios.ftsgeology.worldgen.relief.StartPlace.FOR_CONFIG);
+        b.pop();
+
+        b.comment("The lava flow model: lava as a Bingham sheet on block columns, written as",
+                "layers of molten lava that crust over and set into basalt. Volcanoes pour it as they erupt, and",
+                "/geology lava start starts a flow by hand.").push("lava");
+        LAVA_FLOW_MODEL = b
+                .comment("Let volcanoes pour their lava through the flow model instead of vanilla lava: each",
+                        "eruption pours a flow of its own size from the summit, sized by the volcano's kind and",
+                        "magnitude, and its crater's lake crusts over while it is quiet (lavaCrustQuietMinutes) and is",
+                        "blown open when it wakes. With every flow slot taken (lavaMaxFlows) an eruption waits for one",
+                        "and pours no vanilla lava meanwhile. On by default. Off: volcanoes pour vanilla lava and only",
+                        "/geology lava start starts a flow.")
+                .define("lavaFlowModel", true);
+        LAVA_CRUST_QUIET_MINUTES = b
+                .comment("Game minutes a volcano must be quiet before its crater's lava lake crusts over, with",
+                        "lavaFlowModel on. The longer it then stays quiet, the more the lid throws when it wakes. 0 keeps",
+                        "the lake open.")
+                .defineInRange("lavaCrustQuietMinutes", 5.0D, 0.0D, 10000.0D);
+        LAVA_TIME_SCALE = b
+                .comment("Model seconds a game second: 72 makes a game day a real day, and Hawaiian fronts that creep",
+                        "10 to 600 m an hour move 0.02 to 1.2 blocks a second. Lower is closer to real speed and",
+                        "slower to watch. Rounded to whole substeps of 2.25 model seconds every 5 ticks.")
+                .defineInRange("lavaTimeScale", 72.0D, 9.0D, 288.0D);
+        LAVA_EFFUSION_SCALE = b
+                .comment("Times the effusion rate a command asks for: 2 pours twice the lava in the same time.")
+                .defineInRange("lavaEffusionScale", 1.0D, 0.1D, 10.0D);
+        LAVA_FLOW_MS_PER_TICK = b
+                .comment("Milliseconds of the server tick all lava flows together may take, at most (also held to",
+                        "under a third of tickBudgetMs). A flow that needs more runs its clock slower. Three times",
+                        "this while an island being born at sea pours its lava.")
+                .defineInRange("lavaFlowMsPerTick", 0.5D, 0.05D, 10.0D);
+        LAVA_WRITES_PER_TICK = b
+                .comment("Blocks a flow may set in a tick, at most. Each block set has every player near rebuild that",
+                        "part of the world's mesh, so writes are grouped by chunk section and held to this.")
+                .defineInRange("lavaWritesPerTick", 16, 1, 256);
+        LAVA_FRONT_FIRST = b
+                .comment("Write the columns a flow's front reaches one by one, spread over the ticks until the model's next",
+                        "step, nearest the vent first, rather than with the rest of their chunk section every two",
+                        "seconds: the front creeps on and what it touches goes block by block. Off writes them",
+                        "in batches.")
+                .define("lavaFrontFirst", true);
+        LAVA_FILLS_PONDS = b
+                .comment("Let a lava flow run into a small shallow pond (still water, at most 256 columns and 4 blocks",
+                        "deep) and fill it, its water set to basalt and obsidian in a burst of steam. A pond lined with",
+                        "blocks a player placed, or beside farmland, is left alone, but a pool dug in plain ground and",
+                        "filled with a bucket cannot be told from a natural one: turn this off to keep every pond a",
+                        "wall. Large or deep water, flowing water and rivers stay a wall either way.")
+                .define("lavaFillsPonds", true);
+        LAVA_MAX_LIVE_CELLS = b
+                .comment("Block columns of molten lava a flow may hold; past it the vent holds back and lava ponds at",
+                        "it. A flow in a crater wider than this may hold the crater's columns and a quarter more.")
+                .defineInRange("lavaMaxLiveCells", 4000, 100, 100000);
+        LAVA_REACH_BLOCKS = b
+                .comment("How far a lava flow may run from the edge of its crater (or from its vent, where there is no",
+                        "crater), in blocks. 0, the default, sets no limit: a flow ends where its lava runs out or sets,",
+                        "commonly within some hundreds of blocks. With a limit the lava turns and spreads along it,",
+                        "and the vent holds back while it is heaped up there; none goes past it. Read when an eruption begins.")
+                .defineInRange("lavaReachBlocks", 0, 0, 10000);
+        LAVA_MAX_FLOWS = b
+                .comment("Lava flows that may run at once in the whole server. They share lavaFlowMsPerTick, so more",
+                        "flows cost no more time a tick; each runs its clock slower. A volcano that erupts while every",
+                        "slot is taken waits for one and pours nothing if none comes free before its eruption ends. For no",
+                        "such flows at all turn lavaFlowModel off: volcanoes then pour vanilla lava.")
+                .defineInRange("lavaMaxFlows", 3, 1, 16);
+        LAVA_THICKNESS_SCALE = b
+                .comment("Times thicker a flow is written than the model's lava. At 10 m a block a 2 m Hawaiian sheet is",
+                        "under two eighths of a block; the default 2 draws it twice as thick, and leaves twice the rock;",
+                        "1 is the model's own thickness. Only the first 2 m are scaled, so a pond's surface stays level",
+                        "with its spill point.")
+                .defineInRange("lavaThicknessScale", 2.0D, 0.5D, 4.0D);
+        LAVA_CRUST_COLD_DAYS = b
+                .comment("Game days, on average, the glowing crust of set lava takes to go cold into its rock:",
+                        "the lava crusts over in minutes, its rock shows in a few days. Shorter under /geology lava",
+                        "timelapse by its factor.")
+                .defineInRange("lavaCrustColdDays", 3.0D, 0.1D, 30.0D);
+        LAVA_WEATHERING = b
+                .comment("Let set lava flows weather back into the land: each finished flow is kept with the",
+                        "world, and once an in-game day each loaded chunk of it is aged by the days since it set. Thin",
+                        "basalt layers over soil break up from the edge inward, then thin rock at the edge turns to",
+                        "coarse dirt and grass comes back, and thick flows take a speckle of moss and tuff. Off: flows",
+                        "stay as they set.")
+                .define("lavaWeathering", true);
+        LAVA_WEATHER_BREAK_DAYS = b
+                .comment("In-game days after a flow sets before its thin basalt layers over soil start to break up. In",
+                        "nature the thin edge of a Hawaiian flow goes in a few years; here the years are days.")
+                .defineInRange("lavaWeatherBreakDays", 3, 0, 10000);
+        LAVA_WEATHER_SOIL_DAYS = b
+                .comment("In-game days after a flow sets before thin rock at its edge turns to coarse dirt, coarse dirt",
+                        "next to grass loosens to dirt, and ferns and dead bushes come up.")
+                .defineInRange("lavaWeatherSoilDays", 8, 0, 10000);
+        LAVA_WEATHER_MOSS_DAYS = b
+                .comment("In-game days after a flow sets before the tops of its thick rock take a speckle of moss and",
+                        "tuff. A flow is forgotten 60 days after the last of the three stages.")
+                .defineInRange("lavaWeatherMossDays", 20, 0, 10000);
+        b.pop();
+
+        b.comment("Lahars: mudflows of ash and water that run down a volcano's valleys, the lava flow",
+                "model's grid with mud's numbers. Started by nature with the first setting on, or by /geology lahar",
+                "start <x> <y> <z> [volume] with it off as well.").push("lahars");
+        LAHARS = b
+                .comment("Let lahars break out on their own: heavy rain on the thick fresh ash of an eruption near a",
+                        "player, and an eruption under a snowed summit. The mud runs down the valleys, takes plants and",
+                        "loose ash with it, hurts whoever is in it, spreads where the ground levels out and leaves a",
+                        "bed of mud that dries into coarse dirt and gravel. It changes the ground for good. Off by",
+                        "default. Ash needs the more rain the older it is, and none starts after its fourth year (the",
+                        "seasons mod's year, or 24 game days).")
+                .define("lahars", false);
+        LAHARS_BREAK_BUILDS = b
+                .comment("Let a lahar break what players and villages built: glass and wood give way to deep fast mud,",
+                        "stone and brick only to the worst of it, obsidian and metal never. Off by default: a build is a",
+                        "wall to the mud, which goes round it, or over it where it stands deep enough, and never",
+                        "replaces a block of it.")
+                .define("laharsBreakBuilds", false);
+        LAHARS_DAM_RIVERS = b
+                .comment("Let a lahar's deposit that lies right across a river dam it (needs dams, under hydrology): a lake",
+                        "fills behind it, and after some days, half of them within twelve, the water runs over the top and",
+                        "cuts its way through, slowly at first and then in a flood. About one in seven stands for good.",
+                        "Off: a river carries off all the mud that comes into it.")
+                .define("laharsDamRivers", true);
+        LAHAR_VOLUME_SCALE = b
+                .comment("Times the volume of the lahars nature starts. The command's volume is taken as it is given.")
+                .defineInRange("laharVolumeScale", 1.0D, 0.1D, 10.0D);
+        LAHAR_VOLUME_MOST = b
+                .comment("The most blocks of mud a lahar of nature's sets out with. It may grow to three times that by the",
+                        "ash it takes up. Six tenths are left lying in the end; the rest is water.")
+                .defineInRange("laharVolumeMost", 60000, 500, 150000);
+        LAHAR_DRY_DAYS = b
+                .comment("In-game days after a lahar has stopped before its mud dries into coarse dirt, dirt and gravel.")
+                .defineInRange("laharDryDays", 2.0D, 0.0D, 1000.0D);
+        LAHAR_MS_PER_TICK = b
+                .comment("Milliseconds of the server tick all lahars of a world together may take, at most (also held to",
+                        "under a third of tickBudgetMs). With less, the mud runs slower and ends in the same place.")
+                .defineInRange("laharMsPerTick", 2.0D, 0.1D, 20.0D);
+        LAHAR_WRITES_PER_TICK = b
+                .comment("Blocks all lahars of a world together may set in a tick, at most.")
+                .defineInRange("laharWritesPerTick", 200, 16, 4096);
         b.pop();
 
         SPEC = b.build();

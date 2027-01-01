@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -196,7 +197,7 @@ public final class AshVeil {
                 .executes(ctx -> status(ctx.getSource()))
                 .then(Commands.literal("clear").executes(ctx -> {
                     clear(ctx.getSource().getLevel());
-                    ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.ashveil.clear"), true);
+                    ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.ashveil.clear"), false);
                     return 1;
                 }));
     }

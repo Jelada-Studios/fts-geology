@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import static com.jeladastudios.ftsgeology.util.ValueNoise.lattice3D;
@@ -492,7 +493,7 @@ public final class DeepStructure {
         if (s.is(net.minecraftforge.common.Tags.Blocks.ORES)) {
             if (!com.jeladastudios.ftsgeology.config.GeyserConfig.ROCK_ORES.get()) return false;
             BlockState own = com.jeladastudios.ftsgeology.registry.RockOreBlocks.inRock(block.defaultBlockState(), s);
-            if (own == s || OreFilter.disabled(own)) return false;
+            if (own == s || OreFilter.disabled(own) || RetrogenHandler.builtRound(level, p)) return false;
             level.setBlock(p, own, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
             return true;
         }
@@ -500,6 +501,7 @@ public final class DeepStructure {
         if (s.is(Blocks.MAGMA_BLOCK) || s.hasBlockEntity()) return false;
         // Only ever replace rock: caves, aquifers and the shape of the terrain are left alone.
         if (s.isAir() || !s.getFluidState().isEmpty()) return false;
+        if (RetrogenHandler.builtRound(level, p)) return false;
         // Clients told, neighbour shapes not recalculated: rock for rock has no shape to update, and
         // the update would load neighbouring chunks at the edge of the loaded area.
         level.setBlock(p, block.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);

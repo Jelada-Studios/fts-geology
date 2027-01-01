@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas.registry;
 
 import com.jeladastudios.ftsgeology.gas.GasTank;
@@ -25,7 +26,7 @@ public final class GasCapabilities {
     /** The gas tank a block exposes on {@code side}, or null. */
     @Nullable
     public static GasTank tankAt(Level level, BlockPos pos, @Nullable Direction side) {
-        if (!level.isLoaded(pos)) return null;
+        if (!com.jeladastudios.ftsgeology.util.Loaded.block(level, pos)) return null;
         BlockEntity be = level.getBlockEntity(pos);
         if (be == null) return null;
         IGasHandler h = be.getCapability(GAS_HANDLER, side).orElse(null);
@@ -34,7 +35,7 @@ public final class GasCapabilities {
 
     @Nullable
     public static IGasHandler handlerAt(Level level, BlockPos pos, @Nullable Direction side) {
-        if (!level.isLoaded(pos)) return null;
+        if (!com.jeladastudios.ftsgeology.util.Loaded.block(level, pos)) return null;
         BlockEntity be = level.getBlockEntity(pos);
         if (be == null) return null;
         return be.getCapability(GAS_HANDLER, side).orElse(null);

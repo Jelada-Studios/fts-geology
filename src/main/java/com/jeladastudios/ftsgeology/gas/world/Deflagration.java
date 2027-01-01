@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas.world;
 
 import com.jeladastudios.ftsgeology.gas.GasConfig;
@@ -84,7 +85,7 @@ public class Deflagration {
                 }
 
                 // The mouth of a bore a gas field pours out of goes on burning there.
-                if (GasFields.isMouth(p)) mgr.flames().start(p);
+                if (GasFields.isMouth(level, p)) mgr.flames().start(p);
                 double violence = Combustion.violence(cell);
                 boolean hydrogen = cell.fraction(Gas.H2) > Combustion.fuelFraction(cell) * 0.6;
                 double energy = Combustion.burn(cell);

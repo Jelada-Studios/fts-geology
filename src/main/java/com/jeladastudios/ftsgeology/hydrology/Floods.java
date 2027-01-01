@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -301,7 +302,10 @@ public final class Floods {
         st.all.removeIf(s -> {
             if (s.layers.stream().allMatch(LongArrayList::isEmpty)) return true;
             if (now < s.recedeAt) return false;
-            recede(level, s);
+            if (!recede(level, s)) {
+                s.recedeAt = now + UNREACHED_WAIT;      // none of it loaded: no need to go over it every second
+                return false;
+            }
             st.changed();
             if (s.layers.isEmpty()) {
                 com.jeladastudios.ftsgeology.util.Diagnostics.info("flood ({}) gone", s.why);
@@ -335,8 +339,11 @@ public final class Floods {
         return given > 0;
     }
 
-    /** Takes back the top layer of a surge, where its ground is loaded; the rest of it waits. */
-    private static void recede(ServerLevel level, Surge s) {
+    /** Ticks until a surge none of whose top layer is loaded is looked at again. */
+    private static final int UNREACHED_WAIT = 600;
+
+    /** Takes back the top layer of a surge, where its ground is loaded; the rest of it waits. False where none of it was. */
+    private static boolean recede(ServerLevel level, Surge s) {
         int i = s.layers.size() - 1;
         LongArrayList top = s.layers.get(i);
         boolean bottom = i == 0;
@@ -359,9 +366,11 @@ public final class Floods {
         if (left.isEmpty()) {
             s.layers.remove(i);
             s.recedeAt = level.getGameTime() + s.every;
-        } else {
-            s.layers.set(i, left);
+            return true;
         }
+        boolean any = left.size() < top.size();
+        s.layers.set(i, left);
+        return any;
     }
 
     public static String summary() {

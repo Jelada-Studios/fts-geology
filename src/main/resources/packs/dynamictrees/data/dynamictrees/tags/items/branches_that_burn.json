@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    "fts_geology:cedar_branch",
+    "fts_geology:sequoia_branch",
+    "fts_geology:plane_branch",
+    "fts_geology:stone_pine_branch",
+    "fts_geology:baobab_branch",
+    "fts_geology:larch_branch",
+    "fts_geology:aspen_branch",
+    "fts_geology:maple_branch"
+  ]
+}

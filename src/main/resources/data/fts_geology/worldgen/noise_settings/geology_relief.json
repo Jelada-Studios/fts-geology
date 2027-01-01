@@ -69,34 +69,64 @@
       "y_scale": 1
     },
     "ridges": {
-      "type": "minecraft:flat_cache",
+      "type": "fts_geology:relief_climate",
+      "field": "ridges",
       "argument": {
-        "type": "minecraft:shifted_noise",
-        "noise": "minecraft:ridge",
-        "shift_x": "minecraft:shift_x",
-        "shift_y": 0,
-        "shift_z": "minecraft:shift_z",
-        "xz_scale": 0.1,
-        "y_scale": 0
+        "type": "minecraft:flat_cache",
+        "argument": {
+          "type": "minecraft:shifted_noise",
+          "noise": "minecraft:ridge",
+          "shift_x": "minecraft:shift_x",
+          "shift_y": 0,
+          "shift_z": "minecraft:shift_z",
+          "xz_scale": 0.1,
+          "y_scale": 0
+        }
       }
     },
     "temperature": {
-      "noise": "minecraft:temperature",
-      "shift_x": "minecraft:shift_x",
-      "shift_y": 0,
-      "shift_z": "minecraft:shift_z",
-      "type": "minecraft:shifted_noise",
-      "xz_scale": 0.2,
-      "y_scale": 0
+      "type": "fts_geology:relief_climate",
+      "field": "temperature",
+      "argument": {
+        "noise": "minecraft:temperature",
+        "shift_x": "minecraft:shift_x",
+        "shift_y": 0,
+        "shift_z": "minecraft:shift_z",
+        "type": "minecraft:shifted_noise",
+        "xz_scale": 0.2,
+        "y_scale": 0
+      },
+      "other": {
+        "noise": "minecraft:vegetation",
+        "shift_x": "minecraft:shift_x",
+        "shift_y": 0,
+        "shift_z": "minecraft:shift_z",
+        "type": "minecraft:shifted_noise",
+        "xz_scale": 0.2,
+        "y_scale": 0
+      }
     },
     "vegetation": {
-      "noise": "minecraft:vegetation",
-      "shift_x": "minecraft:shift_x",
-      "shift_y": 0,
-      "shift_z": "minecraft:shift_z",
-      "type": "minecraft:shifted_noise",
-      "xz_scale": 0.2,
-      "y_scale": 0
+      "type": "fts_geology:relief_climate",
+      "field": "vegetation",
+      "argument": {
+        "noise": "minecraft:vegetation",
+        "shift_x": "minecraft:shift_x",
+        "shift_y": 0,
+        "shift_z": "minecraft:shift_z",
+        "type": "minecraft:shifted_noise",
+        "xz_scale": 0.2,
+        "y_scale": 0
+      },
+      "other": {
+        "noise": "minecraft:temperature",
+        "shift_x": "minecraft:shift_x",
+        "shift_y": 0,
+        "shift_z": "minecraft:shift_z",
+        "type": "minecraft:shifted_noise",
+        "xz_scale": 0.2,
+        "y_scale": 0
+      }
     },
     "vein_gap": {
       "noise": "minecraft:ore_gap",

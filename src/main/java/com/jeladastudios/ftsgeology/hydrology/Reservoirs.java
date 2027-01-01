@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -66,8 +67,18 @@ public final class Reservoirs {
     private static final int READ_AFTER = 100;
     /** Most water surface one side of a dam may have within reach, and how far from the dam, to count as a river. */
     private static final int SIDE_MOST = 4096, REACH = 160;
-    /** Most columns a reservoir's layer may spread over before it is taken as spilling over the valley's side. */
-    private static final int LAYER_MOST = 8000;
+    /** Blocks of a new layer laid a tick: a wide layer goes down over a few ticks, not in one. */
+    private static final int LAY_PER_TICK = 1024;
+
+    /** Most columns a reservoir's layer may spread over before it stops rising ({@code damMaxArea}). */
+    static int areaMost() {
+        return GeyserConfig.DAM_MAX_AREA.get();
+    }
+
+    /** How far from its dam, along x or z, a reservoir may spread before it stops rising ({@code damMaxReach}). */
+    static int reachMost() {
+        return GeyserConfig.DAM_MAX_REACH.get();
+    }
     /** Ticks between looks at each reservoir. */
     private static final int EVERY = 40;
     /** How far below the dam the river is felt to weaken while the reservoir fills, and a breach's flood reaches. */
@@ -91,6 +102,8 @@ public final class Reservoirs {
         double inflow;
         State state = State.FILLING;
         long lastWarn;
+        /** Looks in a row that met ground not loaded; not kept with the world. */
+        int waits;
         /** The wall's blocks at the river's surface when it was read, and that height: its crest is read again from them. */
         long[] wall = new long[0];
         int wallY;
@@ -100,8 +113,35 @@ public final class Reservoirs {
         LongArrayList lowered = new LongArrayList();
         /** Where the spillway's water pours over the crest, or {@link Long#MIN_VALUE}. */
         long spill = Long.MIN_VALUE;
+        /**
+         * A dam of a lahar's or a slide's own debris (round 409, {@link NaturalDam}): days it stands once its lake is
+         * full, the game time it begins to go (0 while the lake still fills), and how far the water has cut into it.
+         */
+        boolean natural;
+        double life;
+        long until, cutAt;
+        int cut, height;
+        /**
+         * Of a dam of debris, whose {@code wall} is the topmost block of each of its columns: the lowest block of the
+         * debris in each, what lies under it being the ground, and the river's top water there before, or
+         * {@link NaturalDam#NONE}; and the columns the lake stands against and those at its foot.
+         */
+        int[] bed = new int[0], water = new int[0];
+        long[] up = new long[0], down = new long[0];
         /** The water each layer laid, from the bottom: what runs out again when it drains. */
         final List<LongArrayList> laid = new ArrayList<>();
+        /** Blocks the next layer wants, as last found (0: not yet looked for): it is not looked for again till the river has brought them. */
+        int need;
+        /** How far the top layer is laid, a little each tick; -1 once it is all down. */
+        int layIdx = -1;
+        /**
+         * Where it stopped rising at a limit: the area limit then (over 0) or the reach limit then (under 0), else 0. A
+         * limit raised since lets it rise again.
+         */
+        int capped;
+        /** While a layer goes down: ticks it has taken and the longest of them, for the log. */
+        int layTicks;
+        long layMost;
 
         CompoundTag save() {
             CompoundTag t = new CompoundTag();
@@ -121,9 +161,23 @@ public final class Reservoirs {
             t.putLongArray("Downstream", downstream);
             t.putLongArray("Lowered", lowered.toLongArray());
             t.putLong("Spill", spill);
+            if (natural) {
+                t.putBoolean("Natural", true);
+                t.putDouble("Life", life);
+                t.putLong("Until", until);
+                t.putLong("CutAt", cutAt);
+                t.putIntArray("Cut", new int[] {cut, height});
+                t.putIntArray("Bed", bed);
+                t.putIntArray("Water", water);
+                t.putLongArray("Up", up);
+                t.putLongArray("Down", down);
+            }
             ListTag layers = new ListTag();
             for (LongArrayList l : laid) layers.add(new net.minecraft.nbt.LongArrayTag(l.toLongArray()));
             t.put("Laid", layers);
+            t.putInt("Need", need);
+            t.putInt("LayIdx", layIdx);
+            t.putInt("Capped", capped);
             return t;
         }
 
@@ -144,7 +198,23 @@ public final class Reservoirs {
             r.downstream = t.getLongArray("Downstream");
             r.lowered = new LongArrayList(t.getLongArray("Lowered"));
             r.spill = t.contains("Spill") ? t.getLong("Spill") : Long.MIN_VALUE;
+            r.natural = t.getBoolean("Natural");
+            r.life = t.getDouble("Life");
+            r.until = t.getLong("Until");
+            r.cutAt = t.getLong("CutAt");
+            r.bed = t.getIntArray("Bed");
+            r.water = t.getIntArray("Water");
+            r.up = t.getLongArray("Up");
+            r.down = t.getLongArray("Down");
+            int[] c = t.getIntArray("Cut");
+            if (c.length == 2) {
+                r.cut = c[0];
+                r.height = c[1];
+            }
             for (Tag l : t.getList("Laid", Tag.TAG_LONG_ARRAY)) r.laid.add(new LongArrayList(((net.minecraft.nbt.LongArrayTag) l).getAsLongArray()));
+            r.need = t.getInt("Need");
+            r.layIdx = t.contains("LayIdx") ? t.getInt("LayIdx") : -1;
+            r.capped = t.getInt("Capped");
             try {
                 r.state = State.valueOf(t.getString("State"));
             } catch (IllegalArgumentException e) {
@@ -156,9 +226,12 @@ public final class Reservoirs {
 
     static final class Store extends SavedData {
         final List<Reservoir> all = new ArrayList<>();
+        /** Water of layers taken away while its ground was not loaded: goes once it is ({@link #clearLeft}). */
+        final LongOpenHashSet left = new LongOpenHashSet();
 
         static Store load(CompoundTag tag) {
             Store s = new Store();
+            for (long k : tag.getLongArray("Left")) s.left.add(k);
             for (Tag t : tag.getList("Reservoirs", Tag.TAG_COMPOUND)) s.all.add(Reservoir.load((CompoundTag) t));
             return s;
         }
@@ -168,6 +241,7 @@ public final class Reservoirs {
             ListTag list = new ListTag();
             for (Reservoir r : all) list.add(r.save());
             tag.put("Reservoirs", list);
+            if (!left.isEmpty()) tag.putLongArray("Left", left.toLongArray());
             return tag;
         }
     }
@@ -184,6 +258,7 @@ public final class Reservoirs {
         PENDING.clear();
         held = new LongOpenHashSet();
         heldRead = false;
+        laying = true;
         formed = filled = broke = 0;
     }
 
@@ -222,16 +297,21 @@ public final class Reservoirs {
             for (long k : due) {
                 PENDING.remove(k);
                 BlockPos p = BlockPos.of(k);
-                if (com.jeladastudios.ftsgeology.util.Loaded.at(level, p) && !claimed(level, p)) read(level, p);
+                if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, p)) continue;
+                if (drainingNear(level, p)) PENDING.put(k, now + READ_AFTER);   // read once the broken one has run out
+                else read(level, p);
             }
         }
+        if (laying) layAll(level);
         if (now % EVERY != 0) return;
         Store s = level.getDataStorage().get(Store::load, "fts_geology_reservoirs");
         if (!heldRead) {
             heldRead = true;
             rebuildHeld(level);
         }
-        if (s == null || s.all.isEmpty()) return;
+        if (s == null) return;
+        if (!s.left.isEmpty()) clearLeft(level, s);
+        if (s.all.isEmpty()) return;
         s.all.removeIf(r -> {
             if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, r.dam) || !com.jeladastudios.ftsgeology.util.Loaded.at(level, r.seed)) return false;
             boolean gone = step(level, r);
@@ -240,12 +320,74 @@ public final class Reservoirs {
         });
     }
 
-    /** A dam already known near this block: a wall is read once, not again for every block of it. */
-    private static boolean claimed(ServerLevel level, BlockPos p) {
+    /**
+     * Whether a broken dam's reservoir near this block still runs out: a wall built again there is read when it has.
+     */
+    private static boolean drainingNear(ServerLevel level, BlockPos p) {
         Store s = level.getDataStorage().get(Store::load, "fts_geology_reservoirs");
         if (s == null) return false;
-        for (Reservoir r : s.all) if (r.dam.distManhattan(p) <= 24) return true;
+        for (Reservoir r : s.all) if (r.state == State.DRAINING && r.dam.distManhattan(p) <= 24) return true;
         return false;
+    }
+
+    /**
+     * Whether a wall is, or stands against, a dam already known: a wall is read once, not again for every block of it.
+     * Told by its columns, not by how near it is: a second dam just down the river, or on the stream beside, was never read.
+     */
+    private static boolean known(ServerLevel level, LongOpenHashSet wall) {
+        Store s = level.getDataStorage().get(Store::load, "fts_geology_reservoirs");
+        if (s == null || s.all.isEmpty()) return false;
+        LongOpenHashSet columns = new LongOpenHashSet();
+        for (long k : wall) columns.add(net.minecraft.world.level.ChunkPos.asLong(BlockPos.getX(k), BlockPos.getZ(k)));
+        for (Reservoir r : s.all) {
+            if (touches(columns, r.dam.getX(), r.dam.getZ())) return true;
+            for (long k : r.wall) if (touches(columns, BlockPos.getX(k), BlockPos.getZ(k))) return true;
+        }
+        return false;
+    }
+
+    /** Whether a column is one of these, or beside one. */
+    static boolean touches(LongOpenHashSet columns, int x, int z) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (columns.contains(net.minecraft.world.level.ChunkPos.asLong(x + dx, z + dz))) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Takes away what is left of the layers that went while their ground was not loaded, where it is now. */
+    private static void clearLeft(ServerLevel level, Store s) {
+        long chunk = Long.MIN_VALUE;
+        boolean loaded = false, any = false;
+        for (it.unimi.dsi.fastutil.longs.LongIterator it = s.left.iterator(); it.hasNext(); ) {
+            BlockPos p = BlockPos.of(it.nextLong());
+            long ck = net.minecraft.world.level.ChunkPos.asLong(p.getX() >> 4, p.getZ() >> 4);
+            if (ck != chunk) {
+                chunk = ck;
+                loaded = com.jeladastudios.ftsgeology.util.Loaded.at(level, p);
+            }
+            if (!loaded) continue;
+            if (riverWater(level.getFluidState(p))) level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            it.remove();
+            any = true;
+        }
+        if (any) s.setDirty();
+    }
+
+    /** River water of the river itself: not a flood's, which goes again (a broken dam's wave, a river's high water). */
+    private static boolean ownWater(ServerLevel level, BlockPos p) {
+        return riverWater(level.getFluidState(p)) && !Floods.isFloodWater(level, p);
+    }
+
+    /**
+     * The top of a column of water from {@code y} up, at most {@code most} blocks over it, counting only what {@code water}
+     * says is the river's own: a flood standing on the river is not its surface.
+     */
+    static int topOf(int y, int most, java.util.function.IntPredicate water) {
+        int top = y;
+        while (top < y + most && water.test(top + 1)) top++;
+        return top;
     }
 
     // === Reading a wall ======================================================
@@ -257,6 +399,116 @@ public final class Reservoirs {
      * river running downhill stands higher above a dam than below it.
      */
     private static void read(ServerLevel level, BlockPos at) {
+        // A dam of earth or rock is of natural blocks: what a player set there is known by the chunk's record of it.
+        LongOpenHashSet built = new LongOpenHashSet();
+        for (int cx = (at.getX() - 24) >> 4; cx <= (at.getX() + 24) >> 4; cx++) {
+            for (int cz = (at.getZ() - 24) >> 4; cz <= (at.getZ() + 24) >> 4; cz++) {
+                built.addAll(com.jeladastudios.ftsgeology.quake.PlayerBuilt.inChunk(level, cx, cz));
+            }
+        }
+        form(level, at, built);
+    }
+
+    /**
+     * Whether debris a lahar or a slide left across a river cuts it in two (round 409, {@link NaturalDam#find}); if it
+     * does the side upstream fills behind it as behind a wall, and after some days the lake cuts its way through.
+     *
+     * @param tops  each column of the debris ({@code x << 32 | z}) to its topmost block
+     * @param bed   the same columns to the lowest block of the debris
+     * @param water those that lie in the river to its top water there before
+     * @return the columns of the dam; empty where the river goes round or on
+     */
+    public static LongOpenHashSet natural(ServerLevel level, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap tops,
+                                          it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap bed, it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap water) {
+        LongOpenHashSet none = new LongOpenHashSet();
+        if (!on(level)) return none;
+        NaturalDam.Cut cut = NaturalDam.find(tops, new LongOpenHashSet(water.keySet()), (x, z, near) -> riverTop(level, x, z, near), 2);
+        if (cut == null) return none;
+        long over = cut.way().path()[0];
+        for (long k : cut.way().path()) if (tops.get(k) > tops.get(over)) over = k;
+        BlockPos dam = new BlockPos(NaturalDam.kx(over), cut.base(), NaturalDam.kz(over));
+        LongOpenHashSet columns = new LongOpenHashSet();
+        for (long k : cut.lobe()) columns.add(BlockPos.asLong(NaturalDam.kx(k), cut.base(), NaturalDam.kz(k)));
+        if (known(level, columns) || !solid(level.getBlockState(dam))) return none;
+        Reservoir r = new Reservoir();
+        r.natural = true;
+        r.dam = dam;
+        r.seed = new BlockPos(NaturalDam.kx(cut.seed()), cut.base(), NaturalDam.kz(cut.seed()));
+        r.base = r.level = r.wallY = cut.base();
+        r.below = Math.min(cut.below(), cut.base());
+        r.crest = cut.way().crest();
+        r.height = r.crest - r.base;
+        r.life = NaturalDam.days(level.random.nextDouble(), level.random.nextGaussian());
+        r.up = cut.up();
+        r.down = cut.down();
+        // Down the river: from where the lake stands to the foot of the dam.
+        long foot = cut.way().path()[cut.way().path().length - 1];
+        Vec3 way = new Vec3(NaturalDam.kx(foot) - r.seed.getX(), 0, NaturalDam.kz(foot) - r.seed.getZ()).normalize();
+        r.fx = (int) Math.signum(Math.round(way.x));
+        r.fz = (int) Math.signum(Math.round(way.z));
+        if (r.fx == 0 && r.fz == 0) r.fx = 1;
+        r.inflow = 2.0 + 1.5 * Math.max(1, Math.min(12, r.up.length));
+        long[] lobe = cut.lobe().toLongArray();
+        r.wall = new long[lobe.length];
+        r.bed = new int[lobe.length];
+        r.water = new int[lobe.length];
+        for (int i = 0; i < lobe.length; i++) {
+            r.wall[i] = BlockPos.asLong(NaturalDam.kx(lobe[i]), tops.get(lobe[i]), NaturalDam.kz(lobe[i]));
+            r.bed[i] = bed.get(lobe[i]);
+            r.water[i] = water.containsKey(lobe[i]) ? water.get(lobe[i]) : NaturalDam.NONE;
+        }
+        LongArrayList river = new LongArrayList();
+        for (var e : cut.river().long2IntEntrySet()) {
+            int x = NaturalDam.kx(e.getLongKey()), z = NaturalDam.kz(e.getLongKey());
+            if (Math.max(Math.abs(x - dam.getX()), Math.abs(z - dam.getZ())) > DOWN_REACH || river.size() >= 2048) continue;
+            river.add(BlockPos.asLong(x, e.getIntValue(), z));
+        }
+        r.downstream = river.toLongArray();
+        store(level).all.add(r);
+        store(level).setDirty();
+        formed++;
+        tell(level, dam, Component.translatable("message.fts_geology.dam.natural", r.height).withStyle(ChatFormatting.AQUA));
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("dam at {}: debris cuts the river, surface {} ({} below), crest {}, {} columns, "
+                + "{} blocks of water a second, {} days to stand", dam.toShortString(), r.base, r.below, r.crest, lobe.length,
+                String.format(Locale.ROOT, "%.1f", r.inflow), String.format(Locale.ROOT, "%.1f", r.life));
+        return cut.lobe();
+    }
+
+    /** The river's topmost water in a column, from a few blocks over a height down to the first ground; {@link NaturalDam#NONE} if none. */
+    private static int riverTop(ServerLevel level, int x, int z, int near) {
+        if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) return NaturalDam.NONE;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int y = near + 3; y > near - 24; y--) {
+            BlockState s = level.getBlockState(m.set(x, y, z));
+            if (riverWater(s.getFluidState())) {
+                if (Floods.isFloodWater(level, m)) continue;
+                return y;
+            }
+            if (solid(s)) return NaturalDam.NONE;
+        }
+        return NaturalDam.NONE;
+    }
+
+    /** The lowest way over a dam of debris as it stands now; null past ground not loaded, or where none is left. */
+    private static NaturalDam.Way wayOver(ServerLevel level, Reservoir r) {
+        var tops = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap(r.wall.length);
+        for (long k : r.wall) {
+            int x = BlockPos.getX(k), z = BlockPos.getZ(k);
+            if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) return null;
+            tops.put(NaturalDam.key(x, z), wallTop(level, x, z, BlockPos.getY(k)));
+        }
+        return NaturalDam.way(tops, new LongOpenHashSet(tops.keySet()), r.up, r.down);
+    }
+
+    /** The crest of a dam as it stands now, or {@link Integer#MIN_VALUE} past ground not loaded. */
+    private static int crestNow(ServerLevel level, Reservoir r) {
+        if (!r.natural) return crestOf(level, r.wall, r.wallY, r.fx, r.fz);
+        NaturalDam.Way w = wayOver(level, r);
+        return w == null ? Integer.MIN_VALUE : w.crest();
+    }
+
+    /** {@link #read}, with the wall's own blocks given; the reservoir formed, or null. */
+    private static Reservoir form(ServerLevel level, BlockPos at, LongOpenHashSet built) {
         // The river's surface here: the highest river water beside the wall, and the way it runs.
         int surface = Integer.MIN_VALUE;
         Vec3 run = Vec3.ZERO;
@@ -265,25 +517,18 @@ public final class Reservoirs {
                 for (int dy = -3; dy <= 3; dy++) {
                     BlockPos p = at.offset(dx, dy, dz);
                     FluidState f = level.getFluidState(p);
-                    if (!riverWater(f) || !f.isSource()) continue;
+                    if (!riverWater(f) || !f.isSource() || Floods.isFloodWater(level, p)) continue;
                     if (p.getY() > surface) surface = p.getY();
                     if (f.hasProperty(RiverWaterFluid.FLOW)) run = run.add(RiverWaterFluid.way(f.getValue(RiverWaterFluid.FLOW)));
                 }
             }
         }
-        if (surface == Integer.MIN_VALUE || run.lengthSqr() < 1e-6) return;
-        // A dam of earth or rock is of natural blocks: what a player set there is known by the chunk's record of it.
-        LongOpenHashSet built = new LongOpenHashSet();
-        for (int cx = (at.getX() - 24) >> 4; cx <= (at.getX() + 24) >> 4; cx++) {
-            for (int cz = (at.getZ() - 24) >> 4; cz <= (at.getZ() + 24) >> 4; cz++) {
-                built.addAll(com.jeladastudios.ftsgeology.quake.PlayerBuilt.inChunk(level, cx, cz));
-            }
-        }
+        if (surface == Integer.MIN_VALUE || run.lengthSqr() < 1e-6) return null;
         // The wall at the surface: the built blocks there joined to the one set.
         LongOpenHashSet wall = new LongOpenHashSet();
         LongArrayFIFOQueue todo = new LongArrayFIFOQueue();
         BlockPos start = new BlockPos(at.getX(), surface, at.getZ());
-        if (!wallBlock(level, start, built)) return;
+        if (!wallBlock(level, start, built)) return null;
         todo.enqueue(start.asLong());
         wall.add(start.asLong());
         List<BlockPos> touching = new ArrayList<>();
@@ -292,7 +537,7 @@ public final class Reservoirs {
             BlockPos p = BlockPos.of(todo.dequeueLong());
             for (Direction d : Direction.Plane.HORIZONTAL) {
                 BlockPos n = p.relative(d);
-                if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, n)) return;
+                if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, n)) return null;
                 if (wall.contains(n.asLong())) continue;
                 if (wallBlock(level, n, built)) {
                     if (n.distManhattan(start) <= 32) {
@@ -306,7 +551,7 @@ public final class Reservoirs {
                 for (int y = n.getY(); y >= n.getY() - 3; y--) {
                     BlockPos q = new BlockPos(n.getX(), y, n.getZ());
                     BlockState s = level.getBlockState(q);
-                    if (riverWater(s.getFluidState())) {
+                    if (riverWater(s.getFluidState()) && !Floods.isFloodWater(level, q)) {
                         touching.add(q);
                         break;
                     }
@@ -314,7 +559,7 @@ public final class Reservoirs {
                 }
             }
         }
-        if (touching.isEmpty()) return;
+        if (touching.isEmpty() || known(level, wall)) return null;
         // The water on each side, followed at the lower side's level, where the wall has to cut the river too.
         int low = Integer.MAX_VALUE;
         for (BlockPos t : touching) low = Math.min(low, t.getY());
@@ -326,7 +571,7 @@ public final class Reservoirs {
             for (LongOpenHashSet side : sides) known |= side.contains(l.asLong());
             if (!known) sides.add(surfaceFrom(level, l, start));
         }
-        if (sides.size() < 2) return;              // the water goes round: no dam
+        if (sides.size() < 2) return null;              // the water goes round: no dam
         // Upstream is the side the water comes from: against the way it runs.
         Vec3 way = run.normalize();
         LongOpenHashSet up = null, down = null;
@@ -347,14 +592,13 @@ public final class Reservoirs {
                 down = side;
             }
         }
-        if (up == null || down == null || up == down) return;
+        if (up == null || down == null || up == down) return null;
         // Each side's surface: the top of its water along the wall.
         int upTop = Integer.MIN_VALUE, downTop = Integer.MIN_VALUE, width = 0;
         BlockPos seed = null;
         for (BlockPos t : touching) {
             long l = BlockPos.asLong(t.getX(), low, t.getZ());
-            BlockPos top = t;
-            while (top.getY() < t.getY() + 32 && riverWater(level.getFluidState(top.above()))) top = top.above();
+            BlockPos top = t.atY(topOf(t.getY(), 32, y -> ownWater(level, t.atY(y))));
             if (up.contains(l)) {
                 width++;
                 if (top.getY() > upTop) {
@@ -365,7 +609,7 @@ public final class Reservoirs {
                 downTop = Math.max(downTop, top.getY());
             }
         }
-        if (seed == null || downTop == Integer.MIN_VALUE) return;
+        if (seed == null || downTop == Integer.MIN_VALUE) return null;
         Reservoir r = new Reservoir();
         r.dam = start;
         r.seed = seed;
@@ -375,7 +619,7 @@ public final class Reservoirs {
         r.fz = (int) Math.signum(Math.round(way.z));
         if (r.fx == 0 && r.fz == 0) r.fx = 1;
         r.crest = crestOf(level, wall.toLongArray(), surface, r.fx, r.fz);
-        if (r.crest <= r.base) return;             // no higher than the water: nothing to hold
+        if (r.crest <= r.base) return null;             // no higher than the water: nothing to hold
         r.inflow = 2.0 + 1.5 * Math.max(1, width);
         r.wall = wall.toLongArray();
         r.wallY = surface;
@@ -384,9 +628,8 @@ public final class Reservoirs {
         for (long k : down) {
             int x = BlockPos.getX(k), z = BlockPos.getZ(k);
             if (Math.max(Math.abs(x - start.getX()), Math.abs(z - start.getZ())) > DOWN_REACH || tops.size() >= 2048) continue;
-            BlockPos top = BlockPos.of(k);
-            while (top.getY() < low + 32 && riverWater(level.getFluidState(top.above()))) top = top.above();
-            tops.add(top.asLong());
+            BlockPos col = BlockPos.of(k);
+            tops.add(col.atY(topOf(col.getY(), low + 32 - col.getY(), y -> ownWater(level, col.atY(y)))).asLong());
         }
         r.downstream = tops.toLongArray();
         store(level).all.add(r);
@@ -396,6 +639,88 @@ public final class Reservoirs {
         com.jeladastudios.ftsgeology.util.Diagnostics.info("dam at {}: a reservoir forms upstream, surface {} ({} below), crest {}, "
                 + "{} blocks of wall, {} blocks of water a second", r.dam.toShortString(), r.base, r.below, r.crest, wall.size(),
                 String.format(Locale.ROOT, "%.1f", r.inflow));
+        return r;
+    }
+
+    // === A dam of debris ======================================================
+
+    /**
+     * A look at a dam of a lahar's or a slide's debris: its days run from when its lake is full, and then the water over
+     * it cuts a gap down through it, slowly and then fast, the lake falling with it ({@link #recrest}). As the breach
+     * runs away the flood goes down the valley, and in the end the river has its bed back through the gap. Only the
+     * debris itself is cut, never what a player set on it.
+     */
+    private static void wearThrough(ServerLevel level, Reservoir r) {
+        long now = level.getGameTime();
+        if (r.until == 0L) {
+            if (r.state != State.FULL) return;
+            r.until = Double.isInfinite(r.life) ? Long.MAX_VALUE : now + Math.max(1L, Math.round(r.life * 24_000.0));
+            r.cutAt = r.until;
+        }
+        if (r.until == Long.MAX_VALUE || now < r.cutAt) return;
+        NaturalDam.Way way = wayOver(level, r);
+        if (way == null) return;
+        if (r.cut == 0) {
+            tell(level, r.dam, Component.translatable("message.fts_geology.dam.overtopped").withStyle(ChatFormatting.GOLD));
+            com.jeladastudios.ftsgeology.util.Diagnostics.info("dam at {}: the lake cuts into the debris, {} high", r.dam.toShortString(), r.height);
+        }
+        boolean was = r.cut > 0 && NaturalDam.fast(r.cut - 1, r.height);
+        r.cut++;
+        int to = way.crest() - 1;
+        boolean last = to <= r.base;
+        if (!was && (NaturalDam.fast(r.cut, r.height) || last) && !HydraulicsHooks.active(level)) {
+            tell(level, r.dam, Component.translatable("message.fts_geology.dam.broke").withStyle(ChatFormatting.RED));
+            level.playSound(null, r.dam, SoundEvents.GENERIC_EXPLODE, SoundSource.BLOCKS, 2.0F, 0.5F);
+            broke++;
+            floodBelow(level, r);
+        }
+        cutTo(level, r, way, to, last);
+        r.cutAt = now + NaturalDam.ticksToNext(r.cut, r.height);
+        if (last) letGo(level, r);
+        else if (r.cut > 2 * r.height + 8) r.until = Long.MAX_VALUE;   // something built on it holds the gap open no lower
+    }
+
+    /**
+     * Takes the debris over {@code to} out of the gap, along the lowest way over it and to both sides of that; at the
+     * last also what fills the river's bed there, and lays its water again.
+     */
+    private static void cutTo(ServerLevel level, Reservoir r, NaturalDam.Way way, int to, boolean last) {
+        int half = NaturalDam.halfWidth(r.height);
+        BlockState water = ModBlocks.RIVER_WATER.get().defaultBlockState();
+        for (long k : r.downstream) {
+            BlockState s = com.jeladastudios.ftsgeology.util.Loaded.at(level, BlockPos.of(k)) ? level.getBlockState(BlockPos.of(k)) : water;
+            if (riverWater(s.getFluidState()) && s.getFluidState().isSource()) {
+                water = s;
+                break;
+            }
+        }
+        LongOpenHashSet gap = new LongOpenHashSet();
+        for (long k : way.path()) {
+            for (int dx = -half; dx <= half; dx++) {
+                for (int dz = -half; dz <= half; dz++) gap.add(NaturalDam.key(NaturalDam.kx(k) + dx, NaturalDam.kz(k) + dz));
+            }
+        }
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int i = 0; i < r.wall.length && i < r.bed.length && i < r.water.length; i++) {
+            int x = BlockPos.getX(r.wall[i]), z = BlockPos.getZ(r.wall[i]);
+            if (!gap.contains(NaturalDam.key(x, z)) || !com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) continue;
+            // At the last only the river's own bed is cleared to the bottom: the mud on its banks stays as banks.
+            boolean clear = last && r.water[i] != NaturalDam.NONE;
+            int top = wallTop(level, x, z, BlockPos.getY(r.wall[i])), down = clear ? r.bed[i] : Math.max(r.bed[i], to + 1);
+            for (int y = top; y >= down; y--) {
+                BlockState s = level.getBlockState(m.set(x, y, z));
+                if (!debris(s) || com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, m)) break;
+                boolean wet = clear && y <= r.water[i];
+                level.setBlock(m, wet ? water : Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                if (!wet) com.jeladastudios.ftsgeology.worldgen.TerrainProbe.dropUnheldAbove(level, m, Block.UPDATE_CLIENTS);
+            }
+        }
+    }
+
+    /** What a lahar's deposit is made of, wet and dry. */
+    private static boolean debris(BlockState s) {
+        return s.is(Blocks.MUD) || s.is(Blocks.COARSE_DIRT) || s.is(Blocks.DIRT) || s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.GRAVEL)
+                || s.is(Blocks.ANDESITE);
     }
 
     /** A block of a player's wall: solid, and set by a player (or a block no world makes). */
@@ -416,7 +741,7 @@ public final class Reservoirs {
                 BlockPos n = p.relative(d);
                 if (Math.abs(n.getX() - dam.getX()) > REACH || Math.abs(n.getZ() - dam.getZ()) > REACH) continue;
                 if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, n)) continue;
-                if (riverWater(level.getFluidState(n)) && out.add(n.asLong())) todo.enqueue(n.asLong());
+                if (ownWater(level, n) && out.add(n.asLong())) todo.enqueue(n.asLong());
             }
         }
         return out;
@@ -465,15 +790,29 @@ public final class Reservoirs {
             letGo(level, r);
             return false;
         }
-        if (!holds(level, r)) {
+        if (r.natural) {
+            wearThrough(level, r);
+            if (r.state == State.DRAINING) return false;
+        } else if (!holds(level, r)) {
             breach(level, r);
             return false;
         }
         recrest(level, r);
         if (r.state == State.DRAINING) return false;
+        if (r.level > r.crest) {
+            // The water over a notch cut in the wall runs out through it, a layer a look: all of it at once stopped the
+            // server where the reservoir was a large one.
+            dropLayer(level, r);
+            return false;
+        }
         if (r.state == State.FILLING) {
-            holdBack(level, r);
+            // Waiting long for ground nobody loads, it lets the river below run on meanwhile.
+            if (r.waits < WAIT_LOOKS) holdBack(level, r);
+            else runOn(level, r);
             fill(level, r);
+        } else if (limitRaised(r)) {
+            r.state = State.FILLING;
+            r.capped = 0;
         } else {
             // Full: the river runs on below again, over the spillway where the water stands at the crest.
             runOn(level, r);
@@ -504,6 +843,14 @@ public final class Reservoirs {
             }
         }
         r.level = top;
+        if (r.natural) {
+            // The other mod's lake is full where it stands at the crest: from then its days run.
+            if (r.state == State.FILLING && top >= r.crest) r.state = State.FULL;
+            wearThrough(level, r);
+            int crest = r.state == State.DRAINING ? Integer.MIN_VALUE : crestNow(level, r);
+            if (crest != Integer.MIN_VALUE) r.crest = crest;
+            return r.state == State.DRAINING;
+        }
         if (holds(level, r)) return false;
         tearWall(level, r);
         broke++;
@@ -514,25 +861,128 @@ public final class Reservoirs {
 
     /** A layer at a time, as fast as the river brings water, to the top of the wall or the lowest gap in the valley. */
     private static void fill(ServerLevel level, Reservoir r) {
-        r.owed = Math.min(LAYER_MOST, r.owed + r.inflow * EVERY / 20.0
+        if (r.layIdx >= 0) return;                     // the last layer is still going down
+        r.owed = Math.min(areaMost(), r.owed + r.inflow * EVERY / 20.0
                 * (1.0 + com.jeladastudios.ftsgeology.weather.Storms.intensityAt(level, r.dam.getX(), r.dam.getZ())));
         int y = r.level + 1;
         if (y > r.crest) {
             full(level, r, "crest");
             return;
         }
+        // The layer is looked for once the river has brought what it wanted when last looked for, not every look.
+        if (r.need > 0 && r.owed < r.need) return;
+        if (!looks(r.waits)) {
+            r.waits++;
+            return;
+        }
+        long t0 = System.nanoTime();
         LongOpenHashSet layer = layer(level, r, y);
-        if (layer == UNLOADED) return;                 // part of the valley not loaded: wait for it
+        if (layer == UNLOADED) {                       // part of the valley not loaded: wait for it
+            r.waits++;
+            return;
+        }
+        r.waits = 0;
+        if (layer == TOO_WIDE || layer == TOO_FAR) {
+            atLimit(level, r, layer == TOO_WIDE);
+            return;
+        }
         if (layer == null) {
             full(level, r, "spill");
             return;
         }
-        if (r.owed < layer.size()) return;
-        BlockState water = ModBlocks.RIVER_WATER.get().defaultBlockState();
-        for (long k : layer) level.setBlock(BlockPos.of(k), water, Block.UPDATE_CLIENTS);
+        if (r.need != layer.size()) {
+            com.jeladastudios.ftsgeology.util.Diagnostics.info("dam at {}: layer at {} would be {} blocks ({} ms to find)", r.dam.toShortString(), y,
+                    layer.size(), String.format(Locale.ROOT, "%.2f", (System.nanoTime() - t0) / 1e6));
+        }
+        if (r.owed < layer.size()) {
+            r.need = layer.size();
+            return;
+        }
         r.laid.add(new LongArrayList(layer));
         r.owed -= layer.size();
         r.level = y;
+        r.need = 0;
+        r.layIdx = 0;
+        laying = true;
+        lay(level, r);
+    }
+
+    /** Reservoirs with a layer still going down: whether any may be, so the ticks between looks ask only then. */
+    private static boolean laying = true;
+
+    /** Lays the next part of each reservoir's newest layer. */
+    private static void layAll(ServerLevel level) {
+        Store s = level.getDataStorage().get(Store::load, "fts_geology_reservoirs");
+        boolean any = false;
+        if (s != null) {
+            for (Reservoir r : s.all) {
+                if (r.layIdx < 0) continue;
+                lay(level, r);
+                s.setDirty();
+                any |= r.layIdx >= 0;
+            }
+        }
+        laying = any;
+    }
+
+    /** Up to {@link #LAY_PER_TICK} blocks of the top layer, where they are still open; waits where the ground is not loaded. */
+    private static void lay(ServerLevel level, Reservoir r) {
+        if (r.layIdx < 0 || r.laid.isEmpty()) {
+            r.layIdx = -1;
+            return;
+        }
+        long t0 = System.nanoTime();
+        LongArrayList top = r.laid.get(r.laid.size() - 1);
+        BlockState water = ModBlocks.RIVER_WATER.get().defaultBlockState();
+        int end = Math.min(top.size(), r.layIdx + LAY_PER_TICK);
+        boolean waiting = false;
+        LongOpenHashSet left = store(level).left;
+        for (; r.layIdx < end; r.layIdx++) {
+            BlockPos p = BlockPos.of(top.getLong(r.layIdx));
+            if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, p)) {
+                waiting = true;
+                break;
+            }
+            left.remove(top.getLong(r.layIdx));        // wanted again
+            if (open(level.getBlockState(p))) level.setBlock(p, water, Block.UPDATE_CLIENTS);
+        }
+        r.layTicks++;
+        r.layMost = Math.max(r.layMost, System.nanoTime() - t0);
+        if (!waiting && r.layIdx >= top.size()) {
+            com.jeladastudios.ftsgeology.util.Diagnostics.info("dam at {}: layer at {} laid, {} blocks over {} ticks, at most {} ms a tick",
+                    r.dam.toShortString(), r.level, top.size(), r.layTicks, String.format(Locale.ROOT, "%.2f", r.layMost / 1e6));
+            r.layIdx = -1;
+            r.layTicks = 0;
+            r.layMost = 0;
+        }
+    }
+
+    /**
+     * The next layer would cover more than {@code damMaxArea} blocks, or reach further than {@code damMaxReach} from the
+     * dam: the reservoir stops rising here and the players near are told which limit and its name, for whoever runs
+     * the server. Raised later, the reservoir rises again.
+     */
+    private static void atLimit(ServerLevel level, Reservoir r, boolean area) {
+        r.state = State.FULL;
+        r.owed = 0;
+        r.need = 0;
+        r.capped = area ? areaMost() : -reachMost();
+        filled++;
+        runOn(level, r);
+        tell(level, r.dam, Component.translatable(area ? "message.fts_geology.dam.limit_area" : "message.fts_geology.dam.limit_reach",
+                r.level - r.base, area ? areaMost() : reachMost()).withStyle(ChatFormatting.GOLD));
+        com.jeladastudios.ftsgeology.util.Diagnostics.info("dam at {}: reservoir stops at {} ({} over the river) at the {} limit {}", r.dam.toShortString(),
+                r.level, r.level - r.base, area ? "damMaxArea" : "damMaxReach", area ? areaMost() : reachMost());
+    }
+
+    /** A limit it stopped at is higher now: it rises again. */
+    private static boolean limitRaised(Reservoir r) {
+        return raised(r.capped, areaMost(), reachMost());
+    }
+
+    /** Whether the limit a reservoir stopped at ({@link Reservoir#capped}) is under the area or reach limit now. */
+    static boolean raised(int capped, int area, int reach) {
+        return capped > 0 && area > capped || capped < 0 && reach > -capped;
     }
 
     private static void full(ServerLevel level, Reservoir r, String why) {
@@ -563,7 +1013,7 @@ public final class Reservoirs {
      */
     private static void recrest(ServerLevel level, Reservoir r) {
         if (r.wall.length == 0) return;
-        int crest = crestOf(level, r.wall, r.wallY, r.fx, r.fz);
+        int crest = crestNow(level, r);
         if (crest == Integer.MIN_VALUE || crest == r.crest) return;
         com.jeladastudios.ftsgeology.util.Diagnostics.info("dam at {}: crest {} now {}", r.dam.toShortString(), r.crest, crest);
         stopSpill(level, r);
@@ -575,23 +1025,25 @@ public final class Reservoirs {
         }
         if (crest > r.crest && r.state == State.FULL && r.level >= r.crest) r.state = State.FILLING;
         r.crest = crest;
-        while (r.level > r.crest && dropLayer(level, r)) {
-            // The water over the notch runs out through it.
-        }
     }
 
     /** While the reservoir fills the river below it gets nothing from above: its top water there goes, where it is two deep. */
     private static void holdBack(ServerLevel level, Reservoir r) {
         if (!r.lowered.isEmpty() || r.downstream.length == 0) return;
+        boolean flooded = false;
         for (long k : r.downstream) {
             BlockPos p = BlockPos.of(k);
             if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, p)) continue;
-            if (!riverWater(level.getFluidState(p)) || !riverWater(level.getFluidState(p.below())) || !level.getBlockState(p.above()).isAir()) continue;
+            if (Floods.isFloodWater(level, p.above())) {
+                flooded = true;                        // a broken dam's flood still stands on it: looked at again later
+                continue;
+            }
+            if (!ownWater(level, p) || !riverWater(level.getFluidState(p.below())) || !level.getBlockState(p.above()).isAir()) continue;
             level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             r.lowered.add(k);
         }
         if (r.lowered.isEmpty()) {
-            r.downstream = new long[0];                 // a shallow river: nothing to take
+            if (!flooded) r.downstream = new long[0];   // a shallow river: nothing to take
             return;
         }
         rebuildHeld(level);
@@ -611,8 +1063,9 @@ public final class Reservoirs {
                 continue;
             }
             if (!level.getBlockState(p).isAir()) continue;
+            // Back on the water it was taken from; where that has gone too, nothing to lay it on: never a sheet over air.
             BlockState under = level.getBlockState(p.below());
-            level.setBlock(p, riverWater(under.getFluidState()) ? under : ModBlocks.RIVER_WATER.get().defaultBlockState(), Block.UPDATE_CLIENTS);
+            if (riverWater(under.getFluidState())) level.setBlock(p, under, Block.UPDATE_CLIENTS);
         }
         r.lowered = left;
         rebuildHeld(level);
@@ -642,6 +1095,18 @@ public final class Reservoirs {
 
     /** The top of the wall's lowest column at its downstream edge, where water over the crest drops down its face; null if none. */
     private static BlockPos findSpill(ServerLevel level, Reservoir r) {
+        if (r.natural) {
+            NaturalDam.Way w = wayOver(level, r);
+            if (w == null) return null;
+            // The last of its highest columns: from there the water runs down the dam's face.
+            for (int i = w.path().length - 1; i >= 0; i--) {
+                BlockPos at = new BlockPos(NaturalDam.kx(w.path()[i]), w.crest() + 1, NaturalDam.kz(w.path()[i]));
+                if (!solid(level.getBlockState(at.below()))) continue;
+                BlockState s = level.getBlockState(at);
+                return Floods.open(s) || s.getFluidState().is(net.minecraft.tags.FluidTags.WATER) ? at : null;
+            }
+            return null;
+        }
         // The lines through the wall whose highest part is the crest, and on each the column furthest down the river
         // that still reaches it: the water comes over there and down whatever stands lower below it.
         it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap highest = new it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap();
@@ -717,10 +1182,13 @@ public final class Reservoirs {
 
     /**
      * The next layer of the reservoir, at {@code y}: open cells over the water or over ground, joined to the cells over
-     * the reservoir's water, as far as the valley holds them. Null where the water would get out: over a drop, too far,
-     * or past the dam. {@link #UNLOADED} where it reaches ground not loaded.
+     * the reservoir's water, as far as the valley holds them. Null where the water would get out over a drop;
+     * {@link #TOO_WIDE} past {@code damMaxArea} blocks, {@link #TOO_FAR} past {@code damMaxReach} from the dam;
+     * {@link #UNLOADED} where it reaches ground not loaded, or a flood's water, which is gone again before long: taken for
+     * the reservoir's own, or for the valley's side, it left a hole in the layer when it went.
      */
     private static LongOpenHashSet layer(ServerLevel level, Reservoir r, int y) {
+        int most = areaMost(), reach = reachMost();
         LongOpenHashSet out = new LongOpenHashSet();
         LongArrayFIFOQueue todo = new LongArrayFIFOQueue();
         // From the water under the new layer: the reservoir's top, found from its seed at its level.
@@ -743,27 +1211,41 @@ public final class Reservoirs {
         }
         top.add(seedTop.asLong());
         find.enqueue(seedTop.asLong());
-        while (!find.isEmpty() && top.size() < LAYER_MOST) {
+        while (!find.isEmpty() && top.size() < most) {
             BlockPos p = BlockPos.of(find.dequeueLong());
             for (Direction d : Direction.Plane.HORIZONTAL) {
                 BlockPos n = p.relative(d);
-                if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, n)) return UNLOADED;
-                if (riverWater(level.getFluidState(n)) && top.add(n.asLong())) find.enqueue(n.asLong());
+                boolean loaded = com.jeladastudios.ftsgeology.util.Loaded.at(level, n);
+                // Water standing at this level further than a reservoir reaches: it would never hold a layer over it. Asked
+                // before the chunk is, or a long level river, never loaded to its end, was waited for without end.
+                if (beyond(n.getX() - r.dam.getX(), n.getZ() - r.dam.getZ(), reach)) {
+                    if (!loaded || riverWater(level.getFluidState(n))) return TOO_FAR;
+                    continue;
+                }
+                if (!loaded) return UNLOADED;
+                if (riverWater(level.getFluidState(n)) && top.add(n.asLong())) {
+                    if (Floods.isFloodWater(level, n)) return UNLOADED;
+                    find.enqueue(n.asLong());
+                }
             }
         }
         for (long k : top) {
             BlockPos over = BlockPos.of(k).above();
+            if (Floods.isFloodWater(level, over)) return UNLOADED;
             if (open(level.getBlockState(over)) && out.add(over.asLong())) todo.enqueue(over.asLong());
         }
         while (!todo.isEmpty()) {
-            if (out.size() > LAYER_MOST) return null;
+            if (out.size() > most) return TOO_WIDE;
             BlockPos p = BlockPos.of(todo.dequeueLong());
-            if (Math.abs(p.getX() - r.dam.getX()) > REACH || Math.abs(p.getZ() - r.dam.getZ()) > REACH) return null;
+            if (beyond(p.getX() - r.dam.getX(), p.getZ() - r.dam.getZ(), reach)) return TOO_FAR;
             for (Direction d : Direction.Plane.HORIZONTAL) {
                 BlockPos n = p.relative(d);
                 if (out.contains(n.asLong())) continue;
+                if (beyond(n.getX() - r.dam.getX(), n.getZ() - r.dam.getZ(), reach)
+                        && !com.jeladastudios.ftsgeology.util.Loaded.at(level, n)) return TOO_FAR;
                 if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, n)) return UNLOADED;
                 BlockState s = level.getBlockState(n);
+                if (Floods.isFloodWater(level, n)) return UNLOADED;
                 if (!open(s)) continue;
                 // Water over a drop runs away: the valley does not hold it here.
                 BlockState under = level.getBlockState(n.below());
@@ -775,8 +1257,26 @@ public final class Reservoirs {
         return out;
     }
 
+    /** Whether a cell this far from the dam lies past the furthest a reservoir reaches ({@code damMaxReach}). */
+    static boolean beyond(int dx, int dz, int reach) {
+        return Math.abs(dx) > reach || Math.abs(dz) > reach;
+    }
+
+    /** Looks in a row at ground not loaded after which a reservoir stops holding the river below it back (a minute). */
+    private static final int WAIT_LOOKS = 30;
+
+    /**
+     * Whether a reservoir that has waited {@code waits} looks in a row for ground to load looks at its layer now: each look
+     * at first, then one in fifteen, since each goes over all its water.
+     */
+    static boolean looks(int waits) {
+        return waits < WAIT_LOOKS || waits % 15 == 0;
+    }
+
     /** A layer that reaches ground not loaded: looked at again once it is. */
     private static final LongOpenHashSet UNLOADED = new LongOpenHashSet();
+    /** A layer wider than {@code damMaxArea}, or reaching further than {@code damMaxReach}: it stops rising there. */
+    private static final LongOpenHashSet TOO_WIDE = new LongOpenHashSet(), TOO_FAR = new LongOpenHashSet();
 
     private static boolean open(BlockState s) {
         return (s.isAir() || s.canBeReplaced()) && s.getFluidState().isEmpty();
@@ -894,6 +1394,7 @@ public final class Reservoirs {
         List<BlockPos> tops = new ArrayList<>();
         for (long k : r.downstream) {
             BlockPos p = BlockPos.of(k);
+            if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, p)) continue;
             while (p.getY() > r.below - 32 && !riverWater(level.getFluidState(p))) p = p.below();
             if (riverWater(level.getFluidState(p))) tops.add(p);
         }
@@ -906,11 +1407,16 @@ public final class Reservoirs {
     /** Takes the reservoir's top layer away: the water it laid there, where it still stands. False when there is none. */
     private static boolean dropLayer(ServerLevel level, Reservoir r) {
         if (r.level <= r.base) return false;
+        r.layIdx = -1;
+        r.need = 0;
         if (!r.laid.isEmpty()) {
             LongArrayList top = r.laid.remove(r.laid.size() - 1);
+            LongOpenHashSet left = store(level).left;
             for (int i = 0; i < top.size(); i++) {
                 BlockPos p = BlockPos.of(top.getLong(i));
-                if (com.jeladastudios.ftsgeology.util.Loaded.at(level, p) && riverWater(level.getFluidState(p))) {
+                if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, p)) {
+                    left.add(top.getLong(i));
+                } else if (riverWater(level.getFluidState(p))) {
                     level.setBlock(p, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
                 }
             }
@@ -931,7 +1437,7 @@ public final class Reservoirs {
                 }
             }
         }
-        while (!todo.isEmpty() && layer.size() < LAYER_MOST) {
+        while (!todo.isEmpty() && layer.size() < areaMost()) {
             BlockPos p = BlockPos.of(todo.dequeueLong());
             for (Direction d : Direction.Plane.HORIZONTAL) {
                 BlockPos n = p.relative(d);
@@ -947,16 +1453,153 @@ public final class Reservoirs {
     /** The reservoir runs out through the gap, its top layer at a time, down to the river it was. */
     private static boolean drain(ServerLevel level, Reservoir r) {
         runOn(level, r);
-        if (!dropLayer(level, r)) return true;
+        // Not gone before the river below it runs again to its end: what of it was not loaded stayed a block down for good.
+        if (!dropLayer(level, r)) return r.lowered.isEmpty();
         level.sendParticles(ParticleTypes.SPLASH, r.dam.getX() + 0.5 + r.fx * 3, r.below + 1, r.dam.getZ() + 0.5 + r.fz * 3,
                 60, 2.0, 0.5, 2.0, 0.2);
-        return r.level <= r.base;
+        return r.level <= r.base && r.lowered.isEmpty();
     }
 
     private static void tell(ServerLevel level, BlockPos at, Component msg) {
         for (ServerPlayer p : level.players()) {
             if (p.blockPosition().distSqr(at) <= 96 * 96) p.sendSystemMessage(msg);
         }
+    }
+
+    // === Test commands ==========================================================
+
+    /**
+     * {@code /geology dam ...}, for testing dams without a player at hand: {@code list} tells each reservoir as it is
+     * kept; {@code read <pos>} reads the wall there at the next look, as a block a player set there five seconds ago
+     * would be; {@code levels <x1> <z1> <x2> <z2>} tells the top river water of each column along a line (an
+     * {@code f} after a height where it is a flood's water); {@code find <half>} tells some river water that runs, in
+     * ground loaded round where it is asked.
+     */
+    public static com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> command() {
+        return net.minecraft.commands.Commands.literal("dam")
+                .then(net.minecraft.commands.Commands.literal("list").executes(ctx -> list(ctx.getSource())))
+                .then(net.minecraft.commands.Commands.literal("read")
+                        .then(net.minecraft.commands.Commands.argument("pos", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos())
+                                .executes(ctx -> {
+                                    BlockPos p = net.minecraft.commands.arguments.coordinates.BlockPosArgument.getLoadedBlockPos(ctx, "pos");
+                                    PENDING.put(p.asLong(), ctx.getSource().getLevel().getGameTime());
+                                    ctx.getSource().sendSuccess(() -> Component.literal("dam: wall at " + p.toShortString() + " read at the next look"), false);
+                                    return 1;
+                                })))
+                .then(net.minecraft.commands.Commands.literal("levels")
+                        .then(net.minecraft.commands.Commands.argument("x1", com.mojang.brigadier.arguments.IntegerArgumentType.integer())
+                                .then(net.minecraft.commands.Commands.argument("z1", com.mojang.brigadier.arguments.IntegerArgumentType.integer())
+                                        .then(net.minecraft.commands.Commands.argument("x2", com.mojang.brigadier.arguments.IntegerArgumentType.integer())
+                                                .then(net.minecraft.commands.Commands.argument("z2", com.mojang.brigadier.arguments.IntegerArgumentType.integer())
+                                                        .executes(ctx -> levels(ctx.getSource(),
+                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "x1"),
+                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "z1"),
+                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "x2"),
+                                                                com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "z2"))))))))
+                .then(net.minecraft.commands.Commands.literal("owe")
+                        .then(net.minecraft.commands.Commands.argument("blocks", com.mojang.brigadier.arguments.IntegerArgumentType.integer(1, 200000))
+                                .executes(ctx -> owe(ctx.getSource(), com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "blocks")))))
+                .then(net.minecraft.commands.Commands.literal("find")
+                        .then(net.minecraft.commands.Commands.argument("half", com.mojang.brigadier.arguments.IntegerArgumentType.integer(8, 256))
+                                .executes(ctx -> find(ctx.getSource(), com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(ctx, "half")))));
+    }
+
+    /** Gives every filling reservoir that much water as if the river had brought it: a large one fills without the wait. */
+    private static int owe(net.minecraft.commands.CommandSourceStack src, int blocks) {
+        ServerLevel level = src.getServer().overworld();
+        Store s = level.getDataStorage().get(Store::load, "fts_geology_reservoirs");
+        int n = 0;
+        if (s != null) {
+            for (Reservoir r : s.all) {
+                if (r.state != State.FILLING) continue;
+                r.owed += blocks;
+                n++;
+            }
+            s.setDirty();
+        }
+        int m = n;
+        src.sendSuccess(() -> Component.literal("dam: " + blocks + " blocks of water owed to " + m + " filling reservoirs"), false);
+        return n;
+    }
+
+    private static int list(net.minecraft.commands.CommandSourceStack src) {
+        ServerLevel level = src.getServer().overworld();
+        Store s = level.getDataStorage().get(Store::load, "fts_geology_reservoirs");
+        if (s == null || s.all.isEmpty()) {
+            src.sendSuccess(() -> Component.literal("dam: no reservoirs; " + summary()), false);
+            return 0;
+        }
+        for (Reservoir r : s.all) {
+            int top = r.laid.isEmpty() ? 0 : r.laid.get(r.laid.size() - 1).size();
+            String line = String.format(Locale.ROOT, "dam at %s %s: base %d level %d crest %d below %d way %d,%d seed %s; %d layers (top %d), "
+                            + "%d lowered of %d downstream, owed %.0f, need %d, laying %d, capped %d, inflow %.1f",
+                    r.dam.toShortString(), r.state, r.base, r.level, r.crest, r.below, r.fx, r.fz, r.seed.toShortString(),
+                    r.laid.size(), top, r.lowered.size(), r.downstream.length, r.owed, r.need, r.layIdx, r.capped, r.inflow);
+            src.sendSuccess(() -> Component.literal(line), false);
+            GeysersMod.LOGGER.info(line);
+        }
+        return s.all.size();
+    }
+
+    /** The top river water of a column near its surface, or {@link Integer#MIN_VALUE}. */
+    private static int topWater(ServerLevel level, int x, int z) {
+        int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z) - 1;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int i = 0; i < 24; i++, y--) {
+            if (riverWater(level.getFluidState(m.set(x, y, z)))) return y;
+        }
+        return Integer.MIN_VALUE;
+    }
+
+    private static int levels(net.minecraft.commands.CommandSourceStack src, int x1, int z1, int x2, int z2) {
+        ServerLevel level = src.getServer().overworld();
+        int n = Math.min(96, Math.max(Math.abs(x2 - x1), Math.abs(z2 - z1)));
+        StringBuilder b = new StringBuilder("dam levels ").append(x1).append(',').append(z1).append(" -> ").append(x2).append(',').append(z2).append(':');
+        for (int i = 0; i <= n; i++) {
+            int x = n == 0 ? x1 : x1 + Math.round((x2 - x1) * (float) i / n), z = n == 0 ? z1 : z1 + Math.round((z2 - z1) * (float) i / n);
+            if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) {
+                b.append(" ?");
+                continue;
+            }
+            int y = topWater(level, x, z);
+            if (y == Integer.MIN_VALUE) {
+                b.append(" -");
+                continue;
+            }
+            b.append(' ').append(y);
+            if (Floods.isFloodWater(level, new BlockPos(x, y, z))) b.append('f');
+        }
+        String line = b.toString();
+        src.sendSuccess(() -> Component.literal(line), false);
+        GeysersMod.LOGGER.info(line);
+        return n + 1;
+    }
+
+    private static int find(net.minecraft.commands.CommandSourceStack src, int half) {
+        ServerLevel level = src.getServer().overworld();
+        BlockPos at = BlockPos.containing(src.getPosition());
+        List<String> out = new ArrayList<>();
+        for (int dx = -half; dx <= half && out.size() < 12; dx += 4) {
+            for (int dz = -half; dz <= half && out.size() < 12; dz += 4) {
+                int x = at.getX() + dx, z = at.getZ() + dz;
+                if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) continue;
+                int y = topWater(level, x, z);
+                if (y == Integer.MIN_VALUE) continue;
+                FluidState f = level.getFluidState(new BlockPos(x, y, z));
+                if (!f.isSource() || !f.hasProperty(RiverWaterFluid.FLOW) || f.getValue(RiverWaterFluid.FLOW) == 0) continue;
+                // How wide the river is across its way, here.
+                Vec3 w = RiverWaterFluid.way(f.getValue(RiverWaterFluid.FLOW));
+                int ax = Math.abs(w.x) >= Math.abs(w.z) ? 0 : 1, az = 1 - ax, width = 1;
+                for (int s = -1; s <= 1; s += 2) {
+                    for (int t = 1; t < 40 && topWater(level, x + s * t * ax, z + s * t * az) == y; t++) width++;
+                }
+                out.add(x + " " + y + " " + z + " flow " + f.getValue(RiverWaterFluid.FLOW) + " width " + width);
+            }
+        }
+        String line = "dam find: " + (out.isEmpty() ? "no running river water loaded" : String.join("; ", out));
+        src.sendSuccess(() -> Component.literal(line), false);
+        GeysersMod.LOGGER.info(line);
+        return out.size();
     }
 
     public static String summary() {

@@ -1,0 +1,8 @@
+{
+  "parent": "fts_geology:block/basalt_layer_height12",
+  "textures": {
+    "particle": "fts_geology:block/volcanic_black_sand",
+    "top": "fts_geology:block/volcanic_black_sand",
+    "side": "fts_geology:block/volcanic_black_sand"
+  }
+}

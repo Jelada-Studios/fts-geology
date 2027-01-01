@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import org.junit.jupiter.api.Test;
@@ -35,5 +36,16 @@ class PuffHazeTest {
         assertTrue(PuffHaze.share(3000, 0, 0, true) < plain);
         assertTrue(PuffHaze.share(3000, 5000, 0, false) < plain);
         assertTrue(PuffHaze.alpha(3000, true) > PuffHaze.alpha(3000, false));
+    }
+
+    @Test void anEruptionKilometresOffStandsInTheLandsOwnHaze() {
+        float[] land = {1600, 2400, 0, 1, 2.5f, 2, 4096};
+        assertEquals(0f, PuffHaze.far(2800, 100, 0, 0, land));
+        float low = PuffHaze.far(3850, 0, 0, 0, land), high = PuffHaze.far(3850, 1500, 0, 0, land);
+        assertTrue(low > 0.75f && low <= 0.85f, "low " + low);
+        assertTrue(high < 0.6f * low, "high " + high);
+        assertTrue(PuffHaze.far(3850, 0, 1, 0, land) < 0.7f * low);
+        assertTrue(PuffHaze.far(3850, 0, 1, 1, land) < 0.1f * low);
+        assertTrue(PuffHaze.far(8000, 0, 0, 0, null) > PuffHaze.far(4000, 0, 0, 0, null));
     }
 }

@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "particle": "fts_geology:block/cooling_lava_crust_2",
+    "all": "fts_geology:block/cooling_lava_crust_2"
+  }
+}

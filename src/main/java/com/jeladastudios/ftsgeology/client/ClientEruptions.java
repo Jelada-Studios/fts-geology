@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -47,7 +48,7 @@ public final class ClientEruptions {
     /** Two missed heartbeats and the eruption is taken to be over. */
     private static final int GRACE_TICKS = 90;
 
-    private record Active(EruptionPacket state, long expires, long heard) {
+    private record Active(EruptionPacket state, long expires, long heard, long rumbleFrom) {
         /** Ticks the eruption has gone on, from the last heartbeat and the time since. */
         int age(long now) {
             return state.age() + (int) Math.max(0, now - heard);
@@ -106,9 +107,52 @@ public final class ClientEruptions {
             Minecraft.getInstance().gui.getChat().addMessage(net.minecraft.network.chat.Component.translatable(
                     "message.fts_geology.eruption_settings_hint").withStyle(net.minecraft.ChatFormatting.GRAY));
         }
+        // A cloud may come: a volcano waking for a Plinian eruption (the server's scene, drawn whatever the settings),
+        // or one erupting with a column whose cloud may be drawn (cloudMayCome). The cloud's noise made now, before it
+        // is drawn (ClientCloudNoise).
+        if (p.plinian() && p.phase() != 0 || cloudMayCome(level, p)) {
+            ClientCloudNoise.prepare();
+        }
         if (p.phase() == 0) ACTIVE.remove(p.summit());
         // The core stops beating when its chunk falls out of the range blocks tick in: the eruption it told of goes on.
-        else ACTIVE.put(p.summit(), new Active(p, level.getGameTime() + Math.max(GRACE_TICKS, p.left()), level.getGameTime()));
+        else {
+            // When its rumbling was first heard, kept while it rumbles (the packet tells only that it does).
+            long now = level.getGameTime();
+            long rumbleFrom = p.phase() != 1 ? 0 : was != null && was.state().phase() == 1 ? was.rumbleFrom() : now;
+            ACTIVE.put(p.summit(), new Active(p, now + Math.max(GRACE_TICKS, p.left()), now, rumbleFrom));
+        }
+    }
+
+    /**
+     * A volcano waking for a great Plinian eruption, as PrecursorPlume draws the steam and ash over it: its summit, the
+     * place in its crater they rise from, the
+     * wind over it, and how far its waking has gone on the unrest's scale (PrecursorSchedule.strato).
+     */
+    record Waking(BlockPos summit, BlockPos vent, float windX, float windZ, double progress) {}
+
+    /**
+     * The volcanoes heard waking for a Plinian eruption now, restless or rumbling: the ones the server's heartbeat
+     * tells of (within 1024 blocks), kept as long as the others are and dropped as their eruption begins.
+     */
+    static java.util.List<Waking> plinianWakings(long now) {
+        java.util.List<Waking> out = new java.util.ArrayList<>(2);
+        for (Active a : ACTIVE.values()) {
+            EruptionPacket p = a.state();
+            if (!p.plinian() || (p.phase() != 3 && p.phase() != 1) || now > a.expires()) continue;
+            double rumbled = p.phase() == 1 ? (now - a.rumbleFrom()) / (double) rumbleTicks() : 0;
+            double progress = com.jeladastudios.ftsgeology.volcano.preview.PrecursorSchedule.strato(p.phase(), p.unrest(), rumbled);
+            if (progress >= 0) out.add(new Waking(p.summit(), p.vent(), p.windX(), p.windZ(), progress));
+        }
+        return out;
+    }
+
+    /** How long a volcano rumbles before it erupts, ticks: the server's setting, which it sends its players. */
+    private static int rumbleTicks() {
+        try {
+            return Math.max(20, com.jeladastudios.ftsgeology.config.GeyserConfig.VOLCANO_RUMBLE_TICKS.get());
+        } catch (RuntimeException notLoaded) {
+            return 600;
+        }
     }
 
     /**
@@ -120,7 +164,7 @@ public final class ClientEruptions {
     }
 
     /** The player's particle setting as a share of the full show. */
-    static double particleSetting(Minecraft mc) {
+    public static double particleSetting(Minecraft mc) {
         return switch (mc.options.particles().get()) {
             case ALL -> 1.0;
             case DECREASED -> 0.45;
@@ -214,6 +258,32 @@ public final class ClientEruptions {
     static final double FAR_HANDOVER = 0.85;
 
     /**
+     * From what share of the particles' reach the cloud's noise is made for an eruption drawn with particles: somewhat
+     * short of where the cloud takes over ({@link #FAR_HANDOVER}), so a viewer going away from it finds the noise made.
+     */
+    private static final double NOISE_HANDOVER = 0.7;
+
+    /**
+     * Whether this eruption's column may be drawn with the cloud, so that the cloud's noise is wanted: as
+     * {@link #nameSummit} picks them, with eruptionClouds on and a column to draw, near only with smallEruptionClouds
+     * on, and otherwise only where the far plane cuts the particles short and the viewer stands near where the cloud
+     * takes over. Where it never can (the particles reach as far as the cloud would be drawn), none is made: a cloud
+     * that does come later asks for the noise itself, in haste.
+     */
+    private static boolean cloudMayCome(ClientLevel level, EruptionPacket p) {
+        if (p.phase() != 2 || !ClientConfig.ERUPTION_CLOUDS.get()
+                || p.eruptionStyle() == com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) return false;
+        if (columnFull(level, p) < com.jeladastudios.ftsgeology.volcano.preview.EruptionProfile.SUMMIT_LEAST) return false;
+        if (ClientConfig.SMALL_ERUPTION_CLOUDS.get()) return true;
+        Minecraft mc = Minecraft.getInstance();
+        double drawn = Math.min(DRAW_RANGE, mc.gameRenderer.getDepthFar());
+        if (drawn >= DRAW_RANGE) return false;
+        Vec3 eye = mc.gameRenderer.getMainCamera().getPosition();
+        double d = Math.hypot(eye.x - (p.summit().getX() + 0.5), eye.z - (p.summit().getZ() + 0.5));
+        return d >= drawn * NOISE_HANDOVER;
+    }
+
+    /**
      * The eruptions drawn with the big eruptions' cloud (ClientCalderaPreview.showSummit): the two nearest that are
      * erupting with a column of ash, a Vulcanian or a Strombolian vent's, near enough for the cloud to be seen. The
      * others, and all of them with eruptionClouds off, keep their puffs.
@@ -250,7 +320,7 @@ public final class ClientEruptions {
         for (Active a : new Active[]{best, next}) {
             if (a == null) continue;
             EruptionPacket p = a.state();
-            ClientCalderaPreview.showSummit(level, p.summit().above(), a.age(now), p.windX(), p.windZ(), columnFull(level, p));
+            ClientCalderaPreview.showSummit(level, p.summit().above(), p.vent().above(), a.age(now), p.windX(), p.windZ(), columnFull(level, p));
         }
     }
 
@@ -323,12 +393,18 @@ public final class ClientEruptions {
         }
     }
 
-    /** Whether nothing is closing the view in, so that what stands over the fog may show: no ash here, nothing in the eyes. */
-    public static boolean clearAir() {
+    /**
+     * How open the air is to the viewer, 0 to 1, so that what stands over the fog may show: less and less as ash thickens
+     * in it ({@link com.jeladastudios.ftsgeology.client.particle.SteamPass#throughAsh}), none with the head under water or
+     * something in the eyes. Any ash at all had closed it whole: from the flank of an erupting volcano, two hundred blocks
+     * off, the lower part of its own column was gone and the rest hung in the air over the crater.
+     */
+    public static float openAir() {
         Minecraft mc = Minecraft.getInstance();
-        if (fog >= 0.02 || mc.gameRenderer.getMainCamera().getFluidInCamera() != FogType.NONE) return false;
-        return !(mc.player != null && (mc.player.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS)
-                || mc.player.hasEffect(net.minecraft.world.effect.MobEffects.DARKNESS)));
+        if (mc.gameRenderer.getMainCamera().getFluidInCamera() != FogType.NONE) return 0;
+        if (mc.player != null && (mc.player.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS)
+                || mc.player.hasEffect(net.minecraft.world.effect.MobEffects.DARKNESS))) return 0;
+        return com.jeladastudios.ftsgeology.client.particle.SteamPass.throughAsh(fog);
     }
 
     /** Ash in the air closes the view in and greys it: what standing under an eruption's fallout looks like. */
@@ -347,7 +423,8 @@ public final class ClientEruptions {
 
     @SubscribeEvent
     public static void onFogColor(ViewportEvent.ComputeFogColor event) {
-        if (fog < 0.01) return;
+        // As the distance above: under water or in lava the fog is that one's own.
+        if (fog < 0.01 || event.getCamera().getFluidInCamera() != FogType.NONE) return;
         float k = (float) fog * 0.85f;
         event.setRed(Mth.lerp(k, event.getRed(), 0.42f));
         event.setGreen(Mth.lerp(k, event.getGreen(), 0.40f));
@@ -355,7 +432,9 @@ public final class ClientEruptions {
     }
 
     private static void emit(ClientLevel level, EruptionPacket p, int age, Vec3 eye, double setting, double share, double drawn, RandomSource rng) {
-        double sx = p.summit().getX() + 0.5, sy = p.summit().getY() + 1.0, sz = p.summit().getZ() + 0.5;
+        if (p.onFlank()) row(level, p, age, eye, setting, drawn, rng);
+        // From the lake's middle, or the dry floor's (EruptionPacket.vent), and not from over the core (round 416).
+        double sx = p.vent().getX() + 0.5, sy = p.vent().getY() + 1.0, sz = p.vent().getZ() + 0.5;
         double dist = Math.hypot(eye.x - sx, eye.z - sz);
         if (dist > drawn) return;
         double near = near(dist);
@@ -373,10 +452,14 @@ public final class ClientEruptions {
             // The crater's own smoke and ash from where the vent's air is in sight: not on the rim in front of it.
             double clear = VolcanoSigns.clearOver(level, sx, sy, sz);
             if (clear < 0) return;
+            if (gentle(style)) {
+                fume(level, 1.2 * (1 + 2 * u) * lod, sx, sy + 1.5 + clear, sz, 0.6 + 0.6 * u, wx, wz, near, 1.0f, rng);
+                return;
+            }
             spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 1.2 * (1 + 2 * u) * lod, sx, sy + 1.5 + clear, sz, 0.8 + u, 0.5, rng,
                     wx * 0.02, 0.08 + 0.06 * u, wz * 0.02);
             // A shield's waking shows no ash: its magma lets its gas go quietly.
-            if (style != com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) VolcanoSigns.ashPuffs(level, p, sx, sy + clear, sz, lod, setting, rng);
+            VolcanoSigns.ashPuffs(level, p, sx, sy + clear, sz, lod, setting, rng);
             return;
         }
         if (p.phase() == 1) {
@@ -385,8 +468,20 @@ public final class ClientEruptions {
             if (near < 256) wisps(level, p, 1.2 * (p.plinian() ? 0.3 : 4) * lod, 0.8f, rng);
             double clear = VolcanoSigns.clearOver(level, sx, sy, sz);
             if (clear < 0) return;
+            if (gentle(style)) {
+                fume(level, 3.5 * lod, sx, sy + 1.5 + clear, sz, 1.2, wx, wz, near, 1.0f, rng);
+                return;
+            }
             spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 3.6 * lod, sx, sy + 1.5 + clear, sz, 1.8, 0.5, rng, wx * 0.02, 0.14, wz * 0.02);
-            if (style != com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN) VolcanoSigns.ashPuffs(level, p, sx, sy + clear, sz, lod, setting, rng);
+            VolcanoSigns.ashPuffs(level, p, sx, sy + clear, sz, lod, setting, rng);
+            return;
+        }
+
+        if (p.onFlank()) {
+            // Its lava leaves by the flank: its crater only breathes its gas out, and its fumaroles smoke on.
+            double clear = VolcanoSigns.clearOver(level, sx, sy, sz);
+            if (clear >= 0) fume(level, 1.5 * lod, sx, sy + 1.5 + clear, sz, 1.0, wx, wz, near, 1.0f, rng);
+            if (near < 256) wisps(level, p, 1.2 * lod, 0.4f, rng);
             return;
         }
 
@@ -399,13 +494,30 @@ public final class ClientEruptions {
         // Drawn with the cloud (the nearest one): its column, its cap and its strokes are the cloud's own, and only
         // the thunder and the flash of a stroke are still made here.
         boolean shaded = ClientCalderaPreview.drawsSummit(p.summit().above(), level.getGameTime());
+        // Where the dark ash starts: over the lava the vent throws, which the pale smoke under it lets through.
+        double foot = ashFoot(style, p.magnitude());
         // The throat, black and dense, so the column grows out of something already thick; thin over a lava fountain.
         // Not under the cloud's column: its black puffs stood mixed in the cloud's pale foot.
-        if (!big && !shaded) spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 6 * lod * Math.max(0.25, style.ash), sx, sy + 2.5, sz, 1.6, 1.2, rng, wx * 0.03, 0.22, wz * 0.03);
+        if (near < FOUNTAIN_RANGE) fountain(level, p, style, sx, sy, sz, dist, setting, rng);
+        // The smoke of an eruption that shows its lava comes up a little downwind of the jets: over them it hid their
+        // bright feet.
+        if (style != com.jeladastudios.ftsgeology.volcano.EruptionStyle.VULCANIAN) {
+            double[] beside = besideJets(level, p, sx, sy, sz);
+            sx += beside[0];
+            sz += beside[1];
+        }
+        if (gentle(style)) {
+            // Lava fountains let their gas go with next to no ash: a pale smoke, not the black balls of an ash column.
+            if (!shaded) fume(level, 7 * lod, sx, sy + 2.5, sz, 1.4, wx, wz, near, 1.0f, rng);
+        } else if (!big && !shaded) {
+            // The others' too as it leaves the vent (round 409), where the black balls hid the lava; the ash stands over it.
+            fume(level, 7 * lod, sx, sy + 2.0, sz, 2.2, wx, wz, near, VENT_GREY, rng);
+            columnFoot(level, 3.5 * lod, sx, sy, sz, foot, wx, wz, near, rng);
+            spawn(level, ModParticles.VOLCANIC_SMOKE.get(), 5 * lod * Math.max(0.25, style.ash), sx + wx * foot * 0.1, sy + foot, sz + wz * foot * 0.1, 1.8, 1.2, rng, wx * 0.03, 0.22, wz * 0.03);
+        }
 
         // Between its blasts a Vulcanian vent still booms; the others are heard at their bursts, a fountain as a roar.
         if (style == com.jeladastudios.ftsgeology.volcano.EruptionStyle.VULCANIAN) boom(level, p, sx, sy, sz, dist, rng);
-        if (near < 400) fountain(level, p, style, sx, sy, sz, lod, rng);
 
         // It takes the column some twenty seconds to climb; how high is its style's.
         double full = columnFull(level, p);
@@ -415,10 +527,11 @@ public final class ClientEruptions {
             if (!shaded) cloud(level, height, climbed, sx, sy, sz, wx, wz, setting * share, rng);
             if (age > COLUMN_CLIMB / 2 && rng.nextInt(BOLT_EVERY) == 0) bolt(level, height, sx, sy, sz, wx, wz, dist, rng, !shaded);
         }
-        if (height >= 12 && !shaded) {
+        if (height >= 12 && !shaded && !gentle(style)) {
             int segments = 6;
             for (int i = 0; i < segments; i++) {
                 double t = (i + 0.5) / segments;
+                if (t * height < foot && !big) continue;
                 double lean = t * t * height * LEAN;
                 double spread = 1.0 + t * height * 0.10;
                 boolean upper = t > 0.45;
@@ -426,7 +539,7 @@ public final class ClientEruptions {
                 if (!big) spawn(level, upper ? ModParticles.ASH_CLOUD.get() : ModParticles.VOLCANIC_SMOKE.get(),
                         (upper ? 1.2 : 1.6) * lod,
                         sx + wx * lean, sy + t * height, sz + wz * lean, spread, height / (double) segments * 0.4,
-                        rng, wx * drift, 0.02, wz * drift);
+                        rng, wx * drift, 0.02, wz * drift, sy + foot);
                 if (clouds) {
                     spawn(level, ModParticles.VOLCANIC_PLUME.get(), 1.0 * setting * share, sx + wx * lean, sy + t * height, sz + wz * lean,
                             spread * 0.6, height / (double) segments * 0.4, rng, wx * drift, 0.01, wz * drift);
@@ -450,8 +563,109 @@ public final class ClientEruptions {
         }
     }
 
-    /** The fastest a lava spatter is thrown up, blocks a tick: one thrown faster is still climbing when it goes out. */
-    static final double SPATTER_FASTEST = 1.7;
+    /**
+     * The row of vents of a flank eruption (round 418, FlankVent): steam seeping out of the ground where the crack will
+     * be while the volcano wakes, more of it as the eruption nears; then a fountain on each vent open, low while there
+     * are several and tall when one is left ({@link com.jeladastudios.ftsgeology.volcano.lava.FlankRule#fountain}), with
+     * their pale smoke a little downwind of them.
+     */
+    private static void row(ClientLevel level, EruptionPacket p, int age, Vec3 eye, double setting, double drawn, RandomSource rng) {
+        double wx = p.windX(), wz = p.windZ();
+        int open = p.row().length, left = Math.max(0, p.left() - (age - p.age()));
+        double done = age / (double) Math.max(1, age + left);
+        for (int i = 0; i < open; i++) {
+            BlockPos v = BlockPos.of(p.row()[i]);
+            double x = v.getX() + 0.5, y = v.getY(), z = v.getZ() + 0.5, dist = Math.hypot(eye.x - x, eye.z - z);
+            if (dist > drawn) continue;
+            double near = near(dist), lod = setting * (near < 96 ? 1.0 : near < 256 ? 0.55 : 0.3);
+            if (p.phase() != 2) {
+                double u = p.phase() == 1 ? 1.0 : p.unrest();
+                // Threads of steam out of the ground along the crack to be, and white smoke off its middle to be seen far off.
+                double expected = (1.0 + 5.0 * u) * lod;
+                int n = (int) expected;
+                if (rng.nextDouble() < expected - n) n++;
+                for (int k = 0; k < n && near < 256; k++) {
+                    com.jeladastudios.ftsgeology.client.particle.VolcanicParticles.wisp(level, x + rng.nextGaussian() * 1.6,
+                            y + 0.1 + rng.nextDouble() * 0.3, z + rng.nextGaussian() * 1.6, wx * 0.025 + rng.nextGaussian() * 0.012,
+                            0.10 + rng.nextDouble() * 0.1, wz * 0.025 + rng.nextGaussian() * 0.012, 0.15f);
+                }
+                if (i % 2 == 0) fume(level, 0.22 * u * lod, x, y + 0.6, z, 0.8, wx, wz, near, 1.0f, rng);
+                continue;
+            }
+            if (dist < FOUNTAIN_RANGE) {
+                com.jeladastudios.ftsgeology.client.lava.VentFountain.playRow(level, v,
+                        com.jeladastudios.ftsgeology.volcano.lava.FlankRule.fountain((int) p.magnitude(), i, open, done), setting, near,
+                        wx * 0.1, wz * 0.1, rng);
+            }
+            if (i == 0 && level.getGameTime() % 50L == 0L) {
+                level.playLocalSound(x, y, z, net.minecraft.sounds.SoundEvents.LAVA_AMBIENT, net.minecraft.sounds.SoundSource.BLOCKS,
+                        8.0f, 0.5f + rng.nextFloat() * 0.2f, true);
+            }
+            double wind = Math.max(0.01, Math.hypot(wx, wz));
+            fume(level, (open == 1 ? 1.0 : 1.8 / open) * lod, x + wx / wind * 4, y + 2.0, z + wz / wind * 4, 1.2, wx, wz, near, 1.0f, rng);
+        }
+    }
+
+    /** Whether a style is a quiet pour of lava with its gas and no ash to speak of. */
+    private static boolean gentle(com.jeladastudios.ftsgeology.volcano.EruptionStyle style) {
+        return style == com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN;
+    }
+
+    /**
+     * A gentle eruption's gas (round 407): the game's own signal fire smoke, grey and see-through, risen slowly off the
+     * crater and gone with the wind. It had been the ash column's hard black and brown balls, which stood in front of
+     * its fountains. {@code expected} puffs this tick, larger where the viewer is far off ({@code near}) and small ones
+     * would be specks. {@code grey}: how light it is against a campfire's, 1 its own colour.
+     */
+    private static void fume(ClientLevel level, double expected, double x, double y, double z, double spread,
+                             double wx, double wz, double near, float grey, RandomSource rng) {
+        expected = Math.min(FUME_MOST, expected);
+        int n = (int) expected;
+        if (rng.nextDouble() < expected - n) n++;
+        float size = near < 96 ? 1.3f : near < 256 ? 2.2f : 3.5f;
+        for (int i = 0; i < n; i++) {
+            // Over the ground where it starts: beside the jets that may be the crater's wall, and this smoke stops at blocks.
+            double px = x + rng.nextGaussian() * spread, pz = z + rng.nextGaussian() * spread;
+            double py = Math.max(y + rng.nextGaussian() * 0.5, 0.4 + level.getHeight(
+                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, Mth.floor(px), Mth.floor(pz)));
+            net.minecraft.client.particle.Particle puff = Minecraft.getInstance().particleEngine.createParticle(
+                    net.minecraft.core.particles.ParticleTypes.CAMPFIRE_SIGNAL_SMOKE, px, py, pz,
+                    wx * 0.035 + rng.nextGaussian() * 0.012, 0.10 + rng.nextDouble() * 0.06, wz * 0.035 + rng.nextGaussian() * 0.012);
+            if (puff == null) continue;
+            puff.scale(size * (0.8f + 0.7f * rng.nextFloat()));
+            if (grey != 1.0f) puff.setColor(grey, grey * 0.98f, grey * 0.96f);
+        }
+    }
+
+    /**
+     * The foot of an ash eruption's column (round 416): dark smoke the lava shows through, from the vent up to where the
+     * ash begins ({@link #ashFoot}). Without it the column hung in the air over the lake, and from the crater's rim it
+     * seemed to stand on the wall behind.
+     */
+    private static void columnFoot(ClientLevel level, double expected, double x, double y, double z, double foot,
+                                   double wx, double wz, double near, RandomSource rng) {
+        int n = (int) expected;
+        if (rng.nextDouble() < expected - n) n++;
+        float size = near < 96 ? 1.0f : near < 256 ? 1.5f : 2.2f;
+        for (int i = 0; i < n; i++) {
+            com.jeladastudios.ftsgeology.client.particle.CraterSmokeParticle.foot(level, x + rng.nextGaussian() * 1.1, y + rng.nextDouble() * 0.6,
+                    z + rng.nextGaussian() * 1.1, wx * 0.022 + rng.nextGaussian() * 0.008, wz * 0.022 + rng.nextGaussian() * 0.008, foot + 1, size);
+        }
+    }
+
+    /** How light the smoke at an ash eruption's vent is against a campfire's: a little ash in it. */
+    private static final float VENT_GREY = 0.8f;
+
+    /**
+     * How high over the vent an eruption's dark ash begins, blocks (round 409): as high as its own lava plays between
+     * bursts and a little more. From the vent itself up to there it hid the lava behind hard black balls.
+     */
+    static double ashFoot(com.jeladastudios.ftsgeology.volcano.EruptionStyle style, double magnitude) {
+        return gentle(style) ? 0 : fountainHeight(style, magnitude) + 4;
+    }
+
+    /** The most puffs of a gentle eruption's gas in a tick: each lives some fifteen seconds. */
+    private static final double FUME_MOST = 1.2;
 
     /** The ticks a column takes to reach its height. */
     private static final int COLUMN_CLIMB = 400;
@@ -479,29 +693,76 @@ public final class ClientEruptions {
     }
 
     /**
-     * Lava thrown up out of the crater, the higher the bigger the mountain: by its style a standing fountain many times
-     * as high and as thick (a shield's), a low spray between bursts (a Strombolian cone's), or a little at the foot of
-     * an ash column (a Vulcanian vent's).
+     * How far to a side of a vent, downwind, its smoke rises off its lava jets: x and z, blocks. Clear of them all for a
+     * standing fountain, a few blocks for low spatter, and in either case no further than halfway to the lake's shore
+     * (round 416): put past the outermost jets whatever the crater, twenty blocks and more on a wide lake, the column of
+     * an eruption stood at the crater's wall with the lake empty beside it.
+     */
+    static double[] besideJets(ClientLevel level, EruptionPacket p, double sx, double sy, double sz) {
+        double wish = gentle(p.eruptionStyle()) ? com.jeladastudios.ftsgeology.client.lava.VentFountain.reach(level, p.summit(), sx, sy, sz) + 8
+                : BESIDE_SPATTER;
+        double beside = com.jeladastudios.ftsgeology.client.lava.VentFountain.beside(level, sx, sz, p.windX(), p.windZ(), wish);
+        double wind = Math.max(0.01, Math.hypot(p.windX(), p.windZ()));
+        return new double[]{p.windX() / wind * beside, p.windZ() / wind * beside};
+    }
+
+    /** How far downwind of its spatter an ash eruption's smoke comes up, blocks. */
+    private static final double BESIDE_SPATTER = 4;
+
+    /** How far off an eruption's fountain is drawn, blocks (nearer with a shorter eruptionDetailDistance). */
+    private static final double FOUNTAIN_RANGE = 400;
+
+    /**
+     * Lava thrown up out of the crater ({@link com.jeladastudios.ftsgeology.client.lava.VentFountain}, round 407: jets of
+     * small drops over the whole vent; it was one stream of big squares from its middle). By its style a fountain that
+     * stands over the vent, high and steady (a shield's), a low spatter off and on between bursts (a Strombolian
+     * cone's), or a little at the foot of an ash column (a Vulcanian vent's).
      */
     private static void fountain(ClientLevel level, EruptionPacket p, com.jeladastudios.ftsgeology.volcano.EruptionStyle style,
-                                 double sx, double sy, double sz, double lod, RandomSource rng) {
+                                 double sx, double sy, double sz, double dist, double setting, RandomSource rng) {
         boolean standing = style == com.jeladastudios.ftsgeology.volcano.EruptionStyle.HAWAIIAN;
-        // No faster than a spatter comes back down within its life, or the fountain's top is a ceiling it blinks out at.
-        double up = Math.min(SPATTER_FASTEST, ((standing ? 0.6 : 0.9) + Math.min(0.5, p.magnitude() * 0.02)) * style.fountain);
-        double wide = standing ? 0.05 : 0.09;
-        double thick = 8 * lod * (standing ? 3.0 : style.fountain);
-        int n = (int) thick + (rng.nextDouble() < thick - (int) thick ? 1 : 0);
         // A standing fountain roars: the low rush of it, now and then, for those near.
         if (standing && level.getGameTime() % 50L == 0L) {
             level.playLocalSound(sx, sy, sz, net.minecraft.sounds.SoundEvents.LAVA_AMBIENT, net.minecraft.sounds.SoundSource.BLOCKS,
                     8.0f, 0.5f + rng.nextFloat() * 0.2f, true);
         }
-        for (int i = 0; i < n; i++) {
-            level.addParticle(ModParticles.LAVA_SPATTER.get(), true, sx + rng.nextGaussian() * 0.8, sy + rng.nextDouble(),
-                    sz + rng.nextGaussian() * 0.8, rng.nextGaussian() * wide, up * (0.45 + rng.nextDouble() * 0.55),
-                    rng.nextGaussian() * wide);
-        }
+        com.jeladastudios.ftsgeology.client.lava.VentFountain.play(level, p.summit(), sx, sy, sz, fountainHeight(style, p.magnitude()),
+                style == com.jeladastudios.ftsgeology.volcano.EruptionStyle.STROMBOLIAN
+                        ? com.jeladastudios.ftsgeology.client.lava.VentFountain.Play.SPITTING
+                        : com.jeladastudios.ftsgeology.client.lava.VentFountain.Play.STANDING,
+                setting, near(dist), p.windX() * 0.1, p.windZ() * 0.1, rng);
     }
+
+    /** How high a style's own fountain plays over a mountain of this size, blocks; a Strombolian one's between bursts. */
+    static double fountainHeight(com.jeladastudios.ftsgeology.volcano.EruptionStyle style, double magnitude) {
+        double size = Math.min(1.0, Math.max(0.0, magnitude) / 25.0);
+        return switch (style) {
+            case HAWAIIAN -> 26 + 7 * size;
+            case STROMBOLIAN -> 4 + 3 * size;
+            case VULCANIAN -> 6 + 4 * size;
+        };
+    }
+
+    /**
+     * Whether an eruption draws its own fountain at this place now, so that the lava flow poured from the same crater
+     * draws none there: both stood one in the other.
+     */
+    public static boolean fountainAt(double x, double z) {
+        for (Active a : ACTIVE.values()) {
+            BlockPos s = a.state().summit(), v = a.state().vent();
+            if (a.state().phase() == 2 && a.state().onFlank()) {
+                // On its flank, its row draws its own fountains; its crater has none.
+                BlockPos m = BlockPos.of(a.state().row()[0]);
+                if (Math.hypot(x - m.getX(), z - m.getZ()) < SAME_CRATER) return true;
+                continue;
+            }
+            if (a.state().phase() == 2 && Math.min(Math.hypot(x - s.getX(), z - s.getZ()), Math.hypot(x - v.getX(), z - v.getZ())) < SAME_CRATER) return true;
+        }
+        return false;
+    }
+
+    /** How near an eruption's summit a flow's vent is taken to be in the same crater, blocks. */
+    private static final double SAME_CRATER = 40;
 
     /** The cloud off the top of the column, spreading all round it and carried off downwind. */
     private static void cloud(ClientLevel level, int height, double climbed, double sx, double sy, double sz, double wx, double wz,
@@ -522,7 +783,7 @@ public final class ClientEruptions {
      * A stroke of lightning in the column, as ash grains charge by rubbing together: a jagged line of bright points through
      * the upper part of it, sized so that they join up from where they are watched.
      */
-    private static void bolt(ClientLevel level, int height, double sx, double sy, double sz, double wx, double wz, double dist,
+    static void bolt(ClientLevel level, int height, double sx, double sy, double sz, double wx, double wz, double dist,
                              RandomSource rng, boolean drawn) {
         double t = 0.35 + rng.nextDouble() * 0.5;
         double spread = 1.0 + t * height * 0.10;
@@ -583,11 +844,23 @@ public final class ClientEruptions {
     private static void spawn(ClientLevel level, ParticleOptions type, double expected,
                               double x, double y, double z, double spreadXZ, double spreadY,
                               RandomSource rng, double vx, double vy, double vz) {
+        spawn(level, type, expected, x, y, z, spreadXZ, spreadY, rng, vx, vy, vz, Double.NEGATIVE_INFINITY);
+    }
+
+    /**
+     * As above, none lower than {@code least}: the scatter of a tall column's lowest stretch reached back down to the
+     * vent, and its black balls stood on the lava there (round 409). One that would is put as far over it.
+     */
+    private static void spawn(ClientLevel level, ParticleOptions type, double expected,
+                              double x, double y, double z, double spreadXZ, double spreadY,
+                              RandomSource rng, double vx, double vy, double vz, double least) {
         int n = (int) expected;
         if (rng.nextDouble() < expected - n) n++;
         for (int i = 0; i < n; i++) {
+            double py = y + rng.nextGaussian() * spreadY;
+            if (py < least) py = 2 * least - py;
             level.addParticle(type, true,
-                    x + rng.nextGaussian() * spreadXZ, y + rng.nextGaussian() * spreadY, z + rng.nextGaussian() * spreadXZ,
+                    x + rng.nextGaussian() * spreadXZ, py, z + rng.nextGaussian() * spreadXZ,
                     vx + rng.nextGaussian() * 0.01, vy + rng.nextGaussian() * 0.01, vz + rng.nextGaussian() * 0.01);
         }
     }

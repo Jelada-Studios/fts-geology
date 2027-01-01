@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.relief;
 
 import com.mojang.datafixers.util.Either;
@@ -129,11 +130,22 @@ public final class ParallelFeatures {
                 generator.applyBiomeDecoration(region, chunk, level.structureManager().forWorldGenRegion(region));
                 Blender.generateBorderTicks(region, chunk);
                 proto.setStatus(ChunkStatus.FEATURES);
+            } catch (Throwable t) {
+                // Vanilla's report of a chunk that failed is made round its own step, which this left: without a word here
+                // the chunk was only never finished, and the game stopped somewhere else later on.
+                com.jeladastudios.ftsgeology.util.GenerationFailures.tell("features side by side", chunk.getPos(), t);
+                throw t;
             } finally {
                 unlock(held);
             }
             return Either.<ChunkAccess, ChunkHolder.ChunkLoadingFailure>left(chunk);
         }, POOL);
+    }
+
+    /** For the stall report: the chunks being decorated and those waiting for a thread. */
+    public static String state() {
+        if (!(POOL instanceof ThreadPoolExecutor p)) return "?";
+        return p.getActiveCount() + " at work, " + p.getQueue().size() + " waiting";
     }
 
     /** The locks of a chunk and the eight round it, taken in one order so two takers never wait on each other. */

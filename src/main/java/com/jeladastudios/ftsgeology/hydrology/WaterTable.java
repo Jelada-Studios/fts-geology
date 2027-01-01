@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -72,7 +73,10 @@ public final class WaterTable {
             ServerChunkCache chunkSource = level.getChunkSource();
 
             int local = heightAt(chunkSource, level, blockX, blockZ);
-            if (local == UNKNOWN) return new Sample(sea, sea, sea, sea, sea, 0);
+            if (local == UNKNOWN) {
+                incomplete();
+                return new Sample(sea, sea, sea, sea, sea, 0);
+            }
 
             // Eight neighbours on a ring, plus this column. The MEAN of them is what recharges the
             // aquifer - the land rain falls on. The MINIMUM is the drain it runs to. The offsets are whole
@@ -80,7 +84,10 @@ public final class WaterTable {
             int sum = local, base = local, count = 1;
             for (int[] o : RING) {
                 int h = heightAt(chunkSource, level, blockX + o[0] * GRID, blockZ + o[1] * GRID);
-                if (h == UNKNOWN) continue;
+                if (h == UNKNOWN) {
+                    incomplete();
+                    continue;
+                }
                 sum += h;
                 count++;
                 base = Math.min(base, h);
@@ -124,10 +131,12 @@ public final class WaterTable {
         int gx = blockX & ~(GRID - 1), gz = blockZ & ~(GRID - 1);
         long key = ColumnCache.key(gx, gz);
         Sample hit = CACHE.get(key);
+        PROVISIONAL.get()[1] = false;
         if (hit != null) return hit;
         PROVISIONAL.get()[0] = false;
         Sample s = sample(level, gx, gz);
-        // Read off the coarse ground where a tile was not built yet: answered, not kept, so a later question reads it right.
+        // Read off the coarse ground where a tile was not built yet, or with ground of it not loaded: answered, not kept,
+        // so a later question reads it right.
         if (!PROVISIONAL.get()[0]) CACHE.put(key, s);
         return s;
     }
@@ -165,8 +174,22 @@ public final class WaterTable {
         return false;
     }
 
-    /** Set while a sample is worked out if any height of it was the coarse ground's (see {@link #surfaceAt}). */
-    private static final ThreadLocal<boolean[]> PROVISIONAL = ThreadLocal.withInitial(() -> new boolean[1]);
+    /**
+     * Set while a sample is worked out if any height of it was the coarse ground's (see {@link #surfaceAt}), or missing;
+     * and, second, if one was missing.
+     */
+    private static final ThreadLocal<boolean[]> PROVISIONAL = ThreadLocal.withInitial(() -> new boolean[2]);
+
+    private static void incomplete() {
+        boolean[] p = PROVISIONAL.get();
+        p[0] = true;
+        p[1] = true;
+    }
+
+    /** Whether the last answer given on this thread was worked out without some of the ground round it, not loaded then. */
+    public static boolean lastIncomplete() {
+        return PROVISIONAL.get()[1];
+    }
 
     /** Y of the water table, capped at the land. Shorthand for {@code sampleCached(..).tableY()}. */
     public static int tableY(ServerLevel level, int blockX, int blockZ) {
@@ -181,7 +204,10 @@ public final class WaterTable {
      */
     public static int tableYBefore(ServerLevel level, int blockX, int blockZ, long deadline) {
         Sample hit = CACHE.get(ColumnCache.key(blockX & ~(GRID - 1), blockZ & ~(GRID - 1)));
-        if (hit != null) return hit.tableY();
+        if (hit != null) {
+            PROVISIONAL.get()[1] = false;
+            return hit.tableY();
+        }
         if (System.nanoTime() > deadline) return Integer.MIN_VALUE;
         return sampleCached(level, blockX, blockZ).tableY();
     }

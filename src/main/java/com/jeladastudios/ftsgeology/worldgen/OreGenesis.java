@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
@@ -193,7 +194,7 @@ public final class OreGenesis {
             if (g == Integer.MIN_VALUE || y > g - cover) return;
             BlockPos p = new BlockPos(x, y, z);
             BlockState s = level.getBlockState(p);
-            if (s.is(block) || s.hasBlockEntity() || !isHostRock(s)) return;
+            if (s.is(block) || s.hasBlockEntity() || !isOreHost(s)) return;
             BlockState put = block.defaultBlockState();
             // An ore in one of the mod's rocks is that rock's own ore of the metal, where it has one.
             if (com.jeladastudios.ftsgeology.config.GeyserConfig.ROCK_ORES.get()) {
@@ -202,6 +203,7 @@ public final class OreGenesis {
             BlockState out = TfcCompat.translate(level, p, put);
             // An ore the pack has turned off (disabledOres), in any of its forms: the host rock stays as it was.
             if (OreFilter.any() && (OreFilter.disabled(block) || OreFilter.disabled(put) || OreFilter.disabled(out))) return;
+            if (RetrogenHandler.builtRound(level, p)) return;
             level.setBlock(p, out, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
             placed++;
         }
@@ -213,7 +215,7 @@ public final class OreGenesis {
             if (g == Integer.MIN_VALUE || y > g - cover) return false;
             BlockPos p = new BlockPos(x, y, z);
             BlockState s = level.getBlockState(p);
-            if (s.is(state.getBlock()) || s.hasBlockEntity() || !host.test(s)) return false;
+            if (s.is(state.getBlock()) || s.hasBlockEntity() || !host.test(s) || RetrogenHandler.builtRound(level, p)) return false;
             level.setBlock(p, state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
             placed++;
             return true;
@@ -1141,6 +1143,7 @@ public final class OreGenesis {
                 ? com.jeladastudios.ftsgeology.registry.RockOreBlocks.inRock(s, ore.defaultBlockState()) : ore.defaultBlockState();
         // A metal the pack has turned off (disabledOres): the host rock stays.
         if (OreFilter.any() && (OreFilter.disabled(ore) || OreFilter.disabled(put))) return;
+        if (RetrogenHandler.builtRound(d.level, p)) return;
         d.level.setBlock(p, put, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
         d.placed++;
     }
@@ -1415,6 +1418,21 @@ public final class OreGenesis {
                 }
             }
         });
+    }
+
+    /**
+     * {@link #isHostRock}, and Yellowstone's buried ash beds and welded tuff (ASH_BEDS) as well: they go down before the
+     * ore bodies, and an ore body that met one stopped at it and left a gap in itself the height of the bed. Everything
+     * laid through {@code Deposit.set} takes them -- the ore bodies and their veins, and the coal seams with their
+     * shale, the ironstone, the laterite iron, the malachite and azurite as well -- and so do the large ore bodies
+     * (OreOutcrops). Oil and gas, the fossils, amber and gypsum keep to their own hosts.
+     *
+     * <p>This check is the mod's own and no one else's: the beds are not in {@code #stone_ore_replaceables} (round 352),
+     * so the ore features of the game and of other mods, which ask that tag, leave them alone and no ore with a stone
+     * face shows up in a white bed. They had been in it for two days of revision 101, which was never released.</p>
+     */
+    static boolean isOreHost(BlockState s) {
+        return isHostRock(s) || s.is(ModBlocks.ASH_BED.get()) || s.is(ModBlocks.WELDED_TUFF.get());
     }
 
     static boolean isHostRock(BlockState s) {

@@ -11,6 +11,8 @@
     "fts_geology:marble_stairs",
     "fts_geology:quartzite_stairs",
     "fts_geology:shale_stairs",
-    "fts_geology:chert_stairs"
+    "fts_geology:chert_stairs",
+    "fts_geology:welded_tuff_stairs",
+    "fts_geology:welded_tuff_brick_stairs"
   ]
 }

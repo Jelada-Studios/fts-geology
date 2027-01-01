@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.eruption;
 
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
@@ -525,7 +526,9 @@ public final class EruptionHandler {
         // Water itself is not made; a trapdoor or a slab under water still is.
         if (s.isAir() || s.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) return false;
         // A geyser's own sinter steps are slabs the ground laid, not a builder.
-        if (s.is(ModBlocks.SINTER_SLAB.get()) || s.is(ModBlocks.GEYSER_NOZZLE.get())) return false;
+        if (com.jeladastudios.ftsgeology.worldgen.relief.LiftedSteps.isGround(s) || s.is(ModBlocks.GEYSER_NOZZLE.get())) return false;
+        // Moss grows over a wood's floor and its logs (FOREST_FLOOR), as in a lush cave: a carpet in name only.
+        if (s.is(Blocks.MOSS_CARPET)) return false;
         Block b = s.getBlock();
         if (b instanceof net.minecraft.world.level.block.StairBlock || b instanceof net.minecraft.world.level.block.SlabBlock
                 || b instanceof net.minecraft.world.level.block.WallBlock || b instanceof net.minecraft.world.level.block.FenceBlock
@@ -685,7 +688,7 @@ public final class EruptionHandler {
         if (s.is(ModBlocks.HOT_SPRING.get())
                 || s.is(ModBlocks.SINTER.get())
                 || s.is(ModBlocks.SINTER_CRUST.get())
-                || s.is(ModBlocks.SINTER_SLAB.get())
+                || com.jeladastudios.ftsgeology.worldgen.relief.LiftedSteps.isGround(s)
                 || s.is(ModBlocks.GEYSER_NOZZLE.get())
                 || s.is(ModBlocks.TRAVERTINE_RIM.get())
                 || s.is(ModBlocks.SALT_CRUST.get())

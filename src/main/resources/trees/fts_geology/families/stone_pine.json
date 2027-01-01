@@ -1,0 +1,8 @@
+{
+  "common_leaves": "fts_geology:stone_pine_tree",
+  "common_species": "fts_geology:stone_pine",
+  "primitive_log": "minecraft:jungle_log",
+  "primitive_stripped_log": "minecraft:stripped_jungle_log",
+  "max_branch_radius": 16,
+  "max_signal_depth": 64
+}

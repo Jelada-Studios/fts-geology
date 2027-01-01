@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.command;
 
 import com.mojang.brigadier.context.CommandContext;
@@ -585,13 +586,16 @@ public final class TerrainCommands {
                         com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.seed(),
                         com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.params(), at.getX(), at.getZ())));
         var plate = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.sampleAt(com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.seed(), com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.params(), at.getX(), at.getZ());
-        String line = String.format(Locale.ROOT, "terrain at %d,%d: %sbase %d, role %s%s; level seed %d, terrain seed %d, own %s, worldgen revision %d",
+        String line = String.format(Locale.ROOT, "terrain at %d,%d: %sbase %d, role %s%s; level seed %d, terrain seed %d, own %s, worldgen revision %d%s",
                 at.getX(), at.getZ(), sb, base,
                 com.jeladastudios.ftsgeology.worldgen.terrain.GeologyRoles.roleAt(at.getX(), at.getZ()),
                 com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.worn(plate, com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.seed()) ? " (worn belt)" : "",
                 level.getSeed(), com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.seed(),
                 com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level),
-                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.revision());
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.revision(),
+                // The relief world's own climate settings, kept since it was made (ReliefClimate).
+                com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                        ? ", " + com.jeladastudios.ftsgeology.worldgen.relief.ReliefClimate.describe() : "");
         source.sendSuccess(() -> Component.literal(line).withStyle(ChatFormatting.GOLD), false);
         String edges = com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields.debugAt(
                 com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.seed(),
@@ -614,9 +618,9 @@ public final class TerrainCommands {
         String made = com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.describe(level);
         source.sendSuccess(() -> Component.literal(made).withStyle(ChatFormatting.GRAY), false);
         // The climate the mountains here are belted by: the sea-level temperature and the heights the lines lie at.
-        var climate = level.getChunkSource().randomState().sampler()
-                .sample(net.minecraft.core.QuartPos.fromBlock(at.getX()), 0, net.minecraft.core.QuartPos.fromBlock(at.getZ()));
-        double t = net.minecraft.world.level.biome.Climate.unquantizeCoord(climate.temperature());
+        var sampler = level.getChunkSource().randomState().sampler();
+        int qx = net.minecraft.core.QuartPos.fromBlock(at.getX()), qz = net.minecraft.core.QuartPos.fromBlock(at.getZ());
+        double t = com.jeladastudios.ftsgeology.worldgen.relief.ClimateDensity.warmth(sampler, sampler.sample(qx, 0, qz), qx, qz);
         double yearC = com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.seaLevel(t);
         double seaC = com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.summer(yearC)
                 + com.jeladastudios.ftsgeology.worldgen.terrain.AltitudeBelts.waver(at.getX(), at.getZ());
@@ -769,7 +773,7 @@ public final class TerrainCommands {
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         for (int x = at.getX() - half; x <= at.getX() + half; x++) {
             for (int z = at.getZ() - half; z <= at.getZ() + half; z++) {
-                if (!level.hasChunkAt(x, z)) continue;
+                if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) continue;
                 int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.WORLD_SURFACE, x, z);
                 for (int y = Math.max(level.getMinBuildHeight() + 1, top - 24); y <= top; y++) {
                     p.set(x, y, z);
@@ -815,7 +819,7 @@ public final class TerrainCommands {
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         for (int x = at.getX() - half; x <= at.getX() + half; x++) {
             for (int z = at.getZ() - half; z <= at.getZ() + half; z++) {
-                if (!level.hasChunkAt(x, z)) continue;
+                if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) continue;
                 var a = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(x, z);
                 if (a.distance() == Double.MAX_VALUE || a.lake() || a.distance() > a.halfWidth()) continue;
                 if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.crackGap(x, z, a)) continue;
@@ -890,7 +894,7 @@ public final class TerrainCommands {
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         for (int x = (at.getX() - half) & ~3; x <= at.getX() + half; x += 4) {
             for (int z = (at.getZ() - half) & ~3; z <= at.getZ() + half; z += 4) {
-                if (!level.hasChunkAt(x, z)) continue;
+                if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) continue;
                 var a = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(x, z);
                 if (a.distance() > 0.75 || a.lake() || a.sunk() || a.water() < sea + 1) continue;
                 double fl = Math.hypot(a.fx(), a.fz());
@@ -908,7 +912,7 @@ public final class TerrainCommands {
                 int wet = 0;
                 for (int k = -20; k <= 20; k++) {
                     int cx = (int) Math.round(x + k * nx), cz = (int) Math.round(z + k * nz);
-                    if (!level.hasChunkAt(cx, cz)) continue;
+                    if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, cx, cz)) continue;
                     double[] hb = columnWater(level, p, cx, cz, (int) Math.floor(a.water()) + 3);
                     double h = hb[0];
                     if (!(h > 0.01)) continue;
@@ -1252,7 +1256,7 @@ public final class TerrainCommands {
      * only is one a gorge through the flank would keep; one in the inner half would want the cone moved. On the
      * volcano search's own thread; the answer comes back when it is done.
      */
-    public static int terrainRiversCones(CommandContext<CommandSourceStack> ctx, int half) {
+    public static int terrainRiversCones(CommandContext<CommandSourceStack> ctx, int half, boolean map) {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
         BlockPos at = BlockPos.containing(source.getPosition());
@@ -1264,9 +1268,45 @@ public final class TerrainCommands {
         java.util.concurrent.CompletableFuture.runAsync(() -> {
             String out;
             try {
-                out = coneRivers(level, at.getX(), at.getZ(), half);
+                out = coneRivers(level, at.getX(), at.getZ(), half, map);
             } catch (Throwable t) {
                 out = "cone survey failed: " + t;
+            }
+            final String o = out;
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(o);
+            level.getServer().execute(() -> source.sendSuccess(() -> Component.literal(o), false));
+        }, FindCommands.fieldThread());
+        return 1;
+    }
+
+    /**
+     * A measurement only (VOLCANO_SKIRTS): the ground's height at each column round here and the height with the large
+     * cones' flanks and skirts on it, as the half steps read them, in hundredths of a block, a row of columns a line, to
+     * a file beside the world.
+     */
+    public static int terrainSkirts(CommandContext<CommandSourceStack> ctx, int half) {
+        CommandSourceStack source = ctx.getSource();
+        ServerLevel level = source.getLevel();
+        BlockPos at = BlockPos.containing(source.getPosition());
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            String out;
+            try {
+                int x0 = at.getX() - half, z0 = at.getZ() - half;
+                var flanks = com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.flanks(level, x0, z0, x0 + 2 * half, z0 + 2 * half);
+                StringBuilder rows = new StringBuilder();
+                for (int z = z0; z < z0 + 2 * half; z++) {
+                    for (int x = x0; x < x0 + 2 * half; x++) {
+                        double g = com.jeladastudios.ftsgeology.worldgen.relief.StructureGround.laidLevel(x, z);
+                        double l = flanks == null ? g : flanks.level(x, z, g);
+                        rows.append(Math.round(g * 100)).append(',').append(Double.isNaN(l) ? "n" : Math.round(l * 100)).append(' ');
+                    }
+                    rows.append('\n');
+                }
+                java.nio.file.Path file = java.nio.file.Path.of("fts_skirts_" + at.getX() + "_" + at.getZ() + ".txt");
+                java.nio.file.Files.writeString(file, rows);
+                out = "skirts written to " + file;
+            } catch (Exception e) {
+                out = "skirts failed: " + e;
             }
             final String o = out;
             com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(o);
@@ -1320,12 +1360,17 @@ public final class TerrainCommands {
         return 1;
     }
 
-    private static String coneRivers(ServerLevel level, int cx, int cz, int half) {
+    private static String coneRivers(ServerLevel level, int cx, int cz, int half, boolean map) {
         var sites = com.jeladastudios.ftsgeology.volcano.VolcanoField.sitesInBox(level, cx - half, cz - half, cx + half, cz + half);
         int cones = 0, none = 0, outerOnly = 0, middle = 0, inner = 0;
-        StringBuilder each = new StringBuilder();
+        StringBuilder each = new StringBuilder(), lines = new StringBuilder();
         for (var s : sites) {
             if (s.setting().ocean()) continue;
+            // A fissure is a line of vents, not a cone: told apart, the water under its line and ramparts.
+            if (s.type() == com.jeladastudios.ftsgeology.volcano.VolcanoType.FISSURE) {
+                lines.append(String.format(java.util.Locale.ROOT, " fissure %d,%d: %s;", s.x(), s.z(), underCone(level, s, map)));
+                continue;
+            }
             if (s.type() != com.jeladastudios.ftsgeology.volcano.VolcanoType.STRATOVOLCANO
                     && s.type() != com.jeladastudios.ftsgeology.volcano.VolcanoType.SHIELD) continue;
             cones++;
@@ -1349,15 +1394,66 @@ public final class TerrainCommands {
             else if (mid > 0) middle++;
             else if (out > 0) outerOnly++;
             else none++;
-            each.append(String.format(java.util.Locale.ROOT, " %s %d,%d reach %d: inner %d, middle %d, outer %d, widest %.1f%s;",
+            each.append(String.format(java.util.Locale.ROOT, " %s %d,%d reach %d: inner %d, middle %d, outer %d, widest %.1f, %s%s;",
                     s.type() == com.jeladastudios.ftsgeology.volcano.VolcanoType.SHIELD ? "shield" : "strato",
-                    s.x(), s.z(), r, in, mid, out, widest,
+                    s.x(), s.z(), r, in, mid, out, widest, underCone(level, s, map),
                     com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.flankSummary(level, s)));
         }
         return String.format(java.util.Locale.ROOT,
                 "cones within %d of %d,%d: %d on land; no river under %d, in the outer fifth only %d, in the middle %d, in the "
                         + "inner half %d (channel columns on a grid of 8):", half, cx, cz, cones, none, outerOnly, middle, inner)
-                + each;
+                + each + lines + com.jeladastudios.ftsgeology.worldgen.SurfaceFeatures.slotRivers(level, cx, cz, half);
+    }
+
+    /**
+     * The water that lies under a cone itself, inside its lobed foot, however narrow, on a grid of four: channel and lake
+     * columns and how far in the innermost channel comes, as a share of the way from the middle to the foot. With
+     * {@code map} the country round it is written to a file in the server's folder as well, a line a row of columns eight
+     * blocks apart: the ground with the cone on it, and the water over it or a dot.
+     */
+    private static String underCone(ServerLevel level, com.jeladastudios.ftsgeology.volcano.VolcanoField.Site s, boolean map) {
+        int r = (int) (s.edificeReach() * 1.25), channel = 0, lake = 0;
+        double nearest = 9.0;
+        for (int dx = -r; dx <= r; dx += 4) {
+            for (int dz = -r; dz <= r; dz += 4) {
+                double share = com.jeladastudios.ftsgeology.volcano.ConeGround.footShare(level, s, s.x() + dx, s.z() + dz);
+                if (share >= 1.0) continue;
+                var a = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(s.x() + dx, s.z() + dz);
+                if (a.distance() == Double.MAX_VALUE || a.sunk()) continue;
+                if (a.lake()) {
+                    lake++;
+                } else if (a.inChannel()) {
+                    channel++;
+                    nearest = Math.min(nearest, share);
+                }
+            }
+        }
+        if (map) {
+            int half = s.edificeReach() * 2;
+            List<String> rows = new ArrayList<>();
+            rows.add("#" + s.x() + " " + s.z() + " " + half + " 8 " + level.getSeaLevel());
+            for (int dz = -half; dz <= half; dz += 8) {
+                StringBuilder row = new StringBuilder();
+                for (int dx = -half; dx <= half; dx += 8) {
+                    int x = s.x() + dx, z = s.z() + dz;
+                    double g = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.heightAt(x, z);
+                    var m = com.jeladastudios.ftsgeology.volcano.VolcanoBuilder.mapCone(level, s, x, z, (int) Math.floor(g));
+                    var a = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(x, z);
+                    boolean wet = a.distance() != Double.MAX_VALUE && !a.sunk() && (a.lake() || a.distance() <= Math.max(a.halfWidth(), 4.0));
+                    row.append((int) Math.max(Math.floor(g), m == null ? -999 : m.top())).append(' ')
+                            .append(wet ? (a.lake() ? "L" : "R") + (int) Math.floor(a.water()) : ".").append(' ');
+                }
+                rows.add(row.toString());
+            }
+            java.nio.file.Path file = level.getServer().getServerDirectory().toPath().resolve("cone_" + s.x() + "_" + s.z() + ".txt");
+            try {
+                java.nio.file.Files.write(file, rows);
+            } catch (java.io.IOException e) {
+                return "map not written: " + e;
+            }
+        }
+        return String.format(java.util.Locale.ROOT, "under the cone %d channel and %d lake columns, the innermost at %.2f of the foot",
+                channel, lake, nearest);
     }
 
     public static int terrainRiversAudit(CommandContext<CommandSourceStack> ctx, int half) {
@@ -1378,6 +1474,12 @@ public final class TerrainCommands {
         ctx.getSource().sendSuccess(() -> Component.literal(out), false);
         return 1;
     }
+
+    /**
+     * Whether a dump of the terrain runs now: one at a time on the whole server, since each takes every worker thread the
+     * chunks are built on until it ends.
+     */
+    private static final java.util.concurrent.atomic.AtomicBoolean DUMPING = new java.util.concurrent.atomic.AtomicBoolean();
 
     /**
      * What the ground round here is like as a mountain range is measured: its height over its own valleys, the slopes
@@ -1403,6 +1505,10 @@ public final class TerrainCommands {
         int sea = level.getSeaLevel();
         final int cx = at.getX(), cz = at.getZ();
         java.io.File out = level.getServer().getServerDirectory().toPath().resolve("fts_relief_" + cx + "_" + cz + ".png").toFile();
+        if (!DUMPING.compareAndSet(false, true)) {
+            source.sendFailure(Component.literal("Another dump is running: wait for it to end."));
+            return 0;
+        }
         CompletableFuture.supplyAsync(() -> {
             int[] h = new int[n * n];
             java.util.stream.IntStream.range(0, n).parallel().forEach(i -> {
@@ -1412,7 +1518,7 @@ public final class TerrainCommands {
                 }
             });
             return reliefReport(h, n, step, mpb, sea, cx, cz, out);
-        }, Util.backgroundExecutor()).thenAcceptAsync(msg -> {
+        }, Util.backgroundExecutor()).whenComplete((m, t) -> DUMPING.set(false)).thenAcceptAsync(msg -> {
             com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(msg);
             source.sendSuccess(() -> Component.literal(msg), false);
         }, level.getServer()).exceptionally(t -> {
@@ -1447,6 +1553,10 @@ public final class TerrainCommands {
         java.io.File out = level.getServer().getServerDirectory().toPath()
                 .resolve("fts_dump_" + (exact ? "exact" : "offset") + "_" + cx + "_" + cz + "_" + step + ".bin").toFile();
         long started = System.nanoTime();
+        if (!DUMPING.compareAndSet(false, true)) {
+            source.sendFailure(Component.literal("Another dump is running: wait for it to end."));
+            return 0;
+        }
         CompletableFuture.supplyAsync(() -> {
             short[] h = new short[n * n];
             java.util.stream.IntStream.range(0, n).parallel().forEach(i -> {
@@ -1474,7 +1584,7 @@ public final class TerrainCommands {
             }
             return String.format(java.util.Locale.ROOT, "Dumped %d x %d heights (%s, step %d) to %s in %.1f s", n, n,
                     exact ? "exact" : "offset", step, out.getName(), (System.nanoTime() - started) / 1e9);
-        }, Util.backgroundExecutor()).thenAcceptAsync(msg -> {
+        }, Util.backgroundExecutor()).whenComplete((m, t) -> DUMPING.set(false)).thenAcceptAsync(msg -> {
             com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(msg);
             source.sendSuccess(() -> Component.literal(msg), false);
         }, level.getServer()).exceptionally(t -> {
@@ -1511,6 +1621,10 @@ public final class TerrainCommands {
         java.io.File out = level.getServer().getServerDirectory().toPath()
                 .resolve("fts_dump_layer-" + name + "_" + cx + "_" + cz + "_" + step + ".bin").toFile();
         long started = System.nanoTime();
+        if (!DUMPING.compareAndSet(false, true)) {
+            source.sendFailure(Component.literal("Another dump is running: wait for it to end."));
+            return 0;
+        }
         CompletableFuture.supplyAsync(() -> {
             float[] h = new float[n * n];
             java.util.stream.IntStream.range(0, n).parallel().forEach(i -> {
@@ -1535,7 +1649,7 @@ public final class TerrainCommands {
             }
             return String.format(java.util.Locale.ROOT, "Dumped %d x %d of layer %s (step %d) to %s in %.1f s", n, n,
                     name, step, out.getName(), (System.nanoTime() - started) / 1e9);
-        }, Util.backgroundExecutor()).thenAcceptAsync(msg -> {
+        }, Util.backgroundExecutor()).whenComplete((m, t) -> DUMPING.set(false)).thenAcceptAsync(msg -> {
             com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(msg);
             source.sendSuccess(() -> Component.literal(msg), false);
         }, level.getServer()).exceptionally(t -> {
@@ -1916,6 +2030,16 @@ public final class TerrainCommands {
         return lines.size();
     }
 
+    /** The bends the rivers round here have left (OXBOWS). */
+    public static int terrainRiversOxbows(CommandContext<CommandSourceStack> ctx, int half) {
+        BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+        for (String l : com.jeladastudios.ftsgeology.hydrology.RiverNetwork.oxbows(at.getX(), at.getZ(), half)) {
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(l);
+            ctx.getSource().sendSuccess(() -> Component.literal(l), false);
+        }
+        return 1;
+    }
+
     /** Every length of water laid round here, with the water at each of its ends, to a file in the server's folder. */
     public static int terrainRiversPoints(CommandContext<CommandSourceStack> ctx, int half) {
         BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
@@ -1953,6 +2077,24 @@ public final class TerrainCommands {
         return lines.size();
     }
 
+    /** The lakes round here with a biome of their own, their kinds and middles, biggest first (LAKE_BIOMES). */
+    public static int terrainRiversLakes(CommandContext<CommandSourceStack> ctx, int half) {
+        BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+        ServerLevel level = ctx.getSource().getLevel();
+        var source = com.jeladastudios.ftsgeology.worldgen.terrain.GeologyBiomeSource.of(
+                level.getChunkSource().getGenerator().getBiomeSource());
+        if (source == null || !com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
+            ctx.getSource().sendSuccess(() -> Component.literal("No river network: this world type traces none."), false);
+            return 0;
+        }
+        List<String> lines = source.lakesAround(at.getX(), at.getZ(), half, level.getChunkSource().randomState().sampler());
+        for (String l : lines) {
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(l);
+            ctx.getSource().sendSuccess(() -> Component.literal(l), false);
+        }
+        return lines.size();
+    }
+
     public static int terrainRiversHash(CommandContext<CommandSourceStack> ctx, int half) {
         BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
         if (!com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
@@ -1963,5 +2105,71 @@ public final class TerrainCommands {
         com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(out);
         ctx.getSource().sendSuccess(() -> Component.literal(out), false);
         return 1;
+    }
+
+    /**
+     * The one thread the necks are listed on: a first asking of every cell can take a while, and the pool the chunks are
+     * made on must not wait behind it.
+     */
+    private static final java.util.concurrent.ExecutorService NECKS_LIST = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "fts-necks-list");
+        t.setDaemon(true);
+        return t;
+    });
+
+    /**
+     * The volcanic necks the generator stands within a square round here (DIKES), worked out off the server thread and
+     * written to the log: how many, the nearest, and each with its size and its dikes. Nothing is generated.
+     */
+    public static int terrainNecks(CommandContext<CommandSourceStack> ctx, int half) {
+        BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+        if (!com.jeladastudios.ftsgeology.worldgen.relief.VolcanicNecks.on()) {
+            ctx.getSource().sendSuccess(() -> Component.literal("No volcanic necks: not a relief world made with them."), false);
+            return 0;
+        }
+        long t0 = System.nanoTime();
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            var list = com.jeladastudios.ftsgeology.worldgen.relief.VolcanicNecks.within(at.getX(), at.getZ(), half);
+            StringBuilder b = new StringBuilder();
+            b.append(String.format(java.util.Locale.ROOT, "Necks within %d of %d %d: %d", half, at.getX(), at.getZ(), list.size()));
+            if (!list.isEmpty()) {
+                var n = list.get(0);
+                b.append(String.format(java.util.Locale.ROOT, ", nearest %d %d at %d blocks", n.x(), n.z(),
+                        Math.round(Math.hypot(n.x() - at.getX(), n.z() - at.getZ()))));
+            }
+            b.append(String.format(java.util.Locale.ROOT, " (%d ms)", (System.nanoTime() - t0) / 1_000_000));
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(b.toString());
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(
+                    com.jeladastudios.ftsgeology.worldgen.relief.VolcanicNecks.reasons());
+            for (var s : list) {
+                var c = s.shape();
+                double longest = 0;
+                for (var d : c.dikes()) longest = Math.max(longest, d.length());
+                com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(String.format(java.util.Locale.ROOT,
+                        "Neck %d %d: plain %d, radius %d, height %d, top %d, %d dikes, longest %.0f, %d blocks away",
+                        s.x(), s.z(), s.base(), c.radius(), c.height(), s.top(), c.dikes().length, longest,
+                        Math.round(Math.hypot(s.x() - at.getX(), s.z() - at.getZ()))));
+            }
+        }, NECKS_LIST).exceptionally(t -> {
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.warn("Listing the necks failed", t);
+            return null;
+        });
+        ctx.getSource().sendSuccess(() -> Component.literal("Listing the necks to the log"), false);
+        return 1;
+    }
+
+    /** The lone massifs round here (relief world, LONE_MASSIFS), one line each, also to the log. */
+    public static int terrainMassifs(CommandContext<CommandSourceStack> ctx, int half) {
+        BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
+        List<String> lines = com.jeladastudios.ftsgeology.worldgen.relief.ReliefMassifs.describeNear(at.getX(), at.getZ(), half);
+        if (lines.isEmpty()) {
+            ctx.getSource().sendSuccess(() -> Component.literal("No lone massifs here."), false);
+            return 0;
+        }
+        for (String line : lines) {
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.info(line);
+            ctx.getSource().sendSuccess(() -> Component.literal(line), false);
+        }
+        return lines.size();
     }
 }

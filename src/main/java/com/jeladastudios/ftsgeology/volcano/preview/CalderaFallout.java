@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -48,8 +49,11 @@ public final class CalderaFallout {
     private static final int REVISIT = 40, MOST_WAITS = 200;
     /** Ticks after the wall touched the edge that its fires are out and what they left standing comes down. */
     private static final long SETTLE = 1200;
-    /** Ash samples a chunk takes while it runs before it counts as ashed: fewer, and the aftermath beds it all later. */
-    private static final int ASHED_SAMPLES = 24;
+    /**
+     * Ash samples a chunk takes while it runs before it counts as ashed, at least ({@link #ashedEnough}). Fewer, and
+     * the aftermath lays what is missing later.
+     */
+    static final int ASHED_SAMPLES = 24;
     /** The current's height over the ground, blocks: inside it nothing lives. */
     private static final double CURRENT_HEIGHT = 220;
 
@@ -75,8 +79,7 @@ public final class CalderaFallout {
         final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap waits = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
         /** Chunks of far villages held loaded for the current (CalderaVillages): swept before the players' own. */
         final LongSet adopted = new LongOpenHashSet();
-        /** Ash samples laid in each chunk while it ran: only a chunk fairly covered counts as ashed for the aftermath. */
-        final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap ashed = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+
     }
 
     /**
@@ -119,6 +122,7 @@ public final class CalderaFallout {
 
     static void forgetAll() {
         STATES.clear();
+        CurrentShape.forgetAll();
     }
 
     /**
@@ -128,6 +132,26 @@ public final class CalderaFallout {
     public static double ashRate(double distance, double umbrella) {
         if (umbrella <= 0 || distance >= umbrella) return 0;
         return 0.1 + 0.9 * Math.exp(-distance / 1_800);
+    }
+
+    /**
+     * Whether a chunk that has taken {@code samples} of ash while the eruption ran (a layer on a column each) has had
+     * its whole fall ({@link #wholeFall}) on all its columns: it is left as it lies. At a count the same everywhere (one
+     * column in ten) the land round a player there for a minute or two counted as ashed, and stood a green square of
+     * chunks in the ash laid on all the rest (round 405); at half the fall it stood half as deep as the next chunk, which
+     * had just missed the count. A chunk partly under water never reaches it, and is owed next to nothing
+     * (CalderaAftermath.missingAsh).
+     */
+    static boolean ashedEnough(int samples, double rate, double time) {
+        return samples >= Math.max(ASHED_SAMPLES, 256 * wholeFall(rate, time));
+    }
+
+    /**
+     * The layers of ash that count as the whole fall on a column at the {@code rate} of its place, over an eruption
+     * {@code time} as long as the caldera's: about four fifths of what a player there all through it sees fall.
+     */
+    static double wholeFall(double rate, double time) {
+        return CalderaAftermath.ASH_MOST * rate * time;
     }
 
     /**
@@ -217,20 +241,20 @@ public final class CalderaFallout {
             double[] middle = AshSky.umbrellaMiddle(ox, oz, scene.windX(), scene.windZ(), age);
             double ux = middle[0], uz = middle[1];
             double driftX = scene.windX() * AshSky.drift(age), driftZ = scene.windZ() * AshSky.drift(age);
+            // Its record, for what each chunk has had; none for an eruption that leaves no aftermath.
+            CalderaAftermath.Kept kept = CalderaAftermath.kept(level, scene);
             for (ServerPlayer player : level.players()) {
                 for (int k = 0; k < ASH_SAMPLES; k++) {
                     int x = player.blockPosition().getX() + rng.nextInt(ASH_RANGE * 2 + 1) - ASH_RANGE;
                     int z = player.blockPosition().getZ() + rng.nextInt(ASH_RANGE * 2 + 1) - ASH_RANGE;
                     double rate = ashRate(AshSky.umbrellaDistance(x - ux, z - uz, driftX, driftZ, umbrella), umbrella);
                     if (rate <= 0 || rng.nextDouble() > rate) continue;
-                    if (!level.hasChunk(x >> 4, z >> 4) || TerrainProbe.hasFluidAbove(level, x, z)) continue;
+                    // The blocks beside it too: the layer laid updates them.
+                    if (!com.jeladastudios.ftsgeology.util.Loaded.near(level, x, z, 1) || TerrainProbe.hasFluidAbove(level, x, z)) continue;
                     int g = TerrainProbe.groundY(level, x, z);
                     if (g == Integer.MIN_VALUE) continue;
                     VolcanoEruption.layAsh(level, x, g, z, 1);
-                    long ck = key(x >> 4, z >> 4);
-                    if (state.ashed.addTo(ck, 1) + 1 == ASHED_SAMPLES) {
-                        CalderaAftermath.mark(level, scene, x >> 4, z >> 4, CalderaAftermath.ASH);
-                    }
+                    if (kept != null) CalderaAftermath.ashFell(level, kept, x >> 4, z >> 4, rate);
                 }
             }
         }
@@ -238,13 +262,16 @@ public final class CalderaFallout {
         // The current: chunks round the players its front has reached. Once it has settled, the chunks a player comes
         // to behind it are still swept as it left them (with nobody in it to burn).
         if (frame.front() <= 0) return;
+        // The ground it runs over (CurrentShape): until its run over the land is worked out, the current waits.
+        CurrentShape shape = CurrentShape.of(level, scene);
+        if (shape == null) return;
         // The whole view round each player, so what is seen burning burns; its living things only nearer.
         int view = Math.min(32, level.getServer().getPlayerList().getViewDistance());
         for (ServerPlayer player : level.players()) {
             int pcx = player.blockPosition().getX() >> 4, pcz = player.blockPosition().getZ() >> 4;
             for (int cx = pcx - view; cx <= pcx + view; cx++) {
                 for (int cz = pcz - view; cz <= pcz + view; cz++) {
-                    if (!reaches(cx, cz, ox, oz, frame.front(), scene.turn())) continue;
+                    if (!shape.reaches(cx, cz, frame.front())) continue;
                     long key = (long) cx << 32 | (cz & 0xFFFFFFFFL);
                     java.util.BitSet done = state.swept.get(key);
                     if (done != null && done.cardinality() == ALL || state.finished.contains(key)) continue;
@@ -257,7 +284,7 @@ public final class CalderaFallout {
                     level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.DAMAGE_TYPE)
                             .getHolderOrThrow(com.jeladastudios.ftsgeology.volcano.PyroclasticFlow.DAMAGE));
             for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, player.getBoundingBox().inflate(Math.min(12, view) * 16))) {
-                if (inCurrent(e.getX() - ox, e.getZ() - oz, frame.front(), scene.turn()) > BURN) continue;
+                if (shape.touch(level, e.getX(), e.getZ(), frame.front()) > BURN) continue;
                 int g = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, e.getBlockX(), e.getBlockZ());
                 if (e.getY() > g + CURRENT_HEIGHT * frame.currentLeft()) continue;
                 // It runs over the ground: what is in a cave under it is out of its way; indoors is not.
@@ -303,14 +330,14 @@ public final class CalderaFallout {
             int had = done.cardinality();
             // A chunk held loaded but not ticking (a far village's) has no fire burning: its edge settles at once.
             boolean ticking = level.shouldTickBlocksAt(key(cx, cz));
-            if (sweep(level, cx, cz, ox, oz, frame.front(), full, scene.turn(), done, rng, !ticking)) {
+            if (sweep(level, cx, cz, shape, frame.front(), done, rng, !ticking)) {
                 state.settle.putIfAbsent(key, now + SETTLE);
             }
-            if (state.slain.add(key)) slay(level, cx, cz, ox, oz, frame.front(), scene.turn());
+            if (state.slain.add(key)) slay(level, cx, cz, shape, frame.front());
             if (done.cardinality() == ALL) CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.CURRENT);
             // A far village's chunk is held loaded ahead of the front for this: it waits for it however far off it is.
             boolean more = done.cardinality() < ALL && (growing || done.cardinality() > had)
-                    && (state.adopted.contains(key) || inCurrent(cx * 16 + 8 - ox, cz * 16 + 8 - oz, frame.front(), scene.turn()) < 1.6);
+                    && (state.adopted.contains(key) || shape.at(cx * 16 + 8, cz * 16 + 8, frame.front()) < 1.6);
             if (!more) {
                 // At its full reach, all it will get: the edge it only touched is the aftermath's.
                 if (!growing || done.cardinality() == ALL) state.finished.add(key);
@@ -331,7 +358,7 @@ public final class CalderaFallout {
                 if (!CalderaAftermath.ringLoaded(level, cx, cz)) continue;
                 java.util.BitSet done = state.swept.get(key);
                 if (done != null) {
-                    sweep(level, cx, cz, ox, oz, frame.front(), full, scene.turn(), done, rng, true);
+                    sweep(level, cx, cz, shape, frame.front(), done, rng, true);
                     if (done.cardinality() == ALL) CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.CURRENT);
                 }
                 if (System.nanoTime() - began > SWEEP_BUDGET) break;
@@ -347,8 +374,10 @@ public final class CalderaFallout {
         double ox, oz, turn, front;
         int burnt, bedded, waiting;
         double reach = 1;
+        boolean follows = false;
         if (scene != null) {
             reach = scene.profile().space();
+            follows = CalderaAftermath.follows(level, scene);
             ox = scene.origin().getX() + 0.5;
             oz = scene.origin().getZ() + 0.5;
             turn = scene.turn();
@@ -368,12 +397,17 @@ public final class CalderaFallout {
             ox = last[0];
             oz = last[1];
             turn = last[2];
-            front = CalderaTimeline.at(CalderaTimeline.DURATION).front();
+            front = CalderaTimeline.at(CalderaTimeline.DURATION).front() * last[5];
+            reach = last[5];
+            follows = last[6] != 0;
             boolean swept = ((int) last[4] & CalderaAftermath.CURRENT) != 0;
             burnt = bedded = swept ? 256 : 0;
             waiting = CalderaAftermath.waiting();
         }
-        double now = inCurrent(x - ox, z - oz, front, turn), full = inCurrent(x - ox, z - oz, reach, turn);
+        // Over the ground where the eruption's current followed it (its field worked out: the ellipse until then).
+        CurrentShape shape = CurrentShape.of(level, ox, oz, turn, reach, follows);
+        if (shape == null) shape = CurrentShape.ellipse(ox, oz, turn, reach);
+        double now = shape.at(x, z, front), full = shape.bed(x, z, shape.cut(level, x, z));
         String band = full <= BEHIND ? "razed" : full <= BURN ? "burnt" : "out";
         return net.minecraft.network.chat.Component.translatable("command.fts_geology.yellowstone.here",
                 String.format(java.util.Locale.ROOT, "%.2f", Math.min(now, 99)), String.format(java.util.Locale.ROOT, "%.2f", full),
@@ -465,7 +499,9 @@ public final class CalderaFallout {
         State state = STATES.computeIfAbsent(scene, s -> new State());
         long key = (long) cx << 32 | (cz & 0xFFFFFFFFL);
         java.util.BitSet done = state.swept.computeIfAbsent(key, k -> new java.util.BitSet(ALL));
-        if (sweep(level, cx, cz, ox, oz, front, scene.profile().space(), scene.turn(), done, level.getRandom(),
+        CurrentShape shape = CurrentShape.of(level, scene);
+        if (shape == null) return;
+        if (sweep(level, cx, cz, shape, front, done, level.getRandom(),
                 !level.shouldTickBlocksAt(key(cx, cz)))) {
             state.settle.putIfAbsent(key, level.getGameTime() + SETTLE);
         }
@@ -490,14 +526,14 @@ public final class CalderaFallout {
      * caught in it lives. Those on the ground under it die of it now, as they would have then, and leave their casts
      * (AshCasts); what is down a cave under it, and players, who were not there, are left. Returns how many died.
      */
-    static int slay(ServerLevel level, int cx, int cz, double ox, double oz, double front, double turn) {
+    static int slay(ServerLevel level, int cx, int cz, CurrentShape shape, double front) {
         net.minecraft.world.phys.AABB box = new net.minecraft.world.phys.AABB(cx * 16, level.getMinBuildHeight(), cz * 16,
                 cx * 16 + 16, level.getMaxBuildHeight(), cz * 16 + 16);
         java.util.List<LivingEntity> caught = new java.util.ArrayList<>();
         for (LivingEntity e : level.getEntitiesOfClass(LivingEntity.class, box)) {
             if (!e.isAlive() || e instanceof net.minecraft.world.entity.player.Player
                     || e instanceof net.minecraft.world.entity.decoration.ArmorStand) continue;
-            if (inCurrent(e.getX() - ox, e.getZ() - oz, front, turn) > BURN) continue;
+            if (shape.touch(level, e.getX(), e.getZ(), front) > BURN) continue;
             int g = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, e.getBlockX(), e.getBlockZ());
             if (e.getY() > g + CURRENT_HEIGHT) continue;
             if (e.getY() < g - 4 && com.jeladastudios.ftsgeology.volcano.AshCasts.underGround(level, e, g)) continue;
@@ -541,9 +577,15 @@ public final class CalderaFallout {
      */
     static void sweepRest(ServerLevel level, int cx, int cz, double ox, double oz, double front, double full, double turn,
                           java.util.BitSet swept, RandomSource rng) {
+        sweepRest(level, cx, cz, CurrentShape.ellipse(ox, oz, turn, full), front, swept, rng);
+    }
+
+    /** The same over the ground its current ran over ({@code shape}, the ellipse or its run over the land). */
+    static void sweepRest(ServerLevel level, int cx, int cz, CurrentShape shape, double front, java.util.BitSet swept,
+                          RandomSource rng) {
         // Long after: the edge's fires long out, it is settled now.
-        sweep(level, cx, cz, ox, oz, front, full, turn, swept != null ? swept : new java.util.BitSet(ALL), rng, true);
-        slay(level, cx, cz, ox, oz, front, turn);
+        sweep(level, cx, cz, shape, front, swept != null ? swept : new java.util.BitSet(ALL), rng, true);
+        slay(level, cx, cz, shape, front);
     }
 
     /** As the eruption ends: the chunks the current had swept only some columns of, with those columns. */
@@ -564,10 +606,11 @@ public final class CalderaFallout {
      * fires are out under it: what burnt is gone, what was built and would not burn is down to rubble, the trees mostly
      * gone, and the ground is bedded in hot ash.
      */
-    /** @param full the current's front at its full reach (the eruption's space: 1 for a caldera's) */
-    private static boolean sweep(ServerLevel level, int cx, int cz, double ox, double oz, double front, double full,
-                                 double turn, java.util.BitSet done, RandomSource rng, boolean settleNow) {
+    /** @param shape the ground the current covers, its full reach the eruption's space (1 for a caldera's) */
+    private static boolean sweep(ServerLevel level, int cx, int cz, CurrentShape shape, double front,
+                                 java.util.BitSet done, RandomSource rng, boolean settleNow) {
         boolean later = false;
+        double ox = shape.ox, oz = shape.oz, full = shape.full;
         Razes razes = razes();
         LongSet placed = PlayerBuilt.inChunk(level, cx, cz);
         java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces = razes == Razes.NONE
@@ -583,21 +626,37 @@ public final class CalderaFallout {
         // Where someone is near enough to see it, what was built goes down as the wall strikes it (its pieces thrown on
         // ahead of it, CalderaDebris), not out of sight some way inside the cloud.
         double razeAt = seen(level, cx, cz) ? STRIKE : BEHIND;
+        // Over the ground: the ground round each column, as the land loaded round the chunk has it.
+        double[] around = shape.around(level, cx, cz);
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int bit = dx * 16 + dz;
                 if (done.get(bit) && done.get(ASHED + bit)) continue;
                 int x = cx * 16 + dx, z = cz * 16 + dz;
-                double e = inCurrent(x + 0.5 - ox, z + 0.5 - oz, front, turn);
+                // Over the ground, a valley floor sunk under the land round it is reached further, a ridge's back less, by
+                // the shape of the land and not the column's own block (CurrentShape.cut); its bed the deeper the lower
+                // the column itself lies.
+                double ground = shape.field == null ? Double.NaN
+                        : level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+                double round = around == null ? Double.NaN : around[bit];
+                // While the current runs, by the clients' own measure of where its cloud has come (CurrentShape.touch);
+                // at its full reach all it covers by the column's own ground, as the land loaded later is given it.
+                double cut = shape.cut(level, x + 0.5, z + 0.5);
+                double e = front <= 0 ? Double.MAX_VALUE : shape.arrive(x + 0.5, z + 0.5, cut) * full / front;
+                if (shape.field != null && front > 0) {
+                    double touch = shape.touch(level, x + 0.5, z + 0.5, front);
+                    e = front < full ? touch : Math.min(e, touch);
+                }
                 if (e > BURN) continue;
                 // The edge of its full reach: there it only ever burns, and what was built settles later. Inside it,
                 // bedded once the wall has gone by. Both by the rim as it really ran, not the ellipse's own line.
-                double eFull = inCurrent(x + 0.5 - ox, z + 0.5 - oz, full, turn), rim = rim(x, z, eFull, full);
+                double eFull = shape.bed(x + 0.5, z + 0.5, cut), rim = shape.rim(x, z, eFull);
                 if (rim > BURN) continue;
                 boolean edge = rim > BEHIND;
                 if (!done.get(bit)) {
                     done.set(bit);
-                    boolean built = burn(level, x, z, placed, pieces, razes, fires && !(edge && settleNow), rng, m);
+                    boolean built = burn(level, x, z, placed, pieces, razes, fires && !(edge && settleNow),
+                            shape.hill(x + 0.5, z + 0.5), rng, m);
                     // At the edge it only burns; what was built there settles once the fires are out (or now).
                     if (edge && !built) {
                         done.set(ASHED + bit);
@@ -606,13 +665,14 @@ public final class CalderaFallout {
                 }
                 if (edge && settleNow && !done.get(ASHED + bit)) {
                     done.set(ASHED + bit);
-                    bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, true, false, 1.0);
+                    bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, true, false, 1.0, 0.0);
                 }
                 if (!edge && e <= razeAt && !done.get(ASHED + bit)) {
                     done.set(ASHED + bit);
                     // Out toward its edge the current lays the forest flat rather than taking it (FELL_FROM).
                     boolean felling = fells && eFull > FELL_FROM;
-                    bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, false, felling, thin(rim));
+                    bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, false, felling, thin(rim),
+                            shape.hollow(ground, round));
                 }
             }
         }
@@ -635,7 +695,7 @@ public final class CalderaFallout {
         if (!level.shouldTickBlocksAt(net.minecraft.world.level.ChunkPos.asLong(cx, cz))) return false;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                if (!level.hasChunk(cx + dx, cz + dz)) return false;
+                if (!com.jeladastudios.ftsgeology.util.Loaded.chunk(level, cx + dx, cz + dz)) return false;
             }
         }
         return true;
@@ -672,8 +732,45 @@ public final class CalderaFallout {
         if (own && razes != Razes.ALL) return false;
         // Fire the wall set, and plants and the like (what a block can be put in place of): the land's, not a building,
         // unless a player placed it.
-        if (s.is(Blocks.FIRE) || (!own && s.canBeReplaced())) return false;
+        if (s.is(Blocks.FIRE) || (!own && (plant(s) || landStep(level, s, p)))) return false;
         return com.jeladastudios.ftsgeology.quake.Collapse.built(level, s, p, own ? placed : EMPTY, pieces, false);
+    }
+
+    /**
+     * Whether a half block is one of the slope's own steps (SurfaceSlabs) by the ground it lies on. By its block alone a
+     * slab is worked stone or timber: the current razed every step of a burnt flank as a building, and the slope came
+     * out from under the ash in whole blocks. One a player laid is asked for before this.
+     */
+    static boolean landStep(ServerLevel level, BlockState s, BlockPos p) {
+        return s.getBlock() instanceof net.minecraft.world.level.block.SlabBlock
+                && com.jeladastudios.ftsgeology.worldgen.relief.SurfaceSlabs.isStep(s, level.getBlockState(p.below()));
+    }
+
+    /**
+     * What grows on the ground and goes with the current: grass and all the game lets a block be put in place of, and the
+     * plants it does not (flowers, the tall ones' halves, saplings, mushrooms, berry bushes, crops), other mods' among
+     * them (TerrainProbe.isVegetation). Asked for the first alone, a flower was taken for the ground: it stood in the
+     * ash, and the turf under it was neither scorched nor buried.
+     */
+    static boolean plant(BlockState s) {
+        return s.canBeReplaced() || TerrainProbe.isVegetation(s);
+    }
+
+    /**
+     * Ash that fell before the current came, swept off the half step under it: the step itself, laid bare, or the block as
+     * it is where none lies under it. Cleared like a plant, it took the step with it.
+     */
+    private static BlockState bared(ServerLevel level, BlockState s, BlockPos p) {
+        if (!s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.VOLCANIC_ASH.get())) return s;
+        BlockState step = com.jeladastudios.ftsgeology.block.VolcanicAshBlock.less(s, 8, level.getBlockState(p.below()));
+        if (step.isAir()) return s;
+        level.setBlock(p, step, Block.UPDATE_CLIENTS);
+        return step;
+    }
+
+    /** Ground that is green, or was a wood's floor: scorched to coarse earth. Moss with it, or its patches stay green. */
+    private static boolean turf(BlockState s) {
+        return s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.PODZOL) || s.is(Blocks.MYCELIUM) || s.is(Blocks.MOSS_BLOCK);
     }
 
     /** A player's block the current does not take: it shelters what is under it, as before. */
@@ -681,13 +778,20 @@ public final class CalderaFallout {
         return razes != Razes.ALL && placed.contains(p.asLong());
     }
 
-    /**
-     * The wall's touch on a column, top to ground: what grows on it set alight (or gone, with eruptionsStartFires off),
-     * and what was built of anything that burns set alight where it lies open to the air.
-     */
     static boolean burn(ServerLevel level, int x, int z, LongSet placed,
                              java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces, Razes razes,
                              boolean fires, RandomSource rng, BlockPos.MutableBlockPos m) {
+        return burn(level, x, z, placed, pieces, razes, fires, false, rng, m);
+    }
+
+    /**
+     * The wall's touch on a column, top to ground: what grows on it set alight (or gone, with eruptionsStartFires off),
+     * and what was built of anything that burns set alight where it lies open to the air. On a {@code hill} only the surge came over, the trees are
+     * stripped and left standing dead, some charred, with a flame here and there.
+     */
+    static boolean burn(ServerLevel level, int x, int z, LongSet placed,
+                             java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces, Razes razes,
+                             boolean fires, boolean hill, RandomSource rng, BlockPos.MutableBlockPos m) {
         BlockState fire = Blocks.FIRE.defaultBlockState(), air = Blocks.AIR.defaultBlockState();
         int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
         boolean built = false;
@@ -704,29 +808,48 @@ public final class CalderaFallout {
                 continue;
             }
             if (s.is(BlockTags.LEAVES)) {
-                level.setBlock(m, fires && rng.nextFloat() < 0.55f ? fire : air, Block.UPDATE_CLIENTS);
+                level.setBlock(m, fires && rng.nextFloat() < (hill ? HILL_FIRE : 0.55f) ? fire : air, Block.UPDATE_CLIENTS);
                 continue;
             }
             if (TerrainProbe.isTreePart(s)) {
                 // The trunk stands and burns: flames on it where the crown was. One already down is out of the fire.
                 if (com.jeladastudios.ftsgeology.volcano.FelledTrees.lain(s)) continue;
-                if (fires && rng.nextFloat() < 0.3f && level.getBlockState(m.above()).isAir()) {
+                if (hill && blackened(x, z) && com.jeladastudios.ftsgeology.volcano.FelledTrees.standing(s)) {
+                    level.setBlock(m, Blocks.DARK_OAK_LOG.defaultBlockState(), Block.UPDATE_CLIENTS);
+                }
+                if (fires && rng.nextFloat() < (hill ? HILL_FIRE : 0.3f) && level.getBlockState(m.above()).isAir()) {
                     level.setBlock(m.above(), fire, Block.UPDATE_CLIENTS);
                 }
                 continue;
             }
             if (!s.getFluidState().isEmpty()) return built;
-            if (s.canBeReplaced()) {
+            s = bared(level, s, m);
+            if (plant(s)) {
                 level.setBlock(m, fires && rng.nextFloat() < 0.3f && s.isFlammable(level, m, net.minecraft.core.Direction.UP)
                         ? fire : air, Block.UPDATE_CLIENTS);
                 continue;
             }
-            if (s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.PODZOL) || s.is(Blocks.MYCELIUM)) {
+            if (turf(s)) {
                 level.setBlock(m, Blocks.COARSE_DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
+            } else {
+                BlockState slab = com.jeladastudios.ftsgeology.volcano.LavaDress.scorchedSlab(s);
+                if (slab != null) level.setBlock(m, slab, Block.UPDATE_CLIENTS);
             }
             return built;
         }
         return built;
+    }
+
+    /**
+     * How much of a wood on high ground only the surge came over is set alight: little, for the thin hot cloud strips and
+     * kills the trees in a moment and is gone. Set alight as the land round it is, the whole wood would burn down in the
+     * minutes after, and nothing be left standing.
+     */
+    private static final float HILL_FIRE = 0.02f;
+
+    /** Whether the trunk at a place there is charred black: about one in four. Dark oak's bark is the nearest to char. */
+    static boolean blackened(int x, int z) {
+        return speck(x, z, 0x93L) < 0.25;
     }
 
     /**
@@ -738,7 +861,7 @@ public final class CalderaFallout {
     private static void bury(ServerLevel level, int x, int z, double ox, double oz, LongSet placed,
                              java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces, Razes razes,
                              RandomSource rng, BlockPos.MutableBlockPos m, boolean edge) {
-        bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, edge, false, 1.0);
+        bury(level, x, z, ox, oz, placed, pieces, razes, rng, m, edge, false, 1.0, 0.0);
     }
 
     /**
@@ -757,7 +880,8 @@ public final class CalderaFallout {
     /** As above; {@code felling} where the current lays the trees flat rather than taking them. */
     private static void bury(ServerLevel level, int x, int z, double ox, double oz, LongSet placed,
                              java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> pieces, Razes razes,
-                             RandomSource rng, BlockPos.MutableBlockPos m, boolean edge, boolean felling, double thin) {
+                             RandomSource rng, BlockPos.MutableBlockPos m, boolean edge, boolean felling, double thin,
+                             double hollow) {
         BlockState air = Blocks.AIR.defaultBlockState();
         int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
         int ground = Integer.MIN_VALUE, rubble = 0, timber = 0;
@@ -828,7 +952,8 @@ public final class CalderaFallout {
                 continue;
             }
             if (!s.getFluidState().isEmpty()) return;
-            if (s.canBeReplaced()) {
+            s = bared(level, s, m);
+            if (plant(s)) {
                 level.setBlock(m, air, Block.UPDATE_CLIENTS);
                 continue;
             }
@@ -843,8 +968,11 @@ public final class CalderaFallout {
                 RAZED.increment();
                 continue;
             }
-            if (s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.PODZOL) || s.is(Blocks.MYCELIUM)) {
+            if (turf(s)) {
                 level.setBlock(m, Blocks.COARSE_DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
+            } else {
+                BlockState slab = com.jeladastudios.ftsgeology.volcano.LavaDress.scorchedSlab(s);
+                if (slab != null) level.setBlock(m, slab, Block.UPDATE_CLIENTS);
             }
             ground = y;
             break;
@@ -871,6 +999,8 @@ public final class CalderaFallout {
         double d = Math.hypot(x - ox, z - oz);
         // Thinning to a single layer where the bed ends ({@link #thin}); what burnt there lies on it all the same.
         int layers = 1 + (int) Math.round(thin * (4 * Math.exp(-d / 1_500) + (rng.nextInt(3) == 0 ? 1 : 0))) + charred(timber);
+        // Where it ran over the ground, it ponds in the hollows: a valley floor's bed the deeper (CurrentRunout.hollow).
+        layers += (int) Math.round(thin * hollow * CurrentRunout.HOLLOW_LAYERS);
         VolcanoEruption.layAsh(level, x, ground, z, layers);
     }
 
@@ -927,7 +1057,7 @@ public final class CalderaFallout {
         int ground = Integer.MIN_VALUE;
         for (int y = top; y > top - COLUMN_DEPTH && y > level.getMinBuildHeight(); y--) {
             BlockState s = level.getBlockState(m.set(x, y, z));
-            if (s.isAir() || s.is(Blocks.FIRE) || s.is(BlockTags.LEAVES) || s.canBeReplaced() || TerrainProbe.isTreePart(s)) continue;
+            if (s.isAir() || s.is(Blocks.FIRE) || s.is(BlockTags.LEAVES) || plant(s) || TerrainProbe.isTreePart(s)) continue;
             if (!s.getFluidState().isEmpty()) return Integer.MIN_VALUE;
             if (takes(level, s, m, placed, pieces, razes)) continue;
             ground = y;

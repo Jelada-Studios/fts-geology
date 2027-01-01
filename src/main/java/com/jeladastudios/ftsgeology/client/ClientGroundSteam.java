@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
@@ -58,7 +59,7 @@ public final class ClientGroundSteam {
 
     /** Sinter steams beside a known mouth only; other hot materials retain their rain behaviour. */
     private static boolean hot(BlockState s, BlockPos at, long now) {
-        if (s.is(ModBlocks.SINTER.get()) || s.is(ModBlocks.SINTER_SLAB.get()) || s.is(ModBlocks.SINTER_CRUST.get())) {
+        if (s.is(ModBlocks.SINTER.get()) || s.is(ModBlocks.SINTER_SLAB.get()) || s.is(ModBlocks.SINTER_CRUST_SLAB.get()) || s.is(ModBlocks.SINTER_CRUST.get())) {
             return ClientGeysers.nearTrackedMouth(at, now);
         }
         if (s.is(ModBlocks.GEYSER_NOZZLE.get())) {

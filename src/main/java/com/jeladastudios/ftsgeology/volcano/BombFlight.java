@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 /**
@@ -95,5 +96,30 @@ public final class BombFlight {
             if (h >= in && y < rimY) return false;
         }
         return h >= out;
+    }
+
+    /**
+     * The stretch of a bomb's way that lies over its crater's rim, blocks from where it is thrown: from where it leaves
+     * the circle {@code in} blocks round the crater's middle to where it leaves the one {@code out} blocks round it. The
+     * throw starts {@code (offX, offZ)} from that middle and goes {@code (dx, dz)}, a unit vector.
+     */
+    public static int[] rimBand(double offX, double offZ, double dx, double dz, int in, int out) {
+        int from = Math.max(1, (int) Math.round(leaves(offX, offZ, dx, dz, in)));
+        return new int[]{from, Math.max(from, (int) Math.round(leaves(offX, offZ, dx, dz, out)))};
+    }
+
+    /** How far along a way a circle round the middle is left; 0 where it starts outside it and never crosses it. */
+    private static double leaves(double offX, double offZ, double dx, double dz, double radius) {
+        double along = offX * dx + offZ * dz, k = along * along - (offX * offX + offZ * offZ - radius * radius);
+        return k < 0 ? 0 : Math.max(0, Math.sqrt(k) - along);
+    }
+
+    /**
+     * How far a spot is from where a bomb came down, for setting one that could not lie there (VolcanoEruption.settle):
+     * the nearer to the side the better, and at the same height before one higher, one higher before one lower.
+     * Lower is better.
+     */
+    public static int settleCost(int dx, int dy, int dz) {
+        return (dx * dx + dz * dz) * 4 + (dy == 0 ? 0 : dy > 0 ? dy : -3 * dy);
     }
 }

@@ -1,8 +1,10 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.mixin;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.registry.RockOreBlocks;
 import com.jeladastudios.ftsgeology.worldgen.CoalGround;
+import com.jeladastudios.ftsgeology.worldgen.LoosePods;
 import com.jeladastudios.ftsgeology.worldgen.OreFilter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
@@ -52,6 +54,12 @@ public abstract class OreFeatureMixin {
     @Shadow
     protected static boolean shouldSkipAirCheck(RandomSource random, float chance) {
         throw new AssertionError();
+    }
+
+    /** Vanilla's own pods of granite, diorite, andesite and tuff are not laid in the relief world (see {@link LoosePods}). */
+    @Inject(method = "place", at = @At("HEAD"), cancellable = true)
+    private void fts_geology$noLoosePods(FeaturePlaceContext<OreConfiguration> context, CallbackInfoReturnable<Boolean> cir) {
+        if (LoosePods.leftOut(context)) cir.setReturnValue(false);
     }
 
     @Inject(method = "place", at = @At("HEAD"))

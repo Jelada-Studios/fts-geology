@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -60,7 +61,7 @@ public final class GasFiredFurnaces {
         if (on) started++;
         else stopped++;
         BlockPos pos = BlockPos.of(key);
-        if (!level.hasChunkAt(pos)) return;
+        if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, pos)) return;
         ModNetwork.CHANNEL.send(PacketDistributor.TRACKING_CHUNK.with(() -> level.getChunkAt(pos)), new GasFiredPacket(key, on));
     }
 

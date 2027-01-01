@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas;
 
 import com.jeladastudios.ftsgeology.gas.world.GasManager;
@@ -50,13 +51,18 @@ public final class GasFurnaces {
     }
 
     /** Furnaces already given their heat this tick: two burners on one furnace do not double it. */
-    private static final java.util.Map<BlockPos, Long> FED = new java.util.HashMap<>();
+    private static final java.util.Map<net.minecraft.core.GlobalPos, Long> FED = new java.util.HashMap<>();
+
+    /** Forgets the furnaces of a world that has closed: the next one's clock may stand anywhere. */
+    public static void clear() {
+        FED.clear();
+    }
 
     /** Whether this furnace still wants its heat this tick; it is counted as given from here. */
     public static boolean takeTurn(Level level, BlockPos pos) {
         long now = level.getGameTime();
-        Long was = FED.put(pos.immutable(), now);
-        if (FED.size() > 256) FED.values().removeIf(t -> t < now - 1);
+        Long was = FED.put(net.minecraft.core.GlobalPos.of(level.dimension(), pos.immutable()), now);
+        if (FED.size() > 256) FED.values().removeIf(t -> t != now);
         return was == null || was != now;
     }
 
@@ -76,20 +82,22 @@ public final class GasFurnaces {
         GasManager gm = GasManager.get(level);
         BlockPos flue = null;
         double heat = 0;
+        boolean live = gm.simulated(pos);
         // Air drawn in by every open side, as a fire draws it, the fumes up the first (the top, as a chimney): one cell's
         // air alone ran short of oxygen in a minute and the fire went by fits.
         for (Direction d : FLUE) {
             BlockPos p = pos.relative(d);
             if (!gm.isLoaded(p) || gm.isGasTight(level.getBlockState(p), p)) continue;
-            GasMix air = gm.getOrCreateCell(p);
+            GasMix air = gm.airFor(p, live);
             if (air == null) continue;
             if (flue == null) flue = p;
             heat += Combustion.burnWithAir(fuel, air, air.total() * 0.25);
-            gm.markDirty(p);
+            if (live) gm.markDirty(p);
             if (Combustion.fuelMoles(fuel) < 1e-6) break;
         }
         if (flue == null) return 0;
-        if (!fuel.isEmpty()) gm.release(flue, fuel);
+        // Fumes nothing would carry off are left out of a world no one is near to breathe.
+        if (!fuel.isEmpty() && live) gm.release(flue, fuel);
         if (heat >= demand(furnace) * 0.5) {
             keepLit(furnace);
             GasFiredFurnaces.mark(level, pos);
@@ -104,8 +112,11 @@ public final class GasFurnaces {
      */
     private static void keepLit(AbstractFurnaceBlockEntity furnace) {
         AbstractFurnaceAccessor f = (AbstractFurnaceAccessor) furnace;
-        if (f.fts_geology$litTime() < LIT_AHEAD) f.fts_geology$setLitTime(LIT_AHEAD);
-        f.fts_geology$setLitDuration(LIT_AHEAD);
+        // Both or neither: over a piece of coal still burning, the short length alone drew its flame a screen high.
+        if (f.fts_geology$litTime() < LIT_AHEAD) {
+            f.fts_geology$setLitTime(LIT_AHEAD);
+            f.fts_geology$setLitDuration(LIT_AHEAD);
+        }
         furnace.setChanged();
         // The furnace shows its fire only where it sees it start, and with the fire kept ahead it never does: shown here.
         // It goes out of itself, as on coal, once the gas stops.

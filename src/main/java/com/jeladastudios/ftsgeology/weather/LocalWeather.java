@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.weather;
 
 import com.jeladastudios.ftsgeology.network.LocalWeatherPacket;
@@ -14,7 +15,7 @@ public final class LocalWeather {
 
     // === The client: the player's own weather ===================================
 
-    private static volatile float targetRain, targetThunder, targetWindX, targetWindZ, targetFog;
+    private static volatile float targetRain, targetThunder, targetWindX, targetWindZ, targetFog, damp = -1f;
     private static float rain, thunder, oRain, oThunder, windX, windZ, fog;
     /** Whether the server has told its weather since this world was joined, and the game ticks since it last did. */
     private static volatile boolean told;
@@ -52,6 +53,7 @@ public final class LocalWeather {
         targetWindX = p.windX();
         targetWindZ = p.windZ();
         targetFog = p.fog();
+        damp = p.damp();
         quiet = 0;
         told = true;
     }
@@ -142,12 +144,18 @@ public final class LocalWeather {
         rain = oRain = thunder = oThunder = targetRain = targetThunder = 0;
         windX = windZ = targetWindX = targetWindZ = 0;
         fog = targetFog = 0;
+        damp = -1f;
         snowLine = Integer.MIN_VALUE;
     }
 
     /** How thick a ground fog lies round the player now, 0 to 1, eased; 0 without the server's weather. */
     public static float fog() {
         return active() ? fog : 0f;
+    }
+
+    /** How ready the air is to fog on a still night, 0 to 1, as last told; -1 where the server does not work it out. */
+    public static float damp() {
+        return damp;
     }
 
     // === The server: the chunk being ticked =====================================

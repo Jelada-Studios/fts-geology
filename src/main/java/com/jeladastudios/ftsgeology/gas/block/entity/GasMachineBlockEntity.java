@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas.block.entity;
 
 import com.jeladastudios.ftsgeology.gas.GasTank;
@@ -247,7 +248,12 @@ public abstract class GasMachineBlockEntity extends BlockEntity {
      */
     protected boolean ventIfUnconnected(GasTank tank, Direction side, double threshold) {
         IGasHandler h = GasCapabilities.handlerAt(level, worldPosition.relative(side), side.getOpposite());
-        if (h != null && h.getTank(side.getOpposite()) != null) return true;
+        if (h != null && h.getTank(side.getOpposite()) != null) {
+            feedAcross(tank, side);
+            return true;
+        }
+        // With no player near the gas out there does not move: it stays in, and the machine waits once it is full.
+        if (!gas().simulated(worldPosition)) return false;
         double excess = tank.total() - tank.molesAt(threshold);
         if (excess > 1e-4 && worldOpen(side)) {
             gas().release(worldPosition.relative(side), tank.extract(excess));
@@ -255,9 +261,24 @@ public abstract class GasMachineBlockEntity extends BlockEntity {
         return false;
     }
 
+    /**
+     * An outlet set straight against another machine's inlet: the gas goes across as a pipe between them would take it,
+     * and never back. Pipes and tanks see to their own ends.
+     */
+    protected void feedAcross(GasTank tank, Direction side) {
+        if (tank.gas.isEmpty() || !(level.getBlockEntity(worldPosition.relative(side)) instanceof GasMachineBlockEntity next)
+                || next instanceof GasPipeBlockEntity || next instanceof GasTankBlockEntity) return;
+        for (Port p : next.ports()) {
+            if (p.in() && p.tank() != null && p.faces().contains(side.getOpposite())) {
+                GasTank.flowInto(tank, p.tank(), 0.35);
+                return;
+            }
+        }
+    }
+
     protected boolean worldOpen(Direction side) {
         BlockPos p = worldPosition.relative(side);
-        return level.isLoaded(p) && !gas().isGasTight(level.getBlockState(p), p);
+        return com.jeladastudios.ftsgeology.util.Loaded.block(level, p) && !gas().isGasTight(level.getBlockState(p), p);
     }
 
     protected void setLit(boolean lit) {

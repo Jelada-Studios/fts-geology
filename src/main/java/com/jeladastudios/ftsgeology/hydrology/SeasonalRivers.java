@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -112,6 +113,11 @@ public final class SeasonalRivers {
      * Mediterranean summer, a monsoon winter, the tropics' dry months) they are down a block.
      */
     public static int stage(ServerLevel level, int x, int z, double phase) {
+        return stage(level, x, z, phase, Integer.MIN_VALUE);
+    }
+
+    /** The same with the river's ground given; {@link Integer#MIN_VALUE} for the ground as it stands there. */
+    private static int stage(ServerLevel level, int x, int z, double phase, int at) {
         RainClimate.Here h = RainClimate.at(level, x, z);
         boolean snowFed;
         if (com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) {
@@ -122,7 +128,7 @@ public final class SeasonalRivers {
             com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.At c =
                     com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.at(level, x, z);
             int winter = c.snowLineAt(c.yearAtSea() - c.swing(), x, z, level.getSeaLevel());
-            int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            int ground = at != Integer.MIN_VALUE ? at : level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
             snowFed = winter < ground + SNOW_FED_OVER && h.regime() != RainClimate.Regime.POLAR;
         } else {
             float t = level.getBiome(new BlockPos(x, level.getSeaLevel() + 8, z)).value().getBaseTemperature();
@@ -150,9 +156,19 @@ public final class SeasonalRivers {
      * bars of gravel and sand along the banks.
      */
     public static boolean low(ServerLevel level, int x, int z) {
-        if (!GeyserConfig.SEASONAL_RIVERS.get() || !com.jeladastudios.ftsgeology.worldgen.terrain.RiverSystem.ourWater() || !SereneSeasons.active()) return false;
+        return low(level, x, z, Integer.MIN_VALUE);
+    }
+
+    /** Whether the rivers follow the seasons here at all. */
+    static boolean on() {
+        return GeyserConfig.SEASONAL_RIVERS.get() && com.jeladastudios.ftsgeology.worldgen.terrain.RiverSystem.ourWater() && SereneSeasons.active();
+    }
+
+    /** The same for a river whose water stands at {@code at} there, whether that place is loaded or not. */
+    static boolean low(ServerLevel level, int x, int z, int at) {
+        if (!on()) return false;
         double phase = SereneSeasons.phase(level);
-        return !Double.isNaN(phase) && stage(level, x, z, phase) < 0;
+        return !Double.isNaN(phase) && stage(level, x, z, phase, at) < 0;
     }
 
     /** A smooth bump on the year's circle, 1 at {@code centre}, 0 past {@code half} either side. */

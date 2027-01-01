@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.quake;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -109,7 +110,11 @@ public final class Collapse {
             BlockPos p = BlockPos.of(d.pos());
             if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, p)) continue;
             if (d.column()) column(level, p, d);
-            else down(level, p, level.getBlockState(p), d.pushX(), d.pushZ());
+            else {
+                // What the shaking brings down leaves a railway's blocks in place (Rails); a rupture's wreck does not.
+                BlockState s = level.getBlockState(p);
+                if (!Rails.sparedByShaking(s)) down(level, p, s, d.pushX(), d.pushZ());
+            }
         }
     }
 
@@ -133,11 +138,17 @@ public final class Collapse {
             m.set(ground.getX(), y, ground.getZ());
             BlockState s = level.getBlockState(m);
             if (s.isAir() || !built(level, s, m, placed, pieces)) continue;
+            // A rupture lifts a building on seismic isolators whole (Isolation#lift) rather than wreck it.
+            if (Isolation.covers(level, m)) continue;
             down(level, m.immutable(), s, d.pushX(), d.pushZ());
         }
     }
 
-    /** Whether a block is part of a building: placed by a player, a structure's other than its ground, or worked. */
+    /**
+     * Whether a block is part of a building: placed by a player, a structure's other than its ground, or worked. One on
+     * seismic isolators is a building too: they make the shaking's odds smaller (Isolation#shakingShare), they do not
+     * take it out of the reckoning.
+     */
     public static boolean built(net.minecraft.world.level.BlockGetter level, BlockState s, BlockPos p, LongSet placed,
                          List<BoundingBox> pieces) {
         return built(level, s, p, placed, pieces, true);
@@ -152,7 +163,7 @@ public final class Collapse {
     public static boolean built(net.minecraft.world.level.BlockGetter level, BlockState s, BlockPos p, LongSet placed,
                          List<BoundingBox> pieces, boolean shelters) {
         // A box an addon has asked the quakes to leave alone (QuakeShelters) is no building to bring down.
-        if (shelters && level instanceof net.minecraft.world.level.Level lv && (QuakeShelters.covers(lv, p) || Isolation.covers(lv, p))) return false;
+        if (shelters && level instanceof net.minecraft.world.level.Level lv && QuakeShelters.covers(lv, p)) return false;
         if (s.isAir() || !s.getFluidState().isEmpty() && s.getBlock() == Blocks.WATER) return false;
         if (QuakePlanner.machinery(s)) return false;
         if (placed.contains(p.asLong())) return true;
@@ -177,7 +188,11 @@ public final class Collapse {
     /** A loose piece of a building comes down where it hangs, its top first. */
     public static void loose(ServerLevel level, List<BlockPos> piece) {
         piece.sort(Comparator.comparingInt((BlockPos p) -> p.getY()).reversed());
-        for (BlockPos p : piece) down(level, p, level.getBlockState(p), 0, 0);
+        for (BlockPos p : piece) {
+            BlockState s = level.getBlockState(p);
+            // A track holds itself up: one left hanging over what came down stays where it was laid (Rails).
+            if (!Rails.sparedByShaking(s)) down(level, p, s, 0, 0);
+        }
     }
 
     /** One block comes down: falling, or broken where it stands. */
@@ -185,9 +200,13 @@ public final class Collapse {
         down(level, p, s, pushX, pushZ, true);
     }
 
-    /** As {@link #down(ServerLevel, BlockPos, BlockState, double, double)}; with {@code shelters} false inside a quake shelter too. */
+    /**
+     * As {@link #down(ServerLevel, BlockPos, BlockState, double, double)}; with {@code shelters} false inside a quake
+     * shelter too. Seismic isolators are not asked here: what is brought down on them was rolled against their share
+     * of the shaking already (Structural).
+     */
     public static void down(ServerLevel level, BlockPos p, BlockState s, double pushX, double pushZ, boolean shelters) {
-        if (s.isAir() || QuakePlanner.machinery(s) || shelters && (QuakeShelters.covers(level, p) || Isolation.covers(level, p))) return;
+        if (s.isAir() || QuakePlanner.machinery(s) || shelters && QuakeShelters.covers(level, p)) return;
         if (level.getServer().getTickCount() != tick) {
             tick = level.getServer().getTickCount();
             shownThisTick = 0;

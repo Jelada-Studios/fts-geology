@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.terrain;
 
 import com.jeladastudios.ftsgeology.tectonics.GeologyParams;
@@ -17,6 +18,8 @@ public final class TerrainCache {
 
     private static final ColumnCache<TectonicMap.Edges> PLATES = new ColumnCache<>(16);
     private static final ColumnCache<Role> ROLES = new ColumnCache<>(16);
+    /** What searches on the server's thread were told of the relief world's landforms: near the chunks' roles, not always them. */
+    private static final ColumnCache<Role> SEARCHED = new ColumnCache<>(12);
     private static volatile long forSeed;
 
     /** The plate against its nearest boundary and the next nearest. */
@@ -36,8 +39,16 @@ public final class TerrainCache {
         long key = ColumnCache.key(x >> 2, z >> 2);
         Role hit = ROLES.get(key);
         if (hit != null) return hit;
+        boolean searching = WorldgenRevision.has(WorldgenRevision.LOOSE_BORDERS)
+                && com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.searching();
+        if (searching && (hit = SEARCHED.get(key)) != null) return hit;
+        int mark = com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.mark();
         Role r = GeologyRoles.decide(seed, params, (x & ~3) + 2, (z & ~3) + 2);
-        ROLES.put(key, r);
+        // Told from less than the finished ground (LOOSE_BORDERS, ServerThreadGround), it is not what a chunk there will
+        // read, even where the ground's tile has been built meanwhile.
+        if (!WorldgenRevision.has(WorldgenRevision.LOOSE_BORDERS)
+                || com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.sure(mark)) ROLES.put(key, r);
+        else if (searching) SEARCHED.put(key, r);
         return r;
     }
 
@@ -50,5 +61,6 @@ public final class TerrainCache {
     public static void clear() {
         PLATES.clear();
         ROLES.clear();
+        SEARCHED.clear();
     }
 }

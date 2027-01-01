@@ -1,0 +1,7 @@
+{
+  "replace": false,
+  "values": [
+    "fts_geology:warm_lake",
+    "fts_geology:salt_lake"
+  ]
+}

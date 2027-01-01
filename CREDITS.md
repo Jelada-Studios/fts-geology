@@ -42,8 +42,10 @@ CC0 (public domain):
 
 Thank you to both recordists.
 
-The caldera preview's blast, bomb whistle and bomb strikes are from HBM's Nuclear Tech Mod (the 1.20 port,
-`hbm_m`), released under the GNU General Public License v3.0, used with its authors' leave.
+The sounds of eruptions, bombs and thunder are played from the game's own recordings; no file of the game is in the mod.
+
+Versions 0.12.0-beta.1 to beta.2 used eight sounds from HBM's Nuclear Tech Mod (the 1.20 port, `hbm_m`) under its
+licence, the GNU General Public License v3.0. They are no longer in the mod. Thank you to its authors.
 
 ## Built on
 

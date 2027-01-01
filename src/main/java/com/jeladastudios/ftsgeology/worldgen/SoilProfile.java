@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -311,11 +312,32 @@ public final class SoilProfile {
 
     /** A column standing two blocks or more over a neighbour: a bank or a scar its turf does not hold on. */
     private static boolean steep(WorldGenLevel level, int x, int g, int z) {
+        boolean own = WorldgenRevision.has(WorldgenRevision.CLEAN_FLANKS)
+                && com.jeladastudios.ftsgeology.worldgen.relief.Relief.active();
         for (int[] o : SIDES) {
+            if (own && (x + o[0] >> 4 != x >> 4 || z + o[1] >> 4 != z >> 4)) {
+                if (dropsOver(level, x, g, z, o)) return true;
+                continue;
+            }
             int n = TerrainProbe.groundY(level, x + o[0], z + o[1]);
             if (n != Integer.MIN_VALUE && g - n >= 2) return true;
         }
         return false;
+    }
+
+    /**
+     * {@link #steep} towards a column over the chunk's edge (CLEAN_FLANKS), told without reading it. The next chunk may not
+     * have its volcano yet: a flank raised here stood tens of blocks over the bare country there, and the last column
+     * before the edge was painted as a bank, a line of bare earth down a green flank. Where the column stands as the
+     * terrain's function lays it, so does the one over the edge, and its height comes off the function. Where something
+     * has been built on it, a volcano most of all, the slope is taken to run on over the edge as it comes to it.
+     */
+    private static boolean dropsOver(WorldGenLevel level, int x, int g, int z, int[] o) {
+        if (Math.abs(com.jeladastudios.ftsgeology.worldgen.relief.SurfaceSlabs.ground(x, z) - g) <= 1) {
+            return g - com.jeladastudios.ftsgeology.worldgen.relief.SurfaceSlabs.ground(x + o[0], z + o[1]) >= 2;
+        }
+        int behind = TerrainProbe.groundY(level, x - o[0], z - o[1]);
+        return behind != Integer.MIN_VALUE && behind - g >= 2;
     }
 
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};

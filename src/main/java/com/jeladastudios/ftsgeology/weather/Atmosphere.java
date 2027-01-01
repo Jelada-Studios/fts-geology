@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.weather;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -193,9 +194,15 @@ public final class Atmosphere {
         double p = MEAN;
         for (Cell c : cells(level)) {
             double dx = x - c.xAt(when), dz = z - c.zAt(when), s = c.radius * 0.5;
+            if (beyond(dx, dz, s)) continue;
             p += c.anomaly(when) * Math.exp(-(dx * dx + dz * dz) / (2 * s * s));
         }
         return p;
+    }
+
+    /** Whether a system this far off, {@code s} its spread, is felt no more: some hundredth of a hectopascal is left. */
+    static boolean beyond(double dx, double dz, double s) {
+        return dx * dx + dz * dz > 16 * s * s;
     }
 
     /** How the pressure falls away at a place, hectopascals a thousand blocks, towards +x and +z. */
@@ -208,6 +215,7 @@ public final class Atmosphere {
         double gx = 0, gz = 0;
         for (Cell c : cells(level)) {
             double dx = x - c.xAt(now), dz = z - c.zAt(now), s = c.radius * 0.5;
+            if (beyond(dx, dz, s)) continue;
             double e = c.anomaly(now) * Math.exp(-(dx * dx + dz * dz) / (2 * s * s)) / (s * s);
             gx -= e * dx;
             gz -= e * dz;
@@ -334,7 +342,9 @@ public final class Atmosphere {
 
     /** How far from the players the systems are kept, and how many of each round them. */
     private static final double KEEP = 16000, NEAR = 11000;
-    private static final int LOWS = 3, HIGHS = 3, MOST = 40;
+    private static final int LOWS = 3, HIGHS = 3;
+    /** The most systems in the world at once: enough for some two dozen groups of players far apart, as for the storms. */
+    private static final int MOST = 160;
     private static long formed;
 
     @SubscribeEvent

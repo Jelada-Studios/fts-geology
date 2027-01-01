@@ -1,8 +1,10 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.quake;
 
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -51,5 +53,33 @@ class FeltShakingTest {
         // Mercalli = 1.35 I - 1, the mod's intensity scale.
         assertEquals(3.0, FeltShaking.fromMercalli(3.05), 1e-9);
         assertEquals(5.0, FeltShaking.fromMercalli(5.75), 1e-9);
+    }
+
+    @Test
+    void strongShakingWakesSleepers() {
+        // Mercalli VI on the mod's scale is (6 + 1) / 1.35.
+        double six = FeltShaking.fromMercalli(6.0);
+        assertTrue(FeltShaking.wakesSleepers(six, 6.0));
+        assertTrue(FeltShaking.wakesSleepers(six + 0.5, 6.0));
+        // Read on the whole class the S wave's line tells: 5.51 shows as VI and wakes, 5.49 shows as V and does not.
+        assertTrue(FeltShaking.wakesSleepers(FeltShaking.fromMercalli(5.51), 6.0));
+        assertEquals(6, FeltShaking.mercalli(FeltShaking.fromMercalli(5.51)));
+        assertFalse(FeltShaking.wakesSleepers(FeltShaking.fromMercalli(5.49), 6.0));
+        assertEquals(5, FeltShaking.mercalli(FeltShaking.fromMercalli(5.49)));
+        // A light quake felt indoors (IV) wakes nobody at the default, a sleeper at 4.
+        assertFalse(FeltShaking.wakesSleepers(FeltShaking.fromMercalli(4.0), 6.0));
+        assertTrue(FeltShaking.wakesSleepers(FeltShaking.fromMercalli(4.0), 4.0));
+        // 0 turns it off, however hard it shakes.
+        assertFalse(FeltShaking.wakesSleepers(FeltShaking.fromMercalli(11.0), 0.0));
+    }
+
+    @Test
+    void sleeplessOnlyWhileShakenWhereTheyStand() {
+        // Shaken this tick or within the grace: still shaken; longer ago, walked out of it or the shaking has passed.
+        assertTrue(FeltShaking.stillShaken(1000, 1000));
+        assertTrue(FeltShaking.stillShaken(1000, 1000 + FeltShaking.SHAKEN_GRACE));
+        assertFalse(FeltShaking.stillShaken(1000, 1001 + FeltShaking.SHAKEN_GRACE));
+        // A last tick ahead of the clock does not count.
+        assertFalse(FeltShaking.stillShaken(1000, 999));
     }
 }

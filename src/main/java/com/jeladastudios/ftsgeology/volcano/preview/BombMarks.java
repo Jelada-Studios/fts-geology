@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import com.jeladastudios.ftsgeology.network.CalderaPreviewPacket;
@@ -89,7 +90,7 @@ public final class BombMarks {
         // A step of half a block: no block the line goes through is missed by much, and nothing unloaded is read.
         for (double d = 1; d <= reach; d += 0.5) {
             m.set(eye.x + look.x * d, eye.y + look.y * d, eye.z + look.z * d);
-            if (m.getY() < level.getMinBuildHeight() || !level.hasChunkAt(m)) break;
+            if (m.getY() < level.getMinBuildHeight() || !com.jeladastudios.ftsgeology.util.Loaded.at(level, m)) break;
             if (m.getY() >= level.getMaxBuildHeight()) continue;
             if (!level.getBlockState(m).isAir()) return mark(source, level, m.getX(), m.getZ(), size, seconds);
         }
@@ -108,7 +109,7 @@ public final class BombMarks {
             source.sendFailure(Component.translatable("command.fts_geology.bombs.full", CalderaPreviewPacket.MAX_MARKS));
             return 0;
         }
-        int y = level.hasChunk(x >> 4, z >> 4)
+        int y = com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)
                 ? level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z)
                 : level.getChunkSource().getGenerator().getBaseHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, level,
                         level.getChunkSource().randomState());
@@ -117,7 +118,7 @@ public final class BombMarks {
         store.setDirty();
         int n = store.marks.size();
         source.sendSuccess(() -> Component.translatable("command.fts_geology.bombs.marked", n, x, y, z,
-                String.format(Locale.ROOT, "%.2f", size), String.format(Locale.ROOT, "%.0f", at)), true);
+                String.format(Locale.ROOT, "%.2f", size), String.format(Locale.ROOT, "%.0f", at)), false);
         return n;
     }
 
@@ -145,7 +146,7 @@ public final class BombMarks {
         store.marks.remove(n - 1);
         store.setDirty();
         int left = store.marks.size();
-        source.sendSuccess(() -> Component.translatable("command.fts_geology.bombs.removed", n, left), true);
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.bombs.removed", n, left), false);
         return 1;
     }
 
@@ -154,7 +155,7 @@ public final class BombMarks {
         int was = store.marks.size();
         store.marks.clear();
         store.setDirty();
-        source.sendSuccess(() -> Component.translatable("command.fts_geology.bombs.cleared", was), true);
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.bombs.cleared", was), false);
         return was;
     }
 

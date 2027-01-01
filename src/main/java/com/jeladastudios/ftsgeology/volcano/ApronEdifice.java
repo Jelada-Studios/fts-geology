@@ -1,7 +1,10 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
+import com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -62,7 +65,12 @@ public final class ApronEdifice {
 
         double t = Math.max(0.0, 1.0 - (dist - localInner) / Math.max(1.0, edge - localInner));
         // Flows carry on across the apron rather than stopping on a contour.
-        boolean flow = flowAt(c, ang, Math.sqrt((double) dx * dx + (double) dz * dz));
+        // One that comes to a river, a lake or the sea ends there in a steep black front (StripEnds).
+        int old = OldFlows.on(c) ? OldFlows.laid(c, gx, gz) : OldFlows.NONE;
+        double left = OldFlows.on(c) ? old < 0 ? -1.0 : OldFlows.left(c, gx, gz)
+                : StripEnds.left(c, ang, Math.sqrt((double) dx * dx + (double) dz * dz));
+        boolean flow = left > 0.0;
+        int front = StripEnds.front(left);
         double hill = foothillHeight(c, gx, gz, t);
 
         // A big fissure's crack and ponds stand on their own ground: towards the line the apron thins to
@@ -106,7 +114,8 @@ public final class ApronEdifice {
                     com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_APRONS);
             if (!lakeBed && at.distance() != Double.MAX_VALUE && !at.sunk()) {
                 double off = at.distance() - at.halfWidth() - 3.0;
-                if (off <= 0.0) return;
+                if (off <= 0.0 && front == 0) return;
+                off = Math.max(0.0, off);
                 // A block up for a block out: a bank, not the wall of a slot.
                 if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.APRON_BANKS) && top > (int) off) {
                     lift = Math.min(lift, (int) off);
@@ -132,7 +141,7 @@ public final class ApronEdifice {
                 if (top == 0 && !flow) return;
             }
         }
-        int ground = TerrainProbe.groundY(level, gx, gz);
+        int ground = StepClear.bareY(level, gx, gz);
         if (ground == Integer.MIN_VALUE) return;
         // The floor given is the ground (see VolcanoEdifice.coneColumn): not the higher of it and the probe.
         if (floor != Integer.MIN_VALUE) ground = floor;
@@ -174,12 +183,15 @@ public final class ApronEdifice {
             top = thickness + lift + deposit;
             if (top == 0 && !flow && rng.nextDouble() > Mth.clamp(t * 1.7, 0.0, 1.0)) return;
         }
-        if (!worldgen) TerrainProbe.clearVegetation(level, gx, ground, gz, 2);
+        if (!worldgen) StepClear.clear(level, gx, ground, gz, 2);
         BlockState native0 = level.getBlockState(new BlockPos(gx, ground, gz));
+        // An old flow's levee stands a block over the apron (OWNER_420), under a front the front's own height does.
+        top += front > 0 ? front : OldFlows.lift(old);
         for (int h = 0; h <= top; h++) {
             int y = ground + h;
             BlockState b;
-            if (flow && h == top) b = flowRock(c);
+            if (front > 0) b = StripEnds.rock(gx, y, gz);
+            else if (flow && h == top) b = old >= 0 ? OldFlows.rock(c, old, gx, gz) : flowRock(c);
             // The avalanche's deposit: carried rock of the old cone, its own skin on top.
             else if (deposit > 0 && h > thickness + lift) b = h == top ? SectorCollapse.depositSkin(c, gx, gz)
                     : SectorCollapse.depositRock(c, gx, y, gz);
@@ -196,7 +208,7 @@ public final class ApronEdifice {
             setRock(level, new BlockPos(gx, y, gz), b);
         }
         // Only plants: a tree beside the apron still stands on real ground.
-        if (worldgen) TerrainProbe.clearVegetation(level, gx, ground + top, gz, 2);
+        if (worldgen) clearPlants(level, gx, ground + top, gz);
     }
 
     /**
@@ -272,6 +284,161 @@ public final class ApronEdifice {
         return thickness + lift + deposit;
     }
 
+    /** How gently a river's bank and a lake's shore climb into the skirt, blocks a block out. */
+    private static final double BANK_RISE = 0.6;
+
+    /** How far off its bank a river still holds the skirt down, blocks: inside the distance the network answers for. */
+    private static final double RIVER_HOLDS = 40.0;
+
+    /**
+     * The most a skirt may rise {@code bank} blocks from a bank or a shore that holds it down for {@code holds} blocks
+     * out: at the bank's own slope beside it, and without limit where the hold ends. Held at one slope all the way, a
+     * high skirt broke off in a scarp where the river was lost to sight.
+     */
+    static double bankMost(double bank, double holds) {
+        if (bank >= holds) return Double.MAX_VALUE;
+        double u = Math.max(0.0, bank) / holds;
+        return Math.max(0.0, bank) * BANK_RISE / (1.0 - u * u);
+    }
+    /** How far up the cone, as a share of its height, a skirt's own skin is taken from at the most: under any tree line. */
+    private static final double SKIRT_SKIN = 0.2;
+    /** Over what share of the skirt's way in from its outer edge its foothills come in. */
+    private static final double HILLS_IN = 0.35;
+
+    /**
+     * How far a large cone's skirt (VOLCANO_SKIRTS) stands over the ground {@code ground} at a column, to a fraction of a
+     * block: its debris, its foothills and a lost flank's deposit in one sum, thinning softly to nothing at its outer
+     * edge, at the rivers' banks, at a lake's shore and at the sea. Rounded each by itself, they ended the skirt in a
+     * step of one or two blocks, and the half steps, laid by the whole number, saw no slope in it. 0 where it raises
+     * nothing, NaN in a river's channel or a lake, which it leaves alone. The chunks, the half steps and the far view ask
+     * this one answer.
+     */
+    static double skirtRise(Ctx c, int gx, int gz, double ground, int sea) {
+        int dx = gx - c.x, dz = gz - c.z;
+        double dist = Math.sqrt((double) dx * dx + (double) dz * dz);
+        if (dist > c.apronReach) return 0.0;
+        double ang = Math.atan2(dz, dx), inner = coneRadius(c, ang);
+        if (dist <= inner) return 0.0;
+        double edge = inner + c.apronLen * (0.84 + 0.16 * Math.sin(3 * ang + c.phaseC));
+        double[] lobe = c.breach != null ? SectorCollapse.lobeLevel(c, gx, gz) : null;
+        if ((dist > edge || inner >= edge) && lobe == null) return 0.0;
+        double most = Double.MAX_VALUE;
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                && com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) {
+            var at = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(gx, gz);
+            if (at.distance() != Double.MAX_VALUE && !at.sunk()) {
+                double bank = at.distance() - at.halfWidth() - 3.0;
+                if (bank <= 0.0) return Double.NaN;
+                // Never further out than the network looks: a wide river is lost to sight nearer its bank.
+                most = bankMost(bank, Math.min(RIVER_HOLDS, com.jeladastudios.ftsgeology.hydrology.RiverNetwork.sees() - at.halfWidth() - 4.0));
+            }
+            double shore = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.lakeShore(gx, gz, LAKE_BANK_REACH);
+            if (shore != Double.MAX_VALUE) most = Math.min(most, bankMost(shore, LAKE_BANK_REACH));
+            if (most <= 0.0) return 0.0;
+        }
+        double t = Math.max(0.0, 1.0 - (dist - inner) / Math.max(1.0, edge - inner));
+        return skirtHeight(seamHeight(c), c.type == VolcanoType.SHIELD, t, foothillHeight(c, gx, gz, t),
+                lobe == null ? 0.0 : lobe[0], lobe == null ? 0.0 : lobe[1], ground - sea, most);
+    }
+
+    /**
+     * The sum of a skirt's parts: {@code seam} its height at the cone's foot, {@code t} 1 at the foot and 0 at the outer
+     * edge, {@code hill} the foothills there, {@code share} and {@code deposit} a lost flank's lobe, {@code over} the
+     * ground's height over the sea and {@code most} what the nearest river's bank or lake's shore allows ({@link #bankMost}).
+     */
+    static double skirtHeight(double seam, boolean shield, double t, double hill, double share, double deposit, double over, double most) {
+        double in = Mth.clamp(t / HILLS_IN, 0.0, 1.0);
+        double lift = hill * in * in * (3.0 - 2.0 * in) * (1.0 - share);
+        lift = Math.min(lift, Math.max(0.0, over) * 0.5);
+        double sheet = seam * Math.pow(t, shield ? 2.5 : 1.5) * Mth.clamp(over / 3.0, 0.0, 1.0);
+        double rise = sheet + lift + Math.max(0.0, deposit - lift) * Mth.clamp(over / 3.0, 0.0, 1.0);
+        // Up to a line climbing from the bank, and round into it: no brink where the one takes over from the other.
+        if (most == Double.MAX_VALUE) return rise;
+        return rise <= 0.0 || most <= 0.0 ? 0.0 : rise * most / Math.pow(Math.pow(rise, 4) + Math.pow(most, 4), 0.25);
+    }
+
+    /** What a skirt raised {@code rise} blocks wears at its top block {@code y} by the country it lies in; null where its own rules stand. */
+    static BlockState skirtCover(Ctx c, int gx, int y, int gz, double rise, int sea) {
+        double loose = skirtLoose(rise);
+        return SkirtCover.at(c, gx, y, gz, loose, 0.5 * loose);
+    }
+
+    /** The same cover for the far view, by name ({@link SkirtCover#shownAt}). */
+    static String skirtShown(Ctx c, int gx, int y, int gz, double rise) {
+        double loose = skirtLoose(rise);
+        return SkirtCover.shownAt(c, gx, y, gz, loose, 0.5 * loose);
+    }
+
+    private static double skirtLoose(double rise) {
+        return Mth.clamp((rise - 0.5) / 3.0, 0.0, 1.0);
+    }
+
+    /**
+     * One column of a large cone's skirt while its chunk is generated (VOLCANO_SKIRTS): raised by {@link #skirtRise}, its
+     * top the country's own cover on a soil, the mountain's rock under that, and the old surface below turned to rock
+     * ({@link SkirtCover#bury}). Where it raises nothing the ground is left as it lies. False where the column lies under
+     * water: the skin on a lake's or the sea's bed is laid as ever.
+     */
+    static boolean skirtColumn(LevelAccessor level, Ctx c, int gx, int gz, RandomSource rng, int floor, double exact) {
+        int dx = gx - c.x, dz = gz - c.z;
+        double dist = Math.sqrt((double) dx * dx + (double) dz * dz);
+        if (dist > c.apronReach) return true;
+        double ang = Math.atan2(dz, dx);
+        if (dist <= coneRadius(c, ang)) return true;
+        int probe = StepClear.bareY(level, gx, gz);
+        if (probe == Integer.MIN_VALUE) return true;
+        int ground = floor != Integer.MIN_VALUE ? floor : probe;
+        if (!level.getBlockState(new BlockPos(gx, ground + 1, gz)).getFluidState().isEmpty()) return false;
+        int sea = level.getSeaLevel();
+        double at = Double.isNaN(exact) || (int) Math.floor(exact) != ground ? ground + 0.5 : exact;
+        double rise = skirtRise(c, gx, gz, at, sea);
+        int old = OldFlows.on(c) ? OldFlows.laid(c, gx, gz) : OldFlows.NONE;
+        double left = OldFlows.on(c) ? old < 0 ? -1.0 : OldFlows.left(c, gx, gz) : StripEnds.left(c, ang, dist);
+        boolean flow = left > 0.0;
+        int front = StripEnds.front(left);
+        // A river's channel and a lake's own columns keep what they have, but for a flow's front standing into the water.
+        if (Double.isNaN(rise)) {
+            if (front == 0) return true;
+            rise = 0.0;
+        }
+        int top = (int) Math.floor(at + rise), raised = top - ground;
+        if (raised <= 0 && !flow) return true;
+        double[] lobe = c.breach != null ? SectorCollapse.lobeLevel(c, gx, gz) : null;
+        // How much of the top is a lost flank's deposit: what the lobe adds over the skirt without it.
+        int deposit = lobe == null || raised <= 0 ? 0 : (int) Math.round(rise * Mth.clamp(lobe[0], 0.0, 1.0));
+        BlockState cover = null;
+        if (raised > 0 && !flow) {
+            cover = skirtCover(c, gx, top, gz, rise, sea);
+            if (deposit > 0) {
+                BlockState debris = SectorCollapse.depositSkin(c, gx, gz);
+                if (cover == null || !debris.is(net.minecraft.tags.BlockTags.DIRT)) cover = debris;
+            } else if (cover == null) {
+                // The flank's own skin low on it, however high the country stands the skirt is laid on.
+                int low = Math.min(top, c.baseY + (int) (SKIRT_SKIN * c.coneHeight));
+                cover = apronSurface(rng, c, gx, low, gz, coneRock(rng, c, gx, top, gz));
+            }
+            cover = shoreSkin(level, rng, gx, top, gz, cover);
+        }
+        int crest = top + (front > 0 ? front : flow ? OldFlows.lift(old) : 0);
+        for (int y = ground + 1; y <= crest; y++) {
+            BlockState b;
+            if (front > 0) b = StripEnds.rock(gx, y, gz);
+            else if (flow && y == crest) b = old >= 0 ? OldFlows.rock(c, old, gx, gz) : flowRock(c);
+            else if (!flow && y == top) b = cover;
+            else {
+                b = cover == null ? null : SkirtCover.soil(c, cover, gx, y, gz, top - y);
+                if (b == null) b = y > top - deposit ? SectorCollapse.depositRock(c, gx, y, gz) : coneRock(rng, c, gx, y, gz);
+            }
+            setRock(level, new BlockPos(gx, y, gz), b);
+        }
+        // A flow on ground the skirt does not raise lies in it, as a skin.
+        if (crest == ground) setRock(level, new BlockPos(gx, ground, gz), old >= 0 ? OldFlows.rock(c, old, gx, gz) : flowRock(c));
+        // By what the skirt raises, to a fraction of a block; a flow's front stands on it in whole ones.
+        else SkirtCover.bury(level, gx, at, gz, rise + crest - top);
+        clearPlants(level, gx, crest, gz);
+        return true;
+    }
+
     /** How deep under the sea the skirt's skin lies whole, in blocks, and over how much further it thins to nothing. */
     private static final int SKIN_FULL = 6, SKIN_FADE = 10;
 
@@ -321,9 +488,10 @@ public final class ApronEdifice {
         if (pondColumn(level, c, gx, gz, along, across)) return;
         if (off > 3.5) return;
 
-        int ground = TerrainProbe.groundY(level, gx, gz);
+        int ground = StepClear.bareY(level, gx, gz);
         if (ground == Integer.MIN_VALUE) return;
         if (!level.getBlockState(new BlockPos(gx, ground + 1, gz)).getFluidState().isEmpty()) return;
+        StepClear.off(level, gx, ground, gz);
         if (off < 0.9) {
             // The crack: its top course gone and freshly skinned lava glowing one block down.
             TerrainProbe.clearVegetation(level, gx, ground, gz, 2);
@@ -339,7 +507,16 @@ public final class ApronEdifice {
             setRock(level, new BlockPos(gx, ground + h, gz),
                     (dark ? Blocks.BLACKSTONE : Blocks.BASALT).defaultBlockState());
         }
-        if (worldgen) TerrainProbe.clearVegetation(level, gx, ground + lift, gz, 2);
+        if (worldgen) clearPlants(level, gx, ground + lift, gz);
+    }
+
+    /**
+     * The plants of the old ground off a column laid during generation. The crown of a tree on the neighbouring chunk's
+     * finished ground stays (STANDING_CROWNS), as it does over the cone itself ({@link VolcanoEdifice#clearCover}).
+     */
+    private static void clearPlants(LevelAccessor level, int gx, int top, int gz) {
+        if (WorldgenRevision.has(WorldgenRevision.STANDING_CROWNS)) TerrainProbe.clearGroundCover(level, gx, top, gz, 2);
+        else TerrainProbe.clearVegetation(level, gx, top, gz, 2);
     }
 
     /**
@@ -370,7 +547,7 @@ public final class ApronEdifice {
                     } else {
                         // The spatter rim: solid from under the lava to one above it, filled down to the
                         // column's own ground so it never floats.
-                        int ground = TerrainProbe.groundY(level, gx, gz);
+                        int ground = StepClear.bare(level, gx, gz);
                         int from = ground == Integer.MIN_VALUE ? h - 1 : Math.min(h - 1, ground + 1);
                         for (int y = from; y <= h + 1; y++) {
                             setRock(level, new BlockPos(gx, y, gz), Blocks.BASALT.defaultBlockState());
@@ -430,8 +607,20 @@ public final class ApronEdifice {
             case STRATOVOLCANO -> stratoSurface(rng, c, gx, y, gz, rock);
             case SHIELD -> shieldSurface(rng, c, gx, y, gz, rock);
             case CALDERA -> calderaSurface(rng, gx, gz, rock);
-            case FISSURE -> com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() ? oldFlows(gx, gz, rock) : rock;
+            case FISSURE -> com.jeladastudios.ftsgeology.worldgen.relief.Relief.active() ? fissureFlows(c, gx, gz, rock) : rock;
         };
+    }
+
+    /**
+     * A fissure's old flows; under VOLC_FIELDS a small or medium one's grass and moss patches ask {@link ConeSkin}
+     * instead, so a live fissure in a dry or hot basin is not ringed with green.
+     */
+    static BlockState fissureFlows(Ctx c, int gx, int gz, BlockState rock) {
+        BlockState b = oldFlows(gx, gz, rock);
+        if (c.skinClimate != null && (b.is(Blocks.GRASS_BLOCK) || b.is(Blocks.MOSS_BLOCK))) {
+            return ConeSkin.at(c.activity, c.skinClimate, c.skinHot, gx, gz);
+        }
+        return b;
     }
 
     /**

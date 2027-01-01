@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.registry;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -50,6 +51,21 @@ public final class ModItems {
 
     public static final RegistryObject<Item> SINTER_SLAB = ITEMS.register("sinter_slab",
             () -> new BlockItem(ModBlocks.SINTER_SLAB.get(), new Item.Properties()));
+    public static final RegistryObject<Item> GRASS_SLAB = ITEMS.register("grass_slab",
+            () -> new BlockItem(ModBlocks.GRASS_SLAB.get(), new Item.Properties()));
+    public static final RegistryObject<Item> COARSE_DIRT_SLAB = ITEMS.register("coarse_dirt_slab",
+            () -> new BlockItem(ModBlocks.COARSE_DIRT_SLAB.get(), new Item.Properties()));
+    public static final RegistryObject<Item> TUFF_SLAB = ITEMS.register("tuff_slab",
+            () -> new BlockItem(ModBlocks.TUFF_SLAB.get(), new Item.Properties()));
+    public static final RegistryObject<Item> DIRT_SLAB = ITEMS.register("dirt_slab",
+            () -> new BlockItem(ModBlocks.DIRT_SLAB.get(), new Item.Properties()));
+    public static final RegistryObject<Item> SAND_SLAB = ITEMS.register("sand_slab",
+            () -> new BlockItem(ModBlocks.SAND_SLAB.get(), new Item.Properties()));
+    public static final RegistryObject<Item> RED_SAND_SLAB = ITEMS.register("red_sand_slab",
+            () -> new BlockItem(ModBlocks.RED_SAND_SLAB.get(), new Item.Properties()));
+    /** The terracotta slabs, in the order of {@link ModBlocks#TERRACOTTA_SLABS}. */
+    public static final java.util.List<RegistryObject<Item>> TERRACOTTA_SLABS = ModBlocks.TERRACOTTA_SLABS.values().stream()
+            .map(b -> ITEMS.<Item>register(b.getId().getPath(), () -> new BlockItem(b.get(), new Item.Properties()))).toList();
 
     public static final RegistryObject<Item> GEYSER_NOZZLE = ITEMS.register("geyser_nozzle",
             () -> new BlockItem(ModBlocks.GEYSER_NOZZLE.get(), new Item.Properties()));
@@ -188,6 +204,30 @@ public final class ModItems {
     public static final RegistryObject<Item> PUMICE_BLOCK = ITEMS.register("pumice_block",
             () -> new DescribedBlockItem(ModBlocks.PUMICE_BLOCK.get(), new Item.Properties(), 1));
 
+    // --- Buried ash beds -----------------------------------------------------
+
+    public static final RegistryObject<Item> ASH_BED = ITEMS.register("ash_bed",
+            () -> new DescribedBlockItem(ModBlocks.ASH_BED.get(), new Item.Properties(), 2));
+    /** With Create a line more: it mills to pozzolana. */
+    public static final RegistryObject<Item> WELDED_TUFF = ITEMS.register("welded_tuff",
+            () -> new DescribedBlockItem(ModBlocks.WELDED_TUFF.get(), new Item.Properties(), 2, "create"));
+    public static final RegistryObject<Item> POLISHED_WELDED_TUFF = ITEMS.register("polished_welded_tuff",
+            () -> new BlockItem(ModBlocks.POLISHED_WELDED_TUFF.get(), new Item.Properties()));
+    public static final RegistryObject<Item> WELDED_TUFF_BRICKS = ITEMS.register("welded_tuff_bricks",
+            () -> new BlockItem(ModBlocks.WELDED_TUFF_BRICKS.get(), new Item.Properties()));
+    public static final RegistryObject<Item> WELDED_TUFF_SLAB = ITEMS.register("welded_tuff_slab",
+            () -> new BlockItem(ModBlocks.WELDED_TUFF_SLAB.get(), new Item.Properties()));
+    public static final RegistryObject<Item> WELDED_TUFF_STAIRS = ITEMS.register("welded_tuff_stairs",
+            () -> new BlockItem(ModBlocks.WELDED_TUFF_STAIRS.get(), new Item.Properties()));
+    public static final RegistryObject<Item> WELDED_TUFF_WALL = ITEMS.register("welded_tuff_wall",
+            () -> new BlockItem(ModBlocks.WELDED_TUFF_WALL.get(), new Item.Properties()));
+    public static final RegistryObject<Item> WELDED_TUFF_BRICK_SLAB = ITEMS.register("welded_tuff_brick_slab",
+            () -> new BlockItem(ModBlocks.WELDED_TUFF_BRICK_SLAB.get(), new Item.Properties()));
+    public static final RegistryObject<Item> WELDED_TUFF_BRICK_STAIRS = ITEMS.register("welded_tuff_brick_stairs",
+            () -> new BlockItem(ModBlocks.WELDED_TUFF_BRICK_STAIRS.get(), new Item.Properties()));
+    public static final RegistryObject<Item> WELDED_TUFF_BRICK_WALL = ITEMS.register("welded_tuff_brick_wall",
+            () -> new BlockItem(ModBlocks.WELDED_TUFF_BRICK_WALL.get(), new Item.Properties()));
+
     // --- Worked rock forms (polished, slab, stairs, wall) -------------------
 
     public static final RegistryObject<Item> POLISHED_TRAVERTINE = ITEMS.register("polished_travertine",
@@ -298,6 +338,21 @@ public final class ModItems {
     public static final RegistryObject<Item> CHERT_WALL = ITEMS.register("chert_wall",
             () -> new BlockItem(ModBlocks.CHERT_WALL.get(), new Item.Properties()));
 
+    public static final RegistryObject<Item> MICROBIAL_MAT_ORANGE_SLAB = ITEMS.register("microbial_mat_orange_slab",
+            () -> new BlockItem(ModBlocks.MICROBIAL_MAT_ORANGE_SLAB.get(), new Item.Properties()));
+
+    public static final RegistryObject<Item> MICROBIAL_MAT_YELLOW_SLAB = ITEMS.register("microbial_mat_yellow_slab",
+            () -> new BlockItem(ModBlocks.MICROBIAL_MAT_YELLOW_SLAB.get(), new Item.Properties()));
+
+    public static final RegistryObject<Item> MICROBIAL_MAT_BROWN_SLAB = ITEMS.register("microbial_mat_brown_slab",
+            () -> new BlockItem(ModBlocks.MICROBIAL_MAT_BROWN_SLAB.get(), new Item.Properties()));
+
+    public static final RegistryObject<Item> MICROBIAL_MAT_GREEN_SLAB = ITEMS.register("microbial_mat_green_slab",
+            () -> new BlockItem(ModBlocks.MICROBIAL_MAT_GREEN_SLAB.get(), new Item.Properties()));
+
+    public static final RegistryObject<Item> SINTER_CRUST_SLAB = ITEMS.register("sinter_crust_slab",
+            () -> new BlockItem(ModBlocks.SINTER_CRUST_SLAB.get(), new Item.Properties()));
+
     public static final RegistryObject<Item> MICROBIAL_MAT_ORANGE = ITEMS.register("microbial_mat_orange",
             () -> new BlockItem(ModBlocks.MICROBIAL_MAT_ORANGE.get(), new Item.Properties()));
 
@@ -378,7 +433,7 @@ public final class ModItems {
     public static final RegistryObject<Item> BAROMETER = describedWall("barometer", ModBlocks.BAROMETER, ModBlocks.WALL_BAROMETER, 2);
     public static final RegistryObject<Item> ANEMOMETER = described("anemometer", ModBlocks.ANEMOMETER, 2);
     public static final RegistryObject<Item> HYGROMETER = describedWall("hygrometer", ModBlocks.HYGROMETER, ModBlocks.WALL_HYGROMETER, 2);
-    public static final RegistryObject<Item> RAIN_GAUGE = described("rain_gauge", ModBlocks.RAIN_GAUGE, 2);
+    public static final RegistryObject<Item> RAIN_GAUGE = described("rain_gauge", ModBlocks.RAIN_GAUGE, 3);
     public static final RegistryObject<Item> THERMOMETER = describedWall("thermometer", ModBlocks.THERMOMETER, ModBlocks.WALL_THERMOMETER, 2);
     public static final RegistryObject<Item> SOIL_PROBE = described("soil_probe", ModBlocks.SOIL_PROBE, 2);
     public static final RegistryObject<Item> TILTMETER = described("tiltmeter", ModBlocks.TILTMETER, 3);
@@ -439,6 +494,19 @@ public final class ModItems {
     /** A blank geological map; opened, it fills in with the rock and the faults as its holder walks. */
     public static final RegistryObject<Item> GEOLOGY_MAP = ITEMS.register("geology_map",
             () -> new com.jeladastudios.ftsgeology.item.GeologyMapItem(new Item.Properties()));
+
+    public static final RegistryObject<Item> LARCH_LEAVES = ITEMS.register("larch_leaves",
+            () -> new BlockItem(ModBlocks.LARCH_LEAVES.get(), new Item.Properties()));
+    public static final RegistryObject<Item> ASPEN_LEAVES = ITEMS.register("aspen_leaves",
+            () -> new BlockItem(ModBlocks.ASPEN_LEAVES.get(), new Item.Properties()));
+    public static final RegistryObject<Item> MAPLE_LEAVES = ITEMS.register("maple_leaves",
+            () -> new BlockItem(ModBlocks.MAPLE_LEAVES.get(), new Item.Properties()));
+    public static final RegistryObject<Item> CEDAR_LEAVES = ITEMS.register("cedar_leaves",
+            () -> new BlockItem(ModBlocks.CEDAR_LEAVES.get(), new Item.Properties()));
+    public static final RegistryObject<Item> SEQUOIA_LEAVES = ITEMS.register("sequoia_leaves",
+            () -> new BlockItem(ModBlocks.SEQUOIA_LEAVES.get(), new Item.Properties()));
+    public static final RegistryObject<Item> STONE_PINE_LEAVES = ITEMS.register("stone_pine_leaves",
+            () -> new BlockItem(ModBlocks.STONE_PINE_LEAVES.get(), new Item.Properties()));
 
     static {
         RockOreBlocks.registerItems();

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.relief;
 
 import com.jeladastudios.ftsgeology.mixin.NoiseGeneratorFluidAccessor;
@@ -71,13 +72,34 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
      */
     @Override
     public void applyBiomeDecoration(net.minecraft.world.level.WorldGenLevel level, ChunkAccess chunk, StructureManager structures) {
-        super.applyBiomeDecoration(level, chunk, structures);
-        clearSea(chunk);
+        StructureGround.enter(StructureGround.of(structures, chunk.getPos()));
+        try {
+            super.applyBiomeDecoration(level, chunk, structures);
+        } finally {
+            StructureGround.leave();
+        }
+        clearSea(chunk, StructureGround.on() ? builtHere(structures, chunk) : java.util.List.of());
+    }
+
+    /**
+     * The boxes of every structure's pieces that reach into a chunk, a block wider: another mod's rig, wreck or walkway
+     * standing in the sea is meant to be there, and lost every block of its own that had water under it.
+     */
+    private static java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> builtHere(StructureManager structures,
+                                                                                                    ChunkAccess chunk) {
+        java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> boxes = new java.util.ArrayList<>();
+        if (!chunk.hasAnyStructureReferences()) return boxes;
+        for (var start : structures.startsForStructure(chunk.getPos(), s -> true)) {
+            for (var piece : start.getPieces()) {
+                if (piece.isCloseToChunk(chunk.getPos(), 1)) boxes.add(piece.getBoundingBox().inflatedBy(1));
+            }
+        }
+        return boxes;
     }
 
     private static final LongAdder SEA_CLEARED = new LongAdder();
 
-    private static void clearSea(ChunkAccess chunk) {
+    private static void clearSea(ChunkAccess chunk, java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> built) {
         int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
         BlockState water = Blocks.WATER.defaultBlockState();
         net.minecraft.core.BlockPos.MutableBlockPos at = new net.minecraft.core.BlockPos.MutableBlockPos();
@@ -93,6 +115,7 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
                     String ns = net.minecraftforge.registries.ForgeRegistries.BLOCKS.getKey(s.getBlock()).getNamespace();
                     if (ns.equals("minecraft") || ns.equals(com.jeladastudios.ftsgeology.GeysersMod.MODID)) continue;
                     if (!chunk.getBlockState(at.set(minX + dx, y - 1, minZ + dz)).is(Blocks.WATER)) continue;
+                    if (within(built, minX + dx, y, minZ + dz)) continue;
                     chunk.setBlockState(at.set(minX + dx, y, minZ + dz), water, false);
                     SEA_CLEARED.increment();
                 }
@@ -100,12 +123,26 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
         }
     }
 
+    private static boolean within(java.util.List<net.minecraft.world.level.levelgen.structure.BoundingBox> boxes, int x, int y, int z) {
+        for (int i = 0; i < boxes.size(); i++) {
+            var b = boxes.get(i);
+            if (x >= b.minX() && x <= b.maxX() && z >= b.minZ() && z <= b.maxZ() && y >= b.minY() && y <= b.maxY()) return true;
+        }
+        return false;
+    }
+
     /** The top block of a column's ground, rivers cut in. */
     public static int top(int x, int z) {
+        return (int) Math.floor(level(x, z));
+    }
+
+    /** {@link #top} to a fraction of a block: the ground's own height, whose floor is its top block. */
+    public static double level(int x, int z) {
         // Asked on the server's thread away from any built tile (another mod's structure locator): the ground at the
         // point, no river asked about (see ServerThreadGround).
-        if (ServerThreadGround.atPoint(x, z)) return (int) Math.floor(ServerThreadGround.ground(x, z));
-        return (int) Math.floor(RiverDensity.cut(x, z, ReliefGround.groundAt(x, z)));
+        if (ServerThreadGround.atPoint(x, z)) return ServerThreadGround.ground(x, z);
+        double g = RiverDensity.cut(x, z, ReliefGround.groundAt(x, z));
+        return g + Dunes.over(x, z, g);
     }
 
     /**
@@ -139,18 +176,100 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
     public CompletableFuture<ChunkAccess> fillFromNoise(Executor executor, Blender blender, RandomState random,
                                                         StructureManager structures, ChunkAccess chunk) {
         return CompletableFuture.supplyAsync(Util.wrapThreadWithTaskName("wgen_fill_relief", () -> {
-            int[] top = new int[256], pool = new int[256];
-            float[] part = new float[256];
-            fill(chunk, random, top, part, pool);
-            int lowest = Integer.MAX_VALUE;
-            for (int t : top) lowest = Math.min(lowest, t);
-            net.minecraft.world.level.biome.BiomeManager biomes = surface(chunk, random, structures, lowest - BAND - 1);
-            if (biomes != null) carve(chunk, random, biomes, top, pool);
-            geology(chunk);
-            drift(chunk, top, part);
-            salt(chunk, top);
-            return chunk;
+            // The structures' own ground (STRUCTURE_GROUND), held while the chunk is made for the reads over its edge.
+            StructureGround stands = StructureGround.of(structures, chunk.getPos());
+            StructureGround.enter(stands);
+            try {
+                return made(chunk, random, structures, stands);
+            } catch (Throwable t) {
+                // The game names the chunk only for what goes wrong in its own steps, never in one that a step has handed
+                // on, as this is: it stopped later, somewhere else, at the chunk that was not finished.
+                com.jeladastudios.ftsgeology.util.GenerationFailures.tell("fill", chunk.getPos(), t);
+                throw t;
+            } finally {
+                StructureGround.leave();
+            }
         }), Util.backgroundExecutor());
+    }
+
+    private ChunkAccess made(ChunkAccess chunk, RandomState random, StructureManager structures, StructureGround stands) {
+        int[] top = new int[256], pool = new int[256], dune = new int[256];
+        float[] part = new float[256];
+        fill(chunk, random, top, part, pool, dune, stands);
+        int lowest = Integer.MAX_VALUE;
+        for (int t : top) lowest = Math.min(lowest, t);
+        net.minecraft.world.level.biome.BiomeManager biomes = surface(chunk, random, structures, lowest - BAND - 1);
+        if (biomes != null) {
+            sand(chunk, top, dune);
+            if (stands != null) stands.halls(chunk, top);
+            carve(chunk, random, biomes, top, pool, dune, stands);
+            unroof(chunk, top, dune);
+            CaveBiomeGround.lay(this, chunk, random);
+        }
+        boolean geology = geology(chunk);
+        drift(chunk, top, part);
+        salt(chunk, top, random.sampler());
+        shingle(chunk, top, part);
+        // The cliffs' scree and the mountains' boulders (SURFACE_SLABS), once the river water is in: it comes with
+        // the geology. The slopes' half steps come later, after the trees (GeologySurfaceFeature).
+        if (biomes != null && geology && SurfaceSlabs.on()) Scree.lay(chunk, top, SurfaceSlabs.structureIn(chunk));
+        // An old volcano's neck and its dikes (DIKES), on the rock the geology chose, from this chunk's own ground.
+        VolcanicNecks.lay(chunk, top, structures);
+        return chunk;
+    }
+
+    /** How deep the sand goes on under a dune's foot, and how much sandstone lies under that before the country's own rock. */
+    private static final int FOOT = 2, BOUND = 3;
+
+    /**
+     * A dune is sand from its crest to under its foot (DESERT_DUNES). The surface rules lay a desert's few blocks of sand
+     * and its sandstone under every column's own top, so inside a dune they lay a skin of sand over a hill of sandstone,
+     * which showed wherever the skin was dug or slid. The sandstone lies under the dune, as flat as the ground there. Where
+     * a slip face is steep enough for the cliff rule, it bared the country's rock on it, a block here and there: a dune has
+     * none, and is sand there too. Soil and what grows on it, at a desert's edge, are left as the rules laid them.
+     */
+    private static void sand(ChunkAccess chunk, int[] top, int[] dune) {
+        net.minecraft.core.BlockPos.MutableBlockPos at = new net.minecraft.core.BlockPos.MutableBlockPos();
+        BlockState stone = Blocks.SANDSTONE.defaultBlockState();
+        for (int k = 0; k < 256; k++) {
+            if (dune[k] <= 0) continue;
+            int x = k >> 4, z = k & 15;
+            BlockState sand = chunk.getBlockState(at.set(x, top[k], z));
+            if (!sand.is(net.minecraft.tags.BlockTags.SAND)) {
+                if (sand.is(net.minecraft.tags.BlockTags.DIRT) || !sand.getFluidState().isEmpty()) continue;
+                sand = Blocks.SAND.defaultBlockState();
+                chunk.setBlockState(at, sand, false);
+            }
+            int foot = top[k] - dune[k] - FOOT;
+            for (int y = top[k] - 1; y > foot; y--) chunk.setBlockState(at.set(x, y, z), sand, false);
+            for (int y = foot; y > foot - BOUND; y--) chunk.setBlockState(at.set(x, y, z), stone, false);
+        }
+    }
+
+    /**
+     * Opens a canyon under a dune to the sky (DESERT_DUNES). The canyon is cut at the heights it always was, and where the
+     * dune's crest stands over them its sand was left as a roof over the drop, to fall at the first block touched. Nothing
+     * but a canyon reaches the last {@link #SAND_ROOF} blocks under a dune's foot and the dune itself (see
+     * {@link #sandRoof}), so air anywhere there is one's, and all over it goes. A canyon that stays under that has a roof
+     * of ground, as it had without the dune.
+     */
+    private static void unroof(ChunkAccess chunk, int[] top, int[] dune) {
+        net.minecraft.core.BlockPos.MutableBlockPos at = new net.minecraft.core.BlockPos.MutableBlockPos();
+        BlockState air = Blocks.AIR.defaultBlockState();
+        for (int k = 0; k < 256; k++) {
+            if (dune[k] <= 0 || top[k] < SEA_TOP) continue;
+            int x = k >> 4, z = k & 15;
+            int from = lowestGap(y -> chunk.getBlockState(at.set(x, y, z)).isAir(), top[k] - dune[k] - SAND_ROOF + 1, top[k]);
+            for (int y = from; y <= top[k]; y++) {
+                if (!chunk.getBlockState(at.set(x, y, z)).isAir()) chunk.setBlockState(at, air, false);
+            }
+        }
+    }
+
+    /** The lowest open height from {@code from} to {@code to}; {@link Integer#MAX_VALUE} where there is none. */
+    static int lowestGap(java.util.function.IntPredicate open, int from, int to) {
+        for (int y = from; y <= to; y++) if (open.test(y)) return y;
+        return Integer.MAX_VALUE;
     }
 
     @Override
@@ -252,14 +371,16 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
      * the neighbours' biomes asked of the biome source, and leaves the single queue too.
      */
     private void carve(ChunkAccess chunk, RandomState random, net.minecraft.world.level.biome.BiomeManager biomes, int[] top,
-                       int[] pool) {
+                       int[] pool, int[] dune, StructureGround stands) {
         if (!(chunk instanceof net.minecraft.world.level.chunk.ProtoChunk proto)) return;
         long t0 = System.nanoTime();
         var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
         if (server == null) return;
         var step = net.minecraft.world.level.levelgen.GenerationStep.Carving.AIR;
-        guardRivers(chunk, step);
+        // WHOLE_WATERS: the ceiling beside the water (RavineCover) keeps the open rivers, with no upright edge to it.
+        guardRivers(chunk, step, RavineCover.on());
         guardSea(proto, step, top);
+        if (stands != null) stands.guard(chunk, proto.getOrCreateCarvingMask(step));
         if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FISSURE_LEVELS)) guardCracks(proto, step, top, pool);
         net.minecraft.world.level.biome.Climate.Sampler sampler = random.sampler();
@@ -275,27 +396,55 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
                 this, server.registryAccess(), chunk.getHeightAccessorForGeneration(), noise, random,
                 generatorSettings().value().surfaceRule());
         net.minecraft.world.level.chunk.CarvingMask mask = proto.getOrCreateCarvingMask(step);
+        // Beside water and houses every carver, a canyon too, keeps under a ceiling (WHOLE_WATERS).
+        int[] cover = RavineCover.on() ? RavineCover.of(chunk, top, stands, riversGuarded()) : null;
+        int[] sand = sandRoof(chunk, top, dune);
+        net.minecraft.world.level.chunk.CarvingMask.Mask nothing = (x, y, z) -> false;
+        net.minecraft.world.level.chunk.CarvingMask.Mask open = cover == null ? nothing : roofMask(cover);
+        net.minecraft.world.level.chunk.CarvingMask.Mask roof = sand == null ? cover == null ? null : open : roofMask(lower(sand, cover));
         long seed = Relief.seed();
         net.minecraft.world.level.ChunkPos pos = chunk.getPos();
         for (int j = -8; j <= 8; j++) {
             for (int k = -8; k <= 8; k++) {
                 net.minecraft.world.level.ChunkPos from = new net.minecraft.world.level.ChunkPos(pos.x + j, pos.z + k);
-                var settings = getBiomeGenerationSettings(biomeSource.getNoiseBiome(
-                        net.minecraft.core.QuartPos.fromBlock(from.getMinBlockX()), 0,
-                        net.minecraft.core.QuartPos.fromBlock(from.getMinBlockZ()), sampler));
+                var settings = getBiomeGenerationSettings(carverBiome(from, sampler));
                 int l = 0;
                 for (var holder : settings.getCarvers(step)) {
                     var carver = holder.value();
+                    // A canyon cuts the sand's roof as it does any ground; everything else keeps under it.
+                    if (roof != null) {
+                        mask.setAdditionalMask(carver.worldCarver() instanceof net.minecraft.world.level.levelgen.carver.CanyonWorldCarver
+                                ? open : roof);
+                    }
                     rnd.setLargeFeatureSeed(seed + (long) l, from.x, from.z);
                     if (carver.isStartChunk(rnd)) carver.carve(context, chunk, carving::getBiome, rnd, aquifer, from, mask);
                     l++;
                 }
             }
         }
+        if (roof != null) mask.setAdditionalMask(nothing);
         CARVE_NANOS.add(System.nanoTime() - t0);
     }
 
     private static final LongAdder CARVE_NANOS = new LongAdder();
+
+    /**
+     * The biome whose carvers start in a chunk: vanilla's, the one at the chunk's corner at the height of nought.
+     * Alex's Caves' biomes have no carvers of their own; in vanilla's world their caves are its noise's, which go on
+     * through them, but the relief world has no caves but the carvers' (MOD_CAVE_BIOMES). Where one of those biomes
+     * lay at nought, no carver started in the chunk, and a cave biome found by its name came out solid rock: the
+     * carvers there are the ones of the ground's biome over it instead, and its caves are then laid with that mod's
+     * own ground ({@link CaveBiomeGround}).
+     */
+    private net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> carverBiome(net.minecraft.world.level.ChunkPos from,
+            net.minecraft.world.level.biome.Climate.Sampler sampler) {
+        int qx = net.minecraft.core.QuartPos.fromBlock(from.getMinBlockX()), qz = net.minecraft.core.QuartPos.fromBlock(from.getMinBlockZ());
+        var at = biomeSource.getNoiseBiome(qx, 0, qz, sampler);
+        if (!com.jeladastudios.ftsgeology.compat.AlexsCavesBiomes.isCave(at)) return at;
+        var over = biomeSource.getNoiseBiome(qx, net.minecraft.core.QuartPos.fromBlock(top(from.getMinBlockX(), from.getMinBlockZ())),
+                qz, sampler);
+        return com.jeladastudios.ftsgeology.compat.AlexsCavesBiomes.isCave(over) ? at : over;
+    }
 
     /** How far under the sea's floor the carvers are kept off, in blocks. */
     private static final int SEA_ROOF = 8;
@@ -316,6 +465,44 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
                 for (int y = Math.max(bottom, t - SEA_ROOF); y <= SEA_TOP; y++) mask.set(dx, y, dz);
             }
         }
+    }
+
+    /** How many blocks of a dry sand surface the cave carver leaves whole over its tunnels (SAND_ROOFS). */
+    public static final int SAND_ROOF = 6;
+
+    /**
+     * The blocks the caves are kept out of under dry sand (SAND_ROOFS): the top {@link #SAND_ROOF} of every column whose
+     * surface is sand, and the whole of a dune over them. Asked by the mask on top of what it holds, so that a canyon, which is let through, is not kept out by
+     * it too. Null where the chunk has no such column.
+     */
+    private static int[] sandRoof(ChunkAccess chunk, int[] top, int[] dune) {
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SAND_ROOFS)) return null;
+        int[] from = new int[256];
+        boolean any = false;
+        net.minecraft.core.BlockPos.MutableBlockPos at = new net.minecraft.core.BlockPos.MutableBlockPos();
+        for (int k = 0; k < 256; k++) {
+            from[k] = Integer.MAX_VALUE;
+            if (top[k] < SEA_TOP || !chunk.getBlockState(at.set(k >> 4, top[k], k & 15)).is(net.minecraft.tags.BlockTags.SAND)) continue;
+            from[k] = top[k] - dune[k] - SAND_ROOF + 1;
+            // The roof ends on something firm: loose sand over a cave falls in at the first block touched.
+            for (int n = 0; n < SAND_ROOF && chunk.getBlockState(at.set(k >> 4, from[k], k & 15)).is(net.minecraft.tags.BlockTags.SAND); n++) from[k]--;
+            any = true;
+        }
+        return any ? from : null;
+    }
+
+    /** The lower of two chunks' roofs, column by column; the first where there is no second. */
+    static int[] lower(int[] a, int[] b) {
+        if (b == null) return a;
+        int[] out = new int[256];
+        for (int k = 0; k < 256; k++) out[k] = Math.min(a[k], b[k]);
+        return out;
+    }
+
+    /** The mask that keeps a carver out of each column from the height {@code from} gives it up; indexed as the fill's tops are. */
+    static net.minecraft.world.level.chunk.CarvingMask.Mask roofMask(int[] from) {
+        return (x, y, z) -> y >= from[(x & 15) * 16 + (z & 15)];
     }
 
     /**
@@ -459,13 +646,18 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
     /**
      * @param pool filled with the level the water or lava standing in the bottom of a rift's fissure stands up to,
      *             where there is any, {@link Integer#MIN_VALUE} elsewhere
+     * @param dune filled with how many blocks of the column are a dune's, over the ground's own top
+     * @param stands the ground the structures round the chunk ask for, null where there are none
      */
-    private ChunkAccess fill(ChunkAccess chunk, RandomState random, int[] top, float[] part, int[] pool) {
+    private ChunkAccess fill(ChunkAccess chunk, RandomState random, int[] top, float[] part, int[] pool, int[] dune,
+                             StructureGround stands) {
         long t0 = System.nanoTime();
         int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
         int minY = chunk.getMinBuildHeight(), maxY = chunk.getMaxBuildHeight() - 1;
         int lowest = Integer.MAX_VALUE, highest = Integer.MIN_VALUE;
         boolean[] lava = new boolean[256];
+        int changed = 0;
+        long fitNanos = 0;
         boolean rift = ReliefGround.tileAt(minX, minZ).rift();
         boolean levels = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FISSURE_LEVELS);
@@ -473,6 +665,20 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
             for (int dz = 0; dz < 16; dz++) {
                 int k = dx * 16 + dz;
                 double g = RiverDensity.cut(minX + dx, minZ + dz, ReliefGround.groundAt(minX + dx, minZ + dz));
+                double bare = Math.floor(g);
+                g += Dunes.over(minX + dx, minZ + dz, g);
+                if (stands != null) {
+                    long s0 = System.nanoTime();
+                    double fitted = stands.fit(minX + dx, minZ + dz, g);
+                    if (fitted != g) {
+                        // A dune cut into is a dune still, down to where its foot was; a bank by a house is none.
+                        if (Math.floor(g) <= bare) bare = Math.floor(fitted);
+                        g = fitted;
+                        changed++;
+                    }
+                    fitNanos += System.nanoTime() - s0;
+                }
+                dune[k] = Math.max(0, (int) (Math.floor(g) - bare));
                 int t = Math.max(minY, Math.min(maxY, (int) Math.floor(g)));
                 part[k] = (float) (g - Math.floor(g));
                 top[k] = t;
@@ -491,6 +697,7 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
                 highest = Math.max(highest, Math.max(Math.max(t, SEA_TOP), pool[k]));
             }
         }
+        if (stands != null) StructureGround.count(changed, fitNanos);
         NoiseGeneratorSettings s = generatorSettings().value();
         BlockState stone = s.defaultBlock(), water = s.defaultFluid();
         BlockState lavaState = Blocks.LAVA.defaultBlockState();
@@ -555,17 +762,18 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
      * a fifth of its time. The chunk is a region of its own here ({@link FillRegion}); the feature does nothing for a
      * chunk done this way, and does it all for one this could not do.
      */
-    private void geology(ChunkAccess chunk) {
+    private boolean geology(ChunkAccess chunk) {
         long t0 = System.nanoTime();
-        if (!com.jeladastudios.ftsgeology.config.GeyserConfig.GEOLOGY_AT_GENERATION.get()) return;
+        if (!com.jeladastudios.ftsgeology.config.GeyserConfig.GEOLOGY_AT_GENERATION.get()) return false;
         var server = net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
-        if (server == null) return;
+        if (server == null) return false;
         net.minecraft.server.level.ServerLevel level = server.overworld();
-        if (level == null || level.getChunkSource().getGenerator() != this) return;
+        if (level == null || level.getChunkSource().getGenerator() != this) return false;
         NoiseGeneratorSettings s = generatorSettings().value();
         com.jeladastudios.ftsgeology.worldgen.GeologyFeature.generate(
                 new FillRegion(level, chunk, s.defaultBlock(), s.defaultFluid()), chunk.getPos());
         GEOLOGY_NANOS.add(System.nanoTime() - t0);
+        return true;
     }
 
     private static final LongAdder GEOLOGY_NANOS = new LongAdder();
@@ -596,9 +804,10 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
     /**
      * Salt on a closed basin's playa ({@link Relief#salty}): its floor up to a block or two over the level it was filled
      * to, and the bed of the shallow lake standing on it, crusted white where the country is dry enough for the salt to
-     * stay. Wetter, a closed basin's floor stays mud and grass.
+     * stay. Wetter, a closed basin's floor stays mud and grass, and since DRY_SALT so does one in a biome that is no dry
+     * country's ({@link SaltPans}): the climate alone took a mangrove swamp for a desert.
      */
-    private static void salt(ChunkAccess chunk, int[] top) {
+    private void salt(ChunkAccess chunk, int[] top, net.minecraft.world.level.biome.Climate.Sampler sampler) {
         int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
         // Nearly every chunk lies in no closed basin: asked at its corners and middle first.
         boolean any = false;
@@ -609,12 +818,14 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
             }
         }
         if (!any) return;
+        boolean byBiome = SaltPans.byBiome();
         BlockState salt = com.jeladastudios.ftsgeology.registry.ModBlocks.SALT_CRUST.get().defaultBlockState();
         net.minecraft.core.BlockPos.MutableBlockPos at = new net.minecraft.core.BlockPos.MutableBlockPos();
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int x = minX + dx, z = minZ + dz, t = top[dx * 16 + dz];
                 if (!Relief.salty(x, z, t)) continue;
+                if (byBiome && !SaltPans.allowed(chunk.getNoiseBiome(x >> 2, t >> 2, z >> 2), getBiomeSource(), sampler, x, t, z)) continue;
                 at.set(x, t, z);
                 BlockState ground = chunk.getBlockState(at);
                 if (ground.isAir() || !ground.getFluidState().isEmpty()) continue;
@@ -623,6 +834,25 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
                 if (!over.isAir() && !over.getFluidState().is(net.minecraft.tags.FluidTags.WATER)) continue;
                 at.setY(t);
                 chunk.setBlockState(at, salt, false);
+            }
+        }
+    }
+
+    /**
+     * Shingle on a wide beach's sand near the water ({@link Beaches#shingle}): the top block of it gravel, in
+     * patches. Only a beach's own sand is taken.
+     */
+    private static void shingle(ChunkAccess chunk, int[] top, float[] part) {
+        if (!Beaches.on()) return;
+        int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
+        net.minecraft.core.BlockPos.MutableBlockPos at = new net.minecraft.core.BlockPos.MutableBlockPos();
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int x = minX + dx, z = minZ + dz, t = top[dx * 16 + dz];
+                if (!Beaches.shingle(x, z, t + part[dx * 16 + dz])) continue;
+                if (!chunk.getBlockState(at.set(x, t, z)).is(Blocks.SAND)) continue;
+                if (!com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.beach(chunk.getNoiseBiome(x >> 2, t >> 2, z >> 2))) continue;
+                chunk.setBlockState(at, Blocks.GRAVEL.defaultBlockState(), false);
             }
         }
     }
@@ -653,7 +883,9 @@ public final class ReliefChunkGenerator extends GeologyChunkGenerator {
 
     /** The same, and the counts started again: what the chunks made since the last asking cost (/geology debug cost). */
     public static String summaryAndReset() {
-        String s = summary();
+        // Alex's Caves' ground in its biomes, where any was laid (MOD_CAVE_BIOMES): told after the rest.
+        String s = summary() + CaveBiomeGround.summaryAndReset() + SurfaceSlabs.summaryAndReset() + com.jeladastudios.ftsgeology.worldgen.tree.BigTrees.summaryAndReset() + com.jeladastudios.ftsgeology.worldgen.tree.ForestFloor.summaryAndReset() + com.jeladastudios.ftsgeology.worldgen.plants.WildPlants.summaryAndReset() + "; " + Scree.summaryAndReset()
+                + VolcanicNecks.summaryAndReset() + StructureGround.summaryAndReset();
         CHUNKS.reset();
         NANOS.reset();
         SURFACE_NANOS.reset();

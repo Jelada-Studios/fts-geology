@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.lithology;
 
 import com.jeladastudios.ftsgeology.util.ValueNoise;
@@ -40,6 +41,32 @@ public record RiftFissureRule() implements SurfaceRules.RuleSource {
         return new Pass();
     }
 
+    /**
+     * What the crack shows at a column whose ground's top block is at {@code top}, as the chunks lay it: its basalt, or the
+     * rubble it is choked with; null where there is none. For the far view.
+     */
+    public static BlockState shown(int x, int top, int z) {
+        ReliefGround.Fissure f = ReliefGround.tileAt(x, z).rift() ? ReliefGround.fissureAt(x, z) : null;
+        return f == null ? null : f.plug() > 0.5 ? rubble(x, top, z) : wall(x, top, z);
+    }
+
+    /** A block of the crack's basalt, in soft streaks. */
+    private static BlockState wall(int x, int y, int z) {
+        double n = ValueNoise.noise(x + 311 + y * 17, z - 1201 - y * 5, 5.0);
+        return n > 0.5 ? SMOOTH : n < -0.55 ? BLACK : BASALT;
+    }
+
+    /**
+     * A block of the rubble: basalt, broken deepslate, smooth basalt and blackstone, mixed block by block as fallen
+     * rock lies, not in the basalt's soft streaks. Not tuff: the dirt, gravel and stone blobs laid after the surface
+     * take tuff for plain rock and wrote over a third of it.
+     */
+    private static BlockState rubble(int x, int y, int z) {
+        long h = com.jeladastudios.ftsgeology.util.SeedHash.mix(((long) x * 0x9E3779B1L) ^ ((long) y << 40) ^ ((long) z * 0x85EBCA77L));
+        double r = com.jeladastudios.ftsgeology.util.SeedHash.rand01(h);
+        return r < 0.4 ? BASALT : r < 0.7 ? COBBLED : r < 0.85 ? SMOOTH : BLACK;
+    }
+
     /** One chunk: each column decided the first time one of its blocks is asked about. */
     private static final class Pass implements SurfaceRules.SurfaceRule {
         /** 0 not yet looked at, 1 no fissure, 2 in or beside one. */
@@ -55,8 +82,7 @@ public record RiftFissureRule() implements SurfaceRules.RuleSource {
             if (kind[i] == 0) decide(i, x, z);
             if (kind[i] != 2 || y < base[i]) return null;
             if (y >= rubble[i]) return rubble(x, y, z);
-            double n = ValueNoise.noise(x + 311 + y * 17, z - 1201 - y * 5, 5.0);
-            return n > 0.5 ? SMOOTH : n < -0.55 ? BLACK : BASALT;
+            return wall(x, y, z);
         }
 
         private void decide(int i, int x, int z) {
@@ -73,17 +99,6 @@ public record RiftFissureRule() implements SurfaceRules.RuleSource {
             // The rubble fills what the crack would have been here, and a block under it, so no basalt shows between.
             rubble[i] = f.plug() > 0.5 ? top - (int) Math.round(f.plug()) : Integer.MAX_VALUE;
             kind[i] = 2;
-        }
-
-        /**
-         * A block of the rubble: basalt, broken deepslate, smooth basalt and blackstone, mixed block by block as fallen
-         * rock lies, not in the basalt's soft streaks. Not tuff: the dirt, gravel and stone blobs laid after the surface
-         * take tuff for plain rock and wrote over a third of it.
-         */
-        private static BlockState rubble(int x, int y, int z) {
-            long h = com.jeladastudios.ftsgeology.util.SeedHash.mix(((long) x * 0x9E3779B1L) ^ ((long) y << 40) ^ ((long) z * 0x85EBCA77L));
-            double r = com.jeladastudios.ftsgeology.util.SeedHash.rand01(h);
-            return r < 0.4 ? BASALT : r < 0.7 ? COBBLED : r < 0.85 ? SMOOTH : BLACK;
         }
     }
 }

@@ -1,9 +1,9 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.instrument;
 
 import com.jeladastudios.ftsgeology.advancement.GeologyTrigger;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.tectonics.FaultType;
-import com.jeladastudios.ftsgeology.tectonics.LandmarkFaults;
 import com.jeladastudios.ftsgeology.tectonics.PlateSample;
 import com.jeladastudios.ftsgeology.worldgen.OreOutcrops;
 import com.jeladastudios.ftsgeology.worldgen.relief.LargeForm;
@@ -96,7 +96,7 @@ public final class Panning {
     public static CompletableFuture<Outcome> swirl(ServerLevel level, BlockPos bed) {
         boolean placer = level.getBlockState(bed).is(ModBlocks.GOLD_GRAVEL.get());
         // The plates read here, where the level may be asked for its biomes; the bodies up the stream off the thread.
-        PlateSample s = LandmarkFaults.sample(level, bed.getX(), bed.getZ());
+        PlateSample s = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.plates(level, bed.getX(), bed.getZ());
         boolean belt;
         if (Relief.active()) belt = LargeForm.beltAt(Relief.seed(), Relief.params(), bed.getX(), bed.getZ()) > 0.4
                 || LargeForm.wornAt(Relief.seed(), Relief.params(), bed.getX(), bed.getZ()) > 0.4;

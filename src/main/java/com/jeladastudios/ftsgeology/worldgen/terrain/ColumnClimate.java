@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.terrain;
 
 import net.minecraft.core.QuartPos;
@@ -70,9 +71,25 @@ public final class ColumnClimate {
         return at(sampler, x, z, true);
     }
 
+    /**
+     * The same climate, asked for its temperature and humidity alone: the whole climate asks for the continentalness and
+     * the erosion too, which in the relief world are its own ground. For what asks at many columns (the big trees).
+     */
+    public static At warmth(Climate.Sampler sampler, int x, int z) {
+        int qx = QuartPos.fromBlock(x), qz = QuartPos.fromBlock(z);
+        var at = new net.minecraft.world.level.levelgen.DensityFunction.SinglePointContext(QuartPos.toBlock(qx), 0, QuartPos.toBlock(qz));
+        Climate.TargetPoint p = new Climate.TargetPoint(Climate.quantizeCoord((float) sampler.temperature().compute(at)),
+                Climate.quantizeCoord((float) sampler.humidity().compute(at)), 0, 0, 0, 0);
+        // The column's own warmth and wetness, as in at (OWN_CLIMATE).
+        return onSite(new At(com.jeladastudios.ftsgeology.worldgen.relief.ClimateDensity.warmth(sampler, p, qx, qz),
+                com.jeladastudios.ftsgeology.worldgen.relief.ClimateDensity.wetness(sampler, p, qx, qz)), x, z);
+    }
+
     private static At at(Climate.Sampler sampler, int x, int z, boolean overworld) {
-        Climate.TargetPoint p = sampler.sample(QuartPos.fromBlock(x), 0, QuartPos.fromBlock(z));
-        At a = new At(Climate.unquantizeCoord(p.temperature()), Climate.unquantizeCoord(p.humidity()));
+        int qx = QuartPos.fromBlock(x), qz = QuartPos.fromBlock(z);
+        // The column's own warmth and wetness, not what the list of biomes is asked with (OWN_CLIMATE).
+        At a = new At(com.jeladastudios.ftsgeology.worldgen.relief.ClimateDensity.warmthAt(sampler, qx, qz),
+                com.jeladastudios.ftsgeology.worldgen.relief.ClimateDensity.wetnessAt(sampler, qx, qz));
         return overworld ? onSite(a, x, z) : a;
     }
 
@@ -80,15 +97,20 @@ public final class ColumnClimate {
      * A column's climate with Yellowstone's drawn over it (YELLOWSTONE_CLIMATE): over the swell one temperature, its
      * floor's summer between the subalpine forest's and the tree line's, and a forest's humidity; off it as it was, the
      * edge between in proportion. So the belts, the snow and tree lines, the seasons' line and the soil all read one
-     * country there, as the biomes do. Every column's own, from the seed and its place.
+     * country there, as the biomes do. Every column's own, from the seed and its place. A lone massif's likewise
+     * (LONE_MASSIFS, ReliefMassifs.temperature): never colder over it than a cool temperate coast's.
      */
     static At onSite(At a, int x, int z) {
+        // Yellowstone's first, then a lone massif's floor over that, in the order the biomes (GeologyBiomeSource
+        // siteClimate) and the day's weather (today) take them, so all three read one temperature.
         double w = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.climateWeight(x, z);
-        if (w <= 0) return a;
-        double t = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.siteTemperature();
-        if (Double.isNaN(t)) return a;
-        return new At(Mth.lerp(w, a.temperature(), t),
-                Mth.lerp(w, a.humidity(), com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.SITE_HUMIDITY));
+        double t = w <= 0 ? Double.NaN : com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.siteTemperature();
+        if (!Double.isNaN(t))
+            a = new At(Mth.lerp(w, a.temperature(), t),
+                    Mth.lerp(w, a.humidity(), com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.SITE_HUMIDITY));
+        // A lone massif's own climate (LONE_MASSIFS): never colder than a cool temperate coast's over it.
+        double m = com.jeladastudios.ftsgeology.worldgen.relief.ReliefMassifs.temperature(x, z, a.temperature());
+        return m == a.temperature() ? a : new At(m, a.humidity());
     }
 
     private static boolean overworld(ServerLevel level) {
@@ -103,12 +125,13 @@ public final class ColumnClimate {
      */
     public static double today(ServerLevel level, net.minecraft.core.BlockPos pos, double warmth) {
         int qx = QuartPos.fromBlock(pos.getX()), qz = QuartPos.fromBlock(pos.getZ()), sea = level.getSeaLevel();
-        double t = level.getChunkSource().randomState().sampler().temperature().compute(
+        double t = com.jeladastudios.ftsgeology.worldgen.relief.ClimateDensity.warmthOf(level.getChunkSource().randomState().sampler().temperature()).compute(
                 new net.minecraft.world.level.levelgen.DensityFunction.SinglePointContext(QuartPos.toBlock(qx), 0, QuartPos.toBlock(qz)));
         double param = Climate.unquantizeCoord(Climate.quantizeCoord((float) t));
         // Over Yellowstone's swell its own climate, as at() has it (YELLOWSTONE_CLIMATE).
         if (overworld(level)) {
             param = com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.temperature(pos.getX(), pos.getZ(), param);
+            param = com.jeladastudios.ftsgeology.worldgen.relief.ReliefMassifs.temperature(pos.getX(), pos.getZ(), param);
         }
         At c = new At(param, 0);
         double seaC = c.yearAtSea() + c.swing() * warmth + AltitudeBelts.waver(pos.getX(), pos.getZ());

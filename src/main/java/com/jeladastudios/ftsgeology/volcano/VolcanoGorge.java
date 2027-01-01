@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.hydrology.RiverNetwork;
@@ -68,7 +69,7 @@ final class VolcanoGorge {
      * The cone's profile {@code target} at a column held down to the gorge of a river running near it; the profile as
      * it was where none does; {@link #CHANNEL} in the river's own channel.
      */
-    static int cap(VolcanoPlan.Ctx c, int gx, int gz, double dist, double ang, int target, int localGround) {
+    static int cap(VolcanoPlan.Ctx c, int gx, int gz, double dist, double ang, int target, double localGround) {
         return cap(shape(c, gx, gz, dist, ang), target, VolcanoEdifice.gullySmooth(c, gx, gz, localGround, dist, ang, target));
     }
 
@@ -312,12 +313,20 @@ final class VolcanoGorge {
         }
     }
 
+    /** For the stall report: how many are being worked out now. */
+    static int pending() {
+        return READING.size();
+    }
+
     private static Course read(VolcanoPlan.Ctx c) {
         // Every thread waits for the river squares it reads, so the course kept is every thread's.
         Course[] out = new Course[1];
         RiverNetwork.mayWait(() -> out[0] = readNow(c));
         return out[0];
     }
+
+    /** The most idle workers called to a course. */
+    private static final int HANDS = 12;
 
     private static Course readNow(VolcanoPlan.Ctx c) {
         int reach = VolcanoEdifice.coneReach(c) + PAST_FOOT;
@@ -333,7 +342,9 @@ final class VolcanoGorge {
             for (int j = 0; j < n; j++) {
                 int x = x0 + i * grid, z = z0 + j * grid;
                 RiverNetwork.At a = RiverNetwork.at(x, z);
-                if (a.distance() == Double.MAX_VALUE || a.lake() || a.sunk() || a.halfWidth() < CREEK_HALF) continue;
+                // Creek or river by the width the network laid (trendHalf): one whose width wanders across the line
+                // (RIVER_REACHES) is the one or the other all along its course.
+                if (a.distance() == Double.MAX_VALUE || a.lake() || a.sunk() || a.trendHalf() < CREEK_HALF) continue;
                 // The channel's middle, from the point: the way across to it is not known, so the point itself stands
                 // for it, off by its distance either way; the exact river is read near the water (valley).
                 if (a.distance() > a.halfWidth() + grid * 0.75) continue;
@@ -352,7 +363,9 @@ final class VolcanoGorge {
         java.util.Arrays.fill(side, Float.NaN);
         java.util.Arrays.fill(water, Float.NaN);
         int m = px.size();
-        for (int i = 0; i < n; i++) {
+        // Every point of the grid against every point of the channel, a second and more over a wide shield: by lines, with
+        // the idle workers.
+        new com.jeladastudios.ftsgeology.util.SharedLines<Void>(com.jeladastudios.ftsgeology.util.IdleHands.PLATES, n, i -> {
             for (int j = 0; j < n; j++) {
                 int x = x0 + i * grid, z = z0 + j * grid;
                 double best = Double.MAX_VALUE;
@@ -370,7 +383,7 @@ final class VolcanoGorge {
                 side[i * n + j] = (float) best;
                 water[i * n + j] = pw.getFloat(at);
             }
-        }
+        }).all(HANDS);
         return new Course(x0, z0, n, grid, fine, side, water);
     }
 
@@ -383,9 +396,10 @@ final class VolcanoGorge {
         if (dist <= VolcanoEdifice.craterEdge(c, ang) * SUMMIT_KEEP) return null;
         RiverNetwork.At a = RiverNetwork.at(gx, gz);
         double side = Double.NaN, water = Double.NaN, near = Double.NaN;
-        // A creek near (CREEK_GULLIES): its gully, with whatever valley of a river stands here too.
+        // A creek near (CREEK_GULLIES): its gully, with whatever valley of a river stands here too. Creek or river by
+        // the width the network laid (trendHalf), as the course reads it; the distance past its edge by its own width.
         double creekWater = Double.NaN, creekOver = Double.NaN;
-        if (a.distance() != Double.MAX_VALUE && !a.lake() && !a.sunk() && a.halfWidth() < CREEK_HALF
+        if (a.distance() != Double.MAX_VALUE && !a.lake() && !a.sunk() && a.trendHalf() < CREEK_HALF
                 && WorldgenRevision.has(WorldgenRevision.CREEK_GULLIES)) {
             double over = a.distance() - a.halfWidth();
             int w = (int) Math.floor(a.water());
@@ -394,7 +408,7 @@ final class VolcanoGorge {
                 creekOver = over;
             }
         }
-        if (a.distance() != Double.MAX_VALUE && !a.lake() && !a.sunk() && a.halfWidth() >= CREEK_HALF) {
+        if (a.distance() != Double.MAX_VALUE && !a.lake() && !a.sunk() && a.trendHalf() >= CREEK_HALF) {
             near = a.distance();
             int w = (int) Math.floor(a.water());
             if (w <= RIVER_SEA) return null;

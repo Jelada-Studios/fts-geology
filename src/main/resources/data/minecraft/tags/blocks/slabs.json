@@ -11,6 +11,18 @@
     "fts_geology:marble_slab",
     "fts_geology:quartzite_slab",
     "fts_geology:shale_slab",
-    "fts_geology:chert_slab"
+    "fts_geology:chert_slab",
+    "fts_geology:welded_tuff_slab",
+    "fts_geology:tuff_slab",
+    "fts_geology:terracotta_slab",
+    "fts_geology:orange_terracotta_slab",
+    "fts_geology:yellow_terracotta_slab",
+    "fts_geology:brown_terracotta_slab",
+    "fts_geology:red_terracotta_slab",
+    "fts_geology:white_terracotta_slab",
+    "fts_geology:light_gray_terracotta_slab",
+    "fts_geology:welded_tuff_brick_slab",
+    "fts_geology:sand_slab",
+    "fts_geology:red_sand_slab"
   ]
 }

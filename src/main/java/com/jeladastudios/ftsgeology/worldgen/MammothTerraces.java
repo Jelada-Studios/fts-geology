@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
@@ -5,6 +6,7 @@ import com.jeladastudios.ftsgeology.util.SeedHash;
 import com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround;
 import com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround;
 import com.jeladastudios.ftsgeology.worldgen.relief.Simplex;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
@@ -83,7 +85,7 @@ final class MammothTerraces {
                 int px = x0 + i, pz = z0 + j;
                 double d = Math.hypot(px - x, pz - z) / REACH;
                 if (d > 1) continue;
-                int g = TerrainProbe.groundY(level, px, pz);
+                int g = StepClear.bareY(level, px, pz);
                 if (g == Integer.MIN_VALUE) continue;
                 clearTrees(level, m, px, g, pz);
                 int h = step[i * 18 + j];
@@ -201,7 +203,7 @@ final class MammothTerraces {
         int[][] side = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
         for (int[] s : side) {
             int sx = px + s[0], sz = pz + s[1];
-            if (!level.hasChunk(sx >> 4, sz >> 4)) continue;
+            if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, sx, sz)) continue;
             BlockState b = level.getBlockState(m.set(sx, h, sz));
             if (b.getFluidState().isEmpty() && !b.isFaceSturdy(level, m, net.minecraft.core.Direction.UP)) return false;
         }
@@ -247,11 +249,14 @@ final class MammothTerraces {
 
     /** No tree stands on the hillside: the hot water killed them long ago. */
     private static void clearTrees(ServerLevel level, BlockPos.MutableBlockPos m, int px, int g, int pz) {
+        StepClear.off(level, px, g, pz);
         for (int y = g + 1; y < g + 30; y++) {
             BlockState t = level.getBlockState(m.set(px, y, pz));
             if (t.isAir()) continue;
             if (!TerrainProbe.isTreePart(t) && !TerrainProbe.isVegetation(t)) break;
-            level.setBlock(m, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(t));
+            int flags = com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(t);
+            level.setBlock(m, Blocks.AIR.defaultBlockState(), flags);
+            TerrainProbe.dropUnheldAbove(level, m, flags);
         }
     }
 

@@ -1,0 +1,8 @@
+{
+  "parent": "fts_geology:block/basalt_layer_height4",
+  "textures": {
+    "particle": "minecraft:block/blackstone",
+    "top": "minecraft:block/blackstone_top",
+    "side": "minecraft:block/blackstone"
+  }
+}

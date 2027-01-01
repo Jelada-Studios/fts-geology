@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas.world;
 
 import com.jeladastudios.ftsgeology.gas.GasConfig;
@@ -244,6 +245,21 @@ public class GasManager {
         return false;
     }
 
+    /** {@link #simulated(int, int)} at a block. */
+    public boolean simulated(BlockPos p) {
+        return simulated(p.getX(), p.getZ());
+    }
+
+    /**
+     * The air a fire beside {@code p} draws on: the cell itself where the gas is simulated; else a breath of plain air that
+     * is not kept, since nothing would fill the cell again behind the fire, and it went out with no player near. Null
+     * where there is no room for gas.
+     */
+    @Nullable
+    public GasMix airFor(BlockPos p, boolean simulated) {
+        return simulated ? getOrCreateCell(p) : GasMix.air(N0);
+    }
+
     /** A block changed here: the gas at it and beside it has somewhere new to go, or less room. */
     public void wakeAround(BlockPos p) {
         for (int i = -1; i < 6; i++) {
@@ -449,7 +465,7 @@ public class GasManager {
         }
         // A bore's mouth a gas field pours out of lights however thin the air makes the gas over it.
         for (BlockPos p : near) {
-            if (GasFields.isMouth(p) && flames.start(p)) return Spark.LIT;
+            if (GasFields.isMouth(level, p) && flames.start(p)) return Spark.LIT;
         }
         if (best == null) return Spark.NONE;
         double f = Combustion.fuelFraction(best);

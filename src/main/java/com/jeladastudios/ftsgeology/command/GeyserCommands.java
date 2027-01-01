@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.command;
 
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -119,10 +120,10 @@ public final class GeyserCommands {
                 if (mouthY == Integer.MIN_VALUE) {
                     source.sendSuccess(() -> Component.translatable(
                             "command.fts_geology.geyser_magnitude_s_placed_at_s_s_s_it_wi",
-                            magnitude, corePos.getX(), coreY, corePos.getZ()), true);
+                            magnitude, corePos.getX(), coreY, corePos.getZ()), false);
                 } else {
                     source.sendSuccess(() -> Component.translatable("command.fts_geology.geyser.spawn_with_mouth",
-                            magnitude, corePos.getX(), coreY, corePos.getZ(), mouthY), true);
+                            magnitude, corePos.getX(), coreY, corePos.getZ(), mouthY), false);
                 }
                 warnAboutNearbyGeyser(source, level, corePos);
                 return 1;

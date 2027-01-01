@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.blockentity;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -236,6 +237,14 @@ public class SeismographBlockEntity extends BlockEntity {
             com.jeladastudios.ftsgeology.instrument.StationNetwork.present(server, pos, com.jeladastudios.ftsgeology.instrument.StationNetwork.Kind.SEISMOGRAPH);
             com.jeladastudios.ftsgeology.instrument.StationNetwork.shown(server, pos, be.data(server));
         }
+        if (be.awaited.length > 0) {
+            // On their way as the drum was put away: taken up again, those the network still has on file.
+            java.util.Arrays.sort(be.awaited);
+            for (SeismicNetwork.Event e : SeismicNetwork.since(server.dimension(), be.awaited[0] - 1)) {
+                if (e.id() <= be.seen && java.util.Arrays.binarySearch(be.awaited, e.id()) >= 0) be.coming.add(e);
+            }
+            be.awaited = new long[0];
+        }
         for (SeismicNetwork.Event e : SeismicNetwork.since(server.dimension(), be.seen)) {
             be.seen = Math.max(be.seen, e.id());
             if (pArrives(pos, e) > now) be.coming.add(e);
@@ -254,6 +263,8 @@ public class SeismographBlockEntity extends BlockEntity {
      * broke, as if the drum knew it was coming; now only a station a little way off warns of the strong shaking.
      */
     private final List<SeismicNetwork.Event> coming = new ArrayList<>();
+    /** The ids of those as last saved, until the drum's first look after it is loaded. */
+    private long[] awaited = new long[0];
 
     /** When an event's P wave reaches a drum here. */
     private static long pArrives(BlockPos pos, SeismicNetwork.Event e) {
@@ -712,6 +723,9 @@ public class SeismographBlockEntity extends BlockEntity {
     protected void saveAdditional(CompoundTag tag) {
         super.saveAdditional(tag);
         tag.putLong("Seen", seen);
+        // One saved again before its first look keeps those it was loaded with.
+        long[] on = coming.isEmpty() ? awaited : coming.stream().mapToLong(SeismicNetwork.Event::id).toArray();
+        if (on.length > 0) tag.putLongArray("Coming", on);
         tag.putInt("Shake", shake);
         tag.putInt("Signal", signal);
         tag.putLong("WarnUntil", warnUntil);
@@ -747,6 +761,7 @@ public class SeismographBlockEntity extends BlockEntity {
     public void load(CompoundTag tag) {
         super.load(tag);
         seen = tag.contains("Seen") ? tag.getLong("Seen") : -1L;
+        awaited = tag.getLongArray("Coming");
         shake = tag.getInt("Shake");
         signal = tag.getInt("Signal");
         warnUntil = tag.getLong("WarnUntil");

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.registry;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -46,4 +47,8 @@ public final class ModDensityFunctions {
     /** The relief world's ground as the router reads it. See {@link com.jeladastudios.ftsgeology.worldgen.relief.ReliefDensity}. */
     public static final RegistryObject<Codec<? extends DensityFunction>> RELIEF =
             DENSITY_FUNCTIONS.register("relief", () -> com.jeladastudios.ftsgeology.worldgen.relief.ReliefDensity.CODEC.codec());
+
+    /** The relief world's climate noises at its own biome size and temperature. See {@link com.jeladastudios.ftsgeology.worldgen.relief.ClimateDensity}. */
+    public static final RegistryObject<Codec<? extends DensityFunction>> RELIEF_CLIMATE =
+            DENSITY_FUNCTIONS.register("relief_climate", () -> com.jeladastudios.ftsgeology.worldgen.relief.ClimateDensity.CODEC.codec());
 }

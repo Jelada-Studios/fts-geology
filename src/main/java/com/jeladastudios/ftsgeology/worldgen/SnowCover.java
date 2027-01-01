@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
@@ -91,18 +92,19 @@ public final class SnowCover {
                 int line = climate ? here.snowLine(x, z, level.getSeaLevel()) : fixed;
                 if (g < line - TONGUE) continue;
                 boolean named = mountain != null && mountain.share(x, z) >= GLACIER_FROM;
-                boolean iced = named || glaciers && here.humidity() >= GLACIER_WET;
+                boolean iced = named || glaciers && wetEnough(here);
                 if (g < line) {
                     if (iced) tongue(level, at, x, z, g, around(level, top, dx, dz, x, z, true), glaciers ? line : Integer.MIN_VALUE);
                     continue;
                 }
                 BlockState ground = level.getBlockState(at.set(x, g, z));
                 if (!natural(ground)) continue;
-                if (!level.getBiome(at.set(x, g + 1, z)).value().coldEnoughToSnow(at)) continue;
+                // A channel's climate river is read as the preset's (CLIMATE_RIVERS): its banks keep the look they have without it.
+                if (!com.jeladastudios.ftsgeology.worldgen.terrain.GeologyBiomeSource.coldOf(level, level.getBiome(at.set(x, g + 1, z))).value().coldEnoughToSnow(at)) continue;
                 // A volcano's country keeps the belts' snow line (relief world, see thawVolcanoes).
                 if (relief && level.getBiome(at).is(VOLCANIC)) {
                     if (corners == null) corners = ColumnClimate.corners(level.getLevel(), cp.getMinBlockX(), cp.getMinBlockZ());
-                    if (g + 1 < ColumnClimate.blend(corners, dx, dz).snowLine(x, z, level.getSeaLevel())) continue;
+                    if (g + 1 < volcanoLine(ColumnClimate.blend(corners, dx, dz), x, z, level.getSeaLevel())) continue;
                 }
                 COLUMNS.increment();
                 int[] n = around(level, top, dx, dz, x, z, sharp);
@@ -222,6 +224,11 @@ public final class SnowCover {
     private static final double GLACIER_WET = -0.25;
     private static final int GLACIER_BOWL = 2;
 
+    /** Whether a column's climate is wet enough for the snow over its snow line to feed glaciers (ALL_GLACIERS). */
+    public static boolean wetEnough(ColumnClimate.At climate) {
+        return climate.humidity() >= GLACIER_WET;
+    }
+
     /**
      * A column's ground and its four neighbours' (east, west, south, north), for its steepness. Inside the chunk the
      * tops as they stand; at its edge the neighbour over the edge was the one inside counted twice, and every chunk's
@@ -310,6 +317,23 @@ public final class SnowCover {
     }
 
     /**
+     * The height the snow of a volcano's country begins at over a column, for the chunks and the far view alike: the
+     * belts' snow line, and since SNOW_BELTS frayed from block to block. The line itself wavers over tens of blocks only.
+     * On the ranges the belts' own ground breaks it up; an even cone's snow ended on it in one ruled edge.
+     */
+    public static int volcanoLine(ColumnClimate.At climate, int x, int z, int sea) {
+        int line = climate.snowLine(x, z, sea);
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SNOW_BELTS) ? line + fray(x, z) : line;
+    }
+
+    /** How far the snow's edge on a volcano lies over or under its line at a column, blocks: tongues, and single columns off them. */
+    static int fray(int x, int z) {
+        return (int) Math.round(9.0 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(x + 1613, z - 907, 9.0)
+                + 5.0 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(x - 409, z + 2221, 3.0));
+    }
+
+    /**
      * The relief world's volcanic country free of snow under the snow line (relief world). Its biome is a cold one, which
      * vanilla's cooling with height snowed over from a few hundred blocks up, the belts' snow line far over it: a
      * volcano's whole flank lay white, and none of its lava, ash or cinder showed. Under the line that the belts round
@@ -318,15 +342,20 @@ public final class SnowCover {
     private static void thawVolcanoes(WorldGenLevel level, ChunkPos cp) {
         ColumnClimate.At[] corners = null;
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        // The game's blurred question reaches over the chunk's edge, where the volcano's biomes may not be painted yet:
+        // from EDGE_THAW on the chunk's own painted cell counts as well.
+        boolean own = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.EDGE_THAW);
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
                 int x = cp.getMinBlockX() + dx, z = cp.getMinBlockZ() + dz;
                 int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
                 BlockState top = level.getBlockState(at.set(x, y, z));
                 if (!top.is(Blocks.SNOW)) continue;
-                if (!level.getBiome(at).is(VOLCANIC)) continue;
+                if (!level.getBiome(at).is(VOLCANIC)
+                        && !(own && paintedBare(level, at))) continue;
                 if (corners == null) corners = ColumnClimate.corners(level.getLevel(), cp.getMinBlockX(), cp.getMinBlockZ());
-                if (y >= ColumnClimate.blend(corners, dx, dz).snowLine(x, z, level.getSeaLevel())) continue;
+                if (y >= volcanoLine(ColumnClimate.blend(corners, dx, dz), x, z, level.getSeaLevel())) continue;
                 level.setBlock(at, Blocks.AIR.defaultBlockState(), FLAGS);
                 BlockState under = level.getBlockState(at.set(x, y - 1, z));
                 if (under.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.SNOWY)) {
@@ -335,6 +364,20 @@ public final class SnowCover {
                 THAWED.increment();
             }
         }
+    }
+
+    /**
+     * Whether a snowed-over column's own cell carries a biome a volcano painted there (VolcanoGround) that is bare of
+     * snow under its line, the snow having come of a cell beside it that is not painted. A border between two of the
+     * world's own biomes, neither of them painted, keeps its snow.
+     */
+    private static boolean paintedBare(WorldGenLevel level, BlockPos at) {
+        int qx = at.getX() >> 2, qy = at.getY() >> 2, qz = at.getZ() >> 2;
+        net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> cell = level.getNoiseBiome(qx, qy, qz);
+        if (cell.is(VOLCANIC)) return true;
+        if (level.getBiome(at) == cell || cell.value().coldEnoughToSnow(at)) return false;
+        var chunks = level.getLevel().getChunkSource();
+        return chunks.getGenerator().getBiomeSource().getNoiseBiome(qx, qy, qz, chunks.randomState().sampler()) != cell;
     }
 
     /** Ground snow may lie on: rock, soil and gravel the world made, not water, ice, wood or anything built. */

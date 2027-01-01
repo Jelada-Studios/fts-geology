@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,8 @@ class WorldSettingsStepsTest {
         inside(WorldSettingsSteps.SMALL_QUAKE_RATE, 0.0, 50.0);
         inside(WorldSettingsSteps.FELT_FLOOR, 1.0, 3.0);
         inside(WorldSettingsSteps.PLINIAN_PERCENT, 0.0, 100.0);
+        inside(WorldSettingsSteps.FLANK_PERCENT, 0.0, 100.0);
+        inside(WorldSettingsSteps.LAVA_REACH, 0.0, 10000.0);
         inside(WorldSettingsSteps.DORMANT_MINUTES, 200 / 1200.0, 720000 / 1200.0);
         for (double m : WorldSettingsSteps.DORMANT_MINUTES) {
             int t = WorldSettingsSteps.ticks(m);
@@ -36,8 +39,8 @@ class WorldSettingsStepsTest {
     void theDefaultsAreSteps() {
         double[][] ladders = {WorldSettingsSteps.QUAKE_DAYS, WorldSettingsSteps.SMALL_QUAKE_RATE,
                 WorldSettingsSteps.FELT_FLOOR, WorldSettingsSteps.DORMANT_MINUTES, WorldSettingsSteps.DORMANT_MINUTES,
-                WorldSettingsSteps.PLINIAN_PERCENT};
-        double[] defaults = {16, 0.5, 2.5, 10, 30, 8};
+                WorldSettingsSteps.PLINIAN_PERCENT, WorldSettingsSteps.LAVA_REACH, WorldSettingsSteps.FLANK_PERCENT};
+        double[] defaults = {16, 0.5, 2.5, 10, 30, 8, 0, 50};
         for (int i = 0; i < ladders.length; i++) {
             int at = WorldSettingsSteps.nearest(ladders[i], defaults[i]);
             assertEquals(defaults[i], ladders[i][at], 1e-9);

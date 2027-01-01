@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.config.ClientConfig;
@@ -83,17 +84,57 @@ public final class ClientConfigScreen extends Screen {
             eruptions(x, y, w, h, gap);
             return;
         }
-        y = toggle(ClientConfig.RIVER_FOAM, "riverFoam", x, y, w, h) + gap;
-        y = toggle(ClientConfig.RIVER_FOAM_SHEET, "riverFoamSheet", x, y, w, h) + gap;
-        y = toggle(ClientConfig.RIVER_DEBRIS, "riverDebris", x, y, w, h) + gap + 8;
-        // Storm clouds and the screen shake share a row, so the page keeps its height.
-        toggle(ClientConfig.STORM_CLOUDS, "stormClouds", x, y, 152, h);
-        slider("screenShake", x + 158, y, 152, (int) Math.round(ClientConfig.SCREEN_SHAKE.get() * 100), 100, "%", v -> {
+        toggle(ClientConfig.RIVER_FOAM, "riverFoam", x, y, 152, h);
+        // The leaves share the foam's row, so the page keeps its height. With seasons the season decides: greyed out.
+        String leafKey = PREFIX + "leafColour";
+        CycleButton<ClientConfig.LeafColour> leaves = CycleButton.<ClientConfig.LeafColour>builder(colour ->
+                        Component.translatable(leafKey + "." + colour.name().toLowerCase(Locale.ROOT)))
+                .withValues(ClientConfig.LeafColour.values())
+                .withInitialValue(ClientConfig.LEAF_COLOUR.get())
+                .withTooltip(colour -> Tooltip.create(Component.translatable(leafKey + ".tooltip")))
+                .create(x + 158, y, 152, h, Component.translatable(leafKey), (button, colour) -> {
+                    ClientConfig.LEAF_COLOUR.set(colour);
+                    ClientConfig.SPEC.save();
+                });
+        leaves.active = !com.jeladastudios.ftsgeology.compat.SereneSeasons.active();
+        addRenderableWidget(leaves);
+        y += gap;
+        toggle(ClientConfig.RIVER_FOAM_SHEET, "riverFoamSheet", x, y, 152, h);
+        // The valleys' morning fog in the same row, so the page keeps its height.
+        String fogKey = PREFIX + "morningFog";
+        addRenderableWidget(CycleButton.<ClientConfig.MorningFog>builder(fog ->
+                        Component.translatable(fogKey + "." + fog.name().toLowerCase(Locale.ROOT)))
+                .withValues(ClientConfig.MorningFog.values())
+                .withInitialValue(ClientConfig.MORNING_FOG.get())
+                .withTooltip(fog -> Tooltip.create(Component.translatable(fogKey + ".tooltip")))
+                .create(x + 158, y, 152, h, Component.translatable(fogKey), (button, fog) -> {
+                    ClientConfig.MORNING_FOG.set(fog);
+                    ClientConfig.SPEC.save();
+                }));
+        y += gap;
+        // The mist at the falls shares the leaves' and twigs' row.
+        toggle(ClientConfig.RIVER_DEBRIS, "riverDebris", x, y, 152, h);
+        String mistKey = PREFIX + "waterfallMist";
+        addRenderableWidget(CycleButton.<ClientConfig.WaterfallMist>builder(mist ->
+                        Component.translatable(mistKey + "." + mist.name().toLowerCase(Locale.ROOT)))
+                .withValues(ClientConfig.WaterfallMist.values())
+                .withInitialValue(ClientConfig.WATERFALL_MIST.get())
+                .withTooltip(mist -> Tooltip.create(Component.translatable(mistKey + ".tooltip")))
+                .create(x + 158, y, 152, h, Component.translatable(mistKey), (button, mist) -> {
+                    ClientConfig.WATERFALL_MIST.set(mist);
+                    ClientConfig.SPEC.save();
+                }));
+        y += gap + 8;
+        // Two to a row, so the page keeps its height: what quakes and eruptions do to the player's screen, the shake and
+        // their lines (hazardMessages), then the sky's two.
+        slider("screenShake", x, y, 152, (int) Math.round(ClientConfig.SCREEN_SHAKE.get() * 100), 100, "%", v -> {
             ClientConfig.SCREEN_SHAKE.set(v / 100.0);
             ClientConfig.SPEC.save();
         });
+        toggle(ClientConfig.HAZARD_MESSAGES, "hazardMessages", x + 158, y, 152, h);
         y += gap;
-        y = toggle(ClientConfig.SHADER_OVERCAST, "shaderOvercast", x, y, w, h) + gap + 8;
+        toggle(ClientConfig.STORM_CLOUDS, "stormClouds", x, y, 152, h);
+        y = toggle(ClientConfig.SHADER_OVERCAST, "shaderOvercast", x + 158, y, 152, h) + gap + 8;
         // The three pages in one row, as the eruption page's ready settings are: a row of its own for the world's
         // settings put Done under the foot of a screen 240 high (it stood at height / 6 + 204).
         addRenderableWidget(Button.builder(Component.translatable(PREFIX + "eruptions"),
@@ -130,6 +171,7 @@ public final class ClientConfigScreen extends Screen {
                         ClientConfig.ERUPTION_CLOUD_QUALITY.set(preset.quality);
                         ClientConfig.ERUPTION_CLOUD_BUDGET.set(preset.budget);
                         ClientConfig.ERUPTION_DETAIL_DISTANCE.set(preset.detail);
+                        ClientConfig.ERUPTION_PRECURSOR.set(preset.precursor);
                         ClientConfig.SPEC.save();
                         rebuildWidgets();
                     })
@@ -138,15 +180,30 @@ public final class ClientConfigScreen extends Screen {
             addRenderableWidget(button);
         }
         y += gap + 8;
-        y = toggle(ClientConfig.ERUPTION_CLOUDS, "eruptionClouds", x, y, w, h) + gap;
+        // The cloud and what rises before a great eruption side by side: a row more put Done under the foot of a
+        // screen 240 high.
+        int half = (w - 4) / 2;
+        toggle(ClientConfig.ERUPTION_CLOUDS, "eruptionClouds", x, y, half, h);
+        y = toggle(ClientConfig.ERUPTION_PRECURSOR, "eruptionPrecursor", x + w - half, y, half, h) + gap;
+        // The small eruptions' look and the steam where lava meets water share a row too (round 395).
         String smallKey = PREFIX + "smallEruptions";
         addRenderableWidget(CycleButton.<Boolean>builder(cloud ->
                         Component.translatable(smallKey + (cloud ? ".cloud" : ".particles")))
                 .withValues(Boolean.FALSE, Boolean.TRUE)
                 .withInitialValue(ClientConfig.SMALL_ERUPTION_CLOUDS.get())
                 .withTooltip(cloud -> Tooltip.create(Component.translatable(smallKey + ".tooltip")))
-                .create(x, y, w, h, Component.translatable(smallKey), (button, cloud) -> {
+                .create(x, y, half, h, Component.translatable(smallKey), (button, cloud) -> {
                     ClientConfig.SMALL_ERUPTION_CLOUDS.set(cloud);
+                    ClientConfig.SPEC.save();
+                }));
+        String steamKey = PREFIX + "lavaSteam";
+        addRenderableWidget(CycleButton.<ClientConfig.LavaSteam>builder(steam ->
+                        Component.translatable(steamKey + "." + steam.name().toLowerCase(Locale.ROOT)))
+                .withValues(ClientConfig.LavaSteam.values())
+                .withInitialValue(ClientConfig.LAVA_STEAM.get())
+                .withTooltip(steam -> Tooltip.create(Component.translatable(steamKey + ".tooltip")))
+                .create(x + w - half, y, half, h, Component.translatable(steamKey), (button, steam) -> {
+                    ClientConfig.LAVA_STEAM.set(steam);
                     ClientConfig.SPEC.save();
                 }));
         y += gap;
@@ -156,10 +213,12 @@ public final class ClientConfigScreen extends Screen {
                 .withValues(ClientConfig.CloudQuality.values())
                 .withInitialValue(ClientConfig.ERUPTION_CLOUD_QUALITY.get())
                 .withTooltip(quality -> Tooltip.create(Component.translatable(qualityKey + ".tooltip")))
-                .create(x, y, w, h, Component.translatable(qualityKey), (button, quality) -> {
+                .create(x, y, half, h, Component.translatable(qualityKey), (button, quality) -> {
                     ClientConfig.ERUPTION_CLOUD_QUALITY.set(quality);
                     ClientConfig.SPEC.save();
                 }));
+        // The evenings after a great one, in the same row.
+        toggle(ClientConfig.RED_SUNSETS, "redSunsets", x + w - half, y, half, h);
         y += gap;
         slider("eruptionCloudBudget", x, y, w, ClientConfig.ERUPTION_CLOUD_BUDGET.get(), 20, " ms", v -> {
             ClientConfig.ERUPTION_CLOUD_BUDGET.set(v);

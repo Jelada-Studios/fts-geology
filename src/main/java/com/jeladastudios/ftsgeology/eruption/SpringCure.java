@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.eruption;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -140,7 +141,8 @@ public final class SpringCure {
     }
 
     private static Water kind(BlockState s) {
-        if (s.is(ModBlocks.SINTER.get()) || s.is(ModBlocks.SINTER_CRUST.get()) || s.is(ModBlocks.SINTER_SLAB.get())
+        if (s.is(ModBlocks.SINTER.get()) || s.is(ModBlocks.SINTER_CRUST.get()) 
+                || com.jeladastudios.ftsgeology.worldgen.relief.LiftedSteps.isGround(s)
                 || s.is(ModBlocks.GEYSER_NOZZLE.get()) || s.is(ModBlocks.MICROBIAL_MAT_ORANGE.get())
                 || s.is(ModBlocks.MICROBIAL_MAT_YELLOW.get()) || s.is(ModBlocks.MICROBIAL_MAT_BROWN.get())
                 || s.is(ModBlocks.MICROBIAL_MAT_GREEN.get())) return Water.SINTER;

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.relief;
 
 import com.jeladastudios.ftsgeology.hydrology.DrainageLattice;
@@ -93,12 +94,19 @@ final class ReliefBasins {
     private static volatile long forSeed = Long.MIN_VALUE;
     /** The hollows found so far, by the node that owns each. */
     private static final ConcurrentHashMap<Long, Basin> BASINS = new ConcurrentHashMap<>();
-    /** How much each node of the lattice asked about so far is raised, in blocks. */
-    private static final ConcurrentHashMap<Long, Double> LIFTS = new ConcurrentHashMap<>();
+    /** The most of them kept: past that they are found again as they are asked for. */
+    private static final int BASINS_KEPT = 4096;
+    /**
+     * How much each node of the lattice asked about lately is raised, in blocks, sixteen by sixteen nodes together, NaN
+     * where not worked out yet: every read of the broad shape asks for four of them.
+     */
+    private static final com.jeladastudios.ftsgeology.util.SetCache<double[]> LIFTS =
+            new com.jeladastudios.ftsgeology.util.SetCache<>(10);
+    private static final int LIFT_SHIFT = 4, LIFT_SIDE = 1 << LIFT_SHIFT, LIFT_MASK = LIFT_SIDE - 1;
 
     /**
-     * A node's key as the two maps above keep it: mixed one to one. A node's own key hashes to its two indices'
-     * exclusive or, the same for every node along a diagonal, and the maps' bins grew into trees the generator's
+     * A node's key as the map of hollows keeps it: mixed one to one. A node's own key hashes to its two indices'
+     * exclusive or, the same for every node along a diagonal, and the map's bins grew into trees the generator's
      * workers queued on, a tenth of their time in a wide country of hollows.
      */
     private static long spread(long k) {
@@ -112,6 +120,7 @@ final class ReliefBasins {
         }
         BASINS.clear();
         LIFTS.clear();
+        PLAINS.clear();
     }
 
     private static DrainageLattice lattice() {
@@ -120,10 +129,11 @@ final class ReliefBasins {
         if (l != null && forSeed == seed) return l;
         synchronized (ReliefBasins.class) {
             if (lattice == null || forSeed != seed) {
-                lattice = new DrainageLattice(BROAD, seed ^ 0xB45171L, CELL, ReliefGround.SEA - 2, 16384, 16000);
+                lattice = new DrainageLattice(BROAD, seed ^ 0xB45171L, CELL, ReliefGround.SEA - 2, 16384, 16000).under(com.jeladastudios.ftsgeology.util.IdleHands.HOLLOWS);
                 forSeed = seed;
                 BASINS.clear();
                 LIFTS.clear();
+                PLAINS.clear();
             }
             return lattice;
         }
@@ -147,6 +157,80 @@ final class ReliefBasins {
      */
     static double filled(int x, int z, double base) {
         if (RAW.get()[0]) return base;
+        double lift = lift(x, z);
+        return base + (lift + FillEdges.shift(x, z, lift, ReliefGround.blocks(base))) * ReliefGround.METRES_PER_BLOCK;
+    }
+
+    /** The fill and the filled ground at the nodes, as the outline of a plain asks them ({@link FillEdges}). */
+    private static final FillEdges.Nodes NODES = new FillEdges.Nodes() {
+        @Override
+        public double fill(int i, int j) {
+            return liftAt(i, j);
+        }
+
+        @Override
+        public double top(int i, int j) {
+            return liftAt(i, j) + lattice().g(DrainageLattice.key(i, j));
+        }
+
+        @Override
+        public double neck(int i, int j) {
+            return ReliefValleys.neck((i + 0.5) * CELL, (j + 0.5) * CELL);
+        }
+    };
+
+    /** What the outline asks of each node ({@link FillEdges#node}), kept as {@link #LIFTS} are: four numbers a node. */
+    private static final com.jeladastudios.ftsgeology.util.SetCache<double[]> PLAINS =
+            new com.jeladastudios.ftsgeology.util.SetCache<>(10);
+
+    /** How much a node is raised, in blocks, off the table. */
+    private static double liftAt(int i, int j) {
+        double[] lifts = lifts(i >> LIFT_SHIFT, j >> LIFT_SHIFT);
+        int at = (i & LIFT_MASK) * LIFT_SIDE + (j & LIFT_MASK);
+        double up = lifts[at];
+        if (Double.isNaN(up)) lifts[at] = up = lift(lattice(), DrainageLattice.key(i, j));
+        return up;
+    }
+
+    /** The outline's numbers of a node: where in the array handed back they stand is {@link #plainAt}. */
+    private static double[] plains(int i, int j) {
+        long key = DrainageLattice.key(i >> LIFT_SHIFT, j >> LIFT_SHIFT);
+        double[] p = PLAINS.get(key);
+        if (p == null) {
+            p = new double[4 * LIFT_SIDE * LIFT_SIDE];
+            java.util.Arrays.fill(p, Double.NaN);
+            PLAINS.put(key, p);
+        }
+        int at = plainAt(i, j);
+        // Two threads may both work a node out: each comes to the same four.
+        if (Double.isNaN(p[at]) || Double.isNaN(p[at + 1]) || Double.isNaN(p[at + 2])
+                || Double.isNaN(p[at + 3])) FillEdges.node(NODES, i, j, p, at);
+        return p;
+    }
+
+    private static int plainAt(int i, int j) {
+        return 4 * ((i & LIFT_MASK) * LIFT_SIDE + (j & LIFT_MASK));
+    }
+
+    /** The outline's four numbers at a column ({@link FillEdges#read}); false where no plain ends near. */
+    static boolean edge(double x, double z, double[] out) {
+        return FillEdges.read(KEPT, x, z, out);
+    }
+
+    private static final FillEdges.Kept KEPT = new FillEdges.Kept() {
+        @Override
+        public double[] of(int i, int j) {
+            return plains(i, j);
+        }
+
+        @Override
+        public int at(int i, int j) {
+            return plainAt(i, j);
+        }
+    };
+
+    /** How much the fill raises the ground at a place, in blocks: 0 where no hollow was filled. */
+    static double lift(double x, double z) {
         DrainageLattice l = lattice();
         // Raised by as much as the lattice's own nodes round the column are, read between them. Filled up to a level
         // instead, the fill stood over the ground round the hollow's edge in steps along the lattice's cells, or, let
@@ -155,19 +239,42 @@ final class ReliefBasins {
         int i0 = (int) Math.floor(fx), j0 = (int) Math.floor(fz);
         double tx = fx - i0, tz = fz - j0;
         double lift = 0;
+        double[] lifts = null;
+        int li = 0, lj = 0;
         for (int a = 0; a <= 1; a++) {
             for (int b = 0; b <= 1; b++) {
                 double w = (a == 0 ? 1 - tx : tx) * (b == 0 ? 1 - tz : tz);
-                if (w > 0) lift += w * lift(l, DrainageLattice.key(i0 + a, j0 + b));
+                if (!(w > 0)) continue;
+                int i = i0 + a, j = j0 + b;
+                if (lifts == null || i >> LIFT_SHIFT != li || j >> LIFT_SHIFT != lj) {
+                    li = i >> LIFT_SHIFT;
+                    lj = j >> LIFT_SHIFT;
+                    lifts = lifts(li, lj);
+                }
+                // Two threads may both work a node out: each comes to the same.
+                int at = (i & LIFT_MASK) * LIFT_SIDE + (j & LIFT_MASK);
+                double up = lifts[at];
+                if (Double.isNaN(up)) lifts[at] = up = lift(l, DrainageLattice.key(i, j));
+                lift += w * up;
             }
         }
-        return base + lift * ReliefGround.METRES_PER_BLOCK;
+        return lift;
+    }
+
+    /** The nodes' rises kept together at this place of the lattice, made empty where they are not. */
+    private static double[] lifts(int li, int lj) {
+        long key = DrainageLattice.key(li, lj);
+        double[] lifts = LIFTS.get(key);
+        if (lifts == null) {
+            lifts = new double[LIFT_SIDE * LIFT_SIDE];
+            java.util.Arrays.fill(lifts, Double.NaN);
+            LIFTS.put(key, lifts);
+        }
+        return lifts;
     }
 
     /** How much a node of the lattice is raised, in blocks: the most any filled hollow near it raises it. */
     private static double lift(DrainageLattice l, long k) {
-        Double known = LIFTS.get(spread(k));
-        if (known != null) return known;
         double most = 0;
         int i = DrainageLattice.ki(k), j = DrainageLattice.kj(k);
         java.util.Set<Basin> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
@@ -179,7 +286,6 @@ final class ReliefBasins {
                 if (b != null && seen.add(b)) most = Math.max(most, b.lifts.get(k));
             }
         }
-        LIFTS.putIfAbsent(spread(k), most);
         return most;
     }
 
@@ -202,12 +308,26 @@ final class ReliefBasins {
     private static Basin basin(DrainageLattice l, long k) {
         DrainageLattice.Lake lake = l.lakeOf(k);
         if (lake == null) return null;
-        return BASINS.computeIfAbsent(spread(lake.owner), s -> {
-            boolean closed = closed(l, lake);
-            if (kept(l, lake.owner)) return new Basin(NONE, closed, Double.NaN);
-            double brim = brim(l, lake, closed);
-            return new Basin(fill(l, lake, closed, brim), closed, closed ? brim : Double.NaN);
-        });
+        if (BASINS.size() > BASINS_KEPT) BASINS.clear();
+        long key = spread(lake.owner);
+        Basin hit = BASINS.get(key);
+        // Not worked out inside the map: two dozen threads stood locked behind one wide hollow, and none could help with
+        // the ground it asks for.
+        return hit != null ? hit : l.sharedOver(MAKING, key, () -> BASINS.get(key), b -> BASINS.put(key, b), () -> make(l, lake));
+    }
+
+    private static final ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<Basin>> MAKING = new ConcurrentHashMap<>();
+
+    /** For the stall report: how many are being worked out now. */
+    static int pending() {
+        return MAKING.size();
+    }
+
+    private static Basin make(DrainageLattice l, DrainageLattice.Lake lake) {
+        boolean closed = closed(l, lake);
+        if (kept(l, lake.owner)) return new Basin(NONE, closed, Double.NaN);
+        double brim = brim(l, lake, closed);
+        return new Basin(fill(l, lake, closed, brim), closed, closed ? brim : Double.NaN);
     }
 
     /** The level a hollow is filled to at its outlet, or at a closed basin's lowest point, in blocks. */
@@ -269,6 +389,28 @@ final class ReliefBasins {
             }
         }
         return false;
+    }
+
+    /**
+     * The level of the lake a hollow keeps open round a column, in blocks: the highest of the lattice's four nodes round
+     * it that lie under one, or NaN where none does. Read off the broad shape, before any river or volcano: for what is
+     * sited before the rivers are traced.
+     */
+    static double lakeAt(int x, int z) {
+        DrainageLattice l = lattice();
+        int i0 = (int) Math.floor(x / CELL - 0.5), j0 = (int) Math.floor(z / CELL - 0.5);
+        double best = Double.NaN;
+        for (int a = 0; a <= 1; a++) {
+            for (int b = 0; b <= 1; b++) {
+                long n = DrainageLattice.key(i0 + a, j0 + b);
+                if (!fillable(l, n)) continue;
+                Basin basin = basin(l, n);
+                if (basin == null || basin.closed || basin.lifts != NONE) continue;
+                double level = l.fill(n);
+                if (!(level <= best)) best = level;
+            }
+        }
+        return best;
     }
 
     /**

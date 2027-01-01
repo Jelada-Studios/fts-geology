@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -30,6 +31,15 @@ public final class ClientShake {
     /** The roll given to the camera this frame, degrees: for drawing that builds its own view of the sky. */
     private static float lastRoll;
 
+    /**
+     * Whether the shake running now is the ground's, sent by the server (ShakePacket: a quake's waves, a volcano's
+     * tremor, and the jolts the server sends for a bomb landing near or a Vulcanian burst): a player flying or gliding on
+     * an elytra ({@link com.jeladastudios.ftsgeology.quake.Aloft}) is off the ground and does not see it, from the moment
+     * they take off. A shake made here on the client (a blast's jolt in VolcanoSigns, a caldera bomb's landing) is seen
+     * aloft as well.
+     */
+    private static boolean ground;
+
     /** Game time the last instruction arrived, so two in one tick can be told from two in a row. */
     private static long lastAt = Long.MIN_VALUE;
 
@@ -43,17 +53,32 @@ public final class ClientShake {
     }
 
     public static void add(float newIntensity, int ticks, float newSpeed) {
+        add(newIntensity, ticks, newSpeed, false);
+    }
+
+    /** The ground's shaking, from the server (ShakePacket): not seen by a player aloft (see {@link #ground}). */
+    public static void addGround(float newIntensity, int ticks, float newSpeed) {
+        if (com.jeladastudios.ftsgeology.quake.Aloft.of(Minecraft.getInstance().player)) return;
+        add(newIntensity, ticks, newSpeed, true);
+    }
+
+    private static void add(float newIntensity, int ticks, float newSpeed, boolean fromGround) {
         long now = Minecraft.getInstance().level == null
                 ? 0L : Minecraft.getInstance().level.getGameTime();
 
         float value = Math.min(newIntensity, 6.0f);      // a ceiling, so nothing can spin the view
-        if (now == lastAt) value = Math.max(value, intensity);
+        if (now == lastAt && intensity > value) {
+            // The stronger of two in one tick, and whose it is with it.
+            value = intensity;
+            fromGround = ground;
+        }
 
         lastAt = now;
         intensity = value;
         remaining = ticks;
         total = Math.max(1, ticks);
         speed = Math.max(0.1f, newSpeed);
+        ground = fromGround;
     }
 
     /** Stops any shake at once. Used when leaving a world, so it cannot survive into the next one. */
@@ -76,6 +101,7 @@ public final class ClientShake {
     public static void onCameraAngles(ViewportEvent.ComputeCameraAngles event) {
         lastRoll = 0.0f;
         if (remaining <= 0 || intensity <= 0.0f) return;
+        if (ground && com.jeladastudios.ftsgeology.quake.Aloft.of(Minecraft.getInstance().player)) return;
 
         // Linear run-out. Anything cleverer is invisible next to the jitter itself, and a decay that
         // only ASYMPTOTES towards zero would leave the camera faintly trembling for ever.

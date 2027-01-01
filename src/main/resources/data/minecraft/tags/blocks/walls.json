@@ -11,6 +11,8 @@
     "fts_geology:marble_wall",
     "fts_geology:quartzite_wall",
     "fts_geology:shale_wall",
-    "fts_geology:chert_wall"
+    "fts_geology:chert_wall",
+    "fts_geology:welded_tuff_wall",
+    "fts_geology:welded_tuff_brick_wall"
   ]
 }

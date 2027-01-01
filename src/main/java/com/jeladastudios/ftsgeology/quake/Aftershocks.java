@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.quake;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -37,19 +38,35 @@ public final class Aftershocks {
     /** From this size up an aftershock breaks the ground like any quake; below it, it is only felt. */
     static final double RUPTURE_MIN = 5.5;
     /** Bath's law: the largest aftershock is about this much smaller than the main shock. */
-    private static final double BATH = 1.2;
-    /** Omori's p, and c in ticks: the rate falls a little faster than one over the time, from half a minute in. */
-    private static final double P = 1.1, C = 600.0;
+    public static final double BATH = 1.2;
+    /**
+     * Omori's p, and c in ticks: the rate falls a little faster than one over the time, from half a minute in. Public
+     * for the risk panel's aftershock rate ({@code DynamicRisk}), which works with the same numbers.
+     */
+    public static final double P = 1.1, C = 600.0;
     /**
      * The smallest aftershock scheduled, and how far under the main shock the ones worth following start: a real
      * sequence has thousands, of which the three to five that are felt and remembered lie within two magnitudes of it.
      */
-    private static final double SMALLEST = 4.0, NOTABLE = 1.8;
+    public static final double SMALLEST = 4.0, NOTABLE = 1.8;
+    /** Ticks from a main shock's start (when its ground moves) to the first moment its aftershocks are timed from. */
+    public static final long FIRST_AFTER = 100;
+    /** How far under the main shock the largest aftershock drawn by Gutenberg-Richter may be. */
+    public static final double LARGEST_UNDER = 0.5;
     /** Share of a great ambient earthquake that is announced minutes before by a foreshock. */
     private static final double GREAT = 7.0;
 
-    /** One scheduled shock: an aftershock, or a main shock a foreshock came before. */
-    public record Shock(long at, int x, int z, double magnitude, FaultType type, double strikeX, double strikeZ, boolean main) {
+    /**
+     * One scheduled shock: an aftershock, or a main shock a foreshock came before. {@code natural}: nature's own, a main
+     * shock always, an aftershock when its main shock was; not that of a quake somebody started.
+     */
+    public record Shock(long at, int x, int z, double magnitude, FaultType type, double strikeX, double strikeZ, boolean main,
+                        boolean natural) {
+        /** Whether a lesson that holds nature's hazards back ({@link NaturalHazards}) lets this one go unfelt. */
+        boolean heldBack(boolean held) {
+            return held && (main || natural);
+        }
+
         CompoundTag save() {
             CompoundTag t = new CompoundTag();
             t.putLong("At", at);
@@ -60,6 +77,7 @@ public final class Aftershocks {
             t.putDouble("SX", strikeX);
             t.putDouble("SZ", strikeZ);
             t.putBoolean("Main", main);
+            t.putBoolean("Natural", natural);
             return t;
         }
 
@@ -71,7 +89,7 @@ public final class Aftershocks {
                 type = FaultType.TRANSFORM;
             }
             return new Shock(t.getLong("At"), t.getInt("X"), t.getInt("Z"), t.getDouble("M"), type,
-                    t.getDouble("SX"), t.getDouble("SZ"), t.getBoolean("Main"));
+                    t.getDouble("SX"), t.getDouble("SZ"), t.getBoolean("Main"), t.getBoolean("Natural"));
         }
     }
 
@@ -109,27 +127,44 @@ public final class Aftershocks {
      * A main shock has broken the ground: its aftershocks are drawn up now. Their times follow Omori, their sizes
      * Gutenberg-Richter up to half a magnitude under the main shock, with one near Bath's size among the first third.
      */
-    public static void afterMain(ServerLevel level, List<QuakePlanner.TracePoint> trace, FaultType type, double magnitude) {
-        afterMain(level, trace, type, magnitude, false);
+    public static void afterMain(ServerLevel level, List<QuakePlanner.TracePoint> trace, FaultType type, double magnitude,
+                                 boolean natural) {
+        afterMain(level, trace, type, magnitude, false, natural);
     }
 
     /** An aftershock this large has a few of its own. */
     public static final double BREEDS = 6.0;
     /** How many a large aftershock has at most. */
-    private static final int BRED_MOST = 3;
+    public static final int BRED_MOST = 3;
+
+    /** The smallest aftershock a main shock of this size is given: two magnitudes under it at most, never below 4. */
+    public static double smallestOf(double magnitude) {
+        return Math.max(SMALLEST, magnitude - NOTABLE);
+    }
+
+    /**
+     * How many aftershocks a quake of this size is given: Bath's law and Gutenberg-Richter, {@code 10^(M - 1.2 -
+     * smallest)} times the config's {@code rate}, at least one and at most {@code most}; half that for an aftershock
+     * that has its own ({@code secondary}), at most {@link #BRED_MOST}. Pure: the config's numbers come in.
+     */
+    public static int sequenceSize(double magnitude, double rate, int most, boolean secondary) {
+        int n = (int) Math.round(Math.pow(10.0, magnitude - BATH - smallestOf(magnitude)) * rate);
+        n = Mth.clamp(n, 1, most);
+        if (secondary) n = Mth.clamp(n / 2, 1, BRED_MOST);
+        return n;
+    }
 
     /**
      * The same for an aftershock large enough to have its own ({@code secondary}): fewer, and only from its own size
      * down, so a sequence dies away instead of feeding itself.
      */
     public static void afterMain(ServerLevel level, List<QuakePlanner.TracePoint> trace, FaultType type, double magnitude,
-                                 boolean secondary) {
-        if (!GeyserConfig.QUAKE_AFTERSHOCKS.get() || magnitude < MAIN_MIN || trace.isEmpty()) return;
-        double smallest = Math.max(SMALLEST, magnitude - NOTABLE);
-        double largest = magnitude - 0.5;
-        int n = (int) Math.round(Math.pow(10.0, magnitude - BATH - smallest) * GeyserConfig.AFTERSHOCK_RATE.get());
-        n = Mth.clamp(n, 1, GeyserConfig.AFTERSHOCK_MAX.get());
-        if (secondary) n = Mth.clamp(n / 2, 1, BRED_MOST);
+                                 boolean secondary, boolean natural) {
+        if (!GeyserConfig.QUAKE_AFTERSHOCKS.get() || Experiments.mode() || magnitude < MAIN_MIN
+                || trace.isEmpty()) return;
+        double smallest = smallestOf(magnitude);
+        double largest = magnitude - LARGEST_UNDER;
+        int n = sequenceSize(magnitude, GeyserConfig.AFTERSHOCK_RATE.get(), GeyserConfig.AFTERSHOCK_MAX.get(), secondary);
         double span = GeyserConfig.AFTERSHOCK_DAYS.get() * 24000.0;
         RandomSource rng = level.random;
         long now = level.getGameTime();
@@ -148,8 +183,8 @@ public final class Aftershocks {
             double off = (rng.nextDouble() * 2 - 1) * reach;
             int x = t.x() + (int) Math.round(-t.strikeZ() * off);
             int z = t.z() + (int) Math.round(t.strikeX() * off);
-            schedule.add(new Shock(now + GeyserConfig.QUAKE_WARNING_TICKS.get() + 100 + times.get(i), x, z, m, type,
-                    t.strikeX(), t.strikeZ(), false));
+            schedule.add(new Shock(now + GeyserConfig.QUAKE_WARNING_TICKS.get() + FIRST_AFTER + times.get(i), x, z, m, type,
+                    t.strikeX(), t.strikeZ(), false, natural));
         }
         com.jeladastudios.ftsgeology.util.Diagnostics.info("aftershocks: {}{} scheduled over {} days after an M{}, M{} to M{}",
                 n, secondary ? " of its own" : "", GeyserConfig.AFTERSHOCK_DAYS.get(), String.format(java.util.Locale.ROOT, "%.1f", magnitude),
@@ -164,16 +199,16 @@ public final class Aftershocks {
 
     /**
      * Whether a great earthquake is announced by a foreshock: if so, the foreshock strikes now and the main shock is
-     * put on the schedule for a few minutes later, and true is returned.
+     * put on the schedule for a few minutes later, and true is returned. Only nature's quakes are.
      */
     public static boolean foreshock(ServerLevel level, BlockPos at, FaultType type, double magnitude,
                                     double strikeX, double strikeZ) {
-        if (!GeyserConfig.QUAKE_AFTERSHOCKS.get() || magnitude < GREAT
+        if (!GeyserConfig.QUAKE_AFTERSHOCKS.get() || Experiments.mode() || magnitude < GREAT
                 || level.random.nextDouble() >= GeyserConfig.FORESHOCK_SHARE.get()) {
             return false;
         }
         long delay = 1200 + level.random.nextInt(4800);
-        of(level).add(new Shock(level.getGameTime() + delay, at.getX(), at.getZ(), magnitude, type, strikeX, strikeZ, true));
+        of(level).add(new Shock(level.getGameTime() + delay, at.getX(), at.getZ(), magnitude, type, strikeX, strikeZ, true, true));
         Earthquake.tremor(level, at, type, magnitude - 2.0 - level.random.nextDouble() * 0.5, strikeX, strikeZ, false,
                 Earthquake.crustalDepthMetres(type, level.random));
         com.jeladastudios.ftsgeology.util.Diagnostics.info("foreshock at {} {}: an M{} due in {} ticks", at.getX(), at.getZ(),
@@ -191,6 +226,14 @@ public final class Aftershocks {
             if (s.due.get(0).at() > now) continue;
             Shock shock = s.due.remove(0);
             s.setDirty();
+            // Experiment mode: a shock still due from before is let go unfelt, so no run is shaken by another's sequence.
+            if (Experiments.mode()) continue;
+            // A lesson holds nature's own back: the great quake a foreshock announced, and an earlier one's aftershocks.
+            if (shock.heldBack(NaturalHazards.held())) {
+                com.jeladastudios.ftsgeology.util.Diagnostics.info("a natural M{} due at {} {} is let go: hazards are held back",
+                        String.format(java.util.Locale.ROOT, "%.1f", shock.magnitude()), shock.x(), shock.z());
+                continue;
+            }
             fire(level, shock);
         }
     }
@@ -219,8 +262,11 @@ public final class Aftershocks {
         // On a rift the main shock's valley stands open already: another broken down inside it, from a middle of its own,
         // laid walls across the first. Those of the other faults keep to ground they have moved.
         double depthM = Earthquake.crustalDepthMetres(s.type(), level.random);
-        if (s.magnitude() >= RUPTURE_MIN && near && s.type() != FaultType.DIVERGENT) {
-            Earthquake.natural(level, at, s.type(), s.magnitude(), s.strikeX(), s.strikeZ(), depthM, true);
+        // Nor where another quake is still moving the ground: planned on it half moved, its blocks were laid over again.
+        int half = (int) Math.ceil(QuakePlanner.ruptureLengthBlocks(s.magnitude()) / 2.0);
+        if (s.magnitude() >= RUPTURE_MIN && near && s.type() != FaultType.DIVERGENT
+                && !Earthquake.movingNear(level, s.x() - half, s.z() - half, s.x() + half, s.z() + half)) {
+            Earthquake.natural(level, at, s.type(), s.magnitude(), s.strikeX(), s.strikeZ(), depthM, true, s.natural());
         } else {
             Earthquake.tremor(level, at, s.type(), s.magnitude(), s.strikeX(), s.strikeZ(), true, depthM);
         }

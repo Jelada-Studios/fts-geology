@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -66,13 +67,21 @@ public final class VolcanoUnrest {
      * {@code swarm} is false once it is erupting, when the eruption's own shaking takes over.
      */
     public static void tick(ServerLevel level, BlockPos summit, int magnitude, double progress, boolean swarm) {
+        tick(level, summit, magnitude, progress, swarm, null);
+    }
+
+    /**
+     * The same, two in three of its quakes from under {@code flank} where the magma pushes out to a side (round 418, a
+     * flank eruption coming); null: all under the summit.
+     */
+    public static void tick(ServerLevel level, BlockPos summit, int magnitude, double progress, boolean swarm, BlockPos flank) {
         if (!GeyserConfig.VOLCANO_UNREST.get()) return;
         double reach = REACH + REACH_PER_MAGNITUDE * magnitude;
         RESTLESS.put(summit.asLong(), new Restless(level.dimension(), summit.immutable(), magnitude, reach,
                 Math.max(0.0, Math.min(1.0, progress)), !swarm, level.getGameTime() + LAPSE));
         if (!swarm) return;
         double rate = RATE_START + (RATE_END - RATE_START) * progress * progress;
-        if (level.random.nextDouble() < rate) swarmQuake(level, summit, magnitude, progress);
+        if (level.random.nextDouble() < rate) swarmQuake(level, flank != null && level.random.nextInt(3) > 0 ? flank : summit, magnitude, progress);
     }
 
     /**

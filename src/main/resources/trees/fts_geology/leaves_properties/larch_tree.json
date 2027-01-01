@@ -1,0 +1,6 @@
+{
+  "primitive_leaves": "fts_geology:larch_leaves",
+  "family": "fts_geology:larch",
+  "cell_kit": "dynamictrees:conifer",
+  "smother": 3
+}

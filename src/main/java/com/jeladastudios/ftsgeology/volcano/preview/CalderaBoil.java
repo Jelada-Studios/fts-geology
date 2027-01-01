@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import com.jeladastudios.ftsgeology.network.CalderaPreviewPacket;
@@ -209,7 +210,7 @@ public final class CalderaBoil {
     /** Hot spring and geyser deposits, which a geyser builds over its mouth and a spring round its pool. */
     public static boolean deposit(BlockState s) {
         return s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.SINTER.get())
-                || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.SINTER_SLAB.get())
+                || com.jeladastudios.ftsgeology.worldgen.relief.LiftedSteps.isGround(s)
                 || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.SINTER_CRUST.get())
                 || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.GEYSER_NOZZLE.get())
                 || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.TRAVERTINE.get())

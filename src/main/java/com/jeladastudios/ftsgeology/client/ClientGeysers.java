@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -169,6 +170,27 @@ public final class ClientGeysers {
         nextLipScan = Long.MIN_VALUE;
         while (!PUFFS.isEmpty()) PUFFS.removeFirst().remove();
         gathered = level;
+    }
+
+    /**
+     * The block geyser lip this client knows nearest a column within {@code radius} blocks across, for the live panel:
+     * {packed position, class}, or null. Only the lips gathered for drawing, so only within their sight.
+     */
+    public static long[] nearestLip(double x, double z, int radius) {
+        long best = 0;
+        int cls = -1;
+        double bestD = (double) radius * radius;
+        for (var it = LIPS.long2IntEntrySet().fastIterator(); it.hasNext(); ) {
+            var e = it.next();
+            BlockPos p = BlockPos.of(e.getLongKey());
+            double dx = p.getX() + 0.5 - x, dz = p.getZ() + 0.5 - z;
+            if (dx * dx + dz * dz <= bestD) {
+                bestD = dx * dx + dz * dz;
+                best = e.getLongKey();
+                cls = e.getIntValue();
+            }
+        }
+        return cls < 0 ? null : new long[]{best, cls};
     }
 
     public static void update(GeyserPacket p) {

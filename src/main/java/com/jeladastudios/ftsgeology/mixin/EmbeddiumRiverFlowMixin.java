@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.mixin;
 
 import com.jeladastudios.ftsgeology.fluid.RiverWaterFluid;
@@ -23,6 +24,9 @@ public abstract class EmbeddiumRiverFlowMixin {
     @ModifyVariable(method = "render", at = @At("LOAD"), ordinal = 0, require = 0, remap = false)
     private Vec3 fts_geology$riverFlow(Vec3 flow, WorldSlice world, FluidState fluid, BlockPos pos,
                                        BlockPos offset, ChunkBuildBuffers buffers) {
+        if (fluid.getType() instanceof com.jeladastudios.ftsgeology.fluid.MoltenLavaFluid) {
+            return flow.lengthSqr() == 0.0 ? fluid.getFlow(world, pos) : flow;
+        }
         return fluid.getType() instanceof RiverWaterFluid
                 ? (com.jeladastudios.ftsgeology.client.ShaderWater.packInUse() ? Vec3.ZERO : fluid.getFlow(world, pos)) : flow;
     }

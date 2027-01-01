@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.command;
 
 import com.mojang.brigadier.context.CommandContext;
@@ -68,9 +69,14 @@ public final class InspectCommands {
         }
 
         // Hotspot state: the intraplate story a boundary map alone cannot tell.
-        HotspotMap.Hotspot hot = HotspotMap.sample(level, at.getX(), at.getZ());
+        // Yellowstone counted as the hotspot it stands on, and named where it is the one here (YellowstoneHotspot).
+        HotspotMap.Hotspot hot = com.jeladastudios.ftsgeology.tectonics.YellowstoneHotspot.sample(level, at.getX(), at.getZ());
         if (hot.strength() > 0) {
             source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.hotspot", dec(hot.strength(), 2), bar(hot.strength())).withStyle(ChatFormatting.LIGHT_PURPLE), false);
+            if (com.jeladastudios.ftsgeology.tectonics.YellowstoneHotspot.named(level, at.getX(), at.getZ())) {
+                source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.hotspot_yellowstone")
+                        .withStyle(ChatFormatting.LIGHT_PURPLE), false);
+            }
         } else if (hot.onTrail()) {
             source.sendSuccess(() -> Component.translatable("command.fts_geology.tectonics.hotspot_trail", dec(hot.trailAge() * 100, 0)).withStyle(ChatFormatting.LIGHT_PURPLE), false);
         }
@@ -133,11 +139,11 @@ public final class InspectCommands {
                     line.append(Component.literal("@").withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD));
                     continue;
                 }
-                if (HotspotMap.sample(level, wx, wz).strength() > 0.25) {
+                if (com.jeladastudios.ftsgeology.tectonics.YellowstoneHotspot.sample(level, wx, wz).strength() > 0.25) {
                     line.append(Component.literal("*").withStyle(ChatFormatting.LIGHT_PURPLE));
                     continue;
                 }
-                PlateSample s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sampleCached(level, wx, wz);
+                PlateSample s = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.platesCached(level, wx, wz);
                 line.append(Component.literal(String.valueOf(glyph(s))).withStyle(colorOf(s.faultType())));
             }
             rows.add(line);
@@ -360,7 +366,7 @@ public final class InspectCommands {
         CommandSourceStack source = ctx.getSource();
         ServerLevel level = source.getLevel();
         BlockPos at = BlockPos.containing(source.getPosition());
-        PlateSample s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, at.getX(), at.getZ());
+        PlateSample s = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.plates(level, at.getX(), at.getZ());
 
         int top = com.jeladastudios.ftsgeology.worldgen.TerrainProbe.groundY(level, at.getX(), at.getZ());
         if (top == Integer.MIN_VALUE) top = level.getHeight(

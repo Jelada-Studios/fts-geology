@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.relief;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -90,7 +91,15 @@ public final class ServerThreadGround {
         if (isServerThread() && exactDepth > 0) exactDepth--;
     }
 
+    /** The thread that stands in for the server's in the unit tests, which have none. */
+    private static volatile Thread standIn;
+
+    public static void standInForTests(Thread thread) {
+        standIn = thread;
+    }
+
     private static boolean isServerThread() {
+        if (standIn != null) return Thread.currentThread() == standIn;
         MinecraftServer s = ServerLifecycleHooks.getCurrentServer();
         return s != null && s.isSameThread();
     }
@@ -110,6 +119,71 @@ public final class ServerThreadGround {
     }
 
     /**
+     * Whether this thread draws a map from so far off that a column's landform ({@link Lowland}) is told from the broad
+     * shape: every map but one drawn so close that it reads the finished ground anyway ({@link #onMap(boolean,
+     * java.util.function.Supplier)}).
+     */
+    static boolean farMap() {
+        if (!mapping) return false;
+        double[] p = MAP_POINT.get();
+        return p != null && p.length < 6;
+    }
+
+    /**
+     * Whether this is the server's thread outside a command, in the relief world: where no tile is built for a landform,
+     * whether it is a passing question or a search for the true ground.
+     */
+    static boolean passing() {
+        return (forced || forcedSearch || commandDepth == 0) && Relief.active() && isServerThread();
+    }
+
+    /** Whether it is a search's question there ({@link #enterExact}), whose answers have a table of their own. */
+    public static boolean searching() {
+        return (exactDepth > 0 && !forced || forcedSearch) && passing();
+    }
+
+    /**
+     * How many landforms and heights under them have been told on the server's thread from less than the finished ground's
+     * tiles. Only that thread counts it and only that thread asks.
+     */
+    private static int guesses;
+
+    static void guessed() {
+        guesses++;
+    }
+
+    /** Where the count of guesses stands, for {@link #sure}: the same all along on any other thread. */
+    public static int mark() {
+        return passing() ? guesses : 0;
+    }
+
+    /**
+     * Whether what this thread has worked out since {@link #mark} is what a chunk there will read, so that a table the
+     * chunks share may keep it: nothing in it was guessed, and it was not a search's, whose heights are the ground's
+     * function and not the tiles', a fraction of a block apart.
+     */
+    public static boolean sure(int mark) {
+        if (farMap()) return false;
+        return !passing() || exactDepth == 0 && !forced && !forcedSearch && guesses == mark;
+    }
+
+    /**
+     * The ground under a landform on the server's thread outside a command, building no tile: off the tile where it is
+     * built; else the exact ground for a search, and for a passing question the light tile's.
+     */
+    static double landHeight(int x, int z) {
+        ReliefGround.Tile t = forced || forcedSearch ? null : ReliefGround.builtTile(x, z);
+        if (t != null) return t.heightAt(x, z);
+        guesses++;
+        return forcedSearch || exactDepth > 0 && !forced ? exactGround(x, z) : ground(x, z);
+    }
+
+    /** Whether a passing question may not read the ground about a place, no tile being built there. */
+    static boolean unbuilt(double x, double z) {
+        return !forcedSearch && (forced || exactDepth == 0 && ReliefGround.builtTile((int) Math.floor(x), (int) Math.floor(z)) == null);
+    }
+
+    /**
      * Whether a column is read off its light tile now: in the relief world, on the server's thread outside a command,
      * its full tile not built. An answer worked out from such a column is not the one a chunk made there will read, and
      * a table the chunks share must not keep it.
@@ -118,11 +192,51 @@ public final class ServerThreadGround {
         return Relief.active() && atPoint(x, z);
     }
 
+    /**
+     * The map of a world not made yet (ReliefPreview) reads the climate's biomes the same way, on threads of its own:
+     * its points lie a chunk or more apart, and each would otherwise have a full tile built for it. {@code mapping} is
+     * false whenever a world runs, so nobody else pays for the question.
+     */
+    private static volatile boolean mapping;
+    /** The asking thread's last point while it draws a map: x, z, ground, continentalness, erosion; null outside it. */
+    private static final ThreadLocal<double[]> MAP_POINT = new ThreadLocal<>();
+
+    static void mapping(boolean on) {
+        mapping = on;
+    }
+
+    /** Runs {@code ask} with the ground and the climate's fields read at the point, blunt, on this thread. */
+    static <T> T onMap(java.util.function.Supplier<T> ask) {
+        return onMap(false, ask);
+    }
+
+    /** The same; with {@code close} the landforms ({@link Lowland}) are the finished ground's, whose tiles are then built. */
+    static <T> T onMap(boolean close, java.util.function.Supplier<T> ask) {
+        MAP_POINT.set(new double[close ? 6 : 5]);
+        MAP_POINT.get()[0] = MAP_POINT.get()[1] = Double.NaN;
+        try {
+            return ask.get();
+        } finally {
+            MAP_POINT.remove();
+        }
+    }
+
+    /** The map's reading at a point, or null where this thread draws none. */
+    private static double[] mapped(int x, int z) {
+        double[] p = MAP_POINT.get();
+        if (p == null || p[0] == x && p[1] == z) return p;
+        double[] v = new double[3];
+        ReliefGround.pointAt(x, z, v);
+        p[0] = x;
+        p[1] = z;
+        System.arraycopy(v, 0, p, 2, 3);
+        return p;
+    }
+
     /** Whether this is the server's own thread, outside a command and a search for the true ground. */
     static boolean blunt() {
-        if (commandDepth > 0 || exactDepth > 0) return false;
-        MinecraftServer s = ServerLifecycleHooks.getCurrentServer();
-        return s != null && s.isSameThread();
+        if (mapping && MAP_POINT.get() != null) return true;
+        return commandDepth == 0 && exactDepth == 0 && isServerThread();
     }
 
     /**
@@ -132,6 +246,7 @@ public final class ServerThreadGround {
         // The comparison's switch is the server thread's own: a worker filling a chunk meanwhile read the light tiles too.
         if (forced && isServerThread()) return true;
         if (!blunt()) return false;
+        if (mapping) return true;
         // Asked again where the last light tile was read: the full tiles' table is not looked at for every read of a
         // noise column (a full tile built there since is taken up when another tile has been read in between).
         Light t = last;
@@ -177,16 +292,19 @@ public final class ServerThreadGround {
 
     /** The blunt ground at a column, in blocks, off its light tile. Server thread only. */
     static double ground(int x, int z) {
+        if (mapping) return mapped(x, z)[2];
         Light t = light(x, z);
         return bilinear(t.ground, x - (t.tx << ReliefGround.SHIFT), z - (t.tz << ReliefGround.SHIFT));
     }
 
     static double continents(int x, int z) {
+        if (mapping) return mapped(x, z)[3];
         Light t = light(x, z);
         return bilinear(t.continents, x - (t.tx << ReliefGround.SHIFT), z - (t.tz << ReliefGround.SHIFT));
     }
 
     static double erosion(int x, int z) {
+        if (mapping) return mapped(x, z)[4];
         Light t = light(x, z);
         return bilinear(t.erosion, x - (t.tx << ReliefGround.SHIFT), z - (t.tz << ReliefGround.SHIFT));
     }

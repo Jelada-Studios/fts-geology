@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.quake;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -43,15 +44,33 @@ public final class PendingEdits {
                                   long seed, boolean mayBreakBuilds,
                                   BlockPos epicentre, List<QuakePlanner.TracePoint> trace, RiverShield shield) {}
 
+    /** A chunk of a dimension. */
+    private record Where(ResourceKey<Level> dimension, long chunk) {}
+
     /** dimension + chunk -> ruptures that still have to be applied there. */
-    private static final Map<String, List<PendingRupture>> WAITING = new ConcurrentHashMap<>();
+    private static final Map<Where, List<PendingRupture>> WAITING = new ConcurrentHashMap<>();
 
     /**
      * dimension + chunk -> the edits of a running rupture still to be written there, in order: the chunk went away
      * while its ground was moving. Its edits were worked out from the ground as it was, and nothing changes in a chunk
      * nobody has loaded, so they are written as they are when it comes back.
      */
-    private static final Map<String, List<QuakePlanner.Edit>> EDITS = new ConcurrentHashMap<>();
+    private static final Map<Where, List<QuakePlanner.Edit>> EDITS = new ConcurrentHashMap<>();
+
+    /** dimension + chunk -> the columns whose buildings a rupture cut short by a stopping server had still to bring down. */
+    private static final Map<Where, long[]> WRECKS = new ConcurrentHashMap<>();
+
+    /**
+     * A building on isolators that is to move with its ground, {@code delta} blocks, once every chunk under it is in
+     * memory and written: {@code building} is what it is known by ({@link Isolation#id}), so that each of its chunks
+     * planning the same rupture on its own, with an isolator or two of it in sight, does not move it again.
+     */
+    private record PendingLift(long seed, long building, long[] isolators, int delta) {}
+
+    /** The buildings waiting to move, by dimension; server thread only. */
+    private static final Map<ResourceKey<Level>, List<PendingLift>> LIFTS = new HashMap<>();
+    /** Those moved since the server started, by rupture and building. */
+    private static final Set<List<Long>> LIFTED = new HashSet<>();
 
     /** Chunks that have loaded and are waiting for the tick loop to replay their deformation. */
     private record ReadyChunk(ResourceKey<Level> dimension, ChunkPos pos, int tries) {
@@ -68,8 +87,70 @@ public final class PendingEdits {
 
     private static final ConcurrentLinkedQueue<ReadyChunk> READY = new ConcurrentLinkedQueue<>();
 
-    private static String key(ResourceKey<Level> dim, int chunkX, int chunkZ) {
-        return dim.location() + "@" + chunkX + ":" + chunkZ;
+    private static Where key(ResourceKey<Level> dim, int chunkX, int chunkZ) {
+        return new Where(dim, ChunkPos.asLong(chunkX, chunkZ));
+    }
+
+    /**
+     * Moves the buildings on isolators a rupture's plan lifts, each once: at once where all the ground under it is in
+     * memory and written, else when it is. From one chunk's own plan ({@code only}, else null) only the buildings that
+     * stand in that chunk are taken.
+     */
+    static void lift(ServerLevel level, long seed, List<Isolation.Lift> lifts, ChunkPos only) {
+        if (lifts == null || lifts.isEmpty()) return;
+        List<PendingLift> waiting = LIFTS.computeIfAbsent(level.dimension(), k -> new ArrayList<>());
+        for (Isolation.Lift l : lifts) {
+            long[] all = Isolation.building(level, l.isolators());
+            if (all.length == 0 || only != null && !Isolation.chunksOf(all).contains(only.toLong())) continue;
+            long id = Isolation.id(all);
+            if (LIFTED.contains(List.of(seed, id))) continue;
+            boolean known = false;
+            for (PendingLift w : waiting) known |= w.seed() == seed && w.building() == id;
+            if (!known) waiting.add(new PendingLift(seed, id, all, l.delta()));
+        }
+        changed(level);
+        liftReady(level);
+    }
+
+    /** The waiting buildings whose ground is all in memory and written, moved. */
+    private static void liftReady(ServerLevel level) {
+        List<PendingLift> waiting = LIFTS.get(level.dimension());
+        if (waiting == null || waiting.isEmpty()) return;
+        boolean any = false;
+        for (java.util.Iterator<PendingLift> it = waiting.iterator(); it.hasNext(); ) {
+            PendingLift w = it.next();
+            boolean ready = true;
+            for (long ck : Isolation.chunksOf(w.isolators())) {
+                Where k = new Where(level.dimension(), ck);
+                if (level.getChunkSource().getChunkNow(ChunkPos.getX(ck), ChunkPos.getZ(ck)) == null
+                        || WAITING.containsKey(k) || EDITS.containsKey(k)) {
+                    ready = false;
+                    break;
+                }
+            }
+            if (!ready) continue;
+            it.remove();
+            any = true;
+            // As they stand now: a rupture before this one may have moved the building already.
+            long[] now = Isolation.standing(level, w.isolators());
+            if (now.length == 0) continue;
+            LIFTED.add(List.of(w.seed(), w.building()));
+            Isolation.lift(level, List.of(new Isolation.Lift(now, w.delta())));
+        }
+        if (any) changed(level);
+    }
+
+    /** A server going down with a rupture not settled yet: what stood on its moved ground comes down after the restart. */
+    static void parkWrecks(ServerLevel level, long[] grounds) {
+        if (grounds == null || grounds.length == 0) return;
+        Map<Where, it.unimi.dsi.fastutil.longs.LongArrayList> by = new HashMap<>();
+        for (long g : grounds) {
+            by.computeIfAbsent(key(level.dimension(), BlockPos.getX(g) >> 4, BlockPos.getZ(g) >> 4),
+                    k -> new it.unimi.dsi.fastutil.longs.LongArrayList()).add(g);
+        }
+        by.forEach((k, v) -> WRECKS.merge(k, v.toLongArray(), (a, b) -> java.util.stream.LongStream.concat(
+                java.util.Arrays.stream(a), java.util.Arrays.stream(b)).distinct().toArray()));
+        changed(level);
     }
 
     /**
@@ -140,11 +221,12 @@ public final class PendingEdits {
                             List<QuakePlanner.TracePoint> segment, RiverShield shield) {
         int limit = GeyserConfig.QUAKE_PENDING_LIMIT.get();
         if (limit <= 0 || segment == null || segment.isEmpty()) return;
-        List<PendingRupture> here = WAITING.computeIfAbsent(key(level.dimension(), cx, cz), k -> new ArrayList<>());
+        Where at = key(level.dimension(), cx, cz);
+        if (WAITING.size() >= limit && !WAITING.containsKey(at)) return;
+        List<PendingRupture> here = WAITING.computeIfAbsent(at, k -> new ArrayList<>());
         for (PendingRupture r : here) {
             if (r.seed() == seed) return;
         }
-        if (WAITING.size() > limit) return;
         here.add(new PendingRupture(type, magnitude, depthMetres, seed, mayBreakBuilds, epicentre, segment, shield));
         changed(level);
     }
@@ -168,7 +250,7 @@ public final class PendingEdits {
         if (WAITING.isEmpty() && EDITS.isEmpty()) return false;
         for (int cx = (x - radius) >> 4; cx <= (x + radius) >> 4; cx++) {
             for (int cz = (z - radius) >> 4; cz <= (z + radius) >> 4; cz++) {
-                String k = key(level.dimension(), cx, cz);
+                Where k = key(level.dimension(), cx, cz);
                 if (WAITING.containsKey(k) || EDITS.containsKey(k)) return true;
             }
         }
@@ -195,7 +277,14 @@ public final class PendingEdits {
             l.removeIf(r -> r.seed() == seed);
             return l.isEmpty();
         });
+        for (List<PendingLift> l : LIFTS.values()) l.removeIf(w -> w.seed() == seed);
         for (ServerLevel level : server.getAllLevels()) changed(level);
+    }
+
+    /** A rupture stopped where it was: the edits kept for its chunks that went away are dropped, never written. */
+    public static void dropParked(ServerLevel level, it.unimi.dsi.fastutil.longs.LongSet chunks) {
+        for (long ck : chunks) EDITS.remove(key(level.dimension(), ChunkPos.getX(ck), ChunkPos.getZ(ck)));
+        changed(level);
     }
 
     /** Keeps one edit of a running rupture for its chunk, which went away before it was written. */
@@ -218,8 +307,8 @@ public final class PendingEdits {
      * world - see the class note on why writing blocks from the chunk-load event is unsafe.
      */
     public static void onChunkLoaded(ServerLevel level, ChunkPos cp) {
-        String key = key(level.dimension(), cp.x, cp.z);
-        if (!WAITING.containsKey(key) && !EDITS.containsKey(key)) return;
+        Where key = key(level.dimension(), cp.x, cp.z);
+        if (!WAITING.containsKey(key) && !EDITS.containsKey(key) && !WRECKS.containsKey(key)) return;
         READY.add(new ReadyChunk(level.dimension(), cp));
     }
 
@@ -229,7 +318,10 @@ public final class PendingEdits {
      * waits for the next one.
      */
     public static void drain(MinecraftServer server, long budgetNanos) {
-        if (server.getTickCount() % LOOK_EVERY == 0 && READY.isEmpty() && !(WAITING.isEmpty() && EDITS.isEmpty())) flagLoaded(server);
+        if (server.getTickCount() % LOOK_EVERY == 0 && READY.isEmpty()) {
+            if (!(WAITING.isEmpty() && EDITS.isEmpty() && WRECKS.isEmpty())) flagLoaded(server);
+            if (!LIFTS.isEmpty()) for (ServerLevel level : server.getAllLevels()) liftReady(level);
+        }
         long deadline = System.nanoTime() + budgetNanos;
         List<ReadyChunk> later = null;
         while (System.nanoTime() < deadline) {
@@ -275,6 +367,7 @@ public final class PendingEdits {
         if (left != null) {
             synchronized (left) {
                 for (QuakePlanner.Edit e : left) {
+                    QuakeWrites.giveBack(level, e);
                     QuakeWrites.set(level, e.pos(), com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.translate(level, e.pos(), e.state()));
                     applied.add(e);
                 }
@@ -295,15 +388,27 @@ public final class PendingEdits {
                 Collapse.wreckColumns(level, wreck, 100);
                 for (QuakePlanner.Edit e : plan.edits()) {
                     if ((e.pos().getX() >> 4) != cp.x || (e.pos().getZ() >> 4) != cp.z) continue;
+                    QuakeWrites.giveBack(level, e);
                     QuakeWrites.set(level, e.pos(), com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.translate(level, e.pos(), e.state()));
                     applied.add(e);
                 }
+                // What follows a rupture written at once follows this one too: its rivers laid by how far their ground
+                // went, a building on isolators moved with its ground, its springs and volcanoes put right.
+                it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap moves = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+                for (var e : plan.moves().long2IntEntrySet()) {
+                    if ((int) (e.getLongKey() >> 32) >> 4 == cp.x && (int) e.getLongKey() >> 4 == cp.z) moves.put(e.getLongKey(), e.getIntValue());
+                }
+                com.jeladastudios.ftsgeology.hydrology.RiverRepair.quakeMoves(level, moves);
+                lift(level, r.seed(), plan.lifts(), cp);
+                if (!plan.edits().isEmpty()) QuakeQuiet.replayed(level, plan.epicentre(), plan.ruptureLength(), plan.magnitude(), r.seed());
             } catch (Exception ex) {
                 com.jeladastudios.ftsgeology.GeysersMod.LOGGER.warn(
                         "quake replay failed for chunk {}: {}", cp, ex.toString());
             }
         }
-        if (left != null || !ruptures.isEmpty()) changed(level);
+        long[] wrecks = WRECKS.remove(key(level.dimension(), cp.x, cp.z));
+        if (wrecks != null) Collapse.wreckColumns(level, wrecks, 100);
+        if (left != null || wrecks != null || !ruptures.isEmpty()) changed(level);
         if (!applied.isEmpty()) Weathering.enqueue(level, applied);
     }
 
@@ -334,16 +439,16 @@ public final class PendingEdits {
      */
     private static void flagLoaded(MinecraftServer server) {
         for (ServerLevel level : server.getAllLevels()) {
-            String prefix = level.dimension().location() + "@";
-            Set<String> keys = new HashSet<>(WAITING.keySet());
-            keys.addAll(EDITS.keySet());
-            for (String k : keys) {
-                if (!k.startsWith(prefix)) continue;
-                int colon = k.lastIndexOf(':');
-                int cx = Integer.parseInt(k.substring(prefix.length(), colon)), cz = Integer.parseInt(k.substring(colon + 1));
-                if (level.getChunkSource().getChunkNow(cx, cz) != null) READY.add(new ReadyChunk(level.dimension(), new ChunkPos(cx, cz)));
-            }
+            for (Where k : WAITING.keySet()) flag(level, k);
+            for (Where k : EDITS.keySet()) if (!WAITING.containsKey(k)) flag(level, k);
+            for (Where k : WRECKS.keySet()) if (!WAITING.containsKey(k) && !EDITS.containsKey(k)) flag(level, k);
         }
+    }
+
+    private static void flag(ServerLevel level, Where k) {
+        if (!k.dimension().equals(level.dimension())) return;
+        int cx = ChunkPos.getX(k.chunk()), cz = ChunkPos.getZ(k.chunk());
+        if (level.getChunkSource().getChunkNow(cx, cz) != null) READY.add(new ReadyChunk(level.dimension(), new ChunkPos(cx, cz)));
     }
 
     /** What one level has waiting. The maps are the working copy; this writes them out and reads them back. */
@@ -391,17 +496,25 @@ public final class PendingEdits {
                 for (int i = 0; i < at.length; i++) list.add(new QuakePlanner.Edit(BlockPos.of(at[i]), states[which[i]], carried[i] != 0));
                 EDITS.put(key(level.dimension(), c.getInt("cx"), c.getInt("cz")), list);
             }
+            for (Tag t : tag.getList("wrecks", Tag.TAG_COMPOUND)) {
+                CompoundTag c = (CompoundTag) t;
+                WRECKS.put(new Where(level.dimension(), c.getLong("chunk")), c.getLongArray("at"));
+            }
+            for (Tag t : tag.getList("lifts", Tag.TAG_COMPOUND)) {
+                CompoundTag c = (CompoundTag) t;
+                LIFTS.computeIfAbsent(level.dimension(), k -> new ArrayList<>()).add(new PendingLift(c.getLong("seed"),
+                        c.getLong("building"), c.getLongArray("isolators"), c.getInt("delta")));
+            }
             return s;
         }
 
         @Override
         public CompoundTag save(CompoundTag tag) {
-            String prefix = dimension.location() + "@";
             Map<Long, PendingRupture> ruptures = new HashMap<>();
             Map<Long, List<Long>> chunks = new HashMap<>();
-            for (Map.Entry<String, List<PendingRupture>> e : WAITING.entrySet()) {
-                if (!e.getKey().startsWith(prefix)) continue;
-                long ck = chunkOf(e.getKey(), prefix);
+            for (Map.Entry<Where, List<PendingRupture>> e : WAITING.entrySet()) {
+                if (!e.getKey().dimension().equals(dimension)) continue;
+                long ck = e.getKey().chunk();
                 for (PendingRupture r : e.getValue()) {
                     ruptures.put(r.seed(), r);
                     chunks.computeIfAbsent(r.seed(), k -> new ArrayList<>()).add(ck);
@@ -437,9 +550,9 @@ public final class PendingEdits {
             }
             tag.put("ruptures", saved);
             ListTag edits = new ListTag();
-            for (Map.Entry<String, List<QuakePlanner.Edit>> e : EDITS.entrySet()) {
-                if (!e.getKey().startsWith(prefix)) continue;
-                long ck = chunkOf(e.getKey(), prefix);
+            for (Map.Entry<Where, List<QuakePlanner.Edit>> e : EDITS.entrySet()) {
+                if (!e.getKey().dimension().equals(dimension)) continue;
+                long ck = e.getKey().chunk();
                 CompoundTag c = new CompoundTag();
                 c.putInt("cx", ChunkPos.getX(ck));
                 c.putInt("cz", ChunkPos.getZ(ck));
@@ -467,12 +580,26 @@ public final class PendingEdits {
                 edits.add(c);
             }
             tag.put("edits", edits);
+            ListTag wrecks = new ListTag();
+            for (Map.Entry<Where, long[]> e : WRECKS.entrySet()) {
+                if (!e.getKey().dimension().equals(dimension)) continue;
+                CompoundTag c = new CompoundTag();
+                c.putLong("chunk", e.getKey().chunk());
+                c.putLongArray("at", e.getValue());
+                wrecks.add(c);
+            }
+            if (!wrecks.isEmpty()) tag.put("wrecks", wrecks);
+            ListTag lifts = new ListTag();
+            for (PendingLift l : LIFTS.getOrDefault(dimension, List.of())) {
+                CompoundTag c = new CompoundTag();
+                c.putLong("seed", l.seed());
+                c.putLong("building", l.building());
+                c.putLongArray("isolators", l.isolators());
+                c.putInt("delta", l.delta());
+                lifts.add(c);
+            }
+            if (!lifts.isEmpty()) tag.put("lifts", lifts);
             return tag;
-        }
-
-        private static long chunkOf(String key, String prefix) {
-            int colon = key.lastIndexOf(':');
-            return ChunkPos.asLong(Integer.parseInt(key.substring(prefix.length(), colon)), Integer.parseInt(key.substring(colon + 1)));
         }
     }
 
@@ -480,6 +607,9 @@ public final class PendingEdits {
     public static void clear() {
         WAITING.clear();
         EDITS.clear();
+        WRECKS.clear();
+        LIFTS.clear();
+        LIFTED.clear();
         READY.clear();
     }
 }

@@ -1,0 +1,6 @@
+{
+  "primitive_leaves": "fts_geology:cedar_leaves",
+  "family": "fts_geology:cedar",
+  "cell_kit": "dynamictrees:acacia",
+  "smother": 2
+}

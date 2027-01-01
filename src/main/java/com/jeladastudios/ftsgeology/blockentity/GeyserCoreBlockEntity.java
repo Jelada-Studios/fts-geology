@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.blockentity;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -10,6 +11,7 @@ import com.jeladastudios.ftsgeology.network.GeyserPacket;
 import com.jeladastudios.ftsgeology.eruption.VentPathfinder;
 import com.jeladastudios.ftsgeology.registry.ModBlockEntities;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
@@ -195,7 +197,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     // === Ticking ============================================================
 
     public static void serverTick(Level level, BlockPos pos, BlockState state, GeyserCoreBlockEntity be) {
-        if (!(level instanceof ServerLevel server)) return;
+        if (!(level instanceof ServerLevel server) || !com.jeladastudios.ftsgeology.util.Loaded.ringed(server, pos)) return;
         be.migrateCycleOrigin();
         be.tickCount++; // diagnostic heartbeat
 
@@ -746,6 +748,10 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         // config's ticks per magnitude stretching or shortening it and its cap capping it, so no geyser floods the world.
         eruptionTargetTicks = fullEruptionTicks();
         eruptionCount++;
+        // The time from the last eruption's onset to this one's, for the live panel.
+        long began = level.getGameTime();
+        if (lastEruptionAt != Long.MIN_VALUE && began > lastEruptionAt) lastInterval = began - lastEruptionAt;
+        lastEruptionAt = began;
         // A natural large geyser's eruptions vary, short and long, and its next wait follows (GeyserTiming).
         if (naturalCycle && GeyserClass.of(magnitude) == GeyserClass.LARGE) {
             eruptionTargetTicks = Math.max(20, (int) Math.round(eruptionTargetTicks
@@ -765,6 +771,9 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         EruptionHandler.onsetWaterBurst(level, mouth, magnitude);
         invalidateChamberCache(); // breach opens new cells; re-survey next tick
     }
+
+    /** Game time of the last eruption's onset, and the ticks from the one before it to it (saved; for the live panel). */
+    private long lastEruptionAt = Long.MIN_VALUE, lastInterval = -1;
 
     /** Set once an eruption's boiling has killed the geyser (saved): it does nothing more; and once its chimney is down. */
     private boolean quenched, cleared;
@@ -829,7 +838,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         int floor = Integer.MIN_VALUE, open = 0, gap = 0;
         for (int y = ventMouthY + 2; y > ventMouthY - 64 && y > level.getMinBuildHeight(); y--) {
-            if (!level.hasChunkAt(m.set(pos.getX(), y, pos.getZ()))) return;
+            if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, m.set(pos.getX(), y, pos.getZ()))) return;
             BlockState s = level.getBlockState(m);
             if (s.isAir()) {
                 gap = Math.max(gap, ++open);
@@ -845,7 +854,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         int open4 = 0;
         for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
             m.set(pos.getX() + 2 * d.getStepX(), ventMouthY - 8, pos.getZ() + 2 * d.getStepZ());
-            if (level.hasChunkAt(m) && level.getBlockState(m).isAir()) open4++;
+            if (com.jeladastudios.ftsgeology.util.Loaded.at(level, m) && level.getBlockState(m).isAir()) open4++;
         }
         if (open4 < 3) return;
         cleared = true;
@@ -856,7 +865,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                 if (dx != 0 && dz != 0) continue;
                 for (int y = ventMouthY + 2; y > floor; y--) {
                     m.set(pos.getX() + dx, y, pos.getZ() + dz);
-                    if (!level.hasChunkAt(m)) continue;
+                    if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, m)) continue;
                     BlockState s = level.getBlockState(m);
                     if (EruptionHandler.isPlayerPlaced(s)) continue;
                     if (com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.deposit(s) || s.getFluidState().is(net.minecraft.tags.FluidTags.WATER)) {
@@ -884,6 +893,13 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         }
         setChanged();
         invalidateChamberCache(); // geometry settled; refresh cell set for the recharge survey
+    }
+
+    /** Whether a block is of this geyser's cone: over the cone's ground, no further out than one may be drawn. */
+    public boolean coneHolds(BlockPos p) {
+        if (coneBase == UNKNOWN_CONE || p.getY() <= coneBase) return false;
+        return Math.hypot(p.getX() - worldPosition.getX(), p.getZ() - worldPosition.getZ())
+                <= com.jeladastudios.ftsgeology.eruption.GeyserCone.furthest(magnitude);
     }
 
     /** The cone laid round the mouth at generation: its ground, and its rim's height over it. */
@@ -941,7 +957,7 @@ public class GeyserCoreBlockEntity extends BlockEntity {
 
     /** Where the vent may open: the real ground over the core plus a short chimney. */
     private static int probedCeiling(ServerLevel level, BlockPos pos) {
-        int g = TerrainProbe.groundY(level, pos.getX(), pos.getZ());
+        int g = StepClear.bareY(level, pos.getX(), pos.getZ());
         if (g == Integer.MIN_VALUE) {
             g = level.getHeight(Heightmap.Types.WORLD_SURFACE, pos.getX(), pos.getZ());
         }
@@ -1138,6 +1154,20 @@ public class GeyserCoreBlockEntity extends BlockEntity {
     public int getEruptionTargetTicks() { return eruptionTargetTicks; }
     public int getSteamLeft() { return steamLeft; }
     public int getEruptionCount() { return eruptionCount; }
+    public double getLatentSteam() { return latentSteam; }
+    /** Loaded seconds still to wait while {@link Phase#COOLING}. */
+    public int getCooldownSeconds() { return cooldownTimer; }
+    /** Seconds of preplay so far while {@link Phase#PRESSURIZING}, and the least this geyser plays before it goes. */
+    public int getWarningSeconds() { return warningSeconds; }
+    public int getPreplaySeconds() { return minimumPreplaySeconds(); }
+    public boolean isNaturalCycle() { return naturalCycle; }
+    /** What quakes have done to its interval, times its own. */
+    public double getIntervalFactor() { return intervalFactor; }
+    /** Whether the wells round it have drawn its water down so far that it only steams. */
+    public boolean isDrawnSilent() { return drawnSilent; }
+    /** Game time of the last eruption's onset ({@link Long#MIN_VALUE} for none seen), and the ticks before it from the one before (-1: not known). */
+    public long getLastEruptionAt() { return lastEruptionAt; }
+    public long getLastInterval() { return lastInterval; }
     public void setEmergent(boolean e) { this.emergent = e; setChanged(); }
 
     /** Whether a player built this one (water over rock over lava), not the world. */
@@ -1192,6 +1222,30 @@ public class GeyserCoreBlockEntity extends BlockEntity {
                 bestD = dx + dz;
                 best = core;
             }
+        }
+        return best;
+    }
+
+    /**
+     * The loaded core nearest a column within {@code radius} blocks across, or null: for the live panel, from the set of
+     * loaded cores, no blocks read but the cores' own.
+     */
+    public static GeyserCoreBlockEntity nearest(ServerLevel level, int x, int z, int radius) {
+        long[] cores;
+        synchronized (LOADED) {
+            LongOpenHashSet all = LOADED.get(level.dimension());
+            if (all == null || all.isEmpty()) return null;
+            cores = all.toLongArray();
+        }
+        GeyserCoreBlockEntity best = null;
+        long bestD = (long) radius * radius;
+        for (long l : cores) {
+            BlockPos p = BlockPos.of(l);
+            long dx = p.getX() - x, dz = p.getZ() - z;
+            if (dx * dx + dz * dz > bestD) continue;
+            if (!(level.getBlockEntity(p) instanceof GeyserCoreBlockEntity core) || core.isRemoved()) continue;
+            bestD = dx * dx + dz * dz;
+            best = core;
         }
         return best;
     }
@@ -1286,6 +1340,8 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         tag.putDouble("LatentSteam", latentSteam);
         tag.putInt("Phase", phase.ordinal());
         tag.putInt("EruptionCount", eruptionCount);
+        if (lastEruptionAt != Long.MIN_VALUE) tag.putLong("LastEruptionAt", lastEruptionAt);
+        if (lastInterval > 0) tag.putLong("LastInterval", lastInterval);
         tag.putInt("CooldownTimer", cooldownTimer);
         tag.putDouble("CooldownUnrest", cooldownUnrest);
         tag.putInt("UnrestStep", unrestStep);
@@ -1336,6 +1392,8 @@ public class GeyserCoreBlockEntity extends BlockEntity {
         latentSteam = tag.getDouble("LatentSteam");
         phase = Phase.values()[Math.floorMod(tag.getInt("Phase"), Phase.values().length)];
         eruptionCount = tag.getInt("EruptionCount");
+        lastEruptionAt = tag.contains("LastEruptionAt") ? tag.getLong("LastEruptionAt") : Long.MIN_VALUE;
+        lastInterval = tag.contains("LastInterval") ? tag.getLong("LastInterval") : -1;
         cooldownTimer = tag.getInt("CooldownTimer");
         cooldownUnrest = GeyserUnrest.clamp(tag.getDouble("CooldownUnrest"));
         nearbyUnrest = 0.0;

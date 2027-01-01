@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.block;
 
 import net.minecraft.core.BlockPos;
@@ -11,6 +12,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.pathfinder.PathComputationType;
 import net.minecraft.world.phys.shapes.CollisionContext;
@@ -30,6 +32,17 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public class BasaltLayerBlock extends Block {
 
     public static final IntegerProperty LAYERS = BlockStateProperties.LAYERS;   // 1..8
+    /**
+     * Drawn as fresh black lava rock (blackstone's textures, round 389; smooth basalt in round 385) rather than basalt:
+     * the partial tops of a pahoehoe flow, so that a set sheet shows one rock ({@code volcano.lava.RockPalette}) and
+     * stands out dark on the grey ground it covered, as a fresh flow does. False by default, as every layer was before.
+     */
+    public static final BooleanProperty SMOOTH = BooleanProperty.create("smooth");
+    /**
+     * Drawn as volcanic black sand (round 409): the loose black grit on an island born at sea, so that a slope of whole
+     * blocks and part ones is one ground and not two by turns. False by default, as every layer was before.
+     */
+    public static final BooleanProperty SAND = BooleanProperty.create("sand");
 
     private static final VoxelShape[] SHAPES = new VoxelShape[9];
     static {
@@ -38,12 +51,18 @@ public class BasaltLayerBlock extends Block {
 
     public BasaltLayerBlock(Properties properties) {
         super(properties);
-        registerDefaultState(stateDefinition.any().setValue(LAYERS, 1));
+        registerDefaultState(stateDefinition.any().setValue(LAYERS, 1).setValue(SMOOTH, false).setValue(SAND, false));
     }
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> b) {
-        b.add(LAYERS);
+        b.add(LAYERS, SMOOTH, SAND);
+    }
+
+    @Override
+    public net.minecraft.world.level.block.SoundType getSoundType(BlockState state, LevelReader level, BlockPos pos,
+                                                                  @org.jetbrains.annotations.Nullable net.minecraft.world.entity.Entity entity) {
+        return state.getValue(SAND) ? net.minecraft.world.level.block.SoundType.SAND : super.getSoundType(state, level, pos, entity);
     }
 
     @Override

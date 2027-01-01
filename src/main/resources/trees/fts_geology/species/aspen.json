@@ -1,0 +1,23 @@
+{
+  "family": "fts_geology:aspen",
+  "tapering": 0.1,
+  "signal_energy": 14.0,
+  "up_probability": 4,
+  "lowest_branch_height": 5,
+  "growth_rate": 1.2,
+  "max_branch_radius": 8,
+  "world_gen_leaf_map_height": 48,
+  "leaves_properties": "fts_geology:aspen_tree",
+  "generate_seed": true,
+  "generate_sapling": true,
+  "environment_factors": {
+    "#forge:is_hot": 0.5
+  },
+  "acceptable_soils": [
+    "dirt_like"
+  ],
+  "world_gen_acceptable_soils": [
+    "snow_like",
+    "sand_like"
+  ]
+}

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.fluid;
 
 import com.jeladastudios.ftsgeology.config.ClientConfig;
@@ -22,6 +23,17 @@ public final class RiverLife {
 
     /** River particles alive now (kept by the particles themselves), and the most there may be at once. */
     public static int alive;
+    /** Which lot of particles is counted: one from before {@link #forget} is not taken off the count when it ends. */
+    public static int lot;
+
+    /**
+     * The game has dropped every particle without telling them -- another level, resources loaded again -- and the count
+     * starts over. Left as it was, a few portals filled it for good and no leaf fell on a river again.
+     */
+    public static void forget() {
+        lot++;
+        alive = 0;
+    }
     public static final int MOST = 250;
 
     public static void animate(Level level, BlockPos pos, FluidState state, RandomSource rnd) {

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import java.util.Arrays;
@@ -129,6 +130,17 @@ public final class LakeShelf {
                 if (d < out[a + b * w]) out[a + b * w] = d;
             }
         }
+    }
+
+    /**
+     * How far outside the shore a dry place lies, blocks, on the grid or off it. The grid ends one step past the lake's own
+     * points, and from there the way goes on straight from the nearest place on its edge: a shade too far beside a corner,
+     * never a jump. Under 0 in the water.
+     */
+    static double outside(float[] shore, int w, int h, double fx, double fz, int grid) {
+        double ix = Math.max(0.0, Math.min(w - 1.0 - 1e-6, fx)), iz = Math.max(0.0, Math.min(h - 1.0 - 1e-6, fz));
+        double off = ix == fx && iz == fz ? 0.0 : Math.hypot(fx - ix, fz - iz) * grid;
+        return off - read(shore, w, h, ix, iz, -grid);
     }
 
     /** The distance read between the grid's points, from the four round a place given in grid steps from the ring's first point. */

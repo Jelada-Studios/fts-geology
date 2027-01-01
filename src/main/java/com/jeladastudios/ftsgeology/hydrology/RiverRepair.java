@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -8,6 +9,7 @@ import com.jeladastudios.ftsgeology.fluid.RiverWaterFluid;
 import com.jeladastudios.ftsgeology.quake.PlayerBuilt;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld;
 import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -75,15 +77,22 @@ public final class RiverRepair {
     private static final int BANK_FILL_DROPPED = 4;
     /** How often the chunks round players are looked over, and how far round them, in chunks. */
     private static final int KEEP_EVERY = 200, KEEP_REACH = 4;
+    /** The furthest they are looked over where the rivers go down in a dry season, whatever the server's simulation distance. */
+    private static final int SEASON_REACH = 10;
     /** The most chunks remembered. */
     private static final int REMEMBERED = 4096;
 
     /**
      * What the network says of a chunk's columns and the ring round it, 18 by 18: the water level, or
      * {@link Integer#MIN_VALUE} where no river or lake is; which way it runs; whether it is a lake; whether it is a column
-     * of a crack that takes what falls from a stream beside it.
+     * of a crack that takes what falls from a stream beside it; which drawn lake it is of, from 1, 0 for a pond's, a
+     * river's or a pool's in one; and the box round each of the drawn lakes here (LakeFall). A river's column that stands
+     * level with a drawn lake it runs into or out of has that lake's number too: it goes down and comes back with the lake.
+     * Last, which level stretch of a river a column is of ({@link RiverNetwork#stretch}), from 1, and each stretch's place
+     * and level: a stretch goes down whole.
      */
-    private record Plan(int[] water, byte[] flow, boolean[] lake, boolean[] narrow, int[] reclaim, boolean[] fall) {
+    record Plan(int[] water, byte[] flow, boolean[] lake, boolean[] narrow, int[] reclaim, boolean[] fall, byte[] drawn,
+                int[][] lakeBoxes, byte[] stretch, int[][] stretches) {
         static int index(int lx, int lz) {
             return (lx + 1) * 18 + (lz + 1);
         }
@@ -94,7 +103,8 @@ public final class RiverRepair {
     }
 
     /** A chunk with no river or lake anywhere near it. */
-    private static final Plan DRY = new Plan(new int[0], new byte[0], new boolean[0], new boolean[0], new int[0], new boolean[0]);
+    private static final Plan DRY = new Plan(new int[0], new byte[0], new boolean[0], new boolean[0], new int[0], new boolean[0], new byte[0], new int[0][],
+            new byte[0], new int[0][]);
 
     private static final Map<Long, Plan> PLANS = java.util.Collections.synchronizedMap(
             new LinkedHashMap<>(256, 0.75f, true) {
@@ -139,7 +149,8 @@ public final class RiverRepair {
     }
 
     private static final LongAdder LAID = new LongAdder(), RECUT_COLUMNS = new LongAdder(), BANKS = new LongAdder(),
-            CHUNKS = new LongAdder(), DRIED_COLUMNS = new LongAdder(), RECEDED = new LongAdder(), CLEARED = new LongAdder();
+            CHUNKS = new LongAdder(), DRIED_COLUMNS = new LongAdder(), RECEDED = new LongAdder(), CLEARED = new LongAdder(),
+            LAKE_DRIED = new LongAdder(), LAKE_WET = new LongAdder();
 
     /** Columns of small streams a well's cone has dried, until the water comes back under a block; and the drawdowns. */
     private static final it.unimi.dsi.fastutil.longs.LongOpenHashSet DRIED = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
@@ -181,11 +192,31 @@ public final class RiverRepair {
         ServerLevel level = server.overworld();
         if (level == null || !enabled(level)) return;
         if (server.getTickCount() % KEEP_EVERY == 0) {
+            // Where the rivers have seasons, as far as the chunks round a player are run: gone down four chunks out and no
+            // further, a river stood a block over itself in plain sight.
+            int reach = !SeasonalRivers.on() ? KEEP_REACH
+                    : Math.max(KEEP_REACH, Math.min(SEASON_REACH, server.getPlayerList().getSimulationDistance()));
             for (ServerPlayer p : level.players()) {
                 if (p.isSpectator()) continue;
                 ChunkPos at = p.chunkPosition();
-                for (int dx = -KEEP_REACH; dx <= KEEP_REACH; dx++) {
-                    for (int dz = -KEEP_REACH; dz <= KEEP_REACH; dz++) KEEP.add(ChunkPos.asLong(at.x + dx, at.z + dz));
+                java.util.Set<String> whole = new java.util.HashSet<>();
+                for (int dx = -reach; dx <= reach; dx++) {
+                    for (int dz = -reach; dz <= reach; dz++) {
+                        long key = ChunkPos.asLong(at.x + dx, at.z + dz);
+                        // The near ones before what is left of the last look: the wide reach of a dry season is five
+                        // times as many chunks, and they would wait behind the far ones of every player.
+                        if (Math.max(Math.abs(dx), Math.abs(dz)) <= KEEP_REACH) KEEP.addAndMoveToFirst(key);
+                        else KEEP.add(key);
+                        // A lake that goes up and down whole (LakeFall) is looked over whole, past the reach too.
+                        Plan plan = PLANS.get(key);
+                        if (plan == null) continue;
+                        for (int[] box : plan.lakeBoxes()) {
+                            if (!LakeFall.whole(box) || !whole.add(java.util.Arrays.toString(box))) continue;
+                            for (int cx = box[0] >> 4; cx <= box[2] >> 4; cx++) {
+                                for (int cz = box[1] >> 4; cz <= box[3] >> 4; cz++) KEEP.add(ChunkPos.asLong(cx, cz));
+                            }
+                        }
+                    }
                 }
             }
             // A chunk a quake moved that is loaded now, with the chunks beside it, is laid again wherever the players
@@ -269,7 +300,8 @@ public final class RiverRepair {
     /**
      * How far the last quakes moved the ground under each column ({@code x << 32 | z}), kept while their rivers are laid
      * again: a river crossing a fault is laid over the moved ground on a smooth slope, not at its old level in steps,
-     * with a pillar of water where the ground dropped. In memory only: after a restart a river is laid as before.
+     * with a pillar of water where the ground dropped. Kept with the world: a river laid so came back in steps on its
+     * old level after a restart.
      */
     private static final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap MOVES = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
     /** The most columns kept: past it the older quakes' moves are forgotten and their rivers laid as before. */
@@ -301,6 +333,7 @@ public final class RiverRepair {
             }
             movesSeen++;
         }
+        kept(level).setDirty();
         // Plans worked out before the quake have the old levels: asked again (all of them, where older moves were forgotten).
         if (forgot) PLANS.clear();
         else for (long ck : chunks) PLANS.remove(ck);
@@ -372,9 +405,10 @@ public final class RiverRepair {
     /** Asks the network about a chunk on a worker thread; the answer is remembered. */
     private static void ask(long key, int cx, int cz, int sea) {
         if (ASKED.putIfAbsent(key, Boolean.TRUE) != null) return;
+        // Taken before it is handed over: a server stopped and another begun before it ran has none of this world's plans.
+        int seen = movesSeen;
         CompletableFuture.runAsync(() -> {
             try {
-                int seen = movesSeen;
                 Plan p = plan(cx, cz, sea);
                 // A quake settled while it was worked out: asked again with the moved ground.
                 if (seen == movesSeen) PLANS.put(key, p);
@@ -391,6 +425,12 @@ public final class RiverRepair {
         boolean[] narrow = new boolean[18 * 18];
         int[] reclaim = new int[18 * 18];
         boolean[] fall = new boolean[18 * 18];
+        byte[] drawn = new byte[18 * 18];
+        java.util.List<RiverPieces.LakeMask> drawnLakes = new java.util.ArrayList<>(2);
+        byte[] stretch = new byte[18 * 18];
+        java.util.List<RiverNetwork.Stretch> stretches = new java.util.ArrayList<>(4);
+        java.util.List<int[]> places = new java.util.ArrayList<>(4);
+        Map<RiverNetwork.Level, RiverNetwork.Stretch> found = new java.util.HashMap<>();
         boolean any = false;
         for (int lx = -1; lx <= 16; lx++) {
             for (int lz = -1; lz <= 16; lz++) {
@@ -423,11 +463,37 @@ public final class RiverRepair {
                 fall[i] = false;
                 flow[i] = (byte) RiverWaterFluid.wayOf(a.fx(), a.fz());
                 lake[i] = a.lake();
-                narrow[i] = !a.lake() && a.halfWidth() <= 2.5;
+                RiverNetwork.Stretch run = lake[i] ? null
+                        : RiverNetwork.stretch(cx * 16 + lx, cz * 16 + lz, (int) Math.floor(a.water()), found);
+                if (run != null) {
+                    int of = stretches.indexOf(run);
+                    if (of < 0) {
+                        of = stretches.size();
+                        stretches.add(run);
+                        places.add(new int[]{run.x(), run.z(), (int) Math.floor(a.water())});
+                    }
+                    stretch[i] = (byte) Math.min(Byte.MAX_VALUE, of + 1);
+                }
+                if (lake[i] || run != null && down == 0) {
+                    RiverPieces.LakeMask in = lake[i] ? RiverNetwork.lakeAt(cx * 16 + lx, cz * 16 + lz) : run.lake();
+                    if (in != null) {
+                        int of = drawnLakes.indexOf(in);
+                        if (of < 0) {
+                            of = drawnLakes.size();
+                            drawnLakes.add(in);
+                        }
+                        drawn[i] = (byte) Math.min(Byte.MAX_VALUE, of + 1);
+                    }
+                }
+                // By the width the network laid (trendHalf): a stream whose width wanders (RIVER_REACHES) dries all along
+                // or not at all, not in patches.
+                narrow[i] = !a.lake() && a.trendHalf() <= 2.5;
                 if (lx >= 0 && lx < 16 && lz >= 0 && lz < 16) any = true;
             }
         }
-        return any ? new Plan(water, flow, lake, narrow, reclaim, fall) : DRY;
+        return any ? new Plan(water, flow, lake, narrow, reclaim, fall, drawn,
+                drawnLakes.stream().map(RiverPieces.LakeMask::box).toArray(int[][]::new),
+                stretch, places.toArray(int[][]::new)) : DRY;
     }
 
     /**
@@ -437,10 +503,30 @@ public final class RiverRepair {
     private static void lay(ServerLevel level, LevelChunk chunk, Plan plan, boolean moved) {
         ChunkPos cp = chunk.getPos();
         LongSet placed = PlayerBuilt.inChunk(level, cp.x, cp.z);
+        // What the lakes' low water left dry (LakeDrying), and whether any of it is here.
+        LakeDrying.LeftDry lakeDried = LakeDrying.leftDry(level);
+        boolean anyDry = lakeDried.any(cp.x, cp.z);
         BlockState water = ModBlocks.RIVER_WATER.get().defaultBlockState();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         // The rivers here in their dry season (read once for the chunk).
-        boolean seasonLow = SeasonalRivers.low(level, cp.getMiddleBlockX(), cp.getMiddleBlockZ());
+        boolean seasonLow = SeasonalRivers.low(level, cp.getMiddleBlockX(), cp.getMiddleBlockZ()), riversLow = seasonLow;
+        // Each lake here at its own level: two small ones in one chunk are not one wide one.
+        LakeFall.Level[] lakes = new LakeFall.Level[plan.lakeBoxes().length];
+        boolean lakesLow = false;
+        for (int i = 0; i < lakes.length; i++) {
+            lakes[i] = lakeLevel(level, plan.lakeBoxes()[i]);
+            lakesLow |= lakes[i] != LakeFall.Level.FULL;
+        }
+        // Each level stretch of river goes down whole, by the season at one place of it: asked chunk by chunk, where one season
+        // ran up against another the river stood a block over itself along the chunks' edge.
+        boolean[] low = new boolean[plan.stretches().length + 1];
+        low[0] = seasonLow;
+        for (int i = 1; i < low.length; i++) {
+            int[] at = plan.stretches()[i - 1];
+            low[i] = SeasonalRivers.low(level, at[0], at[1], at[2]);
+            riversLow |= low[i];
+        }
+        int[] now = now(plan, lakes, low);
         // Round a caldera that has erupted, the water was boiled off: none is laid there again.
         boolean boiledNear = com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.boiled(level, cp.getMiddleBlockX(),
                 cp.getMiddleBlockZ()) || com.jeladastudios.ftsgeology.volcano.preview.CalderaBoil.boiled(level,
@@ -462,17 +548,30 @@ public final class RiverRepair {
                     continue;
                 }
                 if (w == Integer.MIN_VALUE) {
-                    if (plan.fall()[Plan.index(lx, lz)]) keepFall(level, chunk, plan, cp.getMinBlockX() + lx, cp.getMinBlockZ() + lz, lx, lz, seasonLow, water, m);
+                    if (plan.fall()[Plan.index(lx, lz)]) keepFall(level, chunk, plan, cp.getMinBlockX() + lx, cp.getMinBlockZ() + lz, lx, lz, now, water, m);
                     else if (moved) edge(level, chunk, plan, lx, lz, water, m);
                     continue;
                 }
                 int x = cp.getMinBlockX() + lx, z = cp.getMinBlockZ() + lz;
                 if (Reservoirs.heldBack(x, z)) continue;       // a reservoir filling upstream takes this water
-                clearOver(level, chunk, x, z, w, m);
+                // A drawn lake goes down whole or not at all (LakeFall), and the river level with it as it does.
+                int of = plan.drawn()[Plan.index(lx, lz)];
+                boolean drawn = of > 0;
+                LakeFall.Level its = drawn ? lakes[of - 1] : LakeFall.Level.FULL;
+                if (its == LakeFall.Level.LEAVE && !moved) continue;
+                boolean down = now[Plan.index(lx, lz)] < w;
+                // The falling water hung down this column's step from the higher river beside it: kept, and laid again
+                // where it is gone, from the level the one stands at now to the other's. Where the higher river has gone down,
+                // the top of the fall goes with it.
+                int kept = now[Plan.index(lx, lz)];
+                int fallTop = fallTop(now, plan.lake(), lx, lz, kept);
+                trimCurtain(level, chunk, x, z, Math.max(kept, fallTop), fallTop(plan.water(), plan.lake(), lx, lz, w), m);
+                clearOver(level, chunk, x, z, w, fallTop, m);
+                if (!down) keepCurtain(level, chunk, x, z, w, fallTop, curtainSide(now, plan.lake(), lx, lz, w), false, water, m);
                 // Another mod's decoration lying on the river's water (Burnt's sulphur, laid after the chunk was made),
                 // never what a player put there.
                 BlockState over = chunk.getBlockState(m.set(x, w + 1, z));
-                if (com.jeladastudios.ftsgeology.worldgen.RiverWater.laidOver(over) && !placed.contains(m.asLong())
+                if (com.jeladastudios.ftsgeology.worldgen.RiverWater.laidOver(over) && !LakeDrying.lily(over) && !placed.contains(m.asLong())
                         && chunk.getBlockState(m.set(x, w, z)).is(ModBlocks.RIVER_WATER.get())) {
                     level.setBlock(m.set(x, w + 1, z), Blocks.AIR.defaultBlockState(), FLAGS);
                     CLEARED.increment();
@@ -481,18 +580,33 @@ public final class RiverRepair {
                 if (g == Integer.MIN_VALUE) continue;
                 reclaim(level, chunk, x, z, g, w, water.setValue(RiverWaterFluid.FLOW, (int) plan.flow()[Plan.index(lx, lz)]), m);
                 boolean lake = plan.lake()[Plan.index(lx, lz)];
-                // A lake in a long drought, and the rivers in their dry season, are down a block: the top water goes as the
-                // column is visited, and is not laid again till the rains or the season come back, when it fills from the
-                // water still in it.
-                if (seasonLow || lake && low(level, x, z)) {
+                // A small lake in a long drought, and the rivers in their dry season, are down a block: the top water goes as
+                // the column is visited, and is not laid again till the rains or the season come back, when it fills from
+                // the water still in it.
+                if (anyDry && lake && !down && LakeDrying.refill(level, chunk, x, z, w, placed, lakeDried, m)) {
+                    // The lake back at its level: a block it left dry in its top layer holds water again (LakeDrying).
+                    LAKE_WET.increment();
+                }
+                if (down) {
+                    // What held water of its own in a fallen lake's top layer gives it up first (LakeDrying): a
+                    // waterlogged fence or slab is left dry, the seagrass and kelp there go, and a lily comes down with the
+                    // water. In a river only the plants go.
+                    int dried = LakeDrying.column(level, chunk, x, z, w,
+                            water.setValue(RiverWaterFluid.FLOW, (int) plan.flow()[Plan.index(lx, lz)]), lake, placed, lakeDried, m);
+                    if (dried > 0) LAKE_DRIED.add(dried);
                     BlockState at = chunk.getBlockState(m.set(x, w, z));
-                    if ((at.is(ModBlocks.RIVER_WATER.get()) || at.is(Blocks.ICE)) && chunk.getBlockState(m.set(x, w + 1, z)).getFluidState().isEmpty()) {
-                        level.setBlock(m.set(x, w, z), Blocks.AIR.defaultBlockState(), FLAGS);
+                    // A still block goes, under a step's fall too: the fall comes down to the lower water below.
+                    BlockState above = chunk.getBlockState(m.set(x, w + 1, z));
+                    if ((at.is(ModBlocks.RIVER_WATER.get()) && at.getFluidState().isSource() || at.is(Blocks.ICE))
+                            && (above.getFluidState().isEmpty() || hung(above))) {
+                        level.setBlock(m.set(x, w, z), hung(above) ? above : Blocks.AIR.defaultBlockState(), FLAGS);
                         RECEDED.increment();
                     }
                     w--;
+                    keepCurtain(level, chunk, x, z, Math.max(w, g), fallTop, curtainSide(now, plan.lake(), lx, lz, w),
+                            g >= w, water, m);
                 }
-                if (dryStream(level, chunk, plan, x, z, lx, lz, g, w, m)) continue;
+                if (dryStream(level, chunk, plan, x, z, lx, lz, g, w, plan.waterAt(lx, lz), placed, m)) continue;
                 if (g >= w) {
                     // Ground the quake lifted into a river's channel is cut through again; a lake's shore is its shore.
                     // A lid of rock that lava left on the water, where a flow ran out over it, goes whenever the river is
@@ -525,14 +639,22 @@ public final class RiverRepair {
                 int here = fill(level, chunk, x, z, g, top, run, placed, m);
                 if (here == 0) continue;
                 LAID.add(here);
-                // A lake where it snows is frozen over, as the generator left it.
+                // A lake where it snows is frozen over, as the generator left it: a river's biome on it is read as RiverWater does.
                 if (lake && top == w && chunk.getBlockState(m.set(x, w, z)).is(ModBlocks.RIVER_WATER.get())
-                        && level.getBiome(m).value().coldEnoughToSnow(m)) {
+                        && com.jeladastudios.ftsgeology.worldgen.terrain.LakeBiomes.iced(
+                                com.jeladastudios.ftsgeology.worldgen.terrain.GeologyBiomeSource.coldOf(level, level.getBiome(m)), m)) {
                     level.setBlock(m, Blocks.ICE.defaultBlockState(), FLAGS);
                 }
             }
         }
+        // The plants that went with low water grow back, a few at a time, once the water has been back for a while.
+        if (!moved && lakeDried.plants.any(cp.x, cp.z)) {
+            PLANTS_BACK.add(PlantsBack.regrow(level, chunk, placed, lakeDried,
+                    riversLow || lakesLow, DRIED, m));
+        }
     }
+
+    private static final LongAdder PLANTS_BACK = new LongAdder();
 
     /** The tallest sheet of water a crack's column takes, blocks: as the generator lays it. */
     private static final int FALL_MOST = 48;
@@ -542,7 +664,7 @@ public final class RiverRepair {
      * season takes the sheet's top with it, and a stream run dry takes the sheet: it was left falling from nothing. What is
      * gone while the stream's water stands beside it, a quake's work, is laid again, from the top to whatever lies under it.
      */
-    private static void keepFall(ServerLevel level, LevelChunk chunk, Plan plan, int x, int z, int lx, int lz, boolean seasonLow,
+    private static void keepFall(ServerLevel level, LevelChunk chunk, Plan plan, int x, int z, int lx, int lz, int[] now,
                                  BlockState water, BlockPos.MutableBlockPos m) {
         int high = Integer.MIN_VALUE, want = Integer.MIN_VALUE;
         int[] from = null;
@@ -551,7 +673,7 @@ public final class RiverRepair {
             if (n == Integer.MIN_VALUE) continue;
             high = Math.max(high, n);
             if (DRIED.contains(ChunkPos.asLong(x + d[0], z + d[1]))) continue;
-            if (seasonLow) n--;
+            n = now[Plan.index(lx + d[0], lz + d[1])];
             if (n > want) {
                 want = n;
                 from = d;
@@ -584,6 +706,14 @@ public final class RiverRepair {
             BlockState s = chunk.getBlockState(m.set(x, y, z));
             // A block of the river's water left running (another mod moved it) is laid again as the still water it is.
             if (s.is(ModBlocks.RIVER_WATER.get()) && s.getFluidState().isSource()) continue;
+            // A lily gone down with the water comes up with it, onto the water laid where it lay.
+            if (y == top && LakeDrying.lily(s) && LakeDrying.bearsLily(chunk.getBlockState(m.set(x, y - 1, z)))) {
+                if (!chunk.getBlockState(m.set(x, y + 1, z)).isAir()) break;
+                LakeDrying.moveLily(level, new BlockPos(x, y, z), new BlockPos(x, y + 1, z), run, placed);
+                here++;
+                break;
+            }
+            m.set(x, y, z);
             if (placed.contains(m.asLong())) break;
             // Ordinary water standing in the channel above the sea (a bucket emptied into it, or a hole a broken
             // block left, which before 0.11.3's fix filled with it and ran without end) is taken into the river.
@@ -705,14 +835,17 @@ public final class RiverRepair {
      * the river's own water standing alone above the river (pushed up out of the channel on top of a block put into
      * it, as Flowing Fluids did), and ordinary water lying on the river's surface, which does not mix with it.
      * The river's own water raised whole -- a flood, the spring's high water, a reservoir -- has more of it beside it
-     * and stays.
+     * and stays, and so does the curtain of a step, up to {@code fallTop}.
      */
-    private static void clearOver(ServerLevel level, LevelChunk chunk, int x, int z, int w, BlockPos.MutableBlockPos m) {
+    private static void clearOver(ServerLevel level, LevelChunk chunk, int x, int z, int w, int fallTop,
+                                  BlockPos.MutableBlockPos m) {
         for (int y = w + 1; y <= w + STRAY_REACH; y++) {
             BlockState s = chunk.getBlockState(m.set(x, y, z));
             if (s.getFluidState().isEmpty() || !(s.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock)) return;
             boolean stray;
             if (s.is(ModBlocks.RIVER_WATER.get())) {
+                // The curtain hung down this column's step belongs here, however narrow the stream.
+                if (y <= fallTop) continue;
                 // Water a river let out through a bank, running over or falling into this one (RiverSpill), runs as
                 // vanilla's water does and goes when its river no longer reaches it; it is not taken away here.
                 if (com.jeladastudios.ftsgeology.fluid.RiverWaterFluid.running(s.getFluidState())) continue;
@@ -728,12 +861,111 @@ public final class RiverRepair {
         }
     }
 
+    /** The tallest curtain kept, blocks: as tall as the generator hangs one. */
+    private static final int CURTAIN_MOST = RiverSpill.CURTAIN_MOST;
+
+    /**
+     * The side of a river column whose river stands higher than its own water {@code w}: the step the generator hung a
+     * curtain of falling water down (RiverWater's curtains), from the highest such river beside it; -1 where none does.
+     * Lakes are left out: a lake's edge over a river gets its fall only where the generator judged it one.
+     */
+    static int curtainSide(int[] levels, boolean[] lake, int lx, int lz, int w) {
+        int best = -1, top = w;
+        for (int i = 0; i < SIDES.length; i++) {
+            int nx = lx + SIDES[i][0], nz = lz + SIDES[i][1];
+            int n = levels[Plan.index(nx, nz)];
+            if (n == Integer.MIN_VALUE || lake[Plan.index(nx, nz)] || n <= top) continue;
+            top = n;
+            best = i;
+        }
+        return best;
+    }
+
+    /** How high the falling water down a river column's step reaches ({@link #curtainSide}); {@link Integer#MIN_VALUE} for none. */
+    static int fallTop(int[] levels, boolean[] lake, int lx, int lz, int w) {
+        int side = curtainSide(levels, lake, lx, lz, w);
+        return side < 0 ? Integer.MIN_VALUE
+                : Math.min(w + CURTAIN_MOST, levels[Plan.index(lx + SIDES[side][0], lz + SIDES[side][1])]);
+    }
+
+    /**
+     * The level each column of a plan is kept at now: its own, or a block under it where its lake or its stretch of river
+     * is down ({@code low}, by the number of the stretch). A lake left as it stands, not all of it loaded, counts as at its own.
+     */
+    static int[] now(Plan plan, LakeFall.Level[] lakes, boolean[] low) {
+        int[] now = plan.water().clone();
+        for (int i = 0; i < now.length; i++) {
+            if (now[i] == Integer.MIN_VALUE) continue;
+            int of = plan.drawn()[i];
+            if (of > 0 ? lakes[of - 1] == LakeFall.Level.LOW : low[plan.stretch()[i]]) now[i]--;
+        }
+        return now;
+    }
+
+    /** Whether a block is the falling water hung down a river's step: not still, and not let out through a bank. */
+    private static boolean hung(BlockState s) {
+        return s.is(ModBlocks.RIVER_WATER.get()) && !s.getFluidState().isSource() && !RiverWaterFluid.running(s.getFluidState());
+    }
+
+    /** Takes away the top of a step's falling water, over {@code top} up to {@code was}, once the river it fell from is lower. */
+    private static void trimCurtain(ServerLevel level, LevelChunk chunk, int x, int z, int top, int was, BlockPos.MutableBlockPos m) {
+        for (int y = was; y > top; y--) {
+            if (hung(chunk.getBlockState(m.set(x, y, z)))) level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
+        }
+    }
+
+    /**
+     * Keeps the curtain of falling water hung down a river's step or fall, from over this column's water {@code w} up
+     * to {@code top}, the water of the river beside it at side {@code d}: whatever of it is gone -- a block a player put
+     * into it and took out, the curtain under it run off -- is laid again, as long as the river's water stands at the
+     * top beside it and at the foot here; onto the bare bed {@code w} where low water has left it dry. Anything else
+     * standing in the curtain (a player's block, rock) is left, and the curtain over it with it.
+     */
+    private static void keepCurtain(ServerLevel level, LevelChunk chunk, int x, int z, int w, int top, int side,
+                                    boolean bare, BlockState water, BlockPos.MutableBlockPos m) {
+        if (side < 0) return;
+        int[] d = SIDES[side];
+        BlockState foot = chunk.getBlockState(m.set(x, w, z));
+        if (!foot.is(ModBlocks.RIVER_WATER.get()) && !(bare && foot.isSolidRender(level, m))) return;
+        int bx = x + d[0], bz = z + d[1];
+        LevelChunk nc = (bx >> 4) == (x >> 4) && (bz >> 4) == (z >> 4) ? chunk
+                : level.getChunkSource().getChunkNow(bx >> 4, bz >> 4);
+        if (nc == null || !nc.getBlockState(m.set(bx, top, bz)).is(ModBlocks.RIVER_WATER.get())) return;
+        BlockState fall = water.setValue(net.minecraft.world.level.block.LiquidBlock.LEVEL, 8)
+                .setValue(RiverWaterFluid.FLOW, RiverWaterFluid.wayOf(-d[0], -d[1]));
+        int laid = 0;
+        for (int y = w + 1; y <= top; y++) {
+            BlockState s = chunk.getBlockState(m.set(x, y, z));
+            if (s.is(ModBlocks.RIVER_WATER.get())) continue;
+            if (!s.isAir()) break;
+            level.setBlock(m, fall, FLAGS);
+            laid++;
+        }
+        if (laid > 0) CURTAINS_KEPT.add(laid);
+    }
+
+    private static final LongAdder CURTAINS_KEPT = new LongAdder();
+
     /** How dry a region's spell is for its lakes to go down a block (see Storms#spell). */
     private static final double DROUGHT = 0.2;
 
     /** Whether the lakes round a place are down a block: the region is in a long drought. */
     static boolean low(ServerLevel level, int x, int z) {
         return GeyserConfig.LAKE_LEVELS.get() && com.jeladastudios.ftsgeology.weather.Storms.spell(level, x, z) < DROUGHT;
+    }
+
+    /**
+     * The level the lakes in a box are kept at now (LakeFall), asked at their middle, so that a lake across the edge of two
+     * regions' weather is one lake. The chunks of one that is to change are all looked over in the same round.
+     */
+    private static LakeFall.Level lakeLevel(ServerLevel level, int[] box) {
+        if (!LakeFall.whole(box)) return LakeFall.Level.FULL;
+        int mx = (box[0] + box[2]) >> 1, mz = (box[1] + box[3]) >> 1;
+        boolean loaded = true;
+        for (int cx = box[0] >> 4; cx <= box[2] >> 4 && loaded; cx++) {
+            for (int cz = box[1] >> 4; cz <= box[3] >> 4 && loaded; cz++) loaded = level.getChunkSource().getChunkNow(cx, cz) != null;
+        }
+        return LakeFall.level(box, low(level, mx, mz) || SeasonalRivers.low(level, mx, mz), loaded);
     }
 
     /** The ground of a column, under its water, plants and trees; read straight from its chunk. */
@@ -792,7 +1024,12 @@ public final class RiverRepair {
     private static boolean recut(LevelChunk chunk, int x, int z, int g, int w, LongSet placed, BlockPos.MutableBlockPos m) {
         for (int y = w; y <= g; y++) {
             BlockState s = chunk.getBlockState(m.set(x, y, z));
-            if (placed.contains(m.asLong()) || EruptionHandler.isPlayerPlaced(s) || s.hasBlockEntity()) return false;
+            if (placed.contains(m.asLong()) || s.hasBlockEntity()
+                    || EruptionHandler.isPlayerPlaced(s) && !StepClear.stepAt((ServerLevel) chunk.getLevel(), x, y, z)) return false;
+        }
+        // What stands on the ground goes with it: grass and snow, not a crop, a chest or a wall somebody put there.
+        for (int y = g + 1; y <= g + 2; y++) {
+            if (chunk.getBlockState(m.set(x, y, z)).hasBlockEntity() || placed.contains(m.asLong())) return false;
         }
         ServerLevel level = (ServerLevel) chunk.getLevel();
         for (int y = g + 2; y >= w; y--) {
@@ -824,6 +1061,8 @@ public final class RiverRepair {
     /** Builds a bank up to the water beside it, from what the bank is made of: its top over the soil under it. */
     private static boolean buildBank(ServerLevel level, LevelChunk chunk, int x, int z, int bank, int w,
                                      BlockPos.MutableBlockPos m) {
+        // One of the land's own half steps on the bank goes: the bank is built up from the ground under it.
+        if (StepClear.stepAt(level, x, bank, z)) StepClear.off(level, x, --bank, z);
         BlockState top = chunk.getBlockState(m.set(x, bank, z));
         if (EruptionHandler.isPlayerPlaced(top) || top.hasBlockEntity() || !top.getFluidState().isEmpty()) return false;
         if (PlayerBuilt.contains(level, m)) return false;
@@ -842,10 +1081,11 @@ public final class RiverRepair {
     /**
      * A small stream over ground the wells round it have drawn down two blocks and more runs dry there: its water goes,
      * and stays gone until the drawdown is back under a block, when the column fills from its ends as any drained
-     * stretch does. A river or a lake holds. True while the column is dry.
+     * stretch does. A river or a lake holds. The plants that live under its water go with it, each a block of plain water,
+     * and a lily, remembered at the stream's {@code usual} level; what a player put there stays. True while the column is dry.
      */
     private static boolean dryStream(ServerLevel level, LevelChunk chunk, Plan plan, int x, int z, int lx, int lz, int g, int w,
-                                     BlockPos.MutableBlockPos m) {
+                                     int usual, LongSet placed, BlockPos.MutableBlockPos m) {
         if (!GeyserConfig.STREAMS_DRY_UP.get() || !plan.narrow()[Plan.index(lx, lz)]) return false;
         long col = ChunkPos.asLong(x, z);
         double drawn = Aquifer.drawdown(level, x + 0.5, z + 0.5);
@@ -855,27 +1095,76 @@ public final class RiverRepair {
             return false;
         }
         if (DRIED.add(col)) DRIED_COLUMNS.increment();
+        boolean lilyGone = LakeDrying.takeLily(level, chunk, x, w + 1, z, placed, m);
+        boolean remember = PlantsBack.on(level);
+        if (lilyGone && remember) PlantsBack.remember(LakeDrying.leftDry(level), BlockPos.asLong(x, usual, z), PlantsBack.LILY);
         for (int y = w; y > g; y--) {
-            if (chunk.getBlockState(m.set(x, y, z)).is(ModBlocks.RIVER_WATER.get())) level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
+            BlockState s = chunk.getBlockState(m.set(x, y, z));
+            if (s.is(ModBlocks.RIVER_WATER.get())) level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
+            else if (!placed.contains(m.asLong()) && LakeDrying.lowered(s, false, lilyGone && y == w) != null) {
+                if (remember) PlantsBack.remember(LakeDrying.leftDry(level), m.asLong(), PlantsBack.kindOf(s, false));
+                // With no word to its other half, which would leave plain water where it stood.
+                level.setBlock(m, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.takeUpFlags());
+            }
         }
         return true;
     }
 
     public static String summary() {
         return String.format(java.util.Locale.ROOT,
-                "river repair: %d chunks laid again, %d blocks of water, %d channels cut through, %d edge columns let down filled, %d banks built up, %d stream columns run dry, %d lake columns down a block in a drought, %d blocks of stray water cleared off the rivers, %d of another mod's water taken back",
-                CHUNKS.sum(), LAID.sum(), RECUT_COLUMNS.sum(), EDGES.sum(), BANKS.sum(), DRIED_COLUMNS.sum(), RECEDED.sum(), CLEARED.sum(), RECLAIMED.sum());
+                "river repair: %d chunks laid again, %d blocks of water, %d channels cut through, %d edge columns let down filled, %d banks built up, %d stream columns run dry, %d lake columns down a block in a drought (%d blocks in them dried, %d wetted again), %d blocks of stray water cleared off the rivers, %d of another mod's water taken back, %d blocks of falling water laid again, %d water plants grown back",
+                CHUNKS.sum(), LAID.sum(), RECUT_COLUMNS.sum(), EDGES.sum(), BANKS.sum(), DRIED_COLUMNS.sum(), RECEDED.sum(), LAKE_DRIED.sum(), LAKE_WET.sum(), CLEARED.sum(), RECLAIMED.sum(), CURTAINS_KEPT.sum(), PLANTS_BACK.sum());
     }
 
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
+        synchronized (MOVES) {
+            MOVES.clear();
+            movesSeen++;
+        }
         PLANS.clear();
         MOVED.clear();
         KEEP.clear();
         DRIED.clear();
         WAIT_SINCE.clear();
-        synchronized (MOVES) {
-            MOVES.clear();
+    }
+
+    /** The moves kept with the overworld ({@link #MOVES}): the map is the working copy, this writes it out. */
+    private static final class Kept extends net.minecraft.world.level.saveddata.SavedData {
+        @Override
+        public net.minecraft.nbt.CompoundTag save(net.minecraft.nbt.CompoundTag tag) {
+            synchronized (MOVES) {
+                long[] at = new long[MOVES.size()];
+                int[] by = new int[at.length];
+                int i = 0;
+                for (var e : MOVES.long2IntEntrySet()) {
+                    at[i] = e.getLongKey();
+                    by[i++] = e.getIntValue();
+                }
+                tag.putLongArray("at", at);
+                tag.putIntArray("by", by);
+            }
+            return tag;
         }
+
+        static Kept load(net.minecraft.nbt.CompoundTag tag) {
+            long[] at = tag.getLongArray("at");
+            int[] by = tag.getIntArray("by");
+            synchronized (MOVES) {
+                for (int i = 0; i < Math.min(at.length, by.length); i++) MOVES.put(at[i], by[i]);
+                movesSeen++;
+            }
+            return new Kept();
+        }
+    }
+
+    private static Kept kept(ServerLevel level) {
+        return level.getDataStorage().computeIfAbsent(Kept::load, Kept::new, "fts_geology_river_moves");
+    }
+
+    /** Read back as the level loads, before any chunk of it asks for its rivers. */
+    @SubscribeEvent
+    public static void onLevelLoad(net.minecraftforge.event.level.LevelEvent.Load event) {
+        if (event.getLevel() instanceof ServerLevel level && net.minecraft.world.level.Level.OVERWORLD.equals(level.dimension())) kept(level);
     }
 }

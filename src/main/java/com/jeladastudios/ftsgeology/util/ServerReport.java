@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.util;
 
 import com.google.gson.JsonArray;
@@ -454,7 +455,8 @@ public final class ServerReport {
         if (player != null) {
             long now = server.overworld().getGameTime();
             Long last = TAKEN.get(player.getUUID());
-            if (last != null && now - last < 1200 && !source.hasPermission(2)) {
+            // A time ahead of the clock is another world's, opened before this one in the same game.
+            if (last != null && now >= last && now - last < 1200 && !source.hasPermission(2)) {
                 source.sendFailure(net.minecraft.network.chat.Component.translatable("command.fts_geology.repair.wait"));
                 return 0;
             }

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.blockentity;
 
 import com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock;
@@ -63,13 +64,14 @@ public class InstrumentBlockEntity extends BlockEntity {
     protected void saveAdditional(CompoundTag tag) {
         super.saveAdditional(tag);
         tag.putDouble("RainToday", rainToday);
+        tag.putDouble("RainScale", Meteorology.HEAVIEST);
         tag.putLong("Day", day);
     }
 
     @Override
     public void load(CompoundTag tag) {
         super.load(tag);
-        rainToday = tag.getDouble("RainToday");
+        rainToday = tag.getDouble("RainToday") * Meteorology.sinceScale(tag);
         day = tag.contains("Day") ? tag.getLong("Day") : -1;
     }
 }

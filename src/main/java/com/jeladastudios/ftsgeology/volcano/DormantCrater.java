@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
@@ -65,6 +66,32 @@ final class DormantCrater {
         boolean pit = style == VolcanoType.SummitStyle.LAVA_LAKE || style == VolcanoType.SummitStyle.COLLAPSE_FLOOR && c.lakeR > 0;
         if (!pit || !WorldgenRevision.has(WorldgenRevision.DORMANT_CRATERS) || !WorldgenRevision.has(WorldgenRevision.CRATER_LAKES)) return 0;
         return CraterFloor.pitDepth(c.x, c.z);
+    }
+
+    /**
+     * Whether the half steps on a volcano's flank come up to its crater (CRATER_STEPS): a large shield, whose summit's work
+     * ends a few blocks out from its lava lake, or from the pit that lake drained into; a dead one has none at all. Its
+     * crater's radius says little of that: on a big shield a third of it is a ring some twenty blocks wide.
+     */
+    static boolean stepped(Ctx c) {
+        return c.type.summitStyle() == VolcanoType.SummitStyle.LAVA_LAKE && c.size == VolcanoSize.LARGE && c.breach == null && c.isle == null
+                && WorldgenRevision.has(WorldgenRevision.CRATER_STEPS);
+    }
+
+    /**
+     * Whether a column, from the middle, is one the summit's work goes over on a crater {@link #stepped}: its lake or pit
+     * and the wall round it, and past that the columns raised, cut down or cut back to the slope over the lake ({@link #roughRow}).
+     */
+    static boolean worked(Ctx c, int dx, int dz) {
+        // Past the longest lobe of any crater, wall and all: nothing is.
+        double far = VolcanoSummit.sweptR(c) + PIT_WALL + 3.0;
+        if ((double) dx * dx + (double) dz * dz > far * far) return false;
+        CraterFloor.Shape s = shape(c);
+        double wall = wallR(c, s, dx, dz);
+        if (dx * dx + dz * dz <= wall * wall) return true;
+        if (!shaped(c) || Math.max(Math.abs(dx), Math.abs(dz)) > roughReach(c)) return false;
+        int cap = CraterFloor.cap(s, dx, dz);
+        return CraterFloor.rough(s, dx, dz, wall) != 0 || cap != Integer.MAX_VALUE && cap < rimY(c) + 2 - floorY(c);
     }
 
     /** The middle of the crater's floor: the volcano's own, or a caldera's pool's. */
@@ -178,6 +205,8 @@ final class DormantCrater {
         for (int dz = -r; dz <= r; dz++) {
             int x = centreX(c) + dx, z = centreZ(c) + dz;
             if (!CraterFloor.inLake(s, dx, dz)) {
+                // Past the foot of the crater's own wall lies the mountain's flank: nothing falls there.
+                if (!CraterFloor.atFoot(s, dx, dz)) continue;
                 // Where the funnel's lowest step lobes out past the lake's shore it was cut a block under the floor, a
                 // moat at the wall's foot: filled level with fallen rock.
                 if (level.getBlockState(m.set(x, floorY, z)).isAir() && !level.getBlockState(m.set(x, floorY - 1, z)).isAir()

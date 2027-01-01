@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.terrain;
 
 import com.jeladastudios.ftsgeology.util.ValueNoise;
@@ -118,6 +119,17 @@ public final class AltitudeBelts {
         if (c >= SCREE_BELOW) return Belt.MEADOW;
         if (c >= SNOW_BELOW) return Belt.SCREE;
         return Belt.SNOW;
+    }
+
+    /**
+     * A lone massif's belt at {@code summer} degrees (ReliefMassifs, LONE_MASSIFS): null from {@code footWarmth} up, the
+     * climate's own country, and above that a range's belts with the alpine meadow in the scree's place: a massif is
+     * an old worn block with soil on its tops, so it is meadow all the way to the snow.
+     */
+    public static Belt massif(double summer, double footWarmth) {
+        if (summer >= footWarmth) return null;
+        Belt b = belt(summer);
+        return b == Belt.SCREE ? Belt.MEADOW : b;
     }
 
     /** The height, in blocks, a belt begins at over a sea-level temperature: for reports. */

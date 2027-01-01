@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.quake;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -172,10 +173,20 @@ public final class PlayerBuilt {
 
     /** Whether a player placed the block at a position: one lookup, no copy. */
     public static boolean contains(ServerLevel level, net.minecraft.core.BlockPos p) {
+        if (PLACED.isEmpty()) return false;
         LongSet set = PLACED.get(key(level, p.getX() >> 4, p.getZ() >> 4));
         if (set == null) return false;
         synchronized (set) {
             return set.contains(p.asLong());
+        }
+    }
+
+    /** Whether players placed anything known in a chunk: one lookup, for callers that ask of many blocks in it. */
+    public static boolean anyIn(ServerLevel level, int cx, int cz) {
+        LongSet set = PLACED.get(key(level, cx, cz));
+        if (set == null) return false;
+        synchronized (set) {
+            return !set.isEmpty();
         }
     }
 

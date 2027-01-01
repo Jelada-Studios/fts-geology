@@ -1,0 +1,6 @@
+{
+  "primitive_leaves": "fts_geology:maple_leaves",
+  "family": "fts_geology:maple",
+  "cell_kit": "dynamictrees:deciduous",
+  "smother": 4
+}

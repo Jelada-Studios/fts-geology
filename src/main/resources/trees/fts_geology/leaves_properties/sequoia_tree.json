@@ -1,0 +1,6 @@
+{
+  "primitive_leaves": "fts_geology:sequoia_leaves",
+  "family": "fts_geology:sequoia",
+  "cell_kit": "dynamictrees:conifer",
+  "smother": 3
+}

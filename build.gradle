@@ -14,7 +14,7 @@ plugins {
     id 'net.minecraftforge.gradle' version '[6.0,6.2)'
 }
 
-version = '0.12.0-beta.2'
+version = '0.13.0-beta.1'
 group = 'com.jeladastudios.ftsgeology'
 archivesBaseName = 'fts-geology'
 
@@ -61,6 +61,8 @@ repositories {
     flatDir { dirs 'libs' }
 }
 
+sourceSets { dhapi }
+
 dependencies {
     minecraft 'net.minecraftforge:forge:1.20.1-47.2.0'
     annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
@@ -71,6 +73,9 @@ dependencies {
     // The API of the Distant Horizons the mod is tested with (3.3.2); a copy in libs/ is used when there is one.
     def dhApi = file('libs/DistantHorizonsApi-7.2.0.jar')
     compileOnly dhApi.exists() ? files(dhApi) : 'maven.modrinth:DistantHorizonsApi:7.2.0'
+    // The outline of one event of its later API (7.4, Distant Horizons 3.5): compiled against, never shipped.
+    dhapiCompileOnly dhApi.exists() ? files(dhApi) : 'maven.modrinth:DistantHorizonsApi:7.2.0'
+    compileOnly sourceSets.dhapi.output
     // Embeddium, for the river's flow in its fluid renderer (a mixin, applied only when it is there): compiled against,
     // never shipped.
     def embeddium = file('libs/embeddium-0.3.31+mc1.20.1.jar')
@@ -93,6 +98,17 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
+// A build for testers, `gradlew build -Pftstest=439`: its name goes into a file of the jar, and the game says it in place of
+// the update notice (util.TestBuild). Any other build takes the file away again and is as it always was.
+def ftstest = (project.findProperty('ftstest') ?: '').toString().trim()
+tasks.named('processResources') {
+    inputs.property('ftstest', ftstest)
+    doLast {
+        def named = new File(destinationDir, 'fts_geology_test_build.txt')
+        if (ftstest.isEmpty()) named.delete() else named.setText(ftstest, 'UTF-8')
+    }
+}
+
 // The jar with MixinExtras inside is the one that ships, under the plain name; the jar without it is set aside.
 tasks.named('jar') {
     archiveClassifier = 'slim'
@@ -106,7 +122,7 @@ tasks.named('jarJar') {
 reobf { jarJar {} }
 
 tasks.named('jar') {
-    // The licence goes with the jar, as the GPL asks of whoever passes the mod on.
+    // The licence goes with the jar, so whoever has the file has its terms.
     from('LICENSE') { rename { 'LICENSE_fts_geology' } }
     manifest {
         attributes([

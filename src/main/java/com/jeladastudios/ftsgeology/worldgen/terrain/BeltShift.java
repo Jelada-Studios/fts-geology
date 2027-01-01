@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.terrain;
 
 import com.jeladastudios.ftsgeology.util.ColumnCache;
@@ -140,10 +141,36 @@ public final class BeltShift {
         return SUN * -(gx * SUN_X + gz * SUN_Z) / Math.max(Math.hypot(gx, gz), SUN_SLOPE);
     }
 
+    /** How far either way, in nodes, the slope of a whole mountain side is read. */
+    private static final int BROAD = 4;
+    private static final ColumnCache<Double> SUNNY = new ColumnCache<>(14);
+
+    /**
+     * How far a column's mountain side looks to the sun, -1 (away from it) to 1, gentle ground in proportion: the same
+     * reading as a face's ({@link #sunward}) off the ground sixty-four blocks either way, so a spur or a chute in the side
+     * does not count. Blended between the nodes. For the larch forest, which keeps to the sunny sides.
+     */
+    public static double sunny(int x, int z) {
+        int i = Math.floorDiv(x, SPACING), j = Math.floorDiv(z, SPACING);
+        double fx = (x - SPACING * i) / (double) SPACING, fz = (z - SPACING * j) / (double) SPACING;
+        return Mth.lerp(fz, Mth.lerp(fx, sunnyNode(i, j), sunnyNode(i + 1, j)), Mth.lerp(fx, sunnyNode(i, j + 1), sunnyNode(i + 1, j + 1)));
+    }
+
+    private static double sunnyNode(int i, int j) {
+        long key = ColumnCache.key(i, j);
+        Double kept = SUNNY.get(key);
+        if (kept != null) return kept;
+        double reach = 2.0 * BROAD * SPACING;
+        double s = sunward((height(i + BROAD, j) - height(i - BROAD, j)) / reach, (height(i, j + BROAD) - height(i, j - BROAD)) / reach) / SUN;
+        if (!ReliefYellowstone.unsure()) SUNNY.put(key, s);
+        return s;
+    }
+
     /** Another world: nothing kept. */
     public static void clear() {
         HEIGHTS.clear();
         NODES.clear();
+        SUNNY.clear();
         MADE.reset();
         NANOS.reset();
     }

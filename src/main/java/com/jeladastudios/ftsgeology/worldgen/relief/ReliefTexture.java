@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.relief;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -137,12 +138,13 @@ final class ReliefTexture {
         w1 /= ws; w2 /= ws; w3 /= ws;
         double norm = Math.sqrt(w1 * w1 + w2 * w2 + w3 * w3);
         double out = 0, cw = 0;
+        Laid[] laid = LAID.get();
         for (int c = 0; c < ReliefGround.CLASSES; c++) {
             double share = classes[c];
             if (share < 0.01) continue;
             long salt = seed ^ (0x7E57L + c * 0x9E3779B97F4A7C15L);
-            double t = w1 * corner(salt, c, ax, az, u, v) + w2 * corner(salt, c, cx, cz, u, v)
-                    + w3 * corner(salt, c, dx, dz, u, v);
+            double t = w1 * corner(laid, salt, c, ax, az, u, v) + w2 * corner(laid, salt, c, cx, cz, u, v)
+                    + w3 * corner(laid, salt, c, dx, dz, u, v);
             out += share * t / norm;
             cw += share * share;
         }
@@ -157,24 +159,37 @@ final class ReliefTexture {
     }
 
     /** One corner's patch read round the point: its own patch, offset and turn. */
-    private static double corner(long salt, int cls, int i, int j, double u, double v) {
+    private static double corner(Laid[] kept, long salt, int cls, int i, int j, double u, double v) {
         long h = mix(salt ^ i * 0x9E3779B97F4A7C15L ^ j * 0xC2B2AE3D27D4EB4FL);
+        int slot = (int) (h >>> 58);
+        Laid l = kept[slot];
+        if (l == null || l.hash != h || l.cls != cls) kept[slot] = l = lay(h, cls);
+        // The corner's own place on the plane, back through the skew.
+        double cu = i * LATTICE, cv = (j + 0.57735027 * i) / 1.15470054 * LATTICE;
+        double du = u - cu, dv = v - cv;
+        double lu = l.cos * du - l.sin * dv, lv = l.sin * du + l.cos * dv;
+        return sample(l.patch, l.u + lu, l.v + lv);
+    }
+
+    /** How a corner's patch is laid, by the corner's own hash: the patch, its turn and the place in it. */
+    private record Laid(long hash, int cls, short[] patch, double cos, double sin, double u, double v) {}
+
+    /** The corners a thread read last: a run of nearby columns reads the same few, and a turn's cosine costs more than the read. */
+    private static final ThreadLocal<Laid[]> LAID = ThreadLocal.withInitial(() -> new Laid[64]);
+
+    private static Laid lay(long hash, int cls) {
+        long h = hash;
         int[] list = byClass[cls];
         short[] p = patches[list[(int) ((h >>> 1) % list.length)]];
         h = mix(h);
         double angle = (h >>> 11) * (2 * Math.PI / (1L << 53));
         h = mix(h);
-        // The corner's own place on the plane, back through the skew.
-        double cu = i * LATTICE, cv = (j + 0.57735027 * i) / 1.15470054 * LATTICE;
-        double du = u - cu, dv = v - cv;
-        double cos = Math.cos(angle), sin = Math.sin(angle);
-        double lu = cos * du - sin * dv, lv = sin * du + cos * dv;
         // Somewhere in the patch far enough from its edges for a whole triangle to fit round it.
         double margin = LATTICE * 1.2 + 1;
         double span = size - 2 * margin - 1;
         double ou = margin + ((h >>> 11) & 0xFFFF) / 65535.0 * span;
         double ov = margin + ((h >>> 27) & 0xFFFF) / 65535.0 * span;
-        return sample(p, ou + lu, ov + lv);
+        return new Laid(hash, cls, p, Math.cos(angle), Math.sin(angle), ou, ov);
     }
 
     private static double sample(short[] p, double a, double b) {

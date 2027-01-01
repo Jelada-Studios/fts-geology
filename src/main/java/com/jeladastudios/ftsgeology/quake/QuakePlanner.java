@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.quake;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -126,6 +127,11 @@ public final class QuakePlanner {
      * Walks the boundary out from the epicentre in both directions, following its curve. Stops early
      * where the fault stops being the same kind of fault, or fades out - so a rupture naturally ends
      * at a triple junction instead of ploughing on across a neighbouring plate.
+     *
+     * <p>The boundary is read as the ground shows it ({@code ShownBoundary}, round 363): the plate model's own
+     * direction is the straight one of the bent coordinates the relief world reads its plates on, up to fifty-odd
+     * degrees off the line as it lies, and a rupture that followed it walked off the line into the plate. A natural
+     * rupture is also turned back towards the line where it has drifted from it ({@link #steer}).</p>
      */
     public static List<TracePoint> traceFault(ServerLevel level, BlockPos epicentre,
                                               FaultType type, double magnitude,
@@ -177,15 +183,17 @@ public final class QuakePlanner {
             double px = x, pz = z;
             x += sx * TRACE_STEP * sign;
             z += sz * TRACE_STEP * sign;
-            PlateSample s = com.jeladastudios.ftsgeology.tectonics.LandmarkFaults.sample(level, (int) Math.round(x), (int) Math.round(z));
+            int rx = (int) Math.round(x), rz = (int) Math.round(z);
             // A rift breaks along its valley's axis, the line its young basalt is laid on, not along the plates' line,
-            // which the valley's warp carries off it.
+            // which the valley's warp carries off it. There the step takes its way from the axis, so only the kind and
+            // the stress are read (one plate reading, not the five of the line's direction).
             if (type == FaultType.DIVERGENT) {
                 double[] on = onRiftAxis(level.getSeed(), x, z);
                 if (on != null) {
+                    PlateSample rs = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.plates(level, rx, rz);
                     x = on[0];
                     z = on[1];
-                    if (!forced && (s.faultType() != type || s.stress() <= 0.02)) break;
+                    if (!forced && (rs.faultType() != type || rs.stress() <= 0.02)) break;
                     double nsx = (x - px) * sign, nsz = (z - pz) * sign, nlen = Math.hypot(nsx, nsz);
                     if (nlen > 1.0e-6 && nsx * sx + nsz * sz > 0) {
                         sx = nsx / nlen;
@@ -194,18 +202,42 @@ public final class QuakePlanner {
                     continue;
                 }
             }
+            com.jeladastudios.ftsgeology.tectonics.ShownBoundary.Reading shown =
+                    com.jeladastudios.ftsgeology.tectonics.ShownBoundary.at(level, rx, rz);
+            PlateSample s = shown.sample();
             // A natural rupture ends where the boundary changes kind. A forced one (the command)
             // keeps going so a style can be shown anywhere.
             if (!forced && (s.faultType() != type || s.stress() <= 0.02)) break;
             if (forced && s.faultType() != type) continue;   // keep the current strike and carry on
 
-            double nsx = s.faultStrikeX(), nsz = s.faultStrikeZ();
+            double nsx = shown.strikeX(), nsz = shown.strikeZ();
             // The strike is a line, not an arrow: flip it if it points back the way we came.
             if (nsx * sx + nsz * sz < 0) { nsx = -nsx; nsz = -nsz; }
+            // A natural rupture keeps to the line; a forced one only takes its way. The step goes against the strike on
+            // the way back ({@code sign}), so the pull towards the line is turned with it.
+            if (!forced) {
+                double[] t = steer(nsx, nsz, shown.normalX() * sign, shown.normalZ() * sign, shown.distance(), TRACE_STEP);
+                nsx = t[0];
+                nsz = t[1];
+            }
             double nlen = Math.sqrt(nsx * nsx + nsz * nsz);
             if (nlen > 1.0e-6) { sx = nsx / nlen; sz = nsz / nlen; }
         }
         return pts;
+    }
+
+    /**
+     * The way a rupture's next step goes: along the line ({@code strikeX, strikeZ}), turned towards it ({@code towardX,
+     * towardZ}, the way across to the line) by how far off it the trace stands, {@code off} blocks, at most half a step
+     * in a step: some twenty-seven degrees, so a trace that has drifted off a bend comes back over a few steps and one on
+     * the line goes straight along it. A unit vector. Pure.
+     */
+    static double[] steer(double strikeX, double strikeZ, double towardX, double towardZ, double off, double step) {
+        double pull = Math.max(0.0, Math.min(off, 0.5 * step)) / step;
+        double x = strikeX + towardX * pull, z = strikeZ + towardZ * pull;
+        double l = Math.hypot(x, z);
+        if (l < 1.0e-9) return new double[]{strikeX, strikeZ};
+        return new double[]{x / l, z / l};
     }
 
     /** How far from a rift's axis a point is still moved onto it, blocks. */
@@ -255,7 +287,7 @@ public final class QuakePlanner {
     }
 
     /** How far past a chunk's edge a clipped walk still looks, so the columns on its border see their neighbours. */
-    static final int CLIP_MARGIN = 10;
+    static final int CLIP_MARGIN = 12;
 
     /**
      * Visits every integer column of one trace segment's corridor exactly once.
@@ -947,8 +979,8 @@ public final class QuakePlanner {
         }
     }
 
-    /** How far from its trunk a tree's crown is looked for. */
-    private static final int CROWN_REACH = 6;
+    /** How far from its trunk a tree's crown is looked for; and from one of the big trees' (BIG_TREES), four columns thick or more. */
+    private static final int CROWN_REACH = 6, GREAT_REACH = 11, GREAT_FOOT = 4;
 
     /**
      * Makes every tree move as one, with the ground its trunk stands on, whatever the ground under its crown does: a
@@ -959,12 +991,17 @@ public final class QuakePlanner {
         it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap index = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
         index.defaultReturnValue(-1);
         for (int i = 0; i < columns.size(); i++) index.put(Snapshot.key(columns.get(i).x(), columns.get(i).z()), i);
-        LongOpenHashSet trunks = new LongOpenHashSet();
+        LongOpenHashSet trunks = new LongOpenHashSet(), crownless = new LongOpenHashSet();
         for (var e : snap.columns.long2ObjectEntrySet()) {
             BlockState[] a = e.getValue().above();
-            if (a != null && a.length > 0 && a[0].is(net.minecraft.tags.BlockTags.LOGS)) trunks.add(e.getLongKey());
+            if (a == null || a.length == 0 || !a[0].is(net.minecraft.tags.BlockTags.LOGS)) continue;
+            trunks.add(e.getLongKey());
+            // A fallen log and a stump (FOREST_FLOOR) move in one piece as a trunk does, but the crown over them is
+            // some other tree's.
+            if (com.jeladastudios.ftsgeology.worldgen.tree.ForestFloor.crownless(a)) crownless.add(e.getLongKey());
         }
         if (trunks.isEmpty()) return;
+        LongOpenHashSet great = new LongOpenHashSet();
         // Each tree's move: the mean of its trunk columns'.
         it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap treeDelta = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
         LongOpenHashSet seen = new LongOpenHashSet();
@@ -989,6 +1026,7 @@ public final class QuakePlanner {
             }
             int d = Math.round((float) sum / tree.size());
             for (long k : tree) treeDelta.put(k, d);
+            if (tree.size() >= GREAT_FOOT) great.addAll(tree);
         }
         // Each column with tree over it takes the move of the nearest trunk.
         it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap nearest = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
@@ -997,10 +1035,11 @@ public final class QuakePlanner {
         it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap owner = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
         for (long t0 : trunks) {
             int tx = (int) t0, tz = (int) (t0 >>> 32), d = treeDelta.get(t0);
-            for (int dx = -CROWN_REACH; dx <= CROWN_REACH; dx++) {
-                for (int dz = -CROWN_REACH; dz <= CROWN_REACH; dz++) {
+            int far = crownless.contains(t0) ? 0 : great.contains(t0) ? GREAT_REACH : CROWN_REACH;
+            for (int dx = -far; dx <= far; dx++) {
+                for (int dz = -far; dz <= far; dz++) {
                     int d2 = dx * dx + dz * dz;
-                    if (d2 > CROWN_REACH * CROWN_REACH) continue;
+                    if (d2 > far * far) continue;
                     long k = Snapshot.key(tx + dx, tz + dz);
                     if (k != t0 && trunks.contains(k)) continue;
                     Snapshot.Column col = snap.columns.get(k);
@@ -1122,7 +1161,9 @@ public final class QuakePlanner {
         if (delta > 0) {
             BlockState surface = snap.stateAt(x, z, 0);
             if (!liftable(surface, mayBreakBuilds, snap.generatedAt(x, z)) || !copyable(surface)) return null;
-            return new ColumnPlan(x, z, top, delta, surface, deeper(snap, x, z, rng), snap.aboveAt(x, z));
+            BlockState fill = deeper(snap, x, z, rng);
+            // The ore itself stays, under what is laid over it: a copy of it on top would be ore made of nothing.
+            return new ColumnPlan(x, z, top, delta, ore(surface) ? fill : surface, fill, snap.aboveAt(x, z));
         }
         int cut = carvableDepth(snap, x, z, -delta, mayBreakBuilds);
         if (cut < 1) return null;
@@ -1228,7 +1269,7 @@ public final class QuakePlanner {
     }
 
     private static int strikeSlipOffset(double magnitude, double slip) {
-        return Mth.clamp((int) Math.round(slip * magnitudeAmplitude(magnitude, 14.0)), 1, 12);
+        return Mth.clamp((int) Math.round(slip * magnitudeAmplitude(magnitude, 14.0)), 1, CLIP_MARGIN);
     }
 
     // === The four deformation profiles ======================================
@@ -1478,9 +1519,25 @@ public final class QuakePlanner {
 
     /** A block a few layers down, used as fill so uplifted ground looks like local rock. */
     private static BlockState deeper(Snapshot snap, int x, int z, RandomGenerator rng) {
-        BlockState s = snap.stateAt(x, z, 1 + rng.nextInt(2));
+        int d = 1 + rng.nextInt(2);
+        BlockState s = snap.stateAt(x, z, d);
+        // Never ore: a column rising twenty blocks was filled with twenty blocks of it. The rock under it instead.
+        while (s != null && ore(s)) s = snap.stateAt(x, z, ++d);
         BlockState surface = snap.stateAt(x, z, 0);
-        return copyable(s) ? s : copyable(surface) ? surface : Blocks.STONE.defaultBlockState();
+        return copyable(s) ? s : copyable(surface) && !ore(surface) ? surface : Blocks.STONE.defaultBlockState();
+    }
+
+    /** The rock an ore lies in, as far as its block says: deepslate, netherrack or stone. */
+    static BlockState hostOf(BlockState ore) {
+        return (ore.is(net.minecraftforge.common.Tags.Blocks.ORES_IN_GROUND_DEEPSLATE) ? Blocks.DEEPSLATE
+                : ore.is(net.minecraftforge.common.Tags.Blocks.ORES_IN_GROUND_NETHERRACK) ? Blocks.NETHERRACK
+                : Blocks.STONE).defaultBlockState();
+    }
+
+    /** Ore in the ground, or a block of raw ore: what a quake moves but never makes more of. */
+    static boolean ore(BlockState s) {
+        return s != null && (s.is(net.minecraftforge.common.Tags.Blocks.ORES) || s.is(Blocks.RAW_IRON_BLOCK)
+                || s.is(Blocks.RAW_COPPER_BLOCK) || s.is(Blocks.RAW_GOLD_BLOCK));
     }
 
     /**

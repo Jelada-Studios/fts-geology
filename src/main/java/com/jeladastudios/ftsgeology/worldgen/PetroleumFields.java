@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
@@ -174,7 +175,7 @@ public final class PetroleumFields {
                         if (block == null) continue;
                         m.set(x, y, z);
                         BlockState s = level.getBlockState(m);
-                        if (s.is(block) || s.hasBlockEntity() || !OreGenesis.isHostRock(s)) continue;
+                        if (s.is(block) || s.hasBlockEntity() || !OreGenesis.isHostRock(s) || RetrogenHandler.builtRound(level, m)) continue;
                         level.setBlock(m, TfcCompat.translate(level, m, block.defaultBlockState()), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
                         placed++;
                         if (zone == Zone.SEAL && block != ModBlocks.SHALE.get()) FossilBeds.GYPSUM.increment();

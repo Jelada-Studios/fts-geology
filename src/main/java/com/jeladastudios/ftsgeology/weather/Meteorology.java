@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.weather;
 
 import com.jeladastudios.ftsgeology.tectonics.DepthScale;
@@ -101,11 +102,46 @@ public final class Meteorology {
         double winter = Math.max(com.jeladastudios.ftsgeology.volcano.preview.AshVeil.cooling(level, pos, ahead),
                 com.jeladastudios.ftsgeology.volcano.preview.VolcanicWinter.cooling(level, pos));
         if (!com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) {
-            return readTemperature(level, pos, Atmosphere.temperatureAt(level, pos, ahead, rain)) - winter;
+            return withFall(level, pos, rain, readTemperature(level, pos, Atmosphere.temperatureAt(level, pos, ahead, rain)) - winter);
         }
         double today = com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.today(level, pos,
                 com.jeladastudios.ftsgeology.worldgen.SeasonLine.warmthToday());
-        return Atmosphere.withWeather(level, pos, ahead, rain, today) - winter;
+        return withFall(level, pos, rain, Atmosphere.withWeather(level, pos, ahead, rain, today) - winter);
+    }
+
+    /** What a thermometer reads where the rain turns to snow, degrees C: a day's mean at the snow line reads this too. */
+    static final double MELTING = 0.5;
+
+    /**
+     * A reading {@code c} under a rain {@code rain} strong, brought to the side of freezing that what falls is on (see
+     * {@link #besideFall}). Whether it falls as rain or as snow is the biome's to say, and the season's and a volcanic
+     * winter's, and stays as it was: only the instrument gives way.
+     */
+    private static double withFall(ServerLevel level, BlockPos pos, double rain, double c) {
+        if (rain <= 0 || com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.active()) return c;
+        // The winter's cold is in the answer only inside the overworld's own tick; an instrument is read outside it too.
+        boolean was = com.jeladastudios.ftsgeology.volcano.preview.WinterGate.within(level.dimension() == net.minecraft.world.level.Level.OVERWORLD);
+        try {
+            return besideFall(c, rain, com.jeladastudios.ftsgeology.compat.SereneSeasons.falls(level,
+                    com.jeladastudios.ftsgeology.util.Loaded.biome(level, pos), pos));
+        } finally {
+            com.jeladastudios.ftsgeology.volcano.preview.WinterGate.within(was);
+        }
+    }
+
+    /**
+     * A temperature {@code c} while {@code falls} falls, {@code rain} strong: no lower than {@link #MELTING} in rain, no
+     * higher in snow, coming to it as the rain sets in and going back as it stops. The reckoned temperature counts the
+     * height, the night and the rain, the biome's rule for what falls none of the last two and the first only a third as
+     * fast, so a thermometer read five below under pouring rain.
+     */
+    static double besideFall(double c, double rain, Biome.Precipitation falls) {
+        double held = switch (falls) {
+            case RAIN -> Math.max(c, MELTING);
+            case SNOW -> Math.min(c, MELTING);
+            default -> c;
+        };
+        return Mth.lerp(Mth.clamp(rain / Storms.WET, 0.0, 1.0), c, held);
     }
 
     public static double humidity(ServerLevel level, BlockPos pos) {
@@ -120,9 +156,29 @@ public final class Meteorology {
         return i < Storms.WET ? 0 : rateOf(i);
     }
 
-    /** Millimetres an hour for a rain's strength: a drizzle under one, a steady rain a few, a downpour tens. */
+    /**
+     * The gauge's millimetres an hour of the heaviest rain, and the days in the year its sum is set by. A place's yearly
+     * rain ({@link RainClimate.Here#mm}) is a real place's, and the storms rain on it a third of the time: at the forty of
+     * a real cloudburst its gauge caught in one year of the seasons five times its yearly rain. At eight the two agree
+     * within half as much again in most climates, and the gauge reads near what the soil takes up (SoilWater).
+     */
+    public static final double HEAVIEST = 8;
+    public static final int YEAR_DAYS = 96;
+
+    /** Millimetres an hour for a rain's strength: a drizzle a tenth or less, a steady rain one, a downpour up to {@link #HEAVIEST}. */
     public static double rateOf(double i) {
-        return 40 * i * i;
+        return HEAVIEST * i * i;
+    }
+
+    /** What a saved rain figure is multiplied by to stand on today's scale: those without a scale of their own are of forty. */
+    public static double sinceScale(net.minecraft.nbt.CompoundTag tag) {
+        double was = tag.contains("RainScale") ? tag.getDouble("RainScale") : 40;
+        return was > 0 ? HEAVIEST / was : 1;
+    }
+
+    /** A rain's millimetres an hour in writing: to the hundredth under one, so a drizzle does not read as nothing. */
+    public static String rateText(double mm) {
+        return String.format(java.util.Locale.ROOT, mm > 0 && mm < 1 ? "%.2f" : "%.1f", mm);
     }
 
     // === The forecast =====================================================

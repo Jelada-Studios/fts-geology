@@ -1,9 +1,11 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.util.SeedHash;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -131,7 +133,7 @@ public final class TravertineTerraces {
 
     /** Limestone or marble for the site's first rock, and a fall of one in eight off it. */
     static boolean fits(ServerLevel level, int x, int z, java.util.List<int[]> others) {
-        int g = TerrainProbe.groundY(level, x, z);
+        int g = StepClear.bareY(level, x, z);
         if (g == Integer.MIN_VALUE || g <= level.getSeaLevel() + 2) return false;
         if (!level.getBlockState(new BlockPos(x, g + 1, z)).getFluidState().isEmpty()) return false;
         if (!carbonate(firstRock(level, x, g, z))) return false;
@@ -141,7 +143,7 @@ public final class TravertineTerraces {
             double a = k * Math.PI / 4;
             int px = x + (int) Math.round(SLOPE_RUN * Math.cos(a)), pz = z + (int) Math.round(SLOPE_RUN * Math.sin(a));
             if (!own(px, pz, x, z, others)) continue;
-            int h = TerrainProbe.groundY(level, px, pz);
+            int h = StepClear.bareY(level, px, pz);
             if (h != Integer.MIN_VALUE && g - h >= SLOPE_DROP) return true;
         }
         return false;
@@ -188,7 +190,7 @@ public final class TravertineTerraces {
                     out[i * size + j] = TerraceLayout.INVALID;
                     continue;
                 }
-                int g = TerrainProbe.groundY(level, px, pz);
+                int g = StepClear.bareY(level, px, pz);
                 if (g == Integer.MIN_VALUE || g <= sea + 2
                         || !level.getBlockState(m.set(px, g + 1, pz)).getFluidState().isEmpty()
                         || untouchable(level.getBlockState(m.set(px, g, pz)))) {
@@ -208,7 +210,7 @@ public final class TravertineTerraces {
      * @param others  the other springs near, whose ground this stair keeps off
      */
     static boolean build(ServerLevel level, int x, int z, long dice, boolean anyRock, java.util.List<int[]> others) {
-        int g0 = TerrainProbe.groundY(level, x, z);
+        int g0 = StepClear.bareY(level, x, z);
         if (g0 == Integer.MIN_VALUE) return refused(x, z, "no ground");
         if (!anyRock && !carbonate(firstRock(level, x, g0, z))) return refused(x, z, "not on limestone or marble");
         int r = REACH + 1;
@@ -243,6 +245,7 @@ public final class TravertineTerraces {
                 int px = ox + i, pz = oz + j;
                 minX = Math.min(minX, px); maxX = Math.max(maxX, px); minZ = Math.min(minZ, pz); maxZ = Math.max(maxZ, pz);
                 int g = plan.ground(i, j);
+                StepClear.off(level, px, g, pz);
                 stripped.add(key(px, pz));
                 int top = Math.min(g + 40, level.getHeight(Heightmap.Types.WORLD_SURFACE, px, pz));
                 for (int y = g + 1; y <= top; y++) {
@@ -250,11 +253,14 @@ public final class TravertineTerraces {
                     if (s.isAir()) continue;
                     if (!TerrainProbe.isTreePart(s) && !TerrainProbe.isVegetation(s)) break;
                     if (s.is(BlockTags.LOGS) || s.is(Blocks.MUSHROOM_STEM)) trunks.add(key(px, pz));
-                    level.setBlock(m, air, com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s));
+                    int flags = com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s);
+                    level.setBlock(m, air, flags);
+                    TerrainProbe.dropUnheldAbove(level, m, flags);
                 }
             }
         }
-        int reach = TerrainProbe.LEAF_REACH;
+        TerrainProbe.dropLooseBoughs(level, trunks);
+        int reach = TerrainProbe.LEAF_REACH + (HotSpringSites.wide() ? HotSpringSites.BOUGH_SPAN : 0);
         it.unimi.dsi.fastutil.longs.LongOpenHashSet looked = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         for (long t : trunks) {
             int tx = (int) (t >> 32), tz = (int) t;

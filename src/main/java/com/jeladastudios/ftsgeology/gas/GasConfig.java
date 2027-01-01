@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas;
 
 import net.minecraftforge.common.ForgeConfigSpec;
@@ -75,10 +76,14 @@ public final class GasConfig {
         b.comment("Gas explosions").push("explosions");
         EXPLOSION_SCALE = b.comment("Explosion power = scale * cbrt(released energy in MJ). TNT = 4.")
                 .defineInRange("explosionPowerScale", 1.1, 0.0, 10.0);
-        MAX_EXPLOSION_POWER = b.defineInRange("maxExplosionPower", 10.0, 1.0, 50.0);
-        MAX_EXPLOSIONS_PER_TICK = b.defineInRange("maxExplosionsPerTick", 8, 1, 64);
-        EXPLOSIONS_BREAK_BLOCKS = b.define("explosionsBreakBlocks", true);
-        EXPLOSIONS_SPAWN_FIRE = b.define("explosionsSpawnFire", true);
+        MAX_EXPLOSION_POWER = b.comment("The most power one gas explosion has, whatever the gas released. TNT = 4.")
+                .defineInRange("maxExplosionPower", 10.0, 1.0, 50.0);
+        MAX_EXPLOSIONS_PER_TICK = b.comment("How many blasts one burning cloud may set off in a tick; the rest follow in the next ones.")
+                .defineInRange("maxExplosionsPerTick", 8, 1, 64);
+        EXPLOSIONS_BREAK_BLOCKS = b.comment("Whether gas explosions break blocks. Off, they only hurt and throw.")
+                .define("explosionsBreakBlocks", true);
+        EXPLOSIONS_SPAWN_FIRE = b.comment("Whether burning gas leaves fires where its flame passed.")
+                .define("explosionsSpawnFire", true);
         b.pop();
 
         b.comment("Ignition sources").push("ignition");
@@ -91,7 +96,9 @@ public final class GasConfig {
         b.pop();
 
         b.comment("Health").push("health");
-        HEALTH_EFFECTS = b.define("healthEffects", true);
+        HEALTH_EFFECTS = b.comment("Whether bad air harms what breathes it: too little oxygen, carbon dioxide and monoxide, hydrogen",
+                        "sulphide, sulphur dioxide. Off, gas still burns and explodes, but its smells are not told either.")
+                .define("healthEffects", true);
         SMELL_MESSAGES = b.comment("Show smell hints (H2S rotten eggs, SO2) in the action bar.")
                 .define("smellMessages", true);
         b.pop();

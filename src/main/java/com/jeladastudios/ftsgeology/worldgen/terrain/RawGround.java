@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.terrain;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -72,13 +73,35 @@ public final class RawGround {
     private static final DrainageLattice.Ground GROUND = new DrainageLattice.Ground() {
         @Override
         public double heightAt(int x, int z) {
-            return RawGround.heightAt(x, z);
+            double g = RawGround.heightAt(x, z);
+            return relief ? com.jeladastudios.ftsgeology.volcano.ConeGround.ground(x, z, g) : g;
         }
 
         @Override
         public double latticeHeight(int x, int z) {
-            double g = RawGround.heightAt(x, z);
-            return relief ? Math.min(g, com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.latticeCanyon(x, z)) : g;
+            double g = RawGround.straightAt(x, z);
+            return relief ? com.jeladastudios.ftsgeology.volcano.ConeGround.barrier(x, z,
+                    Math.min(g, com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.latticeCanyon(x, z))) : g;
+        }
+
+        @Override
+        public boolean barred(double x, double z) {
+            return relief && com.jeladastudios.ftsgeology.volcano.ConeGround.barred(x, z);
+        }
+
+        @Override
+        public boolean besideFoot(double x, double z) {
+            return relief && com.jeladastudios.ftsgeology.volcano.ConeGround.beside(x, z);
+        }
+
+        @Override
+        public boolean atFoot(double x, double z) {
+            return relief && com.jeladastudios.ftsgeology.volcano.ConeGround.atFoot(x, z);
+        }
+
+        @Override
+        public boolean designNear(double x, double z, double far) {
+            return relief && com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.near(x, z, far);
         }
 
         @Override
@@ -88,12 +111,12 @@ public final class RawGround {
 
         @Override
         public boolean wet(int x, int z) {
-            return RawGround.wet(x, z);
+            return RawGround.wet(x, z) && !(relief && heightAt(x, z) >= SEA_TOP);
         }
 
         @Override
         public double floor(int x, int z) {
-            return RawGround.floor(x, z);
+            return relief ? Math.floor(heightAt(x, z)) : RawGround.floor(x, z);
         }
 
         @Override
@@ -124,6 +147,18 @@ public final class RawGround {
         if (GeyserConfig.RIVERS.get()) {
             RiverNetwork.open(GROUND, TerrainContext.seed(), TerrainContext.params().horizontal());
         }
+        riversSettled = true;
+    }
+
+    /**
+     * Whether the relief world's rivers have been decided on: opened, or switched off for this run. Kept from when the
+     * router was wired, never read off the config again: the file can change while the server runs.
+     */
+    private static volatile boolean riversSettled;
+
+    /** Whether it is known by now if this relief world has the mod's rivers, and they are open if it has. */
+    public static boolean riversSettled() {
+        return riversSettled;
     }
 
     /** Whether the ground is the relief world's map. */
@@ -175,6 +210,14 @@ public final class RawGround {
         if (relief) return com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.exactAt(x, z);
         DensityFunction f = offset;
         return f == null ? Double.NaN : 128.0 + 128.0 * f.compute(new DensityFunction.SinglePointContext(x, 0, z));
+    }
+
+    /**
+     * {@link #heightAt} with the edges of the filled plains left straight ({@code relief.FillEdges}): for what decides where
+     * the rivers run and the volcanoes stand, which are where they were.
+     */
+    public static double straightAt(int x, int z) {
+        return relief ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.straightAt(x, z) : heightAt(x, z);
     }
 
     /**
@@ -274,6 +317,7 @@ public final class RawGround {
     public static void clear() {
         offset = null;
         relief = false;
+        riversSettled = false;
         terrain = null;
         WET.clear();
         FLOOR.clear();

@@ -1,8 +1,11 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.util.SeedHash;
+import com.jeladastudios.ftsgeology.worldgen.relief.LiftedSteps;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
@@ -41,8 +44,14 @@ public final class GeyserPlatform {
      * @return how many columns were laid
      */
     public static int lay(ServerLevel level, int x, int z, int magnitude, boolean allowPackedMud) {
+        try (LiftedSteps steps = LiftedSteps.open(level, false, x, z)) {
+            return flat(level, x, z, magnitude, allowPackedMud);
+        }
+    }
+
+    private static int flat(ServerLevel level, int x, int z, int magnitude, boolean allowPackedMud) {
         int r = radius(sizeClass(magnitude));
-        int mouth = TerrainProbe.groundY(level, x, z);
+        int mouth = StepClear.bare(level, x, z);
         if (mouth == Integer.MIN_VALUE || mouth <= level.getSeaLevel()) return 0;
         if (TerrainProbe.hasFluidAbove(level, x, z)) return 0;
         // CONE_SHAPES: drawn out downhill, lobed, its edge fading into the land; held within REACH_PAST of a circle.
@@ -50,6 +59,9 @@ public final class GeyserPlatform {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CONE_SHAPES) ? GeyserShape.at(level, x, z) : null;
         int span = shape == null ? r + 1 : (int) Math.ceil((r + 1) * (1.0 + REACH_PAST));
         HotSpringSites.clearCanopy(level, x, z, shape == null ? r + 3 : span + 2);
+        // The land's own half steps off the flat, the mouth's four sides and a block round it: each left a hole in it.
+        StepClear.disc(level, x, z, span + 1);
+        SteamVents.clear(level, x, z, Math.max(span + 1, SurfaceFeatures.geyserReach(magnitude)));
         int laid = 0;
         for (int dx = -span; dx <= span; dx++) {
             for (int dz = -span; dz <= span; dz++) {
@@ -61,7 +73,7 @@ public final class GeyserPlatform {
                 double edge = r + 0.6 * (SeedHash.rand01(SeedHash.hash(level.getSeed(), x + dx, z + dz, 0x6E75L)) - 0.3);
                 if (d > edge) continue;
                 int cx = x + dx, cz = z + dz;
-                int g = TerrainProbe.groundY(level, cx, cz);
+                int g = StepClear.bareY(level, cx, cz);
                 // Flat ground round the mouth only: a step of more than two is a bank, not the geyser's flat.
                 if (g == Integer.MIN_VALUE || Math.abs(g - mouth) > 2) continue;
                 if (TerrainProbe.hasFluidAbove(level, cx, cz)) continue;
@@ -69,7 +81,7 @@ public final class GeyserPlatform {
                 BlockState s = level.getBlockState(p);
                 if (s.is(Blocks.BEDROCK) || s.hasBlockEntity()
                         || EruptionHandler.isGeyserGroundProtected(level, p, s, allowPackedMud)) continue;
-                TerrainProbe.clearVegetation(level, cx, g, cz, 2);
+                StepClear.clear(level, cx, g, cz, 2);
                 // Mostly the bare deposit, a crusted block here and there towards the edge.
                 boolean crust = d > r * 0.6 && SeedHash.rand01(SeedHash.hash(level.getSeed(), cx, cz, 0xC257L)) < 0.3;
                 // Silica always: a geyser's water has come up through volcanic rock (a carbonate one only bubbles).

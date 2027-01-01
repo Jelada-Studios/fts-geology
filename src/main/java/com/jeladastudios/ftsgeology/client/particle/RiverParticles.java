@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client.particle;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -43,6 +44,7 @@ public final class RiverParticles {
         protected final double pace;
         protected float turn, oTurn;
         private int stranded;
+        private final int lot = com.jeladastudios.ftsgeology.fluid.RiverLife.lot;
 
         Floating(ClientLevel level, double x, double y, double z) {
             super(level, x, y, z, 0, 0, 0);
@@ -57,7 +59,7 @@ public final class RiverParticles {
 
         @Override
         public void remove() {
-            if (!this.removed) com.jeladastudios.ftsgeology.fluid.RiverLife.alive--;
+            if (!this.removed && this.lot == com.jeladastudios.ftsgeology.fluid.RiverLife.lot) com.jeladastudios.ftsgeology.fluid.RiverLife.alive--;
             super.remove();
         }
 

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.network;
 
 import net.minecraft.core.BlockPos;
@@ -21,6 +22,9 @@ import java.util.function.Supplier;
  * frame rate with the mod's own particles. If the heartbeat stops - the player walked away, the
  * volcano went quiet, the chunk unloaded - the smoke simply stops being made.</p>
  *
+ * @param summit    the block over the volcano's core: which volcano it is, and round which its crater lies
+ * @param vent      where in that crater it erupts (CraterMouth, round 416): the lava lake's highest block at its middle,
+ *                  or the open block over a dry crater's floor. Its smoke, its fountain and its bursts rise from there.
  * @param phase     0 over, 1 rumbling, 2 erupting
  * @param windX     the wind over the summit now (VolcanoEruption.windNow): a unit vector in a steady wind, shorter
  *                  in a lighter one
@@ -32,10 +36,21 @@ import java.util.function.Supplier;
  * @param unrest    how far a restless volcano's waking has gone, 0 as it starts to 1 as it erupts (VolcanoSigns)
  * @param plinian   it wakes for a great Plinian eruption: its signs grow larger and its fumaroles fall quiet at the end
  * @param blasts    how many steam blasts its waking has thrown (phreatic explosions): a new one is drawn as it comes
+ * @param row       the vents of a flank eruption (round 418, FlankVent), the blocks over their ground, the one that
+ *                  stays longest first: where steam rises while it wakes, where its fountains play once it erupts, its
+ *                  crater then only smoking; empty for an eruption from the crater
  */
-public record EruptionPacket(BlockPos summit, byte phase, float magnitude, float windX, float windZ,
+public record EruptionPacket(BlockPos summit, BlockPos vent, byte phase, float magnitude, float windX, float windZ,
                              boolean ashfall, long[] fumaroles, int age, int left, boolean explosive, float unrest,
-                             boolean plinian, int blasts, byte style) {
+                             boolean plinian, int blasts, byte style, long[] row) {
+
+    /** Never more vents than this in one packet; a row has six at most. */
+    private static final int MAX_ROW = 8;
+
+    /** Whether it erupts, or is to erupt, from its flank. */
+    public boolean onFlank() {
+        return row.length > 0;
+    }
 
     /** How it erupts (EruptionStyle), from the byte it is told by. */
     public com.jeladastudios.ftsgeology.volcano.EruptionStyle eruptionStyle() {
@@ -57,6 +72,7 @@ public record EruptionPacket(BlockPos summit, byte phase, float magnitude, float
 
     public static void encode(EruptionPacket p, FriendlyByteBuf buf) {
         buf.writeBlockPos(p.summit);
+        buf.writeBlockPos(p.vent);
         buf.writeByte(p.phase);
         buf.writeFloat(p.magnitude);
         buf.writeFloat(p.windX);
@@ -71,12 +87,13 @@ public record EruptionPacket(BlockPos summit, byte phase, float magnitude, float
         buf.writeBoolean(p.plinian);
         buf.writeVarInt(p.blasts);
         buf.writeByte(p.style);
+        buf.writeLongArray(p.row.length > MAX_ROW ? java.util.Arrays.copyOf(p.row, MAX_ROW) : p.row);
     }
 
     public static EruptionPacket decode(FriendlyByteBuf buf) {
-        return new EruptionPacket(buf.readBlockPos(), buf.readByte(), buf.readFloat(), buf.readFloat(),
+        return new EruptionPacket(buf.readBlockPos(), buf.readBlockPos(), buf.readByte(), buf.readFloat(), buf.readFloat(),
                 buf.readFloat(), buf.readBoolean(), buf.readLongArray(), buf.readVarInt(), buf.readVarInt(), buf.readBoolean(),
-                buf.readFloat(), buf.readBoolean(), buf.readVarInt(), buf.readByte());
+                buf.readFloat(), buf.readBoolean(), buf.readVarInt(), buf.readByte(), buf.readLongArray());
     }
 
     public static void handle(EruptionPacket p, Supplier<NetworkEvent.Context> ctx) {

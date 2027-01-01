@@ -8,7 +8,15 @@
 // level's copied depth is tested here as well, a pixel behind what the level drew thrown away: the depth test of
 // whatever target the pack has bound is not relied on alone. A copy that reads nothing at all (cleared) is not
 // tested against. With nothing to test, only the faintest are dropped (the game's own shader drops all under a tenth).
+//
+// The eruption's own ash hides a puff that lies behind it or in it (behind) by as much as the ash's picture covers this
+// very pixel: AshLate is the picture as the late pass left it, AshSky as the sky pass did, which holds the ash wherever
+// neither the game nor anything else had drawn land (AshOn: whether each is there). A trail is so cut along the
+// column's own lobes, as they are drawn.
 uniform sampler2D Sampler0;
+uniform sampler2D AshLate;
+uniform sampler2D AshSky;
+uniform vec2 AshOn;
 uniform sampler2D SceneDepth;
 uniform sampler2D DhDepth;
 uniform vec4 DhDepthParams;    // on, its near and far planes in blocks, 1 if its depth is reversed (near 1, far 0)
@@ -20,6 +28,7 @@ uniform vec2 ScreenSize;
 in vec2 texCoord0;
 in vec4 vertexColor;
 in float ahead;
+flat in float behind;
 
 out vec4 fragColor;
 
@@ -71,6 +80,16 @@ void main() {
                 if (colour.a < 0.004) discard;
             }
         }
+    }
+    if (behind > 0.002 && AshOn.x + AshOn.y > 0.5) {
+        vec2 uv = gl_FragCoord.xy / max(ScreenSize, vec2(1.0));
+        float ash = AshOn.x > 0.5 ? texture(AshLate, uv).a : 0.0;
+        if (AshOn.y > 0.5
+                && texelFetch(SceneDepth, min(ivec2(gl_FragCoord.xy), textureSize(SceneDepth, 0) - 1), 0).r >= 0.999999) {
+            ash = max(ash, texture(AshSky, uv).a);
+        }
+        colour.a *= 1.0 - behind * clamp(ash, 0.0, 1.0);
+        if (colour.a < 0.004) discard;
     }
     fragColor = colour;
 }

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.network;
 
 import com.jeladastudios.ftsgeology.gas.block.entity.GasMachineBlockEntity;
@@ -26,7 +27,7 @@ public record GasControlPacket(BlockPos pos, String key) {
     public static void handle(GasControlPacket p, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> {
             ServerPlayer player = ctx.get().getSender();
-            if (player == null || player.distanceToSqr(p.pos.getCenter()) > 64 || !player.serverLevel().isLoaded(p.pos)) return;
+            if (player == null || player.distanceToSqr(p.pos.getCenter()) > 64 || !com.jeladastudios.ftsgeology.util.Loaded.block(player.serverLevel(), p.pos)) return;
             if (player.serverLevel().getBlockEntity(p.pos) instanceof GasMachineBlockEntity machine && machine.control(p.key, player)) {
                 TerminalRequestPacket.answer(player, new TerminalRequestPacket(p.pos));
             }

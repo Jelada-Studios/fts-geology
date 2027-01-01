@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -88,10 +89,16 @@ public final class VolcanoRepair {
             DONE.put(key(s), Result.WHOLE);
             return Result.WHOLE;
         }
+        // Asked before the plan is worked out: a player settled within the mountain's reach but out of sight of its middle
+        // had it worked out anew every few seconds, for nothing.
+        if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, s.x(), s.z())) return Result.NOT_LOADED;
         VolcanoPlan.Ctx c = VolcanoBuilder.fieldCtx(level, s);
-        if (c == null || c.summitY <= c.baseY) return Result.NONE;
+        if (c == null || c.summitY <= c.baseY) {
+            DONE.put(key(s), Result.NONE);
+            return Result.NONE;
+        }
         BlockPos centre = new BlockPos(c.x, c.reservoirY, c.z);
-        if (!level.isLoaded(centre)) return Result.NOT_LOADED;
+        if (!com.jeladastudios.ftsgeology.util.Loaded.block(level, centre)) return Result.NOT_LOADED;
         if (VolcanoBuilder.FINISHING.containsKey(centre.asLong())) return Result.WAITING;
         // A core anywhere down the middle: a marker still to finish it, or the live volcano it became.
         int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, c.x, c.z);

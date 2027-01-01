@@ -1,0 +1,6 @@
+{
+  "primitive_leaves": "fts_geology:stone_pine_leaves",
+  "family": "fts_geology:stone_pine",
+  "cell_kit": "dynamictrees:acacia",
+  "smother": 2
+}

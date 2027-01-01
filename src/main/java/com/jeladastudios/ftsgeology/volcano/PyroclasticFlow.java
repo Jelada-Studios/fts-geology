@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -141,6 +142,16 @@ public final class PyroclasticFlow {
         double energy() {
             return top - HEIM * run;
         }
+    }
+
+    /**
+     * The farthest a flow could run before its energy line meets the ground, blocks: from a column collapsing
+     * {@link #FALL} and {@link #FALL_PER_MAGNITUDE} per magnitude over a summit at {@code summitY}, down to ground at
+     * {@code groundY}. An upper bound: a real flow also runs out of volume, and the ground on the way can stop it.
+     */
+    public static double energyLineRun(int summitY, int magnitude, int groundY) {
+        double top = summitY + FALL + FALL_PER_MAGNITUDE * magnitude;
+        return Math.max(0.0, (top - groundY) / HEIM);
     }
 
     /** What is built in one chunk, read once per flow. */
@@ -527,11 +538,12 @@ public final class PyroclasticFlow {
     }
 
     /**
-     * Whether a column's chunk ticks blocks. Its neighbours are then loaded, so what the flow changes there never loads
+     * Whether a column's chunk ticks blocks and the eight round it are made, so what the flow changes there never loads
      * one: at the edge of the loaded ground the neighbour updates of a change loaded, and generated, the chunks past it.
+     * {@code shouldTickBlocksAt} alone tells only that players are near enough, not that the chunks have come in.
      */
     static boolean ticking(ServerLevel level, int x, int z) {
-        return level.shouldTickBlocksAt(net.minecraft.world.level.ChunkPos.asLong(x >> 4, z >> 4));
+        return level.getChunkSource().isPositionTicking(net.minecraft.world.level.ChunkPos.asLong(x >> 4, z >> 4));
     }
 
     private static int groundAt(ServerLevel level, Flow f, int x, int z) {

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 /**
@@ -13,7 +14,9 @@ package com.jeladastudios.ftsgeology.client;
  * <p>So the game's fog does not set how far the clouds are seen in clear air (its distance there is only the render
  * distance), but whatever closes it in does close the clouds' in, by the same share: a downpour, ash in the air, the
  * mist inside a cloud, a boss's fog, blindness. And the clouds' fog never ends past the far plane, where the picture is
- * cut off: at a short render distance the far cells go into the fog before the cut takes them.</p>
+ * cut off: at a short render distance the far cells go into the fog before the cut takes them. Where the clouds lie
+ * past the far plane altogether (five chunks or less under clouds at 320, round 382) the caller clamps their depth
+ * instead of cutting them, and gives an endless far plane here.</p>
  */
 final class CloudFog {
 

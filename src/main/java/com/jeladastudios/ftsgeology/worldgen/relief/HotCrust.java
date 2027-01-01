@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.relief;
 
 import com.jeladastudios.ftsgeology.block.SinterCrustBlock;
@@ -258,7 +259,7 @@ public final class HotCrust {
     }
 
     private static void column(WorldGenLevel level, BlockPos.MutableBlockPos m, Laid in, byte what, int x, int z) {
-        int w = in.level, g = TerrainProbe.groundY(level, x, z);
+        int w = in.level, g = StepClear.bareY(level, x, z);
         if (g == Integer.MIN_VALUE) return;
         Pocket p = in.p;
         int[] vent = vent(p);
@@ -267,12 +268,13 @@ public final class HotCrust {
             halo(level, m, x, g, z, Math.hypot(x - vx, z - vz) <= 1.6);
             return;
         }
+        StepClear.off(level, x, g, z);
         // Inner only where the ground is the crust's own level: a column that is not is rim, which is solid, and the
         // box stays closed. By the ground alone, never by what stands on it: a tree's trunk there may be the next
         // chunk's, laid before this one or after.
         boolean inner = what == INNER && g == w + 1;
         if (inner) {
-            TerrainProbe.clearGroundCover(level, x, g, z, 2);
+            StepClear.cover(level, x, g, z, 2);
             set(level, m.set(x, w - 1, z), p.mud ? Blocks.MUD.defaultBlockState() : ModBlocks.MUD_POT.get().defaultBlockState());
             set(level, m.set(x, w, z), p.mud ? ModBlocks.MUD_POT.get().defaultBlockState() : Blocks.WATER.defaultBlockState());
             set(level, m.set(x, w + 1, z), ModBlocks.SINTER_CRUST.get().defaultBlockState().setValue(SinterCrustBlock.THIN, true));
@@ -282,7 +284,7 @@ public final class HotCrust {
         // of it stands open at its side, with the crust on top where the ground is level with it.
         for (int y = w - 1; y <= w; y++) set(level, m.set(x, y, z), ModBlocks.SINTER.get().defaultBlockState());
         if (g <= w + 1) {
-            TerrainProbe.clearGroundCover(level, x, Math.max(g, w), z, 2);
+            StepClear.cover(level, x, Math.max(g, w), z, 2);
             if (g == w + 1) set(level, m.set(x, w + 1, z), ModBlocks.SINTER_CRUST.get().defaultBlockState());
             if (x == vx && z == vz) {
                 HotspotSigns.chimney(level, new BlockPos(x, Math.max(g, w), z), RandomSource.create(p.hash));
@@ -303,7 +305,7 @@ public final class HotCrust {
                 : n > 0.0 ? Blocks.WHITE_TERRACOTTA.defaultBlockState()
                 : n > -0.35 ? Blocks.CLAY.defaultBlockState() : null;
         if (to == null) return;
-        TerrainProbe.clearGroundCover(level, x, g, z, 2);
+        StepClear.cover(level, x, g, z, 2);
         set(level, m.set(x, g, z), to);
     }
 

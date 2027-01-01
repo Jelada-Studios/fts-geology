@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import org.junit.jupiter.api.Test;
@@ -14,7 +15,7 @@ class CraterLakeTest {
     /** A crater of the tall world's size, or the normal world's, spread over a world. */
     private static CraterLake.Lake lake(int i, double craterR, boolean strato) {
         double depth = strato ? Math.max(7.0, craterR * 0.5) : 7.0;
-        return CraterLake.of(3170 + i * 1913, -811 + i * 2671, SUMMIT, LAKE, depth, craterR, strato);
+        return CraterLake.of(3170 + i * 1913, -811 + i * 2671, SUMMIT, LAKE, depth, craterR, strato, false);
     }
 
     /** The bowl alone, as VolcanoEdifice.coneTargetY turns it, without its roughness. */
@@ -210,5 +211,37 @@ class CraterLakeTest {
     /** The bearing the wind drops its snow on, as CraterLake.ice reckons it. */
     private static double leeOf(CraterLake.Lake l) {
         return ((l.hash() >>> 8) & 0xFFF) / 4096.0 * Math.PI * 2;
+    }
+
+    /** The longest run of shore along an axis, of the islets of a wide crater's lake, over many places. */
+    private static double straight(boolean ragged) {
+        double sum = 0;
+        for (int i = 0; i < 60; i++) {
+            CraterLake.Lake l = CraterLake.of(3170 + i * 1913, -811 + i * 2671, SUMMIT, LAKE, 14, 60, false, ragged);
+            int most = 0;
+            for (int turn = 0; turn < 2; turn++) {
+                for (int a = -48; a < 48; a++) {
+                    int run = 0;
+                    for (int b = -48; b < 48; b++) {
+                        boolean here = isle(l, turn == 0 ? a : b, turn == 0 ? b : a);
+                        boolean next = isle(l, turn == 0 ? a + 1 : b, turn == 0 ? b : a + 1);
+                        run = here != next ? run + 1 : 0;
+                        most = Math.max(most, run);
+                    }
+                }
+            }
+            sum += most;
+        }
+        return sum / 60;
+    }
+
+    private static boolean isle(CraterLake.Lake l, int dx, int dz) {
+        return CraterLake.isletNoise(l, l.cx() + dx, l.cz() + dz, l.craterR() * 0.35) > CraterLake.ISLET;
+    }
+
+    @Test
+    void aRaggedLakesIsletsHaveNoRuledShores() {
+        double old = straight(false), now = straight(true);
+        assertTrue(now < 0.75 * old && now < 10, "straight shore " + old + " then, " + now + " now");
     }
 }

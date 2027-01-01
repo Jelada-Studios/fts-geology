@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.util.ValueNoise;
@@ -218,11 +219,24 @@ final class CraterFloor {
      * How high fallen rock lies at the wall's foot outside the lake's circle, blocks over the floor: where the funnel's
      * lowest step lobes out past the shore its floor ran level right up to the wall, a bare strip between the talus on
      * the lake and the wall behind it. Two blocks under the slope the wall is cut to, so the one runs up into the other.
+     *
+     * <p>Only at the foot of the crater's own wall ({@link #atFoot}) and never over the rim. The slope goes on climbing
+     * for as far out as it is asked about, and a shield's lobed floor is asked about in a square as wide as its longest
+     * lobe: on the flank outside, where the ground happened to lie level with the floor, the rock was stacked thirty to
+     * eighty blocks high, a wall round the summit.</p>
      */
     static int apron(Shape s, int dx, int dz) {
-        if (inLake(s, dx, dz)) return 0;
+        if (inLake(s, dx, dz) || !atFoot(s, dx, dz)) return 0;
         int cap = cap(s, dx, dz);
-        return cap == Integer.MAX_VALUE ? 0 : Math.max(0, cap - 2);
+        return cap == Integer.MAX_VALUE ? 0 : Math.max(0, Math.min(cap - 2, s.tallest + RIM_CLEAR));
+    }
+
+    /** How far past the floor's edge the foot of the crater's own wall is looked for, blocks. */
+    static final double FOOT_REACH = 4.0;
+
+    /** Whether a column off the floor is near enough its edge to lie at the foot of the crater's own wall. */
+    static boolean atFoot(Shape s, int dx, int dz) {
+        return Math.hypot(dx, dz) <= s.edgeAt(dx, dz) + FOOT_REACH;
     }
 
     private static long mix(long z) {

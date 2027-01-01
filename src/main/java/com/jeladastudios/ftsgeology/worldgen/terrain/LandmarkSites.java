@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.terrain;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -48,8 +49,13 @@ public final class LandmarkSites {
      */
     private static final double RIFT_CLEAR = 1_000.0, RIFT_LOOK = 96.0;
 
-    private static long forSeed = Long.MIN_VALUE;
-    private static Site[] sites = new Site[0];
+    private static volatile long forSeed = Long.MIN_VALUE;
+    private static volatile Site[] sites = new Site[0];
+
+    /** Whether the search is over for this seed. */
+    public static boolean found(long seed) {
+        return forSeed == seed && sites.length > 0;
+    }
 
     /** The three sites of this world, worked out once. */
     public static synchronized Site[] all(long seed, GeologyParams p) {
@@ -110,6 +116,7 @@ public final class LandmarkSites {
         for (double r = from; r <= to; r += step) {
             int ring = Math.max(8, (int) (r / step) * 2);
             for (int i = 0; i < ring; i++) {
+                SearchThread.check();
                 double a = turn + Math.PI * 2.0 * ((i * 0.6180339887) % 1.0);
                 int cx = (int) Math.round(Math.cos(a) * r), cz = (int) Math.round(Math.sin(a) * r);
                 // The relief world lays its own ranges, so it asks its own ground whether a mountain can stand there.

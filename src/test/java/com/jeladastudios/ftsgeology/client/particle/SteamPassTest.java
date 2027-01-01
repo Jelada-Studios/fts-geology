@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client.particle;
 
 import com.jeladastudios.ftsgeology.config.ClientConfig.SteamShaderMode;
@@ -71,5 +72,13 @@ class SteamPassTest {
         assertEquals(1.0e6f, SteamPass.fogBetween(0.5f, 1.0e6f, 3000.0f));
         assertEquals(3000.0f, SteamPass.fogBetween(1.0f, 1.0e6f, 3000.0f));
         assertEquals(Float.POSITIVE_INFINITY, SteamPass.fogBetween(0.5f, Float.POSITIVE_INFINITY, 3000.0f));
+    }
+
+    @Test
+    void ashInTheAirClosesTheFarFogByDegrees() {
+        assertEquals(1.0f, SteamPass.throughAsh(0));
+        assertEquals(0.5f, SteamPass.throughAsh(0.4), 1e-6f);
+        assertEquals(0.0f, SteamPass.throughAsh(0.8), 1e-6f);
+        assertEquals(0.0f, SteamPass.throughAsh(1));
     }
 }

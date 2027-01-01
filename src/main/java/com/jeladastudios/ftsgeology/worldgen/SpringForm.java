@@ -1,8 +1,11 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.util.SiteDice;
+import com.jeladastudios.ftsgeology.worldgen.relief.LiftedSteps;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -24,7 +27,7 @@ import java.util.Set;
  * the brim, a small pool level with the ground round it, a big one (stage three and four) a block over it on a low mound
  * of its own crust that it has built out round itself; a shelf a block deep round a funnel that deepens to its middle,
  * where the deep water shows blue; the whole of it lined with the spring's own deposit, so no cave under it drains it;
- * a rim of crust at the water line with a tooth here and there; and its colours out along the way its water runs off,
+ * a rim of crust at the water line with a tooth here and there, half a block high where the world has half steps; and its colours out along the way its water runs off,
  * bare by the water, then yellow, orange, brown and, where it has cooled, green.
  *
  * <p>Built solid first and water last, from the bottom up: the liner and the rim stand before any water is set beside
@@ -87,6 +90,9 @@ public final class SpringForm {
 
     /** How far out from a pool's edge a bank is made up under it, blocks, and the highest it is made up (SPRING_FOOTING). */
     private static final int SKIRT_REACH = 14, SKIRT_MOST = 10;
+
+    /** How wide each of the terraces round a pool is, blocks (FITTED_SPRINGS). */
+    private static final int TREAD = 2;
 
     /** How far a pool's wobbled edge can reach, as a multiple of its radius. */
     private static final double MAX_WOBBLE = 1.34;
@@ -184,6 +190,22 @@ public final class SpringForm {
     }
 
     /**
+     * How far from its vent the land's own half steps are taken off under a pool of this stage (StepClear), blocks: out
+     * past its widest edge, its apron, the bank made up under it and its pale halo, and past the ring its level is read
+     * from. The colours down its overflow run on further, and take off what lies under them as they are laid.
+     */
+    public static int footprint(int stage) {
+        int s = Mth.clamp(stage, 1, HotSpringShape.GIANT_STAGE);
+        int edge = (int) Math.ceil(HotSpringShape.radiusFor(s) * MAX_WOBBLE);
+        return Math.min(WRITE_REACH, Math.max(ringInner(s) + 2, edge + Math.max(SKIRT_REACH, apronReach(s) + 2 + s) + 1));
+    }
+
+    /** How far from its vent a pool of this stage reaches with its rim and its apron at the widest, blocks. */
+    public static int apronEdge(int stage) {
+        return (int) Math.ceil(HotSpringShape.radiusFor(stage) * MAX_WOBBLE) + apronReach(stage) + 2;
+    }
+
+    /**
      * The datum the ground round a pool of this stage gives: the median top of the untouched ring outside its edge, apron
      * and bank, so neither a pool's own mound nor its trimmed bank is ever read as the ground it stands on (a re-siting
      * after a quake would otherwise raise the pool a block each time). {@link Integer#MIN_VALUE} where it cannot be read.
@@ -221,7 +243,7 @@ public final class SpringForm {
             for (int dz = -outer; dz <= outer; dz++) {
                 int d2 = dx * dx + dz * dz;
                 if (d2 < inner * inner || d2 > outer * outer) continue;
-                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                int g = StepClear.bareY(level, x + dx, z + dz);
                 if (g != Integer.MIN_VALUE) heights.add(g);
             }
         }
@@ -273,7 +295,7 @@ public final class SpringForm {
             for (int dz = -outer; dz <= outer; dz++) {
                 int d2 = dx * dx + dz * dz;
                 if (d2 < inner * inner || d2 > outer * outer) continue;
-                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                int g = StepClear.bareY(level, x + dx, z + dz);
                 if (g == Integer.MIN_VALUE) continue;
                 heights.add(g);
                 int s = Math.floorMod((int) Math.floor((Math.atan2(dz, dx) + Math.PI) / (Math.PI * 2) * 16), 16);
@@ -325,8 +347,20 @@ public final class SpringForm {
      * @param datumY the ground round the spring, measured once ({@link #datumAt}); {@link Integer#MIN_VALUE} reads it here
      */
     public static List<BlockPos> build(ServerLevel level, int x, int z, int stage, int datumY, boolean clearTrees) {
+        // The half steps of the ground it leaves alone come back when it stands.
+        try (LiftedSteps steps = LiftedSteps.open(level, true)) {
+            return form(level, x, z, stage, datumY, clearTrees);
+        }
+    }
+
+    private static List<BlockPos> form(ServerLevel level, int x, int z, int stage, int datumY, boolean clearTrees) {
         stage = Mth.clamp(stage, 1, HotSpringShape.GIANT_STAGE);
-        int radius = HotSpringShape.radiusFor(stage);
+        int radius = stage >= HotSpringShape.GIANT_STAGE ? GiantPools.radiusAt(level, x, z) : HotSpringShape.radiusFor(stage);
+        // First, before a height is read: the land's own half steps go from under all of it, or the pool is cut off along
+        // them and its rim left in pieces. Every stage and every rebuild; a player's slab stays, and is built round.
+        StepClear.disc(level, x, z, footprint(stage));
+        // The vents that stand where the pool, its rim and its apron will: outside them a vent keeps its place.
+        SteamVents.clear(level, x, z, apronEdge(stage) + 1);
         int datum = datumY != Integer.MIN_VALUE ? datumY : datumAt(level, x, z, 1);
         if (datum == Integer.MIN_VALUE) return refuse(x, z, stage, "no reading of the ground", datum, 0);
         int w = datum + lift(stage);
@@ -345,6 +379,9 @@ public final class SpringForm {
         // SPRING_SPACING: how far from the vent this pool's own water may stand; everywhere before.
         int ownReach = SurfaceFeatures.spaced() ? ownReach(stage, clearTrees) : Integer.MAX_VALUE / 2;
         List<BlockPos> pool = HotSpringShape.fillHoles(poolCells(level, x, z, radius, w, ownReach), w);
+        // A post in the water with a player's block on it is a pier's or a wall's: the pool stands round it. A block by
+        // itself in the water is one thrown in, and is flushed out as ever.
+        pool.removeIf(p -> (p.getX() != x || p.getZ() != z) && kept(level, p) && kept(level, p.above()));
         if (pool.size() < 4) return refuse(x, z, stage, "nowhere to put a pool", w, pool.size());
 
         // A grid round the pool, out as far as its colours reach.
@@ -361,7 +398,7 @@ public final class SpringForm {
         g.measure();
         // The ground as it stands before anything is written: what the bank, the mound and the paint are laid against.
         int[] nat = new int[g.w * g.h];
-        for (int i = 0; i < nat.length; i++) nat[i] = TerrainProbe.groundY(level, g.x0 + i % g.w, g.z0 + i / g.w);
+        for (int i = 0; i < nat.length; i++) nat[i] = StepClear.bareY(level, g.x0 + i % g.w, g.z0 + i / g.w);
 
         // The funnel's middle, off the vent by a block either way in a big pool.
         RandomSource dice = SiteDice.of(level);
@@ -406,11 +443,11 @@ public final class SpringForm {
             boolean keep = false;
             for (int y = allowed + 1; y <= nat[i] && !keep; y++) {
                 BlockPos q = new BlockPos(cx, y, cz);
-                keep = EruptionHandler.isPlayerPlaced(level.getBlockState(q)) || holdsOther(level, q, water);
+                keep = EruptionHandler.isPlayerPlaced(level.getBlockState(q)) || holdsOther(level, q, water) || kept(level, q);
             }
             if (keep) continue;
             BlockState topState = level.getBlockState(new BlockPos(cx, nat[i], cz));
-            TerrainProbe.clearVegetation(level, cx, nat[i], cz, 2);
+            StepClear.clear(level, cx, nat[i], cz, 2);
             for (int y = nat[i]; y > allowed; y--) clearNatural(level, new BlockPos(cx, y, cz));
             // The grass or whatever topped the bank goes back on top of it.
             BlockPos top = new BlockPos(cx, allowed, cz);
@@ -424,7 +461,7 @@ public final class SpringForm {
         //     apron a block under its crust, past it a block down a block out. The rim and the apron then stand on it.
         boolean footing = HotSpringSites.footing();
         double phase = footing ? dice.nextDouble() * Math.PI * 2 : 0;
-        if (footing) skirt(level, g, nat, w, apron, x, z, phase, margin);
+        if (footing) skirt(level, g, nat, w, apron, x, z, phase, margin, dep);
         int rimWall = footing ? FOOT_WALL : RIM_WALL, apronFill = footing ? FOOT_WALL : APRON_FILL;
 
         // 3. Solid before water: the liner round every water cell below the line, the rim at it, then each floor. The beds
@@ -509,12 +546,15 @@ public final class SpringForm {
                     if (!s.isAir() && !TerrainProbe.isVegetation(s)) continue;
                     setSolid(level, q, dep);
                 }
-                TerrainProbe.clearVegetation(level, cx, top, cz, 2);
+                StepClear.clear(level, cx, top, cz, 2);
             }
         }
 
-        // 5. Teeth on the rim: one block over the water line, a rim block in three. A mat a neighbour's colours laid there
-        //    goes back to crust.
+        // 5. Teeth on the rim: on one rim block in three, over the water line, so no water stands against them. A half
+        //    block high where the land has half steps: whole ones ringed the pool with a battlement, two blocks over the
+        //    ground outside it. A mat a neighbour's colours laid there goes back to crust.
+        //    Whole where a structure stands: no step is cleared there, and a pool growing later would leave half ones standing.
+        BlockState tooth = LiftedSteps.half(dep);
         for (int i = 0; i < nat.length; i++) {
             if (g.in[i] || !g.rim[i]) continue;
             BlockPos over = new BlockPos(g.x0 + i % g.w, w + 1, g.z0 + i / g.w);
@@ -524,7 +564,7 @@ public final class SpringForm {
             BlockState s = level.getBlockState(q);
             if (!s.isAir() && !TerrainProbe.isVegetation(s)) continue;
             if (!level.getBlockState(q.below()).isSolidRender(level, q.below())) continue;
-            setSolid(level, q, dep);
+            setSolid(level, q, LiftedSteps.clears(level, q) ? tooth : dep);
         }
 
         // 6. The water, from the bottom up, every side of it already held. Where a cell of it stands open now (air over a
@@ -541,6 +581,11 @@ public final class SpringForm {
             BlockPos p = BlockPos.of(k);
             BlockState s = level.getBlockState(p);
             if (EruptionHandler.isPlayerPlaced(s) && s.getFluidState().isEmpty()) continue;
+            // What a player threw in comes out of the water as an item.
+            if (kept(level, p)) {
+                if (s.getFluidState().isEmpty()) Block.dropResources(s, level, p);
+                com.jeladastudios.ftsgeology.quake.PlayerBuilt.unmark(level, p);
+            }
             level.setBlock(p, waterState, FLAGS);
         }
 
@@ -584,11 +629,15 @@ public final class SpringForm {
     /**
      * Makes up the ground round a pool where it falls away (SPRING_FOOTING): each column out to {@link #SKIRT_REACH} is
      * built up with earth, its old top on top, to a block under the apron's crust over it, or past the apron to a block
-     * lower for each block further out, so the slope under a pool is a grassed bank and not a wall of crust. Ground more
+     * lower for each block further out, so the slope under a pool is a grassed bank and not a wall of crust; since
+     * FITTED_SPRINGS with the pool's own crust, in terraces {@link #TREAD} blocks wide and one high. Ground more
      * than {@link #SKIRT_MOST} under that (a cliff, a crack) and water are left so. {@code nat} follows.
      */
-    private static void skirt(ServerLevel level, Grid g, int[] nat, int w, int apron, int x, int z, double phase, int margin) {
-        int reach = Math.min(SKIRT_REACH, margin);
+    private static void skirt(ServerLevel level, Grid g, int[] nat, int w, int apron, int x, int z, double phase, int margin, BlockState dep) {
+        // FITTED_SPRINGS: the spring's own crust in terraces, a low step every other block, out to where they meet the
+        // ground; a bank of earth ended in a wall of it where it gave out.
+        boolean terraces = HotSpringSites.fitted();
+        int reach = Math.min(terraces ? apron + SKIRT_REACH : SKIRT_REACH, margin);
         for (int i = 0; i < nat.length; i++) {
             if (g.in[i] || nat[i] == Integer.MIN_VALUE) continue;
             int d = (int) Math.ceil(g.out[i] / 3.0 - 0.01);
@@ -598,7 +647,10 @@ public final class SpringForm {
             int support;
             if (d <= 1) support = w - 1;
             else if (d <= apron) support = apronTop(g.out[i], w, ang, phase) - 1;
-            else support = apronTop(apron * 3, w, ang, phase) - 1 - (d - Math.max(1, apron));
+            else {
+                int past = d - Math.max(1, apron);
+                support = apronTop(apron * 3, w, ang, phase) - 1 - (terraces ? (past + TREAD - 1) / TREAD : past);
+            }
             if (nat[i] >= support || support - nat[i] > SKIRT_MOST) continue;
             if (TerrainProbe.hasFluidAbove(level, cx, cz)) continue;
             BlockPos topPos = new BlockPos(cx, nat[i], cz);
@@ -607,7 +659,8 @@ public final class SpringForm {
                     || old.is(Blocks.GRAVEL) ? old : Blocks.GRASS_BLOCK.defaultBlockState();
             BlockState earth = com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.translate(level, topPos, Blocks.DIRT.defaultBlockState());
             if (top.is(net.minecraft.tags.BlockTags.SAND) || top.is(Blocks.GRAVEL)) earth = top;
-            TerrainProbe.clearVegetation(level, cx, nat[i], cz, 2);
+            if (terraces) top = earth = com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.translate(level, topPos, dep);
+            StepClear.clear(level, cx, nat[i], cz, 2);
             boolean built = false;
             for (int y = nat[i] + 1; y <= support; y++) {
                 BlockPos q = new BlockPos(cx, y, cz);
@@ -618,7 +671,8 @@ public final class SpringForm {
                 nat[i] = y;
             }
             // The old top is under the bank now: earth, not grass.
-            if (built && old.is(Blocks.GRASS_BLOCK)) level.setBlock(topPos, earth, FLAGS);
+            if (built && old.is(Blocks.GRASS_BLOCK)) level.setBlock(topPos, terraces
+                    ? com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.translate(level, topPos, Blocks.DIRT.defaultBlockState()) : earth, FLAGS);
         }
     }
 
@@ -628,7 +682,7 @@ public final class SpringForm {
         if (at.is(Blocks.BEDROCK)) return;
         if (at.hasBlockEntity() && !at.is(ModBlocks.HOT_SPRING.get())) return;
         if (at.getFluidState().isEmpty()) {
-            if (EruptionHandler.isPlayerPlaced(at)) return;
+            if (EruptionHandler.isPlayerPlaced(at) || !at.isAir() && kept(level, p)) return;
         } else if (!(at.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock)) {
             // A waterlogged block: a plant comes out, a build stays.
             if (EruptionHandler.isPlayerPlaced(at) && !TerrainProbe.isVegetation(at)) return;
@@ -646,11 +700,19 @@ public final class SpringForm {
         return (ThermalDeposit.travertine(level, x, z) ? ModBlocks.TRAVERTINE.get() : ModBlocks.SINTER.get()).defaultBlockState();
     }
 
+    /**
+     * Whether a player put this block there. Told by the record of it and not by its kind: a bath house of logs, stone or
+     * sandstone over a pool is built of what the land is made of, and its walls went each time the pool was laid again.
+     */
+    private static boolean kept(ServerLevel level, BlockPos p) {
+        return com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, p);
+    }
+
     /** Takes a natural block out: air, and only what the land laid down. */
     private static void clearNatural(ServerLevel level, BlockPos p) {
         BlockState s = level.getBlockState(p);
         if (s.isAir() || s.is(Blocks.BEDROCK) || s.hasBlockEntity()) return;
-        if (EruptionHandler.isPlayerPlaced(s) && s.getFluidState().isEmpty()) return;
+        if (s.getFluidState().isEmpty() && (EruptionHandler.isPlayerPlaced(s) || kept(level, p))) return;
         // Water over the pool (what ran back over it) is taken up, not pushed up out of the way (takeUpFlags).
         level.setBlock(p, Blocks.AIR.defaultBlockState(), s.getFluidState().isEmpty() ? FLAGS
                 : com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.takeUpFlags());
@@ -675,7 +737,7 @@ public final class SpringForm {
         // or over this one's line is never taken for it, flooded through or turned to crust.
         long fx = x - ventX, fz = z - ventZ;
         if (fx * fx + fz * fz > (long) ownReach * ownReach) return false;
-        int g = TerrainProbe.groundY(level, x, z);
+        int g = StepClear.bareY(level, x, z);
         if (g == Integer.MIN_VALUE || g < w - FUNNEL_CAP - 2 || g > w + 1) return false;
         BlockState over = level.getBlockState(new BlockPos(x, g + 1, z));
         if (!over.is(Blocks.WATER)) return false;
@@ -723,7 +785,7 @@ public final class SpringForm {
         for (int[] c : stray) {
             int cx = c[0], cz = c[1];
             {
-                int floor = TerrainProbe.groundY(level, cx, cz);
+                int floor = StepClear.bareY(level, cx, cz);
                 for (int y = w + 2; y > floor; y--) {
                     BlockPos p = new BlockPos(cx, y, cz);
                     // Crust where it stood, not air: taken up to air under Flowing Fluids, the water round it ran back in.
@@ -755,7 +817,7 @@ public final class SpringForm {
             double ang = Math.atan2(dz, dx);
             double reach = radius * (1.0 + 0.22 * Math.sin(2 * ang + phaseA) + 0.12 * Math.sin(3 * ang + phaseB));
             if (dist > reach) continue;
-            int gy = TerrainProbe.groundY(level, cx, cz);
+            int gy = StepClear.bareY(level, cx, cz);
             // Over the spring's own pipe (SPRING_PIPES) a quake that broke the neck leaves no ground for the walk to find,
             // only the pipe's water and air: the fill goes on past the vent rather than ending there with no pool.
             // Nor does the walk stop on the neck when that is gone: it runs down the pipe to the source at its foot.
@@ -858,19 +920,19 @@ public final class SpringForm {
                 }
             }
             if (b == ModBlocks.SINTER.get() || b == ModBlocks.TRAVERTINE.get()) b = dep.getBlock();
-            int top = TerrainProbe.groundY(level, cx, cz);
+            int top = StepClear.bareY(level, cx, cz);
             if (top == Integer.MIN_VALUE || top > w + 1 || top < w - 4) continue;
             BlockPos p = new BlockPos(cx, top, cz);
             if (!level.getBlockState(p.above()).getFluidState().isEmpty()) continue;   // under water: another pool's, a lake
             BlockState s = level.getBlockState(p);
             if (s.is(Blocks.BEDROCK) || s.hasBlockEntity() || !s.getFluidState().isEmpty()) continue;
-            if (EruptionHandler.isPlayerPlaced(s)) continue;
+            if (EruptionHandler.isPlayerPlaced(s) || kept(level, p) || SteamVents.keeps(s)) continue;
             if (touchesWater(level, p)) continue;
             // A block over the water line is a stain, not a mat: the film of water the mats live in does not run uphill.
             // Since YELLOWSTONE the rock is stained its mat's colour, as round a ringed pool: the white crust between
             // the colours broke every band into dashes.
             if (top == w + 1) b = mats != null ? ringStain(b) : stain(b, dep);
-            TerrainProbe.clearVegetation(level, cx, top, cz, 2);
+            StepClear.clear(level, cx, top, cz, 2);
             level.setBlock(p, com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.translate(level, p, b.defaultBlockState()), FLAGS);
         }
     }
@@ -975,7 +1037,7 @@ public final class SpringForm {
                 b = haloBlock(dice, false, false);
             }
             if (b == ModBlocks.SINTER.get()) b = dep.getBlock();
-            int top = TerrainProbe.groundY(level, cx, cz);
+            int top = StepClear.bareY(level, cx, cz);
             // Where the bank rises within the bands its first blocks up are stained too, as on the old rings: round a
             // giant the far side's bands run up the slope it is cut into.
             int highest = w + (band >= 0 ? RING_BANK_RISE : 1);
@@ -984,10 +1046,10 @@ public final class SpringForm {
             if (!level.getBlockState(p.above()).getFluidState().isEmpty()) continue;
             BlockState s = level.getBlockState(p);
             if (s.is(Blocks.BEDROCK) || s.hasBlockEntity() || !s.getFluidState().isEmpty()) continue;
-            if (EruptionHandler.isPlayerPlaced(s)) continue;
+            if (EruptionHandler.isPlayerPlaced(s) || kept(level, p) || SteamVents.keeps(s)) continue;
             if (touchesWater(level, p)) continue;
             if (top > w) b = ringStain(b);
-            TerrainProbe.clearVegetation(level, cx, top, cz, 2);
+            StepClear.clear(level, cx, top, cz, 2);
             level.setBlock(p, com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.translate(level, p, b.defaultBlockState()), FLAGS);
         }
     }
@@ -1150,7 +1212,7 @@ public final class SpringForm {
             }
         }
         if (best == Double.MAX_VALUE) return;
-        int last = TerrainProbe.groundY(level, lipX, lipZ);
+        int last = StepClear.bareY(level, lipX, lipZ);
         if (last == Integer.MIN_VALUE || last > w + 1) return;
         int hx = (int) Math.round(Math.cos(bearing)), hz = (int) Math.round(Math.sin(bearing));
         if (hx == 0 && hz == 0) hx = 1;
@@ -1177,15 +1239,15 @@ public final class SpringForm {
                     }
                     if (Math.max(Math.abs(px - x), Math.abs(pz - z)) > RUN_BOUND) continue;
                     if (g.inside(px, pz) && (g.in[g.at(px, pz)] || g.rim[g.at(px, pz)])) continue;
-                    int top = TerrainProbe.groundY(level, px, pz);
+                    int top = StepClear.bareY(level, px, pz);
                     if (top == Integer.MIN_VALUE || Math.abs(top - last) > 1 || top > w + 1) continue;
                     BlockPos p = new BlockPos(px, top, pz);
                     if (!level.getBlockState(p.above()).getFluidState().isEmpty()) continue;
                     BlockState s = level.getBlockState(p);
                     if (s.is(Blocks.BEDROCK) || s.hasBlockEntity() || !s.getFluidState().isEmpty()) continue;
-                    if (EruptionHandler.isPlayerPlaced(s)) continue;
+                    if (EruptionHandler.isPlayerPlaced(s) || kept(level, p) || SteamVents.keeps(s)) continue;
                     if (touchesWater(level, p)) continue;
-                    TerrainProbe.clearVegetation(level, px, top, pz, 2);
+                    StepClear.clear(level, px, top, pz, 2);
                     Block put = top == w + 1 ? stain(b, dep) : b;
                     level.setBlock(p, com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.translate(level, p, put.defaultBlockState()), FLAGS);
                     trail[0] = Math.min(trail[0], px);

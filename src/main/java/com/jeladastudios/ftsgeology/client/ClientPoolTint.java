@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
@@ -38,9 +39,8 @@ public final class ClientPoolTint {
     /** The water colour at a column: the pool's, or what the biome said. */
     public static int tint(int x, int z, int biome) {
         Long2IntOpenHashMap t = table;
-        if (t.isEmpty()) return biome;
-        int c = t.getOrDefault(key(x, z), -1);
-        return c < 0 ? biome : c;
+        int c = t.isEmpty() ? -1 : t.getOrDefault(key(x, z), -1);
+        return SeaStain.over(x, z, c < 0 ? biome : c);
     }
 
     /** Wraps the game's water resolver so it answers with the pools' colour where there is a pool. */
@@ -62,7 +62,7 @@ public final class ClientPoolTint {
             return;
         }
         long[] old = CELLS.get(spring);
-        if (old != null && java.util.Arrays.equals(old, cells)) return;
+        if (old != null && java.util.Arrays.equals(old, cells) && POOLS.get(spring)[1] == y) return;
         CELLS.put(spring, cells);
         POOLS.put(spring, new int[]{kind, y});
         rebuild();
@@ -70,10 +70,31 @@ public final class ClientPoolTint {
         if (old != null) redraw(old, y);
     }
 
+    /** The pools that steam, for {@link HotWaterSteam}: all but those a spring sent as cold. Client thread only. */
+    static java.util.Collection<HotWaterSteam.Pool> steaming() {
+        same();
+        return STEAM.values();
+    }
+
+    /** Whether a column is a known pool's. */
+    public static boolean has(int x, int z) {
+        return table.containsKey(key(x, z));
+    }
+
+    /** Tells whether a spring's pool is warm: one whose spring has gone dormant keeps its colour and steams no more. */
+    public static void warm(long spring, boolean warm) {
+        long[] cells = CELLS.get(spring);
+        if (cells == null || !warm) STEAM.remove(spring);
+        else STEAM.put(spring, HotWaterSteam.Pool.of(cells, POOLS.get(spring)[1]));
+    }
+
+    private static final Long2ObjectOpenHashMap<HotWaterSteam.Pool> STEAM = new Long2ObjectOpenHashMap<>();
+
     /** A spring's chunk went away, or the spring did. */
     public static void remove(long spring) {
         long[] old = CELLS.remove(spring);
         int[] p = POOLS.remove(spring);
+        STEAM.remove(spring);
         if (old == null) return;
         rebuild();
         redraw(old, p == null ? 64 : p[1]);
@@ -94,6 +115,7 @@ public final class ClientPoolTint {
     public static void clear() {
         CELLS.clear();
         POOLS.clear();
+        STEAM.clear();
         table = new Long2IntOpenHashMap();
     }
 

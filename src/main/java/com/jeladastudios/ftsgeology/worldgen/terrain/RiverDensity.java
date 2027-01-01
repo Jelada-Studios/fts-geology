@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.terrain;
 
 import com.jeladastudios.ftsgeology.hydrology.RiverNetwork;
@@ -93,6 +94,11 @@ public final class RiverDensity implements DensityFunction {
         return Math.floor(a.water());
     }
 
+    /** Whether {@link #cut} cuts anything on this thread now: the network is there and is not left out of what is asked. */
+    static boolean cutting() {
+        return RiverNetwork.ready() && !BARE.get()[0];
+    }
+
     /**
      * The ground at a column with its river cut into it, in blocks, by the same rule the floor mode cuts the offset
      * with; the ground as it is where no river reaches. For the relief world, which fills its chunks from a map.
@@ -103,7 +109,14 @@ public final class RiverDensity implements DensityFunction {
         // A lake's shore shelves under its water (LAKE_SHELVES): where the floor would lie deeper than the shelf allows
         // this far in from the shore, it is the shelf. The shelf's top stands a block under the water's top block at
         // the highest, so only ground under the water is raised and the water covers the columns it covered.
-        double shelf = RiverNetwork.at(x, z).shelf();
+        RiverNetwork.At a = RiverNetwork.at(x, z);
+        double shelf = a.shelf(), mouth = a.mouth();
+        // A river's mouth is dug through a lake's floor to its own bed (MEETING_BEDS). A lake's floor is taken down no more
+        // than LAKE_SHAVE, so in a shallow lake the river's bed ended at the shore in a wall. Only ground already under
+        // the water's top: what stands out of it is the shore, and stays so.
+        // Told in blocks as the river's water fill tells its bed (RiverWater), so the two run on in one floor.
+        double dug = Math.round(mouth) - 0.5;
+        if (mouth == mouth && Math.floor(cut) < Math.floor(a.water()) && cut > dug) cut = dug;
         if (shelf == shelf && Math.floor(cut) < shelf) cut = shelf + 0.5;
         return cut;
     }
@@ -117,13 +130,19 @@ public final class RiverDensity implements DensityFunction {
         if (!RiverNetwork.ready() || BARE.get()[0]) return ground;
         // A gap in a lake's rim is closed by a dam before any channel is cut (relief world, the only caller).
         double dam = RiverNetwork.damAt(x, z);
-        if (dam > ground) ground = dam;
+        // Nor does the land lie under a lake's water right behind its shore (HELD_SHORES).
+        double bank = RiverNetwork.shoreBankAt(x, z, dam > ground ? dam : ground);
+        if (bank == bank) dam = bank;
+        boolean dammed = dam > ground;
+        if (dammed) ground = dam;
         double y = RiverNetwork.floorAt(x, z);
-        if (y == Double.MAX_VALUE) return ground;
+        // RIVER_BANKS: past the channel's wall the dry bank lies back to the valley floor, never over a dam.
+        if (y == Double.MAX_VALUE) return dammed ? ground : RiverNetwork.bankAt(x, z, ground);
         y = surfaceCut(x, z, y);
         double shave = RiverNetwork.shaveAt(x, z, MAX_SHAVE, LAKE_SHAVE);
         if (ground < SEA_FLOOR) shave = Math.min(shave, SEA_SCOUR);
-        return Math.min(ground, Math.max(y, ground - shave));
+        double cut = Math.min(ground, Math.max(y, ground - shave));
+        return dammed ? cut : Math.min(cut, RiverNetwork.bankAt(x, z, ground));
     }
 
     /** Whether this thread is reading the ground with no channel cut ({@link #bare}). */

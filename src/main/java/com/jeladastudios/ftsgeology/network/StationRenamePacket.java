@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.network;
 
 import com.jeladastudios.ftsgeology.instrument.StationNetwork;
@@ -26,7 +27,7 @@ public record StationRenamePacket(BlockPos pos, String name) {
     public static void handle(StationRenamePacket p, Supplier<NetworkEvent.Context> ctx) {
         ctx.get().enqueueWork(() -> {
             ServerPlayer player = ctx.get().getSender();
-            if (player == null || player.distanceToSqr(p.pos.getCenter()) > 64 || !player.serverLevel().isLoaded(p.pos)) return;
+            if (player == null || player.distanceToSqr(p.pos.getCenter()) > 64 || !com.jeladastudios.ftsgeology.util.Loaded.block(player.serverLevel(), p.pos)) return;
             if (StationNetwork.rename(player.serverLevel(), player, p.pos, p.name)) {
                 TerminalRequestPacket.answer(player, new TerminalRequestPacket(p.pos));
             }

@@ -1,0 +1,39 @@
+{
+  "vertex": "fts_geology:caldera_cloud",
+  "fragment": "fts_geology:valley_fog",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [
+    { "name": "SceneDepth" },
+    { "name": "DhDepth" },
+    { "name": "Low" }
+  ],
+  "uniforms": [
+    {
+      "name": "InverseProjection",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    },
+    {
+      "name": "ViewToWorld",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+    },
+    { "name": "DhDepthParams", "type": "float", "count": 4, "values": [0, 0, 1, 0] },
+    { "name": "DhDepthRow", "type": "float", "count": 4, "values": [-1, 0, -1, 0] },
+    { "name": "Forward", "type": "float", "count": 3, "values": [0, 0, -1] },
+    { "name": "Eye", "type": "float", "count": 3, "values": [0, 0, 0] },
+    { "name": "Span", "type": "float", "count": 1, "values": [768] },
+    { "name": "Slab", "type": "float", "count": 2, "values": [0, 0] },
+    { "name": "Thick", "type": "float", "count": 1, "values": [0] },
+    { "name": "Clear", "type": "float", "count": 1, "values": [0] },
+    { "name": "Steps", "type": "float", "count": 1, "values": [8] },
+    { "name": "Most", "type": "float", "count": 1, "values": [0] },
+    { "name": "FogTint", "type": "float", "count": 3, "values": [0.7, 0.75, 0.8] },
+    { "name": "SunDir", "type": "float", "count": 3, "values": [0, 1, 0] },
+    { "name": "SunTint", "type": "float", "count": 3, "values": [0, 0, 0] }
+  ]
+}

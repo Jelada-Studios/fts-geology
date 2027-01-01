@@ -1,9 +1,11 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -26,6 +28,14 @@ public final class ClientGasFired {
 
     public static boolean has(BlockPos pos) {
         return !FIRED.isEmpty() && FIRED.contains(pos.asLong());
+    }
+
+    /** A chunk out of view: the server tells its furnaces again as it comes back, but not of one that went out meanwhile. */
+    @SubscribeEvent
+    public static void onChunkUnload(ChunkEvent.Unload event) {
+        if (FIRED.isEmpty() || event.getLevel() == null || !event.getLevel().isClientSide()) return;
+        int cx = event.getChunk().getPos().x, cz = event.getChunk().getPos().z;
+        FIRED.removeIf((long p) -> BlockPos.getX(p) >> 4 == cx && BlockPos.getZ(p) >> 4 == cz);
     }
 
     @SubscribeEvent

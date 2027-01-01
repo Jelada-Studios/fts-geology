@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import org.junit.jupiter.api.Test;
@@ -98,5 +99,44 @@ class BombScarTest {
         assertEquals(2, BombScar.stageOf(7, 6, 0.1));
         assertEquals(1, BombScar.stageOf(9, 6, 0.1));
         assertEquals(2, BombScar.stageOf(9, 6, 0.9));
+    }
+
+    @Test
+    void everyColumnOfAScarLiesInOneOfItsChunks() {
+        for (int[] at : new int[][] {{0, 0}, {15, 15}, {7, 8}, {-1, -17}, {-9130, 3010}, {31, 16}}) {
+            for (double size : new double[] {0.15, 0.5, 1.0}) {
+                int r = BombScar.Shape.of(size).burn();
+                long[] chunks = BombScar.chunksOf(at[0], at[1], r);
+                assertEquals(net.minecraft.world.level.ChunkPos.asLong(at[0] >> 4, at[1] >> 4), chunks[0], "its own chunk first");
+                java.util.Set<Long> touched = new java.util.HashSet<>();
+                for (int dx = -r; dx <= r; dx++) {
+                    for (int dz = -r; dz <= r; dz++) {
+                        if (dx * dx + dz * dz <= r * r) {
+                            touched.add(net.minecraft.world.level.ChunkPos.asLong((at[0] + dx) >> 4, (at[1] + dz) >> 4));
+                        }
+                    }
+                }
+                java.util.Set<Long> kept = new java.util.HashSet<>();
+                for (long c : chunks) assertTrue(kept.add(c), "a chunk is owed once");
+                assertEquals(touched, kept);
+            }
+        }
+    }
+
+    @Test
+    void whatIsOwedComesBackAsItWasKept() {
+        var owed = new it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap();
+        owed.put(5L, 0);
+        owed.put(-7L, 143);
+        owed.put(9L, BombScar.COLUMNS);
+        var back = new it.unimi.dsi.fastutil.longs.Long2IntLinkedOpenHashMap();
+        BombScar.Store.unpack(BombScar.Store.pack(owed), back);
+        assertEquals(owed, back);
+        assertArrayEquals(owed.keySet().toLongArray(), back.keySet().toLongArray(), "in the same order");
+        // A chunk that was done is never dug again.
+        back.clear();
+        BombScar.Store.unpack(new long[] {3, BombScar.WHOLE, 4, 12}, back);
+        assertFalse(back.containsKey(3L));
+        assertEquals(12, back.get(4L));
     }
 }

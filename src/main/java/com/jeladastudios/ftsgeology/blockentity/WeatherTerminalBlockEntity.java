@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.blockentity;
 
 import com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock;
@@ -74,6 +75,8 @@ public class WeatherTerminalBlockEntity extends BlockEntity {
         if (level.getGameTime() % 20 != 0 || !(level instanceof ServerLevel sl)) return;
         long slot = Math.floorDiv(level.getGameTime(), HALF_HOUR);
         if (slot == be.lastSlot) return;
+        // A second later where the ground the instruments may stand on is still coming in: read now, the server waited for it.
+        if (!com.jeladastudios.ftsgeology.util.Loaded.near(level, pos.getX(), pos.getZ(), REACH)) return;
         // Half hours missed (the chunk unloaded) are left blank.
         long missed = be.lastSlot == Long.MIN_VALUE ? 1 : Math.min(SLOTS, slot - be.lastSlot);
         for (long i = 0; i < missed; i++) {
@@ -101,6 +104,7 @@ public class WeatherTerminalBlockEntity extends BlockEntity {
             for (int dx = -REACH; dx <= REACH; dx++) {
                 for (int dz = -REACH; dz <= REACH; dz++) {
                     m.set(worldPosition.getX() + dx, worldPosition.getY() + dy, worldPosition.getZ() + dz);
+                    if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, m)) continue;
                     if (!(level.getBlockState(m).getBlock() instanceof WeatherInstrumentBlock b)) continue;
                     double d = dx * dx + dy * dy + dz * dz;
                     if (d < near.getOrDefault(b.instrument(), Double.MAX_VALUE)) {
@@ -294,6 +298,7 @@ public class WeatherTerminalBlockEntity extends BlockEntity {
     protected void saveAdditional(CompoundTag tag) {
         super.saveAdditional(tag);
         tag.putLong("Slot", lastSlot);
+        tag.putDouble("RainScale", Meteorology.HEAVIEST);
         for (Series s : Series.values()) {
             int[] bits = new int[SLOTS];
             for (int i = 0; i < SLOTS; i++) bits[i] = Float.floatToIntBits(history[s.ordinal()][i]);
@@ -309,5 +314,8 @@ public class WeatherTerminalBlockEntity extends BlockEntity {
             int[] bits = tag.getIntArray(s.name());
             for (int i = 0; i < SLOTS; i++) history[s.ordinal()][i] = i < bits.length ? Float.intBitsToFloat(bits[i]) : Float.NaN;
         }
+        // A record kept while the gauge read on another scale is brought to this one.
+        float scale = (float) Meteorology.sinceScale(tag);
+        for (int i = 0; i < SLOTS; i++) history[Series.RAIN.ordinal()][i] *= scale;
     }
 }

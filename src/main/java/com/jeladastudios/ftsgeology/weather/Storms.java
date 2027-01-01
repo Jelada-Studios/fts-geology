@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.weather;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -652,7 +653,8 @@ public final class Storms {
             double[] w = wind(level, p.getX(), p.getZ());
             ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> p),
                     new LocalWeatherPacket(here[0], here[1], (float) (w[0] * 20), (float) (w[1] * 20), Moisture.fog(level, p.blockPosition()),
-                            com.jeladastudios.ftsgeology.worldgen.SeasonLine.lineAt(p.getBlockX(), p.getBlockZ())));
+                            com.jeladastudios.ftsgeology.worldgen.SeasonLine.lineAt(p.getBlockX(), p.getBlockZ()),
+                            Moisture.damp(level, p.blockPosition())));
         }
     }
 

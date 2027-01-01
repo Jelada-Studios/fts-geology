@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.block.WeatherInstrumentBlock;
@@ -447,7 +448,7 @@ public class WeatherTerminalScreen extends Screen {
                             String.format(Locale.ROOT, "%.0f", now.getFloat("WindFrom")));
                 }
                 case RAIN_GAUGE -> {
-                    big = String.format(Locale.ROOT, "%.1f", now.getFloat("RainRate"));
+                    big = com.jeladastudios.ftsgeology.weather.Meteorology.rateText(now.getFloat("RainRate"));
                     unit = "mm/h";
                     sub = Component.translatable("gui.fts_geology.terminal.today", String.format(Locale.ROOT, "%.1f", now.getFloat("RainToday")));
                 }

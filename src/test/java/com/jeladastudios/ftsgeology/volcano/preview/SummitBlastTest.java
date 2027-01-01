@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import org.junit.jupiter.api.Test;
@@ -90,5 +91,45 @@ class SummitBlastTest {
         assertArrayEquals(new long[]{far}, tag.getLongArray("SurfaceVents"));
         assertEquals(0, tag.getLongArray("SealCells").length);
         assertFalse(tag.getBoolean("Sealed"));
+    }
+
+    @Test
+    void theCrustOverTheOldLakeGoesWithIt() {
+        SummitBlast.Blown b = new SummitBlast.Blown();
+        b.x = 1000;
+        b.z = 2000;
+        b.top = TOP;
+        b.depth = DEPTH;
+        b.seed = SEED;
+        net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+        tag.putLongArray("CrustCells", new long[]{net.minecraft.core.BlockPos.asLong(1003, TOP - 2, 2001)});
+        tag.putInt("QuietTicks", 90_000);
+        assertTrue(SummitBlast.keepCut(b, tag, null));
+        assertEquals(0, tag.getLongArray("CrustCells").length);
+        assertEquals(0, tag.getInt("QuietTicks"));
+        // Out of the cut's reach the crust stays, and its quiet with it.
+        long far = net.minecraft.core.BlockPos.asLong(1200, TOP, 2000);
+        tag.putLongArray("CrustCells", new long[]{far});
+        tag.putInt("QuietTicks", 90_000);
+        assertFalse(SummitBlast.keepCut(b, tag, null));
+        assertArrayEquals(new long[]{far}, tag.getLongArray("CrustCells"));
+        assertEquals(90_000, tag.getInt("QuietTicks"));
+    }
+
+    /** A summit blown by this version leaves no water hanging; one of an older version is looked over once, and that is kept. */
+    @Test
+    void onlyAnOlderVersionsSummitIsLookedOverForHangingWater() {
+        SummitBlast.Store s = new SummitBlast.Store();
+        SummitBlast.Blown b = new SummitBlast.Blown();
+        b.x = 10;
+        b.complete = true;
+        s.all.add(b);
+        net.minecraft.nbt.CompoundTag tag = s.save(new net.minecraft.nbt.CompoundTag());
+        assertTrue(SummitBlast.Store.load(tag).all.get(0).settled);
+        tag.getList("Summits", net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0).remove("Settled");
+        SummitBlast.Store old = SummitBlast.Store.load(tag);
+        assertFalse(old.all.get(0).settled);
+        assertTrue(old.all.get(0).complete, "it is not cut again");
+        assertFalse(SummitBlast.Store.load(old.save(new net.minecraft.nbt.CompoundTag())).all.get(0).settled);
     }
 }

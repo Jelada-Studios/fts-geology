@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.eruption;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -36,6 +37,8 @@ public final class SulfurDeposits {
         // Sulfur turned off as an ore (disabledOres): no crust.
         if (com.jeladastudios.ftsgeology.worldgen.OreFilter.disabled(ModBlocks.NATIVE_SULFUR.get())) return;
         if (level.random.nextDouble() >= GeyserConfig.SULFUR_DEPOSIT_CHANCE.get()) return;
+        // A vent may open well away from its core, on ground still coming in or not there at all.
+        if (!com.jeladastudios.ftsgeology.util.Loaded.near(level, vent.getX(), vent.getZ(), 3)) return;
 
         // Pick one neighbouring cell of the vent rim and crust it over.
         Direction d = Direction.Plane.HORIZONTAL.getRandomDirection(level.random);

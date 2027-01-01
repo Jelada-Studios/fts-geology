@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -348,7 +349,16 @@ public final class VolcanicGas {
                     }
                     if (s.is(Blocks.GRASS_BLOCK) || s.is(Blocks.PODZOL) || s.is(Blocks.MYCELIUM)) {
                         level.setBlock(m, Blocks.COARSE_DIRT.defaultBlockState(), Block.UPDATE_ALL);
+                        com.jeladastudios.ftsgeology.volcano.preview.ScorchedLand.scorched(level, m.getX(), m.getZ());
                         withered++;
+                    } else {
+                        // The slope's grass steps die with the grass beside them.
+                        BlockState slab = LavaDress.scorchedSlab(s);
+                        if (slab != null) {
+                            level.setBlock(m, slab, Block.UPDATE_ALL);
+                            com.jeladastudios.ftsgeology.volcano.preview.ScorchedLand.scorched(level, m.getX(), m.getZ());
+                            withered++;
+                        }
                     }
                     break;
                 }

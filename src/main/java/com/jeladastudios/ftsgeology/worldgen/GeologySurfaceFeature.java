@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -39,7 +40,14 @@ public class GeologySurfaceFeature extends Feature<NoneFeatureConfiguration> {
             RiftSteps.generate(level, cp);
             LandmarkFaces.generate(level, cp);
             SnowCover.generate(level, cp);
+            // The swamps' standing water (LOOSE_BORDERS), once the trees stand and before the plants that keep off it.
+            com.jeladastudios.ftsgeology.worldgen.relief.SwampPools.lay(level, cp);
+            // The plains' and the banks' own plants (WILD_PLANTS), before the half steps, which lift them.
+            com.jeladastudios.ftsgeology.worldgen.plants.WildPlants.land(level, cp);
+            // The relief slopes' half steps (SURFACE_SLABS), once the trees, the plants and the snow are in.
+            com.jeladastudios.ftsgeology.worldgen.relief.SurfaceSlabs.lay(level, cp);
             RiverWater.clearReeds(level, cp);
+            com.jeladastudios.ftsgeology.worldgen.plants.WildPlants.water(level, cp);
             net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new com.jeladastudios.ftsgeology.api.GeologySurfacePaintedEvent(level, cp));
             long t3 = System.nanoTime();
             GenCost.add(GenCost.SIGNS, t1 - t0);

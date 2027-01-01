@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.util.SeedHash;
@@ -7,6 +8,8 @@ import com.jeladastudios.ftsgeology.blockentity.SpringSourceBlockEntity;
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.hydrology.RiverNetwork;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
+import com.jeladastudios.ftsgeology.worldgen.relief.LiftedSteps;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -207,7 +210,7 @@ public final class HotSpringSites {
         double b = SpringForm.flowBearing(level, x, z, stage) + side;
         int gap = twinGap(stage);
         int tx = x + (int) Math.round(Math.cos(b) * gap), tz = z + (int) Math.round(Math.sin(b) * gap);
-        int tg = TerrainProbe.groundY(level, tx, tz);
+        int tg = StepClear.bareY(level, tx, tz);
         // The twin's own reach, not a terrace chain's: its edge, apron and colours.
         int twinReach = crackClearance(stage) + SpringForm.apronReach(stage) + 22;
         // SPRING_SPACING: the claim first, by the seed alone, so the twin and a neighbour's pool never hang on which came first.
@@ -238,15 +241,16 @@ public final class HotSpringSites {
 
     /**
      * A giant pool here (GIANT_POOLS), Grand Prismatic: a spring at {@link HotSpringShape#GIANT_STAGE} on its own dice,
-     * on flat dry ground clear of water, rivers, lava and explosion craters. {@code natural} from the generator; the
-     * command builds one where it stands.
+     * on flat dry ground clear of water, rivers, lava and explosion craters. {@code named}: one of a named place's, which
+     * stands where it is whatever the ground does; since FITTED_SPRINGS another wants level ground, and where a giant has
+     * none a smaller pool takes its place.
      */
-    public static boolean placeGiantAt(ServerLevel level, int x, int z, boolean natural) {
+    public static boolean placeGiantAt(ServerLevel level, int x, int z, boolean named) {
         // Stage 5 is SpringForm's alone: the older pool builder makes it a stage four pool that saves itself as five.
         if (!HotSpringShape.springForm()) return refused(x, z, "giant: not in this world");
         net.minecraft.util.RandomSource before = SiteDice.hold(SiteDice.seeded(level.getSeed(), x, z, GIANT_DICE));
         try {
-            return placeGiant(level, x, z);
+            return placeGiant(level, x, z, named);
         } finally {
             SiteDice.release(before);
         }
@@ -254,21 +258,98 @@ public final class HotSpringSites {
 
     /** Why a giant's pool cannot stand here (no ground, the sea, water, ice, a river), or null where it can. */
     private static String giantGround(ServerLevel level, int x, int z, int stage) {
-        int centre = TerrainProbe.groundY(level, x, z);
+        int centre = StepClear.bareY(level, x, z);
         if (centre == Integer.MIN_VALUE) return "giant: no ground";
         if (centre <= level.getSeaLevel() + 2) return "giant: at sea level";
         int reach = crackClearance(stage) + 4;
         for (int dx = -reach; dx <= reach; dx += 2) {
             for (int dz = -reach; dz <= reach; dz += 2) {
                 if (dx * dx + dz * dz > reach * reach) continue;
-                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                int g = StepClear.bareY(level, x + dx, z + dz);
                 if (g == Integer.MIN_VALUE) return "giant: a cliff edge or open air";
                 if (TerrainProbe.hasFluidAbove(level, x + dx, z + dz)) return "giant: water";
-                if (level.getBlockState(new BlockPos(x + dx, g, z + dz)).is(BlockTags.ICE)) return "giant: ice";
+                BlockPos top = new BlockPos(x + dx, g, z + dz);
+                // A glacier on the valley's floor gives way to it since FITTED_SPRINGS (meltGlacier); a frozen lake does not.
+                if (level.getBlockState(top).is(BlockTags.ICE)
+                        && !(fitted() && level.getFluidState(top.below()).isEmpty())) return "giant: ice";
                 if ((dx & 3) == 0 && (dz & 3) == 0 && besideRiver(x + dx, z + dz)) return "giant: a river";
             }
         }
         return null;
+    }
+
+    /** The share of a giant's ground that may be pits and puddles for it to close them, and the deepest it closes, blocks. */
+    static final double PITS_MOST = 0.06;
+    private static final int PIT_DEEP = 24;
+
+    /**
+     * Closes the few small holes in a giant pool's level ground (FITTED_SPRINGS): a cave's mouth, a pothole or a puddle of
+     * a few columns, which the deposit of so great a spring fills. The land itself was found level on the generator's map,
+     * and one hole a block wide turned the pool down. Where the holes are many, deep or a river's, nothing is touched.
+     */
+    private static void closePits(ServerLevel level, int x, int z, int stage) {
+        int reach = crackClearance(stage) + 4 + 8;
+        java.util.List<int[]> pits = new java.util.ArrayList<>();
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        int area = 0;
+        for (int dx = -reach; dx <= reach; dx++) {
+            for (int dz = -reach; dz <= reach; dz++) {
+                if (dx * dx + dz * dz > reach * reach) continue;
+                area++;
+                int px = x + dx, pz = z + dz, g = StepClear.bareY(level, px, pz), land = ExplosionCraters.mapTop(level, px, pz);
+                // A frozen puddle's ice reads as ground: its floor is under the ice and the water.
+                boolean frozen = false;
+                int top = g;
+                while (g != Integer.MIN_VALUE && land - g <= PIT_DEEP) {
+                    BlockState s = level.getBlockState(m.set(px, g, pz));
+                    if (!(s.is(BlockTags.ICE) && !glacier(s)) && !(frozen && !s.getFluidState().isEmpty())) break;
+                    frozen = true;
+                    g--;
+                }
+                if (!frozen && g >= land - 2 && !TerrainProbe.hasFluidAbove(level, px, pz)) continue;
+                if (g == Integer.MIN_VALUE || land - g > PIT_DEEP || besideRiver(px, pz)) return;
+                pits.add(new int[]{px, pz, g, land, Math.max(top, g + 1)});
+            }
+        }
+        if (pits.size() > PITS_MOST * area) return;
+        for (int[] p : pits) {
+            for (int y = p[2] + 1; y <= Math.max(p[3], p[4]); y++) {
+                m.set(p[0], y, p[1]);
+                // Its water first, on its own: a mod that moves water would push it out over the land round it.
+                if (!level.getFluidState(m).isEmpty() || y > p[3]) {
+                    level.setBlock(m, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),
+                            com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.takeUpFlags());
+                }
+                if (y <= p[3]) level.setBlock(m, net.minecraft.world.level.block.Blocks.GRAVEL.defaultBlockState(), 2 | 16);
+            }
+        }
+    }
+
+    /** A glacier's ice, as the snow line's hollows are filled with: packed or blue, never a frozen lake's. */
+    private static boolean glacier(net.minecraft.world.level.block.state.BlockState s) {
+        return s.is(net.minecraft.world.level.block.Blocks.PACKED_ICE) || s.is(net.minecraft.world.level.block.Blocks.BLUE_ICE);
+    }
+
+    /** The deepest a glacier's ice is taken for under its top, blocks: thicker than any is laid. */
+    private static final int GLACIER_DEEP = 8;
+
+    /** The glacier's ice under a giant pool's ground melted out, down to the gravel it lay on (FITTED_SPRINGS). */
+    private static void meltGlacier(ServerLevel level, int x, int z, int stage) {
+        int reach = crackClearance(stage) + 4;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dx = -reach; dx <= reach; dx++) {
+            for (int dz = -reach; dz <= reach; dz++) {
+                if (dx * dx + dz * dz > reach * reach) continue;
+                int g = StepClear.bareY(level, x + dx, z + dz);
+                if (g == Integer.MIN_VALUE) continue;
+                for (int k = 0; k < GLACIER_DEEP; k++) {
+                    // Any ice: loose blocks of plain ice lie on a glacier too, and a frozen lake was refused before.
+                    if (level.getBlockState(m.set(x + dx, g - k, z + dz)).is(BlockTags.ICE)) {
+                        level.setBlock(m, net.minecraft.world.level.block.Blocks.GRAVEL.defaultBlockState(), 2 | 16);
+                    }
+                }
+            }
+        }
     }
 
     /** How much the generator's ground under a giant's pool, out to its widest edge, rises and falls. */
@@ -292,7 +373,15 @@ public final class HotSpringSites {
     /** Where round its place a giant may stand, tried in turn: the place itself and eight blocks off it each way. */
     private static final int[][] GIANT_OFFSETS = {{0, 0}, {8, 0}, {-8, 0}, {0, 8}, {0, -8}};
 
-    private static boolean placeGiant(ServerLevel level, int x0, int z0) {
+    /** The first of a giant's places round its site with level ground under all of it, or null (FITTED_SPRINGS). */
+    static int[] giantLevel(Ground ground, int x, int z, int radius) {
+        for (int[] o : GIANT_OFFSETS) {
+            if (rise(ground, x + o[0], z + o[1], poolReach(radius), LEVEL_GIANT) <= LEVEL_GIANT) return new int[]{x + o[0], z + o[1]};
+        }
+        return null;
+    }
+
+    private static boolean placeGiant(ServerLevel level, int x0, int z0, boolean named) {
         int stage = HotSpringShape.GIANT_STAGE;
         if (!areaLoaded(level, (x0 - POOL_REACH - 8) >> 4, (z0 - POOL_REACH - 8) >> 4, (x0 + POOL_REACH + 8) >> 4, (z0 + POOL_REACH + 8) >> 4))
             return refused(x0, z0, "giant: an unloaded chunk within pool reach");
@@ -314,10 +403,25 @@ public final class HotSpringSites {
         } finally {
             if (server) com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.exitExact();
         }
-        if (best > GIANT_RELIEF) return refused(x0, z0, "giant: broken ground");
+        if (best > GIANT_RELIEF && !(fitted() && !named)) return refused(x0, z0, "giant: broken ground");
+        if (fitted() && !named) {
+            if (server) com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.enterExact();
+            try {
+                closePits(level, x0, z0, stage);
+            } finally {
+                if (server) com.jeladastudios.ftsgeology.worldgen.relief.ServerThreadGround.exitExact();
+            }
+            int[] at = giantLevel(standing(level), x0, z0, GiantPools.radiusAt(level, x0, z0));
+            if (at == null) {
+                refused(x0, z0, "giant: a slope");
+                return placeSystem(level, x0, z0, HotSpringShape.MAX_STAGE, HotSpringShape.MAX_STAGE, null, true);
+            }
+            x = at[0];
+            z = at[1];
+        }
         String why = giantGround(level, x, z, stage);
         if (why != null) return refused(x0, z0, why);
-        int centre = TerrainProbe.groundY(level, x, z);
+        int centre = StepClear.bareY(level, x, z);
         int reach = crackClearance(stage) + 4;
         if (lavaNear(level, x, centre, z, LAVA_CLEARANCE)) return refused(x, z, "giant: lava near");
         if ((ExplosionCraters.near(level, x, z, reach) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, x, z, reach))) return refused(x, z, "giant: an explosion crater");
@@ -325,6 +429,7 @@ public final class HotSpringSites {
         // or not (GiantPools.near), so this finds only what came of something else.
         if (SurfaceFeatures.spaced() && springBuiltNear(level, x, z, spacingReach(stage), crackClearance(stage), List.of()))
             return refused(x, z, "built pool near");
+        if (fitted()) meltGlacier(level, x, z, stage);
         SpringSourceBlockEntity be = openSpringAt(level, x, z, stage, stage);
         if (be == null) return false;
         int rills = layRills(level, List.of(be));
@@ -355,8 +460,22 @@ public final class HotSpringSites {
     }
 
     private static boolean placeSystem(ServerLevel level, int x, int z, int stage, int fixedStage, Claim claim) {
+        return placeSystem(level, x, z, stage, fixedStage, claim, false);
+    }
+
+    /** @param onGiants whether it stands on the ground kept for a giant pool that had no level place there */
+    private static boolean placeSystem(ServerLevel level, int x, int z, int stage, int fixedStage, Claim claim, boolean onGiants) {
+        // FITTED_SPRINGS: level ground close by first, a smaller pool where there is none, or no spring.
+        int widest = HotSpringShape.MAX_STAGE;
+        if (fitted()) {
+            int[] at = levelPlace(level, x, z, fixedStage > 0 ? fixedStage : Math.min(stage, HotSpringShape.MAX_STAGE), claim);
+            if (at == null) return refused(x, z, "a slope under the pool");
+            x = at[0];
+            z = at[1];
+            widest = at[2];
+        }
         // Refuse unsuitable ground outright: shorelines, open water, cliff edges.
-        int centre = TerrainProbe.groundY(level, x, z);
+        int centre = StepClear.bareY(level, x, z);
         if (centre == Integer.MIN_VALUE) return refused(x, z, "no ground");
         if (centre <= level.getSeaLevel() + 2) return refused(x, z, "at sea level");   // no beaches, no sea floor
         if (centre <= level.getMinBuildHeight() + 8) return refused(x, z, "at the world floor");
@@ -365,7 +484,7 @@ public final class HotSpringSites {
         int lo = centre, hi = centre;
         for (int dx = -scan; dx <= scan; dx++) {
             for (int dz = -scan; dz <= scan; dz++) {
-                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                int g = StepClear.bareY(level, x + dx, z + dz);
                 if (g == Integer.MIN_VALUE) return refused(x, z, "a cliff edge or open air");
                 if (TerrainProbe.hasFluidAbove(level, x + dx, z + dz)) return refused(x, z, "a lake or the sea");
                 // A frozen lake reads as ground: its ice is solid, and springs came up through it on the mountains.
@@ -394,10 +513,10 @@ public final class HotSpringSites {
         int terraces = terraced ? 2 + SiteDice.of(level).nextInt(3) : 1;
 
         // Downhill as an angle from the gradient, nudged at each step so a chain follows the hill.
-        int gxPlus = TerrainProbe.groundY(level, x + scan, z);
-        int gxMinus = TerrainProbe.groundY(level, x - scan, z);
-        int gzPlus = TerrainProbe.groundY(level, x, z + scan);
-        int gzMinus = TerrainProbe.groundY(level, x, z - scan);
+        int gxPlus = StepClear.bareY(level, x + scan, z);
+        int gxMinus = StepClear.bareY(level, x - scan, z);
+        int gzPlus = StepClear.bareY(level, x, z + scan);
+        int gzMinus = StepClear.bareY(level, x, z - scan);
         double bearing = Math.atan2(gzMinus - gzPlus, gxMinus - gxPlus);
         if (gxPlus == gxMinus && gzPlus == gzMinus) {
             bearing = SiteDice.of(level).nextDouble() * Math.PI * 2;   // dead flat: any way will do
@@ -413,6 +532,7 @@ public final class HotSpringSites {
         if (HotSpringShape.springForm() && stage == HotSpringShape.MAX_STAGE) stage = rollStage(SiteDice.of(level));
         // SPRING_SPACING: the stage the chunk's claim was made for, its neighbours spaced by it.
         if (fixedStage > 0) stage = fixedStage;
+        stage = Math.min(stage, widest);
         // How old a pool here may get; the chain spacing comes from the same number, so terraces never overlap.
         int chainStage = terraced ? Math.min(3, stage) : stage;
         int matureR = HotSpringShape.radiusFor(chainStage);
@@ -432,7 +552,7 @@ public final class HotSpringSites {
             // Not into an old explosion crater's water or rim (EXPLOSION_CRATERS): the pool and its shelf would cut it.
             if ((ExplosionCraters.near(level, px, pz, crackClearance(chainStage) + CRATER_GAP) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, px, pz, crackClearance(chainStage) + CRATER_GAP))) { why = "an explosion crater"; break; }
             // Nor onto a giant pool's ground (GIANT_POOLS), built or not, so neither depends on which came first.
-            if (GiantPools.near(level, px, pz, crackClearance(chainStage) + CRATER_GAP)) { why = "a giant pool"; break; }
+            if (!onGiants && GiantPools.near(level, px, pz, crackClearance(chainStage) + CRATER_GAP)) { why = "a giant pool"; break; }
             // SPRING_SPACING: nor onto a pool already standing, a neighbour's or one a quake opened, nor over a cored
             // geyser's cone or flat; the chain's own are left out.
             if (spaced && springBuiltNear(level, px, pz, spacingReach(chainStage), crackClearance(chainStage), built, true)) {
@@ -451,7 +571,7 @@ public final class HotSpringSites {
             bearing += (SiteDice.of(level).nextDouble() - 0.5) * 0.9;
             px += (int) Math.round(Math.cos(bearing) * stride);
             pz += (int) Math.round(Math.sin(bearing) * stride);
-            int nextGround = TerrainProbe.groundY(level, px, pz);
+            int nextGround = StepClear.bareY(level, px, pz);
             if (nextGround == Integer.MIN_VALUE) break;
             // Each pool sits one under its own ground; the chain stops where the hill does.
             if (nextGround >= ground) break;
@@ -504,6 +624,13 @@ public final class HotSpringSites {
         }
         int laid = 0;
         for (HotSpringShape.Rill r : ways) {
+            // Its bed and its banks clear of half steps: one in its way counted as a build, and the stream was not laid.
+            for (int[] c : r.cells()) {
+                StepClear.bare(level, c[0], c[2]);
+                for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                    StepClear.bare(level, c[0] + d.getStepX(), c[2] + d.getStepZ());
+                }
+            }
             if (HotSpringShape.layRill(level, r)) laid++;
         }
         return laid;
@@ -590,7 +717,7 @@ public final class HotSpringSites {
                 int px = x + dx, pz = z + dz;
                 if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, px, pz)) continue;
                 if (mine.contains((((long) px) << 32) ^ (pz & 0xFFFFFFFFL))) continue;
-                int g = TerrainProbe.groundY(level, px, pz);
+                int g = StepClear.bareY(level, px, pz);
                 if (g == Integer.MIN_VALUE) continue;
                 BlockState top = level.getBlockState(m.set(px, g, pz));
                 if (top.is(nozzle)) return true;
@@ -656,7 +783,13 @@ public final class HotSpringSites {
 
     /** {@link #openSpring}, giving the spring built, or null where none was. */
     private static SpringSourceBlockEntity openSpringAt(ServerLevel level, int x, int z, int maxStage, int stage) {
-        int ground = TerrainProbe.groundY(level, x, z);
+        try (LiftedSteps steps = LiftedSteps.open(level, true)) {
+            return seatSpring(level, x, z, maxStage, stage);
+        }
+    }
+
+    private static SpringSourceBlockEntity seatSpring(ServerLevel level, int x, int z, int maxStage, int stage) {
+        int ground = StepClear.bareY(level, x, z);
         if (ground == Integer.MIN_VALUE) return unbuilt(x, z, "no ground for the pool");
         if (ground <= level.getSeaLevel() + 2) return unbuilt(x, z, "pool at sea level");
         if (overCrack(x, z, Math.max(maxStage, stage))) return unbuilt(x, z, "a rift's crack under the pool");
@@ -667,6 +800,10 @@ public final class HotSpringSites {
             maxStage = Math.min(maxStage, fit);
             stage = Math.min(stage, fit);
         }
+
+        // The land's own half steps come off its footprint first, out past the ring its level is read from, so neither the
+        // level, nor the pool's edge, nor its rim takes one for ground or for a build (StepClear).
+        StepClear.disc(level, x, z, SpringForm.footprint(Math.max(maxStage, stage)));
 
         BlockPos source = place(level, new BlockPos(x, ground, z), ground, maxStage,
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
@@ -699,6 +836,112 @@ public final class HotSpringSites {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SPRING_FOOTING);
     }
 
+    // === Level ground for a pool (FITTED_SPRINGS) ============================
+
+    /**
+     * The most the ground may rise and fall under all of a pool, its rim and its apron, blocks: more than its own crust
+     * makes up in low steps. A giant's pool is as wide as a field: the same few degrees of slope come to twice that across
+     * it, and its terraces have the room to make them up.
+     */
+    static final int LEVEL_MOST = 3, LEVEL_GIANT = 6;
+
+    /** How far off its place a pool looks for level ground, blocks, a ring at a time, eight places to a ring. */
+    private static final int[] LEVEL_RINGS = {0, 5, 10, 15};
+
+    /** Whether the world's springs stand only where the ground is level under them. */
+    static boolean fitted() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.FITTED_SPRINGS);
+    }
+
+    /** How far from its vent the ground has to be level under a pool of this stage: its widest edge, its rim and its apron. */
+    static int levelReach(int stage) {
+        return (int) Math.ceil(HotSpringShape.radiusFor(stage) * 1.34) + 1
+                + (stage >= HotSpringShape.GIANT_STAGE ? 0 : SpringForm.apronReach(stage));
+    }
+
+    /** The same for a giant of this radius, its apron left out: the terraces make that up. */
+    static int poolReach(int radius) {
+        return (int) Math.ceil(radius * 1.34) + 1;
+    }
+
+    /** A column's ground for {@link #rise}. */
+    interface Ground {
+        /** The top block of the ground at a column, or {@link Integer#MIN_VALUE} where there is none to stand on. */
+        int at(int x, int z);
+    }
+
+    /**
+     * How much the ground within {@code r} blocks of a place rises and falls, every second column of it read, its edge
+     * first, for a slope shows there. Told no further once it is past {@code most}: what comes back then is only more
+     * than that.
+     */
+    static int rise(Ground ground, int x, int z, int r, int most) {
+        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+        for (int k = 0; k < 16; k++) {
+            // The bearings far apart come one after another: a slope is seen in two or three of them.
+            double a = (k * 7 % 16) * Math.PI / 8;
+            int g = ground.at(x + (int) Math.round(r * Math.cos(a)), z + (int) Math.round(r * Math.sin(a)));
+            if (g == Integer.MIN_VALUE) return Integer.MAX_VALUE;
+            lo = Math.min(lo, g);
+            hi = Math.max(hi, g);
+            if (hi - lo > most) return hi - lo;
+        }
+        for (int dx = -r; dx <= r; dx += 2) {
+            for (int dz = -r; dz <= r; dz += 2) {
+                if (dx * dx + dz * dz > r * r) continue;
+                int g = ground.at(x + dx, z + dz);
+                if (g == Integer.MIN_VALUE) return Integer.MAX_VALUE;
+                lo = Math.min(lo, g);
+                hi = Math.max(hi, g);
+                if (hi - lo > most) return hi - lo;
+            }
+        }
+        return hi - lo;
+    }
+
+    /**
+     * The ground as it stands where its chunk is loaded, a half step of the land's own not counted and a pool's or a
+     * stream's bed read as the water's top; else as the generator lays it. As {@link BlockGeysers#mapSpread} reads it.
+     */
+    static Ground standing(ServerLevel level) {
+        return (x, z) -> {
+            if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) return ExplosionCraters.exactTop(level, x, z);
+            int g = StepClear.bareY(level, x, z);
+            BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+            while (g != Integer.MIN_VALUE && !level.getBlockState(m.set(x, g + 1, z)).getFluidState().isEmpty()) g++;
+            return g;
+        };
+    }
+
+    /** Whether a pool of this stage has level ground here (FITTED_SPRINGS). */
+    static boolean level(Ground ground, int x, int z, int stage) {
+        int most = stage >= HotSpringShape.GIANT_STAGE ? LEVEL_GIANT : LEVEL_MOST;
+        return rise(ground, x, z, levelReach(stage), most) <= most;
+    }
+
+    /**
+     * Where the spring sited here goes and how big it may be (FITTED_SPRINGS): the nearest place within a few blocks whose
+     * ground is level under all of a pool of the stage wanted; where there is none, of the next smaller one, and so on.
+     * Every place keeps to the ground held for the site, to the spring's claim, and off rivers and lakes.
+     *
+     * @return x, z and the stage, or null where not even the smallest pool finds level ground
+     */
+    private static int[] levelPlace(ServerLevel level, int x, int z, int stage, Claim claim) {
+        Ground ground = standing(level);
+        for (int st = stage; st >= 1; st--) {
+            for (int ring : LEVEL_RINGS) {
+                for (int k = 0; k < (ring == 0 ? 1 : 8); k++) {
+                    int px = x + (int) Math.round(ring * Math.cos(k * Math.PI / 4)), pz = z + (int) Math.round(ring * Math.sin(k * Math.PI / 4));
+                    if (ring > 0 && (!onHeldGround(x, z, px, pz) || claim != null && !claim.allows(px, pz, st)
+                            || besideRiver(px, pz) || TerrainProbe.hasFluidAbove(level, px, pz))) continue;
+                    if (level(ground, px, pz, st)) return new int[]{px, pz, st};
+                }
+            }
+        }
+        return null;
+    }
+
     /** The least a pool's reach may rise or fall across, blocks, and the most as a share of its reach. */
     static final int FOOT_SPREAD_MIN = 3;
     static final double FOOT_SLOPE = 0.3;
@@ -709,6 +952,11 @@ public final class HotSpringSites {
      * even a first stage's does.
      */
     static int fittingStage(ServerLevel level, int x, int z, int most) {
+        if (fitted()) {
+            Ground ground = standing(level);
+            for (int st = most; st >= 1; st--) if (level(ground, x, z, st)) return st;
+            return 0;
+        }
         for (int st = most; st >= 1; st--) {
             int reach = (int) Math.ceil(HotSpringShape.radiusFor(st) * 1.34) + SpringForm.apronReach(st);
             int spread = Math.max(BlockGeysers.mapSpread(level, x, z, reach),
@@ -777,22 +1025,18 @@ public final class HotSpringSites {
      */
     public static int joinConduit(ServerLevel level, BlockPos source, int waterY) {
         int x = source.getX(), z = source.getZ();
-        int floor = waterY;
-        while (floor > source.getY() + 4 && level.getBlockState(new BlockPos(x, floor, z)).is(Blocks.WATER)) floor--;
-        // No pool water over the vent (its column left out of the pool), or nothing solid under it to be the neck: the
-        // pipe is left where it is rather than run up open.
-        if (floor == waterY || floor <= source.getY() + 4) return 0;
-        BlockState neck = level.getBlockState(new BlockPos(x, floor, z));
-        if (neck.isAir() || !neck.getFluidState().isEmpty() || TerrainProbe.isVegetation(neck)) return 0;
+        int floor = pipeFloor(level, x, z, waterY, source.getY());
+        if (floor == Integer.MIN_VALUE) return 0;
         BlockState water = Blocks.WATER.defaultBlockState();
-        BlockState skin = (ThermalDeposit.travertine(level, x, z) ? ModBlocks.TRAVERTINE.get() : ModBlocks.SINTER.get())
-                .defaultBlockState();
+        BlockState skin = pipeSkin(level, x, z);
         // NATURAL_PIPES: up along a wandering way (NaturalPipe), held a block inside the source's chunk, into the neck.
         if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.NATURAL_PIPES)) {
-            int minX = (x & ~15) + 1, minZ = (z & ~15) + 1;
-            return NaturalPipe.lay(level, NaturalPipe.course(level.getSeed(), x, z, source.getY() + 4, floor - 1, false,
-                    minX, minX + 13, minZ, minZ + 13), skin);
+            List<BlockPos> course = pipeCourse(level, source, floor);
+            // SHARED_PIPES: the springs round it keep their pipes; this one's skin never closes one of theirs, and each
+            // of theirs is laid again where this one's chamber or skin closed it.
+            if (sharedPipes()) return NaturalPipe.layShared(level, course, skin, neighbourPipes(level, source));
+            return NaturalPipe.lay(level, course, skin);
         }
         int set = 0;
         // Top down: the cells that change are at the top, where the last build floored over the pipe.
@@ -817,6 +1061,75 @@ public final class HotSpringSites {
             set++;
         }
         return set;
+    }
+
+    /**
+     * The neck under a spring's pool at its vent column, {@code x}, {@code z}: walked down from the water line {@code waterY}
+     * through the pool's water, never to within four of the source at {@code sourceY}. {@link Integer#MIN_VALUE} where no
+     * pool water stands over the vent (its column left out of the pool) or nothing solid lies under it to be the neck: the
+     * pipe is left where it is rather than run up open.
+     */
+    static int pipeFloor(ServerLevel level, int x, int z, int waterY, int sourceY) {
+        int floor = waterY;
+        while (floor > sourceY + 4 && level.getBlockState(new BlockPos(x, floor, z)).is(Blocks.WATER)) floor--;
+        if (floor == waterY || floor <= sourceY + 4) return Integer.MIN_VALUE;
+        BlockState neck = level.getBlockState(new BlockPos(x, floor, z));
+        if (neck.isAir() || !neck.getFluidState().isEmpty() || TerrainProbe.isVegetation(neck)) return Integer.MIN_VALUE;
+        return floor;
+    }
+
+    /** The deposit a spring's pipe is skinned in where it stands open: travertine on carbonate rock, sinter elsewhere. */
+    static BlockState pipeSkin(ServerLevel level, int x, int z) {
+        return (ThermalDeposit.travertine(level, x, z) ? ModBlocks.TRAVERTINE.get() : ModBlocks.SINTER.get()).defaultBlockState();
+    }
+
+    /** A spring's pipe's way (NATURAL_PIPES), from four over its source to under its neck at {@code floor}. */
+    static List<BlockPos> pipeCourse(ServerLevel level, BlockPos source, int floor) {
+        int x = source.getX(), z = source.getZ();
+        int minX = (x & ~15) + 1, minZ = (z & ~15) + 1;
+        return NaturalPipe.course(level.getSeed(), x, z, source.getY() + 4, floor - 1, false, minX, minX + 13, minZ, minZ + 13);
+    }
+
+    /**
+     * Whether a spring's pipe is laid with its neighbours' (SHARED_PIPES): in a terrace chain or a pair the pools stand a
+     * few blocks apart and their sources at about the same depth, so the next spring's chamber, sealed round with rock,
+     * and its pipe's skin closed the last one's pipe where they crossed it, deep under the pools: a pipe ending half way
+     * up, in rock. The relief world only.
+     */
+    static boolean sharedPipes() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
+                && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SHARED_PIPES);
+    }
+
+    /** How far from a spring's source another's may stand for their pipes to be laid together, blocks either way. */
+    static final int SHARED_REACH = 16;
+
+    /**
+     * The pipes of the springs whose sources lie within {@link #SHARED_REACH} of {@code source}, in the loaded chunks round
+     * it, each with its own skin: only a spring whose source lies under its vent and whose pool still stands over it.
+     */
+    static List<NaturalPipe.Laid> neighbourPipes(ServerLevel level, BlockPos source) {
+        List<NaturalPipe.Laid> out = new java.util.ArrayList<>();
+        int cx = source.getX() >> 4, cz = source.getZ() >> 4;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(cx + dx, cz + dz);
+                if (chunk == null) continue;
+                for (net.minecraft.world.level.block.entity.BlockEntity be : chunk.getBlockEntities().values()) {
+                    if (!(be instanceof SpringSourceBlockEntity spring)) continue;
+                    BlockPos p = be.getBlockPos();
+                    if (p.equals(source) || Math.abs(p.getX() - source.getX()) > SHARED_REACH
+                            || Math.abs(p.getZ() - source.getZ()) > SHARED_REACH) continue;
+                    BlockPos vent = spring.vent();
+                    if (vent == null || vent.getX() != p.getX() || vent.getZ() != p.getZ()) continue;
+                    int floor = pipeFloor(level, p.getX(), p.getZ(), vent.getY(), p.getY());
+                    if (floor == Integer.MIN_VALUE) continue;
+                    out.add(new NaturalPipe.Laid(pipeCourse(level, p, floor), pipeSkin(level, p.getX(), p.getZ())));
+                }
+            }
+        }
+        return out;
     }
 
     /** Seats a mineral water line with no spring yet, as a quake does; it bores up and grows a spring over days. */
@@ -931,13 +1244,19 @@ public final class HotSpringSites {
                     BlockState s = level.getBlockState(p);
                     if (s.isAir()) continue;
                     if (!TerrainProbe.isTreePart(s) && !TerrainProbe.isVegetation(s)) break;   // something real: stop
+                    // A log wall, a crop, a hedge or a sapling somebody set.
+                    if (com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, p)) break;
                     if (s.is(net.minecraft.tags.BlockTags.LOGS) || s.is(Blocks.MUSHROOM_STEM)) trunks.add(columnKey(gx, gz));
-                    level.setBlock(p, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s));
+                    int flags = com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s);
+                    level.setBlock(p, Blocks.AIR.defaultBlockState(), flags);
+                    // A carpet or another mod's layer on the crown, which the walk would stop at, left hanging.
+                    TerrainProbe.dropUnheldAbove(level, p, flags);
                 }
             }
         }
+        TerrainProbe.dropLooseBoughs(level, trunks);
         // The crowns of the trees cut here, over the columns left standing round them.
-        int reach = TerrainProbe.LEAF_REACH;
+        int reach = TerrainProbe.LEAF_REACH + (wide() ? BOUGH_SPAN : 0);
         it.unimi.dsi.fastutil.longs.LongOpenHashSet looked = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         for (long t : trunks) {
             int tx = (int) (t >> 32), tz = (int) t;
@@ -949,6 +1268,15 @@ public final class HotSpringSites {
                 }
             }
         }
+    }
+
+    /** How much farther out than a game tree's crown the leaves of a big tree's boughs hang. */
+    static final int BOUGH_SPAN = 6;
+
+    /** Whether the world has the big trees, whose crowns are looked for farther out. */
+    static boolean wide() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BIG_TREES);
     }
 
     private static long columnKey(int x, int z) {
@@ -1027,7 +1355,7 @@ public final class HotSpringSites {
                     inHalo = true;
                 }
 
-                int g = TerrainProbe.groundY(level, x, z);
+                int g = StepClear.bareY(level, x, z);
                 if (g == Integer.MIN_VALUE) continue;
                 int flat = inHalo ? 4 : 2;
                 if (g - waterY < -flat) continue;
@@ -1047,7 +1375,7 @@ public final class HotSpringSites {
                 BlockState s = level.getBlockState(p);
                 if (s.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(s)) continue;
                 if (!s.getFluidState().isEmpty()) continue;
-                TerrainProbe.clearVegetation(level, x, g, z, 2);
+                StepClear.clear(level, x, g, z, 2);
                 level.setBlock(p, com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.translate(level, p, b.defaultBlockState()), FLAGS);
                 if (bank) stainStepFace(level, x, g, z, b);
             }
@@ -1081,7 +1409,7 @@ public final class HotSpringSites {
      */
     private static void stainStepFace(ServerLevel level, int x, int g, int z, Block b) {
         for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-            int n = TerrainProbe.groundY(level, x + d.getStepX(), z + d.getStepZ());
+            int n = StepClear.bareY(level, x + d.getStepX(), z + d.getStepZ());
             if (n == Integer.MIN_VALUE || n > g - 2) continue;
             BlockPos under = new BlockPos(x, g - 1, z);
             BlockState s = level.getBlockState(under);

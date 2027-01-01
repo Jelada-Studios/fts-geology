@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.registry;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -78,6 +79,15 @@ public final class ModBlocks {
                     .mapColor(net.minecraft.world.level.material.MapColor.WATER).replaceable().noCollission().instabreak()
                     .noLootTable().noOcclusion().pushReaction(net.minecraft.world.level.material.PushReaction.DESTROY)
                     .sound(net.minecraft.world.level.block.SoundType.WET_GRASS)));
+
+    /**
+     * Air. For a short while a spring's runoff lay over its microbial mats as a thin sheet of water; none is laid any more,
+     * and where a world still has some, there is nothing to see, to touch or to build round. The name stays, so that such
+     * a world opens without a missing block.
+     */
+    public static final RegistryObject<Block> SPRING_FILM = BLOCKS.register("spring_film",
+            () -> new net.minecraft.world.level.block.AirBlock(BlockBehaviour.Properties.of()
+                    .replaceable().noCollission().noLootTable().air()));
 
     public static final RegistryObject<Block> SPRING_SOURCE = BLOCKS.register("spring_source",
             () -> new SpringSourceBlock(BlockBehaviour.Properties.copy(Blocks.DEEPSLATE)
@@ -164,7 +174,7 @@ public final class ModBlocks {
                     () -> (net.minecraft.world.level.material.FlowingFluid) ModFluids.CRUDE_OIL.get(),
                     BlockBehaviour.Properties.copy(Blocks.WATER).mapColor(MapColor.COLOR_BLACK).noLootTable()));
 
-    /** A seismic isolator: a rubber bearing a building is set on, which a quake does not shake it through. */
+    /** A seismic isolator: a rubber bearing a building is set on, which takes most of a quake's shaking off it. */
     public static final RegistryObject<Block> SEISMIC_ISOLATOR = BLOCKS.register("seismic_isolator",
             () -> new com.jeladastudios.ftsgeology.block.SeismicIsolatorBlock(BlockBehaviour.Properties.copy(Blocks.IRON_BLOCK)
                     .mapColor(MapColor.COLOR_GRAY)
@@ -201,6 +211,78 @@ public final class ModBlocks {
             () -> new SlabBlock(BlockBehaviour.Properties.copy(Blocks.CALCITE)
                     .mapColor(MapColor.TERRACOTTA_WHITE)
                     .strength(0.9F)));
+
+    /**
+     * Grass slab: the half step the relief world lays on a grassy slope where the ground climbs by one block
+     * ({@code WorldgenRevision.SURFACE_SLABS}), so the slope can be walked without a jump. It wears the grass block's own
+     * faces and the biome's green. Ground, not a builder's slab: dug, it gives dirt, and itself only with silk touch.
+     * Animals are born on it as on grass (the spawnable-on tags carry it): a bottom slab's top is not a full face, and
+     * left at the game's rule, the steps took the grassy slopes' spawn spots away. Bone meal on it grows grass and
+     * flowers as on the grass block (GrassSlabBlock).
+     */
+    public static final RegistryObject<Block> GRASS_SLAB = BLOCKS.register("grass_slab",
+            () -> new com.jeladastudios.ftsgeology.block.GrassSlabBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.GRASS)
+                    .strength(0.6F)
+                    .sound(SoundType.GRASS)
+                    .isValidSpawn((state, getter, pos, type) -> true)));
+
+    /**
+     * Coarse dirt slab: a grass slab or dirt slab that a lava flow's edge scorched (round 402), as a grass block by it
+     * turns to coarse dirt. It weathers back to a dirt slab as coarse dirt does to dirt (LavaWeathering), and grass
+     * takes that again. The coarse dirt's own faces; dug, it gives itself.
+     */
+    public static final RegistryObject<Block> COARSE_DIRT_SLAB = BLOCKS.register("coarse_dirt_slab",
+            () -> new SlabBlock(BlockBehaviour.Properties.copy(Blocks.COARSE_DIRT)));
+
+    /**
+     * Tuff slab: the half step on the tuff of a large volcano's flank ({@code WorldgenRevision.OWNER_420}); the game had
+     * none in this version. The tuff's own faces.
+     */
+    public static final RegistryObject<Block> TUFF_SLAB = BLOCKS.register("tuff_slab",
+            () -> new SlabBlock(BlockBehaviour.Properties.copy(Blocks.TUFF)));
+
+    /** Dirt slab: a half step of bare dirt, which grass near it takes back to a grass slab (DirtSlabBlock). */
+    public static final RegistryObject<Block> DIRT_SLAB = BLOCKS.register("dirt_slab",
+            () -> new com.jeladastudios.ftsgeology.block.DirtSlabBlock(BlockBehaviour.Properties.copy(Blocks.DIRT)));
+
+    /**
+     * Sand slab: the half step the relief world lays on sand, on a dune, a beach and a desert's slope
+     * ({@code WorldgenRevision.SURFACE_SLABS}), where it laid sandstone's before and the sand came out striped with
+     * stone. The sand's own faces and its shovel, but it does not fall: a dune's steps would slide off at the first
+     * block touched. Crafted as other slabs are, so it is a builder's slab as well: monsters are not born on the lower
+     * half, as on any slab, but a desert's own animals are.
+     */
+    public static final RegistryObject<Block> SAND_SLAB = BLOCKS.register("sand_slab", () -> sandSlab(Blocks.SAND));
+
+    /** Red sand slab: the same half step over red sand. */
+    public static final RegistryObject<Block> RED_SAND_SLAB = BLOCKS.register("red_sand_slab", () -> sandSlab(Blocks.RED_SAND));
+
+    /**
+     * Terracotta slabs: the half steps over the badlands' banded clay and on the skirts of the volcanoes standing in it
+     * ({@code WorldgenRevision.VOLCANO_SKIRTS}); the game has none. The seven colours the bands have, each with the game's
+     * own faces, by the clay each lies on.
+     */
+    public static final java.util.Map<Block, RegistryObject<Block>> TERRACOTTA_SLABS = terracottaSlabs();
+
+    private static java.util.Map<Block, RegistryObject<Block>> terracottaSlabs() {
+        java.util.Map<Block, RegistryObject<Block>> m = new java.util.LinkedHashMap<>();
+        Block[] clays = {Blocks.TERRACOTTA, Blocks.ORANGE_TERRACOTTA, Blocks.YELLOW_TERRACOTTA, Blocks.BROWN_TERRACOTTA,
+                Blocks.RED_TERRACOTTA, Blocks.WHITE_TERRACOTTA, Blocks.LIGHT_GRAY_TERRACOTTA};
+        String[] names = {"terracotta_slab", "orange_terracotta_slab", "yellow_terracotta_slab", "brown_terracotta_slab",
+                "red_terracotta_slab", "white_terracotta_slab", "light_gray_terracotta_slab"};
+        for (int i = 0; i < clays.length; i++) {
+            Block clay = clays[i];
+            m.put(clay, BLOCKS.register(names[i], () -> new SlabBlock(BlockBehaviour.Properties.copy(clay))));
+        }
+        return java.util.Collections.unmodifiableMap(m);
+    }
+
+    private static Block sandSlab(Block sand) {
+        return new SlabBlock(BlockBehaviour.Properties.copy(sand).isValidSpawn((state, getter, pos, type) ->
+                type.getCategory() == net.minecraft.world.entity.MobCategory.CREATURE
+                        || state.isFaceSturdy(getter, pos, net.minecraft.core.Direction.UP) && state.getLightEmission(getter, pos) < 14));
+    }
 
     /**
      * Geyser nozzle: a small geyser's sinter cone, its mound, throat and lip, playing on a clock every client keeps for
@@ -363,6 +445,23 @@ public final class ModBlocks {
                     .mapColor(MapColor.COLOR_BLACK)
                     .forceSolidOn()
                     .isViewBlocking((s, l, p) -> s.getValue(com.jeladastudios.ftsgeology.block.BasaltLayerBlock.LAYERS) >= 8)));
+
+    /**
+     * Molten lava as the lava flow model writes it (round 306): one to eight layers, open, crusted or hot crust, on
+     * vanilla's lava and magma textures and the cooling crust's. Not a fluid. Drops nothing; no item.
+     */
+    public static final RegistryObject<Block> MOLTEN_LAVA = BLOCKS.register("molten_lava",
+            () -> new com.jeladastudios.ftsgeology.block.MoltenLavaBlock(BlockBehaviour.Properties.of()
+                    .mapColor(MapColor.FIRE)
+                    .strength(1.5F, 6.0F)
+                    .sound(SoundType.BASALT)
+                    .lightLevel(com.jeladastudios.ftsgeology.block.MoltenLavaBlock::light)
+                    .emissiveRendering((s, l, p) -> s.getValue(com.jeladastudios.ftsgeology.block.MoltenLavaBlock.STAGE) < 2)
+                    .hasPostProcess((s, l, p) -> s.getValue(com.jeladastudios.ftsgeology.block.MoltenLavaBlock.STAGE) < 2)
+                    .pushReaction(net.minecraft.world.level.material.PushReaction.BLOCK)
+                    .forceSolidOn()
+                    .isValidSpawn((s, l, p, e) -> false)
+                    .isViewBlocking((s, l, p) -> s.getValue(com.jeladastudios.ftsgeology.block.MoltenLavaBlock.LAYERS) >= 8)));
 
     /**
      * Salt crust: the white skin a closed basin's lake leaves on its floor as it dries, cracked into polygons with
@@ -670,6 +769,46 @@ public final class ModBlocks {
                     .strength(0.8F, 2.0F)
                     .sound(SoundType.TUFF)));
 
+    // --- Buried ash beds: the far ash and the near ash flows of great eruptions ----
+
+    /**
+     * Ash bed: the fine ash an eruption rained over the country far round, buried and packed into a pale, thinly
+     * laminated bed, each lamina a puff of the eruption or a shower on a different wind. Soft as clay; a shovel breaks it
+     * back into the ash it was, four handfuls a block, as clay breaks into its balls.
+     */
+    public static final RegistryObject<Block> ASH_BED = BLOCKS.register("ash_bed",
+            () -> new Block(BlockBehaviour.Properties.copy(Blocks.CLAY)
+                    .mapColor(MapColor.QUARTZ)
+                    .strength(0.6F)
+                    .sound(SoundType.SAND)));
+    /**
+     * Welded tuff (ignimbrite): an ash flow that came to rest so hot its glass shards and pumice sagged and welded
+     * together under their own weight. The pumice lumps were squashed flat into the dark lenses lying level in it, the
+     * fiamme; the light flecks are crystals the magma carried. It lies in thick sheets round a caldera.
+     */
+    public static final RegistryObject<Block> WELDED_TUFF = BLOCKS.register("welded_tuff",
+            () -> new Block(BlockBehaviour.Properties.copy(Blocks.STONE)
+                    .mapColor(MapColor.TERRACOTTA_WHITE)
+                    .strength(1.5F, 6.0F)));
+    /** Welded tuff dressed smooth: the flattened pumice shows as dark streaks across its face. */
+    public static final RegistryObject<Block> POLISHED_WELDED_TUFF = BLOCKS.register("polished_welded_tuff",
+            () -> new Block(BlockBehaviour.Properties.copy(WELDED_TUFF.get())));
+    /** Welded tuff cut into bricks. */
+    public static final RegistryObject<Block> WELDED_TUFF_BRICKS = BLOCKS.register("welded_tuff_bricks",
+            () -> new Block(BlockBehaviour.Properties.copy(WELDED_TUFF.get())));
+    public static final RegistryObject<Block> WELDED_TUFF_SLAB = BLOCKS.register("welded_tuff_slab",
+            () -> new SlabBlock(BlockBehaviour.Properties.copy(WELDED_TUFF.get())));
+    public static final RegistryObject<Block> WELDED_TUFF_STAIRS = BLOCKS.register("welded_tuff_stairs",
+            () -> new StairBlock(() -> WELDED_TUFF.get().defaultBlockState(), BlockBehaviour.Properties.copy(WELDED_TUFF.get())));
+    public static final RegistryObject<Block> WELDED_TUFF_WALL = BLOCKS.register("welded_tuff_wall",
+            () -> new WallBlock(BlockBehaviour.Properties.copy(WELDED_TUFF.get())));
+    public static final RegistryObject<Block> WELDED_TUFF_BRICK_SLAB = BLOCKS.register("welded_tuff_brick_slab",
+            () -> new SlabBlock(BlockBehaviour.Properties.copy(WELDED_TUFF_BRICKS.get())));
+    public static final RegistryObject<Block> WELDED_TUFF_BRICK_STAIRS = BLOCKS.register("welded_tuff_brick_stairs",
+            () -> new StairBlock(() -> WELDED_TUFF_BRICKS.get().defaultBlockState(), BlockBehaviour.Properties.copy(WELDED_TUFF_BRICKS.get())));
+    public static final RegistryObject<Block> WELDED_TUFF_BRICK_WALL = BLOCKS.register("welded_tuff_brick_wall",
+            () -> new WallBlock(BlockBehaviour.Properties.copy(WELDED_TUFF_BRICKS.get())));
+
     // --- Microbial mats ------------------------------------------------------
     //
     // Each colour band is a microbial community living in its own temperature range, so the rings
@@ -698,6 +837,35 @@ public final class ModBlocks {
             () -> new Block(BlockBehaviour.Properties.copy(Blocks.MUD)
                     .mapColor(MapColor.COLOR_GREEN)
                     .strength(0.6F)));
+
+    // The half steps of the mats and of the crust where a spring's ground slopes away (LiftedSteps). Ground, as the
+    // sinter slab is: no recipe makes them.
+
+    public static final RegistryObject<Block> MICROBIAL_MAT_ORANGE_SLAB = BLOCKS.register("microbial_mat_orange_slab",
+            () -> new SlabBlock(BlockBehaviour.Properties.copy(Blocks.MUD)
+                    .mapColor(MapColor.COLOR_ORANGE)
+                    .strength(0.6F)));
+
+    public static final RegistryObject<Block> MICROBIAL_MAT_YELLOW_SLAB = BLOCKS.register("microbial_mat_yellow_slab",
+            () -> new SlabBlock(BlockBehaviour.Properties.copy(Blocks.MUD)
+                    .mapColor(MapColor.COLOR_YELLOW)
+                    .strength(0.6F)));
+
+    public static final RegistryObject<Block> MICROBIAL_MAT_BROWN_SLAB = BLOCKS.register("microbial_mat_brown_slab",
+            () -> new SlabBlock(BlockBehaviour.Properties.copy(Blocks.MUD)
+                    .mapColor(MapColor.TERRACOTTA_BROWN)
+                    .strength(0.6F)));
+
+    public static final RegistryObject<Block> MICROBIAL_MAT_GREEN_SLAB = BLOCKS.register("microbial_mat_green_slab",
+            () -> new SlabBlock(BlockBehaviour.Properties.copy(Blocks.MUD)
+                    .mapColor(MapColor.COLOR_GREEN)
+                    .strength(0.6F)));
+
+    public static final RegistryObject<Block> SINTER_CRUST_SLAB = BLOCKS.register("sinter_crust_slab",
+            () -> new SlabBlock(BlockBehaviour.Properties.copy(Blocks.CALCITE)
+                    .mapColor(MapColor.TERRACOTTA_WHITE)
+                    .strength(1.0F, 2.0F)
+                    .requiresCorrectToolForDrops()));
 
     // === A weather station: its instruments, each its own block, and the terminal they are read at ===
 
@@ -732,6 +900,19 @@ public final class ModBlocks {
                                                         net.minecraft.world.phys.shapes.VoxelShape north, Block like, MapColor color) {
         return BLOCKS.register(name, () -> new com.jeladastudios.ftsgeology.block.WallInstrumentBlock(kind, north,
                 BlockBehaviour.Properties.copy(like).mapColor(color).strength(1.5F, 3.0F).noOcclusion()));
+    }
+
+    // The big trees' leaves (BIG_TREES): the game's leaf textures in colours of their own.
+    public static final RegistryObject<Block> LARCH_LEAVES = leaves("larch_leaves", com.jeladastudios.ftsgeology.worldgen.tree.LeafHues.Leaves.LARCH, Blocks.SPRUCE_LEAVES, MapColor.COLOR_ORANGE);
+    public static final RegistryObject<Block> ASPEN_LEAVES = leaves("aspen_leaves", com.jeladastudios.ftsgeology.worldgen.tree.LeafHues.Leaves.ASPEN, Blocks.BIRCH_LEAVES, MapColor.COLOR_YELLOW);
+    public static final RegistryObject<Block> MAPLE_LEAVES = leaves("maple_leaves", com.jeladastudios.ftsgeology.worldgen.tree.LeafHues.Leaves.MAPLE, Blocks.OAK_LEAVES, MapColor.TERRACOTTA_ORANGE);
+    public static final RegistryObject<Block> CEDAR_LEAVES = leaves("cedar_leaves", com.jeladastudios.ftsgeology.worldgen.tree.LeafHues.Leaves.CEDAR, Blocks.SPRUCE_LEAVES, MapColor.PLANT);
+    public static final RegistryObject<Block> SEQUOIA_LEAVES = leaves("sequoia_leaves", com.jeladastudios.ftsgeology.worldgen.tree.LeafHues.Leaves.SEQUOIA, Blocks.SPRUCE_LEAVES, MapColor.PLANT);
+    public static final RegistryObject<Block> STONE_PINE_LEAVES = leaves("stone_pine_leaves", com.jeladastudios.ftsgeology.worldgen.tree.LeafHues.Leaves.STONE_PINE, Blocks.SPRUCE_LEAVES, MapColor.PLANT);
+
+    private static RegistryObject<Block> leaves(String name, com.jeladastudios.ftsgeology.worldgen.tree.LeafHues.Leaves kind, Block like, MapColor color) {
+        return BLOCKS.register(name, () -> new com.jeladastudios.ftsgeology.block.TreeLeavesBlock(kind,
+                BlockBehaviour.Properties.copy(like).mapColor(color)));
     }
 
     // Vanilla's ores in the mod's rocks, after the rocks they copy.

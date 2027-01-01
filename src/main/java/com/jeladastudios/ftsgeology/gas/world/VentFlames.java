@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas.world;
 
 import com.jeladastudios.ftsgeology.gas.Combustion;
@@ -43,8 +44,8 @@ import java.util.Locale;
  */
 public final class VentFlames {
 
-    /** The most flames a dimension keeps burning. */
-    private static final int MOST = 48;
+    /** The most flames a dimension keeps burning where the gas is simulated, and the most it keeps in all, far ones too. */
+    private static final int MOST = 48, MOST_KEPT = 1024;
     /** Ticks between burns. */
     private static final int EVERY = 2;
     /** The share of the mouth cell's gas that comes into the flame each burn, and of each air cell round it. */
@@ -111,8 +112,8 @@ public final class VentFlames {
         if (flames.containsKey(l)) return false;
         GasMix c = gm.getCell(p);
         // The mouth of a bore a gas field pours out of is fed however the air thins the gas over it.
-        boolean fed = GasFields.isMouth(p) && c != null && Combustion.fuelFraction(c) > 0.005;
-        if (c == null || !(fed || tooRich(c)) || airBeside(p) == null || flames.size() >= MOST) {
+        boolean fed = GasFields.isMouth(level, p) && c != null && Combustion.fuelFraction(c) > 0.005;
+        if (c == null || !(fed || tooRich(c)) || airBeside(p) == null || full()) {
             if (c != null && Combustion.fuelFraction(c) > 0.05) {
                 com.jeladastudios.ftsgeology.util.Diagnostics.info("no standing flame at {}: fuel {} (burns {} to {}), air beside {}, {} flames",
                         p.toShortString(), String.format(Locale.ROOT, "%.3f", Combustion.fuelFraction(c)),
@@ -129,6 +130,18 @@ public final class VentFlames {
         level.playSound(null, p, SoundEvents.FIRECHARGE_USE, SoundSource.BLOCKS, 1.5f, 0.5f);
         save();
         return true;
+    }
+
+    /** Whether no more flames are taken: those burning now count, not the ones left behind in ground nobody is near. */
+    private boolean full() {
+        if (flames.size() < MOST) return false;
+        if (flames.size() >= MOST_KEPT) return true;
+        int burning = 0;
+        for (long l : flames.keySet()) {
+            int x = BlockPos.getX(l), z = BlockPos.getZ(l);
+            if (com.jeladastudios.ftsgeology.util.Loaded.chunk(level, x >> 4, z >> 4) && gm.simulated(x, z)) burning++;
+        }
+        return burning >= MOST;
     }
 
     /** The first open cell by {@code p} with air enough to feed a flame, or null. */
@@ -173,7 +186,7 @@ public final class VentFlames {
         if (gm.isGasTight(level.getBlockState(p), p)) return "smothered";
         GasMix cell = gm.getCell(p);
         // The flame keeps to the gas: where its cell has thinned and a cell beside it holds more, it moves there.
-        if (!GasFields.isMouth(p) && (cell == null || Combustion.fuelFraction(cell) < Combustion.lfl(cell))) {
+        if (!GasFields.isMouth(level, p) && (cell == null || Combustion.fuelFraction(cell) < Combustion.lfl(cell))) {
             BlockPos richer = richest(p, cell == null ? 0 : Combustion.fuelFraction(cell), true);
             if (richer != null) {
                 move(f, p, richer);

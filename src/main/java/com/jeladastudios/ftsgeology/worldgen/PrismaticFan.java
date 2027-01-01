@@ -1,7 +1,9 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.util.SeedHash;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
@@ -113,12 +115,13 @@ public final class PrismaticFan {
      * where the fan only fills a gap), with what stood on it taken off.
      */
     private static void paint(ServerLevel level, BlockPos.MutableBlockPos m, int x, int z, BlockState to, boolean sinter) {
-        int g = TerrainProbe.groundY(level, x, z);
+        int g = StepClear.bareY(level, x, z);
         if (g == Integer.MIN_VALUE || TerrainProbe.hasFluidAbove(level, x, z)) return;
         BlockState top = level.getBlockState(m.set(x, g, z));
         if (!(top.is(Blocks.GRASS_BLOCK) || top.is(Blocks.DIRT) || top.is(Blocks.COARSE_DIRT) || top.is(Blocks.PODZOL)
                 || top.is(Blocks.GRAVEL) || top.is(Blocks.SAND) || sinter && top.is(ModBlocks.SINTER.get())
                 || top.is(ModBlocks.SINTER_CRUST.get()) || top.is(Blocks.MUD))) return;
+        StepClear.off(level, x, g, z);
         for (int y = g + 1; y < g + 30; y++) {
             BlockState s = level.getBlockState(m.set(x, y, z));
             if (s.isAir()) continue;

@@ -1,8 +1,10 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import com.jeladastudios.ftsgeology.util.ColumnCache;
 import com.jeladastudios.ftsgeology.util.SetCache;
 import com.jeladastudios.ftsgeology.util.SeedHash;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -52,6 +54,11 @@ public final class DrainageLattice {
             return Double.NaN;
         }
 
+        /** Whether {@link #designedWater} may answer anywhere within {@code far} blocks: one cheap question for many. */
+        default boolean designNear(double x, double z, double far) {
+            return true;
+        }
+
         /**
          * Whether the world holds water over its ground here. Asked only where the ground above lies a little under sea
          * level, which it reads too smoothly to tell a shallow sea from a plain standing just out of the water.
@@ -77,6 +84,24 @@ public final class DrainageLattice {
             return Double.NaN;
         }
 
+        /**
+         * Whether the ground here is a large volcano's body, which carries no river of the network's (CONE_RIVERS): the
+         * water that falls on it runs down it to the rivers round its foot.
+         */
+        default boolean barred(double x, double z) {
+            return false;
+        }
+
+        /** Whether the ground here is a large volcano's body or lies right beside its foot, where no river's bend goes either. */
+        default boolean atFoot(double x, double z) {
+            return false;
+        }
+
+        /** Whether a lake here is one a large volcano may have turned, whose dammed side is rounded off (CONE_RIVERS). */
+        default boolean besideFoot(double x, double z) {
+            return false;
+        }
+
         /** Whether the rock under the ground here dissolves, for a river to sink into it. See {@link Karst}. */
         default boolean soluble(int x, int z, double ground) {
             return false;
@@ -97,6 +122,19 @@ public final class DrainageLattice {
      * river crossing it in and ended it in the middle of the grass.
      */
     private static final double SURE_SEA = 8.0;
+    /**
+     * The most nodes a water under the sea line may cover and still be a pond and not the sea, when a lattice is told to
+     * look ({@link #ponds}): sixty-four, some four hundred thousand square blocks in the relief world, a water six
+     * hundred blocks across.
+     */
+    static final int POND_MOST = 64;
+    /**
+     * How far over the sea line the lowest ground between a pond and the sea may stand for the water to be led on over
+     * it, in blocks. Past that the pond is a basin of its own behind a hill, and the rivers end in it as they did.
+     */
+    static final double POND_RIM = 12.0;
+    /** How many nodes the search for a pond's way to the sea may take before the pond is left as it is. */
+    private static final int POND_POPS = 4096;
     /** How far under the ground half way along an edge the water may still pass there: a channel cuts that much. */
     private static final double SILL_CUT = 8.0;
 
@@ -110,6 +148,8 @@ public final class DrainageLattice {
     private final int maxPops;
     /** Where catchment area stops being counted, in nodes. */
     final int areaCap;
+    /** Whether a small water under the sea line, closed off from the sea, is a pond the rivers run on through. */
+    private volatile boolean ponds;
 
     /**
      * Up to four thousand tiles of ten kilobytes (round 181): with half as many, a big basin's tiles were thrown out and
@@ -122,6 +162,8 @@ public final class DrainageLattice {
     // Counters, for the log line and the audit.
     final LongAdder pitsFound = new LongAdder(), closedPits = new LongAdder(), lakesBuilt = new LongAdder(),
             groundReads = new LongAdder();
+    /** Ponds under the sea line found ({@link #ponds}): led on to the sea, and left behind a hill with no way out. */
+    final LongAdder pondsLed = new LongAdder(), pondsShut = new LongAdder();
 
     public long pitsFoundCount() {
         return pitsFound.sum();
@@ -178,6 +220,18 @@ public final class DrainageLattice {
         this.captureLeast = captureLeast;
     }
 
+    /**
+     * Tells the lattice to look at every water under the sea line before it calls it the sea (SEA_MOUTHS): a hollow of
+     * a coastal plain whose floor lies a few blocks under the line reads as the sea to a node, and a river that reached
+     * it ended there, in a pond of its own a hundred blocks short of the waves. A water of no more than
+     * {@link #POND_MOST} nodes with a low way to the sea is ground just out of the water instead, as the dry ground
+     * under the line is, and the rivers run on through it. Called once, before the lattice is asked anything.
+     */
+    public DrainageLattice ponds() {
+        ponds = true;
+        return this;
+    }
+
     long seed() {
         return seed;
     }
@@ -210,14 +264,20 @@ public final class DrainageLattice {
         final float[] x = new float[TILE * TILE], z = new float[TILE * TILE], g = new float[TILE * TILE];
         /** Nodes the world leaves dry under the sea line, lifted just out of it as they were placed. */
         final boolean[] lifted = new boolean[TILE * TILE];
-        /** Sills of the edges a node owns: east, north, and the diagonal of the square it is the south-west corner of. */
+        /**
+         * Sills of the edges a node owns: east, north, and the diagonal of the square it is the south-west corner of. NaN
+         * where not asked yet: a sill is a read of the ground, two fifths of all a tile takes, and most are never wanted.
+         */
         final float[] sillE = new float[TILE * TILE], sillN = new float[TILE * TILE], sillD = new float[TILE * TILE];
         /** Which diagonal that square has: south-west to north-east, or south-east to north-west. */
         final boolean[] rising = new boolean[TILE * TILE];
         // What has been worked out so far. Every value is a pure function of the node, so a race only repeats work.
         final byte[] raw = new byte[TILE * TILE], flow = new byte[TILE * TILE], taken = new byte[TILE * TILE];
         final float[] fill = new float[TILE * TILE];
+        /** The nodes that drain through a node; under -1 where only so many are known of (that many or more), -1 not asked. */
         final short[] area = new short[TILE * TILE], slopeArea = new short[TILE * TILE];
+        /** Whether a node under the sea line is the sea or a pond's: 0 where not asked yet. */
+        final byte[] water = new byte[TILE * TILE];
 
         Tile() {
             Arrays.fill(raw, UNKNOWN);
@@ -291,11 +351,42 @@ public final class DrainageLattice {
         return ground.latticeHeight(x, z);
     }
 
+    /**
+     * How deep this lattice lies ({@link com.jeladastudios.ftsgeology.util.IdleHands.Shared#depth}): 0 for the rivers', and
+     * more for each whose own ground its ground is read from, the valleys' under the rivers' and the basins' under those.
+     * What is worked out for one never waits for one over it.
+     */
+    private volatile int layer;
+
+    /** This lattice, as one that others' ground is read from ({@link #layer}). */
+    public DrainageLattice under(int layer) {
+        this.layer = layer;
+        return this;
+    }
+
+    /** The most idle workers called to a tile one thread is about to work out ({@link TileWork}). */
+    private static final int HANDS = 5;
+
     private Tile tile(int ti, int tj) {
         long k = key(ti, tj);
         Tile t = tiles.get(k);
         if (t != null) return t;
-        return once(tilesBuilding, k, tiles, () -> buildTile(ti, tj));
+        // Every slow question comes through here before long, so a start map that has been closed is left here.
+        com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.previewStep();
+        TileWork mine = new TileWork(ti, tj);
+        java.util.concurrent.CompletableFuture<Tile> theirs = tilesBuilding.putIfAbsent(k, mine);
+        if (theirs == null) {
+            // A search round a hollow goes from tile to tile, each wanted before the next is known: idle workers take lines.
+            com.jeladastudios.ftsgeology.util.IdleHands.call(HANDS, mine::help);
+            com.jeladastudios.ftsgeology.util.IdleHands.share(mine);
+            try {
+                return once(tilesBuilding, k, tiles, mine, mine::build);
+            } finally {
+                com.jeladastudios.ftsgeology.util.IdleHands.done(mine);
+            }
+        }
+        if (theirs instanceof TileWork w) w.help();
+        return waited(theirs, k, tiles, () -> new TileWork(ti, tj).build());
     }
 
     // === Once ===============================================================
@@ -313,32 +404,99 @@ public final class DrainageLattice {
                       long k, SetCache<T> cache, java.util.function.Supplier<T> make) {
         java.util.concurrent.CompletableFuture<T> mine = new java.util.concurrent.CompletableFuture<>();
         java.util.concurrent.CompletableFuture<T> theirs = building.putIfAbsent(k, mine);
+        return theirs == null ? once(building, k, cache, mine, make) : waited(theirs, k, cache, make);
+    }
+
+    /** What another thread is making, waited for. */
+    private static <T> T waited(java.util.concurrent.CompletableFuture<T> theirs, long k, SetCache<T> cache,
+                                java.util.function.Supplier<T> make) {
+        try {
+            return theirs.get(60, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            waitedOut.increment();
+            T made = make.get();
+            cache.put(k, made);
+            return made;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable c = e.getCause();
+            throw c instanceof RuntimeException r ? r : new IllegalStateException(c);
+        }
+    }
+
+    /**
+     * The same for what no cache of its own kind keeps ({@code known} and {@code keep} are its cache): the threads that ask
+     * for it while it is being made wait for it. A thread whose maker failed, or took over a minute, makes it itself: the
+     * maker may have been stopped for a reason of its own. {@code make} may wait only for what never waits for its own kind,
+     * or for its own kind in one direction.
+     */
+    public static <T> T shared(java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<T>> building,
+                               long k, java.util.function.Supplier<T> known, java.util.function.Consumer<T> keep,
+                               java.util.function.Supplier<T> make) {
+        return shared(building, k, known, keep, make, null);
+    }
+
+    /**
+     * {@link #shared} for something made out of this lattice's nodes: those that wait for it take lines of the tiles it asks
+     * for meanwhile ({@link com.jeladastudios.ftsgeology.util.IdleHands#meanwhile}).
+     */
+    public <T> T sharedOver(java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<T>> building,
+                            long k, java.util.function.Supplier<T> known, java.util.function.Consumer<T> keep,
+                            java.util.function.Supplier<T> make) {
+        return shared(building, k, known, keep, make, theirs -> com.jeladastudios.ftsgeology.util.IdleHands.meanwhile(theirs, layer));
+    }
+
+    private static <T> T shared(java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<T>> building,
+                                long k, java.util.function.Supplier<T> known, java.util.function.Consumer<T> keep,
+                                java.util.function.Supplier<T> make,
+                                java.util.function.Consumer<java.util.concurrent.CompletableFuture<?>> meanwhile) {
+        java.util.concurrent.CompletableFuture<T> mine = new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.CompletableFuture<T> theirs = building.putIfAbsent(k, mine);
         if (theirs != null) {
+            if (meanwhile != null) meanwhile.accept(theirs);
             try {
                 return theirs.get(60, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (java.util.concurrent.TimeoutException e) {
-                waitedOut.increment();
-                T made = make.get();
-                cache.put(k, made);
-                return made;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(e);
-            } catch (java.util.concurrent.ExecutionException e) {
-                Throwable c = e.getCause();
-                throw c instanceof RuntimeException r ? r : new IllegalStateException(c);
+            } catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException e) {
+                waitedOut.increment();
+                T made = make.get();
+                keep.accept(made);
+                return made;
             }
         }
         try {
-            T made = make.get();
-            cache.put(k, made);
+            // Made and put away between the asker's look at the cache and this: not made again.
+            T made = known.get();
+            if (made == null) keep.accept(made = make.get());
             mine.complete(made);
             return made;
         } catch (RuntimeException | Error e) {
             mine.completeExceptionally(e);
             throw e;
         } finally {
-            building.remove(k);
+            building.remove(k, mine);
+        }
+    }
+
+    /** The making itself, by the thread whose {@code mine} the others wait on. */
+    private static <T> T once(java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<T>> building,
+                              long k, SetCache<T> cache, java.util.concurrent.CompletableFuture<T> mine,
+                              java.util.function.Supplier<T> make) {
+        try {
+            // Made and put away between the asker's look at the cache and this: not made again.
+            T made = cache.get(k);
+            if (made == null) cache.put(k, made = make.get());
+            mine.complete(made);
+            return made;
+        } catch (RuntimeException | Error e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            building.remove(k, mine);
         }
     }
 
@@ -353,35 +511,144 @@ public final class DrainageLattice {
     private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<Pit>> pitsSearching = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.CompletableFuture<Lake>> lakesBuilding = new java.util.concurrent.ConcurrentHashMap<>();
 
-    private Tile buildTile(int ti, int tj) {
-        int n = TILE + 1;
-        double[][] ring = new double[n * n][];
-        for (int b = 0; b < n; b++) {
-            for (int a = 0; a < n; a++) ring[a + n * b] = place(ti * TILE + a, tj * TILE + b);
+    /** How many lines apart two threads begin on a tile: no divisor of the lines it has. */
+    private static final int APART = 5;
+
+    /**
+     * A tile being worked out, a line of nodes at a time. A tile is two thousand reads of the ground, and in a country
+     * nobody has been to the whole generator stands waiting for one after another of them; the threads that wait take
+     * lines of it themselves. Each line is a function of its place alone, so it does not matter who works it out, and it
+     * asks for nothing but the ground.
+     */
+    private final class TileWork extends java.util.concurrent.CompletableFuture<Tile>
+            implements com.jeladastudios.ftsgeology.util.IdleHands.Shared {
+        private final int ti, tj;
+        private final double[][] ring = new double[(TILE + 1) * (TILE + 1)][];
+        private final Tile t = new Tile();
+        /** The lines taken and the lines done of the nodes (first) and of their edges, which need the nodes (second). */
+        private final java.util.concurrent.atomic.AtomicInteger taken = new java.util.concurrent.atomic.AtomicInteger(),
+                edgesTaken = new java.util.concurrent.atomic.AtomicInteger();
+        private final java.util.concurrent.CountDownLatch placed = new java.util.concurrent.CountDownLatch(TILE + 1),
+                joined = new java.util.concurrent.CountDownLatch(TILE);
+        private volatile boolean failed;
+
+        TileWork(int ti, int tj) {
+            this.ti = ti;
+            this.tj = tj;
         }
-        Tile t = new Tile();
-        for (int b = 0; b < TILE; b++) {
-            for (int a = 0; a < TILE; a++) {
-                int l = a + TILE * b;
-                double[] p = ring[a + n * b], e = ring[a + 1 + n * b], no = ring[a + n * (b + 1)],
-                        ne = ring[a + 1 + n * (b + 1)];
-                t.x[l] = (float) p[0];
-                t.z[l] = (float) p[1];
-                t.g[l] = (float) p[2];
-                t.lifted[l] = p[3] != 0.0;
-                t.sillE[l] = sill(p, e);
-                t.sillN[l] = sill(p, no);
-                // The square's diagonal: whichever lies inside it, and where both do, the lower one, so water crossing
-                // the square keeps to the valley.
-                boolean ac = inside(p, ne, e, no), bd = inside(e, no, p, ne);
-                boolean rising;
-                if (ac && bd) rising = Math.max(p[2], ne[2]) <= Math.max(e[2], no[2]);
-                else rising = ac || !bd;
-                t.rising[l] = rising;
-                t.sillD[l] = rising ? sill(p, ne) : sill(e, no);
+
+        /** Every line of both, by this thread and whoever helps; the tile when the last is done. */
+        Tile build() {
+            nodes();
+            boolean whole = await(placed);
+            if (whole) {
+                edges();
+                whole = await(joined);
+            }
+            // A line lost to a helper that failed, or that has not come back with it: worked out here, by this thread
+            // alone, where what went wrong can be told.
+            if (failed || !whole) {
+                if (!whole) waitedOut.increment();
+                return new TileWork(ti, tj).build();
+            }
+            return t;
+        }
+
+        @Override
+        public int depth() {
+            return layer;
+        }
+
+        /** Whether there is a line left to take. */
+        @Override
+        public boolean open() {
+            return !failed && (taken.get() <= TILE || placed.getCount() == 0 && edgesTaken.get() < TILE);
+        }
+
+        /** Takes lines while there are any, instead of waiting; what fails here is worked out again by {@link #build}. */
+        @Override
+        public void help() {
+            try {
+                nodes();
+                // The edges want every node, and a helper does not stand and wait for the last line of them.
+                if (placed.getCount() == 0) edges();
+            } catch (RuntimeException e) {
+                failed = true;
             }
         }
-        return t;
+
+        private void nodes() {
+            // Lines far apart one after another, and every other one from its far end: side by side, two threads stood
+            // waiting for the same piece of the ground's own valleys.
+            for (int n; (n = taken.getAndIncrement()) <= TILE; ) line(placed, n * APART % (TILE + 1), (n & 1) == 0 ? 1 : -1);
+        }
+
+        private void edges() {
+            for (int b; (b = edgesTaken.getAndIncrement()) < TILE; ) line(joined, b, 0);
+        }
+
+        /** One line, of the nodes from its near ({@code way} 1) or far end (-1), or of the edges (0). */
+        private void line(java.util.concurrent.CountDownLatch done, int b, int way) {
+            boolean ok = false;
+            try {
+                if (!failed) {
+                    if (way != 0) {
+                        int n = TILE + 1;
+                        for (int i = 0; i < n; i++) {
+                            int a = way > 0 ? i : n - 1 - i;
+                            ring[a + n * b] = place(ti * TILE + a, tj * TILE + b);
+                        }
+                    } else edgeLine(ring, t, b);
+                }
+                ok = true;
+            } finally {
+                if (!ok) failed = true;
+                done.countDown();
+            }
+        }
+
+        /** Waits for the lines others took; false where one has not come back in half a minute. */
+        private static boolean await(java.util.concurrent.CountDownLatch l) {
+            try {
+                return l.await(30, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    /** One line of a tile's nodes, with the edges they own, out of the places of its own nodes and the next ones. */
+    private void edgeLine(double[][] ring, Tile t, int b) {
+        int n = TILE + 1;
+        for (int a = 0; a < TILE; a++) {
+            int l = a + TILE * b;
+            double[] p = ring[a + n * b], e = ring[a + 1 + n * b], no = ring[a + n * (b + 1)],
+                    ne = ring[a + 1 + n * (b + 1)];
+            t.x[l] = (float) p[0];
+            t.z[l] = (float) p[1];
+            t.g[l] = (float) p[2];
+            t.lifted[l] = p[3] != 0.0;
+            // The square's diagonal: whichever lies inside it, and where both do, the lower one, so water crossing
+            // the square keeps to the valley.
+            boolean ac = inside(p, ne, e, no), bd = inside(e, no, p, ne);
+            boolean rising;
+            if (ac && bd) rising = Math.max(p[2], ne[2]) <= Math.max(e[2], no[2]);
+            else rising = ac || !bd;
+            t.rising[l] = rising;
+            // Read when first asked for ({@link #sill(int, int, int)}), from the two nodes as the tile keeps them. Along
+            // the tile's far sides one of the two is another tile's, and millions of blocks out a place is no longer kept
+            // to the block: read here.
+            boolean later = a < TILE - 1 && b < TILE - 1 && kept(p) && kept(e) && kept(no) && kept(ne);
+            t.sillE[l] = later ? Float.NaN : sill(p[0], p[1], e[0], e[1]);
+            t.sillN[l] = later ? Float.NaN : sill(p[0], p[1], no[0], no[1]);
+            t.sillD[l] = later ? Float.NaN : rising ? sill(p[0], p[1], ne[0], ne[1]) : sill(e[0], e[1], no[0], no[1]);
+        }
+    }
+
+    /** Whether a node's place is the same to the last bit as the tile keeps it. */
+    private static boolean kept(double[] p) {
+        return (float) p[0] == p[0] && (float) p[1] == p[1];
     }
 
     /** Whether the segment a-c runs inside the square a, b, c, d: b and d lie on opposite sides of it. */
@@ -392,9 +659,30 @@ public final class DrainageLattice {
         return sb * sd < 0;
     }
 
-    private float sill(double[] a, double[] b) {
-        int mx = (int) Math.floor((a[0] + b[0]) * 0.5), mz = (int) Math.floor((a[1] + b[1]) * 0.5);
+    private float sill(double ax, double az, double bx, double bz) {
+        int mx = (int) Math.floor((ax + bx) * 0.5), mz = (int) Math.floor((az + bz) * 0.5);
         return (float) (read(mx, mz) - SILL_CUT);
+    }
+
+    /** One of a tile's own sills, read now if it was not yet; two threads that both read it get the same. */
+    private float sill(Tile t, float[] sills, int l, int from, int to) {
+        float known = sills[l];
+        if (known == known) return known;
+        // A valley's whole run may be read over tiles already made: a closed start map's work stops here too.
+        com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.previewStep();
+        return sills[l] = sill(t.x[from], t.z[from], t.x[to], t.z[to]);
+    }
+
+    private float sillE(Tile t, int l) {
+        return sill(t, t.sillE, l, l, l + 1);
+    }
+
+    private float sillN(Tile t, int l) {
+        return sill(t, t.sillN, l, l, l + TILE);
+    }
+
+    private float sillD(Tile t, int l) {
+        return t.rising[l] ? sill(t, t.sillD, l, l, l + TILE + 1) : sill(t, t.sillD, l, l + 1, l + TILE);
     }
 
     // === Node reads =========================================================
@@ -419,7 +707,124 @@ public final class DrainageLattice {
 
     public double g(long k) {
         int i = ki(k), j = kj(k);
+        Tile t = tileOf(i, j);
+        int l = local(i, j);
+        double g = t.g[l];
+        return ponds && g <= sea && pond(k, t, l) ? overSea(g) : g;
+    }
+
+    /**
+     * A pond's floor stood just out of the water: between one and two blocks over the sea line, the deeper the lower,
+     * so its nodes keep their order and no two are level.
+     */
+    private double overSea(double g) {
+        return sea + 1.0 + SURE_SEA / (SURE_SEA + sea - g);
+    }
+
+    // === Ponds ==============================================================
+
+    /**
+     * What a node under the sea line lies in: a water bigger than a pond, a pond with a way to the sea, or a pond behind
+     * a hill, where the rivers end as they do in the sea.
+     */
+    private static final byte OPEN_SEA = 1, POND = 2, SHUT = 3;
+
+    /** Whether a node under the sea line lies in a pond the rivers run on through; {@code t} and {@code l} its place. */
+    private boolean pond(long k, Tile t, int l) {
+        byte known = t.water[l];
+        if (known == 0) known = settleWater(k);
+        return known == POND;
+    }
+
+    /** A node's own ground as it was placed, before any pond is stood out of the water. */
+    private double placed(long k) {
+        int i = ki(k), j = kj(k);
         return tileOf(i, j).g[local(i, j)];
+    }
+
+    private byte waterOf(long k) {
+        int i = ki(k), j = kj(k);
+        return tileOf(i, j).water[local(i, j)];
+    }
+
+    private void setWater(long k, byte v) {
+        int i = ki(k), j = kj(k);
+        tileOf(i, j).water[local(i, j)] = v;
+    }
+
+    /**
+     * Whether water runs from one node under the sea line to the next along their edge: the ground half way is under
+     * water too. The sill holds that ground less the cut a channel may make.
+     */
+    private boolean sameWater(int i, int j, int s) {
+        double sl = sill(i, j, s);
+        return !Double.isNaN(sl) && sl + SILL_CUT <= sea + 1.0;
+    }
+
+    /**
+     * The nodes of the water a node lies in, or null where they are more than a pond holds, or run into a node already
+     * known for the sea. A pure function of the ground, whoever asks first: a water is the same from any of its nodes.
+     */
+    private LongArrayList waterRound(long k) {
+        LongOpenHashSet in = new LongOpenHashSet();
+        LongArrayList all = new LongArrayList();
+        in.add(k);
+        all.add(k);
+        for (int h = 0; h < all.size(); h++) {
+            long v = all.getLong(h);
+            if (waterOf(v) == OPEN_SEA || all.size() > POND_MOST) {
+                // Every node reached is in the one water: none of them is asked again.
+                for (int n = 0; n < all.size(); n++) setWater(all.getLong(n), OPEN_SEA);
+                return null;
+            }
+            int i = ki(v), j = kj(v);
+            for (int s = 0; s < 8; s++) {
+                if (!sameWater(i, j, s)) continue;
+                long n = step(v, s);
+                if (placed(n) <= sea && in.add(n)) all.add(n);
+            }
+        }
+        return all;
+    }
+
+    /**
+     * Settles what the water a node lies in is, and remembers it for the node, or for every node of a pond. A pond is a
+     * small water ({@link #POND_MOST}) with a way to the sea over ground no higher than {@link #POND_RIM} over it, by
+     * land and by other ponds.
+     */
+    private byte settleWater(long k) {
+        LongArrayList all = waterRound(k);
+        if (all == null) return OPEN_SEA;
+        boolean led = wayToSea(all);
+        (led ? pondsLed : pondsShut).increment();
+        byte is = led ? POND : SHUT;
+        for (int n = 0; n < all.size(); n++) setWater(all.getLong(n), is);
+        return is;
+    }
+
+    /** Whether the sea can be reached from a pond without crossing ground over {@link #POND_RIM}. */
+    private boolean wayToSea(LongArrayList pond) {
+        double top = sea + POND_RIM;
+        // In the nodes' own order, not the order they were reached in: the search's length is bounded, and which of the
+        // pond's nodes was asked first must not decide where it stops.
+        long[] from = pond.toLongArray();
+        Arrays.sort(from);
+        LongOpenHashSet done = new LongOpenHashSet(from);
+        LongArrayList open = new LongArrayList(from);
+        for (int h = 0; h < open.size() && h < POND_POPS; h++) {
+            long v = open.getLong(h);
+            int i = ki(v), j = kj(v);
+            for (int s = 0; s < 8; s++) {
+                double sl = sill(i, j, s);
+                if (Double.isNaN(sl) || sl > top) continue;
+                long n = step(v, s);
+                double gn = placed(n);
+                if (gn > top || !done.add(n)) continue;
+                if (gn <= sea && waterRound(n) == null) return true;
+                open.add(n);
+            }
+        }
+        return false;
     }
 
     /**
@@ -428,42 +833,54 @@ public final class DrainageLattice {
      */
     public boolean lifted(long k) {
         int i = ki(k), j = kj(k);
-        return tileOf(i, j).lifted[local(i, j)];
+        Tile t = tileOf(i, j);
+        int l = local(i, j);
+        return t.lifted[l] || ponds && t.g[l] <= sea && pond(k, t, l);
     }
 
     /** The sill of the edge from (i, j) in a slot, or NaN where that slot has no edge. */
     private double sill(int i, int j, int s) {
         switch (s) {
-            case 0: return tileOf(i, j).sillE[local(i, j)];
-            case 1: return tileOf(i, j).sillN[local(i, j)];
-            case 2: return tileOf(i - 1, j).sillE[local(i - 1, j)];
-            case 3: return tileOf(i, j - 1).sillN[local(i, j - 1)];
+            case 0: return sillE(tileOf(i, j), local(i, j));
+            case 1: return sillN(tileOf(i, j), local(i, j));
+            case 2: return sillE(tileOf(i - 1, j), local(i - 1, j));
+            case 3: return sillN(tileOf(i, j - 1), local(i, j - 1));
             case 4: {
                 Tile t = tileOf(i, j);
                 int l = local(i, j);
-                return t.rising[l] ? t.sillD[l] : Double.NaN;
+                return t.rising[l] ? sillD(t, l) : Double.NaN;
             }
             case 5: {
                 Tile t = tileOf(i - 1, j);
                 int l = local(i - 1, j);
-                return t.rising[l] ? Double.NaN : t.sillD[l];
+                return t.rising[l] ? Double.NaN : sillD(t, l);
             }
             case 6: {
                 Tile t = tileOf(i - 1, j - 1);
                 int l = local(i - 1, j - 1);
-                return t.rising[l] ? t.sillD[l] : Double.NaN;
+                return t.rising[l] ? sillD(t, l) : Double.NaN;
             }
             default: {
                 Tile t = tileOf(i, j - 1);
                 int l = local(i, j - 1);
-                return t.rising[l] ? Double.NaN : t.sillD[l];
+                return t.rising[l] ? Double.NaN : sillD(t, l);
             }
         }
     }
 
     /** Whether a node has an edge in this slot. */
     public boolean has(long k, int s) {
-        return s < 4 || !Double.isNaN(sill(ki(k), kj(k), s));
+        return has(ki(k), kj(k), s);
+    }
+
+    private boolean has(int i, int j, int s) {
+        return switch (s) {
+            case 0, 1, 2, 3 -> true;
+            case 4 -> tileOf(i, j).rising[local(i, j)];
+            case 5 -> !tileOf(i - 1, j).rising[local(i - 1, j)];
+            case 6 -> tileOf(i - 1, j - 1).rising[local(i - 1, j - 1)];
+            default -> !tileOf(i, j - 1).rising[local(i, j - 1)];
+        };
     }
 
     public static long step(long k, int s) {
@@ -504,18 +921,19 @@ public final class DrainageLattice {
         int l = local(i, j);
         byte hit = t.raw[l];
         if (hit != UNKNOWN) return hit;
-        double gk = t.g[l];
+        double gk = g(k);
         byte best = seaGround(gk) ? NONE : PIT;
         if (best == PIT) {
             double steep = 0;
             double[] slopes = wander > 0 ? new double[8] : null;
             for (int s = 0; s < 8; s++) {
-                double sl = sill(i, j, s);
-                if (Double.isNaN(sl) || sl > gk) continue;
+                if (!has(i, j, s)) continue;
                 long n = step(k, s);
                 double gn = g(n);
                 if (gn >= gk) continue;
                 double v = (gk - gn) / dist(k, n);
+                // The sill last: a read of the ground, and not one down an edge that is not the steepest where only that one counts.
+                if (slopes == null && v <= steep || sill(i, j, s) > gk) continue;
                 if (slopes != null) slopes[s] = v;
                 if (v > steep) {
                     steep = v;
@@ -568,7 +986,76 @@ public final class DrainageLattice {
     Pit pit(long p) {
         Pit hit = pits.get(p);
         if (hit != null) return hit;
-        return once(pitsSearching, p, pits, () -> search(p));
+        java.util.concurrent.CompletableFuture<Pit> mine = new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.CompletableFuture<Pit> theirs = pitsSearching.putIfAbsent(p, mine);
+        if (theirs == null) return once(pitsSearching, p, pits, mine, () -> search(p));
+        com.jeladastudios.ftsgeology.util.IdleHands.meanwhile(theirs, layer);
+        return waited(theirs, p, pits, () -> search(p));
+    }
+
+    /** After how many nodes a search round a pit is a wide one, and the most idle workers called at each tile it comes to. */
+    private static final int WIDE_SEARCH = 24, AHEAD_HANDS = 5;
+
+    /**
+     * What goes before a wide search, by idle workers and those that wait: the tile the search has come to, its sills a line
+     * at a time and the tiles round it, all of which the search would do by itself, one after another.
+     */
+    private final class Ahead implements com.jeladastudios.ftsgeology.util.IdleHands.Shared {
+        private static final int ALL = 1 + (TILE - 1) + 8;
+        private final int ti, tj;
+        private final java.util.concurrent.atomic.AtomicInteger taken = new java.util.concurrent.atomic.AtomicInteger();
+
+        Ahead(int ti, int tj) {
+            this.ti = ti;
+            this.tj = tj;
+        }
+
+        @Override
+        public int depth() {
+            return layer;
+        }
+
+        @Override
+        public boolean urgent() {
+            return false;
+        }
+
+        @Override
+        public boolean open() {
+            return taken.get() < ALL;
+        }
+
+        /** One part of it. */
+        @Override
+        public void help() {
+            int n = taken.getAndIncrement();
+            if (n >= ALL) return;
+            try {
+                if (n >= TILE) {
+                    int r = n - TILE + (n - TILE >= 4 ? 1 : 0);
+                    tile(ti + r % 3 - 1, tj + r / 3 - 1);
+                    return;
+                }
+                Tile t = tile(ti, tj);
+                if (n == 0) return;
+                for (int l = (n - 1) * TILE; l < (n - 1) * TILE + TILE - 1; l++) {
+                    sillE(t, l);
+                    sillN(t, l);
+                    sillD(t, l);
+                }
+            } catch (RuntimeException e) {
+                // Whatever went wrong goes wrong for the search too, and is told there.
+            }
+        }
+    }
+
+    private Ahead tilesAhead(int ti, int tj) {
+        Ahead ahead = new Ahead(ti, tj);
+        com.jeladastudios.ftsgeology.util.IdleHands.share(ahead);
+        com.jeladastudios.ftsgeology.util.IdleHands.call(AHEAD_HANDS, () -> {
+            while (ahead.open()) ahead.help();
+        });
+        return ahead;
     }
 
     /**
@@ -578,6 +1065,15 @@ public final class DrainageLattice {
      * it gave up, and a river that reached the hollow ended in it.
      */
     private Pit search(long p) {
+        java.util.List<Ahead> before = new java.util.ArrayList<>();
+        try {
+            return search(p, before);
+        } finally {
+            for (Ahead a : before) com.jeladastudios.ftsgeology.util.IdleHands.done(a);
+        }
+    }
+
+    private Pit search(long p, java.util.List<Ahead> before) {
         pitsFound.increment();
         double floor = g(p);
         Long2DoubleOpenHashMap best = new Long2DoubleOpenHashMap();
@@ -587,6 +1083,7 @@ public final class DrainageLattice {
         LongArrayList under = new LongArrayList();
         best.put(p, floor);
         open.push(floor, p);
+        LongOpenHashSet ahead = null;
         int pops = 0;
         while (!open.isEmpty()) {
             double lv = open.topLevel();
@@ -609,12 +1106,19 @@ public final class DrainageLattice {
             }
             if (++pops > maxPops) break;
             under.add(v);
+            if (pops > WIDE_SEARCH) {
+                if (ahead == null) ahead = new LongOpenHashSet();
+                int ti = Math.floorDiv(ki(v), TILE), tj = Math.floorDiv(kj(v), TILE);
+                if (ahead.add(key(ti, tj))) before.add(tilesAhead(ti, tj));
+            }
             for (int s = 0; s < 8; s++) {
                 if (!has(v, s)) continue;
                 long n = step(v, s);
                 if (done.contains(n)) continue;
+                double had = best.get(n);
+                if (Math.max(lv, g(n)) >= had) continue;
                 double nl = Math.max(lv, weight(v, s));
-                if (nl < best.get(n)) {
+                if (nl < had) {
                     best.put(n, nl);
                     open.push(nl, n);
                 }
@@ -625,6 +1129,18 @@ public final class DrainageLattice {
     }
 
     // === The filled surface ================================================
+
+    /**
+     * How many hollows wait for one another, or nodes lie on one way down, before it is looked whether they go round in a
+     * ring. Every one of them lies lower than the last, so in ground that holds still there is none. The broad ground
+     * does not hold still round Yellowstone: the search for its place reads it with no caldera on it, a tile thrown out
+     * since is read again with it, and the old hollows and the new could each spill into the other. The start map, drawn
+     * from far out over the whole table and more, then wrote one ring down until the memory was full, on every thread.
+     */
+    private static final int RING_FROM = 1024, WAY_LONGEST = 1 << 18;
+
+    /** Rings met and cut ({@link #RING_FROM}), of all lattices. */
+    static final LongAdder RINGS = new LongAdder();
 
     /**
      * The level water stands at over a node once every hollow has filled and spilled: the node's own height where it
@@ -638,6 +1154,7 @@ public final class DrainageLattice {
         todo.add(k);
         while (!todo.isEmpty()) {
             long w = todo.getLong(todo.size() - 1);
+            com.jeladastudios.ftsgeology.worldgen.terrain.TerrainContext.previewStep();
             if (!Double.isNaN(memoFill(w))) {
                 todo.removeLong(todo.size() - 1);
                 continue;
@@ -670,8 +1187,13 @@ public final class DrainageLattice {
                     double below = memoFill(pit.below);
                     if (Double.isNaN(below)) {
                         // The node it spills to has to be settled first; it lies lower, so this always ends.
-                        todo.add(pit.below);
-                        break;
+                        if (todo.size() < RING_FROM || !todo.contains(pit.below)) {
+                            todo.add(pit.below);
+                            break;
+                        }
+                        // It does not here: the water stands at this hollow's own brim.
+                        RINGS.increment();
+                        below = pit.spill;
                     }
                     double level = Math.max(pit.spill, below);
                     setFill(cur, level);
@@ -679,6 +1201,11 @@ public final class DrainageLattice {
                     break;
                 }
                 chain.add(cur);
+                if (chain.size() > WAY_LONGEST) {
+                    RINGS.increment();
+                    base = gc;
+                    break;
+                }
                 cur = step(cur, r);
             }
             if (Double.isNaN(base)) continue;
@@ -721,7 +1248,7 @@ public final class DrainageLattice {
             if (pit.closed) return cur;
             if (fill(cur) <= pit.spill) return cur;
             long next = pit.below;
-            while (true) {
+            for (int steps = 0; steps < WAY_LONGEST; steps++) {
                 byte r = raw(next);
                 if (r == NONE) return cur;
                 if (r == PIT) break;
@@ -828,13 +1355,13 @@ public final class DrainageLattice {
     /** The lake a flooded node lies under: down its raw way to the pit, and from there to the pit that owns the lake. */
     public Lake lakeOf(long k) {
         long cur = k;
-        while (true) {
+        for (int steps = 0; steps < WAY_LONGEST; steps++) {
             byte r = raw(cur);
-            if (r == PIT) break;
+            if (r == PIT) return lake(owner(cur));
             if (r == NONE) return null;
             cur = step(cur, r);
         }
-        return lake(owner(cur));
+        return null;
     }
 
     // === Flow ===============================================================
@@ -856,19 +1383,22 @@ public final class DrainageLattice {
         byte best = NONE;
         if (own != Long.MIN_VALUE && t.flow[l] >= 0) {
             // Only a node of the open ground, its water going down an edge: not a lake's, not the sea's.
+            // The rivers beside it are only counted up to where one is big enough to take it in, and few places have one
+            // that is: counted to the end at every node, a big river's whole catchment was worked out for each hillside
+            // over it. Those that are not have no say, as the biggest of them would have to be.
             double f = fill(k);
-            int mine = slopeArea(k), ownArea = slopeArea(own), most = 0;
+            int most = 0;
             for (int s = 0; s < 8; s++) {
                 if (s == t.flow[l] || !has(k, s) || weight(k, s) > f) continue;
                 long n = step(k, s);
-                if (fill(n) >= f) continue;
+                if (fill(n) >= f || counted(n, captureLeast, true) < captureLeast) continue;
                 int a = slopeArea(n);
                 if (a > most) {
                     most = a;
                     best = (byte) s;
                 }
             }
-            if (best >= 0 && !(most >= captureLeast && most >= capture * mine && most >= 2 * ownArea)) best = NONE;
+            if (best >= 0 && !(most >= capture * slopeArea(k) && counted(own, most / 2 + 1, true) <= most / 2)) best = NONE;
         }
         t.taken[l] = best;
         return best >= 0 ? step(k, best) : own;
@@ -876,41 +1406,76 @@ public final class DrainageLattice {
 
     /** How many nodes drain through this one down the slopes alone, before any is taken in by a river beside it. */
     private int slopeArea(long k) {
-        int i0 = ki(k), j0 = kj(k);
-        int known = tileOf(i0, j0).slopeArea[local(i0, j0)];
-        if (known >= 0) return known;
-        LongArrayList stack = new LongArrayList();
-        stack.add(k);
-        while (!stack.isEmpty()) {
-            if (stack.size() > 1 << 20) throw new IllegalStateException("drainage runs in a loop above " + k);
-            long u = stack.getLong(stack.size() - 1);
-            int ui = ki(u), uj = kj(u);
-            Tile tu = tileOf(ui, uj);
-            if (tu.slopeArea[local(ui, uj)] >= 0) {
-                stack.removeLong(stack.size() - 1);
-                continue;
-            }
-            int sum = 1;
-            boolean waiting = false;
+        return counted(k, areaCap, true);
+    }
+
+    /**
+     * How many nodes drain through this one, itself included, or {@code limit} where it is that or more (the cap at the
+     * most): down the slopes alone ({@code slopes}), or with the rivers taken in from beside.
+     *
+     * <p>Counted from the node up, the nearest nodes first, and no further than the answer takes. Counted from the heads
+     * down, as it was, the whole country above a great river was worked out, a hundred kilometres of it, for a number that
+     * stops at the cap; and whether a brook is a river at all, or which of two rivers is the bigger, is told from a few
+     * dozen nodes. Every node whose whole country the count went over is known from then on, so the next node up a big
+     * river counts the streams beside it as one each and only the river itself again.</p>
+     */
+    private int counted(long k, int limit, boolean slopes) {
+        int known = memoCount(k, slopes);
+        if (known >= 0) return Math.min(limit, known);
+        limit = Math.min(limit, areaCap);
+        if (-known >= limit) return limit;
+        // The nodes met, by whom, and what drains to each: 0 while that is not known.
+        LongArrayList near = new LongArrayList();
+        IntArrayList from = new IntArrayList(), all = new IntArrayList();
+        near.add(k);
+        from.add(-1);
+        all.add(0);
+        int count = 1, q = 0;
+        for (; q < near.size() && count < limit; q++) {
+            if (all.getInt(q) > 0) continue;
+            long u = near.getLong(q);
             for (int s = 0; s < 8; s++) {
                 if (!has(u, s)) continue;
                 long n = step(u, s);
-                if (slopeReceiver(n) != u) continue;
-                int ni = ki(n), nj = kj(n);
-                int a = tileOf(ni, nj).slopeArea[local(ni, nj)];
-                if (a < 0) {
-                    stack.add(n);
-                    waiting = true;
-                    break;
-                }
-                sum += a;
-                if (sum >= areaCap) break;
+                if ((slopes ? slopeReceiver(n) : receiver(n)) != u) continue;
+                int a = Math.max(0, memoCount(n, slopes));
+                near.add(n);
+                from.add(q);
+                all.add(a);
+                count += Math.max(1, a);
             }
-            if (waiting) continue;
-            tu.slopeArea[local(ui, uj)] = (short) Math.min(sum, areaCap);
-            stack.removeLong(stack.size() - 1);
         }
-        return tileOf(i0, j0).slopeArea[local(i0, j0)];
+        boolean whole = q >= near.size() && count < limit;
+        // Back from the last met: a node is known once it and everything met from it was looked at.
+        int[] sum = new int[near.size()];
+        boolean[] open = new boolean[near.size()];
+        for (int i = near.size() - 1; i >= 0; i--) {
+            int a = all.getInt(i), f = from.getInt(i);
+            if (a == 0) {
+                open[i] |= i >= q;
+                a = sum[i] + 1;
+                if (!open[i]) setCount(near.getLong(i), Math.min(areaCap, a), slopes);
+            }
+            if (f < 0) break;
+            if (open[i]) open[f] = true;
+            else sum[f] += a;
+        }
+        if (whole) return count;
+        if (count >= areaCap) setCount(k, areaCap, slopes);
+        else if (memoCount(k, slopes) < 0) setCount(k, -limit, slopes);
+        return limit;
+    }
+
+    private int memoCount(long k, boolean slopes) {
+        int i = ki(k), j = kj(k);
+        Tile t = tileOf(i, j);
+        return (slopes ? t.slopeArea : t.area)[local(i, j)];
+    }
+
+    private void setCount(long k, int v, boolean slopes) {
+        int i = ki(k), j = kj(k);
+        Tile t = tileOf(i, j);
+        (slopes ? t.slopeArea : t.area)[local(i, j)] = (short) v;
     }
 
     /** The way down the filled surface alone: see {@link #receiver}. */
@@ -923,7 +1488,7 @@ public final class DrainageLattice {
         if (hit == NONE) return Long.MIN_VALUE;
         if (hit == LAKE) return lakeNext(k);
         double f = fill(k);
-        double gk = t.g[l];
+        double gk = g(k);
         if (raw(k) == NONE) {
             t.flow[l] = NONE;
             return Long.MIN_VALUE;
@@ -936,8 +1501,11 @@ public final class DrainageLattice {
         double steep = 0;
         double[] slopes = wander > 0 ? new double[8] : null;
         for (int s = 0; s < 8; s++) {
-            if (!has(k, s) || weight(k, s) > f) continue;
+            if (!has(k, s)) continue;
             long n = step(k, s);
+            double gn = g(n);
+            // No steeper than down to the bare ground there: not the steepest, whatever the sill or the water over it.
+            if (gn > f || slopes == null && (f - gn) / dist(k, n) <= steep || weight(k, s) > f) continue;
             double fn = fill(n);
             if (fn >= f) continue;
             double v = (f - fn) / dist(k, n);
@@ -962,35 +1530,12 @@ public final class DrainageLattice {
 
     /** How many nodes drain through this one, itself included, up to {@link #areaCap}. */
     public int area(long k) {
-        int known = memoArea(k);
-        if (known >= 0) return known;
-        // Depth first up the donors, without recursion: a big river has thousands of nodes above it.
-        LongArrayList stack = new LongArrayList();
-        stack.add(k);
-        while (!stack.isEmpty()) {
-            if (stack.size() > 1 << 20) throw new IllegalStateException("drainage runs in a loop above " + k);
-            long u = stack.getLong(stack.size() - 1);
-            if (memoArea(u) >= 0) {
-                stack.removeLong(stack.size() - 1);
-                continue;
-            }
-            int sum = 1;
-            boolean waiting = false;
-            for (long d : donors(u)) {
-                int a = memoArea(d);
-                if (a < 0) {
-                    stack.add(d);
-                    waiting = true;
-                    break;
-                }
-                sum += a;
-                if (sum >= areaCap) break;
-            }
-            if (waiting) continue;
-            setArea(u, Math.min(sum, areaCap));
-            stack.removeLong(stack.size() - 1);
-        }
-        return memoArea(k);
+        return counted(k, areaCap, false);
+    }
+
+    /** {@link #area}, or {@code limit} where it is that or more, and no more of the country above looked at than that. */
+    public int areaUpTo(long k, int limit) {
+        return counted(k, limit, false);
     }
 
     /** The nodes whose water comes straight to this one: its neighbours that flow here, and, for a lake, its shore. */
@@ -1004,19 +1549,9 @@ public final class DrainageLattice {
         return out.toLongArray();
     }
 
-    private int memoArea(long k) {
-        int i = ki(k), j = kj(k);
-        return tileOf(i, j).area[local(i, j)];
-    }
-
-    private void setArea(long k, int v) {
-        int i = ki(k), j = kj(k);
-        tileOf(i, j).area[local(i, j)] = (short) v;
-    }
-
     // === A small binary heap, level first and key second, so ties break the same way every time ============
 
-    private static final class Heap {
+    static final class Heap {
         private double[] lv = new double[64];
         private long[] ks = new long[64];
         private int n;

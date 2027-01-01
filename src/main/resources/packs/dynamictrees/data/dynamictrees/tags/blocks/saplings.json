@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    "fts_geology:cedar_sapling",
+    "fts_geology:sequoia_sapling",
+    "fts_geology:plane_sapling",
+    "fts_geology:stone_pine_sapling",
+    "fts_geology:baobab_sapling",
+    "fts_geology:larch_sapling",
+    "fts_geology:aspen_sapling",
+    "fts_geology:maple_sapling"
+  ]
+}

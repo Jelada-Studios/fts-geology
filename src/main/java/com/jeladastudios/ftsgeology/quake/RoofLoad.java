@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.quake;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -364,6 +365,14 @@ public final class RoofLoad {
                 if (c == null || Math.abs(c.top() - cave.top()) > 4) continue;
                 int n = through ? (int) Math.round(c.roof() * (1.0 - Math.sqrt(dx * dx + dz * dz) / (radius + 1.0)))
                         : Math.min(2 + level.random.nextInt(3), c.roof() - 2);
+                // What stands on the ground keeps its last block of support, as in a quake: a house, or a wall of logs a
+                // player laid, was left on air. A tree that grew there comes down with it; water is let through.
+                boolean tree = false;
+                if (n >= c.roof()) {
+                    BlockState over = level.getBlockState(m.set(cx, c.ground() + 1, cz));
+                    tree = over.getFluidState().isEmpty() && TerrainProbe.isTreePart(over) && !PlayerBuilt.contains(level, m);
+                    if (!tree && over.getFluidState().isEmpty() && !over.isAir() && !TerrainProbe.isVegetation(over)) n = c.roof() - 1;
+                }
                 if (n <= 0) continue;
                 // Rubble lands only in open air; and nothing built, no machine, no bedrock comes down.
                 boolean open = true;
@@ -374,10 +383,12 @@ public final class RoofLoad {
                 for (int i = 0; i < n && ok; i++) {
                     BlockState s = level.getBlockState(m.set(cx, c.top() + 1 + i, cz));
                     ok = !s.is(Blocks.BEDROCK) && !s.hasBlockEntity() && !QuakePlanner.machinery(s)
-                            && s.getFluidState().isEmpty() && !EruptionHandler.isPlayerPlaced(s);
+                            && s.getFluidState().isEmpty() && !EruptionHandler.isPlayerPlaced(s)
+                            && !PlayerBuilt.contains(level, m);
                     slab[i] = s;
                 }
                 if (!ok) continue;
+                if (tree) CaveCollapse.fellTree(level, cx, c.ground() + 1, cz);
                 if (n >= c.roof()) TerrainProbe.clearVegetation(level, cx, c.ground(), cz, 2);
                 for (int i = 0; i < n; i++) {
                     m.set(cx, c.top() + 1 + i, cz);

@@ -8,10 +8,19 @@
     "fts_geology:alluvial_plain",
     "fts_geology:oceanic_ridge",
     "fts_geology:montane_forest",
+    "fts_geology:autumn_forest",
     "fts_geology:subalpine_forest",
+    "fts_geology:larch_forest",
     "fts_geology:treeline",
     "fts_geology:alpine_meadow",
     "fts_geology:alpine_scree",
-    "fts_geology:snowfield"
+    "fts_geology:snowfield",
+    "fts_geology:frozen_lake",
+    "fts_geology:cold_lake",
+    "fts_geology:glacial_lake",
+    "fts_geology:lake",
+    "fts_geology:warm_lake",
+    "fts_geology:salt_lake",
+    "fts_geology:volcanic_lake"
   ]
 }

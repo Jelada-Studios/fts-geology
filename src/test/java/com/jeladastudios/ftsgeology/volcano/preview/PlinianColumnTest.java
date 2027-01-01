@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import com.jeladastudios.ftsgeology.network.CalderaPreviewPacket;
@@ -65,6 +66,6 @@ class PlinianColumnTest {
         long seed = 991L;
         int depth = SummitBlast.depthOf(seed);
         assertTrue(depth >= SummitBlast.DEPTH && depth <= SummitBlast.DEPTH + SummitBlast.MORE);
-        assertEquals(SummitBlast.cut(520, depth, seed, 300, 400, 0, 0), SummitBlast.bowlFloor(520, seed, 300, 400));
+        assertEquals(BlastCrater.cut(520, depth, seed, 300, 400, 0, 0), SummitBlast.bowlFloor(520, seed, 300, 400));
     }
 }

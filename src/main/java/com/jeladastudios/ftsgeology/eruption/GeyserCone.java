@@ -1,8 +1,10 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.eruption;
 
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
@@ -80,6 +82,42 @@ public final class GeyserCone {
                 ? com.jeladastudios.ftsgeology.worldgen.GeyserShape.at(level, x, z) : null;
     }
 
+    /** How far out a cone of this strength may be drawn at the most, blocks. */
+    public static double furthest(int magnitude) {
+        return reach(magnitude) * (1.0 + REACH_PAST);
+    }
+
+    /** The furthest any cone is drawn out, and how far a small block geyser's own reaches from its nozzle, blocks. */
+    private static final int WIDEST = 20, SMALL_REACH = 6;
+
+    /**
+     * Whether a half step of sinter is a geyser's own cone, a cored one's or a small block geyser's. Asked only as ash comes
+     * down on one: the geysers of the chunks round it are looked over, then the few blocks about it for a nozzle. Reads
+     * loaded land only.
+     */
+    public static boolean holds(ServerLevel level, BlockPos p, BlockState slab) {
+        if (!slab.is(ModBlocks.SINTER_SLAB.get())) return false;
+        for (int cx = p.getX() - WIDEST >> 4; cx <= p.getX() + WIDEST >> 4; cx++) {
+            for (int cz = p.getZ() - WIDEST >> 4; cz <= p.getZ() + WIDEST >> 4; cz++) {
+                net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) continue;
+                for (net.minecraft.world.level.block.entity.BlockEntity be : chunk.getBlockEntities().values()) {
+                    if (be instanceof com.jeladastudios.ftsgeology.blockentity.GeyserCoreBlockEntity g && g.coneHolds(p)) return true;
+                }
+            }
+        }
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dx = -SMALL_REACH; dx <= SMALL_REACH; dx++) {
+            for (int dz = -SMALL_REACH; dz <= SMALL_REACH; dz++) {
+                if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, p.getX() + dx, p.getZ() + dz)) continue;
+                for (int dy = -1; dy <= 2; dy++) {
+                    if (level.getBlockState(m.set(p.getX() + dx, p.getY() + dy, p.getZ() + dz)).is(ModBlocks.GEYSER_NOZZLE.get())) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** How far out the loops go: the reach, or with a plan as far as it is drawn out, held to REACH_PAST more. */
     private static int span(int magnitude, com.jeladastudios.ftsgeology.worldgen.GeyserShape shape) {
         int r = reach(magnitude);
@@ -104,7 +142,7 @@ public final class GeyserCone {
         int rim = rimHeight(magnitude);
         // The rim must close round the throat, or the water would run out of its side: all four beside it on ground.
         for (int[] o : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
-            int g = TerrainProbe.groundY(level, x + o[0], z + o[1]);
+            int g = StepClear.bare(level, x + o[0], z + o[1]);
             if (g == Integer.MIN_VALUE || g > base + rim || g < base - DEEPEST
                     || TerrainProbe.hasFluidAbove(level, x + o[0], z + o[1])) return Integer.MIN_VALUE;
         }
@@ -173,7 +211,9 @@ public final class GeyserCone {
         boolean slab = h - full >= 0.5;
         int target = Math.min(base + full, top);
         if (target >= top) slab = false;
-        int g = TerrainProbe.groundY(level, x, z);
+        // The ground under a half step of the land's own, which stays until something is laid in its place; the cone's own
+        // last one is sinter, and is met below.
+        int g = StepClear.bareUnderCone(level, x, z);
         if (g == Integer.MIN_VALUE) return 0;
         if (g < (growing ? target : base) - DEEPEST) return 0;
         if (TerrainProbe.hasFluidAbove(level, x, z)) return 0;
@@ -189,6 +229,9 @@ public final class GeyserCone {
         if (EruptionHandler.isGeyserGroundProtected(level, groundPos, ground, allowPackedMud)
                 || ground.hasBlockEntity() || ground.is(Blocks.BEDROCK)) return 0;
         if (!ground.isFaceSturdy(level, groundPos, net.minecraft.core.Direction.UP)) return 0;
+        // As high as it should be: nothing to lay, and a step of the land's own on it keeps its place.
+        if (g + 1 > target && !(slab && g == target)) return 0;
+        StepClear.off(level, x, g, z);
         int laid = 0;
         int y = g + 1;
         for (; y <= target && laid < most; y++) {
@@ -242,7 +285,7 @@ public final class GeyserCone {
             for (int dz = -2; dz <= 2; dz += 2) {
                 if (dx == 0 && dz == 0) continue;
                 if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, x + dx, z + dz)) continue;
-                int y = TerrainProbe.groundY(level, x + dx, z + dz);
+                int y = StepClear.bareY(level, x + dx, z + dz);
                 if (y != Integer.MIN_VALUE) g[n++] = y;
             }
         }

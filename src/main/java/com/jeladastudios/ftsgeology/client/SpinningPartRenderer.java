@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -32,8 +33,11 @@ public class SpinningPartRenderer<T extends BlockEntity> implements BlockEntityR
     private final ResourceLocation model;
     private final Axis axis;
     private final float px, py, pz, degreesPerTick;
-    /** Each machine's part: its angle, its speed and when it was last drawn. */
-    private final Long2ObjectOpenHashMap<float[]> turning = new Long2ObjectOpenHashMap<>();
+    /**
+     * Each machine's part: its angle, its speed and when it was last drawn. In doubles: a world's age in a float loses the
+     * parts of a tick after five days of play and whole ticks after ten, and the fans of an old server ran in jerks.
+     */
+    private final Long2ObjectOpenHashMap<double[]> turning = new Long2ObjectOpenHashMap<>();
 
     private SpinningPartRenderer(ResourceLocation model, Axis axis, float px, float py, float pz, float degreesPerTick) {
         this.model = model;
@@ -60,12 +64,12 @@ public class SpinningPartRenderer<T extends BlockEntity> implements BlockEntityR
         BlockState s = be.getBlockState();
         boolean on = s.hasProperty(BlockStateProperties.LIT) && s.getValue(BlockStateProperties.LIT);
         if (turning.size() > 512) turning.clear();
-        float[] t = turning.computeIfAbsent(be.getBlockPos().asLong(), k -> new float[]{0f, 0f, -1f});
-        float now = be.getLevel().getGameTime() + partialTick;
-        float dt = t[2] < 0 ? 0f : Mth.clamp(now - t[2], 0f, 5f);
+        double[] t = turning.computeIfAbsent(be.getBlockPos().asLong(), k -> new double[]{0, 0, -1});
+        double now = be.getLevel().getGameTime() + (double) partialTick;
+        float dt = t[2] < 0 ? 0f : (float) Mth.clamp(now - t[2], 0.0, 5.0);
         t[2] = now;
         t[1] += ((on ? degreesPerTick : 0f) - t[1]) * Math.min(1f, 0.06f * dt);
-        t[0] = (t[0] + t[1] * dt) % 360f;
+        t[0] = (t[0] + t[1] * dt) % 360.0;
 
         Direction f = s.hasProperty(BlockStateProperties.FACING) ? s.getValue(BlockStateProperties.FACING)
                 : s.hasProperty(BlockStateProperties.HORIZONTAL_FACING) ? s.getValue(BlockStateProperties.HORIZONTAL_FACING) : Direction.NORTH;
@@ -84,7 +88,7 @@ public class SpinningPartRenderer<T extends BlockEntity> implements BlockEntityR
         pose.mulPose(Axis.XP.rotationDegrees(-x));
         pose.translate(-0.5, -0.5, -0.5);
         pose.translate(px, py, pz);
-        pose.mulPose(axis.rotationDegrees(t[0]));
+        pose.mulPose(axis.rotationDegrees((float) t[0]));
         pose.translate(-px, -py, -pz);
         Minecraft.getInstance().getBlockRenderer().getModelRenderer().renderModel(pose.last(),
                 buffers.getBuffer(Sheets.solidBlockSheet()), s, part, 1.0f, 1.0f, 1.0f, light, overlay, ModelData.EMPTY,

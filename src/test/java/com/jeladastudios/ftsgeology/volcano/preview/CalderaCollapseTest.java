@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import org.junit.jupiter.api.Test;
@@ -114,6 +115,28 @@ class CalderaCollapseTest {
         int[] g = new int[18 * 18];
         java.util.Arrays.fill(g, h);
         return g;
+    }
+
+    @Test
+    void aSlabsCornerOverADeeperSlabIsNotAPillarOnceTheSinkingIsAddedBack() {
+        // Ground at 100 before; the column at 5,5 is the corner of a slab that sank 20, three of its neighbours on the
+        // same slab, five on a slab that sank 40.
+        int[] g = new int[18 * 18], back = new int[18 * 18];
+        for (int i = 0; i < 18; i++) {
+            for (int j = 0; j < 18; j++) {
+                boolean high = i <= 5 && j <= 5;
+                back[i * 18 + j] = high ? 20 : 40;
+                g[i * 18 + j] = 100 - back[i * 18 + j];
+            }
+        }
+        assertTrue(CalderaCollapse.pillarDrop(g, null, 18, 5, 5, 20) > 0);
+        int[] read = new int[g.length];
+        for (int k = 0; k < g.length; k++) read[k] = CalderaCollapse.before(g[k], back[k]);
+        assertEquals(0, CalderaCollapse.pillarDrop(read, null, 18, 5, 5, 20));
+        // A column the collapse left standing on the high slab still rises by its own sinking.
+        read[3 * 18 + 3] = CalderaCollapse.before(100, 20);
+        assertEquals(20, CalderaCollapse.pillarDrop(read, null, 18, 3, 3, 20));
+        assertEquals(Integer.MIN_VALUE, CalderaCollapse.before(Integer.MIN_VALUE, 30));
     }
 
     @Test

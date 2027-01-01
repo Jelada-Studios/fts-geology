@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -5,6 +6,7 @@ import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.util.ColumnCache;
 import com.jeladastudios.ftsgeology.util.SeedHash;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -243,7 +245,9 @@ public final class ExplosionCraters {
         if (!GeothermalBasin.craterGround(level, x, z)) return no(why, "not in a basin");
         // A plume's or an arc's basin runs on for kilometres, a field beside a crack for a few hundred blocks: there a
         // second die keeps them as rare to the square kilometre as along the crack.
-        if (!GeothermalBasin.crackField(x, z) && !widePass(seed, cx, cz)) return no(why, "a wide basin's die");
+        // A geothermal field is no wider than those (THERMAL_FIELDS).
+        if (!GeothermalBasin.crackField(x, z) && !com.jeladastudios.ftsgeology.worldgen.relief.ThermalFields.on(x, z)
+                && !widePass(seed, cx, cz)) return no(why, "a wide basin's die");
         if (NamedMountain.near(x, z) != null) return no(why, "a named mountain");
         if (com.jeladastudios.ftsgeology.volcano.VolcanoField.largeMargin(level, x, z) < reach + VOLCANO_GAP)
             return no(why, "a volcano");
@@ -323,20 +327,17 @@ public final class ExplosionCraters {
     }
 
     /** Whether the generator stands water over a column's ground: the sea, a crack's water. */
-    private static boolean wet(ServerLevel level, int x, int z, int top) {
-        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
-            return com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.surfaceWg(x, z) > top;
-        }
-        var source = level.getChunkSource();
-        return source.getGenerator().getBaseHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, level, source.randomState()) - 1 > top;
+    static boolean wet(ServerLevel level, int x, int z, int top) {
+        return surface(level, x, z) > top;
     }
 
     /**
      * Whether a village, an outpost or another surface structure is planned within {@link #STRUCTURE_CHUNKS} chunks: by
      * the structure sets' own placement grids, the plan and not the built pieces, so every chunk agrees.
      */
-    private static boolean structureNear(ServerLevel level, int chunkX, int chunkZ) {
+    static boolean structureNear(ServerLevel level, int chunkX, int chunkZ) {
         var state = level.getChunkSource().getGeneratorState();
+        boolean strict = WorldgenRevision.has(WorldgenRevision.FITTING_STRUCTURES);
         for (var set : state.possibleStructureSets()) {
             boolean surface = false;
             for (var entry : set.value().structures()) {
@@ -345,9 +346,44 @@ public final class ExplosionCraters {
                     break;
                 }
             }
-            if (surface && state.hasStructureChunkInRange(set, chunkX, chunkZ, STRUCTURE_CHUNKS)) return true;
+            if (!surface || !state.hasStructureChunkInRange(set, chunkX, chunkZ, STRUCTURE_CHUNKS)) continue;
+            if (!strict || set.unwrapKey().map(k -> k.location().getNamespace().equals("minecraft")).orElse(true)
+                    || standsNear(level, state, set.value(), chunkX, chunkZ)) return true;
         }
         return false;
+    }
+
+    /**
+     * Whether a place of a structure set's grid near a chunk is one where the biome lets a structure of it stand
+     * (FITTING_STRUCTURES). A grid holds every place it might use in the whole world: in a pack with a dozen structure mods
+     * there was one within reach of nearly any spot, most of them for a country lying nowhere near, and hardly a giant
+     * pool or an old crater was left.
+     */
+    private static boolean standsNear(ServerLevel level, net.minecraft.world.level.chunk.ChunkGeneratorStructureState state,
+                                      net.minecraft.world.level.levelgen.structure.StructureSet set, int chunkX, int chunkZ) {
+        for (int i = chunkX - STRUCTURE_CHUNKS; i <= chunkX + STRUCTURE_CHUNKS; i++) {
+            for (int j = chunkZ - STRUCTURE_CHUNKS; j <= chunkZ + STRUCTURE_CHUNKS; j++) {
+                if (!set.placement().isStructureChunk(state, i, j)) continue;
+                int x = (i << 4) + 8, z = (j << 4) + 8, y = surface(level, x, z);
+                var biome = level.getChunkSource().getGenerator().getBiomeSource().getNoiseBiome(x >> 2, y >> 2, z >> 2,
+                        level.getChunkSource().randomState().sampler());
+                for (var entry : set.structures()) {
+                    var s = entry.structure().value();
+                    if (s.step() == net.minecraft.world.level.levelgen.GenerationStep.Decoration.SURFACE_STRUCTURES
+                            && s.biomes().contains(biome)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** The map's own surface at a column, water and all. */
+    private static int surface(ServerLevel level, int x, int z) {
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) {
+            return com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.surfaceWg(x, z);
+        }
+        var source = level.getChunkSource();
+        return source.getGenerator().getBaseHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, level, source.randomState()) - 1;
     }
 
     /** The craters reaching into a box of columns. */
@@ -474,11 +510,13 @@ public final class ExplosionCraters {
     static boolean column(WorldGenLevel level, ServerLevel model, Crater c, int x, int z) {
         Part part = part(c, x, z);
         if (part == Part.NONE) return false;
-        int g = TerrainProbe.groundY(level, x, z);
+        int g = StepClear.bareY(level, x, z);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         RandomSource die = RandomSource.create(SeedHash.columnSeed(level.getSeed() ^ COLUMN_SALT, x, z));
         BlockState rock = countryRock(level, x, g == Integer.MIN_VALUE ? c.water() : g, z);
         int water = c.water();
+        // A crater laid into a live world finds the land's own half steps; the generator's comes before them.
+        if (part == Part.BOWL || part == Part.WALL) StepClear.off(level, x, g, z);
         switch (part) {
             case BOWL -> {
                 int floor = floorY(c, x, z);
@@ -501,6 +539,7 @@ public final class ExplosionCraters {
                     if (s.isAir()) continue;
                     if (!TerrainProbe.isTreePart(s) && !TerrainProbe.isVegetation(s)) break;
                     level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
+                    TerrainProbe.dropUnheldAbove(level, m, FLAGS);
                 }
                 return true;
             }
@@ -523,6 +562,7 @@ public final class ExplosionCraters {
                 if (here.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(here)) return false;
                 // A lump thrown further than the rest now and then: a block standing on its own out on the flat.
                 double h = heap(c, out) + 0.8 * (die.nextDouble() - 0.5) + (die.nextInt(40) == 0 ? 1.0 : 0.0);
+                StepClear.off(level, x, g, z);
                 set(level, m.set(x, g, z), rubble(model, x, z, die, rock));
                 heapOn(level, model, x, g, z, (int) Math.floor(h), die, rock, m);
                 return true;
@@ -701,7 +741,7 @@ public final class ExplosionCraters {
         for (int k = 0; k < 16; k++) {
             double a = k * Math.PI / 8;
             int px = x + (int) Math.round((bowl + 1) * Math.cos(a)), pz = z + (int) Math.round((bowl + 1) * Math.sin(a));
-            int t = TerrainProbe.groundY(level, px, pz);
+            int t = StepClear.bareY(level, px, pz);
             if (t == Integer.MIN_VALUE) return false;
             lo = Math.min(lo, t);
         }

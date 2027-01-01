@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/slab_top",
+  "textures": {
+    "bottom": "fts_geology:block/sinter_crust",
+    "side": "fts_geology:block/sinter_crust",
+    "top": "fts_geology:block/sinter_crust"
+  }
+}

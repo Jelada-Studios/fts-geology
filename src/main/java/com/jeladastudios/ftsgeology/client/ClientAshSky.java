@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -96,6 +97,21 @@ public final class ClientAshSky {
         winter = packet.active() ? packet : null;
     }
 
+    /** The volcanic winter the server last told of, or null: for its red sunsets (RedSunsets). */
+    static com.jeladastudios.ftsgeology.network.VolcanicWinterPacket winter() {
+        return winter;
+    }
+
+    /** The far fog's colour this frame, every mod's change in it: red, green, blue. Not to be written to. */
+    static float[] fogColour() {
+        return FOG;
+    }
+
+    /** How thick the ash itself is overhead now, 0 to 1, the winter's thin haze left out. */
+    static float overhead() {
+        return darkness;
+    }
+
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         winter = null;
@@ -164,7 +180,9 @@ public final class ClientAshSky {
             haze += (wantHaze - haze) * FOLLOW;
             if (Math.abs(wantHaze - haze) < 0.0005f) haze = wantHaze;
         }
-        float want = (float) Mth.clamp(Math.max(umbrella, thick), 0, 1), wantLayer = (float) Mth.clamp(thick, 0, 1);
+        // Before a great eruption, a little under the ash of its clearing column downwind (PrecursorPlume).
+        float before = PrecursorPlume.overhead(eye.x, eye.z);
+        float want = (float) Mth.clamp(Math.max(Math.max(umbrella, thick), before), 0, 1), wantLayer = (float) Mth.clamp(thick, 0, 1);
         float open = level.getBrightness(LightLayer.SKY, BlockPos.containing(eye)) / 15f;
         lastDarkness = darkness;
         lastLayer = layer;

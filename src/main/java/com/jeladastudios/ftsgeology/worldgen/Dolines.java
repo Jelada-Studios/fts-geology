@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
@@ -120,7 +121,11 @@ public final class Dolines {
         Answer known = CELLS.get(key);
         if (known != null && known.seed() == seed) return known.doline();
         Doline d = work(seed, i, j);
-        CELLS.put(key, new Answer(seed, d));
+        // Not kept while the dunes over it cannot be told yet (DESERT_DUNES).
+        double cell = CELL * RiverNetwork.horizontal();
+        if (!com.jeladastudios.ftsgeology.worldgen.relief.Dunes.unknown((int) Math.floor((i + 0.5) * cell), (int) Math.floor((j + 0.5) * cell))) {
+            CELLS.put(key, new Answer(seed, d));
+        }
         return d;
     }
 
@@ -152,6 +157,8 @@ public final class Dolines {
         // Clear of the rivers and lakes, and of the dry valleys of the sunk ones.
         RiverNetwork.At a = RiverNetwork.at(bx, bz);
         if (a.distance() != Double.MAX_VALUE && (a.lake() || a.distance() <= a.halfWidth() + r + RIVER_CLEAR * h)) return null;
+        // Nor under a dune: its sand would have run into the hollow and filled it.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.Dunes.anyNear(x, z, r)) return null;
         return new Doline(x, z, r, depth, collapse);
     }
 

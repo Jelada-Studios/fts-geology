@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas.block.entity;
 
 import com.jeladastudios.ftsgeology.gas.Combustion;
@@ -103,6 +104,8 @@ public class GasHeaterBlockEntity extends GasMachineBlockEntity {
             return;
         }
         BlockPos room = worldPosition.relative(front);
+        // A room no one is near keeps its air and its fumes as they are: the heater stands as it was, burning nothing.
+        if (!gas().simulated(room)) return;
         if (gas().sample(room).fraction(Gas.OXYGEN) < LEAST_OXYGEN) {
             stop("air");
             return;

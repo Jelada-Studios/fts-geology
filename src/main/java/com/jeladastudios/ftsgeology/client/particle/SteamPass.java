@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client.particle;
 
 import com.jeladastudios.ftsgeology.config.ClientConfig;
@@ -60,6 +61,14 @@ public enum SteamPass {
         if (!(renderDistance > 0)) return 1.0f;
         float t = (fogEnd / renderDistance - CLOSED_IN) / (OPEN - CLOSED_IN);
         return !(t > 0) ? 0.0f : Math.min(t, 1.0f);
+    }
+
+    /** The thickness of the ash in the air, 0 to 1, at which nothing shows through it but what the fog shows. */
+    private static final double ASH_CLOSED = 0.8;
+
+    /** How much of the far fog is left to what is seen through ash in the air of a thickness, 0 to 1: all of it in clear air. */
+    public static float throughAsh(double thick) {
+        return (float) Math.max(0, Math.min(1, 1 - thick / ASH_CLOSED));
     }
 
     /**

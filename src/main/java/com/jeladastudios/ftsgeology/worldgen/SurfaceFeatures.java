@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -8,6 +9,7 @@ import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.tectonics.GeothermalSuitability;
 import com.jeladastudios.ftsgeology.tectonics.ThermalBiomes;
 import com.jeladastudios.ftsgeology.volcano.VolcanoBuilder;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -86,6 +88,13 @@ public final class SurfaceFeatures {
     }
 
     static int generateInChunk(ServerLevel level, LevelChunk chunk) {
+        int built = layInChunk(level, chunk);
+        // The snow round the warm ground this chunk now has (SNOW_BELTS): a pool's and an acid patch's own are done with them.
+        RetrogenHandler.part(chunk.getPos(), "snow round warm ground", () -> SnowBelt.chunk(level, chunk));
+        return built;
+    }
+
+    private static int layInChunk(ServerLevel level, LevelChunk chunk) {
         ChunkPos cp = chunk.getPos();
         // Mixed rather than the seed with the chunk position XORed in: the legacy generator's first number then
         // barely changed along z, so whole columns of chunks passed the spring roll together and springs stood in rows.
@@ -108,16 +117,17 @@ public final class SurfaceFeatures {
         // painting for any chunk generated since GeologySurfaceFeature existed.
         if (!RetrogenHandler.PAINT_CURRENT.contains(RetrogenHandler.keyOf(level, chunk))) {
             // Fumarole fields over geothermal ground.
-            HotspotSigns.generate(level, cp);
+            RetrogenHandler.part(cp, "fumaroles", () -> HotspotSigns.generate(level, cp));
             t = lap(1, t);
             // The basin floor the springs stand on.
-            GeothermalBasin.generate(level, cp);
-            com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.generate(level, cp);
+            RetrogenHandler.part(cp, "basin floor", () -> GeothermalBasin.generate(level, cp));
+            RetrogenHandler.part(cp, "hot crust", () -> com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.generate(level, cp));
             t = lap(2, t);
             // The soil each named rock weathers into; four probes and out over ordinary country.
-            SoilProfile.generate(level, cp);
+            RetrogenHandler.part(cp, "soil", () -> SoilProfile.generate(level, cp));
             lap(3, t);
-            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new com.jeladastudios.ftsgeology.api.GeologySurfacePaintedEvent(level, cp));
+            RetrogenHandler.part(cp, "painted event", () ->
+                    net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new com.jeladastudios.ftsgeology.api.GeologySurfacePaintedEvent(level, cp)));
         }
 
         // Features may read and write across chunk borders; from the tick queue, a forced load only
@@ -174,38 +184,54 @@ public final class SurfaceFeatures {
         double yellowstone = net.minecraft.world.level.Level.OVERWORLD.equals(level.dimension())
                 ? com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.thermal(centreX, centreZ) : 0;
         if (yellowstone > 0) springChance = Math.max(springChance, YELLOWSTONE_SPRINGS * yellowstone);
+        // So are the other geothermal fields (THERMAL_FIELDS): with the ground between them bare, this is where the springs are.
+        else if (floor > 0 && com.jeladastudios.ftsgeology.worldgen.relief.ThermalFields.on(centreX, centreZ)) {
+            springChance = Math.max(springChance, THERMAL_SPRINGS
+                    * com.jeladastudios.ftsgeology.worldgen.relief.ThermalFields.depth(centreX, centreZ));
+        }
         EXPECTED_SPRINGS.add(Math.min(1.0, springChance));
         // The water has to be there too: on a spring line the table reaches the surface and every spring can; the
         // deeper the dry ground above it, the fewer come up. Asked only once the dice have fallen for a spring: a
         // table reading costs a stack of generator columns, and under Terralith's terrain that was two fifths of
         // the server thread when every chunk asked.
         // A basin's giant pool, where its middle is in this chunk (GIANT_POOLS): before the chunk's own spring, its own dice.
-        GiantPools.tryChunk(level, cp);
-        yellowstoneSpots(level, cp, minY, chamberH, maxY, rng);
+        RetrogenHandler.part(cp, "giant pool", () -> GiantPools.tryChunk(level, cp));
+        RetrogenHandler.part(cp, "Yellowstone's named springs", () -> yellowstoneSpots(level, cp, minY, chamberH, maxY, rng));
+        double springDie = springChance;
+        RetrogenHandler.part(cp, "spring", () -> {
         if (!spaced()) {
-            if (rng.nextDouble() < springChance && waterAllows(level, centreX, centreZ, rng)) {
+            if (rng.nextDouble() < springDie && waterAllows(level, centreX, centreZ, rng)) {
                 if (yellowstone > 0) yellowstoneSpring(level, cp, rng);
                 else generateHotSpring(level, cp, rng);
             }
         } else {
             // SPRING_SPACING: the chunk's old dice are thrown as they were and let go, so the volcano's and the geyser's
             // rolls after them fall as before; the spring itself comes of the seed's dice and its neighbours' claims.
-            if (rng.nextDouble() < springChance && waterAllows(level, centreX, centreZ, rng)) {
+            if (rng.nextDouble() < springDie && waterAllows(level, centreX, centreZ, rng)) {
                 if (yellowstone > 0) yellowstoneDraws(cp, rng);
                 else hotSpringDraws(cp, rng);
             }
-            spacedSpring(level, cp, springChance, yellowstone > 0);
+            spacedSpring(level, cp, springDie, yellowstone > 0);
         }
+        });
         // A warm spring's travertine stair on a limestone or marble slope (TRAVERTINE_TERRACES): dice of its own, the
         // chunk's untouched.
-        TravertineTerraces.tryChunk(level, cp);
+        RetrogenHandler.part(cp, "travertine", () -> TravertineTerraces.tryChunk(level, cp));
         // Trees standing on the deposit die (DEAD_TREES): this chunk's own trunks, their crowns whole round them now.
-        DeadTrees.inChunk(level, chunk);
+        RetrogenHandler.part(cp, "dead trees", () -> DeadTrees.inChunk(level, chunk));
         t = lap(4, t);
         // Volcanoes are rare and only where magma is generated; VolcanoJob spreads the build over ticks.
+        // VOLC_FIELDS: the chunk's die is still thrown but builds nothing, so the draws generateVolcano made after it
+        // are skipped and the geyser dice below differ from revision 105 in chunks whose die passed; the small
+        // composite cone stands only at its cell's seeded slot, in the one chunk that holds the slot point. The slots are
+        // the relief world's (its arcs and rifts hold the basins they count); other world types keep the chunk's die.
+        boolean slots = com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
+                && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.VOLC_FIELDS);
         if (fit.volcano() > 0 && rng.nextDouble() < GeyserConfig.VOLCANO_SPAWN_CHANCE.get() * fit.volcano()) {
-            generateVolcano(level, cp, rng);
+            if (!slots) RetrogenHandler.part(cp, "volcano", () -> generateVolcano(level, cp, rng));
         }
+        if (slots) RetrogenHandler.part(cp, "volcano", () -> slotVolcano(level, cp));
         lap(5, t);
 
         // One candidate column per chunk keeps density low and cost bounded.
@@ -258,6 +284,14 @@ public final class SurfaceFeatures {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_FIELDS)
                 && BlockGeysers.mapSpread(level, corePos.getX(), corePos.getZ(),
                 com.jeladastudios.ftsgeology.eruption.GeyserCone.reach(magnitude) + CORED_SLOPE_PAST) > CORED_SLOPE_MOST) return 0;
+        // FITTED_SPRINGS: a smaller geyser where the ground is not level under a big one's cone, or none.
+        if (HotSpringSites.fitted()) {
+            magnitude = levelMagnitude(HotSpringSites.standing(level), corePos.getX(), corePos.getZ(), magnitude);
+            if (magnitude == 0) {
+                HotSpringSites.geyserRefused(corePos.getX(), corePos.getZ(), "a slope");
+                return 0;
+            }
+        }
         // SPRING_SPACING: not with its cone or its flat over a pool already standing there.
         if (spaced() && HotSpringSites.springBuiltNear(level, corePos.getX(), corePos.getZ(), geyserReach(magnitude) + 2,
                 com.jeladastudios.ftsgeology.eruption.GeyserCone.reach(magnitude), List.of())) {
@@ -276,6 +310,22 @@ public final class SurfaceFeatures {
      * (GEYSER_FIELDS).
      */
     static final int CORED_SLOPE_PAST = 4, CORED_SLOPE_MOST = 4;
+
+    /** The most the ground may rise and fall under a cored geyser's cone, blocks (FITTED_SPRINGS). */
+    static final int CORED_LEVEL_MOST = 2;
+
+    /**
+     * The magnitude a geyser may have here (FITTED_SPRINGS): as rolled where the ground is level under its whole cone, else
+     * the largest of a class below that has it so, or 0.
+     */
+    static int levelMagnitude(HotSpringSites.Ground ground, int x, int z, int magnitude) {
+        for (int m : new int[]{magnitude, 12, 7}) {
+            if (m > magnitude) continue;
+            int r = com.jeladastudios.ftsgeology.eruption.GeyserCone.reach(m) + 1;
+            if (HotSpringSites.rise(ground, x, z, r, CORED_LEVEL_MOST) <= CORED_LEVEL_MOST) return m;
+        }
+        return 0;
+    }
 
     /** The most of a natural geyser's footprint that may be ground not the land's own (GEYSER_SITING). */
     static final double FOREIGN_MOST = 0.2;
@@ -311,7 +361,7 @@ public final class SurfaceFeatures {
             for (int dz = -reach; dz <= reach; dz += 2) {
                 if (dx * dx + dz * dz > reach * reach) continue;
                 if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, x + dx, z + dz)) continue;
-                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                int g = StepClear.bareY(level, x + dx, z + dz);
                 if (g == Integer.MIN_VALUE) continue;
                 read++;
                 if (EruptionHandler.isPlayerPlaced(level.getBlockState(new BlockPos(x + dx, g, z + dz)))) foreign++;
@@ -533,28 +583,194 @@ public final class SurfaceFeatures {
     static void generateVolcano(ServerLevel level, ChunkPos cp, RandomSource rng) {
         int x = cp.getMinBlockX() + rng.nextInt(12) + 2;
         int z = cp.getMinBlockZ() + rng.nextInt(12) + 2;
+        volcanoAt(level, x, z, rng, 96, com.jeladastudios.ftsgeology.volcano.VolcanoActivity.ACTIVE);
+    }
+
+    /** How far a slotted small volcano keeps from a large one's mountain (VOLC_FIELDS). */
+    static final int SLOT_LARGE_MARGIN = 600;
+
+    /**
+     * A small composite volcano at its cell's seeded slot (VOLC_FIELDS, {@link com.jeladastudios.ftsgeology.volcano.CompositeSlots}):
+     * only in the chunk that holds the slot point, and only where the slot is used and its basin has room. The slot
+     * point is tried first, then up to three more points of the same chunk drawn from the slot's own dice, so a slot
+     * whose point falls in a stream or on a crater rim still gets its cone a few blocks off. The chunk's dice are not
+     * touched. The slot's die also says how alive its cone is ({@link com.jeladastudios.ftsgeology.volcano.CompositeSlots#activity}):
+     * about half its stratovolcanoes are dormant or extinct.
+     */
+    private static void slotVolcano(ServerLevel level, ChunkPos cp) {
+        // volcanoSpawnChance 0 still turns natural small volcanoes off, as it did when it was the chunk's die.
+        if (GeyserConfig.VOLCANO_SPAWN_CHANCE.get() <= 0) return;
+        long seed = level.getSeed();
+        int cx = com.jeladastudios.ftsgeology.volcano.CompositeSlots.cellOf(cp.getMinBlockX());
+        int cz = com.jeladastudios.ftsgeology.volcano.CompositeSlots.cellOf(cp.getMinBlockZ());
+        int[] at = com.jeladastudios.ftsgeology.volcano.CompositeSlots.slot(seed, cx, cz);
+        // Where rivers go round the volcanoes (CONE_RIVERS) a slot's cone is seated a little way off its point if a river
+        // is in its way: any chunk that near the point may be the one that holds it.
+        boolean seated = com.jeladastudios.ftsgeology.volcano.ConeGround.on();
+        int off = seated ? SEAT_RINGS * SEAT_STEP + 16 : 0;
+        if (Math.abs((at[0] >> 4) - cp.x) > off >> 4 || Math.abs((at[1] >> 4) - cp.z) > off >> 4) return;
+        com.jeladastudios.ftsgeology.volcano.CompositeSlots.Fit heat = GeyserConfig.TECTONIC_PLACEMENT.get()
+                ? (x, z) -> GeothermalSuitability.at(level, x, z).volcano()
+                : (x, z) -> 1.0;
+        if (seated) {
+            // The seat only for a slot in use, and the slots round it only in the one chunk that holds the seat.
+            if (!com.jeladastudios.ftsgeology.volcano.CompositeSlots.used(seed, cx, cz, heat)) return;
+            at = slotSeat(level, cx, cz);
+            if (at[0] >> 4 != cp.x || at[1] >> 4 != cp.z) return;
+        }
+        if (!com.jeladastudios.ftsgeology.volcano.CompositeSlots.kept(seed, cx, cz, heat)) return;
+        RandomSource own = RandomSource.create(com.jeladastudios.ftsgeology.volcano.CompositeSlots.rollSeed(seed, cx, cz));
+        com.jeladastudios.ftsgeology.volcano.VolcanoActivity activity =
+                com.jeladastudios.ftsgeology.volcano.CompositeSlots.activity(seed, cx, cz);
+        int px = Mth.clamp(at[0] - cp.getMinBlockX(), 2, 13), pz = Mth.clamp(at[1] - cp.getMinBlockZ(), 2, 13);
+        for (int i = 0; i < 4; i++) {
+            if (i > 0) {
+                px = own.nextInt(12) + 2;
+                pz = own.nextInt(12) + 2;
+            }
+            com.jeladastudios.ftsgeology.volcano.SmallVolcanoes.Cone cone =
+                    volcanoAt(level, cp.getMinBlockX() + px, cp.getMinBlockZ() + pz, own, SLOT_LARGE_MARGIN, activity);
+            if (cone != null) {
+                // What stands in the slot, for /geology find volcano: an extinct cone has no core to find it by.
+                com.jeladastudios.ftsgeology.volcano.SmallVolcanoes.record(level, cx, cz, cone);
+                return;
+            }
+        }
+        com.jeladastudios.ftsgeology.volcano.SmallVolcanoes.record(level, cx, cz,
+                com.jeladastudios.ftsgeology.volcano.SmallVolcanoes.Cone.none(at[0], at[1]));
+    }
+
+    /** How many rings round a slot's point a seat for its cone is looked for on, and how far apart they are, blocks. */
+    private static final int SEAT_RINGS = 4, SEAT_STEP = 32;
+    /** The seats worked out, by slot cell: many chunks near one ask, and the search reads the rivers wide. */
+    private static final java.util.Map<Long, int[]> SEATS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Forgets the seats: the server is stopping, and the next world may be another. */
+    public static void clearSeats() {
+        SEATS.clear();
+    }
+
+    /**
+     * Where the cone of a slot in use stands (CONE_RIVERS): the slot's point, or the nearest place round it where its foot
+     * keeps off the rivers and lakes; where none has room for the cone as rolled, the one with room for the largest, and
+     * the slot's point where there is room for none. Worked out from the seed, the plates and the river network alone, so
+     * it is the same whichever chunk asks first. A slot's points are far enough apart for two cones to keep apart still.
+     * Every place asked about lies within the river squares a chunk near the point waited for (RetrogenHandler).
+     */
+    public static int[] slotSeat(ServerLevel level, int cx, int cz) {
+        long seed = level.getSeed();
+        long key = ((long) cx << 32) ^ (cz & 0xFFFFFFFFL);
+        int[] known = SEATS.get(key);
+        if (known != null) return known;
+        int[] point = com.jeladastudios.ftsgeology.volcano.CompositeSlots.slot(seed, cx, cz), best = point;
+        com.jeladastudios.ftsgeology.volcano.VolcanoActivity activity =
+                com.jeladastudios.ftsgeology.volcano.CompositeSlots.activity(seed, cx, cz);
+        int most = -1;
+        long started = System.nanoTime();
+        search:
+        for (int ring = 0; ring <= SEAT_RINGS; ring++) {
+            for (int k = 0; k < (ring == 0 ? 1 : 8); k++) {
+                double a = Math.PI * 0.25 * k + ring * 0.39;
+                int x = point[0] + (int) Math.round(Math.cos(a) * ring * SEAT_STEP);
+                int z = point[1] + (int) Math.round(Math.sin(a) * ring * SEAT_STEP);
+                double g = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.heightAt(x, z);
+                if (ring > 0 && g <= level.getSeaLevel() + 3) continue;
+                int rolled = naturalMagnitude(level, x, z, RandomSource.create(
+                        com.jeladastudios.ftsgeology.volcano.CompositeSlots.rollSeed(seed, cx, cz)));
+                int fits = VolcanoBuilder.clearOfRivers(level, new BlockPos(x, (int) g, z), rolled, activity);
+                if (fits > most) {
+                    most = fits;
+                    best = new int[] {x, z};
+                }
+                if (fits == rolled) break search;
+            }
+        }
+        SEATS.put(key, best);
+        GeysersMod.LOGGER.debug("Small volcano slot {},{}: seat {},{}, magnitude {}, {} us", point[0], point[1], best[0], best[1], most,
+                (System.nanoTime() - started) / 1000);
+        return best;
+    }
+
+    /** The magnitude a small volcano is rolled at a place: a busy arc or rift builds big, a plume bigger, a quiet margin small. */
+    private static int naturalMagnitude(ServerLevel level, int x, int z, RandomSource rng) {
+        double stress = com.jeladastudios.ftsgeology.tectonics.TectonicMap.sampleCached(level, x, z).stress();
+        double plume = com.jeladastudios.ftsgeology.tectonics.HotspotMap.plumeStrength(level, x, z);
+        return Math.min(19, 8 + (int) Math.round(8 * stress) + rng.nextInt(4) + (int) Math.round(4 * plume));
+    }
+
+    /**
+     * For the cone survey: the slots in use whose point lies in a square and dry, how many of their cones, as rolled,
+     * would stand over a river or a lake at the slot's own point, and what becomes of those: seated a little way off,
+     * made smaller there, or left out. Not where the ground itself turns a cone down.
+     */
+    public static String slotRivers(ServerLevel level, int x, int z, int half) {
+        long seed = level.getSeed();
+        com.jeladastudios.ftsgeology.volcano.CompositeSlots.Fit heat = (a, b) -> GeothermalSuitability.at(level, a, b).volcano();
+        int dry = 0, over = 0, moved = 0, smaller = 0, none = 0;
+        StringBuilder where = new StringBuilder();
+        for (int cx = com.jeladastudios.ftsgeology.volcano.CompositeSlots.cellOf(x - half); cx <= com.jeladastudios.ftsgeology.volcano.CompositeSlots.cellOf(x + half); cx++) {
+            for (int cz = com.jeladastudios.ftsgeology.volcano.CompositeSlots.cellOf(z - half); cz <= com.jeladastudios.ftsgeology.volcano.CompositeSlots.cellOf(z + half); cz++) {
+                int[] at = com.jeladastudios.ftsgeology.volcano.CompositeSlots.slot(seed, cx, cz);
+                if (!com.jeladastudios.ftsgeology.volcano.CompositeSlots.kept(seed, cx, cz, heat)) continue;
+                double g = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.heightAt(at[0], at[1]);
+                if (g <= level.getSeaLevel() + 3 || com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(at[0], at[1]).within(0.0)) continue;
+                dry++;
+                long dice = com.jeladastudios.ftsgeology.volcano.CompositeSlots.rollSeed(seed, cx, cz);
+                var activity = com.jeladastudios.ftsgeology.volcano.CompositeSlots.activity(seed, cx, cz);
+                int rolled = naturalMagnitude(level, at[0], at[1], RandomSource.create(dice));
+                boolean clear = VolcanoBuilder.clearOfRivers(level, new BlockPos(at[0], (int) g, at[1]), rolled, activity) == rolled;
+                int[] seat = slotSeat(level, cx, cz);
+                int there = naturalMagnitude(level, seat[0], seat[1], RandomSource.create(dice));
+                int fits = VolcanoBuilder.clearOfRivers(level, new BlockPos(seat[0],
+                        (int) com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.heightAt(seat[0], seat[1]), seat[1]), there, activity);
+                if (!clear) over++;
+                if (!clear && fits < 0) none++;
+                else if (!clear && fits < there) smaller++;
+                else if (!clear) moved++;
+                where.append(' ').append(at[0]).append(',').append(at[1]).append(clear ? " clear" : " over water, seat " + seat[0] + "," + seat[1])
+                        .append(" m").append(rolled).append("->").append(fits).append(' ').append(activity).append(';');
+            }
+        }
+        return " slots in use on dry ground " + dry + ", cones as rolled over a river or lake " + over + ": seated off it " + moved
+                + ", smaller " + smaller + ", left out " + none + ":" + where;
+    }
+
+    /**
+     * A small volcano with its summit at this column, if the ground takes it. {@code largeMargin} is how far it keeps
+     * from a large volcano's mountain; {@code activity} what its slot rolled (a stratovolcano keeps it). The cone when
+     * it is started, else null.
+     */
+    private static com.jeladastudios.ftsgeology.volcano.SmallVolcanoes.Cone volcanoAt(
+            ServerLevel level, int x, int z, RandomSource rng, int largeMargin, com.jeladastudios.ftsgeology.volcano.VolcanoActivity activity) {
         // Real ground, not the tree canopy.
-        int summitY = TerrainProbe.groundY(level, x, z);
-        if (summitY == Integer.MIN_VALUE) return;
-        if (TerrainProbe.hasFluidAbove(level, x, z)) return;   // never in a lake or the sea
-        if (summitY <= level.getMinBuildHeight() + 20) return;
-        if ((ExplosionCraters.near(level, x, z, 24) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, x, z, 24)) || GiantPools.near(level, x, z, 24)) return;
+        int summitY = StepClear.bareY(level, x, z);
+        if (summitY == Integer.MIN_VALUE) return null;
+        if (TerrainProbe.hasFluidAbove(level, x, z)) return null;   // never in a lake or the sea
+        if (summitY <= level.getMinBuildHeight() + 20) return null;
+        if ((ExplosionCraters.near(level, x, z, 24) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, x, z, 24)) || GiantPools.near(level, x, z, 24)) return null;
         BlockPos summit = new BlockPos(x, summitY, z);
-        if (EruptionHandler.isPlayerPlaced(level.getBlockState(summit))) return;
+        if (EruptionHandler.isPlayerPlaced(level.getBlockState(summit))) return null;
 
         // Not on the flank of a large one; the field is pure arithmetic, so no record is needed.
-        if (com.jeladastudios.ftsgeology.volcano.VolcanoField.nearLarge(level, x, z, 96)) return;
+        if (com.jeladastudios.ftsgeology.volcano.VolcanoField.nearLarge(level, x, z, largeMargin)) return null;
 
         // The cone's size follows the heat under it: a busy arc or rift builds big, a plume bigger, a quiet
         // margin small.
-        double stress = com.jeladastudios.ftsgeology.tectonics.TectonicMap.sampleCached(level, x, z).stress();
-        double plume = com.jeladastudios.ftsgeology.tectonics.HotspotMap.plumeStrength(level, x, z);
-        int magnitude = Math.min(19, 8 + (int) Math.round(8 * stress) + rng.nextInt(4) + (int) Math.round(4 * plume));
+        int magnitude = naturalMagnitude(level, x, z, rng);
+        // Off the rivers with its whole foot, smaller if it has to be (CONE_RIVERS), not only with its middle.
+        if (com.jeladastudios.ftsgeology.volcano.ConeGround.on()) {
+            magnitude = VolcanoBuilder.clearOfRivers(level, summit, magnitude, activity);
+            if (magnitude < 0) return null;
+        }
         com.jeladastudios.ftsgeology.volcano.VolcanoSize size =
                 com.jeladastudios.ftsgeology.volcano.VolcanoSize.forMagnitude(magnitude);
-        if (VolcanoBuilder.buildNatural(level, summit, magnitude, size)) {
+        com.jeladastudios.ftsgeology.volcano.VolcanoType type = VolcanoBuilder.buildNatural(level, summit, magnitude, size, activity);
+        if (type != null) {
             GeysersMod.LOGGER.debug("Natural {} volcano (magnitude {}) placed at {}", size, magnitude, summit);
+            return new com.jeladastudios.ftsgeology.volcano.SmallVolcanoes.Cone(x, z, summitY, type,
+                    com.jeladastudios.ftsgeology.volcano.CompositeSlots.forType(activity, type), magnitude, true);
         }
+        return null;
     }
 
     /**
@@ -563,6 +779,8 @@ public final class SurfaceFeatures {
      */
     /** The chance of a hot spring, and of a cored geyser, a chunk has in the middle of a Yellowstone geyser basin. */
     static final double YELLOWSTONE_SPRINGS = 0.3, YELLOWSTONE_GEYSERS = 0.55;
+    /** The chance of a spring in a chunk of the middle of a geothermal field (THERMAL_FIELDS). */
+    static final double THERMAL_SPRINGS = 0.3;
     /** How many more springs are rolled where they are spaced (SPRING_SPACING), for those the spacing keeps out. */
     static final double SPACED_CHANCE = 1.5;
 
@@ -700,12 +918,16 @@ public final class SurfaceFeatures {
         int coneTop = Integer.MIN_VALUE;
         if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_PLATFORM)) {
-            GeyserPlatform.lay(level, core.getX(), core.getZ(), magnitude, allowPackedMud);
-            if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
-                    com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_CONE)) {
-                int base = TerrainProbe.groundY(level, core.getX(), core.getZ());
-                coneTop = com.jeladastudios.ftsgeology.eruption.GeyserCone.build(level, core.getX(), core.getZ(), base, magnitude, allowPackedMud);
-                if (coneTop != Integer.MIN_VALUE && coreBe != null) coreBe.setCone(base, coneTop - base);
+            // The half steps round it come back once flat and cone both stand.
+            try (com.jeladastudios.ftsgeology.worldgen.relief.LiftedSteps steps =
+                         com.jeladastudios.ftsgeology.worldgen.relief.LiftedSteps.open(level, false, core.getX(), core.getZ())) {
+                GeyserPlatform.lay(level, core.getX(), core.getZ(), magnitude, allowPackedMud);
+                if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                        com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_CONE)) {
+                    int base = StepClear.bareY(level, core.getX(), core.getZ());
+                    coneTop = com.jeladastudios.ftsgeology.eruption.GeyserCone.build(level, core.getX(), core.getZ(), base, magnitude, allowPackedMud);
+                    if (coneTop != Integer.MIN_VALUE && coreBe != null) coreBe.setCone(base, coneTop - base);
+                }
             }
         }
         int surfaceY = level.getHeight(Heightmap.Types.WORLD_SURFACE, core.getX(), core.getZ());
@@ -736,7 +958,7 @@ public final class SurfaceFeatures {
      */
     static int layPipe(ServerLevel level, BlockPos core, int chamberH, boolean cone) {
         int x = core.getX(), z = core.getZ();
-        int ground = TerrainProbe.groundY(level, x, z);
+        int ground = StepClear.bareY(level, x, z);
         int bottom = core.getY() + chamberH + 1;
         if (ground == Integer.MIN_VALUE || ground - 1 <= bottom + 4) return Integer.MIN_VALUE;
         int minX = (x & ~15) + 2, minZ = (z & ~15) + 2;

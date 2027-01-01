@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
@@ -6,6 +7,7 @@ import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.fluid.RiverWaterFluid;
 import com.jeladastudios.ftsgeology.hydrology.RiverNetwork;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
+import com.jeladastudios.ftsgeology.worldgen.relief.WaterFloor;
 import com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
@@ -111,6 +113,7 @@ public final class KarstCaves {
             }
         }
         placed += falls(level, at, x0, z0, tops);
+        if (WaterFloor.on()) placed += lakeFalls(level, at, x0, z0, tops);
         for (Length l : lengths) if (l.first()) placed += shaft(level, cp, at, l);
         return placed;
     }
@@ -195,6 +198,9 @@ public final class KarstCaves {
         return placed;
     }
 
+    /** How far a lake's water may stand over the way out laid from it for a swallow hole to be that lake's, in blocks. */
+    private static final int LAKE_LIP = 2;
+
     /** The swallow hole where the river sinks: a shaft from the river's water down to the cave's, the water falling down it. */
     private static int shaft(WorldGenLevel level, ChunkPos cp, BlockPos.MutableBlockPos at, Length l) {
         RiverNetwork.Point p = l.p();
@@ -205,7 +211,19 @@ public final class KarstCaves {
         if (x0 > x1 || z0 > z1) return 0;
         int w = (int) Math.floor(l.cave());
         int fy = w - Math.max(1, (int) Math.round(p.water() - p.bed()));
-        int wTop = (int) Math.floor(p.water());
+        int wTop = (int) Math.floor(p.water()), lip = wTop + LAKE_LIP;
+        // At a lake's end the hole takes the lake's water in from its top (WHOLE_WATERS): the way out was laid a block
+        // lower, and the lake stood over the hole as a face of still water. Only the lake it drains: another one, higher
+        // up the slope beside it, does not run into this hole.
+        if (WaterFloor.on()) {
+            for (int k = 0; k <= 8; k++) {
+                double turn = k * Math.PI / 4, out = k == 0 ? 0 : r + 1;
+                RiverNetwork.At a = RiverNetwork.at((int) Math.floor(p.x() + out * Math.cos(turn)), (int) Math.floor(p.z() + out * Math.sin(turn)));
+                if (a.distance() == Double.MAX_VALUE || !a.lake()) continue;
+                int lake = RiverNetwork.lakeTop(a.water());
+                if (lake <= lip) wTop = Math.max(wTop, lake);
+            }
+        }
         BlockState water = ModBlocks.RIVER_WATER.get().defaultBlockState()
                 .setValue(RiverWaterFluid.FLOW, RiverWaterFluid.wayOf(p.ex() - p.x(), p.ez() - p.z()));
         BlockState falling = water.setValue(LiquidBlock.LEVEL, 8);
@@ -257,6 +275,41 @@ public final class KarstCaves {
                         placed++;
                     }
                     FALLS.increment();
+                }
+            }
+        }
+        return placed;
+    }
+
+    /**
+     * Where a cave open to the sky, or its swallow hole's foot, passes the end of a lake that stands over it, the lake
+     * falls in over its lip (WHOLE_WATERS): its water stood there as an upright face over the cave's. Under a roof there
+     * is rock between the two, and nothing falls: the column has to be open all the way up to the lake's top.
+     */
+    private static int lakeFalls(WorldGenLevel level, BlockPos.MutableBlockPos at, int x0, int z0, int[] tops) {
+        int placed = 0;
+        int[][] sides = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int w = tops[dx + 16 * dz];
+                if (w == Integer.MIN_VALUE) continue;
+                for (int[] s : sides) {
+                    RiverNetwork.At a = RiverNetwork.at(x0 + dx + s[0], z0 + dz + s[1]);
+                    if (a.distance() == Double.MAX_VALUE || !a.lake()) continue;
+                    int lake = RiverNetwork.lakeTop(a.water());
+                    boolean open = true;
+                    for (int y = w + 1; open && y <= lake; y++) {
+                        BlockState b = level.getBlockState(at.set(x0 + dx, y, z0 + dz));
+                        open = b.isAir() || b.is(ModBlocks.RIVER_WATER.get());
+                    }
+                    if (!open) continue;
+                    BlockState falling = ModBlocks.RIVER_WATER.get().defaultBlockState().setValue(LiquidBlock.LEVEL, 8)
+                            .setValue(RiverWaterFluid.FLOW, RiverWaterFluid.wayOf(-s[0], -s[1]));
+                    for (int y = w + 1; y <= lake; y++) {
+                        if (!level.getBlockState(at.set(x0 + dx, y, z0 + dz)).isAir()) continue;
+                        level.setBlock(at, falling, FLAGS);
+                        placed++;
+                    }
                 }
             }
         }

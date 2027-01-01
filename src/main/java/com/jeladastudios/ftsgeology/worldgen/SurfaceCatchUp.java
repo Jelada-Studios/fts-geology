@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -64,7 +65,7 @@ public final class SurfaceCatchUp {
     /** Records only unfinished surfaces; a full queue leaves the usual visit-time fallback intact. */
     static void remember(ServerLevel level, RetrogenHandler.QueuedChunk q) {
         long key = q.pos().toLong();
-        if (q.deepOnly() || RetrogenHandler.PROCESSED.contains(level.dimension().location() + "@" + key)) return;
+        if (q.deepOnly() || RetrogenHandler.PROCESSED.contains(new RetrogenHandler.Key(level.dimension(), key))) return;
         Store data = store(level);
         if (data.pending.add(key)) data.setDirty();
         else if (!data.pending.contains(key) && !data.overflow) {
@@ -375,7 +376,7 @@ public final class SurfaceCatchUp {
             }
             if (!RetrogenHandler.areaLoaded(level, target.x - REACH, target.z - REACH, target.x + REACH, target.z + REACH)) return;
             var chunk = level.getChunkSource().getChunkNow(target.x, target.z);
-            String key = RetrogenHandler.keyOf(level, chunk);
+            RetrogenHandler.Key key = RetrogenHandler.keyOf(level, chunk);
             if (!RetrogenHandler.PROCESSED.contains(key)) {
                 // Deep work belongs to the normal incremental queue, which still runs under our window.
                 if (!RetrogenHandler.DEEP_CURRENT.contains(key)) return;
@@ -386,7 +387,8 @@ public final class SurfaceCatchUp {
                         target.getMiddleBlockX(), target.getMiddleBlockZ())) return;
                 if (System.nanoTime() >= deadline) return;
                 // The existing surface pass is indivisible. Never start a second one in this tick.
-                SurfaceFeatures.generateInChunk(level, chunk);
+                // By itself: one chunk that fails is done with, and the run goes on to the next.
+                RetrogenHandler.part(target, "last surface parts", () -> SurfaceFeatures.generateInChunk(level, chunk));
                 RetrogenHandler.PROCESSED.add(key);
                 chunk.setUnsaved(true);
             }
@@ -405,7 +407,15 @@ public final class SurfaceCatchUp {
             if (NOT_FULL.containsKey(k) && tick - NOT_FULL.get(k) < NOT_FULL_TICKS) return Boolean.FALSE;
             if (reading == null) reading = level.getChunkSource().chunkMap.read(pos);
             if (!reading.isDone()) return null;
-            Optional<CompoundTag> tag = reading.join();
+            Optional<CompoundTag> tag;
+            try {
+                tag = reading.join();
+            } catch (java.util.concurrent.CompletionException | java.util.concurrent.CancellationException e) {
+                // A damaged chunk: what waits beside it is passed over, and the run goes on. It used to end here, at the
+                // same chunk each time.
+                GeysersMod.LOGGER.warn("Surface catch-up cannot read chunk {} of {}: {}", pos, level.dimension().location(), e.toString());
+                tag = Optional.empty();
+            }
             reading = null;
             boolean is = tag.isPresent() && "minecraft:full".equals(tag.get().getString("Status"));
             if (is) {

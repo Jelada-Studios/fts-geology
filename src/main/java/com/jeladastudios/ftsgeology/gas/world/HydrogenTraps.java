@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas.world;
 
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
@@ -103,7 +104,7 @@ public final class HydrogenTraps {
                 BlockPos mid = null;
                 for (int y = top; y >= top - t.thick() && mid == null; y--) {
                     BlockPos q = new BlockPos(t.x(), y, t.z());
-                    if (level.hasChunkAt(q)) {
+                    if (com.jeladastudios.ftsgeology.util.Loaded.at(level, q)) {
                         if (host(level.getBlockState(q))) mid = q;
                     } else if (com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) {
                         // Not made yet: the rock the land's column puts there.

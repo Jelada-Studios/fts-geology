@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.relief;
 
 import com.jeladastudios.ftsgeology.tectonics.GeologyParams;
@@ -57,7 +58,7 @@ public final class ReliefLandmarks {
     /** Whether a named mountain can stand here: in a range, at a height its crop can be stood on. */
     public static boolean suits(long seed, GeologyParams p, int which, int x, int z) {
         double[][] s = SCRATCH.get();
-        double m = ReliefGround.metres(seed, p, x, z, s[0], s[1], false);
+        double m = ReliefGround.metresStraight(seed, p, x, z, s[0], s[1]);
         double range = s[1][ReliefGround.LOWMTN] + s[1][ReliefGround.MTN];
         if (m < 200.0 || range < WANT_RANGE) return false;
         // The two great ones only in a range's high core: put in its lower country, K2 stood up out of rolling hills.
@@ -102,8 +103,8 @@ public final class ReliefLandmarks {
         double coreRound = 0;
         for (int i = 0; i < 8; i++) {
             double a = Math.PI * 2 * i / 8;
-            ReliefGround.metres(seed, p, (int) Math.round(x + Math.cos(a) * reach), (int) Math.round(z + Math.sin(a) * reach),
-                    s[0], s[1], false);
+            ReliefGround.metresStraight(seed, p, (int) Math.round(x + Math.cos(a) * reach), (int) Math.round(z + Math.sin(a) * reach),
+                    s[0], s[1]);
             if (s[1][ReliefGround.LOWMTN] + s[1][ReliefGround.MTN] < ROUND_RANGE) return false;
             coreRound += s[1][ReliefGround.MTN] / 8;
         }
@@ -126,7 +127,7 @@ public final class ReliefLandmarks {
         for (double u = -along; u <= along; u += RIFT_LOOK) {
             for (double v = -across; v <= across; v += RIFT_LOOK) {
                 int px = (int) Math.round(x + u * c - v * sn), pz = (int) Math.round(z + u * sn + v * c);
-                ReliefGround.metres(seed, p, px, pz, s[0], s[1], false);
+                ReliefGround.metresStraight(seed, p, px, pz, s[0], s[1]);
                 if (s[0][LargeForm.GRABEN] > 0.15) return true;
             }
         }
@@ -182,7 +183,8 @@ public final class ReliefLandmarks {
             for (int i = 0; i < n; i++) {
                 double a = Math.PI * 2 * i / n, u = Math.cos(a) * ha * RING, v = Math.sin(a) * hc * RING;
                 int px = (int) Math.round(site.x() + u * c - v * sn), pz = (int) Math.round(site.z() + u * sn + v * c);
-                sum += (ReliefGround.plainAt(px, pz) - ReliefGround.SEA) * ReliefGround.METRES_PER_BLOCK;
+                // With every plain as it was filled: kept for the first who asks, a river's lattice or a tile alike.
+                sum += (FillEdges.straight(() -> ReliefGround.plainAt(px, pz)) - ReliefGround.SEA) * ReliefGround.METRES_PER_BLOCK;
             }
             double floor = sum / n;
             // Stretched for its own summit to stand at its height (the thirty metre crops, round 186): measured against

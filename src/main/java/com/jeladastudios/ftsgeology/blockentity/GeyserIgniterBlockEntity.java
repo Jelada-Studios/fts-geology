@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.blockentity;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -66,7 +67,10 @@ public class GeyserIgniterBlockEntity extends BlockEntity {
         boolean placed = SurfaceFeatures.forcePlace(level, corePos, magnitude, level.random);
 
         // Consume the igniter and mark the moment with a hiss.
+        // Given back where nothing came of it.
+        net.minecraft.world.level.block.Block igniter = level.getBlockState(pos).getBlock();
         level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+        if (!placed) net.minecraft.world.level.block.Block.popResource(level, pos, new net.minecraft.world.item.ItemStack(igniter));
         level.playSound(null, pos, SoundEvents.LAVA_EXTINGUISH, SoundSource.BLOCKS, 1.2f, 0.7f);
         if (placed) {
             level.sendParticles(ParticleTypes.EXPLOSION,

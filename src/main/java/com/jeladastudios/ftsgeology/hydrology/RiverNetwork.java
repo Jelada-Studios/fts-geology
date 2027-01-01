@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import com.jeladastudios.ftsgeology.util.ColumnCache;
@@ -5,6 +6,7 @@ import com.jeladastudios.ftsgeology.util.ColumnCache;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -50,7 +52,7 @@ public final class RiverNetwork {
     private static final double CAPTURE = 4.0;
     private static final int CAPTURE_LEAST = 2 * AREA_MIN;
     /** Sea level. */
-    private static final int SEA = 63;
+    static final int SEA = 63;
     /**
      * How far under sea level the ground has to lie for the network to call it the sea. The ocean fills to the block
      * under sea level, so ground whose top block is that block or the one over it is dry: a beach. Counted as sea, a
@@ -77,7 +79,12 @@ public final class RiverNetwork {
      */
     public record Point(float x, float z, float ex, float ez, float water, float waterEnd,
                         float bed, float bedEnd, float halfWidth, float fromHead, float cut, float cutEnd, byte kind,
-                        byte under, long node) {
+                        byte under, long node, Shape shape) {
+        public Point(float x, float z, float ex, float ez, float water, float waterEnd, float bed, float bedEnd,
+                     float halfWidth, float fromHead, float cut, float cutEnd, byte kind, byte under, long node) {
+            this(x, z, ex, ez, water, waterEnd, bed, bedEnd, halfWidth, fromHead, cut, cutEnd, kind, under, node, null);
+        }
+
         public boolean lake() {
             return kind == RiverPieces.LAKE;
         }
@@ -97,11 +104,42 @@ public final class RiverNetwork {
         }
 
         public Point withUnder(byte under) {
-            return new Point(x, z, ex, ez, water, waterEnd, bed, bedEnd, halfWidth, fromHead, cut, cutEnd, kind, under, node);
+            return new Point(x, z, ex, ez, water, waterEnd, bed, bedEnd, halfWidth, fromHead, cut, cutEnd, kind, under, node, shape);
+        }
+
+        /** The same length with its water no lower than {@code level}, and its bed as far under it as it was. */
+        public Point withLeast(float level) {
+            if (water >= level && waterEnd >= level) return this;
+            float up = Math.max(0, level - water), upEnd = Math.max(0, level - waterEnd);
+            return new Point(x, z, ex, ez, water + up, waterEnd + upEnd, bed + up, bedEnd + upEnd, halfWidth, fromHead, cut, cutEnd,
+                    kind, under, node, shape);
+        }
+
+        /** The part of this length from {@code a} to {@code b} of the way along it, laid between the two places given. */
+        Point part(float a, float b, float x, float z, float ex, float ez) {
+            return new Point(x, z, ex, ez,
+                    water + (waterEnd - water) * a, water + (waterEnd - water) * b, bed + (bedEnd - bed) * a, bed + (bedEnd - bed) * b,
+                    halfWidth, fromHead, cut + (cutEnd - cut) * a, cut + (cutEnd - cut) * b, kind, under, node,
+                    shape == null ? null : new Shape(shape.at(a), shape.at(b)));
+        }
+
+        public Point withHalf(float half) {
+            return new Point(x, z, ex, ez, water, waterEnd, bed, bedEnd, half, fromHead, cut, cutEnd, kind, under, node, shape);
         }
 
         public Point withNode(long node) {
-            return new Point(x, z, ex, ez, water, waterEnd, bed, bedEnd, halfWidth, fromHead, cut, cutEnd, kind, under, node);
+            return new Point(x, z, ex, ez, water, waterEnd, bed, bedEnd, halfWidth, fromHead, cut, cutEnd, kind, under, node, shape);
+        }
+    }
+
+    /**
+     * What a bent river's channel is at either end of a length (LOOSE_RIVERS): how it turns there, how wide it runs over
+     * what the network laid, and the islets, bars and gravel in it ({@link RiverBed.Bed}).
+     */
+    record Shape(RiverBed.Bed from, RiverBed.Bed to) {
+        /** The channel {@code t} of the way along the length. */
+        RiverBed.Bed at(double t) {
+            return from.toward(to, (float) t);
         }
     }
 
@@ -121,8 +159,69 @@ public final class RiverNetwork {
     private static volatile boolean shallowBeds;
     /** LAKE_SHELVES: a lake's floor shelves in from its shore (LakeShelf); the relief world, read once as it opens. */
     private static volatile boolean shelves;
+    /** CREEK_MOUTHS: a creek runs out over a lake's shelf and digs no trench in it; the relief world only. */
+    private static volatile boolean creekMouths;
+    /** WIDE_MOUTHS: a wider river's bed comes up to the lake's floor and ends in no pit in it; the relief world only. */
+    private static volatile boolean wideMouths;
+    /** RIVER_BANKS: a river's dry bank lies back from the water to the valley floor (BankProfile); read once as it opens. */
+    private static volatile boolean banked;
+    /**
+     * RIVER_REACHES: a river's width wanders along its course (ReachWidth), its bank's lip and width with it, and the
+     * guard holds a bank up for its own river's water near that water only; read once as the world opens.
+     */
+    private static volatile boolean reaches;
+    /**
+     * RIVER_JOINS: near another river the share of the bank the fade toward it takes is laid as a bank both rivers share
+     * (BankProfile); read once as the world opens.
+     */
+    private static volatile boolean joinBanks;
+    /**
+     * RIVER_FALLS: beside a river fall's lip the water is the nearest length's, a sharp step, and the level piece above the
+     * lip holds the banks either side up to its water; read once as the world opens.
+     */
+    private static volatile boolean sharpFalls;
+    /**
+     * RIVER_LIPS: a bank's own guard lets its river's linked lengths go at any slope, and lets go water across the river
+     * that reaches the bank only through it (BankProfile.shielded).
+     */
+    private static volatile boolean heldLips;
+    /** LOOSE_RIVERS: rivers run in bends, their channels with islets, bars and stones; read once as the world opens. */
+    private static volatile boolean looseBeds;
+    /** OXBOWS: a gentle, winding river has left a bend here and there beside it (Oxbow); read once as the world opens. */
+    private static volatile boolean oxbows;
+    /**
+     * LEVEL_BEDS: a bed's height is told in very fine steps (BedProfile.settled), so a level bed is one height in
+     * every column of it and comes out as one block; read once as the world opens.
+     */
+    private static volatile boolean levelBeds;
+    /**
+     * MEETING_BEDS: a river's bed and a lake's run into each other, and a river's sides slope under its water
+     * (MeetingBeds); the relief world, read once as it opens.
+     */
+    private static volatile boolean meetingBeds;
+
+    /**
+     * MEETING_BEDS: the floor of a river's column for a reader that has only its flat bed and its water, as the far view
+     * between its samples: {@code floor} there, raised to the slope the bed has {@code in} blocks in from the water's edge
+     * of a channel {@code wet} blocks from its middle to that edge. As it is where beds do not meet.
+     */
+    public static double metFloor(double floor, double water, double in, double wet) {
+        return bedsMeet() ? Math.max(floor, water - MeetingBeds.sloped(water - floor, in, wet)) : floor;
+    }
+
+    /** Whether this world's river beds slope up to their banks and into its lakes (MEETING_BEDS): for the far view. */
+    public static boolean bedsMeet() {
+        return meetingBeds;
+    }
+
+    /** RIVER_FALLS: how far past a river fall's piece's own edge a column takes the nearest length's water, blocks (times the world's width). */
+    static final double FALL_SHARP = 4.0;
     /** What lies on a river's bed ({@link At#bedKind}): its own sediment, a bend's point bar, a torrent's rock. */
     public static final byte BED_PLAIN = BedProfile.PLAIN, BED_BAR = BedProfile.BAR, BED_ROCK = BedProfile.ROCK;
+    /** Of a low river (LEVEL_BEDS): sand with gravel in it, and the mud of slack water. */
+    public static final byte BED_GRAVELLY = BedProfile.GRAVELLY, BED_STILL = BedProfile.STILL;
+    /** The bed of a bend left behind (OXBOWS): the mud and clay that settle in still water. */
+    public static final byte BED_SILT = 3;
     /** What an index square holds: the lengths that start in it, and the lakes that reach it. */
     static final class Square {
         private final Point[] points;
@@ -134,10 +233,13 @@ public final class RiverNetwork {
          * time. Read through the cells, the same lengths are kept in the same order, so every sum comes out the same.
          */
         private volatile Near near;
+        /** The bend the square's river has left (OXBOWS), or null: nearly always. */
+        private final Oxbow oxbow;
 
-        Square(Point[] points, RiverPieces.LakeMask[] lakes) {
+        Square(Point[] points, RiverPieces.LakeMask[] lakes, Oxbow oxbow) {
             this.points = points;
             this.lakes = lakes;
+            this.oxbow = oxbow;
         }
 
         Point[] points() {
@@ -148,30 +250,39 @@ public final class RiverNetwork {
             return lakes;
         }
 
-        /** The lengths whose start may be within {@code far} of a column, in order; null where the grid does not reach. */
-        int[] near(int bx, int bz, int x, int z, double far) {
+        /**
+         * The lengths whose start may be within {@code far} of a column, in order; null where the grid does not reach.
+         * With {@code close} only those of them that may come within {@code reach} of it.
+         */
+        int[] near(int bx, int bz, int x, int z, double reach, double far, boolean close) {
             Near n = near;
-            if (n == null || n.far != far) near = n = new Near(points, bx, bz, far);
-            return n.at(x, z);
+            if (n == null || n.far != far || n.reach != reach) near = n = new Near(points, bx, bz, reach, far);
+            return n.at(x, z, close);
         }
     }
 
     /** See {@link Square#near}: the grid, a cell {@link #NEAR_CELL} blocks across, out to a column's reach past the square. */
     private static final class Near {
-        final double far;
+        final double reach, far;
         private final int x0, z0, cells;
-        private final int[][] lists;
+        /** By cell, every length whose start is near it, and those of them that reach near it ({@link Square#near}). */
+        private final int[][] lists, close;
 
-        Near(Point[] points, int bx, int bz, double far) {
+        Near(Point[] points, int bx, int bz, double reach, double far) {
+            this.reach = reach;
             this.far = far;
             int pad = (int) Math.ceil(far) + NEAR_CELL;
             x0 = bx * BLOCK - pad;
             z0 = bz * BLOCK - pad;
             cells = (BLOCK + 2 * pad + NEAR_CELL - 1) / NEAR_CELL;
-            it.unimi.dsi.fastutil.ints.IntArrayList[] build = new it.unimi.dsi.fastutil.ints.IntArrayList[cells * cells];
+            it.unimi.dsi.fastutil.ints.IntArrayList[] build = new it.unimi.dsi.fastutil.ints.IntArrayList[cells * cells],
+                    reaching = new it.unimi.dsi.fastutil.ints.IntArrayList[cells * cells];
             // A block more than the reach, so a start a hair outside it is passed over by the read anyway.
             double r = far + 1.0;
+            // As far as a length may be from the middle of a cell and still within reach of one of its corners.
+            double most = reach + 1.0 + NEAR_CELL * Math.sqrt(0.5);
             for (int i = 0; i < points.length; i++) {
+                double ax = points[i].ex - points[i].x, az = points[i].ez - points[i].z, len2 = ax * ax + az * az;
                 double px = points[i].x, pz = points[i].z;
                 int i0 = Math.max(0, (int) Math.floor((px - r - x0) / NEAR_CELL)), i1 = Math.min(cells - 1, (int) Math.floor((px + r - x0) / NEAR_CELL));
                 int j0 = Math.max(0, (int) Math.floor((pz - r - z0) / NEAR_CELL)), j1 = Math.min(cells - 1, (int) Math.floor((pz + r - z0) / NEAR_CELL));
@@ -183,29 +294,43 @@ public final class RiverNetwork {
                         int k = ci * cells + cj;
                         if (build[k] == null) build[k] = new it.unimi.dsi.fastutil.ints.IntArrayList(4);
                         build[k].add(i);
+                        double mx = cx0 + NEAR_CELL * 0.5 - px, mz = cz0 + NEAR_CELL * 0.5 - pz;
+                        double t = len2 < 1e-9 ? 0.0 : Math.max(0.0, Math.min(1.0, (mx * ax + mz * az) / len2));
+                        mx -= ax * t;
+                        mz -= az * t;
+                        if (mx * mx + mz * mz > most * most) continue;
+                        if (reaching[k] == null) reaching[k] = new it.unimi.dsi.fastutil.ints.IntArrayList(4);
+                        reaching[k].add(i);
                     }
                 }
             }
             lists = new int[cells * cells][];
-            for (int k = 0; k < lists.length; k++) lists[k] = build[k] == null ? NO_POINTS : build[k].toIntArray();
+            close = new int[cells * cells][];
+            for (int k = 0; k < lists.length; k++) {
+                lists[k] = build[k] == null ? NO_POINTS : build[k].toIntArray();
+                close[k] = reaching[k] == null ? NO_POINTS
+                        : reaching[k].size() == lists[k].length ? lists[k] : reaching[k].toIntArray();
+            }
         }
 
-        int[] at(int x, int z) {
+        int[] at(int x, int z, boolean close) {
             int u = Math.floorDiv(x - x0, NEAR_CELL), v = Math.floorDiv(z - z0, NEAR_CELL);
             if (u < 0 || v < 0 || u >= cells || v >= cells) return null;
-            return lists[u * cells + v];
+            return (close ? this.close : lists)[u * cells + v];
         }
     }
 
     private static final int NEAR_CELL = 32;
     private static final int[] NO_POINTS = new int[0];
 
-    private static final Square EMPTY = new Square(new Point[0], new RiverPieces.LakeMask[0]);
+    private static final Square EMPTY = new Square(new Point[0], new RiverPieces.LakeMask[0], null);
     /** Set while a search sweeps far and wide: only squares already worked out are read, none is built for it. */
     private static final ThreadLocal<Boolean> BUILT_ONLY = ThreadLocal.withInitial(() -> Boolean.FALSE);
     private static final ColumnCache<Square> INDEX = new ColumnCache<>(12);
+    /** Raised as a world's rivers are opened or let go: a square begun for the one before is not kept as the next one's. */
+    private static volatile int generation;
     /** A square being worked out, so a second thread that asks for it waits for the first instead of repeating it. */
-    private static final ConcurrentHashMap<Long, CompletableFuture<Square>> BUILDING = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Long, Pending> BUILDING = new ConcurrentHashMap<>();
     /** Squares worked out, the time they took and the longest one, for the log line. */
     private static final java.util.concurrent.atomic.LongAdder SQUARES = new java.util.concurrent.atomic.LongAdder(),
             SQUARE_NANOS = new java.util.concurrent.atomic.LongAdder();
@@ -219,7 +344,10 @@ public final class RiverNetwork {
         DrainageLattice l = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
                 ? new DrainageLattice(g, seed, CELL * h, SEA - SHORE, MAX_POPS, AREA_CAP, 0.0, CAPTURE, CAPTURE_LEAST)
                 : new DrainageLattice(g, seed, CELL * h, SEA - SHORE, MAX_POPS, AREA_CAP);
+        if (seaMouths()) l.ponds();
+        generation++;
         INDEX.clear();
+        columns = new ColumnCache<>(16);
         RiverFlow.clear();
         horizontal = h;
         // From SMALL_STREAMS on the relief world draws streams from half the catchment: its belts had a quarter fewer
@@ -240,24 +368,91 @@ public final class RiverNetwork {
         shelves = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
                 && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LAKE_SHELVES);
+        heldShores = shelves && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.HELD_SHORES);
+        creekMouths = shelves && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CREEK_MOUTHS);
+        wideMouths = creekMouths && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.WIDE_MOUTHS);
+        banked = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
+                && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIVER_BANKS);
+        // RIVER_REACHES: banked already holds the relief world, so the tall world never has it.
+        reaches = banked && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIVER_REACHES);
+        // RIVER_JOINS: reaches already holds the relief world.
+        joinBanks = reaches && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIVER_JOINS);
+        // RIVER_FALLS: joinBanks already holds the relief world.
+        sharpFalls = joinBanks && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIVER_FALLS);
+        // RIVER_LIPS: sharpFalls already holds the relief world.
+        heldLips = sharpFalls && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.RIVER_LIPS);
+        // LOOSE_RIVERS: heldLips already holds the relief world.
+        looseBeds = BankProfile.loose = heldLips && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LOOSE_RIVERS);
+        // OXBOWS: looseBeds already holds the relief world. Not where another mod draws the streams.
+        oxbows = looseBeds && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.OXBOWS);
+        levelBeds = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.LEVEL_BEDS);
+        // MEETING_BEDS: by the relief world's shelves and river shapes, which looseBeds and shelves already hold to it.
+        meetingBeds = looseBeds && shelves && levelBeds && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.MEETING_BEDS);
         ground = g;
         lattice = l;
     }
 
+    /** SEA_MOUTHS: rivers run on through a pond under the sea's level to the sea itself; the relief world only. */
+    private static boolean seaMouths() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief()
+                && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.SEA_MOUTHS);
+    }
+
     public static void clear() {
         lattice = null;
+        levelBeds = false;
         profiled = false;
         designEase = false;
         shallowBeds = false;
         shelves = false;
+        creekMouths = false;
+        wideMouths = false;
+        banked = false;
+        reaches = false;
+        joinBanks = false;
+        sharpFalls = false;
+        heldLips = false;
+        looseBeds = BankProfile.loose = false;
+        oxbows = false;
         pieces = null;
+        generation++;
         INDEX.clear();
+        columns = new ColumnCache<>(16);
         RiverFlow.clear();
         BUILDING.clear();
     }
 
     public static boolean ready() {
-        return lattice != null;
+        return lattice != null && !HIDDEN.get()[0];
+    }
+
+    /** Set on a thread that works out what the rivers are traced on (a large volcano's site): it finds no river anywhere. */
+    private static final ThreadLocal<boolean[]> HIDDEN = ThreadLocal.withInitial(() -> new boolean[1]);
+
+    /** Hides the rivers from this thread, or shows them again; what it was. See {@code GeologyBiomeSource.withoutRivers}. */
+    public static boolean hide(boolean on) {
+        boolean[] h = HIDDEN.get();
+        boolean was = h[0];
+        h[0] = on;
+        return was;
+    }
+
+    /** Whether the rivers are hidden from this thread ({@link #hide}). */
+    public static boolean hidden() {
+        return HIDDEN.get()[0];
     }
 
     /** The lattice and the drawing over it, for the flow worked out on them ({@link RiverFlow}); null before a server. */
@@ -355,6 +550,107 @@ public final class RiverNetwork {
         return lake;
     }
 
+    /** A length of river, by its node and where it starts, and a level of its water. */
+    record Level(long node, long joint, int level) {}
+
+    /**
+     * A stretch of river at one level, from the steps above it to the step below: the drawn lake it stands level with, or
+     * null, and one place on it, the same whichever column asks.
+     */
+    record Stretch(RiverPieces.LakeMask lake, int x, int z) {}
+
+    /** The most lengths of river gone over for one stretch. */
+    private static final int STRETCH_MOST = 400;
+
+    /**
+     * The stretch of level water a river's column is of. Whatever takes the river down a block takes the whole stretch, so
+     * that the block between it and the next always falls at a step the river has of its own, not across level water. The
+     * stretch above a lake and the one out of it are the lake's own water as far as their level goes: where the lake stays
+     * and the rivers go down, or the other way round, they go with the lake. Null where no river stands so.
+     *
+     * <p>Followed length by length, through the rivers that join it level, by the network alone: the same answer from every
+     * column of it, from every chunk and after a restart. {@code found} keeps the answers for the lengths gone over.</p>
+     */
+    static Stretch stretch(int x, int z, int level, Map<Level, Stretch> found) {
+        if (lattice == null) return null;
+        double best = Double.MAX_VALUE;
+        Point from = null;
+        for (Point p : block(Math.floorDiv(x, BLOCK), Math.floorDiv(z, BLOCK)).points()) {
+            if (!stands(p, level)) continue;
+            double d = off(p, x, z);
+            if (d < best) {
+                best = d;
+                from = p;
+            }
+        }
+        if (from == null || best > reach()) return null;
+        Stretch s = found.get(key(from, level));
+        return s != null ? s : follow(from, level, found);
+    }
+
+    /** Whether some of a length of river stands at a level. */
+    private static boolean stands(Point p, int level) {
+        return !p.lake() && !p.sunk() && Math.floor(p.waterEnd) <= level && level <= Math.floor(p.water);
+    }
+
+    private static Level key(Point p, int level) {
+        return new Level(p.node, joint(p.x, p.z), level);
+    }
+
+    /** How far a place lies off a length's middle line. */
+    private static double off(Point p, double x, double z) {
+        double ax = p.ex - p.x, az = p.ez - p.z, len2 = ax * ax + az * az;
+        double t = len2 < 1e-9 ? 0.0 : Math.max(0.0, Math.min(1.0, ((x - p.x) * ax + (z - p.z) * az) / len2));
+        return Math.hypot(p.x + ax * t - x, p.z + az * t - z);
+    }
+
+    /** Goes over the stretch at {@code level} that a length is of, and keeps the answer for every length of it. */
+    private static Stretch follow(Point from, int level, Map<Level, Stretch> found) {
+        RiverPieces.LakeMask lake = null;
+        Map<Level, Point> seen = new java.util.LinkedHashMap<>();
+        java.util.ArrayDeque<Point> open = new java.util.ArrayDeque<>();
+        open.add(from);
+        seen.put(key(from, level), from);
+        Point one = from;
+        while (!open.isEmpty()) {
+            Point p = open.poll();
+            // One place for the whole of it: the length that starts furthest west, then north.
+            if (p.x < one.x || p.x == one.x && p.z < one.z) one = p;
+            for (int end = 0; end < 2; end++) {
+                float jx = end == 0 ? p.x : p.ex, jz = end == 0 ? p.z : p.ez;
+                RiverPieces.LakeMask in = levelLake(jx, jz, end == 0 ? p.water : p.waterEnd, level);
+                // The greater of two lakes on one stretch.
+                if (in != null && (lake == null || in.area() > lake.area() || in.area() == lake.area() && in.owner < lake.owner)) lake = in;
+                for (Point q : block(Math.floorDiv((int) Math.floor(jx), BLOCK), Math.floorDiv((int) Math.floor(jz), BLOCK)).points()) {
+                    if (seen.size() >= STRETCH_MOST) break;
+                    if (!stands(q, level) || seen.containsKey(key(q, level)) || !(meets(p, q, level) || meets(q, p, level))) continue;
+                    seen.put(key(q, level), q);
+                    open.add(q);
+                }
+            }
+        }
+        Stretch s = new Stretch(lake, (int) Math.floor(one.x), (int) Math.floor(one.z));
+        for (Level k : seen.keySet()) found.put(k, s);
+        return s;
+    }
+
+    /** The drawn lake one end of a length lies in, where both stand at {@code level}; null otherwise. */
+    private static RiverPieces.LakeMask levelLake(float x, float z, float water, int level) {
+        if (Math.floor(water) != level) return null;
+        RiverPieces.LakeMask in = lakeAt((int) Math.floor(x), (int) Math.floor(z));
+        return in != null && (int) Math.floor(in.water) == level ? in : null;
+    }
+
+    /**
+     * Whether a length starts or ends at {@code level} in the channel of another: end to end, or coming in at its side. Not
+     * inside a lake, whose far rivers are not this one.
+     */
+    private static boolean meets(Point p, Point other, int level) {
+        double wide = Math.max(0.1, other.halfWidth);
+        return Math.floor(p.water) == level && off(other, p.x, p.z) <= wide && levelLake(p.x, p.z, p.water, level) == null
+                || Math.floor(p.waterEnd) == level && off(other, p.ex, p.ez) <= wide && levelLake(p.ex, p.ez, p.waterEnd, level) == null;
+    }
+
     /**
      * Whether a drawn lake's water lies at a column or within {@code margin} blocks of it, read at the column and at
      * eight points round it: for a rift's crack, which keeps off the lakes as it does off the channels.
@@ -365,6 +661,81 @@ public final class RiverNetwork {
         return lakeAt(x, z) != null || lakeAt(x + margin, z) != null || lakeAt(x - margin, z) != null
                 || lakeAt(x, z + margin) != null || lakeAt(x, z - margin) != null || lakeAt(x + d, z + d) != null
                 || lakeAt(x + d, z - d) != null || lakeAt(x - d, z + d) != null || lakeAt(x - d, z - d) != null;
+    }
+
+    /**
+     * A drawn lake as the biomes see it (LAKE_BIOMES): which lake ({@code owner}, the lattice node it is filled from),
+     * its water's level, the surface its grid points under the water cover, blocks squared, the point under its water
+     * nearest their middle, and whether it is held under its brim with no way out (an arid basin's lake, a salt lake).
+     * The same object for a lake whoever asks, and the same answer in any order: the lake's own drawing, worked out
+     * once.
+     */
+    public record LakeView(long owner, double water, double area, int x, int z, boolean held) {}
+
+    /** {@link #lakeViewAt}'s answer where a square could not be waited for: not known yet, which is not "no lake". */
+    public static final LakeView UNSURE = new LakeView(Long.MIN_VALUE, Double.NaN, 0, 0, 0, false);
+
+    /**
+     * The drawn lake whose water covers a column (the one {@link #at} calls the column's), or null; {@link #UNSURE} where
+     * the square was not worked out and this thread could not wait for it (the server's), so a caller keeps nothing.
+     */
+    public static LakeView lakeViewAt(int x, int z) {
+        RiverPieces pc = pieces;
+        if (lattice == null || pc == null) return null;
+        boolean[] short_ = SHORT.get();
+        boolean was = short_[0];
+        short_[0] = false;
+        try {
+            RiverPieces.LakeMask m = lakeAt(x, z);
+            if (short_[0]) return UNSURE;
+            return m == null ? null : m.view(pc);
+        } finally {
+            short_[0] |= was;
+        }
+    }
+
+    /** Whether a glacier lies on a point of the drainage, given the ground there: see {@link #meltShare}. */
+    public interface Ice {
+        boolean at(int x, int z, double ground);
+    }
+
+    /** How many of the drainage's points above a lake {@link #meltShare} looks at, the nearest to the lake first. */
+    private static final int MELT_NODES = 1024;
+    /** What is left of a glacier's flour after each point of still water it crosses on its way: the rest sinks there. */
+    private static final double MELT_SETTLE = 0.8;
+
+    /**
+     * How much of the country that drains to a lake lies under glaciers, 0 to 1, each glacier counting for less by the
+     * still water its melt has to cross first: what a lake's rock flour hangs on. The drainage is walked up from the
+     * lake over the lattice alone, the nearest points first, so the answer is the lake's own whoever asks; past
+     * {@link #MELT_NODES} points the country further up is left out, a great river's lake being told by what lies near.
+     * Every other water that joins on the way down thins the flour, and so the share falls with the way from the ice.
+     */
+    public static double meltShare(LakeView v, Ice ice) {
+        DrainageLattice l = lattice;
+        if (l == null) return 0;
+        it.unimi.dsi.fastutil.longs.LongArrayList near = new it.unimi.dsi.fastutil.longs.LongArrayList(l.lake(v.owner()).members);
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet met = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(near);
+        it.unimi.dsi.fastutil.doubles.DoubleArrayList left = new it.unimi.dsi.fastutil.doubles.DoubleArrayList();
+        int own = near.size();
+        for (int i = 0; i < own; i++) left.add(1.0);
+        double flour = 0;
+        for (int q = 0; q < near.size(); q++) {
+            long k = near.getLong(q);
+            double w = left.getDouble(q);
+            if (q >= own) {
+                double g = l.g(k);
+                if (l.fill(k) > g) w *= MELT_SETTLE;
+                else if (ice.at((int) Math.round(l.x(k)), (int) Math.round(l.z(k)), g)) flour += w;
+            }
+            if (near.size() >= own + MELT_NODES) continue;
+            for (long d : l.donors(k)) {
+                if (!met.add(d)) continue;
+                near.add(d);
+                left.add(w);
+            }
+        }
+        return flour / near.size();
     }
 
     /** Whether, since {@link #within} began on this thread, a square was read as empty for want of waiting. */
@@ -378,6 +749,11 @@ public final class RiverNetwork {
     /** How much wider than the normal world's this world is laid out. */
     public static double horizontal() {
         return horizontal;
+    }
+
+    /** How far off a river's middle {@link #at} still answers with it, blocks: past that a column has no river. */
+    public static double sees() {
+        return reach();
     }
 
     /** Blocks a query looks either side of a channel's middle: the widest channel or sink pond, and the cave reach. */
@@ -404,7 +780,36 @@ public final class RiverNetwork {
     /** What a column knows about the nearest channel or lake. */
     public record At(double distance, double halfWidth, double water, double bed, double fromHead, boolean lake,
                      double cut, double fx, double fz, boolean sunk, double shaped, byte bedKind, float across, float bend,
-                     double shelf) {
+                     double shelf, BankProfile.Bank bank, double trendHalf, float gravel, float side, double mouth) {
+        At(double distance, double halfWidth, double water, double bed, double fromHead, boolean lake,
+           double cut, double fx, double fz, boolean sunk, double shaped, byte bedKind, float across, float bend,
+           double shelf, BankProfile.Bank bank, double trendHalf, float gravel, float side) {
+            this(distance, halfWidth, water, bed, fromHead, lake, cut, fx, fz, sunk, shaped, bedKind, across, bend, shelf, bank,
+                    trendHalf, gravel, side, Double.NaN);
+        }
+
+        At(double distance, double halfWidth, double water, double bed, double fromHead, boolean lake,
+           double cut, double fx, double fz, boolean sunk, double shaped, byte bedKind, float across, float bend,
+           double shelf, BankProfile.Bank bank, double trendHalf, float gravel) {
+            this(distance, halfWidth, water, bed, fromHead, lake, cut, fx, fz, sunk, shaped, bedKind, across, bend, shelf, bank,
+                    trendHalf, gravel, 0f);
+        }
+
+        At(double distance, double halfWidth, double water, double bed, double fromHead, boolean lake,
+           double cut, double fx, double fz, boolean sunk, double shaped, byte bedKind, float across, float bend,
+           double shelf, BankProfile.Bank bank, double trendHalf) {
+            this(distance, halfWidth, water, bed, fromHead, lake, cut, fx, fz, sunk, shaped, bedKind, across, bend, shelf, bank,
+                    trendHalf, 0f);
+        }
+
+        /**
+         * How far off the river's middle the column lies, below zero on the one side of it and over it on the other, by the
+         * river's own run; NaN where the side is not known. For the far view, which reads it between samples.
+         */
+        public double offMiddle() {
+            return side == 0f || lake ? Double.NaN : side * distance;
+        }
+
         /** True at the few columns a river rises from: where the ground first gives its water up. */
         public boolean isHead() {
             return !lake && distance <= 0.75 && fromHead <= RiverPieces.STEP * horizontal * 0.5;
@@ -427,12 +832,17 @@ public final class RiverNetwork {
             return Double.isNaN(shaped) ? flatFloor() : shaped;
         }
 
+        /** Whether the floor under the water here is the shaped one (BED_PROFILES), not the flat bed or the channel's side. */
+        public boolean shapedBed() {
+            return !Double.isNaN(shaped) && !lake;
+        }
+
         /** The floor as every world before BED_PROFILES cuts it: flat across the bed, up two blocks a block at the sides. */
         public double flatFloor() {
             return bed + RiverPieces.WALL * Math.max(0.0, distance - halfWidth);
         }
 
-        /** What lies on the bed here (BedProfile.PLAIN, BAR or ROCK); PLAIN in a world made before BED_PROFILES. */
+        /** What lies on the bed here (BedProfile.PLAIN, BAR or ROCK, or BED_SILT); PLAIN in a world made before BED_PROFILES. */
         public byte bedKind() {
             return bedKind;
         }
@@ -445,13 +855,69 @@ public final class RiverNetwork {
         public double shelf() {
             return shelf;
         }
+
+        /**
+         * The height of the bed a river's mouth has in a lake's floor here (MEETING_BEDS): the floor is dug to it, however
+         * shallow the lake's own hollow is. NaN where no river comes into the lake or runs out of it.
+         */
+        public double mouth() {
+            return mouth;
+        }
+
+        /**
+         * Whether the river's own channel lies dry here (LOOSE_RIVERS): the top of a bar or an islet ({@link #BED_BAR}) or
+         * a stone ({@link #BED_ROCK}) standing out of its water, or the last column between a bar and the bank behind it.
+         * No water is laid on it, and {@link #floor} is the ground's height.
+         */
+        public boolean strand() {
+            return looseBeds && !lake && !sunk && bedKind != BED_PLAIN && floor() > Math.floor(water) - 0.5;
+        }
+
+        /** Whether the river is a quick one that carries gravel here (LOOSE_RIVERS); 0 to 1 how much of one is {@link #gravel}. */
+        public boolean quick() {
+            return gravel > 0.45f;
+        }
+
+        /** Whether the column is a dry top drawn in the channel itself ({@link #strand}), not the ground behind a bar. */
+        public boolean dryTop() {
+            return !Double.isNaN(shaped) && strand();
+        }
+
+        /**
+         * The dry bank this column lies on (RIVER_BANKS, BankProfile), its ground laid by {@link #bankAt}; null where there
+         * is none: under the water or a lake, past the bank, or in a world made before.
+         */
+        public BankProfile.Bank bank() {
+            return bank;
+        }
+
+        /** Whether this column lies on a point bar's dry flat (RIVER_BANKS): gravel or sand on its top. */
+        public boolean bankBar() {
+            return bank != null && bank.bar(distance);
+        }
+
+        /**
+         * The river's width as the network laid it, before RIVER_REACHES varied it along the river; the same as
+         * {@link #halfWidth} in a world made before. For what must not flicker along a river whose width wanders across
+         * a line: the river biome, the sediment's depth.
+         */
+        public double trendHalf() {
+            return trendHalf;
+        }
     }
 
     public static final At NOTHING = new At(Double.MAX_VALUE, 0, 0, 0, 0, false, 0, 0, 0, false, Double.NaN,
-            BedProfile.PLAIN, 0f, 0f, Double.NaN);
+            BedProfile.PLAIN, 0f, 0f, Double.NaN, null, 0);
     /** The last column asked about: the offset asks twice for every column, and the water again after. */
     private static final ThreadLocal<long[]> LAST_KEY = ThreadLocal.withInitial(() -> new long[]{Long.MIN_VALUE});
     private static final ThreadLocal<At> LAST = new ThreadLocal<>();
+    /**
+     * The columns read lately, by every thread: a chunk's fill, its biomes, its surface, its caves and each of the water's
+     * own passes ask the same columns again, a stage later and as often as not on another thread. An answer hangs on the
+     * column alone, so whichever thread put it there it is the one this thread would work out. A new table for each world,
+     * so a column begun in one that has closed since is never put away for the next. 256 chunks of columns.
+     */
+    private static volatile ColumnCache<At> columns = new ColumnCache<>(16);
 
     /**
      * Asks the network something without building any of it: a square not yet worked out reads as empty. For a
@@ -470,10 +936,22 @@ public final class RiverNetwork {
     }
 
     public static At at(int x, int z) {
+        if (HIDDEN.get()[0]) return NOTHING;
         long key = (((long) x) << 32) ^ (z & 0xFFFFFFFFL);
         long[] k = LAST_KEY.get();
         At hit = LAST.get();
         if (k[0] == key && hit != null) return hit;
+        // A search over built squares only reads the rest as empty, whatever is known of them: it stays off the table.
+        boolean shared = !BUILT_ONLY.get();
+        ColumnCache<At> all = columns;
+        if (shared) {
+            At known = all.get(key);
+            if (known != null) {
+                k[0] = key;
+                LAST.set(known);
+                return known;
+            }
+        }
         boolean[] short_ = SHORT.get();
         boolean was = short_[0];
         short_[0] = false;
@@ -482,6 +960,7 @@ public final class RiverNetwork {
         if (!short_[0]) {
             k[0] = key;
             LAST.set(made);
+            if (shared) all.put(key, made);
         }
         short_[0] |= was;
         return made;
@@ -588,6 +1067,14 @@ public final class RiverNetwork {
         return best;
     }
 
+    /**
+     * CREEK_MOUTHS: the lowest the top of a lake's floor may stand where a creek runs over it ({@link At#shelf}): the
+     * shore's own {@code shelf}, but never over the top block of the creek's bed {@code bed} (infinite for none).
+     */
+    static double creekShelf(double shelf, double bed) {
+        return bed < Double.POSITIVE_INFINITY && !Double.isNaN(shelf) ? Math.min(shelf, Math.round(bed) - 1.0) : shelf;
+    }
+
     private static At look(int x, int z) {
         if (lattice == null) return NOTHING;
         // A lake is its hollow: a column under a drawn lake's water is the lake's, whatever channel is near.
@@ -606,6 +1093,11 @@ public final class RiverNetwork {
             double lakeWater = lake.waterAt(x, z);
             double lakeBed = Math.min(lake.bed, lakeWater - lakeDepth);
             boolean ridden = false;
+            // CREEK_MOUTHS: a creek only wets the shelf: the lake's floor keeps the shore's shelf under it, but where the
+            // creek's own shallow bed lies deeper, so its bed runs out into the lake and no trench is dug along its way.
+            double creekBed = Double.POSITIVE_INFINITY;
+            double shore = shelves ? Math.max(0.5, lake.shoreAt(x, z)) : 0.5;
+            RiverPieces laid = wideMouths ? pieces : null;
             int span = (int) Math.ceil(RiverPieces.HALF_GROWN * RiverPieces.POOL_WIDE * horizontal + RiverPieces.STEP * horizontal);
             for (int bx = Math.floorDiv(x - span, BLOCK); bx <= Math.floorDiv(x + span, BLOCK); bx++)
             for (int bz = Math.floorDiv(z - span, BLOCK); bz <= Math.floorDiv(z + span, BLOCK); bz++)
@@ -615,15 +1107,67 @@ public final class RiverNetwork {
                 double t = len2 < 1e-9 ? 0.0 : Math.max(0.0, Math.min(1.0, ((x - p.x) * ax + (z - p.z) * az) / len2));
                 double dx = p.x + ax * t - x, dz = p.z + az * t - z;
                 if (dx * dx + dz * dz > p.halfWidth * p.halfWidth) continue;
-                lakeBed = Math.min(lakeBed, p.bed + (p.bedEnd - p.bed) * t);
+                double bed = p.bed + (p.bedEnd - p.bed) * t;
+                if (creekMouths && p.water - p.bed <= RiverPieces.CREEK_DEEP + 0.05) {
+                    creekBed = Math.min(creekBed, bed);
+                    continue;
+                }
+                // WIDE_MOUTHS: a wider river's bed runs in as deep as it is at the shore, and comes up from there to the
+                // lake's floor; it dug its whole depth, and its pool's, as far as its course went on under the lake.
+                // MEETING_BEDS: and so does a river's that runs out of the lake, or on through it; it was dug through the
+                // lake's floor as a trench with upright sides. Only the pool at a fall's foot, and a length that runs at
+                // another level than the lake, a raised part's fall, keep their own.
+                if (laid != null && (laid.comesInto(p.node, lake) || meetingBeds && p.under != RiverPieces.FALL_FOOT
+                        && Math.abs(p.water + (p.waterEnd - p.water) * t - lakeWater) <= MeetingBeds.LEVEL)) {
+                    // LEVEL_MOUTHS: from the river's own water where it stands in the lake's top block a part of a block lower or
+                    // higher: told from the lake's, the two beds were as deep and lay a part of a block apart, a step at the shore.
+                    double own = p.water + (p.waterEnd - p.water) * t;
+                    double from = meetingBeds && Math.floor(own) == Math.floor(lakeWater) ? own : lakeWater;
+                    double d = RiverPieces.mouthDepth(from - bed, Math.sqrt(dx * dx + dz * dz) / p.halfWidth, shore);
+                    if (d > 1.0) {
+                        creekBed = Math.min(creekBed, from - d);
+                        lakeBed = Math.min(lakeBed, from - d);
+                    }
+                    continue;
+                }
+                lakeBed = Math.min(lakeBed, bed);
                 ridden = true;
             }
             // The shore's shelf (LAKE_SHELVES), but for a river's own channel and pool, which keep their depth.
             double shelf = shelves && !ridden
-                    ? lakeTop(lakeWater) - LakeShelf.depth(Math.max(0.5, lake.shoreAt(x, z))) : Double.NaN;
+                    ? lakeTop(lakeWater) - LakeShelf.depth(shore) : Double.NaN;
+            if (levelBeds) {
+                lakeBed = BedProfile.settled(lakeBed);
+                creekBed = BedProfile.settled(creekBed);
+            }
+            shelf = creekShelf(shelf, creekBed);
             return new At(0.0, lake.grid, lakeWater, lakeBed, 1.0e4, true, 0, 0, 0, false, Double.NaN, BedProfile.PLAIN, 0f, 0f,
-                    shelf);
+                    shelf, null, lake.grid, 0f, 0f,
+                    meetingBeds && !ridden && creekBed < lakeWater - 1.0 ? creekBed : Double.NaN);
         }
+        // A bend the river has left (OXBOWS) is a small lake of its own, its floor the one laid for it.
+        Oxbow left = oxbowAt(x, z);
+        if (left != null) {
+            double bed = levelBeds ? BedProfile.settled(left.floor(x, z)) : left.floor(x, z);
+            if (!Double.isNaN(bed)) {
+                return new At(0.0, 2.0, left.water + 0.5, bed, 1.0e4, true, 0, 0, 0, false, bed, BED_SILT, 0f, 0f,
+                        Math.floor(bed), null, 2.0);
+            }
+        }
+        // RIVER_REACHES: the lengths near, listed as the lengths are read (Near93); given back however the reading ends.
+        Near93 near93 = reaches ? Near93.take() : null;
+        try {
+            return lookRiver(x, z, near93);
+        } finally {
+            if (near93 != null) near93.release();
+        }
+    }
+
+    /**
+     * What a column off every drawn lake knows about the nearest channel ({@link #look}); {@code near93} lists the lengths
+     * near it as they are read, in a world made since RIVER_REACHES, and is null in every world made before.
+     */
+    private static At lookRiver(int x, int z, Near93 near93) {
         double reach = reach();
         double reach2 = reach * reach;
         double bestD2 = reach2;
@@ -635,13 +1179,34 @@ public final class RiverNetwork {
         double weight = 0, half = 0, water = 0, bed = 0, head = 0, cut = 0, fx = 0, fz = 0;
         // WIDE_JOINS: how far past the nearest edge of any length's own width this column stands (negative inside).
         double excess = Double.MAX_VALUE;
+        // RIVER_JOINS: how far past the nearest edge of any open water this column stands -- no lake's disc, no river gone
+        // underground -- and that length's half width: the same whichever river is nearest.
+        double open = Double.MAX_VALUE, openHalf = 0;
         double nearestWater = Double.NaN;
         boolean found = false;
+        // RIVER_FALLS: whether a piece either side of a river fall's lip lies within FALL_SHARP past its own edge.
+        boolean falls = sharpFalls, fallNear = false;
+        double fallReach = FALL_SHARP * horizontal;
+        // RIVER_FALLS: what the pieces below a fall's lip (FALL_FOOT) add to the means, and how far past the nearest edge
+        // of every other length the column stands: a column at the upper water leaves the pool out of its width, bed and
+        // cut. Taken into the pool's width, the upper water stood out over the pool's low wall beside the lip.
+        double footWeight = 0, footHalf = 0, footWater = 0, footBed = 0, footHead = 0, footCut = 0;
+        double excessUp = Double.MAX_VALUE;
         // BED_PROFILES: the nearest length, how far along it, and which side of it the column stands; the squares read.
         Point bestP = null;
         double bestT = 0, bestSide = 0;
         boolean bestEnd = false;
         Square s00 = null, s01 = null, s10 = null, s11 = null;
+        // RIVER_BANKS: the highest water of any length or pond's disc within BankProfile.GUARD past its own edge, read a
+        // little ahead along a sloping length (BankProfile.guardWater).
+        boolean banks = banked;
+        // LOOSE_RIVERS: a river runs up to twice as wide as it was laid, so another one is looked for further off.
+        double apartLook = (looseBeds ? RiverBed.APART_LOOK : ReachWidth.APART_LOOK) * horizontal;
+        double guardReach = BankProfile.GUARD * horizontal, guardWater = Double.NEGATIVE_INFINITY;
+        // RIVER_REACHES: the river's middle beside the column, the weighted mean of every length's nearest point but a
+        // lake's disc's (the same on both banks, moving smoothly along the river, and never keyed on fromHead, which
+        // starts again at every join), and the weight on the river's own course.
+        double footW = 0, footX = 0, footZ = 0, chanW = 0;
         int bx0 = Math.floorDiv(x - (int) reach, BLOCK), bx1 = Math.floorDiv(x + (int) reach, BLOCK);
         int bz0 = Math.floorDiv(z - (int) reach, BLOCK), bz1 = Math.floorDiv(z + (int) reach, BLOCK);
         for (int bx = bx0; bx <= bx1; bx++) {
@@ -653,7 +1218,7 @@ public final class RiverNetwork {
                 } else if (bz == bz0) s10 = sq;
                 else s11 = sq;
                 Point[] pts = sq.points();
-                int[] near = sq.near(bx, bz, x, z, far);
+                int[] near = sq.near(bx, bz, x, z, reach, far, true);
                 int count = near == null ? pts.length : near.length;
                 for (int r = 0; r < count; r++) {
                     Point p = pts[near == null ? r : near[r]];
@@ -666,7 +1231,22 @@ public final class RiverNetwork {
                     double dx = p.x + ax * t - x, dz = p.z + az * t - z;
                     double d2 = dx * dx + dz * dz;
                     if (d2 >= reach2) continue;
-                    if (!p.lake()) excess = Math.min(excess, Math.sqrt(d2) - p.halfWidth);
+                    double dist = Math.sqrt(d2), over = dist - p.halfWidth;
+                    // The length's own length, worked out once for the guard, the head and the way the water runs.
+                    double len = Math.sqrt(len2);
+                    if (!p.lake()) excess = Math.min(excess, over);
+                    if (falls && p.under < 0 && over <= fallReach) fallNear = true;
+                    if (falls && !p.lake() && p.under != RiverPieces.FALL_FOOT) excessUp = Math.min(excessUp, over);
+                    if (joinBanks && !p.lake() && !p.sunk() && over < open) {
+                        open = over;
+                        openHalf = p.halfWidth;
+                    }
+                    if (banks && !p.sunk() && over <= guardReach) {
+                        double gw = BankProfile.guardWater(p.water, p.waterEnd, t, len);
+                        if (near93 == null) guardWater = Math.max(guardWater, gw);
+                        else near93.guard(p, gw, dist, (p.water + (p.waterEnd - p.water) * t) - (p.bed + (p.bedEnd - p.bed) * t));
+                    }
+                    if (near93 != null && over <= apartLook) near93.near(p, dist, p.fromHead + len * t);
                     if (d2 < bestD2) {
                         bestD2 = d2;
                         bestLake = p.lake();
@@ -684,10 +1264,24 @@ public final class RiverNetwork {
                     half += w * p.halfWidth;
                     water += w * (p.water + (p.waterEnd - p.water) * t);
                     bed += w * (p.bed + (p.bedEnd - p.bed) * t);
-                    head += w * (p.fromHead + Math.sqrt(len2) * t);
+                    head += w * (p.fromHead + len * t);
                     cut += w * (p.cut + (p.cutEnd - p.cut) * t);
+                    if (falls && p.under == RiverPieces.FALL_FOOT) {
+                        footWeight += w;
+                        footHalf += w * p.halfWidth;
+                        footWater += w * (p.water + (p.waterEnd - p.water) * t);
+                        footBed += w * (p.bed + (p.bedEnd - p.bed) * t);
+                        footHead += w * (p.fromHead + len * t);
+                        footCut += w * (p.cut + (p.cutEnd - p.cut) * t);
+                    }
+                    if (near93 != null && !p.lake()) {
+                        footW += w;
+                        footX += w * (p.x + ax * t);
+                        footZ += w * (p.z + az * t);
+                        if (p.channel()) chanW += w;
+                    }
                     // Which way the water runs: the lengths' own directions, a lake's discs having none.
-                    double l = Math.sqrt(len2);
+                    double l = len;
                     if (l > 1e-6 && !p.lake()) {
                         fx += w * ax / l;
                         fz += w * az / l;
@@ -696,6 +1290,8 @@ public final class RiverNetwork {
             }
         }
         if (!found) return NOTHING;
+        // The weight the direction is taken over: every length's, the pool's too.
+        double dirWeight = weight;
         double w = water / weight, b = bed / weight;
         // Where the world lays the water out by design (Yellowstone's canyon), the water is the design's, sharp at a
         // fall's lip: the mean of the lengths within reach drew each fall out over some twenty blocks either side, a
@@ -712,6 +1308,30 @@ public final class RiverNetwork {
                 w = sharp;
             }
         }
+        // RIVER_FALLS: next to a river fall's lip the water is the nearest length's, as at a designed fall: blended, the
+        // fall was drawn out into a slope of one-block steps either side of the lip. The lengths meeting there share their
+        // end water, so the nearest length's water jumps only at the lip. The bed and the banks are shaped as anywhere.
+        if (fallNear && !bestLake && !designedHere && !Double.isNaN(nearestWater)) {
+            // A column whose nearest length stands over a fall's pool -- the piece above the lip, or the river above it
+            // -- is the upper water's: the pool is left out of its width, bed and cut, so its channel ends at the upper
+            // piece's own edge and its bed is the rock lip's, not a mean with the pool's dug floor.
+            if (FallPlan.leavesFootOut(bestP.under == RiverPieces.FALL_FOOT, footWeight, footWater, weight,
+                    nearestWater)) {
+                weight -= footWeight;
+                half -= footHalf;
+                water -= footWater;
+                bed -= footBed;
+                head -= footHead;
+                cut -= footCut;
+                // The pool's pieces are channel lengths: out of the course's share as they are out of the weight.
+                if (near93 != null) chanW = Math.max(0.0, chanW - footWeight);
+                excess = excessUp;
+                w = water / weight;
+                b = bed / weight;
+            }
+            b += nearestWater - w;
+            w = nearestWater;
+        }
         double hw = half / weight;
         // A column inside a length's own width is in the channel, and past it the bank rises from that edge: at a
         // junction the narrow river's last length no longer takes the wide one's width down to a waist (WIDE_JOINS).
@@ -721,6 +1341,40 @@ public final class RiverNetwork {
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.WIDE_JOINS)) {
             hw = Math.max(hw, Math.sqrt(bestD2) - Math.max(0.0, excess));
         }
+        // RIVER_REACHES: the width wanders along the river (ReachWidth), after the joins' width so a narrowing is not
+        // undone by it; it fades out at the sea, toward a join, a lake's way or a pond, near another river, beside a
+        // drawn lake (never at all on the rim floorAt keeps against a higher one), over a crack's fall and toward water
+        // laid out by design. The lengths keep their own widths, and the river its course. A rill never wanders, so
+        // nothing of this is worked out for one.
+        double trend = hw;
+        // BED_EASE: the share left toward water laid out by design (designEaseAt), worked out once a column, when first
+        // asked for: by the wander, the shaped bed and the bank alike.
+        double ease = Double.NaN;
+        // LOOSE_RIVERS: the channel beside the column as its river's line was given it, and how much of it is laid here.
+        RiverBed.Bed loose = bestP == null || bestP.shape == null ? null : bestP.shape.at(bestT);
+        double laid = 0;
+        if (near93 != null && ReachWidth.wanders(trend, horizontal) && !bestLake && !bestSunk && !designedHere
+                && bestP != null && footW > 0 && !com.jeladastudios.ftsgeology.worldgen.terrain.RiverSystem.trunksOnly()) {
+            double fade = (loose != null ? RiverBed.seaFade(w - SEA)
+                    : BedProfile.smooth((w - SEA - Math.max(BedProfile.SEA_CLEAR, MOUTH_SPAN * horizontal + 2.0))
+                    / (BedProfile.SEA_OVER * horizontal)))
+                    * ReachWidth.channelFade(chanW / weight)
+                    * (loose == null ? ReachWidth.apartFade(near93.apart(bestP, 0, horizontal), horizontal)
+                    : RiverBed.apartFade(near93.apart(bestP, bestP.fromHead
+                            + Math.hypot(bestP.ex - bestP.x, bestP.ez - bestP.z) * bestT, horizontal), trend, horizontal));
+            if (fade > 0) fade *= ReachWidth.apartFade(lakeApart(x, z, w), horizontal);
+            if (fade > 0) fade *= com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.bankClear(x, z, trend);
+            if (fade > 0) fade *= (ease = designEaseAt(g, x, z, bestP));
+            if (fade > 0 && loose != null) {
+                laid = fade;
+                hw = Math.min(ReachWidth.HALF_MOST * horizontal, RiverBed.half(trend, loose.wide(), fade, x, z));
+            } else if (fade > 0) hw = ReachWidth.half(trend, footX / footW, footZ / footW, x, z, fade, horizontal);
+        }
+        // RIVER_REACHES: the highest water to hold the bank up for, the river's own lengths end to end with the nearest
+        // counting only near their own water (BankProfile.linkedSkip).
+        if (near93 != null) guardWater = near93.guardWater(bestP, hw, horizontal, x, z);
+        // RIVER_JOINS: the shared bank's guard counts every candidate, whichever river is nearest (BankProfile.joinGuard).
+        double joinGuard = joinBanks && near93 != null ? near93.guardAll() : guardWater;
         // BED_PROFILES: under the water the bed is shaped across (BedProfile), where the flat floor held water; never
         // under a lake, a river gone underground or a channel laid out by design (Yellowstone's).
         double shaped = Double.NaN;
@@ -730,7 +1384,11 @@ public final class RiverNetwork {
             double bax = bestP.ex - bestP.x, baz = bestP.ez - bestP.z, blen = Math.sqrt(bax * bax + baz * baz);
             double d = Math.sqrt(bestD2), mean = w - b, flat = b + RiverPieces.WALL * Math.max(0.0, d - hw);
             int top = (int) Math.floor(w);
-            double amp = BedProfile.smooth((w - SEA - BedProfile.SEA_CLEAR) / BedProfile.SEA_OVER);
+            // LEVEL_BEDS: a low river, whose bed used to be flat, has a bed of its own, short of the sea's shore: by
+            // {@code upper} (0 to 1) the one goes over into the other as the river comes down to the sea's level.
+            double upper = BedProfile.smooth((w - SEA - BedProfile.SEA_CLEAR) / BedProfile.SEA_OVER);
+            boolean low = levelBeds && loose != null && upper < 1.0;
+            double amp = low ? Math.max(upper, loose.inland()) : upper;
             if (blen > 1e-6 && flat <= top - 0.5 && mean > BedProfile.LEAST_DEPTH && amp > 0) {
                 double wet = hw + mean / RiverPieces.WALL;
                 double[] tn = TURN.get();
@@ -739,18 +1397,26 @@ public final class RiverNetwork {
                 // the two lengths agree at the vertex; between, from one to the other.
                 double lo = RiverPieces.STEP * horizontal * 0.5, bl = Math.max(blen, lo);
                 double kUp = tn[0] / ((Math.max(tn[5], lo) + bl) * 0.5), kDown = tn[1] / ((bl + Math.max(tn[6], lo)) * 0.5);
-                double bs = BedProfile.bend((kUp + (kDown - kUp) * bestT), 1.0, wet);
-                amp *= BedProfile.smooth((tn[2] - BedProfile.APART) / Math.max(BedProfile.APART_OVER, wet));
+                double bs = BedProfile.bend(loose != null ? loose.bend() : (kUp + (kDown - kUp) * bestT), 1.0, wet);
+                double clear = BedProfile.smooth((tn[2] - BedProfile.APART) / Math.max(BedProfile.APART_OVER, wet));
+                // The bed an upper river has here, for a low one: its bend, and how much of it there is.
+                double bs0 = bs, amp0 = upper * clear;
+                if (low) {
+                    bs += (BedProfile.swung(BedProfile.lowBend(loose.slow(), wet), loose.swing()) - bs) * (1.0 - upper);
+                    // Beside another river, a join or a lake as the rivers' own bars and widths ease off there, which
+                    // goes over smoothly along the river.
+                    double c = near93 == null ? clear : BedProfile.smooth((tn[7] - BedProfile.APART) / Math.max(BedProfile.APART_OVER, wet))
+                            * ReachWidth.channelFade(chanW / weight)
+                            * RiverBed.apartFade(near93.apart(bestP, bestP.fromHead + blen * bestT, horizontal, true), trend, horizontal);
+                    clear = c + (clear - c) * upper;
+                }
+                amp *= clear;
                 // BED_EASE: toward water laid out by design (Yellowstone's canyon), whose bed is left flat, the shaping
                 // eases off along the river, or the two beds met in a step across the channel where the design began.
                 if (designEase && amp > 0 && g != null) {
-                    double ux = bax / blen, uz = baz / blen;
-                    for (int k = 1; k <= BedProfile.DESIGN_STEPS; k++) {
-                        double r = k * BedProfile.DESIGN_STEP;
-                        if (Double.isNaN(g.designedWater(x + ux * r, z + uz * r)) && Double.isNaN(g.designedWater(x - ux * r, z - uz * r))) continue;
-                        amp *= BedProfile.designEase(k);
-                        break;
-                    }
+                    if (Double.isNaN(ease)) ease = designEaseAt(g, x, z, bestP);
+                    amp *= ease;
+                    amp0 *= ease;
                 }
                 if (amp > 0) {
                     // The inner bank is the side the river turns toward: there v runs negative.
@@ -758,31 +1424,490 @@ public final class RiverNetwork {
                     double steep = BedProfile.smooth((tn[3] + (tn[4] - tn[3]) * bestT - BedProfile.STEEP_FROM)
                             / BedProfile.STEEP_OVER);
                     double c = Math.abs(bs);
-                    double f = BedProfile.floor(w, top, flat, mean, v, wet, c, steep, amp,
+                    // RIVER_REACHES: a narrowed stretch is a pool, deeper; a widened one a riffle, shallower.
+                    double f = BedProfile.floor(w, top, flat, near93 != null ? ReachWidth.depth(mean, trend, hw) : mean,
+                            v, wet, c, steep, amp,
                             com.jeladastudios.ftsgeology.util.ValueNoise.noise(x + 7919, z - 3301, BedProfile.ROUGH_SCALE * horizontal),
                             shallowBeds);
+                    double along = low ? BedProfile.along(loose.pool(), c) : 1.0, before = f;
+                    if (low) {
+                        // The rivers' bars, islets and stones are laid on the upper river's bed and stand as high as on it.
+                        double v0 = Math.min(1.0, (!bestEnd && bs0 * bestSide > 0 ? -d : d) / wet);
+                        before = BedProfile.floor(w, top, flat, near93 != null ? ReachWidth.depth(mean, trend, hw) : mean,
+                                v0, wet, Math.abs(bs0), steep, amp0,
+                                com.jeladastudios.ftsgeology.util.ValueNoise.noise(x + 7919, z - 3301, BedProfile.ROUGH_SCALE * horizontal),
+                                shallowBeds);
+                        double under = BedProfile.lowFloor(w, top, flat, mean, along, v, wet, c, amp, w < SEA + 1,
+                                com.jeladastudios.ftsgeology.util.ValueNoise.noise(x + 7919, z - 3301, BedProfile.ROUGH_LOW_SCALE * horizontal),
+                                com.jeladastudios.ftsgeology.util.ValueNoise.noise(x - 2711, z + 6143, BedProfile.RAGGED_SCALE));
+                        f = under + (before - under) * upper;
+                    }
                     if (Double.isFinite(f)) {
                         shaped = f;
-                        kind = amp >= 0.5 ? BedProfile.kind(v, c, steep, w - f, mean) : BedProfile.PLAIN;
+                        kind = amp < 0.5 ? BedProfile.PLAIN : low && upper < 0.5 ? BedProfile.lowKind(v, c, along, w - f, mean)
+                                : BedProfile.kind(v, c, steep, w - f, mean);
                         acrossF = (float) v;
                         bendF = (float) (c * amp);
+                        if (loose != null && laid > 0 && d < wet && upper > 0) {
+                            double across = (bestSide > 0 ? d : -d) / wet;
+                            RiverBed.Laid on = RiverBed.lay(openSeed, x, z, loose, laid, across, w, top, before, mean, wet, hw, kind);
+                            if (on != null) {
+                                shaped = low ? BedProfile.onLow(f, before, on.y(), top) : on.y();
+                                kind = on.kind();
+                            }
+                        }
                     }
                 }
             }
         }
+        // MEETING_BEDS: toward a lake the bed goes over into the one its mouth has, and everywhere it slopes up to the
+        // water's edge. The sea's mouths, a fall's lip and pool and water laid out by design keep theirs.
+        if (meetingBeds && !bestLake && !bestSunk && !designedHere && !fallNear && bestP != null) {
+            shaped = meeting(x, z, w, b, hw, bestSide > 0 ? Math.sqrt(bestD2) : -Math.sqrt(bestD2), excess, bestP.halfWidth, shaped, loose, laid);
+        }
+        // LOOSE_RIVERS: the last columns between a dry bar and the bank behind it are the bar's, and as high: the channel's
+        // wall, still under the bar's top there, was left as a row of holes along its back.
+        if (loose != null && laid > 0 && Double.isNaN(shaped)) {
+            double d = Math.sqrt(bestD2), wet = hw + (w - b) / RiverPieces.WALL, side = bestSide > 0 ? 1.0 : -1.0;
+            if (RiverBed.behindBar(loose, laid, side * d / wet, wet)) {
+                kind = BedProfile.BAR;
+                if (profiled && !bestLake && !bestSunk && !designedHere && d < wet && w > SEA + BedProfile.SEA_CLEAR) {
+                    double wall = b + RiverPieces.WALL * Math.max(0.0, d - hw), top = Math.floor(w);
+                    double bar = RiverBed.pointBar(1.0, laid * loose.bar(), top + 0.5, b);
+                    if (wall > top - 0.5 && bar > wall) shaped = bar;
+                }
+            }
+        }
+        // RIVER_BANKS: past the water's edge the dry ground lies back to the valley floor (BankProfile). Never by a lake, a
+        // river gone underground, water laid out by design, in a gorge, or in a world whose streams are Streams Reflowing's.
+        BankProfile.Bank bank = null;
+        if (banks && !bestLake && !bestSunk && !designedHere && bestP != null
+                && BankProfile.cutFade(cut / weight, horizontal) > 0
+                && !com.jeladastudios.ftsgeology.worldgen.terrain.RiverSystem.trunksOnly()) {
+            boolean vary = near93 != null && footW > 0;
+            bank = bank(x, z, w, b, hw, Math.sqrt(bestD2), Math.max(w, guardWater), cut / weight, reach, bestP, bestT,
+                    bestSide, bestEnd, s00, s01, s10, s11, bx0, bz0, far, g, ease, trend, vary,
+                    vary ? (int) Math.floor(footX / footW) : 0, vary ? (int) Math.floor(footZ / footW) : 0, open, openHalf,
+                    Math.max(w, joinGuard));
+        }
+        if (levelBeds) {
+            // The flat of the bed alone: moved by a hair, the channel's wall could leave its last wet column dry.
+            if (Math.sqrt(bestD2) <= hw) b = BedProfile.settled(b);
+            shaped = BedProfile.settled(shaped);
+        }
         return new At(Math.sqrt(bestD2), hw, w, b, head / weight, bestLake,
-                cut / weight, fx / weight, fz / weight, bestSunk, shaped, kind, acrossF, bendF, Double.NaN);
+                cut / weight, fx / dirWeight, fz / dirWeight, bestSunk, shaped, kind, acrossF, bendF, Double.NaN, bank, trend,
+                loose == null ? 0f : loose.gravel(), bestSide < 0 ? -1f : 1f);
+    }
+
+    /**
+     * MEETING_BEDS: the floor of a river's column {@code off} blocks from the middle (below zero on its other side) of a channel {@code hw} either side, its
+     * water at {@code w} over a bed laid at {@code b}, where it is {@code shaped} by the river's own profile (NaN for the
+     * flat bed); {@code excess} blocks past the edge of the length it stands deepest in, {@code half} wide where it is the
+     * nearest. The same answer back where the column holds no water, and on the sea's shore.
+     */
+    private static double meeting(int x, int z, double w, double b, double hw, double off, double excess, double half,
+                                  double shaped, RiverBed.Bed loose, double laid) {
+        double d = Math.abs(off);
+        double mean = w - b, flat = b + RiverPieces.WALL * Math.max(0.0, d - hw), y = Double.isNaN(shaped) ? flat : shaped;
+        int top = (int) Math.floor(w);
+        if (flat > top - 0.5 || y > top - 0.5 || mean <= BedProfile.LEAST_DEPTH) return shaped;
+        double upper = BedProfile.smooth((w - SEA - BedProfile.SEA_CLEAR) / BedProfile.SEA_OVER);
+        double amp = Math.max(upper, loose == null ? 0.0 : loose.inland());
+        if (!(amp > 0)) return shaped;
+        double wall = (top - 0.5 - b) / RiverPieces.WALL, wet = hw + wall;
+        // A channel whose width wanders is narrower or wider than its lengths were laid; another one's edge is moved as far.
+        double in = MeetingBeds.in(hw - d, Math.min(0.0, hw - half) - excess, wall);
+        double way = Double.MAX_VALUE;
+        if (loose != null && laid > 0 && upper > 0) {
+            // A bar standing out of the water is the river's edge on that side. A river as low as the sea's has none laid.
+            double across = off / (hw + mean / RiverPieces.WALL);
+            in = Math.min(in, RiverBed.fromBar(loose, laid, across, hw + mean / RiverPieces.WALL, top, b, mean));
+            way = RiverBed.offWay(loose, across, hw + mean / RiverPieces.WALL);
+        }
+        double depth = MeetingBeds.depth(w - y, mean, in, Math.max(wet, 1.0), lakeShare(x, z, w), way);
+        double f = Math.min(y + (w - depth - y) * amp, top - 0.5);
+        return f == y ? shaped : f;
+    }
+
+    /** MEETING_BEDS: how much of a river's bed is its mouth's here, by the nearest shore of a lake its water meets. */
+    private static double lakeShare(int x, int z, double water) {
+        double near = MeetingBeds.REACH;
+        int bx = Math.floorDiv(x, BLOCK), bz = Math.floorDiv(z, BLOCK), far = (int) MeetingBeds.REACH;
+        for (int i = -1; i <= 1; i++) {
+            if (i != 0 && Math.floorDiv(x + i * far, BLOCK) == bx) continue;
+            for (int k = -1; k <= 1; k++) {
+                if (k != 0 && Math.floorDiv(z + k * far, BLOCK) == bz) continue;
+                for (RiverPieces.LakeMask m : block(bx + i, bz + k).lakes()) {
+                    if (water < m.water - MeetingBeds.LEVEL || water > m.highest() + MeetingBeds.LEVEL) continue;
+                    double out = m.shoreOut(x, z);
+                    if (out < near && Math.abs(m.levelNear(x, z, out) - water) <= MeetingBeds.LEVEL) near = out;
+                }
+            }
+        }
+        return near >= MeetingBeds.REACH ? 0.0 : MeetingBeds.share(Math.max(0.0, near));
+    }
+
+    /**
+     * BED_EASE: the share of the shaping, or of the bank, left at a column toward water laid out by design (Yellowstone's
+     * canyon): looked for along the nearest length {@code best} either way, in steps; 1 where there is none near.
+     */
+    private static double designEaseAt(DrainageLattice.Ground g, int x, int z, Point best) {
+        double bax = best.ex - best.x, baz = best.ez - best.z, blen = Math.sqrt(bax * bax + baz * baz);
+        if (g == null || blen <= 1e-6 || !g.designNear(x, z, BedProfile.DESIGN_STEPS * BedProfile.DESIGN_STEP)) return 1.0;
+        double ux = bax / blen, uz = baz / blen;
+        for (int k = 1; k <= BedProfile.DESIGN_STEPS; k++) {
+            double r = k * BedProfile.DESIGN_STEP;
+            if (Double.isNaN(g.designedWater(x + ux * r, z + uz * r)) && Double.isNaN(g.designedWater(x - ux * r, z - uz * r))) continue;
+            return BedProfile.designEase(k);
+        }
+        return 1.0;
+    }
+
+    /**
+     * RIVER_REACHES: how far past the nearest drawn lake of the column's own square the column stands, for the wander
+     * of a river's width at {@code water} ({@link ReachWidth#lakeApart}); MAX_VALUE for none near. A lake standing well
+     * over the river is measured from the rim {@link #floorAt} keeps against it ({@link #besideHigherLake}), so the
+     * width there is the network's, as it was; any other from its water less a grid step, as {@link #neighbours} reads it.
+     */
+    private static double lakeApart(int x, int z, double water) {
+        double keep = LAKE_KEEP * horizontal, under = LAKE_UNDER * horizontal, look = ReachWidth.APART_LOOK * horizontal;
+        double apart = Double.MAX_VALUE;
+        for (RiverPieces.LakeMask m : block(Math.floorDiv(x, BLOCK), Math.floorDiv(z, BLOCK)).lakes()) {
+            boolean higher = m.water - water > under;
+            double far = ReachWidth.lakeEdge(m.grid, higher, keep) + look;
+            double lx0 = (double) m.gi0 * m.grid, lz0 = (double) m.gk0 * m.grid;
+            double lx1 = lx0 + (double) m.wi * m.grid, lz1 = lz0 + (double) m.wk * m.grid;
+            double ox = Math.max(0, Math.max(lx0 - x, x - lx1)), oz = Math.max(0, Math.max(lz0 - z, z - lz1));
+            if (ox * ox + oz * oz > (far + m.grid) * (far + m.grid)) continue;
+            double dd = m.distanceToWater(x, z, far);
+            if (dd != Double.MAX_VALUE) apart = Math.min(apart, ReachWidth.lakeApart(dd, m.grid, higher, keep));
+        }
+        return apart;
+    }
+
+    /**
+     * Whether a listed length is the column's nearest one itself. A length by the edge of two index squares is listed in
+     * both, and the two hold it as one object only where its node was worked out once: worked out by two threads at the
+     * same time, or again after it left the cache, it is another object that says the same, and the river's own length was
+     * taken for another river beside it. In worlds made since LOOSE_RIVERS it is known by where it runs; older worlds keep
+     * the reading they were made with.
+     */
+    private static boolean own(Point p, Point best) {
+        return p == best || looseBeds && p.node == best.node && p.kind == best.kind && p.under == best.under
+                && p.x == best.x && p.z == best.z && p.ex == best.ex && p.ez == best.ez;
+    }
+
+    /**
+     * RIVER_REACHES: the lengths within {@link ReachWidth#APART_LOOK} past their own edge of the column being read, and the
+     * guard's candidates, listed in the reading {@link #look} already makes: no new query, no block read, nothing kept
+     * past the reading. One pair a thread, and a fresh one where a reading starts inside another on the same thread.
+     */
+    private static final class Near93 {
+        private static final ThreadLocal<Near93[]> POOL = ThreadLocal.withInitial(() -> new Near93[]{new Near93(), new Near93()});
+        private boolean busy;
+        private Point[] np = new Point[32];
+        private double[] nd = new double[32], nh = new double[32];
+        private int nears;
+        private Point[] gp = new Point[32];
+        private double[] gw = new double[32], gd = new double[32], gdepth = new double[32];
+        private int guards;
+
+        static Near93 take() {
+            for (Near93 n : POOL.get()) {
+                if (n.busy) continue;
+                n.busy = true;
+                n.nears = 0;
+                n.guards = 0;
+                return n;
+            }
+            Near93 n = new Near93();
+            n.busy = true;
+            return n;
+        }
+
+        void release() {
+            busy = false;
+        }
+
+        /** A length {@code dist} from the column's middle, past its edge by no more than APART_LOOK, {@code head} blocks along its river. */
+        void near(Point p, double dist, double head) {
+            if (nears == np.length) {
+                np = java.util.Arrays.copyOf(np, nears * 2);
+                nd = java.util.Arrays.copyOf(nd, nears * 2);
+                nh = java.util.Arrays.copyOf(nh, nears * 2);
+            }
+            np[nears] = p;
+            nh[nears] = head;
+            nd[nears++] = dist;
+        }
+
+        /** A guard candidate: its water as the guard reads it, its distance and its depth at the column's place on it. */
+        void guard(Point p, double water, double dist, double depth) {
+            if (guards == gp.length) {
+                gp = java.util.Arrays.copyOf(gp, guards * 2);
+                gw = java.util.Arrays.copyOf(gw, guards * 2);
+                gd = java.util.Arrays.copyOf(gd, guards * 2);
+                gdepth = java.util.Arrays.copyOf(gdepth, guards * 2);
+            }
+            gp[guards] = p;
+            gw[guards] = water;
+            gd[guards] = dist;
+            gdepth[guards++] = depth;
+        }
+
+        /**
+         * How far past its edge the nearest listed length is that is not of the same river as {@code best} (as the shaped
+         * bed tells them apart, {@link #neighbours}): another river, a join, a lake's disc; MAX_VALUE for none. A bent river
+         * (LOOSE_RIVERS) come round beside itself counts too ({@link RiverBed#runsOn}), the column {@code head} blocks along it.
+         */
+        double apart(Point best, double head, double h) {
+            return apart(best, head, h, false);
+        }
+
+        /**
+         * As {@link #apart(Point, double, double)}; with {@code onward} (LEVEL_BEDS) the lengths a river is brought into
+         * another along count as the river itself further on. Only the length next to them was let off, so a bed that had
+         * eased off toward them came back in a step right before them.
+         */
+        double apart(Point best, double head, double h, boolean onward) {
+            double apart = Double.MAX_VALUE;
+            for (int i = 0; i < nears; i++) {
+                Point p = np[i];
+                if (own(p, best)) continue;
+                if (onward && (p.kind == RiverPieces.JOIN) != (best.kind == RiverPieces.JOIN) && Math.abs(p.halfWidth - best.halfWidth) < 0.5
+                        && Math.abs(p.fromHead - best.fromHead) < 4.0 * RiverPieces.STEP * h) continue;
+                double off = nd[i] - p.halfWidth;
+                if (same(p, best)) {
+                    if (p.shape == null || best.shape == null) continue;
+                    off += RiverBed.runsOn(Math.abs(nh[i] - head), best.halfWidth, h);
+                }
+                apart = Math.min(apart, off);
+            }
+            return apart;
+        }
+
+        /**
+         * The highest water to hold the column's bank up for ({@link BankProfile#held}), the river {@code hw} either side
+         * here: a length of the column's own river met end to end with its nearest length {@code best} counts only near
+         * its own water ({@link BankProfile#linkedSkip}).
+         */
+        double guardWater(Point best, double hw, double h, int x, int z) {
+            double g = Double.NEGATIVE_INFINITY;
+            for (int i = 0; i < guards; i++) {
+                Point p = gp[i];
+                // RIVER_LIPS: only a river fall's lip piece holds the bank far; a linked length of the river's own is let
+                // go past its own water however steeply it falls.
+                double fall = heldLips ? 0.0 : fallOf(p);
+                if (best != null && !own(p, best) && BankProfile.linkedSkip(linked(p, best) || RiverBed.follows(p, best), same(p, best), p.kind, best.kind,
+                        fall, gd[i] - hw - Math.max(0.0, gdepth[i]) / RiverPieces.WALL, h)
+                        && !(sharpFalls && BankProfile.guardsFar(p.under == RiverPieces.FALL_TOP, fall))) continue;
+                // RIVER_LIPS: another river's water on or past the middle of the column's own river reaches the bank only
+                // through that river, whose own lip already holds it.
+                if (heldLips && best != null && !own(p, best) && acrossOwn(best, p, gd[i], gdepth[i], x, z, h)) continue;
+                g = Math.max(g, gw[i]);
+            }
+            return g;
+        }
+
+        /**
+         * RIVER_LIPS: whether a guard candidate {@code p}, {@code dist} from the column and {@code depth} deep at its nearest
+         * point, is another river's water lying across the column's own river {@code best} from it (BankProfile.shielded).
+         * Its nearest point is worked out again here, as the column's reading found it, so the reading's loop stays small.
+         */
+        private static boolean acrossOwn(Point best, Point p, double dist, double depth, int x, int z, double h) {
+            if (p.under == RiverPieces.FALL_TOP || same(p, best)) return false;
+            double ax = p.ex - p.x, az = p.ez - p.z;
+            double len2 = ax * ax + az * az;
+            double t = len2 < 1e-9 ? 0.0 : Math.max(0.0, Math.min(1.0, ((x - p.x) * ax + (z - p.z) * az) / len2));
+            return BankProfile.shielded(across(best, p.x + ax * t, p.z + az * t), across(best, x, z),
+                    dist - p.halfWidth - BankProfile.wanderMost(p.halfWidth, h) - Math.max(0.0, depth) / RiverPieces.WALL, h);
+        }
+
+        /** Which side of a length's line a place lies: a cross product, its sign the side. */
+        private static double across(Point best, double qx, double qz) {
+            return (best.ex - best.x) * (qz - best.z) - (best.ez - best.z) * (qx - best.x);
+        }
+
+        /**
+         * RIVER_JOINS: the highest water of every guard candidate, none let go: the guard of the bank both rivers share
+         * ({@link BankProfile#joinGuard}), the same whichever river is nearest.
+         */
+        double guardAll() {
+            return BankProfile.joinGuard(gw, guards);
+        }
+
+        private static boolean linked(Point p, Point best) {
+            return joint(p.ex, p.ez) == joint(best.x, best.z) || joint(p.x, p.z) == joint(best.ex, best.ez);
+        }
+
+        /** The same river further on, as {@link #neighbours} reads it. */
+        private static boolean same(Point p, Point best) {
+            double ax = p.ex - p.x, az = p.ez - p.z, len = Math.sqrt(ax * ax + az * az);
+            return !p.lake() && len > 1e-6
+                    && Math.abs(p.halfWidth - best.halfWidth) <= BedProfile.KIN_WIDTH * Math.min(p.halfWidth, best.halfWidth) + 1.0
+                    && (linked(p, best) || p.kind != RiverPieces.JOIN && best.kind != RiverPieces.JOIN);
+        }
+
+        /** A length's fall a block, as {@link #neighbours} reads it. */
+        private static double fallOf(Point p) {
+            double ax = p.ex - p.x, az = p.ez - p.z, len = Math.sqrt(ax * ax + az * az);
+            return len < 1e-6 ? 0.0 : Math.max(0.0, p.water - p.waterEnd) / len;
+        }
+    }
+
+    /**
+     * RIVER_BANKS: the dry bank a column {@code d} from the middle of its river stands on, or null. The river's water is
+     * {@code w} over a flat bed at {@code b}, {@code hw} either side of its middle, the highest water standing near the
+     * column {@code guard}, and the gorge the trace allowed {@code cut}; the rest is what {@link #look} found of the
+     * nearest length and the squares it read. With {@code vary} (RIVER_REACHES) the lip and the width wander along the
+     * river, read at its middle beside the column ({@code fx}, {@code fz}), each bank on its own. {@code ease} is the
+     * column's {@link #designEaseAt} where {@link #look} has worked it out already, NaN where not; {@code trend} the
+     * river's half width as the network laid it, the same as {@code hw} but where RIVER_REACHES varied it.
+     *
+     * <p>RIVER_JOINS: the column stands {@code open} blocks past the nearest edge of any open water, a length
+     * {@code openHalf} either side of its middle (MAX_VALUE where none is read). Near another river the fade toward it
+     * takes the river's own bank away, so the two banks meet without a step where the nearest river changes; it left the
+     * channel's cut wall standing there, two blocks for every block out, a step of two beside the water round every
+     * junction. The share it takes is laid as a bank both rivers share instead: a straight reach's bank from where the
+     * cut wall reaches the nearest water's top block, its lip held for the highest water near, worked out only from what
+     * is the same whichever river is nearest -- {@code open}, the column's water, bed and width, its guard and the noise
+     * at the river's middle beside it, with no side of its own. Not what a lake's disc, a drawn lake or a river gone
+     * underground took: there the bank fades out as it did. Its lip is held for {@code jGuard}, the highest water of
+     * every guard candidate with none let go ({@link BankProfile#joinGuard}), and its width is the river's
+     * {@code trend}, not the wandered {@code hw}: both the same from either river.</p>
+     */
+    private static BankProfile.Bank bank(int x, int z, double w, double b, double hw, double d, double guard, double cut,
+                                         double reach,
+                                         Point best, double bestT, double bestSide, boolean bestEnd,
+                                         Square s00, Square s01, Square s10, Square s11, int bx0, int bz0, double far,
+                                         DrainageLattice.Ground g, double ease, double trend, boolean vary,
+                                         int fx, int fz, double open, double openHalf, double jGuard) {
+        int top = (int) Math.floor(w);
+        double from = BankProfile.from(hw, b, top, RiverPieces.WALL), out = d - from;
+        // Under the water, or between it and the top of its top block: the channel's own wall, as it was.
+        if (out < 0) return null;
+        double h = horizontal, room = BankProfile.room(reach, from, h), wide = BankProfile.width(hw, h);
+        // RIVER_REACHES: each bank its own noise (seedSide), its width wandering along the river.
+        int seedSide = bestSide > 0 ? 0 : 7919;
+        if (vary) wide *= BankProfile.wideShare(com.jeladastudios.ftsgeology.util.ValueNoise.noise(
+                fx - 911 + seedSide, fz + 4243, BankProfile.WIDE_SCALE * h));
+        // RIVER_JOINS: where the bank both rivers share would begin and how wide it is, with no side's own noise; none
+        // under the water, nor past its width.
+        double jOut = Double.NaN, jWide = 0;
+        if (joinBanks && open != Double.MAX_VALUE) {
+            jOut = BankProfile.joinOut(open, b, top, RiverPieces.WALL);
+            jWide = BankProfile.width(trend, h) * (vary ? BankProfile.wideShare(com.jeladastudios.ftsgeology.util.ValueNoise.noise(
+                    fx - 911, fz + 4243, BankProfile.WIDE_SCALE * h)) : 1.0);
+            jWide = Math.min(jWide, BankProfile.room(reach, openHalf + (open - jOut), h));
+            if (jOut < 0 || jWide < BankProfile.LEAST_WIDE || jOut >= jWide) jOut = Double.NaN;
+        }
+        boolean joinable = !Double.isNaN(jOut);
+        boolean ownFar = out >= BankProfile.widest(wide, room) || room < BankProfile.LEAST_WIDE;
+        if (ownFar && !joinable) return null;
+        // Down at the sea the mouth has its own banks (MOUTH_RAMPS), clear of them as the shaped bed is.
+        double amp = BedProfile.smooth((w - SEA - Math.max(BedProfile.SEA_CLEAR, MOUTH_SPAN * h + 2.0))
+                / (BedProfile.SEA_OVER * h));
+        // A gorge through a hill keeps its walls (the trace's cut): the bank goes as the gorge comes in.
+        amp *= BankProfile.cutFade(cut, h);
+        if (amp <= 0) return null;
+        // A lake standing over the river keeps its rim (as floorAt keeps it), and every drawn lake its shore.
+        if (besideHigherLake(x, z, w)) return null;
+        amp *= BankProfile.lakeFade(lakeShore(x, z, (int) Math.ceil((BankProfile.LAKE_CLEAR + BankProfile.LAKE_OVER) * h)), h);
+        if (amp <= 0) return null;
+        // Over a rift's crack a stream falls into, the lip and the crack stay as CRACK_FALLS lays them.
+        // By the width the network laid (trend), as the crack itself is asked (ReliefGround.fallsIn).
+        amp *= com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.bankClear(x, z, trend);
+        if (amp <= 0) return null;
+        // Toward water laid out by design (Yellowstone's canyon) the bank eases off along the river, as the bed does.
+        double bax = best.ex - best.x, baz = best.ez - best.z, blen = Math.sqrt(bax * bax + baz * baz);
+        if (g != null && blen > 1e-6) {
+            amp *= Double.isNaN(ease) ? designEaseAt(g, x, z, best) : ease;
+            if (amp <= 0) return null;
+        }
+        // The bend, worked out as the shaped bed works it out, and how far another river or pond stands.
+        double bend = 0.0;
+        boolean inner = false;
+        double joined = 0.0;
+        if (blen > 1e-6) {
+            double wet = hw + Math.max(0.0, w - b) / RiverPieces.WALL;
+            double[] tn = TURN.get();
+            neighbours(best, s00, s01, s10, s11, bx0, bz0, x, z, far, wet, tn);
+            double lo = RiverPieces.STEP * h * 0.5, bl = Math.max(blen, lo);
+            double kUp = tn[0] / ((Math.max(tn[5], lo) + bl) * 0.5), kDown = tn[1] / ((bl + Math.max(tn[6], lo)) * 0.5);
+            // LOOSE_RIVERS: by the bend as a whole, not the river's turning just here: the bank lies back all round it.
+            double bs = best.shape != null ? RiverBed.bankBend(best.shape.at(bestT).slow(), wet)
+                    : BedProfile.bend(kUp + (kDown - kUp) * bestT, 1.0, wet);
+            bend = Math.abs(bs) * BedProfile.smooth((tn[2] - BedProfile.APART) / Math.max(BedProfile.APART_OVER, wet));
+            inner = !bestEnd && bs * bestSide > 0;
+            double apartAmp = BankProfile.apartFade(tn[2], d - hw, wide);
+            // RIVER_JOINS: what the fade toward another river takes is the shared bank's.
+            if (joinable) joined = BankProfile.joinedShare(amp, apartAmp, BankProfile.apartFade(tn[7], d - hw, wide));
+            amp *= apartAmp;
+            if (amp <= 0 && joined <= 0) return null;
+        }
+        double sideWide = BankProfile.sideWidth(wide, bend, inner, room);
+        if (ownFar || sideWide < BankProfile.LEAST_WIDE || out >= sideWide) {
+            // Past the river's own bank: only the shared one, where there is any.
+            if (joined <= 0) return null;
+            amp = 0.0;
+        } else {
+            // A cut bank too narrow for a slope is the wall it was; it comes in over a block.
+            amp *= BedProfile.smooth(sideWide - BankProfile.LEAST_WIDE);
+            if (amp <= 0 && joined <= 0) return null;
+        }
+        // The lip stands over the river's own water as its side of the bend lays it, and never under the top block of the
+        // highest water near (BankProfile.held): that block closed beside it holds that water in.
+        // RIVER_REACHES: the straight reach's lip level with the water on some stretches, a block over it on others, and
+        // the rise begun at once from it.
+        double lip = vary
+                ? BankProfile.lip((int) Math.floor(w), (int) Math.floor(guard), bend, inner, BankProfile.curbShare(
+                        com.jeladastudios.ftsgeology.util.ValueNoise.noise(fx + 3011 + seedSide, fz - 7717, BankProfile.CURB_SCALE * h)))
+                : BankProfile.lip((int) Math.floor(w), (int) Math.floor(guard), bend, inner);
+        // RIVER_JOINS: the shared bank's lip a straight reach's, by the noise at the river's middle with no side's own.
+        // Held for the shared guard, which lets no length go: the river's own guard does, and only where its own course
+        // is the nearest length.
+        double jLip = joined > 0 ? BankProfile.joinLip(top, jGuard, vary
+                ? BankProfile.curbShare(com.jeladastudios.ftsgeology.util.ValueNoise.noise(fx + 3011, fz - 7717,
+                BankProfile.CURB_SCALE * h)) : 1.0) : 0.0;
+        return new BankProfile.Bank(lip, from, sideWide, BankProfile.sideFlat(bend, inner), amp,
+                (float) (inner ? bend : -bend), vary ? BankProfile.RAMP_LINEAR : 0.0,
+                jLip, joined > 0 ? jOut : 0.0, jWide, joined);
+    }
+
+    /**
+     * The ground at a column with its river's dry bank laid on {@code ground} (RIVER_BANKS): lowered toward the river,
+     * never under the bank's lip, never raised; {@code ground} itself where there is no bank, and in every world made
+     * before.
+     */
+    public static double bankAt(int x, int z, double ground) {
+        if (!banked) return ground;
+        At a = at(x, z);
+        BankProfile.Bank k = a.bank;
+        double g = k == null ? ground : BankProfile.height(ground, k, a.distance - k.from(), horizontal);
+        return oxbows && !a.lake ? oxbowGround(x, z, g) : g;
+    }
+
+    /** Whether rivers run in bends in this world, with bars, islets and stones in their channels (LOOSE_RIVERS). */
+    public static boolean loose() {
+        return looseBeds;
+    }
+
+    /** Whether rivers' dry banks lie back to the valley floor in this world (RIVER_BANKS). */
+    public static boolean banked() {
+        return banked;
     }
 
     /** BED_PROFILES: the turns, the gap and the falls {@link #neighbours} hands back, one array a thread. */
-    private static final ThreadLocal<double[]> TURN = ThreadLocal.withInitial(() -> new double[7]);
+    private static final ThreadLocal<double[]> TURN = ThreadLocal.withInitial(() -> new double[8]);
 
     /**
      * BED_PROFILES: round the nearest length {@code best}, read from the squares the column already read (nothing new is
      * built or waited for), the river's turn where it comes into that length and where it leaves it (from the lengths
      * meeting it end to end), how far the column stands from another river or a lake, and the river's fall a block at
      * either end. Into {@code out}: turn at its start, turn at its end, the gap, fall at its start, fall at its end, and
-     * the lengths of the lengths before and after it (its own where there is none).
+     * the lengths of the lengths before and after it (its own where there is none); and (RIVER_JOINS) the gap to a lake's
+     * disc, a river gone underground or a lake of the column's own square alone.
      */
     private static void neighbours(Point best, Square s00, Square s01, Square s10, Square s11, int bx0, int bz0,
                                    int x, int z, double far, double wet, double[] out) {
@@ -791,17 +1916,17 @@ public final class RiverNetwork {
         long start = joint(best.x, best.z), end = joint(best.ex, best.ez);
         double fall = Math.max(0.0, best.water - best.waterEnd) / blen;
         double upDot = -2, downDot = -2, upTurn = 0, downTurn = 0, upFall = fall, downFall = fall, upLen = blen, downLen = blen;
-        double apart = Double.MAX_VALUE;
+        double apart = Double.MAX_VALUE, apartNoShare = Double.MAX_VALUE;
         for (int k = 0; k < 4; k++) {
             Square sq = k == 0 ? s00 : k == 1 ? s01 : k == 2 ? s10 : s11;
             if (sq == null) continue;
             int bx = bx0 + (k >> 1), bz = bz0 + (k & 1);
             Point[] pts = sq.points();
-            int[] near = sq.near(bx, bz, x, z, far);
+            int[] near = sq.near(bx, bz, x, z, reach(), far, false);
             int count = near == null ? pts.length : near.length;
             for (int r = 0; r < count; r++) {
                 Point p = pts[near == null ? r : near[r]];
-                if (p == best) continue;
+                if (own(p, best)) continue;
                 double ax = p.ex - p.x, az = p.ez - p.z, len = Math.sqrt(ax * ax + az * az);
                 // The same river further on: near its width (either way round), and either meeting this length end to
                 // end or neither of them a join. A river joining another, and the other seen from it, ease to flat.
@@ -829,7 +1954,9 @@ public final class RiverNetwork {
                 // Another river, a lake's disc, a spring's eye: how far past its edge.
                 double t = len < 1e-6 ? 0.0 : BedProfile.clamp(((x - p.x) * ax + (z - p.z) * az) / (len * len), 0.0, 1.0);
                 double dx = p.x + ax * t - x, dz = p.z + az * t - z;
-                apart = Math.min(apart, Math.sqrt(dx * dx + dz * dz) - p.halfWidth);
+                double gap = Math.sqrt(dx * dx + dz * dz) - p.halfWidth;
+                apart = Math.min(apart, gap);
+                if (p.lake() || p.sunk()) apartNoShare = Math.min(apartNoShare, gap);
             }
         }
         // The lakes of the column's own square, past their drawn water.
@@ -844,7 +1971,10 @@ public final class RiverNetwork {
                 if (ox * ox + oz * oz > (look + m.grid) * (look + m.grid)) continue;
                 // To the nearest point of its grid under water, less a grid step: never past the water's own edge.
                 double dd = m.distanceToWater(x, z, look + m.grid);
-                if (dd != Double.MAX_VALUE) apart = Math.min(apart, Math.max(0.0, dd - m.grid));
+                if (dd != Double.MAX_VALUE) {
+                    apart = Math.min(apart, Math.max(0.0, dd - m.grid));
+                    apartNoShare = Math.min(apartNoShare, Math.max(0.0, dd - m.grid));
+                }
             }
         }
         out[0] = upTurn;
@@ -854,6 +1984,7 @@ public final class RiverNetwork {
         out[4] = (fall + downFall) * 0.5;
         out[5] = upLen;
         out[6] = downLen;
+        out[7] = apartNoShare;
     }
 
     /** How far over the water the cut wall is carried before the hillside is left alone: enough to hold the water. */
@@ -894,6 +2025,9 @@ public final class RiverNetwork {
         }
         // Through a hill the wall climbs on up the gorge, as far as the cut the trace allowed there.
         if (a.cut > 0) top = Math.max(top, a.bed + a.cut);
+        // LEVEL_MOUTHS: where a river was let down to its lake (a gorge under nought) the wall climbs that much further,
+        // to where it ended before: left short, the valley's side stood over it in a step as high.
+        else if (!a.lake) top -= a.cut;
         if (f > top) return Double.MAX_VALUE;
         // Beside a lake standing well over the river, the river's wall is not cut: the ground between is the lake's rim.
         if (!a.lake && a.distance > a.halfWidth && besideHigherLake(x, z, a.water)) return Double.MAX_VALUE;
@@ -924,6 +2058,7 @@ public final class RiverNetwork {
                 a.lake ? "lake" : "channel", a.distance, a.halfWidth, a.water, a.bed, a.cut,
                 floorAt(x, z) == Double.MAX_VALUE ? "none" : String.format(java.util.Locale.ROOT, "%.1f", floorAt(x, z)),
                 ground == null ? Double.NaN : ground.heightAt(x, z)));
+        if (a.trendHalf != a.halfWidth) s.append(String.format(java.util.Locale.ROOT, ", trend %.2f", a.trendHalf));
         if (ground != null) {
             s.append(String.format(java.util.Locale.ROOT, ", built %.1f, %s", ground.floor(x, z), ground.wet(x, z) ? "wet" : "dry"));
         }
@@ -939,6 +2074,21 @@ public final class RiverNetwork {
                     m.water, m.depthAt(x, z), d, m.shoreAt(x, z)));
         }
         if (!Double.isNaN(a.shelf)) s.append(String.format(java.util.Locale.ROOT, "; shelf floor %.0f", a.shelf));
+        if (a.bank != null) {
+            BankProfile.Bank k = a.bank;
+            double raw = ground == null ? Double.NaN : ground.heightAt(x, z);
+            s.append(String.format(java.util.Locale.ROOT,
+                    "; bank lip %.1f from %.1f wide %.1f (%.2f out), flat %.2f, laid %.2f, %s %.2f%s, bank ground %.1f",
+                    k.lip(), k.from(), k.wide(), (a.distance - k.from()) / k.wide(), k.flat(), k.amp(),
+                    k.side() > 0 ? "inner" : k.side() < 0 ? "outer" : "straight", Math.abs(k.side()),
+                    a.bankBar() ? ", bar" : "", bankAt(x, z, raw)));
+            if (k.joinAmp() > 0) {
+                s.append(String.format(java.util.Locale.ROOT, ", joined lip %.1f out %.2f wide %.1f laid %.2f",
+                        k.joinLip(), k.joinOut(), k.joinWide(), k.joinAmp()));
+            }
+        } else if (banked) {
+            s.append("; no bank");
+        }
         return s.toString();
     }
 
@@ -948,6 +2098,8 @@ public final class RiverNetwork {
      */
     public static double shaveAt(int x, int z, double least, double lakeLeast) {
         At a = at(x, z);
+        // A bend left behind (OXBOWS) was the river's bed: cut to its floor.
+        if (a.lake && !Double.isNaN(a.shaped)) return CHANNEL_SHAVE;
         if (a.lake) return inStrait(x, z) ? STRAIT_SHAVE : lakeLeast;
         // Inside the channel itself (CHANNEL_FLOORS) the water's bed is cut to, however little the gorge allows: where a
         // side river meets the main one the allowances of the two lengths were blended, and a ridge of raw ground stood
@@ -987,6 +2139,32 @@ public final class RiverNetwork {
     }
 
     /**
+     * The nearest drawn lake of a dry column, as {@link #lakeShore} finds it: how far off its water is, blocks, and the
+     * level the water stands at. Null with no lake within {@code reach}; the lower of two as near.
+     */
+    public static double[] lakeBeside(int x, int z, int reach) {
+        if (lattice == null) return null;
+        double best = Double.MAX_VALUE, water = 0;
+        int bx = Math.floorDiv(x, BLOCK), bz = Math.floorDiv(z, BLOCK), near = reach + 16;
+        for (int i = -1; i <= 1; i++) {
+            for (int k = -1; k <= 1; k++) {
+                if (i != 0 && Math.floorDiv(x + i * near, BLOCK) == bx) continue;
+                if (k != 0 && Math.floorDiv(z + k * near, BLOCK) == bz) continue;
+                for (RiverPieces.LakeMask m : block(bx + i, bz + k).lakes()) {
+                    double d = m.depthAt(x, z) > 0 ? 0 : m.distanceToWater(x, z, reach + m.grid);
+                    if (d == Double.MAX_VALUE) continue;
+                    d = Math.max(0.0, d - m.grid * 0.7);
+                    if (d < best || d == best && m.water < water) {
+                        best = d;
+                        water = m.water;
+                    }
+                }
+            }
+        }
+        return best <= reach ? new double[] {best, water} : null;
+    }
+
+    /**
      * The water of a lake this column stands in a gap of, or NaN. A lake's extent is worked out on a grid, from the raw
      * ground at each grid point; a neck of lower ground between two arms of one lake, narrower than the grid, came out
      * dry between them even where it lay under the lake's water -- and the bank builder then walled it up to the water
@@ -995,6 +2173,46 @@ public final class RiverNetwork {
      */
     public static double lakeGap(int x, int z) {
         if (lattice == null) return Double.NaN;
+        if (HIDDEN.get()[0] || BUILT_ONLY.get()) return gapAt(x, z);
+        Gaps known = GAPS.get();
+        ColumnCache<At> now = columns;
+        if (known.of != now) {
+            known.of = now;
+            java.util.Arrays.fill(known.asked, false);
+        }
+        int k = (x & Gaps.MASK) << Gaps.BITS | z & Gaps.MASK;
+        if (known.asked[k] && known.x[k] == x && known.z[k] == z) return known.water[k];
+        boolean[] short_ = SHORT.get();
+        boolean was = short_[0];
+        short_[0] = false;
+        double made = gapAt(x, z);
+        // As in at(): an answer the server thread could not wait for is not kept.
+        if (!short_[0]) {
+            known.asked[k] = true;
+            known.x[k] = x;
+            known.z[k] = z;
+            known.water[k] = made;
+        }
+        short_[0] |= was;
+        return made;
+    }
+
+    /**
+     * The answers {@link #lakeGap} last gave a thread, a chunk's columns and their neighbours' among them. The search walks
+     * the lake's grid eight ways from a column, and a chunk near a lake asks each of its columns again for every one beside
+     * it, in each of the passes over its water. Good for as long as the network's own answers are.
+     */
+    private static final class Gaps {
+        static final int BITS = 5, MASK = (1 << BITS) - 1;
+        final boolean[] asked = new boolean[1 << 2 * BITS];
+        final int[] x = new int[1 << 2 * BITS], z = new int[1 << 2 * BITS];
+        final double[] water = new double[1 << 2 * BITS];
+        Object of;
+    }
+
+    private static final ThreadLocal<Gaps> GAPS = ThreadLocal.withInitial(Gaps::new);
+
+    private static double gapAt(int x, int z) {
         for (RiverPieces.LakeMask m : block(Math.floorDiv(x, BLOCK), Math.floorDiv(z, BLOCK)).lakes()) {
             if (m.depthAt(x, z) > 0) continue;
             int reach = 2 * m.grid;
@@ -1015,6 +2233,8 @@ public final class RiverNetwork {
      * points, falling a block for every two out, at most this many blocks down.
      */
     private static final double DAM_CORE = 0.75, DAM_SLOPE = 0.5, DAM_DEEPEST = 24.0;
+    /** How fast the level ground behind a volcano's lake dies out under its flank, blocks a block: as the flank rises. */
+    private static final double FLANK_SINK = 0.42;
 
     /**
      * The water a tunnel joining two parts of a lake runs at under a column, or NaN where there is none (relief world,
@@ -1042,27 +2262,156 @@ public final class RiverNetwork {
      */
     public static double damAt(int x, int z) {
         if (lattice == null) return Double.NaN;
-        double best = Double.NaN;
+        double best = Double.NaN, filled = Double.NaN;
         int bx = Math.floorDiv(x, BLOCK), bz = Math.floorDiv(z, BLOCK);
+        // CONE_RIVERS: between a lake and the mountain that dams it there is no hollow behind a bank. The ground is level
+        // with the bank to the volcano's foot, and dies out under its flank.
+        double room = com.jeladastudios.ftsgeology.volcano.ConeGround.footRoom(x, z);
+        double level = Math.min(room, com.jeladastudios.ftsgeology.volcano.ConeGround.ROOM), under = FLANK_SINK * (room - level);
+        int far = room > 0.0 ? 160 : 64;
         for (int i = -1; i <= 1; i++) {
             for (int k = -1; k <= 1; k++) {
                 // A dam's foot can lie in the next square from the lake it holds: those squares are asked only near
                 // their edge.
-                if (i != 0 && Math.floorDiv(x + i * 64, BLOCK) == bx) continue;
-                if (k != 0 && Math.floorDiv(z + k * 64, BLOCK) == bz) continue;
+                if (i != 0 && Math.floorDiv(x + i * far, BLOCK) == bx) continue;
+                if (k != 0 && Math.floorDiv(z + k * far, BLOCK) == bz) continue;
                 for (RiverPieces.LakeMask m : block(bx + i, bz + k).lakes()) {
                     if (!m.hasDams()) continue;
                     double core = DAM_CORE * m.grid;
+                    if (level > 0.0) {
+                        double off = m.damFrom(x, z, core + level + DAM_DEEPEST / DAM_SLOPE);
+                        double fill = m.water + 1.0 - DAM_SLOPE * Math.max(0.0, off - core - level) - under;
+                        if (!Double.isNaN(fill) && (Double.isNaN(filled) || fill > filled)) filled = fill;
+                        if (!(off <= core + DAM_DEEPEST / DAM_SLOPE)) continue;
+                    }
                     double top = m.damTop(x, z, core, DAM_SLOPE, core + DAM_DEEPEST / DAM_SLOPE);
                     if (!Double.isNaN(top) && (Double.isNaN(best) || top > best)) best = top;
                 }
             }
         }
-        if (Double.isNaN(best)) return best;
+        if (Double.isNaN(best) && Double.isNaN(filled)) return lipAt(x, z);
         At a = at(x, z);
         RiverPieces pc = pieces;
         int g = pc == null ? 10 : pc.grid;
-        if (!a.lake && a.distance != Double.MAX_VALUE && a.distance <= a.halfWidth + 2.0 * g) return Double.NaN;
+        if (!a.lake && a.distance != Double.MAX_VALUE && a.distance <= a.halfWidth + 2.0 * g) {
+            best = Double.NaN;
+            // Outside the volcano's room nothing is laid here: out to its edge it dies out.
+            filled -= Math.max(0.0, DAM_DEEPEST - 3.0 * room);
+        }
+        // The level ground by a volcano is no lake's bed, and comes down to a river that runs through it, not to a wall.
+        if (a.inChannel()) {
+            filled = Double.NaN;
+        } else if (!a.lake && !a.sunk && a.distance != Double.MAX_VALUE) {
+            filled = Math.min(filled, a.water + 0.5 + DAM_SLOPE * Math.max(0.0, a.distance - a.halfWidth - 3.0));
+        }
+        if (Double.isNaN(best) || filled > best) best = filled;
+        double lip = lipAt(x, z);
+        return Double.isNaN(best) || lip > best ? lip : best;
+    }
+
+    /**
+     * The bank outside a lake's shore (HELD_SHORES): how far out it is level with the water, over how many blocks it then
+     * falls each block, how far down it goes at that and how fast it falls from there, how far out it reaches, and the most
+     * it stands over the ground it is laid on, blocks.
+     */
+    private static final double SHORE_FLAT = 2.0, SHORE_RUN = 3.0, SHORE_EASY = 4.0, SHORE_STEEP = 0.5, SHORE_MOST = 16.0;
+    static final double SHORE_OUT = 38.0;
+    /** How fast the bank may rise from a river that runs lower beside the lake, blocks a block: as the side of a gorge. */
+    private static final double SHORE_GORGE = 1.0;
+
+    /** How far under a lake's water its bank lies {@code out} blocks from the shore (HELD_SHORES). */
+    static double shoreFall(double out) {
+        double d = Math.max(0.0, out - SHORE_FLAT), easy = SHORE_EASY * SHORE_RUN;
+        return d <= easy ? d / SHORE_RUN : SHORE_EASY + (d - easy) * SHORE_STEEP;
+    }
+
+    /** The bank's height {@code out} blocks from water that stands to {@code level}, over ground {@code ground}: it thins out to nothing at its end. */
+    static double bankTop(int level, double out, double ground) {
+        if (level < SEA || out >= SHORE_OUT) return Double.NEGATIVE_INFINITY;   // the sea stands as high beside it
+        return Math.min(level + 0.99 - shoreFall(out), ground + Math.min(SHORE_MOST, SHORE_OUT - out));
+    }
+
+    /** The most another lake's bank may stand to {@code out} blocks from water that stands to {@code level}: level by it, then rising as a valley's side. */
+    static double bankCap(int level, double out) {
+        return Math.max(level, SEA - 1) + 0.99 + SHORE_GORGE * Math.max(0.0, out - SHORE_FLAT);
+    }
+
+    /**
+     * The height the ground outside a lake's shore is raised to where it lies under the lake's water, or NaN where the
+     * ground {@code ground} is its own bank (HELD_SHORES). A lake's water is worked out on a grid ten blocks wide, and
+     * between two of its points the land beside the shore could lie two or three blocks under the water: the lake's edge
+     * was turned to rock there, a wall a block thick with the land lying low behind it. The ground goes on level with the
+     * water for a pace or two instead and then falls gently till it meets the land. It is ground like any other, so its
+     * soil, its half steps and its plants are the land's own, and every map drawn from the ground has it. Never in a
+     * river's channel, and beside a river that runs lower no higher than its valley's side; a volcano's lake keeps the lip
+     * it has ({@link #lipAt}). Where the land lies far down the bank is laid
+     * no thicker than SHORE_MOST and follows the land under it, and it never stands over a lower lake beside it.
+     */
+    public static double shoreBankAt(int x, int z, double ground) {
+        if (lattice == null || !heldShores) return Double.NaN;
+        double best = shoreOver(x, z, ground, false);
+        if (!(best > ground) || com.jeladastudios.ftsgeology.volcano.ConeGround.beside(x, z)) return Double.NaN;
+        best = Math.min(best, shoreOver(x, z, best, true));
+        if (!(best > ground)) return Double.NaN;
+        At a = at(x, z);
+        if (a.lake || a.inChannel()) return Double.NaN;
+        if (a.distance != Double.MAX_VALUE) {
+            // A river gone underground keeps the mouth of its cave open; one in the open has its valley's side.
+            if (a.sunk && a.distance <= a.halfWidth + 4.0) return Double.NaN;
+            if (!a.sunk) best = Math.min(best, a.water + 0.5 + SHORE_GORGE * Math.max(0.0, a.distance - a.halfWidth - 2.0));
+        }
+        return best > ground ? best : Double.NaN;
+    }
+
+    /**
+     * The highest bank of the lakes round a column over its {@code ground}, or with {@code cap} the lowest height one of them
+     * holds the others' banks to, {@code ground} then being the bank it is asked about.
+     */
+    private static double shoreOver(int x, int z, double ground, boolean cap) {
+        double best = cap ? Double.POSITIVE_INFINITY : Double.NEGATIVE_INFINITY;
+        int bx = Math.floorDiv(x, BLOCK), bz = Math.floorDiv(z, BLOCK), far = (int) SHORE_OUT;
+        for (int i = -1; i <= 1; i++) {
+            if (i != 0 && Math.floorDiv(x + i * far, BLOCK) == bx) continue;
+            for (int k = -1; k <= 1; k++) {
+                if (k != 0 && Math.floorDiv(z + k * far, BLOCK) == bz) continue;
+                for (RiverPieces.LakeMask m : block(bx + i, bz + k).lakes()) {
+                    if (!cap && ground >= Math.floor(m.highest()) + 1.0) continue;
+                    double out = m.shoreOut(x, z);
+                    if (out >= SHORE_OUT) continue;
+                    double top = m.shoreTop(x, z, out, ground, cap);
+                    if (Double.isNaN(top)) continue;
+                    best = cap ? Math.min(best, top) : Math.max(best, top);
+                }
+            }
+        }
+        return best;
+    }
+
+    /** HELD_SHORES: the ground outside a lake's shore is a bank ({@link #shoreBankAt}); the relief world, read once as it opens. */
+    private static boolean heldShores;
+
+    /** How far out from a lake's shore its lip is raised by a volcano's foot, how much of that is level, blocks. */
+    private static final double LIP_REACH = 8.0, LIP_FLAT = 2.0;
+
+    /**
+     * The height the ground beside a lake is raised to in the room round a large volcano's foot, in blocks, or NaN
+     * (CONE_RIVERS). A lake dammed there runs out over a steep way down, and no dam is laid along that: off the river's
+     * own channel its water stood as a small wall over the hollow beside it. A lip a little over the water, falling a
+     * block a block behind, holds it.
+     */
+    private static double lipAt(int x, int z) {
+        if (!com.jeladastudios.ftsgeology.volcano.ConeGround.beside(x, z)) return Double.NaN;
+        double best = Double.NaN;
+        for (RiverPieces.LakeMask m : block(Math.floorDiv(x, BLOCK), Math.floorDiv(z, BLOCK)).lakes()) {
+            if (m.depthAt(x, z) > 0) return Double.NaN;
+            double out = -m.shoreAt(x, z);
+            if (out > LIP_REACH) continue;
+            double top = m.highestNear(x, z, 1) + 0.5 - Math.max(0.0, out - LIP_FLAT);
+            if (Double.isNaN(best) || top > best) best = top;
+        }
+        if (Double.isNaN(best)) return best;
+        At a = at(x, z);
+        if (a.lake || a.inChannel()) return Double.NaN;
         return best;
     }
 
@@ -1084,7 +2433,9 @@ public final class RiverNetwork {
     public static boolean onRiver(int x, int z, double share) {
         At a = at(x, z);
         // A dry valley over a river gone underground is the country round it, not a river.
-        return !a.lake && !a.sunk && a.halfWidth >= RIVER_BIOME_HALF && near(x, z) >= share;
+        // By the width the network laid (RIVER_REACHES): the biome does not blink along a river whose width wanders across
+        // the line; the strip itself follows the wider and narrower stretches (near).
+        return !a.lake && !a.sunk && a.trendHalf >= RIVER_BIOME_HALF && near(x, z) >= share;
     }
 
     /** The lengths of river that run underground and pass through a box, for the caves to be cut along. */
@@ -1221,6 +2572,7 @@ public final class RiverNetwork {
     static final Point[] NONE = new Point[0];
 
     private static Square block(int bx, int bz) {
+        if (HIDDEN.get()[0]) return EMPTY;
         long key = ColumnCache.key(bx, bz);
         Square hit = INDEX.get(key);
         if (hit != null) return hit;
@@ -1231,8 +2583,8 @@ public final class RiverNetwork {
             ahead(bx, bz, key);
             return EMPTY;
         }
-        CompletableFuture<Square> mine = new CompletableFuture<>();
-        CompletableFuture<Square> other = BUILDING.putIfAbsent(key, mine);
+        Pending mine = new Pending();
+        Pending other = BUILDING.putIfAbsent(key, mine);
         long deadline = DEADLINE.get()[0];
         if (deadline != Long.MAX_VALUE) {
             // A wait with a limit: the square is worked out in the background, and waited for only so long.
@@ -1241,12 +2593,14 @@ public final class RiverNetwork {
                 net.minecraft.Util.backgroundExecutor().execute(() -> {
                     try {
                         long t0 = System.nanoTime();
+                        int begun = generation;
+                        callHelp(bx, bz, mine);
                         Square made = buildBlock(bx, bz);
                         long spent = System.nanoTime() - t0;
                         SQUARES.increment();
                         SQUARE_NANOS.add(spent);
                         SLOWEST.accumulateAndGet(spent, Math::max);
-                        INDEX.put(key, made);
+                        if (generation == begun) INDEX.put(key, made);
                         mine.complete(made);
                     } catch (Throwable t) {
                         mine.completeExceptionally(t);
@@ -1268,15 +2622,20 @@ public final class RiverNetwork {
                 throw new IllegalStateException("river square " + bx + "," + bz, e.getCause());
             }
         }
-        if (other != null) return other.join();
+        if (other != null) {
+            help(bx, bz, other);
+            return other.join();
+        }
         try {
             long t0 = System.nanoTime();
+            int begun = generation;
+            callHelp(bx, bz, mine);
             Square made = buildBlock(bx, bz);
             long spent = System.nanoTime() - t0;
             SQUARES.increment();
             SQUARE_NANOS.add(spent);
             SLOWEST.accumulateAndGet(spent, Math::max);
-            INDEX.put(key, made);
+            if (generation == begun) INDEX.put(key, made);
             mine.complete(made);
             return made;
         } catch (Throwable t) {
@@ -1287,19 +2646,95 @@ public final class RiverNetwork {
         }
     }
 
+    /** For the stall report: how many are being worked out now. */
+    public static int pending() {
+        return BUILDING.size();
+    }
+
+    /** A square being worked out, with how many threads help and how many of its cells they have taken. */
+    private static final class Pending extends CompletableFuture<Square> {
+        final java.util.concurrent.atomic.AtomicInteger helpers = new java.util.concurrent.atomic.AtomicInteger(),
+                taken = new java.util.concurrent.atomic.AtomicInteger();
+    }
+
+    /**
+     * Draws some of what a square wants while another thread works the square out, instead of standing still until it is
+     * there. The first chunk in a new country asks for its square on every worker at once, and all but one of them waited
+     * seconds for it. The helpers take the square's cells from its far end, one each at a time, and every river they draw
+     * is found drawn when the square's own thread comes to it. Nothing is asked here that the square's own thread would
+     * not ask, so a helper waits for nothing that one would not have waited for.
+     */
+    private static void help(int bx, int bz, Pending square) {
+        DrainageLattice l = lattice;
+        RiverPieces pc = pieces;
+        if (l == null || pc == null) return;
+        int turn = square.helpers.incrementAndGet();
+        try {
+            double[] r = rectangle(bx, bz);
+            int[] c = cells(l, pc, r);
+            int across = c[1] - c[0] + 1, all = across * (c[3] - c[2] + 1);
+            java.util.function.BooleanSupplier enough = square::isDone;
+            for (int n; (n = square.taken.getAndIncrement()) < all && !square.isDone(); ) {
+                long k = DrainageLattice.key(c[1] - n % across, c[3] - n / across);
+                if (farOff(l, pc, k, r)) continue;
+                pc.ahead(k, turn, enough);
+            }
+        } catch (RuntimeException e) {
+            // Whatever went wrong goes wrong for the square's own thread too, and is told there.
+        }
+    }
+
+    /** The most idle workers called to a square ({@link #callHelp}). */
+    private static final int HANDS = 8;
+
+    /**
+     * Calls idle workers to help with a square one thread is about to work out alone ({@link #help}). Where the game
+     * looks for the ground of a structure, only one thread ever asks, and nobody comes by to help.
+     */
+    private static void callHelp(int bx, int bz, Pending square) {
+        com.jeladastudios.ftsgeology.util.IdleHands.call(HANDS, () -> {
+            if (!square.isDone()) help(bx, bz, square);
+        });
+    }
+
+    /** Where a length has to start for a square to list it: {x0, z0, x1, z1}. */
+    private static double[] rectangle(int bx, int bz) {
+        double edge = reach() + RiverPieces.STEP * horizontal + 1.0;
+        return new double[]{bx * (double) BLOCK - edge, bz * (double) BLOCK - edge,
+                (bx + 1) * (double) BLOCK + edge, (bz + 1) * (double) BLOCK + edge};
+    }
+
+    /** The lattice cells a square asks: {i0, i1, j0, j1}. */
+    private static int[] cells(DrainageLattice l, RiverPieces pc, double[] r) {
+        // What a node draws stays in its own cell, well inside two lattice cells of it; a lake's water reaches a few
+        // grid steps past its own cells.
+        double m = 1.7 * l.cell;
+        // LOOSE_RIVERS: a bent river strays from its cells, a big one by several of them.
+        if (pc.loose) m += RiverSwing.REACH * RiverSwing.RULER_MOST;
+        // FILL_EDGES: a lake reaches further where it fills a bay worn into a filled plain.
+        m = Math.max(m, 1.7 * l.cell + pc.bayReach());
+        return new int[]{(int) Math.floor((r[0] - m) / l.cell), (int) Math.floor((r[2] + m) / l.cell),
+                (int) Math.floor((r[1] - m) / l.cell), (int) Math.floor((r[3] + m) / l.cell)};
+    }
+
+    /** Whether a cell lies too far off a square for even its bent river to reach it (LOOSE_RIVERS). */
+    private static boolean farOff(DrainageLattice l, RiverPieces pc, long k, double[] r) {
+        if (!pc.loose) return false;
+        int i = DrainageLattice.ki(k), j = DrainageLattice.kj(k);
+        double near = 1.7 * l.cell;
+        double off = Math.max(Math.max(r[0] - (i + 1) * l.cell, i * l.cell - r[2]), Math.max(r[1] - (j + 1) * l.cell, j * l.cell - r[3]));
+        return off > near && !pc.strays(k, off, near);
+    }
+
     /** Every length that starts within reach of this square, and every lake whose water reaches it. */
     private static Square buildBlock(int bx, int bz) {
         DrainageLattice l = lattice;
         RiverPieces pc = pieces;
         if (l == null || pc == null) return EMPTY;
-        double edge = reach() + RiverPieces.STEP * horizontal + 1.0;
-        double x0 = bx * (double) BLOCK - edge, x1 = (bx + 1) * (double) BLOCK + edge;
-        double z0 = bz * (double) BLOCK - edge, z1 = (bz + 1) * (double) BLOCK + edge;
-        // What a node draws stays in its own cell, well inside two lattice cells of it; a lake's water reaches a few
-        // grid steps past its own cells.
-        double m = 1.7 * l.cell;
-        int i0 = (int) Math.floor((x0 - m) / l.cell), i1 = (int) Math.floor((x1 + m) / l.cell);
-        int j0 = (int) Math.floor((z0 - m) / l.cell), j1 = (int) Math.floor((z1 + m) / l.cell);
+        double[] r = rectangle(bx, bz);
+        double x0 = r[0], z0 = r[1], x1 = r[2], z1 = r[3];
+        int[] c = cells(l, pc, r);
+        int i0 = c[0], i1 = c[1], j0 = c[2], j1 = c[3];
         List<Point> out = new ArrayList<>();
         List<RiverPieces.LakeMask> lakes = new ArrayList<>();
         java.util.Set<Long> seen = new java.util.HashSet<>();
@@ -1310,8 +2745,20 @@ public final class RiverNetwork {
         for (int j = j0; j <= j1; j++) {
             for (int i = i0; i <= i1; i++) {
                 long k = DrainageLattice.key(i, j);
+                if (pc.bayReach() > 0) {
+                    RiverPieces.LakeMask mask = pc.maskOf(k);
+                    if (mask != null && mask.covers(lx0, lz0, lx1, lz1) && seen.add(mask.owner)) lakes.add(mask);
+                }
+                if (pc.loose) {
+                    if (farOff(l, pc, k, r)) continue;
+                    for (Point p : pc.isRiver(k) ? pc.endOf(k) : NONE) {
+                        if (p.x >= x0 && p.x < x1 && p.z >= z0 && p.z < z1) out.add(p);
+                    }
+                }
                 for (Point p : pc.of(k)) {
                     if (trunks && !pc.trunk(p.node)) continue;
+                    // A river's end is taken with its own cell, above, whichever cell drew it.
+                    if (pc.loose && p.kind == RiverPieces.JOIN && pc.drawnFor(k, p.node)) continue;
                     if (p.x >= x0 && p.x < x1 && p.z >= z0 && p.z < z1) out.add(p);
                 }
                 RiverPieces.LakeMask mask = pc.maskOf(k);
@@ -1321,7 +2768,74 @@ public final class RiverNetwork {
         if (out.isEmpty() && lakes.isEmpty()) return EMPTY;
         // In one order, whichever thread built the square.
         lakes.sort(java.util.Comparator.comparingLong(a -> a.owner));
-        return new Square(out.toArray(NONE), lakes.toArray(new RiverPieces.LakeMask[0]));
+        Point[] points = out.toArray(NONE);
+        RiverPieces.LakeMask[] masks = lakes.toArray(new RiverPieces.LakeMask[0]);
+        return new Square(points, masks, oxbows && !trunks ? oxbow(bx, bz, points, masks, null) : null);
+    }
+
+    /** How far a bend left behind keeps off a drawn lake, blocks. */
+    private static final double OXBOW_LAKE = 24.0;
+
+    /** The bend a square's river has left (OXBOWS), or null. */
+    private static Oxbow oxbow(int bx, int bz, Point[] points, RiverPieces.LakeMask[] masks, Oxbow.Tally tally) {
+        DrainageLattice.Ground g = ground;
+        if (g == null) return null;
+        return Oxbow.of(openSeed, bx, bz, BLOCK, points, (x, z) -> {
+            for (RiverPieces.LakeMask m : masks) {
+                if (m.depthAt(x, z) > 0 || m.distanceToWater(x, z, OXBOW_LAKE) <= OXBOW_LAKE) return true;
+            }
+            return false;
+        }, g, SEA, tally);
+    }
+
+    /** The bend left behind that a column belongs to, its water, its banks or its silted ends; null for none. */
+    private static Oxbow oxbowAt(int x, int z) {
+        if (!oxbows || lattice == null) return null;
+        Oxbow o = block(Math.floorDiv(x, BLOCK), Math.floorDiv(z, BLOCK)).oxbow;
+        return o != null && o.holds(x, z) ? o : null;
+    }
+
+    /** The dry ground at a column with the bank and the silted hollow of a bend left behind in it (OXBOWS); never raised. */
+    public static double oxbowGround(int x, int z, double ground) {
+        Oxbow o = oxbowAt(x, z);
+        return o == null ? ground : o.dry(x, z, ground);
+    }
+
+    /** The top block of the water of the bend left behind whose bed or bank a column is (OXBOWS); MIN_VALUE for none. */
+    public static int oxbowWater(int x, int z) {
+        Oxbow o = oxbowAt(x, z);
+        return o == null || !o.owns(x, z) ? Integer.MIN_VALUE : o.water;
+    }
+
+    /** Whether a column is the bed or the bank of a bend left behind (OXBOWS): silt and soil, never a face of rock. */
+    public static boolean oxbowBank(int x, int z) {
+        return oxbowWater(x, z) != Integer.MIN_VALUE;
+    }
+
+    /** The bends the rivers round here have left, a line each, and how much river is gentle and winding enough for one. */
+    public static List<String> oxbows(int cx, int cz, int half) {
+        List<String> out = new ArrayList<>();
+        if (!oxbows) {
+            out.add("No oxbow lakes in this world: a relief world made since OXBOWS has them.");
+            return out;
+        }
+        Oxbow.Tally t = new Oxbow.Tally();
+        long spent = 0;
+        int squares = 0;
+        for (int bx = Math.floorDiv(cx - half, BLOCK); bx <= Math.floorDiv(cx + half, BLOCK); bx++) {
+            for (int bz = Math.floorDiv(cz - half, BLOCK); bz <= Math.floorDiv(cz + half, BLOCK); bz++) {
+                Square s = block(bx, bz);
+                squares++;
+                long t0 = System.nanoTime();
+                Oxbow o = oxbow(bx, bz, s.points, s.lakes, t);
+                spent += System.nanoTime() - t0;
+                if (o != null) out.add(o.toString());
+            }
+        }
+        out.add(String.format(Locale.ROOT, "oxbows within %d of %d,%d: %d in %d squares, %d asked, %.1f km of river fit for one; refused: out of the "
+                        + "square %d, by a river %d, too far %d, by a lake %d, ground low %d, high %d; %.2f ms a square", half, cx, cz, t.made, squares,
+                t.asked, t.fit / 1000.0, t.square, t.river_, t.far, t.lake, t.low, t.high, spent / 1e6 / Math.max(1, squares)));
+        return out;
     }
 
     // === Reports ============================================================
@@ -1334,14 +2848,14 @@ public final class RiverNetwork {
         return String.format(Locale.ROOT,
                 "%d channel nodes (%d joins, %d with nothing to join, %d not traced, %d dam samples, %d gorge lengths, %d spring eyes, %d inlets cut through a bar (%d open, %d big, %d shut), %d plunge pools, %d backwater points, %d held under a "
                         + "bank, %d swung round to come in at an angle), %d lakes drawn (%d on a plain cut through, %d narrows cut between parts, %d parts left apart, %d tunnel points between parts, %d cascades between parts, %d dam points closing a rim), %d mouths (%d cut through a berm, %d lengths ramped to the sea floor), %d sinks, %d cells sunk into a cave; %d hollows (%d closed), %d lakes, %d ground reads "
-                        + "and %d on the grid; %d ways drawn as one curve, %d cornered; %d squares in %.0f ms, slowest %.0f ms; %d points at a designed water, %d designed falls; %d lake falls laid as a ramp; %d lakes seated at the lip their river leaves over, %.1f blocks down on average (%d left with no hollow of their own, %d that would have lost most of their water)",
+                        + "and %d on the grid; %d ways drawn as one curve, %d cornered; %d squares in %.0f ms, slowest %.0f ms; %d points at a designed water, %d designed falls; %d river falls (%d steep runs, %d too low to fall, %d ended at the river they join); %d lake falls laid as a ramp; %d lakes seated at the lip their river leaves over, %.1f blocks down on average (%d left with no hollow of their own, %d that would have lost most of their water); %d falls at a break in the ground, %d cascade steps, %d steps left at a join",
                 pc.channels.sum(), pc.joins.sum(), pc.dryJoins.sum(), pc.fallbacks.sum(), pc.dams.sum(), pc.gorges.sum(), pc.eyes.sum(), pc.inlets.sum(), pc.inletOpen.sum(), pc.inletBig.sum(), pc.inletShut.sum(), pc.pools.sum(), pc.backwater.sum(),
                 pc.bankClamps.sum(), pc.steered.sum(), pc.lakeMasks.sum(), pc.plainLakes.sum(), pc.lakeStraits.sum(), pc.lakeApart.sum(), pc.lakeTunnels.sum(), pc.cascaded.sum(), pc.lakeDams.sum(), pc.mouths.sum(), pc.berms.sum(), pc.ramped.sum(), pc.sinks.sum(), pc.sunk.sum(), l.pitsFoundCount(),
                 l.closedCount(), l.lakesCount(), l.readsCount(), pc.gridReads.sum(), pc.curved.sum(), pc.cornered.sum(), SQUARES.sum(),
                 SQUARE_NANOS.sum() / 1e6, SLOWEST.get() / 1e6, pc.designedPoints.sum(), pc.designedFalls.sum(),
-                pc.sillRamps.sum(), pc.lakeSeats.sum(),
+                pc.riverFalls.sum(), pc.fallRuns.sum(), pc.fallsShort.sum(), pc.fallEnds.sum(), pc.sillRamps.sum(), pc.lakeSeats.sum(),
                 pc.lakeSeats.sum() == 0 ? 0.0 : pc.lakeSeatDrop.sum() / 10.0 / pc.lakeSeats.sum(), pc.lakeSeatNone.sum(),
-                pc.lakeSeatLost.sum());
+                pc.lakeSeatLost.sum(), pc.fallBreaksLaid.sum(), pc.fallSteps.sum(), pc.fallSeams.sum());
     }
 
     /** How much of the ground round here the rivers and lakes hold, and how much of that is under water. */
@@ -1906,6 +3420,11 @@ public final class RiverNetwork {
             }
 
             @Override
+            public boolean designNear(double x, double z, double far) {
+                return g0.designNear(x, z, far);
+            }
+
+            @Override
             public boolean wet(int x, int z) {
                 double raw = g0.heightAt(x, z);
                 return !(lift.lifted(x, z, raw) > raw) && g0.wet(x, z);
@@ -1931,6 +3450,7 @@ public final class RiverNetwork {
         double[] now = coneCount(l0, p0, cx, cz, reach);
         long t1 = System.nanoTime();
         DrainageLattice l2 = new DrainageLattice(g2, openSeed, CELL * h, SEA - SHORE, MAX_POPS, AREA_CAP, 0.0, CAPTURE, CAPTURE_LEAST);
+        if (seaMouths()) l2.ponds();
         RiverPieces p2 = new RiverPieces(l2, g2, h, p0.areaMin);
         double[] with = coneCount(l2, p2, cx, cz, reach);
         long t2 = System.nanoTime();
@@ -2146,7 +3666,7 @@ public final class RiverNetwork {
                         if (t >= 0) { turns++; if (t > 45) turns45++; if (t > 60) turns60++; if (tight(last, n, t)) tight++; }
                         break;
                     }
-                    if (takenOn(pc.of(r), last.ex, last.ez)) handed++;
+                    if (takenOn(pc.of(r), last.ex, last.ez) || pc.loose && takenOn(pc.endOf(k), last.ex, last.ez)) handed++;
                     else if (unhanded.isEmpty()) unhanded = String.format(Locale.ROOT, " (first at %.0f,%.0f)", last.ex, last.ez);
                 }
                 if (!pc.isRiver(k)) continue;
@@ -2160,7 +3680,8 @@ public final class RiverNetwork {
                 }
                 double widest = 0;
                 for (long d : l.donors(k)) {
-                    if (l.area(d) < pc.areaMin) continue;
+                    // LOOSE_RIVERS: a river that joins comes in part of the way down, at its own place.
+                    if (l.area(d) < pc.areaMin || pc.drawnFor(k, d) && pc.ways.main(k) != d) continue;
                     double wd;
                     if (pc.underLake(d)) wd = pc.level(d) - 1.0;
                     else {
@@ -2353,6 +3874,15 @@ public final class RiverNetwork {
             double ax = p.ex - p.x, az = p.ez - p.z, len2 = ax * ax + az * az;
             double t = len2 < 1e-12 ? 0 : Math.max(0, Math.min(1, ((end.ex - p.x) * ax + (end.ez - p.z) * az) / len2));
             best = Math.min(best, Math.hypot(p.x + ax * t - end.ex, p.z + az * t - end.ez));
+        }
+        // LOOSE_RIVERS: a bent river ends in whatever water of another it meets first, drawn by any cell round here.
+        if (best > 1.0 && pc.drawnFor(owner, end.node)) {
+            for (Point p : block(Math.floorDiv((int) Math.floor(end.ex), BLOCK), Math.floorDiv((int) Math.floor(end.ez), BLOCK)).points()) {
+                if (p.lake() || p.node == end.node) continue;
+                double ax = p.ex - p.x, az = p.ez - p.z, len2 = ax * ax + az * az;
+                double t = len2 < 1e-12 ? 0 : Math.max(0, Math.min(1, ((end.ex - p.x) * ax + (end.ez - p.z) * az) / len2));
+                best = Math.min(best, Math.hypot(p.x + ax * t - end.ex, p.z + az * t - end.ez));
+            }
         }
         // SLANT_JOINS: a way in may end on the course of the node its river runs on to.
         long on = best > 1.0 && !l.isSea(owner) ? l.receiver(owner) : Long.MIN_VALUE;

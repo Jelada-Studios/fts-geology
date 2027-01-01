@@ -1,9 +1,11 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.util.SiteDice;
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -166,11 +168,11 @@ public final class HotSpringShape {
                 BlockPos p = new BlockPos(cx, y, cz);
                 BlockState s = level.getBlockState(p);
                 if (s.isAir()) continue;
-                if (EruptionHandler.isPlayerPlaced(s)) continue;
+                if (EruptionHandler.isPlayerPlaced(s) || com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, p)) continue;
                 level.setBlock(p, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s));
             }
             // Floor up to the water line where the ground has fallen away below it.
-            int g = TerrainProbe.groundY(level, cx, cz);
+            int g = StepClear.bareY(level, cx, cz);
             int from = g == Integer.MIN_VALUE ? waterY - 1 : Math.min(waterY - 1, g);
             for (int y = from; y <= waterY - 1; y++) {
                 BlockPos p = new BlockPos(cx, y, cz);
@@ -218,7 +220,7 @@ public final class HotSpringShape {
                 int nx = c.getX() + d.getStepX(), nz = c.getZ() + d.getStepZ();
                 long key = net.minecraft.core.BlockPos.asLong(nx, 0, nz);
                 if (cells.contains(key) || !tested.add(key)) continue;   // inside, or already looked
-                int g = TerrainProbe.groundY(level, nx, nz);
+                int g = StepClear.bareY(level, nx, nz);
                 if (g == Integer.MIN_VALUE || g >= lowest) continue;
                 lowest = g;
                 lip = new BlockPos(nx, g, nz);
@@ -304,7 +306,7 @@ public final class HotSpringShape {
                 int nx = unpackX(c) + d.getStepX(), nz = unpackZ(c) + d.getStepZ();
                 long k = key(nx, nz);
                 if (own.contains(k) || !tested.add(k)) continue;
-                int g = TerrainProbe.groundY(level, nx, nz);
+                int g = StepClear.bareY(level, nx, nz);
                 if (g == Integer.MIN_VALUE) continue;
                 if (aimed) {
                     long d2 = (long) (nx - tx) * (nx - tx) + (long) (nz - tz) * (nz - tz);
@@ -368,7 +370,7 @@ public final class HotSpringShape {
 
     /** A column beside, as {x, ground, z}, or null where it has no ground. */
     private static int[] side(ServerLevel level, int x, int z) {
-        int g = TerrainProbe.groundY(level, x, z);
+        int g = StepClear.bareY(level, x, z);
         return g == Integer.MIN_VALUE ? null : new int[]{x, g, z};
     }
 
@@ -397,7 +399,7 @@ public final class HotSpringShape {
             for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0) continue;
                 if (own.contains(key(x + dx, z + dz))) continue;
-                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                int g = StepClear.bareY(level, x + dx, z + dz);
                 if (g == Integer.MIN_VALUE || g > here) continue;
                 double then = Math.sqrt((double) (x + dx - tx) * (x + dx - tx) + (double) (z + dz - tz) * (z + dz - tz));
                 if (then >= now) continue;
@@ -416,7 +418,7 @@ public final class HotSpringShape {
             for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0) continue;
                 if (own.contains(key(x + dx, z + dz))) continue;
-                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                int g = StepClear.bareY(level, x + dx, z + dz);
                 if (g == Integer.MIN_VALUE || g > here) continue;
                 double dist = (dx != 0 && dz != 0) ? Math.sqrt(2.0) : 1.0;
                 double score = (here - g) / dist * 4.0 + (dx * hx + dz * hz) * 0.5;
@@ -552,7 +554,7 @@ public final class HotSpringShape {
     /** Ground a stream may be cut into: anything the land laid down, nothing anyone built, nothing that holds a block entity. */
     private static boolean cuttable(BlockState s) {
         if (s.isAir() || !s.getFluidState().isEmpty()) return false;
-        if (s.is(Blocks.BEDROCK) || s.hasBlockEntity()) return false;
+        if (s.is(Blocks.BEDROCK) || s.hasBlockEntity() || SteamVents.keeps(s)) return false;
         return TerrainProbe.isVegetation(s) || !EruptionHandler.isPlayerPlaced(s);
     }
 
@@ -580,7 +582,7 @@ public final class HotSpringShape {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 if (dx == 0 && dz == 0) continue;
-                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                int g = StepClear.bareY(level, x + dx, z + dz);
                 if (g == Integer.MIN_VALUE || g > here) continue;      // never uphill
                 double dist = (dx != 0 && dz != 0) ? Math.sqrt(2.0) : 1.0;
                 // Drop dominates; the old heading only decides between equal options, which is what
@@ -600,7 +602,7 @@ public final class HotSpringShape {
                 // Ragged at the sides, solid down the middle.
                 if ((dx != 0 || dz != 0) && SiteDice.of(level).nextInt(3) == 0) continue;
 
-                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                int g = StepClear.bareY(level, x + dx, z + dz);
                 if (g == Integer.MIN_VALUE || Math.abs(g - y) > 1) continue;
                 if (TerrainProbe.hasFluidAbove(level, x + dx, z + dz)) continue;
 
@@ -611,7 +613,7 @@ public final class HotSpringShape {
                 // Leave the colour bands, the bed and the pool's calcite alone; dry crust is fair game.
                 if (isMatBlock(s) || s.is(ModBlocks.HOT_SPRING.get()) || s.is(Blocks.CALCITE)) continue;
 
-                TerrainProbe.clearVegetation(level, x + dx, g, z + dz, 2);
+                StepClear.clear(level, x + dx, g, z + dz, 2);
                 // Pale carbonate, brighter than the halo it crosses, so it reads as a streak.
                 BlockState put = SiteDice.of(level).nextInt(5) == 0
                         ? Blocks.CALCITE.defaultBlockState()
@@ -644,7 +646,7 @@ public final class HotSpringShape {
                 if (s.is(Blocks.BEDROCK) || s.hasBlockEntity() || EruptionHandler.isPlayerPlaced(s)) continue;
                 level.setBlock(p, Blocks.AIR.defaultBlockState(), FLAGS);
             }
-            int g = TerrainProbe.groundY(level, x, z);
+            int g = StepClear.bareY(level, x, z);
             if (g == Integer.MIN_VALUE || g >= waterY - 1) continue;
             for (int y = Math.max(g + 1, waterY - 8); y <= waterY - 1; y++) {
                 BlockPos p = new BlockPos(x, y, z);
@@ -672,7 +674,7 @@ public final class HotSpringShape {
             for (int dz = -outer; dz <= outer; dz++) {
                 int d2 = dx * dx + dz * dz;
                 if (d2 < inner * inner || d2 > outer * outer) continue;
-                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                int g = StepClear.bareY(level, x + dx, z + dz);
                 if (g != Integer.MIN_VALUE) heights.add(g);
             }
         }
@@ -704,7 +706,7 @@ public final class HotSpringShape {
                     + 0.12 * Math.sin(3 * ang + phaseB));
             if (dist > reach) continue;
 
-            int g = TerrainProbe.groundY(level, cx, cz);
+            int g = StepClear.bareY(level, cx, cz);
             if (g == Integer.MIN_VALUE) continue;
             // A crack the quake opened through the vent itself stands in the way of nothing round it.
             boolean unfit = g > waterY + 2 || waterY - g > 6;   // the land rises, or a hollow too deep to floor: the pool ends
@@ -727,7 +729,7 @@ public final class HotSpringShape {
      */
     private static boolean foreignWater(ServerLevel level, int x, int z, int waterY) {
         if (!TerrainProbe.hasFluidAbove(level, x, z)) return false;
-        int g = TerrainProbe.groundY(level, x, z);
+        int g = StepClear.bareY(level, x, z);
         if (g == Integer.MIN_VALUE) return true;
         boolean ourLine = g + 1 == waterY;
         boolean ourFloor = isCrust(level.getBlockState(new BlockPos(x, g, z)));
@@ -905,7 +907,7 @@ public final class HotSpringShape {
                 || s.is(ModBlocks.MICROBIAL_MAT_BROWN.get());
     }
 
-    private static long key(int x, int z) {
+    public static long key(int x, int z) {
         return (((long) x) << 32) ^ (z & 0xFFFFFFFFL);
     }
 

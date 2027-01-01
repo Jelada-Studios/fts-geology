@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.util.SiteDice;
@@ -11,6 +12,8 @@ import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.worldgen.SurfaceFeatures;
 import com.jeladastudios.ftsgeology.worldgen.HotSpringSites;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
+import com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -55,6 +58,21 @@ public final class VolcanoSummit {
             job.add(lvl -> buildSummit(lvl, c));
             return;
         }
+        if (CraterShape.applies(c)) {
+            // A piece of a row at a time, all its depth at once: the pit's walls are no rings (CraterShape).
+            int across = CraterShape.reach(c);
+            for (int dx = -across; dx <= across; dx++) {
+                for (int from = -across; from <= across; from += CARVE_PIECE) {
+                    final int row = dx, dz = from;
+                    job.add(lvl -> CraterShape.carve(lvl, c, row, dz, Math.min(across, dz + CARVE_PIECE - 1)));
+                }
+            }
+            job.add(lvl -> {
+                c.vent = new BlockPos(c.x, c.summitY - funnelDepth(c), c.z);
+                c.coreCraterR = funnelPoolR(c);
+            });
+            return;
+        }
         int reach = (int) Math.ceil(c.craterR * 1.18) + 2;
         for (int d = 0; d <= funnelDepth(c); d++) {
             for (int dx = -reach; dx <= reach; dx++) {
@@ -68,10 +86,13 @@ public final class VolcanoSummit {
         });
     }
 
+    /** Columns of a shaped crater cut in one step of the job. */
+    private static final int CARVE_PIECE = 12;
+
     /** Nothing seated: fall back to the axis so the volcano still gets a working core. */
     static void seatFallbackVent(ServerLevel level, Ctx c) {
         if (c.vent != null) return;
-        int g = TerrainProbe.groundY(level, c.x, c.z);
+        int g = StepClear.bareY(level, c.x, c.z);
         c.vent = new BlockPos(c.x, g == Integer.MIN_VALUE ? c.summitY : g, c.z);
     }
 
@@ -160,6 +181,15 @@ public final class VolcanoSummit {
     /** How far a shield's lava lake lobes out, as shares of its crater radius: twice round and five times round. */
     static final double LAKE_LOBE_2 = 0.38, LAKE_LOBE_5 = 0.20;
 
+    /** How wide the lake's low rim is, blocks. */
+    static final double LAKE_RIM = 1.4;
+
+    /** How far a shield's lava lake, rim and all, or the pit it drained into reaches on a bearing. */
+    static double lakeEdge(Ctx c, double ang) {
+        return c.craterR * (1.0 + LAKE_LOBE_2 * Math.sin(2 * ang + c.phaseA)
+                + LAKE_LOBE_5 * Math.sin(5 * ang + c.phaseC));
+    }
+
     /** How thick a sleeping shield's pit wall is made solid where its lobes run out over the flank (CRATER_LAKES), blocks. */
     static final double PIT_WALL = 1.5;
 
@@ -185,8 +215,7 @@ public final class VolcanoSummit {
             for (int dz = -reach; dz <= reach; dz++) {
                 double dist = Math.sqrt(dx * dx + dz * dz);
                 double ang = Math.atan2(dz, dx);
-                double rr = c.craterR * (1.0 + LAKE_LOBE_2 * Math.sin(2 * ang + c.phaseA)
-                        + LAKE_LOBE_5 * Math.sin(5 * ang + c.phaseC));
+                double rr = lakeEdge(c, ang);
                 if (pit > 0 && dist > rr && dist <= rr + PIT_WALL) {
                     // The pit's wall: solid from under its floor to the summit, where a lobe runs out over the flank.
                     for (int y = lakeY - 1; y <= c.summitY; y++) {
@@ -204,10 +233,10 @@ public final class VolcanoSummit {
                     // Open from the lake to the summit: the drained pit.
                     for (int y = lakeY + 1; y <= c.summitY; y++) clearNatural(level, new BlockPos(c.x + dx, y, c.z + dz));
                 }
-                if (pit > 0 && dist > rr - 1.4) {
+                if (pit > 0 && dist > rr - LAKE_RIM) {
                     // The old rim, the pit's shore: level with the crust.
                     setRock(level, surf, Blocks.BASALT.defaultBlockState());
-                } else if (dist > rr - 1.4) {
+                } else if (dist > rr - LAKE_RIM) {
                     // Low rim, one block proud of the lake.
                     setRock(level, surf, Blocks.BASALT.defaultBlockState());
                     setRock(level, surf.above(), Blocks.BASALT.defaultBlockState());
@@ -231,8 +260,8 @@ public final class VolcanoSummit {
         // Over a lost flank's amphitheatre there is nothing left of the old summit to clear.
         if (c.breach != null) return;
         final double radius = switch (c.type.summitStyle()) {
-            case FUNNEL_PIT -> c.craterR * 1.18 + 1.0;
-            case LAVA_LAKE -> c.craterR * 1.58 + 1.0;
+            case FUNNEL_PIT -> CraterShape.applies(c) ? CraterShape.reach(c) : c.craterR * 1.18 + 1.0;
+            case LAVA_LAKE -> sweptR(c);
             default -> 0.0;
         };
         int r = (int) Math.ceil(radius);
@@ -242,13 +271,36 @@ public final class VolcanoSummit {
         }
     }
 
+    /** How far from its middle a shield's summit is swept clean of what stands over it, blocks. */
+    static double sweptR(Ctx c) {
+        return c.craterR * 1.58 + 1.0;
+    }
+
+    /** The narrowest and the widest strip of warm bare rock along a broad summit's lake (SMOOTH_FLANKS), blocks. */
+    static final double WARM_LEAST = 1.0, WARM_MOST = 9.0;
+
+    /**
+     * Whether a column of a broad summit (SMOOTH_FLANKS) lies in the lake or on the rock its heat keeps bare. The strip
+     * is ragged, here a block and there nine: of one width all round, it read as a kerb laid about the lava.
+     */
+    static boolean warmShore(Ctx c, int gx, int gz) {
+        double out = Math.hypot(gx - c.x, gz - c.z) - lakeEdge(c, Math.atan2(gz - c.z, gx - c.x));
+        if (out <= WARM_LEAST) return true;
+        if (out > WARM_MOST) return false;
+        double n = 0.7 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx + 417, gz - 417, 13.0)
+                + 0.3 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx - 133, gz + 133, 4.0);
+        return out <= WARM_LEAST + (WARM_MOST - WARM_LEAST) * Mth.clamp(0.4 + 0.8 * n, 0.0, 1.0);
+    }
+
     static void clearAboveCraterRow(ServerLevel level, Ctx c, int dx, double radius) {
         int r = (int) Math.ceil(radius);
         for (int dz = -r; dz <= r; dz++) {
             if (dx * dx + dz * dz > radius * radius) continue;
             for (int y = c.summitY + 1; y <= c.summitY + 8; y++) {
                 // The snow on the rim of a cold crater stays, or the rim is left in checks of rock and snow block.
-                if (y == c.summitY + 1 && DormantCrater.applies(c) && level.getBlockState(new BlockPos(c.x + dx, y, c.z + dz)).is(Blocks.SNOW)
+                // So does the snow on a live shield's broad summit, off the rock its lake keeps warm (SMOOTH_FLANKS).
+                if (y == c.summitY + 1 && (DormantCrater.applies(c)
+                        || VolcanoEdifice.broadSummit(c) && !warmShore(c, c.x + dx, c.z + dz)) && level.getBlockState(new BlockPos(c.x + dx, y, c.z + dz)).is(Blocks.SNOW)
                         && !level.getBlockState(new BlockPos(c.x + dx, y - 1, c.z + dz)).isAir()) continue;
                 clearNatural(level, new BlockPos(c.x + dx, y, c.z + dz));
             }
@@ -356,7 +408,7 @@ public final class VolcanoSummit {
      * @return the lava cell, or null if this spot could not hold one
      */
     static BlockPos seatPondCell(ServerLevel level, int px, int pz) {
-        int ground = TerrainProbe.groundY(level, px, pz);
+        int ground = StepClear.bareY(level, px, pz);
         if (ground == Integer.MIN_VALUE) return null;
         if (ground <= level.getSeaLevel() + 1) return null;
         if (TerrainProbe.hasFluidAbove(level, px, pz)) return null;
@@ -367,14 +419,14 @@ public final class VolcanoSummit {
         // Every neighbour must be at essentially the same level, and is measured on its own.
         for (Direction d : Direction.Plane.HORIZONTAL) {
             int nx = px + d.getStepX(), nz = pz + d.getStepZ();
-            int ng = TerrainProbe.groundY(level, nx, nz);
+            int ng = StepClear.bareY(level, nx, nz);
             if (ng == Integer.MIN_VALUE || Math.abs(ng - ground) > 1) return null;
         }
 
-        TerrainProbe.clearVegetation(level, px, ground, pz, 3);
+        StepClear.clear(level, px, ground, pz, 3);
         for (Direction d : Direction.Plane.HORIZONTAL) {
             int nx = px + d.getStepX(), nz = pz + d.getStepZ();
-            int ng = TerrainProbe.groundY(level, nx, nz);
+            int ng = StepClear.bare(level, nx, nz);
             // The rampart is built up from the NEIGHBOUR's own ground, so it can never float.
             for (int h = 0; h <= 1; h++) {
                 setRock(level, new BlockPos(nx, ng + h, nz), Blocks.BASALT.defaultBlockState());
@@ -479,7 +531,7 @@ public final class VolcanoSummit {
                 if (Math.abs(p.getX() - c.x) > 16 || Math.abs(p.getZ() - c.z) > 16) break;
                 if (p.getY() >= toY || p.getY() <= fromY - 3) break;
                 if (level.getBlockState(p).is(Blocks.BEDROCK)) break;
-                int ground = TerrainProbe.groundY(level, p.getX(), p.getZ());
+                int ground = StepClear.bareY(level, p.getX(), p.getZ());
                 if (ground == Integer.MIN_VALUE || p.getY() > ground - LAVA_SURFACE_CLEARANCE) break;
                 level.setBlock(p, TfcCompat.translate(level, p, Blocks.LAVA.defaultBlockState()), 2);
             }
@@ -530,10 +582,19 @@ public final class VolcanoSummit {
         if (c.liveReach > 0 && dist > c.liveReach) {
             dist = c.craterR + 3 + SiteDice.of(level).nextDouble() * Math.max(1, c.liveReach - c.craterR - 3);
         }
+        dist = offRim(c, ang, dist);
         return new int[] {
                 c.x + (int) Math.round(Math.cos(ang) * dist),
                 c.z + (int) Math.round(Math.sin(ang) * dist) };
     }
+
+    /** A vent's or a chimney's distance kept off a broad summit's lake and the level ground that holds it (SMOOTH_FLANKS). */
+    private static double offRim(Ctx c, double ang, double dist) {
+        return broadSummit(c) ? Math.max(dist, craterEdge(c, ang) + VENT_CLEAR) : dist;
+    }
+
+    /** How far past the edge of a broad summit its nearest vents open, blocks. */
+    private static final double VENT_CLEAR = 6.0;
 
     static void cutVent(ServerLevel level, Ctx c, int index) {
         if (index >= c.ventSites.size()) return;
@@ -562,19 +623,21 @@ public final class VolcanoSummit {
             if (c.liveReach > 0) {
                 d = c.craterR + 3 + SiteDice.of(level).nextDouble() * Math.max(6.0, c.liveReach - c.craterR - 3);
             }
+            d = offRim(c, ang, d);
             int fx = c.x + (int) Math.round(Math.cos(ang) * d);
             int fz = c.z + (int) Math.round(Math.sin(ang) * d);
             // Never into a chunk that is not loaded: asking for its ground would load it on the spot.
             if (!loaded(level, fx, fz, 2)) continue;
 
-            int g = TerrainProbe.groundY(level, fx, fz);
+            int g = StepClear.bareY(level, fx, fz);
             if (g == Integer.MIN_VALUE) continue;
             BlockPos ground = new BlockPos(fx, g, fz);
             BlockState on = level.getBlockState(ground);
             if (on.is(Blocks.BEDROCK) || !on.getFluidState().isEmpty()) continue;
-            if (!level.getBlockState(ground.above()).isAir()) continue;
             // Never on the mod's own machinery, and never into somebody's build.
             if (com.jeladastudios.ftsgeology.eruption.EruptionHandler.isPlayerPlaced(on)) continue;
+            StepClear.off(level, fx, g, fz);
+            if (!level.getBlockState(ground.above()).isAir()) continue;
 
             com.jeladastudios.ftsgeology.worldgen.HotspotSigns.chimney(level, ground, SiteDice.of(level));
             // Only count it if a chimney actually went in - chimney() bails on headroom of its own.
@@ -619,7 +682,7 @@ public final class VolcanoSummit {
         int core = Integer.MIN_VALUE;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
-                int h = TerrainProbe.groundY(level, vx + dx, vz + dz);
+                int h = StepClear.bareY(level, vx + dx, vz + dz);
                 if (h == Integer.MIN_VALUE) return null;
                 if (TerrainProbe.hasFluidAbove(level, vx + dx, vz + dz)) return null;   // lake or sea
                 core = Math.max(core, h);
@@ -644,7 +707,7 @@ public final class VolcanoSummit {
                 fillTo[i] = Integer.MIN_VALUE;
                 ground[i] = Integer.MIN_VALUE;
                 if (d > r + CONE_SCATTER) continue;
-                int g = TerrainProbe.groundY(level, vx + dx, vz + dz);
+                int g = StepClear.bareY(level, vx + dx, vz + dz);
                 ground[i] = g;
                 if (g == Integer.MIN_VALUE) {
                     if (d <= r) return null;
@@ -661,6 +724,7 @@ public final class VolcanoSummit {
                 for (int y = g + 1; y <= checkTo; y++) {
                     BlockState s = level.getBlockState(new BlockPos(vx + dx, y, vz + dz));
                     if (s.isAir() || TerrainProbe.isVegetation(s)) continue;
+                    if (y == g + 1 && StepClear.stepAt(level, vx + dx, y, vz + dz)) continue;   // goes when it is written
                     if (!s.getFluidState().isEmpty() || s.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(s)) return null;
                 }
                 if (want > g) fillTo[i] = want;
@@ -675,7 +739,7 @@ public final class VolcanoSummit {
                 if (g == Integer.MIN_VALUE) continue;
                 int x = vx + dx, z = vz + dz;
                 if (fillTo[i] != Integer.MIN_VALUE) {
-                    TerrainProbe.clearVegetation(level, x, g, z, 3);
+                    StepClear.clear(level, x, g, z, 3);
                     for (int y = g + 1; y <= fillTo[i]; y++) {
                         BlockState rock = y == fillTo[i] && !(dx == 0 && dz == 0) ? spatter(rng) : Blocks.BASALT.defaultBlockState();
                         level.setBlock(new BlockPos(x, y, z), TfcCompat.translate(level, new BlockPos(x, y, z), rock), 2);
@@ -692,7 +756,7 @@ public final class VolcanoSummit {
                 if (s.isAir() || !s.getFluidState().isEmpty() || s.is(Blocks.BEDROCK)
                         || EruptionHandler.isPlayerPlaced(s)) continue;
                 if (!level.getBlockState(top.above()).getFluidState().isEmpty()) continue;
-                TerrainProbe.clearVegetation(level, x, g, z, 2);
+                StepClear.clear(level, x, g, z, 2);
                 int roll = rng.nextInt(10);
                 level.setBlock(top, TfcCompat.translate(level, top, (roll < 4 ? Blocks.TUFF : roll < 7 ? Blocks.GRAVEL : Blocks.BLACKSTONE)
                         .defaultBlockState()), 2);
@@ -729,7 +793,7 @@ public final class VolcanoSummit {
             if (level.getBlockState(p).getFluidState().is(FluidTags.LAVA)) { end = "in lava"; break; }
 
             // Dive rather than head inward within reach of daylight, so the vein never breaks out of a slope.
-            int localGround = TerrainProbe.groundY(level, p.getX(), p.getZ());
+            int localGround = StepClear.bareY(level, p.getX(), p.getZ());
             if (localGround == Integer.MIN_VALUE) { end = "over open air"; break; }
             if (p.getY() > localGround - LAVA_SURFACE_CLEARANCE) {
                 p = p.below();
@@ -829,7 +893,7 @@ public final class VolcanoSummit {
 
     /** True where the ground is rock this volcano laid down - its cone, its apron or its flows. */
     public static boolean standsOnVolcanicRock(ServerLevel level, int x, int z) {
-        int g = TerrainProbe.groundY(level, x, z);
+        int g = StepClear.bareY(level, x, z);
         if (g == Integer.MIN_VALUE) return true;
         BlockState s = level.getBlockState(new BlockPos(x, g, z));
         return s.is(Blocks.BASALT) || s.is(Blocks.SMOOTH_BASALT)
@@ -934,14 +998,22 @@ public final class VolcanoSummit {
     /** Writes a block unless it is bedrock or something a player made. */
     static void setRock(LevelAccessor level, BlockPos p, BlockState state) {
         BlockState s = level.getBlockState(p);
-        if (s.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(s)) return;
+        if (s.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(s) && !slopeStep(level, p, s)) return;
         level.setBlock(p, TfcCompat.translate(level, p, state), 2);
     }
 
     /** Empties a cell, but only if what is there is natural. */
     static void clearNatural(LevelAccessor level, BlockPos p) {
         BlockState s = level.getBlockState(p);
-        if (s.isAir() || s.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(s)) return;
+        if (s.isAir() || s.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(s) && !slopeStep(level, p, s)) return;
         level.setBlock(p, TfcCompat.translate(level, p, Blocks.AIR.defaultBlockState()), 2);
+    }
+
+    /** One of the slope's own half steps, which the mountain laid: ground, unless a player set it there. */
+    private static boolean slopeStep(LevelAccessor level, BlockPos p, BlockState s) {
+        return s.getBlock() instanceof net.minecraft.world.level.block.SlabBlock
+                && WorldgenRevision.has(WorldgenRevision.OWNER_420)
+                && com.jeladastudios.ftsgeology.worldgen.relief.SurfaceSlabs.isStep(s, level.getBlockState(p.below()))
+                && !(level instanceof ServerLevel server && com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(server, p));
     }
 }

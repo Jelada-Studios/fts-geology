@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
@@ -53,7 +54,7 @@ public final class SteepSnow {
         for (int d = 0; d < 4; d++) {
             int nx = pos.getX() + DX[d], nz = pos.getZ() + DZ[d];
             if (centre != null) hs[d] = EdgeHeights.wg(level, centre.x, centre.z, nx, nz);
-            else hs[d] = level.hasChunk(nx >> 4, nz >> 4) ? level.getHeight(type, nx, nz) : own;
+            else hs[d] = com.jeladastudios.ftsgeology.util.Loaded.at(level, nx, nz) ? level.getHeight(type, nx, nz) : own;
         }
         if (faceBare(own, hs[0], hs[1], hs[2], hs[3], pos.getX(), pos.getZ())) {
             BARE.increment();
@@ -79,8 +80,11 @@ public final class SteepSnow {
     /** Slopes, as rise over run, from which a face of single steps starts to show rock, and from which it is all rock. */
     private static final double PATCH_FROM = 0.7, FULL = 1.3;
 
-    /** Where on a face the snow lets go first: smooth noise over a few blocks, the same in every world. */
-    private static double patch(int x, int z) {
+    /**
+     * Where on a face the snow lets go first: smooth noise over a few blocks, the same in every world. The far view
+     * asks it too (TerrainMap), so its snow and rock lie where the chunks' do.
+     */
+    public static double patch(int x, int z) {
         return 0.65 * value(x, z, 9.0, 0x5E0AL) + 0.35 * value(x, z, 3.0, 0x5E0BL);
     }
 

@@ -1,0 +1,8 @@
+{
+  "parent": "fts_geology:block/basalt_layer_height2",
+  "textures": {
+    "particle": "fts_geology:block/cooling_lava_crust_1",
+    "top": "fts_geology:block/cooling_lava_crust_1",
+    "side": "fts_geology:block/cooling_lava_crust_1"
+  }
+}

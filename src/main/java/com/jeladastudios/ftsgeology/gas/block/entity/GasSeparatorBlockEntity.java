@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas.block.entity;
 
 import com.jeladastudios.ftsgeology.gas.Gas;
@@ -107,6 +108,7 @@ public class GasSeparatorBlockEntity extends GasMachineBlockEntity {
     @Override
     public void serverTick() {
         ventIfUnconnected(rest, Direction.UP, 1.1);
+        feedAcross(target, facing());
         lastRate = 0;
         if (level.hasNeighborSignal(worldPosition)) {
             idleWhy = "redstone";

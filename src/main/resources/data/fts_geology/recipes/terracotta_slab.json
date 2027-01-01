@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "key": {
+    "#": {
+      "item": "minecraft:terracotta"
+    }
+  },
+  "pattern": [
+    "###"
+  ],
+  "result": {
+    "item": "fts_geology:terracotta_slab",
+    "count": 6
+  }
+}

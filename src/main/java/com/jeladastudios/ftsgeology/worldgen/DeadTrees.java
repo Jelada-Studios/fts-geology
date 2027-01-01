@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
@@ -92,7 +93,7 @@ public final class DeadTrees {
             int x0 = chunk.getPos().getMinBlockX(), z0 = chunk.getPos().getMinBlockZ();
             BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
             for (int dx = 0; dx < 16; dx++) {
-                for (int dz = 0; dz < 16; dz++) column(level, x0 + dx, z0 + dz, m);
+                for (int dz = 0; dz < 16; dz++) column(level, x0 + dx, z0 + dz, m, false);
             }
         }
         NANOS.add(System.nanoTime() - t0);
@@ -100,12 +101,17 @@ public final class DeadTrees {
 
     /** The same over a box of columns, after a pool has painted it. */
     public static void inBox(ServerLevel level, int x0, int z0, int w, int h) {
+        inBox(level, x0, z0, w, h, false);
+    }
+
+    /** @param acid whether the clay in the box is acid ground's, whatever the basin's own field says of it */
+    static void inBox(ServerLevel level, int x0, int z0, int w, int h, boolean acid) {
         if (!on()) return;
         long t0 = System.nanoTime();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int x = x0; x < x0 + w; x++) {
             for (int z = z0; z < z0 + h; z++) {
-                if (com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) column(level, x, z, m);
+                if (com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) column(level, x, z, m, acid);
             }
         }
         NANOS.add(System.nanoTime() - t0);
@@ -145,7 +151,7 @@ public final class DeadTrees {
     }
 
     /** One column: a trunk standing on the deposit dies; one on acid ground is taken off. */
-    private static void column(ServerLevel level, int x, int z, BlockPos.MutableBlockPos m) {
+    private static void column(ServerLevel level, int x, int z, BlockPos.MutableBlockPos m, boolean acid) {
         int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
         if (!isLog(level.getBlockState(m.set(x, top, z)))) return;
         // Down through the tree to the ground: another tree's limb over this trunk is passed by.
@@ -164,9 +170,17 @@ public final class DeadTrees {
                     && com.jeladastudios.ftsgeology.util.SeedHash.rand01(
                             com.jeladastudios.ftsgeology.util.SeedHash.hash(level.getSeed(), x, z, SALT + 1)) < SNAGS_GONE;
             kill(level, x, y + 1, z, foot, gone);
-        } else if (acidGround() && acidFoot(foot) && GeothermalBasin.acid(level, x, z)) {
+        } else if (acidGround() && acidFoot(foot) && (acid || GeothermalBasin.acid(level, x, z))) {
             kill(level, x, y + 1, z, foot, true);
         }
+    }
+
+    private static boolean setByHand(ServerLevel level, LongOpenHashSet logs) {
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (it.unimi.dsi.fastutil.longs.LongIterator it = logs.iterator(); it.hasNext(); ) {
+            if (com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, m.set(it.nextLong()))) return true;
+        }
+        return false;
     }
 
     private static boolean isLog(BlockState s) {
@@ -211,6 +225,11 @@ public final class DeadTrees {
                     }
                 }
             }
+        }
+        // A log a player set: a house, or a tree somebody planted.
+        if (setByHand(level, own)) {
+            SKIPPED.increment();
+            return false;
         }
         // Everything read must be there: in the surface pass every chunk within four is, but a pool's ground can run
         // near the edge of what is loaded.
@@ -293,10 +312,10 @@ public final class DeadTrees {
             long k = taken.getLong(i);
             m.set(BlockPos.getX(k), BlockPos.getY(k), BlockPos.getZ(k));
             level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
-            // Snow lying on a leaf goes with it.
-            m.move(Direction.UP);
-            if (level.getBlockState(m).is(Blocks.SNOW)) level.setBlock(m, Blocks.AIR.defaultBlockState(), FLAGS);
         }
+        // Snow lying on a leaf goes with it, and any other layer or carpet that stood on one: asked once every leaf is
+        // gone, so what one leaf held is not asked while the next still stands.
+        for (int i = 0; i < taken.size(); i++) TerrainProbe.dropUnheldAbove(level, BlockPos.of(taken.getLong(i)), FLAGS);
         LEAVES.add(leaves);
         if (remove) {
             for (long k : ownLogs) {
@@ -309,6 +328,8 @@ public final class DeadTrees {
                     if (s.is(Blocks.BEE_NEST) || s.is(Blocks.COCOA) || s.is(Blocks.VINE)) level.setBlock(q, Blocks.AIR.defaultBlockState(), FLAGS);
                 }
             }
+            // Snow or a layer lying on a log's top, once the whole trunk is gone.
+            for (long k : ownLogs) TerrainProbe.dropUnheldAbove(level, BlockPos.of(k), FLAGS);
         }
         // Leaves of another tree that hung on through this one's crown and now hang on nothing: vanilla's rule, a log within
         // six steps through leaves. Such a leaf is within six steps through leaves of one taken, so only those are asked.
@@ -338,7 +359,7 @@ public final class DeadTrees {
             BlockState s = level.getBlockState(p);
             if (!s.is(BlockTags.LEAVES) || TerrainProbe.crownHeld(level, p, s)) continue;
             level.setBlock(p, Blocks.AIR.defaultBlockState(), FLAGS);
-            if (level.getBlockState(p.above()).is(Blocks.SNOW)) level.setBlock(p.above(), Blocks.AIR.defaultBlockState(), FLAGS);
+            TerrainProbe.dropUnheldAbove(level, p, FLAGS);
             LOOSE_LEAVES.increment();
         }
         if (remove) {

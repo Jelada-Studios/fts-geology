@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.compat;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -7,9 +8,8 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
+import net.minecraft.world.level.biome.BiomeSource;import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
@@ -46,13 +46,11 @@ public final class TerraBlenderRegions {
     private static volatile Map<String, SurfaceRules.RuleSource> rules = Map.of();
 
     /** Sets the mod's overworld up with TerraBlender's regions, before the levels are made. */
-    public static void open(MinecraftServer server, long seed) {
+    public static void open(RegistryAccess access, BiomeSource source, long seed) {
         rules = Map.of();
         surface = null;
         if (!ModList.get().isLoaded("terrablender") || !WorldgenRevision.has(WorldgenRevision.REGION_BIOMES)) return;
-        RegistryAccess access = server.registryAccess();
-        LevelStem stem = access.registryOrThrow(Registries.LEVEL_STEM).get(LevelStem.OVERWORLD);
-        GeologyBiomeSource ours = stem == null ? null : GeologyBiomeSource.of(stem.generator().getBiomeSource());
+        GeologyBiomeSource ours = source == null ? null : GeologyBiomeSource.of(source);
         if (ours == null) return;
         if (!(ours.parent() instanceof MultiNoiseBiomeSource parent)) return;
         try {

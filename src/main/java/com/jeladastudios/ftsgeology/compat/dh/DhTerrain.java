@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.compat.dh;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -27,6 +28,11 @@ public final class DhTerrain {
         } catch (Throwable t) {
             // A Distant Horizons whose API has moved on: it keeps generating its own way.
             GeysersMod.LOGGER.warn("Distant Horizons is installed but its API could not be bound ({}); its own far terrain is used", t.toString());
+        }
+        try {
+            DhLavaModel.bind();
+        } catch (Throwable t) {
+            GeysersMod.LOGGER.debug("Distant Horizons: the lava's model could not be set", t);
         }
     }
 

@@ -1,9 +1,11 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import static com.jeladastudios.ftsgeology.util.SeedHash.hash;
 import static com.jeladastudios.ftsgeology.util.SeedHash.mix;
 import static com.jeladastudios.ftsgeology.util.SeedHash.rand01;
 
+import com.jeladastudios.ftsgeology.worldgen.terrain.SiteWorld;
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.tectonics.FaultType;
 import com.jeladastudios.ftsgeology.tectonics.HotspotMap;
@@ -12,7 +14,6 @@ import com.jeladastudios.ftsgeology.tectonics.TectonicMap;
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
 import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -50,13 +51,15 @@ final class SiteCheck {
      *
      * @param fault the boundary a moved site has to stay on, or null for a plume
      */
-    static Site checkNear(ServerLevel level, int x, int z, VolcanoType type, long seed, int[] refused,
+    static Site checkNear(SiteWorld level, int x, int z, VolcanoType type, long seed, int[] refused,
                                   FaultType fault, int minX, int minZ, int maxX, int maxZ,
                                   Map<StructureKey, Boolean> structures) {
         int b = type.ordinal() * REASONS;
         int water = refused[b + WATER], structure = refused[b + STRUCTURE];
         Site site = check(level, x, z, type, seed, refused, structures);
-        if (site != null || type == VolcanoType.FISSURE) return site;
+        if (site != null) return site;
+        // A fissure runs along its rift and is not moved, but off a lake on the rift's floor (CONE_RIVERS).
+        if (type == VolcanoType.FISSURE && !ConeGround.on()) return null;
         // Broken ground or no plan at all: moving over would not help.
         if (refused[b + WATER] == water && refused[b + STRUCTURE] == structure) return null;
 
@@ -118,7 +121,7 @@ final class SiteCheck {
      * whole footprint must keep {@link VolcanoField#RIFT_AXIS_CLEAR} from the axis, clear of the floor's lakes, heat and
      * springs.
      */
-    static Site checkRift(ServerLevel level, int x, int z, long seed, int[] refused, int minX, int minZ, int maxX, int maxZ,
+    static Site checkRift(SiteWorld level, int x, int z, long seed, int[] refused, int minX, int minZ, int maxX, int maxZ,
                           Map<StructureKey, Boolean> structures) {
         VolcanoType type = VolcanoType.STRATOVOLCANO;
         int b = type.ordinal() * REASONS;
@@ -145,7 +148,7 @@ final class SiteCheck {
     }
 
     /** Whether a rift stratovolcano planned here keeps its whole footprint clear of the rift's axis. */
-    private static boolean riftClear(ServerLevel level, int x, int z, long seed) {
+    private static boolean riftClear(SiteWorld level, int x, int z, long seed) {
         PlateSample r = com.jeladastudios.ftsgeology.worldgen.relief.Relief.rift(x, z);
         if (r == null) return false;
         int sea = level.getChunkSource().getGenerator().getSeaLevel();
@@ -165,7 +168,7 @@ final class SiteCheck {
 
     /** Whether a river's channel runs within {@link #RIVER_FREE} of a cone's foot of its centre, asked of the river network. */
     static boolean riverInside(int x, int z, int foot) {
-        if (!com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+        if (VolcanoField.guessing() || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GORGE_VALLEYS)
                 || !com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()
                 || !com.jeladastudios.ftsgeology.hydrology.RiverNetwork.ready()) return false;
@@ -178,11 +181,14 @@ final class SiteCheck {
                 double r = foot * RIVER_FREE * ring / 3.0;
                 int count = ring == 0 ? 1 : Math.max(8, (int) Math.ceil(Math.PI * 2 * r / 90.0));
                 for (int i = 0; i < count && !found[0]; i++) {
+                    VolcanoField.pace();
                     double a = Math.PI * 2 * i / count + ring * 0.39;
                     var at = com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(x + (int) Math.round(Math.cos(a) * r),
                             z + (int) Math.round(Math.sin(a) * r));
+                    // By the width the network laid (trendHalf): where a river's width wanders (RIVER_REACHES), the site
+                    // is the one it was.
                     if (at.distance() != Double.MAX_VALUE && !at.lake() && !at.sunk()
-                            && at.halfWidth() >= VolcanoGorge.CREEK_HALF && at.distance() - at.halfWidth() <= 45.0) found[0] = true;
+                            && at.trendHalf() >= VolcanoGorge.CREEK_HALF && at.distance() - at.trendHalf() <= 45.0) found[0] = true;
                 }
             }
         });
@@ -198,7 +204,7 @@ final class SiteCheck {
      * Where a plume's track through the sea crosses this cell: by how far along it is, an old island, then an atoll
      * in warm water or a guyot in cold.
      */
-    static Site trailSite(ServerLevel level, long seed, int[] refused, int minX, int minZ, int maxX, int maxZ,
+    static Site trailSite(SiteWorld level, long seed, int[] refused, int minX, int minZ, int maxX, int maxZ,
                                   Map<StructureKey, Boolean> structures) {
         double length = GeyserConfig.OCEAN_TRAIL_LENGTH.get();
         for (HotspotMap.Trail t : HotspotMap.oceanTrails(level, minX, minZ, maxX, maxZ, length)) {
@@ -254,7 +260,7 @@ final class SiteCheck {
      * Whether a volcano can rise from the sea floor here, from the generator's own terrain: open sea over the centre,
      * little land under the body, a floor without a cliff in it, and no ocean monument in the way.
      */
-    static Site checkOcean(ServerLevel level, int x, int z, VolcanoType type, VolcanoSetting setting, double age,
+    static Site checkOcean(SiteWorld level, int x, int z, VolcanoType type, VolcanoSetting setting, double age,
                                    long seed, int[] refused, Map<StructureKey, Boolean> structures) {
         int magnitude = magnitudeAt(seed, x, z);
         ChunkGenerator gen = level.getChunkSource().getGenerator();
@@ -329,7 +335,7 @@ final class SiteCheck {
     private static final int COAST_CLEARANCE = 48;
 
     /** How many of sixteen points just off an island's coast the generator makes land. A guyot has no coast. */
-    static int landOffCoast(ServerLevel level, ChunkGenerator gen, RandomState rs, VolcanoPlan.Ctx plan,
+    static int landOffCoast(SiteWorld level, ChunkGenerator gen, RandomState rs, VolcanoPlan.Ctx plan,
                                     int x, int z, int sea) {
         if (plan.isle.setting == VolcanoSetting.GUYOT) return 0;
         int dry = 0;
@@ -350,7 +356,7 @@ final class SiteCheck {
     }
 
     /** How far out a large volcano of this type planned here reaches, or 0 where it cannot be planned. */
-    static int footAt(ServerLevel level, int x, int z, VolcanoType type, long seed) {
+    static int footAt(SiteWorld level, int x, int z, VolcanoType type, long seed) {
         int sea = level.getChunkSource().getGenerator().getSeaLevel();
         // Planned once on a provisional base, only to learn how wide a ring to sample.
         int[] probe = VolcanoBuilder.largeFootprint(level, x, sea + 8, z, magnitudeAt(seed, x, z), type, seed);
@@ -358,7 +364,7 @@ final class SiteCheck {
     }
 
     /** True where the generator puts water, or ground at the sea, on this column. */
-    static boolean centreWet(ServerLevel level, int x, int z) {
+    static boolean centreWet(SiteWorld level, int x, int z) {
         ChunkGenerator gen = level.getChunkSource().getGenerator();
         RandomState rs = level.getChunkSource().randomState();
         int[] hs = heights(gen, x, z, level, rs);
@@ -385,7 +391,7 @@ final class SiteCheck {
      * one, and the check then reads the very same heights, in its own order. A search's cells are not waited on by
      * anyone's chunks, so there the probes are read in turn and the search keeps to its one thread.
      */
-    private static void warm(ServerLevel level, ChunkGenerator gen, RandomState rs, int x, int z, int foot) {
+    private static void warm(SiteWorld level, ChunkGenerator gen, RandomState rs, int x, int z, int foot) {
         if (VolcanoField.searching()) return;
         java.util.concurrent.CompletableFuture<?>[] parts = new java.util.concurrent.CompletableFuture<?>[17];
         int n = 0;
@@ -396,7 +402,15 @@ final class SiteCheck {
                 double r = foot * ring / 2.0;
                 int px = x + (int) Math.round(Math.cos(a) * r);
                 int pz = z + (int) Math.round(Math.sin(a) * r);
-                parts[n++] = java.util.concurrent.CompletableFuture.runAsync(() -> heights(gen, px, pz, level, rs), PROBES);
+                parts[n++] = java.util.concurrent.CompletableFuture.runAsync(() -> {
+                    // The probe reads what the check will: no river where the check has none (ConeGround).
+                    if (ConeGround.on()) {
+                        com.jeladastudios.ftsgeology.worldgen.terrain.GeologyBiomeSource.withoutRivers(
+                                () -> heights(gen, px, pz, level, rs));
+                    } else {
+                        heights(gen, px, pz, level, rs);
+                    }
+                }, PROBES);
             }
         }
         try {
@@ -410,7 +424,7 @@ final class SiteCheck {
      * Whether a large volcano of this type can stand here, from the generator's own terrain rather than
      * the world, which for most of these cells does not exist yet.
      */
-    static Site check(ServerLevel level, int x, int z, VolcanoType type, long seed, int[] refused,
+    static Site check(SiteWorld level, int x, int z, VolcanoType type, long seed, int[] refused,
                               Map<StructureKey, Boolean> structures) {
         int magnitude = magnitudeAt(seed, x, z);
         ChunkGenerator gen = level.getChunkSource().getGenerator();
@@ -453,7 +467,7 @@ final class SiteCheck {
                 // cone as stripes. Volcanoes stand by rivers, not across them: a river at the centre, one crossing
                 // from side to side, or one winding through much of the body refuses the site; a river lapping one
                 // side is built round, and out at the foot the apron only laps one.
-                if (ring < 2 && TfcCompat.river(gen.getBiomeSource().getNoiseBiome(net.minecraft.core.QuartPos.fromBlock(px),
+                if (ring < 2 && !VolcanoField.guessing() && TfcCompat.river(gen.getBiomeSource().getNoiseBiome(net.minecraft.core.QuartPos.fromBlock(px),
                         net.minecraft.core.QuartPos.fromBlock(sea), net.minecraft.core.QuartPos.fromBlock(pz), rs.sampler()))) {
                     if (ring == 0) return refuse(refused, type, WATER, x, z, "river under the centre");
                     riverAt[i] = true;
@@ -513,7 +527,8 @@ final class SiteCheck {
             for (int i = 0; i <= 8; i++) {
                 int px = x + (i == 0 ? 0 : (int) Math.round(Math.cos(Math.PI * i / 4) * around));
                 int pz = z + (i == 0 ? 0 : (int) Math.round(Math.sin(Math.PI * i / 4) * around));
-                top = Math.max(top, gen.getBaseHeight(px, pz, Heightmap.Types.OCEAN_FLOOR_WG, level, rs) - 1);
+                top = Math.max(top, (VolcanoField.guessing() ? heights(gen, px, pz, level, rs)[1]
+                        : gen.getBaseHeight(px, pz, Heightmap.Types.OCEAN_FLOOR_WG, level, rs)) - 1);
             }
             int lift = top + 2 - plan[2];
             if (lift > 40) return refuse(refused, type, RELIEF, x, z, "hills " + lift + " over the summit");
@@ -528,11 +543,19 @@ final class SiteCheck {
         // the mountain rises round it, as Pompeii lies under Vesuvius. Asking for the whole body left no
         // site in a world with structure mods.
         int keepClear = Math.max(plan[3] + 16, (int) Math.round(plan[1] * 0.35));
-        if (structureInTheWay(level, gen, rs, x, z, keepClear, structures, false)) {
+        if (!VolcanoField.guessing() && structureInTheWay(level, gen, rs, x, z, keepClear, structures, false)) {
             return refuse(refused, type, STRUCTURE, x, z, "structure within " + keepClear);
         }
-        return new Site(x, z, baseY, plan[2], type, magnitude, seed, plan[0], plan[1],
+        Site site = new Site(x, z, baseY, plan[2], type, magnitude, seed, plan[0], plan[1],
                 rand01(hash(seed, x, z, 0xC40L)), VolcanoSetting.LAND, 0.0);
+        // Last, as it reads the country all round: a foot across a valley with no other way out (CONE_RIVERS).
+        if (!VolcanoField.guessing() && ConeGround.on() && ConeGround.turns(type)) {
+            int drowned = ConeGround.drowned(level, site);
+            if (drowned > 0) return refuse(refused, type, WATER, x, z, drowned + " percent of its line under a lake");
+            int hung = ConeGround.hungLake(level, site);
+            if (hung > 0) return refuse(refused, type, WATER, x, z, "foot across a valley, a lake " + hung + " over it");
+        }
+        return site;
     }
 
     /** Counts and logs why a candidate site was turned down, at debug level, and refuses it. */
@@ -550,7 +573,7 @@ final class SiteCheck {
      * @param due          answers already worked out for this cell, by structure set and start chunk
      * @param monumentOnly only an ocean monument counts, for an island rising round what the sea floor holds
      */
-    static boolean structureInTheWay(ServerLevel level, ChunkGenerator gen, RandomState rs,
+    static boolean structureInTheWay(SiteWorld level, ChunkGenerator gen, RandomState rs,
                                              int x, int z, int radius, Map<StructureKey, Boolean> due,
                                              boolean monumentOnly) {
         ChunkGeneratorStructureState state = level.getChunkSource().getGeneratorState();
@@ -592,10 +615,14 @@ final class SiteCheck {
     }
 
     /** Whether one of these surface structures really starts in this candidate chunk. */
-    static boolean structureDue(ServerLevel level, ChunkGenerator gen, RandomState rs,
+    static boolean structureDue(SiteWorld level, ChunkGenerator gen, RandomState rs,
                                         ChunkGeneratorStructureState state, RandomSpreadStructurePlacement spread,
                                         ChunkPos cand, List<Structure> surface) {
         if (!spread.isStructureChunk(state, cand.x, cand.z)) return false;
+        // A monument stands by the sea's floor there and not by its biome (MonumentFloor); it is alone in its set.
+        if (surface.get(0).type() == StructureType.OCEAN_MONUMENT && com.jeladastudios.ftsgeology.worldgen.relief.MonumentFloor.on(gen.getBiomeSource())) {
+            return com.jeladastudios.ftsgeology.worldgen.relief.MonumentFloor.fits(cand.x, cand.z, gen.getBiomeSource(), rs.sampler());
+        }
         int bx = cand.getMiddleBlockX(), bz = cand.getMiddleBlockZ();
         int y = gen.getBaseHeight(bx, bz, Heightmap.Types.WORLD_SURFACE_WG, level, rs);
         Holder<Biome> biome = gen.getBiomeSource().getNoiseBiome(QuartPos.fromBlock(bx),

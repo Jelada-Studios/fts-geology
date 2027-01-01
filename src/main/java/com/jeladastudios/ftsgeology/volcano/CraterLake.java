@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.util.ValueNoise;
@@ -51,13 +52,14 @@ final class CraterLake {
      * @param craterR the crater's radius
      * @param cone    whether a cinder cone may stand in it: a stratocone's
      * @param hash    the place's own dice
+     * @param ragged  whether its islets are drawn on turned, wandering lines ({@link #isletNoise}); not in older worlds
      */
-    record Lake(int cx, int cz, int lakeY, int rise, double depth, double craterR, boolean cone, long hash) {}
+    record Lake(int cx, int cz, int lakeY, int rise, double depth, double craterR, boolean cone, long hash, boolean ragged) {}
 
     /** A crater's lake from its place, its summit and water, how deep its bowl is and its radius. */
-    static Lake of(int cx, int cz, int summitY, int lakeY, double depth, double craterR, boolean strato) {
+    static Lake of(int cx, int cz, int summitY, int lakeY, double depth, double craterR, boolean strato, boolean ragged) {
         long h = mix(cx * 0x632BE59BD9B4E019L ^ cz * 0x85157AF5L ^ 0xC12A7E1AL);
-        return new Lake(cx, cz, lakeY, Math.max(1, summitY - lakeY), Math.max(1.0, depth), Math.max(1.0, craterR), strato, h);
+        return new Lake(cx, cz, lakeY, Math.max(1, summitY - lakeY), Math.max(1.0, depth), Math.max(1.0, craterR), strato, h, ragged);
     }
 
     /**
@@ -95,13 +97,26 @@ final class CraterLake {
             }
             // Rock islets where the old floor stood up, ringed with shoals; never out by the shore.
             if (s < ISLET_REACH) {
-                double n = ValueNoise.noise(x + off(l, 7), z - off(l, 8), Math.max(6.0, l.craterR * 0.35));
+                double n = isletNoise(l, x, z, Math.max(6.0, l.craterR * 0.35));
                 if (n > ISLET) t = l.lakeY + 1 + Math.min(ISLET_TALLEST - 1, (int) ((n - ISLET) / (1.0 - ISLET) * ISLET_TALLEST));
                 else if (n > SHOAL) t = Math.max(t, l.lakeY - 1);
             }
         }
         int cone = coneTop(l, x, z);
         return cone == Integer.MIN_VALUE ? t : Math.max(t, cone);
+    }
+
+    /**
+     * The noise the islets stand out of. Its lattice lies along the axes, and in a wide crater, whose cells are twenty
+     * blocks and more, an islet was a bar or a right angle with straight shores. In a {@link Lake#ragged} lake the
+     * lattice is turned by the crater's own angle and the place read wanders off it, so the shores bend.
+     */
+    static double isletNoise(Lake l, int x, int z, double scale) {
+        if (!l.ragged) return ValueNoise.noise(x + off(l, 7), z - off(l, 8), scale);
+        double ang = 0.3 + unit(l.hash >>> 12) * (Math.PI / 2 - 0.6), dx = x - l.cx, dz = z - l.cz;
+        double u = dx * Math.cos(ang) - dz * Math.sin(ang) + 0.35 * scale * ValueNoise.noise(x + off(l, 17), z - off(l, 18), scale * 0.55);
+        double v = dx * Math.sin(ang) + dz * Math.cos(ang) + 0.35 * scale * ValueNoise.noise(x - off(l, 19), z + off(l, 20), scale * 0.55);
+        return ValueNoise.noise((int) Math.round(u) + off(l, 7), (int) Math.round(v) - off(l, 8), scale);
     }
 
     /**

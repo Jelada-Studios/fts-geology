@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.block.GeyserNozzleBlock;
@@ -7,6 +8,8 @@ import com.jeladastudios.ftsgeology.eruption.GeyserCone;
 import com.jeladastudios.ftsgeology.hydrology.RiverNetwork;
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.util.SeedHash;
+import com.jeladastudios.ftsgeology.worldgen.relief.LiftedSteps;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
@@ -36,6 +39,9 @@ public final class BlockGeysers {
     /** The chance a place of the lattice has a geyser, and that one is middling. */
     static final double CHANCE = 0.4, MEDIUM_SHARE = 0.3;
 
+    /** The chance in a world with geothermal fields (THERMAL_FIELDS), whose geysers stand in the fields alone. */
+    static final double THICK_CHANCE = 0.8;
+
     private static final long SALT = 0xB10C6E75L;
     private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE;
 
@@ -50,9 +56,12 @@ public final class BlockGeysers {
      * The lattice's place in the square cx, cz: {x, z, class}, or null where it has none.
      */
     static int[] place(long seed, int cx, int cz) {
-        if (SeedHash.rand01(SeedHash.hash(seed, cx, cz, SALT)) >= CHANCE) return null;
+        double roll = SeedHash.rand01(SeedHash.hash(seed, cx, cz, SALT));
+        if (roll >= THICK_CHANCE) return null;
         int x = cx * CELL + MARGIN + (int) (SeedHash.rand01(SeedHash.hash(seed, cx, cz, SALT + 1)) * JITTER);
         int z = cz * CELL + MARGIN + (int) (SeedHash.rand01(SeedHash.hash(seed, cx, cz, SALT + 2)) * JITTER);
+        // The geysers stand in the geothermal fields alone, so closer there (THERMAL_FIELDS).
+        if (roll >= CHANCE && !com.jeladastudios.ftsgeology.worldgen.relief.ThermalFields.on(x, z)) return null;
         int cls = SeedHash.rand01(SeedHash.hash(seed, cx, cz, SALT + 3)) < MEDIUM_SHARE ? GeyserClass.MEDIUM : GeyserClass.SMALL;
         return new int[]{x, z, cls};
     }
@@ -100,6 +109,8 @@ public final class BlockGeysers {
      * (GEYSER_FIELDS); it falls with the floor to none at its edge. A spring by itself on a mountain has none.
      */
     static final double FIELD_SHARE = 0.5;
+    /** The same in a world with geothermal fields (THERMAL_FIELDS). */
+    static final double THICK_SHARE = 0.9;
     /** How far round a place the land is read for a slope, and the most it may rise or fall there (GEYSER_FIELDS). */
     static final int SLOPE_REACH = 8, SLOPE_MOST = 3;
 
@@ -112,7 +123,8 @@ public final class BlockGeysers {
     static boolean inField(ServerLevel level, int x, int z) {
         double floor = GeothermalBasin.springFloor(level, x, z);
         if (floor <= 0.0) return false;
-        if (SeedHash.rand01(SeedHash.hash(level.getSeed(), x, z, SALT + 11)) >= FIELD_SHARE * floor) return false;
+        if (SeedHash.rand01(SeedHash.hash(level.getSeed(), x, z, SALT + 11))
+                >= (com.jeladastudios.ftsgeology.worldgen.relief.ThermalFields.on(x, z) ? THICK_SHARE : FIELD_SHARE) * floor) return false;
         return mapSpread(level, x, z, SLOPE_REACH) <= SLOPE_MOST;
     }
 
@@ -129,7 +141,7 @@ public final class BlockGeysers {
             boolean loaded = com.jeladastudios.ftsgeology.util.Loaded.at(level, px, pz);
             // A pool's or a stream's bed is not the land's slope.
             if (loaded && TerrainProbe.hasFluidAbove(level, px, pz)) continue;
-            int g = loaded ? TerrainProbe.groundY(level, px, pz) : Integer.MIN_VALUE;
+            int g = loaded ? StepClear.bareY(level, px, pz) : Integer.MIN_VALUE;
             if (g == Integer.MIN_VALUE) g = ExplosionCraters.exactTop(level, px, pz);
             if (g == Integer.MIN_VALUE) continue;
             lo = Math.min(lo, g);
@@ -140,6 +152,12 @@ public final class BlockGeysers {
 
     /** Builds one if the ground here takes it: flat, dry, natural, silica. */
     static boolean build(ServerLevel level, int x, int z, int cls) {
+        try (LiftedSteps steps = LiftedSteps.open(level, false, x, z)) {
+            return lay(level, x, z, cls);
+        }
+    }
+
+    private static boolean lay(ServerLevel level, int x, int z, int cls) {
         int r = reach(cls);
         for (int dx = -r - 2; dx <= r + 2; dx += r + 2) {
             for (int dz = -r - 2; dz <= r + 2; dz += r + 2) {
@@ -152,7 +170,7 @@ public final class BlockGeysers {
         if (com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.GEYSER_FIELDS)
                 && !inField(level, x, z)) return refused();
-        int g = TerrainProbe.groundY(level, x, z);
+        int g = StepClear.bareY(level, x, z);
         if (g == Integer.MIN_VALUE || g <= level.getSeaLevel() + 1) return refused();
         if (level.getBlockState(new BlockPos(x, g + 1, z)).is(ModBlocks.GEYSER_NOZZLE.get())) return false;   // built already
         if (RiverNetwork.ready() && RiverNetwork.at(x, z).within(6.0)) return refused();
@@ -160,9 +178,10 @@ public final class BlockGeysers {
         if ((ExplosionCraters.near(level, x, z, r + 2) || com.jeladastudios.ftsgeology.worldgen.relief.HotCrust.near(level, x, z, r + 2)) || GiantPools.near(level, x, z, r + 2)) return refused();
         for (int dx = -r - 1; dx <= r + 1; dx++) {
             for (int dz = -r - 1; dz <= r + 1; dz++) {
-                int gg = TerrainProbe.groundY(level, x + dx, z + dz);
+                int gg = StepClear.bareY(level, x + dx, z + dz);
                 if (gg == Integer.MIN_VALUE || TerrainProbe.hasFluidAbove(level, x + dx, z + dz)) return refused();
-                int most = Math.max(Math.abs(dx), Math.abs(dz)) <= 1 ? 1 : 2;
+                // FITTED_SPRINGS: a step of one at the most, all the way round: its mound stood on a wall downhill.
+                int most = Math.max(Math.abs(dx), Math.abs(dz)) <= 1 || HotSpringSites.fitted() ? 1 : 2;
                 if (Math.abs(gg - g) > most) return refused();
                 BlockState s = level.getBlockState(new BlockPos(x + dx, gg, z + dz));
                 if (s.hasBlockEntity() || EruptionHandler.isPlayerPlaced(s) || s.is(Blocks.BEDROCK)
@@ -170,6 +189,8 @@ public final class BlockGeysers {
             }
         }
         HotSpringSites.clearCanopy(level, x, z, r + 2);
+        StepClear.disc(level, x, z, r + 3);
+        SteamVents.clear(level, x, z, r + 3);
         // CONE_SHAPES: a middling one's flat drawn out downhill and lobed, out to the edge of the ground read for it.
         GeyserShape shape = com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
                 com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CONE_SHAPES) ? GeyserShape.at(level, x, z) : null;
@@ -180,14 +201,14 @@ public final class BlockGeysers {
                 // A ragged edge to the middling one's flat, as GeyserPlatform's.
                 if (cls == GeyserClass.MEDIUM && d > r + 0.6 * (SeedHash.rand01(SeedHash.hash(level.getSeed(), x + dx, z + dz, SALT + 7)) - 0.3)) continue;
                 int cx = x + dx, cz = z + dz;
-                int gg = TerrainProbe.groundY(level, cx, cz);
+                int gg = StepClear.bareY(level, cx, cz);
                 // Past the ground read for the flat: only level, dry, the land's own.
                 if (Math.max(Math.abs(dx), Math.abs(dz)) > r + 1) {
                     if (gg == Integer.MIN_VALUE || Math.abs(gg - g) > 1 || TerrainProbe.hasFluidAbove(level, cx, cz)) continue;
                     BlockState gs = level.getBlockState(new BlockPos(cx, gg, cz));
                     if (gs.hasBlockEntity() || EruptionHandler.isPlayerPlaced(gs) || gs.is(Blocks.BEDROCK)) continue;
                 }
-                TerrainProbe.clearVegetation(level, cx, gg, cz, 3);
+                StepClear.clear(level, cx, gg, cz, 3);
                 BlockPos ground = new BlockPos(cx, gg, cz);
                 boolean crust = d > r * 0.6 && SeedHash.rand01(SeedHash.hash(level.getSeed(), cx, cz, SALT + 8)) < 0.3;
                 level.setBlock(ground, (crust ? ModBlocks.SINTER_CRUST.get() : ModBlocks.SINTER.get()).defaultBlockState(), FLAGS);

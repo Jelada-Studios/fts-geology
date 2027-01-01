@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -148,6 +149,8 @@ public final class SoilWater {
         final it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap soaking = new it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap();
         /** How wet each cell's top looked, as last sent to the players watching the chunk (see SoilWetPacket). */
         final byte[] wet = new byte[16];
+        /** Whether {@link #depth} was worked out with some of the ground round it not loaded: asked again, not kept. */
+        boolean rough;
         /** Blocks of water standing over each cell's middle as it first stood, or -1 before: the load its ground grew up under. */
         final byte[] load = new byte[16];
         /** The ground's height at each cell's middle when its load was taken: ground built up or dug out takes it again. */
@@ -299,7 +302,7 @@ public final class SoilWater {
         CompoundTag tag = new CompoundTag();
         tag.putInt("v", VERSION);
         tag.putLong("t", c.last);
-        tag.putInt("d", c.depth);
+        tag.putInt("d", c.rough ? -1 : c.depth);
         tag.putIntArray("w", w);
         tag.putByteArray("l", c.load.clone());
         tag.putIntArray("lg", c.loadGround.clone());
@@ -340,6 +343,7 @@ public final class SoilWater {
     public static void onServerStopped(ServerStoppedEvent event) {
         if (looks > 0) com.jeladastudios.ftsgeology.util.Diagnostics.info("{}", summary());
         CELLS.clear();
+        unowned = new java.util.HashSet<>();
         RiverForcing.clear();
         synchronized (QUEUE) {
             QUEUE.clear();
@@ -359,6 +363,7 @@ public final class SoilWater {
         long started = System.nanoTime();
         long deadline = started + com.jeladastudios.ftsgeology.util.TickBudget.slice(0.05);
         long now = level.getGameTime();
+        if (now % SWEEP_EVERY == 0) sweep(level);
         int tries, looked = 0;
         // A chunk is looked at every EVERY ticks, so a tick needs to go through only a share of them: twice what that
         // takes, so a chunk is never long overdue.
@@ -395,6 +400,32 @@ public final class SoilWater {
         nanos += System.nanoTime() - started;
     }
 
+    /** Ticks between the looks for cells whose chunk has gone. */
+    private static final int SWEEP_EVERY = 6000;
+    /** Cells with no loaded chunk at the last such look. */
+    private static java.util.Set<Long> unowned = new java.util.HashSet<>();
+
+    /**
+     * Lets go of the cells of chunks read from disk that never came to be loaded in full, at the edge of what the
+     * players see, and have gone again: no unload is told of for them, and they were kept until the server stopped.
+     * What they held is on disk as it was read. One still in the game's hands is kept, however long it waits there.
+     */
+    private static void sweep(ServerLevel level) {
+        java.util.Set<Long> now = new java.util.HashSet<>();
+        for (long k : CELLS.keySet()) {
+            synchronized (QUEUE) {
+                if (QUEUE.contains(k)) continue;
+            }
+            ChunkPos cp = new ChunkPos(k);
+            if (level.getChunkSource().getChunkNow(cp.x, cp.z) != null) continue;
+            if (!unowned.contains(k)) now.add(k);
+            // The game's own answer for a chunk it holds nothing of.
+            else if ("null".equals(level.getChunkSource().getChunkDebugData(cp))) CELLS.remove(k);
+            else now.add(k);
+        }
+        unowned = now;
+    }
+
     /** Whether the eight chunks round one are loaded (asked without loading any). */
     private static boolean neighboursLoaded(ServerLevel level, int cx, int cz) {
         for (int dx = -1; dx <= 1; dx++) {
@@ -408,9 +439,10 @@ public final class SoilWater {
     /** Brings a chunk's cells up to now: the weather since the last look, or the average of it for a long gap. */
     private static void look(ServerLevel level, LevelChunk chunk, Cells c, long now, long deadline) {
         ChunkPos p = chunk.getPos();
-        if (c.depth < 0) {
+        if (c.depth < 0 || c.rough) {
             int table = WaterTable.tableYBefore(level, p.getMiddleBlockX(), p.getMiddleBlockZ(), deadline);
             if (table != Integer.MIN_VALUE) {
+                c.rough = WaterTable.lastIncomplete();
                 int ground = chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, 8, 8);
                 c.depth = Math.max(0, ground - table);
             }
@@ -645,7 +677,8 @@ public final class SoilWater {
                 }
             }
         }
-        if (hours > 0) soakIn(level, chunk, c, hours);
+        if (ground && hours > 0) soakIn(level, chunk, c, hours);
+        else if (!ground) c.soaking.clear();
         if (changed) {
             com.jeladastudios.ftsgeology.network.ModNetwork.CHANNEL.send(
                     net.minecraftforge.network.PacketDistributor.TRACKING_CHUNK.with(() -> chunk),
@@ -1255,14 +1288,14 @@ public final class SoilWater {
      */
     static Soil cellSoil(LevelChunk chunk, int x, int g, int z) {
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        Soil middle = soilOf(chunk.getBlockState(m.set(x, g, z)), chunk.getBlockState(m.set(x, g + 1, z)));
+        Soil middle = soilUnder(chunk, m, x, g, z);
         if (middle != Soil.ROCK) return middle;
         int[] n = new int[Soil.values().length];
         int x0 = x & ~3, z0 = z & ~3;
         for (int dx = 0; dx < 4; dx++) {
             for (int dz = 0; dz < 4; dz++) {
                 int y = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, (x0 + dx) & 15, (z0 + dz) & 15);
-                n[soilOf(chunk.getBlockState(m.set(x0 + dx, y, z0 + dz)), chunk.getBlockState(m.set(x0 + dx, y + 1, z0 + dz))).ordinal()]++;
+                n[soilUnder(chunk, m, x0 + dx, y, z0 + dz).ordinal()]++;
             }
         }
         Soil best = Soil.ROCK;
@@ -1270,7 +1303,30 @@ public final class SoilWater {
         return best;
     }
 
+    /**
+     * The soil of a column whose top block is at {@code y}: a slope's half step ({@code SurfaceSlabs}) is the ground it lies
+     * on, waterlogged or not. Read as itself it was no ground at all, and a cell with a step at its middle dropped out of
+     * the drought, the mud and the runoff: a square of green on a browned hillside.
+     */
+    private static Soil soilUnder(LevelChunk chunk, BlockPos.MutableBlockPos m, int x, int y, int z) {
+        BlockState top = chunk.getBlockState(m.set(x, y, z)), over = chunk.getBlockState(m.set(x, y + 1, z));
+        if (top.getBlock() instanceof net.minecraft.world.level.block.SlabBlock) {
+            BlockState below = chunk.getBlockState(m.set(x, y - 1, z));
+            if (com.jeladastudios.ftsgeology.worldgen.relief.SurfaceSlabs.isStep(top, below)) top = below;
+        }
+        return soilOf(top, over);
+    }
+
     /** The ground a cell stands on, by its top block; what lies over it, if it is a fluid, makes it water. */
+    /**
+     * The soil a block of ground is, for a reader that has found the ground itself: under a house, say, where the
+     * ordinary reading would take the roof for the top of the column. Sand, loam, clay, rock or water; NONE for anything
+     * that is not ground.
+     */
+    public static Soil soilOfGround(BlockState ground) {
+        return soilOf(ground, Blocks.AIR.defaultBlockState());
+    }
+
     static Soil soilOf(BlockState top, BlockState over) {
         if (!top.getFluidState().isEmpty() || !over.getFluidState().isEmpty()) return Soil.WATER;
         // Other mods' soils first: their earthen clay and sandy dirt are in the game's dirt, and would be taken for loam.

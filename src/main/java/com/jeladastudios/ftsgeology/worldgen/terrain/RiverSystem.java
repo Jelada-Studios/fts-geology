@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.terrain;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -75,6 +76,11 @@ public final class RiverSystem {
         boolean dynamic = !relief && dynamicWatersLoaded();
         boolean streams = streamsLoaded();
         return pick(relief, dynamic, streams, c, dynamic || !streams ? null : GeyserConfig.NEW_WORLD_RIVERS.get());
+    }
+
+    /** {@link #forNewWorld} for the map of a relief world not made yet: the screen's choice is looked at and left for the world. */
+    static Kind forPreview() {
+        return pick(true, false, streamsLoaded(), chosen, streamsLoaded() ? GeyserConfig.NEW_WORLD_RIVERS.get() : null);
     }
 
     /**

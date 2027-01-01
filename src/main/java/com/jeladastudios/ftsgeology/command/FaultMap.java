@@ -1,6 +1,7 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.command;
 
-import com.jeladastudios.ftsgeology.tectonics.HotspotMap;
+import com.jeladastudios.ftsgeology.tectonics.YellowstoneHotspot;
 import com.jeladastudios.ftsgeology.tectonics.PlateKind;
 import com.jeladastudios.ftsgeology.tectonics.PlateSample;
 import com.jeladastudios.ftsgeology.tectonics.TectonicMap;
@@ -55,7 +56,8 @@ public final class FaultMap {
             for (int px = 0; px < SIZE; px++) {
                 int wx = centreX + (px - half) * blocksPerPixel;
                 int wz = centreZ + (py - half) * blocksPerPixel;
-                boolean hot = HotspotMap.sample(level, wx, wz).strength() > 0.25;
+                // Yellowstone drawn as the hotspot it stands on (YellowstoneHotspot).
+                boolean hot = YellowstoneHotspot.sample(level, wx, wz).strength() > 0.25;
                 PlateSample s = TectonicMap.sampleCached(level, wx, wz);
                 colours[px + py * SIZE] = colourFor(s, hot);
             }

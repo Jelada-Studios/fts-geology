@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas.block.entity;
 
 import com.jeladastudios.ftsgeology.gas.GasConfig;
@@ -204,6 +205,14 @@ public class GasValveBlockEntity extends GasMachineBlockEntity {
             lastFlow = 0;
             return;
         }
+        if (nozzle && !gm.simulated(frontPos)) {
+            // No player near enough for the gas out there to move: it waits as it is, alight or not. It used to choke on
+            // the one cell's air and then pour the whole tank into it, to be met on the way home.
+            lastFlow = 0;
+            lastHeat = 0;
+            jetLength = 0;
+            return;
+        }
         double pOut = nozzle ? 1.0 : dst.pressure();
 
         GasTank src = neighbourTank(back);
@@ -315,7 +324,7 @@ public class GasValveBlockEntity extends GasMachineBlockEntity {
     private float boilerHeat = -1;
 
     public float boilerHeat() {
-        return boilerHeat;
+        return GasConfig.ENABLED.get() ? boilerHeat : -1;
     }
 
     /**
@@ -326,18 +335,19 @@ public class GasValveBlockEntity extends GasMachineBlockEntity {
         Direction f = facing();
         BlockPos flue = null;
         double heat = 0;
+        boolean live = gm.simulated(worldPosition);
         for (Direction d : Direction.values()) {
             if (d.getAxis() == f.getAxis()) continue;
             BlockPos p = worldPosition.relative(d);
             if (!gm.isLoaded(p) || gm.isGasTight(level.getBlockState(p), p)) continue;
-            GasMix air = gm.getOrCreateCell(p);
+            GasMix air = gm.airFor(p, live);
             if (air == null) continue;
             if (flue == null) flue = p;
             heat += Combustion.burnWithAir(fuel, air, air.total() * 0.25);
-            gm.markDirty(p);
+            if (live) gm.markDirty(p);
             if (Combustion.fuelMoles(fuel) < 1e-6) break;
         }
-        if (flue != null && !fuel.isEmpty()) gm.release(flue, fuel);
+        if (flue != null && !fuel.isEmpty() && live) gm.release(flue, fuel);
         return heat;
     }
 
@@ -380,7 +390,8 @@ public class GasValveBlockEntity extends GasMachineBlockEntity {
 
     /** The heat its flame gives now, kJ a tick; 0 when not alight. */
     public double flameHeat() {
-        return isLit() ? lastHeat : 0;
+        // Gases turned off: the valve stands still, its last heat with it.
+        return isLit() && GasConfig.ENABLED.get() ? lastHeat : 0;
     }
 
     /** Aimed into the hot plate of a thermoelectric generator: the flame heats it as it heats a boiler's firebox. */

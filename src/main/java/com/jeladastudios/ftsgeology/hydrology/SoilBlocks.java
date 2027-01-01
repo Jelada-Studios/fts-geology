@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -64,6 +65,10 @@ public final class SoilBlocks {
             }
             return Blocks.DIRT.defaultBlockState();
         }
+        // A slope's grass step, to its dirt form of the same half.
+        if (s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.GRASS_SLAB.get())) {
+            return like(s, com.jeladastudios.ftsgeology.registry.ModBlocks.DIRT_SLAB.get().defaultBlockState());
+        }
         String name = name(s);
         for (String[] pair : WEATHERING_GRASS) {
             if (name.equals("immersive_weathering:" + pair[0])) return block("immersive_weathering", pair[1]);
@@ -79,6 +84,9 @@ public final class SoilBlocks {
      */
     public static BlockState grassOf(BlockState s, BlockState under) {
         if (s.is(Blocks.DIRT) || s.is(Blocks.COARSE_DIRT)) return Blocks.GRASS_BLOCK.defaultBlockState();
+        if (s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.DIRT_SLAB.get())) {
+            return like(s, com.jeladastudios.ftsgeology.registry.ModBlocks.GRASS_SLAB.get().defaultBlockState());
+        }
         String name = name(s);
         if (name.equals("immersive_weathering:sandy_dirt") && (under.is(BlockTags.SAND) || under.is(Tags.Blocks.GRAVEL))) {
             return Blocks.GRASS_BLOCK.defaultBlockState();

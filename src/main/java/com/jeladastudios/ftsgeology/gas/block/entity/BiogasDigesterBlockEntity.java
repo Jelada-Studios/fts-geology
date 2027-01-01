@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas.block.entity;
 
 import com.jeladastudios.ftsgeology.gas.Gas;
@@ -54,7 +55,41 @@ public class BiogasDigesterBlockEntity extends GasMachineBlockEntity {
             setChanged();
         }
     };
-    private final LazyOptional<IItemHandler> itemCap = LazyOptional.of(() -> items);
+    private final LazyOptional<IItemHandler> itemCap = LazyOptional.of(() -> new FeedOnly(items));
+
+    /** What hoppers and pipes see: they feed it, and take nothing back out before it has rotted. */
+    record FeedOnly(ItemStackHandler items) implements IItemHandler {
+        @Override
+        public int getSlots() {
+            return items.getSlots();
+        }
+
+        @Override
+        public @NotNull ItemStack getStackInSlot(int slot) {
+            return items.getStackInSlot(slot);
+        }
+
+        @Override
+        public @NotNull ItemStack insertItem(int slot, @NotNull ItemStack stack, boolean simulate) {
+            return items.insertItem(slot, stack, simulate);
+        }
+
+        @Override
+        public @NotNull ItemStack extractItem(int slot, int amount, boolean simulate) {
+            return ItemStack.EMPTY;
+        }
+
+        @Override
+        public int getSlotLimit(int slot) {
+            return items.getSlotLimit(slot);
+        }
+
+        @Override
+        public boolean isItemValid(int slot, @NotNull ItemStack stack) {
+            return items.isItemValid(slot, stack);
+        }
+    }
+
     private final GasTank out = new GasTank(1.0, MAX_PRESSURE).onChange(this::setChanged);
     private double pending;
     private int feedTimer;

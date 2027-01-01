@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision;
@@ -55,8 +56,13 @@ public final class BareSummits {
         return grows;
     }
 
+    /** Whether a biome is a named mountain's snow in a world that keeps it bare. */
+    public static boolean bare(Holder<Biome> biome) {
+        return named(biome) && WorldgenRevision.has(WorldgenRevision.SHARP_LANDMARKS);
+    }
+
     /** Whether a biome is one of the named mountains'. */
-    static boolean named(Holder<Biome> biome) {
+    public static boolean named(Holder<Biome> biome) {
         for (ResourceKey<Biome> k : NAMED) {
             if (biome.is(k)) return true;
         }

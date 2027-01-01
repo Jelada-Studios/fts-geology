@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.util.SiteDice;
@@ -5,6 +6,7 @@ import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
 
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -43,7 +45,7 @@ public final class VolcanoEdifice {
      * The cone's flank over a column without its roughness and ridges, for ground {@code localGround}: a smooth height
      * a river's gorge or tunnel is chosen by (VolcanoGorge), the same on both banks; NaN inside the crater or past the foot.
      */
-    static double coneSmoothY(Ctx c, double dist, double ang, int localGround) {
+    static double coneSmoothY(Ctx c, double dist, double ang, double localGround) {
         if (c.coneHeight <= 0) return Double.NaN;
         double baseR = coneRadius(c, ang), innerR = craterEdge(c, ang);
         if (dist >= baseR || dist <= innerR) return Double.NaN;
@@ -81,16 +83,16 @@ public final class VolcanoEdifice {
         return base + summit;
     }
 
-    static int coneTargetY(Ctx c, int gx, int gz, int localGround, double dist, double ang) {
+    static int coneTargetY(Ctx c, int gx, int gz, double localGround, double dist, double ang) {
         return coneTargetY(c, gx, gz, localGround, dist, ang, true);
     }
 
     /** {@link #coneTargetY} without the cinder cones on the flank (FlankCones): the flank's own top. */
-    static int coneHostY(Ctx c, int gx, int gz, int localGround, double dist, double ang) {
+    static int coneHostY(Ctx c, int gx, int gz, double localGround, double dist, double ang) {
         return coneTargetY(c, gx, gz, localGround, dist, ang, false);
     }
 
-    private static int coneTargetY(Ctx c, int gx, int gz, int localGround, double dist, double ang, boolean cones) {
+    private static int coneTargetY(Ctx c, int gx, int gz, double localGround, double dist, double ang, boolean cones) {
         int profile = coneProfileY(c, gx, gz, localGround, dist, ang, cones);
         // A lost flank (SECTOR_COLLAPSE): the amphitheatre cut into the profile, its deposit laid on its lower floor.
         if (c.breach == null || profile == Integer.MIN_VALUE) return profile;
@@ -98,26 +100,44 @@ public final class VolcanoEdifice {
     }
 
     /** {@link #coneTargetY} of the unbroken mountain: what a lost flank's amphitheatre is cut from. */
-    static int coneUnbrokenY(Ctx c, int gx, int gz, int localGround, double dist, double ang) {
+    static int coneUnbrokenY(Ctx c, int gx, int gz, double localGround, double dist, double ang) {
         return coneProfileY(c, gx, gz, localGround, dist, ang, true);
     }
 
-    private static int coneProfileY(Ctx c, int gx, int gz, int localGround, double dist, double ang, boolean cones) {
+    /**
+     * The ground a flank is laid on, for a column whose ground stands at {@code level}, a fraction of a block and all, its
+     * top block the floor of it: the height whose nearest whole number is that block. So a flank laid on ground known only
+     * to the block, or in an older world, is the same as ever; since SMOOTH_FLANKS one laid on the terrain's own ground
+     * climbs with it steadily, where every block the old ground rose came out on the flank as a whole step.
+     */
+    static double laidOn(double level) {
+        return WorldgenRevision.has(WorldgenRevision.SMOOTH_FLANKS) ? level - 0.5 : Math.floor(level);
+    }
+
+    /**
+     * The ground's height at a column whose terrain stands at {@code level}, as {@link #coneColumn} finds it: over a channel
+     * the rivers cut in it the ground beside the channel, for a cone is laid over its rivers' beds (CONE_OVER_RIVERS).
+     */
+    static double overRivers(int gx, int gz, double level) {
+        if (!WorldgenRevision.has(WorldgenRevision.SMOOTH_FLANKS) || !WorldgenRevision.has(WorldgenRevision.CONE_OVER_RIVERS)
+                || !com.jeladastudios.ftsgeology.worldgen.relief.Relief.active()) return level;
+        double whole = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundAt(gx, gz);
+        return Math.floor(whole) > Math.floor(level) ? whole : level;
+    }
+
+    private static int coneProfileY(Ctx c, int gx, int gz, double localGround, double dist, double ang, boolean cones) {
         if (c.coneHeight <= 0) return Integer.MIN_VALUE;
         double baseR = coneRadius(c, ang);
         double innerR = craterEdge(c, ang);
         if (dist >= baseR) return Integer.MIN_VALUE;
         if (dist <= innerR) {
             // An extinct cone's crater has weathered into a bowl; a live one's is carved when its summit is finished.
-            if (c.activity != VolcanoActivity.EXTINCT) return c.summitY;
+            if (c.activity != VolcanoActivity.EXTINCT) {
+                if (broadSummit(c)) return (int) Math.floor(c.summitY - crown(c, gx, gz, dist, ang) + 0.5);
+                return CraterShape.applies(c) ? c.summitY - (int) Math.round(CraterShape.lowered(c, ang, dist, innerR)) : c.summitY;
+            }
             double s = dist / Math.max(1.0, innerR);
-            double depth = craterBowlDepth(c);
-            // The flank's own roughness carried over the rim and down into the bowl, so the rim has no step and the
-            // lake's shore wanders instead of following a contour turned on a lathe, ring under ring. Held back in a
-            // shallow bowl, whose middle would otherwise stand out of the lake.
-            double rough = surfaceNoise(c, gx, gz)
-                    * Math.min(Math.min(3.0, 1.0 + c.coneHeight * 0.02), 0.4 * (depth - 4.0));
-            int bowl = c.summitY - (int) Math.round(depth * (1.0 - s * s) - rough);
+            int bowl = c.summitY - (int) Math.round(bowlDown(c, gx, gz, s));
             // Its lake shelves at the shore and stands islets, and one in three or so has a cinder cone (CRATER_LAKES).
             if (!WorldgenRevision.has(WorldgenRevision.CRATER_LAKES)) return bowl;
             return CraterLake.top(lakeOf(c), gx, gz, s, bowl);
@@ -131,23 +151,144 @@ public final class VolcanoEdifice {
         // From this column's own ground, so a volcano on a hill does not become a plateau.
         double seam = seamHeight(c);
         double span = Math.max(0.0, c.baseY - localGround + c.coneHeight - seam);
+        // A live crater's rim is lower on one side, and the flank under it (VOLC_FIELDS).
+        if (CraterShape.applies(c)) rough -= CraterShape.lowered(c, ang, dist, innerR);
+        if (broadSummit(c)) rough = offSummit(c, gx, gz, dist, ang, baseR - innerR, dist - innerR, rough);
         // The cinder cones on the flank (FLANK_CONES) stand on it; without any the sum is rounded as it always was.
         if (cones && FlankCones.of(c).length > 0) {
             return (int) Math.round(FlankCones.top(c, gx, gz, localGround + span * frac + seam + rough + ridges));
         }
-        return localGround + (int) Math.round(span * frac + seam + rough + ridges);
+        if (localGround != Math.rint(localGround)) return (int) Math.floor(localGround + span * frac + seam + rough + ridges + 0.5);
+        return (int) localGround + (int) Math.round(span * frac + seam + rough + ridges);
     }
+
+    /**
+     * A large cone's flank at a column to a fraction of a block, for the half steps on it (OWNER_420, SurfaceSlabs): its
+     * top block, as {@link #coneProfileY} rounds it, is the floor of this, so the fraction says how far the ground's own
+     * height stands over that block's foot, as it does everywhere else. Positive infinity past the cone's foot. NaN where
+     * no half step belongs: in the crater and on the ground round it the summit's own work goes over, in a cinder cone's
+     * crater, on an old lava flow, and where a flank was lost.
+     */
+    static double flankLevel(Ctx c, int gx, int gz, double localGround, double dist, double ang) {
+        if (c.coneHeight <= 0) return Double.POSITIVE_INFINITY;
+        double baseR = coneRadius(c, ang), innerR = craterEdge(c, ang);
+        if (dist >= baseR) return Double.POSITIVE_INFINITY;
+        boolean stepped = DormantCrater.stepped(c), dead = c.activity == VolcanoActivity.EXTINCT, pit = CraterShape.applies(c);
+        if ((dead || pit) && c.size == VolcanoSize.LARGE && c.breach == null && c.isle == null && WorldgenRevision.has(WorldgenRevision.SMOOTH_FLANKS)) {
+            // Nothing goes over a dead crater after it is built, nor over the ground past the rim of a live
+            // stratovolcano's pit: the steps run up to the one's rim and on down the other's bowl to its shore.
+            if (dist <= innerR) return dead ? bowlLevel(c, gx, gz, dist, innerR) : Double.NaN;
+        } else if (stepped) {
+            // A shield's steps come up to its lava lake or its drained pit, lobe by lobe, and a dead one's to the edge of
+            // its bowl (CRATER_STEPS); between the lake and the rim the summit is level.
+            if (dead ? dist <= innerR : DormantCrater.worked(c, gx - c.x, gz - c.z)) return Double.NaN;
+            if (dist <= innerR) return broadSummit(c) ? Math.min(c.summitY, c.summitY - crown(c, gx, gz, dist, ang) + 0.5) : c.summitY;
+        } else if (dist <= Math.max(innerR, c.craterR) * CRATER_KEEP + 4.0) {
+            return Double.NaN;
+        }
+        if (c.breach != null && (SectorCollapse.inBand(c, gx, gz) || SectorCollapse.lobe(c, gx, gz) != null)) return Double.NaN;
+        if (OldFlows.at(c, gx, gz) >= 0) return Double.NaN;
+        double t = (dist - innerR) / Math.max(1.0, baseR - innerR);
+        double rough = surfaceNoise(c, gx, gz) * Math.min(3.0, 1.0 + c.coneHeight * 0.02) * (1.0 - t);
+        double ridges = c.ridgeHeight > 0 ? c.ridgeHeight * radialRidges(c, ang, dist) * 4.0 * t * (1.0 - t) : 0.0;
+        double seam = seamHeight(c), span = Math.max(0.0, c.baseY - localGround + c.coneHeight - seam);
+        if (CraterShape.applies(c)) rough -= CraterShape.lowered(c, ang, dist, innerR);
+        if (broadSummit(c)) rough = offSummit(c, gx, gz, dist, ang, baseR - innerR, dist - innerR, rough);
+        double top = localGround + span * flankShare(c, t, gx, gz) + seam + rough + ridges;
+        if (FlankCones.of(c).length > 0) {
+            if (FlankCones.inCrater(c, gx, gz)) return Double.NaN;
+            top = FlankCones.top(c, gx, gz, top);
+        }
+        // Over its summit the finished crater is swept clean from below: whole blocks there from the start, or a half step
+        // would be left hanging where the block under it went first.
+        if (stepped && !dead && top + 0.5 >= c.summitY && dist <= VolcanoSummit.sweptR(c)
+                || pit && top + 0.5 >= c.summitY && dist <= CraterShape.reach(c) + 1) return Math.floor(top + 0.5);
+        return top + 0.5;
+    }
+
+    /** How far under the summit a dead crater's bowl lies at a column, {@code s} of the way from its middle to its rim. */
+    private static double bowlDown(Ctx c, int gx, int gz, double s) {
+        double depth = craterBowlDepth(c);
+        // The flank's own roughness carried over the rim and down into the bowl, so the rim has no step and the
+        // lake's shore wanders instead of following a contour turned on a lathe, ring under ring. Held back in a
+        // shallow bowl, whose middle would otherwise stand out of the lake.
+        double rough = surfaceNoise(c, gx, gz)
+                * Math.min(Math.min(3.0, 1.0 + c.coneHeight * 0.02), 0.4 * (depth - 4.0));
+        return depth * (1.0 - s * s) - rough;
+    }
+
+    /** A dead crater's bowl to a fraction of a block, for the half steps on it; NaN at its lake and on what stands in it. */
+    private static double bowlLevel(Ctx c, int gx, int gz, double dist, double innerR) {
+        double s = dist / Math.max(1.0, innerR), level = c.summitY - bowlDown(c, gx, gz, s) + 0.5;
+        int bowl = (int) Math.floor(level);
+        return bowl <= craterLakeY(c) + 1 || CraterLake.top(lakeOf(c), gx, gz, s, bowl) != bowl ? Double.NaN : level;
+    }
+
+    /** How far out from the crater its half steps begin, as a share of the crater's radius: past the summit's own work (but see CRATER_STEPS). */
+    private static final double CRATER_KEEP = 1.35;
 
     /**
      * How far the crater reaches on this bearing: its rim wanders a tenth either way, and a dead crater's more, in a
      * few broad bays where its walls have slumped and worn back unevenly, so the lake that fills it is not a disc.
      */
     static double craterEdge(Ctx c, double ang) {
+        if (CraterShape.applies(c)) return c.craterR * CraterShape.rim(c, ang);
         double edge = 1.0 + 0.10 * Math.sin(2 * ang + c.phaseB);
+        if (broadSummit(c)) {
+            // A shield's level summit reaches round its lake or its pit wherever that lobes out, the flank falling from its edge.
+            return -SectorCollapse.smoothMin(-c.craterR * edge, -VolcanoSummit.lakeEdge(c, ang) - shore(c), SUMMIT_BLEND);
+        }
         if (c.activity == VolcanoActivity.EXTINCT) {
             edge += CRATER_BAYS * polarNoise(ang, 0.0, 8.0, (int) (c.phaseC * 4096) + 313, 1.0, 12.0);
         }
         return c.craterR * edge;
+    }
+
+    /**
+     * Whether a shield's level summit is made broad enough for the lobed lake or pit in it (SMOOTH_FLANKS): a live or a
+     * sleeping one's on land. The lobes reach a half as far again as the summit did, and out there the lake had to be
+     * held by a wall standing on the falling flank. A dead one has a bowl for a crater and no lake of lava.
+     */
+    static boolean broadSummit(Ctx c) {
+        return c.type != null && c.type.summitStyle() == VolcanoType.SummitStyle.LAVA_LAKE && c.isle == null
+                && c.activity != VolcanoActivity.EXTINCT && WorldgenRevision.has(WorldgenRevision.SMOOTH_FLANKS);
+    }
+
+    /** How much level ground lies round a shield's lake before the flank falls, blocks: past a pit's wall and its rough brink. */
+    private static double shore(Ctx c) {
+        return Math.min(7.5, 2.0 + 0.25 * c.craterR);
+    }
+
+    /** How gently the summit's own outline runs into the lake's, blocks. */
+    private static final double SUMMIT_BLEND = 10.0;
+    /** How far a large shield's summit sags where it lies wide of the lake, over how many blocks from the lake's shore. */
+    private static final double CROWN_SAG = 2.6, CROWN_IN = 16.0;
+    /** Over how many blocks out from the summit's edge the flank's own roughness comes in. */
+    private static final double CROWN_OUT = 30.0;
+
+    /**
+     * How far under its height a broad summit lies at a column, blocks: nothing round the lake, so it is held on every
+     * side, and past its shore a shallow, uneven sag, so the summit is no table. The tenth keeps level ground off the half
+     * block, where a half step would be laid.
+     */
+    static double crown(Ctx c, int gx, int gz, double dist, double ang) {
+        if (c.size != VolcanoSize.LARGE) return 0.0;
+        double in = Mth.clamp((dist - VolcanoSummit.lakeEdge(c, ang) - shore(c)) / CROWN_IN, 0.0, 1.0);
+        if (in <= 0.0) return 0.1;
+        int o = (int) (c.phaseB * 4096);
+        double n = 0.5 + 0.5 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx + o, gz - o, 21.0);
+        return 0.1 + CROWN_SAG * n * in * in * (3.0 - 2.0 * in);
+    }
+
+    /**
+     * The flank's roughness {@code rough} by a broad summit's edge, {@code out} blocks past it on a flank {@code wide}
+     * blocks long: the summit's own at the edge, the flank's further out, so no step stands where the one meets the other.
+     */
+    private static double offSummit(Ctx c, int gx, int gz, double dist, double ang, double wide, double out, double rough) {
+        double w = Mth.clamp(out / Math.min(CROWN_OUT, Math.max(1.0, 0.3 * wide)), 0.0, 1.0);
+        if (w >= 1.0) return rough;
+        w = w * w * (3.0 - 2.0 * w);
+        return rough * w - crown(c, gx, gz, dist, ang) * (1.0 - w);
     }
 
     /** How far a dead crater's bays reach in or out, as a share of its radius. */
@@ -170,7 +311,8 @@ public final class VolcanoEdifice {
     static CraterLake.Lake lakeOf(Ctx c) {
         CraterLake.Lake l = c.craterLake;
         if (l == null || l.lakeY() != craterLakeY(c)) {
-            l = CraterLake.of(c.x, c.z, c.summitY, craterLakeY(c), craterBowlDepth(c), c.craterR, c.type == VolcanoType.STRATOVOLCANO);
+            l = CraterLake.of(c.x, c.z, c.summitY, craterLakeY(c), craterBowlDepth(c), c.craterR, c.type == VolcanoType.STRATOVOLCANO,
+                    WorldgenRevision.has(WorldgenRevision.OWNER_420));
             c.craterLake = l;
         }
         return l;
@@ -255,6 +397,19 @@ public final class VolcanoEdifice {
      * and long down the slope. Few noise cells round the circle, or the flank is combed with thin spokes.
      */
     static double oldLava(Ctx c, int gx, int gz) {
+        if (OldFlows.on(c)) {
+            // Read sixteen times as finely and at a place pushed about, as a shield's tongues are: a tongue's sides were
+            // ruled lines and its ends squares, the bearing rounded to four blocks and the way down to eight. And broken
+            // up: dark patches coming through the rest of the slope's rock, not a field of dark rock with an edge.
+            int o = (int) (c.phaseB * 4096);
+            int wx = gx + (int) Math.round(9.0 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx + o, gz - o, 27.0)
+                    + 5.0 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx - o, gz - o, 9.0)) - c.x;
+            int wz = gz + (int) Math.round(9.0 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx - o, gz + o, 27.0)
+                    + 5.0 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx + o, gz + o, 9.0)) - c.z;
+            return polarNoise(Math.atan2(wz, wx), Math.sqrt((double) wx * wx + (double) wz * wz),
+                    c.coneBaseR * 4.0, 16 * ((int) (c.phaseA * 4096) + 7919), 4.0 * c.scale / 16.0, 224.0)
+                    - 0.45 * (0.5 + 0.5 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx + 2 * o, gz + 3 * o, 7.0));
+        }
         int dx = gx - c.x, dz = gz - c.z;
         return polarNoise(Math.atan2(dz, dx), Math.sqrt((double) dx * dx + (double) dz * dz),
                 c.coneBaseR * 0.25, (int) (c.phaseA * 4096) + 7919, 4.0 * c.scale, 14.0);
@@ -295,7 +450,7 @@ public final class VolcanoEdifice {
      * A column's top without the flank's roughness, for a creek's gully (VolcanoGorge.gully): taken off only where the
      * top is the flank's own; a lost flank's amphitheatre or a cinder cone on it has its own, left as it is.
      */
-    static double gullySmooth(Ctx c, int gx, int gz, int localGround, double dist, double ang, int target) {
+    static double gullySmooth(Ctx c, int gx, int gz, double localGround, double dist, double ang, int target) {
         if (coneProfileY(c, gx, gz, localGround, dist, ang, false) != target) return target;
         return target - flankRough(c, gx, gz, dist, ang);
     }
@@ -329,11 +484,21 @@ public final class VolcanoEdifice {
     /** @param floor the ground to build up from at generation ({@link TerrainProbe#buildGround}), or MIN_VALUE */
     static void coneColumn(LevelAccessor level, Ctx c, int gx, int gz, RandomSource rng,
                                    boolean worldgen, int floor) {
+        coneColumn(level, c, gx, gz, rng, worldgen, floor, Double.NaN);
+    }
+
+    /**
+     * @param exact the height of that ground to a fraction of a block, where the world knows it (the relief world), or
+     *              NaN: the flank is laid on it (SMOOTH_FLANKS, {@link #laidOn})
+     */
+    static void coneColumn(LevelAccessor level, Ctx c, int gx, int gz, RandomSource rng,
+                                   boolean worldgen, int floor, double exact) {
         int dx = gx - c.x, dz = gz - c.z;
         double dist = Math.sqrt((double) dx * dx + (double) dz * dz);
         double ang = Math.atan2(dz, dx);
 
-        int ground = TerrainProbe.groundY(level, gx, gz);
+        // A cone built into a live world stands on the ground under the land's own half steps, not on the steps.
+        int ground = StepClear.bareY(level, gx, gz);
         // The probe sees no ground over a deep run of a buried river's water: the map still knows it, and the column is
         // roofed with the rest. Left, it stood open down to the water through the flank.
         boolean coneOverRivers = worldgen && WorldgenRevision.has(WorldgenRevision.CONE_OVER_RIVERS)
@@ -373,17 +538,21 @@ public final class VolcanoEdifice {
                 }
             }
         }
-        int target = coneTargetY(c, gx, gz, base, dist, ang);
+        // The ground's own height where it is this ground's: a lake's hollow and a live build's ground are whole blocks.
+        double laid = base == Math.floor(exact) ? laidOn(exact) : base;
+        int target = coneTargetY(c, gx, gz, laid, dist, ang);
         if (target == Integer.MIN_VALUE) return;
-        int coneGround = base;
+        StepClear.off(level, gx, natural, gz);
+        double coneGround = laid;
         // A channel cut in the ground under the cone is under the cone: laid from its cut bed the flank kept its dent, a
         // dry river's course going nowhere.
         if (coneOverRivers) {
-            int whole = (int) Math.floor(com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundAt(gx, gz));
+            double beside = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.groundAt(gx, gz);
+            int whole = (int) Math.floor(beside);
             if (whole > base) {
-                target = coneTargetY(c, gx, gz, whole, dist, ang);
+                coneGround = laidOn(beside);
+                target = coneTargetY(c, gx, gz, coneGround, dist, ang);
                 if (target == Integer.MIN_VALUE) return;
-                coneGround = whole;
             }
         }
         // How far a cinder cone on the flank (FLANK_CONES) raises this column over the flank's own top, and which cone.
@@ -472,6 +641,10 @@ public final class VolcanoEdifice {
             // (/geology place ... large) buries the stream on its flank as the world's own do, rather than leaving a shaft.
             else if (water > 0 && !worldgen && !buried) return;
         }
+        // An old flow (OWNER_420): a skin of dark rock on the column, its levees a block over it.
+        int old = OldFlows.on(c) && !underWater && gorge == null ? OldFlows.laid(c, gx, gz) : OldFlows.NONE;
+        // On ground left standing over the profile it lies on that ground; on ground cut down to it, flat on the cut.
+        if (old >= 0 && !(worldgen && cutsDown(c, dist, ang, ground, target))) target = Math.max(ground, target) + OldFlows.lift(old);
         if (ground >= target) {
             // A large cone buries the country under it: at generation, ground standing more than a couple of blocks
             // over the profile inside the foot is cut down to it, or the hills it was built over stood out of its
@@ -490,6 +663,7 @@ public final class VolcanoEdifice {
                 else if (c.type == VolcanoType.SHIELD) rock = shieldSurface(rng, c, gx, target, gz, rock);
                 // A dead crater's shelf, strand and cinder cone (CRATER_LAKES), the dice above thrown all the same.
                 rock = craterSkin(c, gx, gz, target, dist, ang, rock);
+                if (old >= 0) rock = OldFlows.rock(c, old, gx, gz);
                 if (gorge != null) rock = VolcanoGorge.top(rng, c, gx, gz, target, profile, (int) gorge[1], rock);
                 setRock(level, new BlockPos(gx, target, gz), rock);
                 if (seal) VolcanoGorge.seal(level, c, gx, gz, target, profile);
@@ -501,11 +675,22 @@ public final class VolcanoEdifice {
                     }
                 }
                 soilUnder(level, gx, target, gz, rock, target - 3);
+                if (SkirtCover.on(c)) {
+                    SkirtCover.lay(level, c, gx, target, gz, rock, target - 6);
+                    int from1 = target - 1;
+                    while (from1 > target - 6 && SkirtCover.soil(c, rock, gx, from1, gz, target - from1) != null) from1--;
+                    SkirtCover.bury(level, gx, from1 + 0.5, gz, SkirtCover.RIM + 1.0);
+                }
                 clearCover(level, gx, target, gz);
                 craterLake(level, c, gx, gz, target, dist, ang);
                 return;
             }
             if (seal && !underWater) VolcanoGorge.seal(level, c, gx, gz, ground, profile);
+            if (old >= 0) {
+                setRock(level, new BlockPos(gx, ground, gz), OldFlows.rock(c, old, gx, gz));
+                if (worldgen) clearCover(level, gx, ground, gz);
+                else TerrainProbe.clearVegetation(level, gx, ground, gz, 3);
+            }
             if (worldgen && !underWater) {
                 // Ground already at the profile in a dead crater is laid as its lake lays it, as cut ground is.
                 if (ground == target && c.activity == VolcanoActivity.EXTINCT) {
@@ -524,9 +709,10 @@ public final class VolcanoEdifice {
 
         if (!worldgen && !underWater) TerrainProbe.clearVegetation(level, gx, ground, gz, 3);
         // A flow is a skin: only the top course is crust.
-        boolean flow = !underWater && flowAt(c, ang, dist);
+        // It ends at the first water it meets (StripEnds).
+        boolean flow = old >= 0 || !OldFlows.on(c) && !underWater && StripEnds.left(c, ang, dist) > 0.0;
         // A summit flow runs round a flank cone standing over it, not over it; the cone's own tongue is laid.
-        if (flow && coneLift > 1 && !FlankCones.tongue(c, gx, gz)) flow = false;
+        if (flow && old < 0 && coneLift > 1 && !FlankCones.tongue(c, gx, gz)) flow = false;
         // The lost summit's flows are gone with it (SECTOR_COLLAPSE).
         if (flow && c.breach != null && (target < unbroken - 1 || SectorCollapse.inBand(c, gx, gz))) flow = false;
         for (int y = ground + 1; y <= target; y++) {
@@ -534,6 +720,7 @@ public final class VolcanoEdifice {
             if (coneLift > 0 && y > target - coneLift) rock = FlankCones.body(FlankCones.of(c)[coneIndex], gx, y, gz);
             if (y == target) {
                 if (underWater) rock = seaBed(rng, gx, gz, surface - target, 1.0, rock);
+                else if (old >= 0) rock = OldFlows.rock(c, old, gx, gz);
                 else if (flow) rock = flowRock(c);
                 else if (c.breach != null && (target < unbroken - 1 || SectorCollapse.inBand(c, gx, gz))
                         && SectorCollapse.skin(c, gx, gz, y, unbroken) != null) rock = SectorCollapse.skin(c, gx, gz, y, unbroken);
@@ -549,6 +736,14 @@ public final class VolcanoEdifice {
         }
         if (seal && !underWater) VolcanoGorge.seal(level, c, gx, gz, ground, profile);
         soilUnder(level, gx, target, gz, level.getBlockState(new BlockPos(gx, target, gz)), ground);
+        if (worldgen && !underWater && SkirtCover.on(c)) {
+            SkirtCover.lay(level, c, gx, target, gz, level.getBlockState(new BlockPos(gx, target, gz)), ground);
+            double from = ground == (int) Math.floor(exact) ? exact : ground + 0.5, over = target + 0.5 - from;
+            // The flank's own height to a fraction of a block where it is the top.
+            double fine = over > SkirtCover.WHOLLY ? Double.NaN : flankLevel(c, gx, gz, coneGround, dist, ang);
+            if (Math.floor(fine) == target) over = fine - from;
+            SkirtCover.bury(level, gx, from, gz, over);
+        }
         if (worldgen && !underWater) {
             clearCover(level, gx, target, gz);
             craterLake(level, c, gx, gz, target, dist, ang);
@@ -597,7 +792,7 @@ public final class VolcanoEdifice {
      */
     private static void craterLake(LevelAccessor level, Ctx c, int gx, int gz, int top, double dist, double ang) {
         if (c.activity != VolcanoActivity.EXTINCT || dist > craterEdge(c, ang) || top >= craterLakeY(c)) return;
-        clearCover(level, gx, top, gz);
+        clearCover(level, gx, top, gz, false);
         int lakeY = craterLakeY(c), depth = lakeY - top;
         boolean frozen = WorldgenRevision.has(WorldgenRevision.CRATER_LAKES) && craterLakeIced(level, c);
         BlockState water = Blocks.WATER.defaultBlockState();
@@ -665,8 +860,18 @@ public final class VolcanoEdifice {
         }
     }
 
-    /** Clears plants and neighbouring trees' crowns left above a column's new top during generation. */
+    /**
+     * Clears the plants left above a column's new top during generation. A chunk grows its trees in the same step it lays
+     * its share of the volcano in, so what leans over the edge here is the crown of a tree that stands on the neighbour's
+     * finished slope: taken away, it ended in a straight wall along the chunk's edge wherever the neighbour had come first.
+     * It is left alone (STANDING_CROWNS), and only what lay on the old ground goes.
+     */
     static void clearCover(LevelAccessor level, int x, int fromY, int z) {
+        clearCover(level, x, fromY, z, WorldgenRevision.has(WorldgenRevision.STANDING_CROWNS));
+    }
+
+    /** The same, the crowns taken as well unless {@code crowns} may stay: over a lake to be filled nothing does. */
+    private static void clearCover(LevelAccessor level, int x, int fromY, int z, boolean crowns) {
         int top = Math.min(fromY + 40, level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z));
         boolean crown = false;
         for (int y = fromY + 1; y <= top; y++) {
@@ -680,6 +885,7 @@ public final class VolcanoEdifice {
             // them, or it hangs in the air over the new slope.
             if (!(TerrainProbe.isTreePart(s) || TerrainProbe.isVegetation(s) || crown)) return;
             crown = s.is(BlockTags.LEAVES);
+            if (crowns && (TerrainProbe.isTreePart(s) || s.is(net.minecraft.world.level.block.Blocks.VINE))) continue;
             level.setBlock(p, TfcCompat.translate(level, p, Blocks.AIR.defaultBlockState()), 2);
         }
     }
@@ -700,12 +906,15 @@ public final class VolcanoEdifice {
      */
     static boolean flowAt(Ctx c, double ang, double dist) {
         // The youngest flank cone's tongue, out of its breach (FLANK_CONES).
+        if (OldFlows.on(c)) {
+            return OldFlows.at(c, (int) Math.floor(c.x + Math.cos(ang) * dist + 0.5), (int) Math.floor(c.z + Math.sin(ang) * dist + 0.5)) >= 0;
+        }
         if (FlankCones.tongue(c, ang, dist)) return true;
         if (c.flows == 0) return false;
         // The crater is molten, not crusted; its own lava is placed by the summit step.
         if (dist < c.craterR * 0.9 || dist > c.flowReach) return false;
 
-        double t = dist / c.flowReach;                       // 0 at the vent, 1 at the toe
+        double wide = flowHalf(c, dist);
         // The channel winds as it runs downhill. The wander is in blocks, not in angle, so a flow far
         // down the flank bends a few blocks either way instead of swinging round the mountain.
         // Growing with distance, so a flow leaves the vent nearly straight and meanders lower down.
@@ -714,9 +923,15 @@ public final class VolcanoEdifice {
             // Wrapped to -PI..PI so a flow near due west is not cut in two.
             double delta = Math.atan2(Math.sin(ang - c.flowAim[i]), Math.cos(ang - c.flowAim[i]));
             double across = Math.abs(delta * dist - wander);  // blocks measured across the flow
-            if (across <= (0.9 + 2.0 * t * t) * c.flowWidth) return true;
+            if (across <= wide) return true;
         }
         return false;
+    }
+
+    /** Half a flow's width at a distance from the vent, blocks: narrow at the vent, three times as wide at the toe. */
+    static double flowHalf(Ctx c, double dist) {
+        double t = dist / c.flowReach;
+        return (0.9 + 2.0 * t * t) * c.flowWidth;
     }
 
     /**
@@ -727,6 +942,9 @@ public final class VolcanoEdifice {
         double amp = 2.0 + Math.min(16.0, dist * 0.08);
         double phase = c.flowPhase[i];
         double wave = 60.0 + 30.0 * (phase / (Math.PI * 2));
+        // CONE_RIVERS: long bends. At this length a strip as wide as a road turned back on itself every thirty blocks, a
+        // bolt of lightning drawn on the slope.
+        if (c.isle == null && ConeGround.on()) wave *= 2.7;
         return amp * (Math.sin(dist * Math.PI * 2 / wave + phase)
                 + 0.35 * Math.sin(dist * Math.PI * 2 / (wave * 0.43) - phase));
     }
@@ -800,7 +1018,12 @@ public final class VolcanoEdifice {
         // Fine noise rather than a dice roll decides the mix, so grass and scree break up in small patches.
         double jitter = 0.5 + 0.5 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx + 57, gz - 57, 4.0);
         double grass = Mth.clamp(1.0 - (h - line + 0.06) / grassFade, 0.0, 1.0);
-        if (jitter < grass) return c.highland ? forestFloor(rng) : Blocks.GRASS_BLOCK.defaultBlockState();
+        if (jitter < grass) {
+            if (c.skinClimate != null) return ConeSkin.at(c.activity, c.skinClimate, c.skinHot, gx, gz);
+            BlockState country = countryCover(c, gx, gz, h);
+            if (country != null) return country;
+            return c.highland ? forestFloor(rng) : Blocks.GRASS_BLOCK.defaultBlockState();
+        }
         double scree = Mth.clamp(1.0 - (h - line) / screeFade, 0.0, 1.0);
         Block soil = c.highland ? Blocks.TUFF : Blocks.COARSE_DIRT;
         if (jitter < scree) {
@@ -827,7 +1050,9 @@ public final class VolcanoEdifice {
     static BlockState shieldSkin(RandomSource rng, Ctx c, int gx, int gz, double h, BlockState rock) {
         // An extinct shield is forest nearly to its top, with no young lava left bare.
         boolean extinct = c.activity == VolcanoActivity.EXTINCT;
-        if (!extinct && c.size != VolcanoSize.SMALL && shieldTongue(c, gx, gz) > 0.55) {
+        // (Since OWNER_420 its younger lava lies in narrow flows, OldFlows, not in broad dark tongues.)
+        if (!extinct && c.size != VolcanoSize.SMALL && !OldFlows.on(c) && shieldTongue(c, gx, gz) > 0.55
+                && !StripEnds.beyondWater(c, gx, gz)) {
             int r = rng.nextInt(10);
             return (r < 6 ? Blocks.BASALT : r < 9 ? Blocks.SMOOTH_BASALT : Blocks.BLACKSTONE).defaultBlockState();
         }
@@ -839,7 +1064,12 @@ public final class VolcanoEdifice {
         // Fine noise rather than a dice roll decides the mix, so grass and scree break up in small patches.
         double jitter = 0.5 + 0.5 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx - 97, gz + 97, 4.0);
         double grass = Mth.clamp(1.0 - (h - line + 0.06) / 0.14, 0.0, 1.0);
-        if (jitter < grass) return !c.highland ? Blocks.GRASS_BLOCK.defaultBlockState() : c.greenFlank ? forestFloor(rng) : highlandSkin(rng);
+        if (jitter < grass) {
+            if (c.skinClimate != null) return ConeSkin.at(c.activity, c.skinClimate, c.skinHot, gx, gz);
+            BlockState country = countryCover(c, gx, gz, h);
+            if (country != null) return country;
+            return !c.highland ? Blocks.GRASS_BLOCK.defaultBlockState() : c.greenFlank ? forestFloor(rng) : highlandSkin(rng);
+        }
         double scree = Mth.clamp(1.0 - (h - line) / 0.22, 0.0, 1.0);
         if (jitter < scree) {
             int r = rng.nextInt(10);
@@ -847,6 +1077,51 @@ public final class VolcanoEdifice {
                     : r < 9 ? Blocks.TUFF : Blocks.GRAVEL).defaultBlockState();
         }
         return (rng.nextInt(3) == 0 ? Blocks.SMOOTH_BASALT : Blocks.BASALT).defaultBlockState();
+    }
+
+    /**
+     * What a large cone's flank wears in place of grass at a share {@code h} of the way up it, by the country it stands in
+     * (VOLCANO_SKIRTS, {@link SkirtCover}); null where its own rules stand.
+     */
+    private static BlockState countryCover(Ctx c, int gx, int gz, double h) {
+        if (c.skirt == null || !SkirtCover.on(c)) return null;
+        return SkirtCover.at(c, gx, countryY(c, h), gz, 1.0, countryUp(h));
+    }
+
+    private static int countryY(Ctx c, double h) {
+        return (int) Math.round(c.baseY + h * Math.max(1, c.coneHeight));
+    }
+
+    private static double countryUp(double h) {
+        return 0.5 + Mth.clamp(h * 2.5, 0.0, 0.5);
+    }
+
+    /** The country's cover on a large cone's flank with its top at {@code y}, for the far view: null over its grass or where it has none. */
+    static String skinCover(Ctx c, int gx, int y, int gz) {
+        double h = (y - c.baseY) / (double) Math.max(1, c.coneHeight);
+        return c.skirt != null && SkirtCover.on(c) && grassy(c, gx, gz, h)
+                ? SkirtCover.shownAt(c, gx, countryY(c, h), gz, 1.0, countryUp(h)) : null;
+    }
+
+    /**
+     * The skin of a stratocone's or a shield's flank with its top at {@code y}, for the far view: the chunks' own rule
+     * ({@link #stratoSurface}, {@link #shieldSurface}), its patches by the same noise and only its dice others, thrown for
+     * the column. Null for a volcano of another type, whose top is its rock.
+     */
+    static BlockState mapSkin(Ctx c, int gx, int y, int gz) {
+        if (c.type != VolcanoType.STRATOVOLCANO && c.type != VolcanoType.SHIELD) return null;
+        RandomSource rng = RandomSource.create(com.jeladastudios.ftsgeology.util.SeedHash.columnSeed(0x5F1A, gx, gz));
+        BlockState rock = coneRock(rng, c, gx, y, gz);
+        return c.type == VolcanoType.STRATOVOLCANO ? stratoSurface(rng, c, gx, y, gz, rock) : shieldSurface(rng, c, gx, y, gz, rock);
+    }
+
+    /** Whether a flank's skin would be grass at a share {@code h} of the way up it, as {@link #stratoSkin} and {@link #shieldSkin} have it. */
+    static boolean grassy(Ctx c, int gx, int gz, double h) {
+        boolean strato = c.type == VolcanoType.STRATOVOLCANO;
+        int o = strato ? 57 : -97;
+        double jitter = 0.5 + 0.5 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx + o, gz - o, 4.0);
+        double line = strato ? stratoLine(c, gx, gz) : shieldLine(c, gx, gz);
+        return jitter < Mth.clamp(1.0 - (h - line + 0.06) / (strato ? c.size == VolcanoSize.LARGE ? 0.22 : 0.14 : 0.14), 0.0, 1.0);
     }
 
     /**
@@ -895,6 +1170,17 @@ public final class VolcanoEdifice {
         int ox = (int) (c.phaseB * 4096), oz = (int) (c.phaseC * 4096);
         int wx = gx + (int) Math.round(24.0 * c.scale * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx + ox, gz - oz, 90.0 * c.scale));
         int wz = gz + (int) Math.round(24.0 * c.scale * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx - oz, gz + ox, 90.0 * c.scale));
+        if (ConeGround.on()) {
+            // The coarse field alone left a tongue's sides straight for hundreds of blocks and stepped where the bearing
+            // was rounded: finer bends too, and the same noise read sixteen times as finely (CONE_RIVERS).
+            wx += (int) Math.round(16.0 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx + oz, gz + ox, 38.0)
+                    + 6.0 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx + oz, gz - ox, 13.0));
+            wz += (int) Math.round(16.0 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx - ox, gz - oz, 38.0)
+                    + 6.0 * com.jeladastudios.ftsgeology.util.ValueNoise.noise(gx - ox, gz + oz, 13.0));
+            int dx = wx - c.x, dz = wz - c.z;
+            return polarNoise(Math.atan2(dz, dx), Math.sqrt((double) dx * dx + (double) dz * dz),
+                    c.coneBaseR * 1.6, 16 * ((int) (c.phaseA * 4096) + 4271), 6.0 * c.scale / 16.0, 256.0);
+        }
         int dx = wx - c.x, dz = wz - c.z;
         return polarNoise(Math.atan2(dz, dx), Math.sqrt((double) dx * dx + (double) dz * dz),
                 c.coneBaseR * 0.1, (int) (c.phaseA * 4096) + 4271, 6.0 * c.scale, 16.0);

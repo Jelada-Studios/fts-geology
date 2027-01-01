@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
@@ -10,6 +11,7 @@ import com.jeladastudios.ftsgeology.tectonics.GeothermalSuitability;
 import com.jeladastudios.ftsgeology.tectonics.PlateSample;
 import com.jeladastudios.ftsgeology.tectonics.TectonicMap;
 import com.jeladastudios.ftsgeology.util.SeedHash;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
@@ -40,6 +42,9 @@ public final class HotspotSigns {
 
     /** Chance that a given chunk in the heart of a dome starts a field. */
     private static final double FIELD_CHANCE = 0.055;
+
+    /** The share of the ground's heat that vents between the geothermal fields (THERMAL_FIELDS). */
+    private static final double BETWEEN_FIELDS = 0.35;
 
     /** How many chunks away a field can start and still reach this one: 15 + 33 + 4 blocks. */
     private static final int REACH_CHUNKS = 3;
@@ -88,6 +93,10 @@ public final class HotspotSigns {
                 if (stations && boundary > plume
                         && com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(cx, cz) >= 0) continue;
                 double strength = Math.max(plume, boundary);
+                // In a world with geothermal fields the vents crowd into them, a few left between (THERMAL_FIELDS).
+                if (com.jeladastudios.ftsgeology.worldgen.relief.ThermalFields.on(cx, cz)) {
+                    strength = Math.max(BETWEEN_FIELDS * strength, com.jeladastudios.ftsgeology.worldgen.relief.ThermalFields.depth(cx, cz));
+                }
                 if (strength <= THRESHOLD) continue;
                 // Squared, so fields cluster towards the middle of a dome and thin out at the rim.
                 double intensity = strength * strength;
@@ -350,7 +359,7 @@ public final class HotspotSigns {
         // An old explosion crater's rubble and water are its own (EXPLOSION_CRATERS).
         if (ExplosionCraters.claims(level.getLevel(), x, z)) return;
         boolean bare = com.jeladastudios.ftsgeology.tectonics.ThermalBiomes.isCaldera(level.getLevel(), x, z);
-        int g = TerrainProbe.groundY(level, x, z);
+        int g = StepClear.bareY(level, x, z);
         if (g == Integer.MIN_VALUE || g <= level.getSeaLevel() || TerrainProbe.hasFluidAbove(level, x, z)) {
             REFUSED.increment();
             return;
@@ -361,6 +370,8 @@ public final class HotspotSigns {
         if (here.is(Blocks.BEDROCK)) return;
         if (EruptionHandler.isPlayerPlaced(here)) return;
         if (volcanic(here)) return;                               // a volcano's own rock
+        // The trace wanders over its own column more than once: a vent it has built keeps its mouth.
+        if (SteamVents.keeps(here)) return;
         // A field runs out along a large volcano's circle, not along the chunk grid.
         if (rng.nextDouble() >= (ON_CRACK.get() ? GeothermalBasin.bodyClearance(level.getLevel(), x, z)
                 : GeothermalBasin.volcanoClearance(level.getLevel(), x, z))) {
@@ -369,12 +380,13 @@ public final class HotspotSigns {
         }
         PAINTED.increment();
 
-        TerrainProbe.clearGroundCover(level, x, g, z, 1);
+        StepClear.cover(level, x, g, z, 1);
 
         if (band == 0) {
             // On the trace: where the steam comes out.
             if (rng.nextInt(5) == 0) {
-                chimney(level, at, rng);
+                // No room for one (FITTED_SPRINGS): the crust the steam lays where it seeps out.
+                if (!chimney(level, at, rng) && SteamVents.on()) set(level, at, ModBlocks.SINTER_CRUST.get().defaultBlockState());
                 return;
             }
             // Mud pots sit in mud. On their own they read as one block stamped over and over;
@@ -399,14 +411,19 @@ public final class HotspotSigns {
     }
 
     /** Rock a volcano laid down, which geothermal paint leaves alone. */
-    static boolean volcanic(BlockState s) {
+    public static boolean volcanic(BlockState s) {
         return s.is(Blocks.BASALT) || s.is(Blocks.SMOOTH_BASALT) || s.is(Blocks.BLACKSTONE)
                 || s.is(Blocks.TUFF) || s.is(Blocks.MAGMA_BLOCK) || s.is(Blocks.OBSIDIAN)
                 || s.is(ModBlocks.COOLING_LAVA_CRUST.get());
     }
 
-    /** A two or three block chimney of the mineral its own steam has laid down. */
-    public static void chimney(LevelAccessor level, BlockPos ground, RandomSource rng) {
+    /**
+     * A two or three block chimney of the mineral its own steam has laid down.
+     *
+     * @return whether it was built: it wants free air to stand in, and since FITTED_SPRINGS room of its own
+     *         ({@link SteamVents#room})
+     */
+    public static boolean chimney(LevelAccessor level, BlockPos ground, RandomSource rng) {
         BlockState base = ModBlocks.STEAM_VENT.get().defaultBlockState()
                 .setValue(SteamVentBlock.PART, SteamVentBlock.Part.BASE);
         BlockState neck = base.setValue(SteamVentBlock.PART, SteamVentBlock.Part.NECK);
@@ -416,8 +433,9 @@ public final class HotspotSigns {
         // Room to stand up in? A chimney half buried in a hillside looks like a mistake.
         int need = tall ? 3 : 2;
         for (int i = 1; i <= need; i++) {
-            if (!level.getBlockState(ground.above(i)).isAir()) return;
+            if (!level.getBlockState(ground.above(i)).isAir()) return false;
         }
+        if (SteamVents.on() && !SteamVents.room(level, ground, need)) return false;
 
         set(level, ground, base);
         if (tall) {
@@ -426,6 +444,7 @@ public final class HotspotSigns {
         } else {
             set(level, ground.above(1), cap);
         }
+        return true;
     }
 
     private static void set(LevelAccessor level, BlockPos at, BlockState state) {

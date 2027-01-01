@@ -1,0 +1,1020 @@
+{
+  "variants": {
+    "layers=1,stage=0": {
+      "model": "fts_geology:block/molten_lava_open_1"
+    },
+    "layers=2,stage=0": {
+      "model": "fts_geology:block/molten_lava_open_2"
+    },
+    "layers=3,stage=0": {
+      "model": "fts_geology:block/molten_lava_open_3"
+    },
+    "layers=4,stage=0": {
+      "model": "fts_geology:block/molten_lava_open_4"
+    },
+    "layers=5,stage=0": {
+      "model": "fts_geology:block/molten_lava_open_5"
+    },
+    "layers=6,stage=0": {
+      "model": "fts_geology:block/molten_lava_open_6"
+    },
+    "layers=7,stage=0": {
+      "model": "fts_geology:block/molten_lava_open_7"
+    },
+    "layers=8,stage=0": {
+      "model": "fts_geology:block/molten_lava_open_8"
+    },
+    "layers=1,stage=1": [
+      {
+        "model": "fts_geology:block/molten_lava_crusted_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_3",
+        "y": 270
+      }
+    ],
+    "layers=2,stage=1": [
+      {
+        "model": "fts_geology:block/molten_lava_crusted_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_3",
+        "y": 270
+      }
+    ],
+    "layers=3,stage=1": [
+      {
+        "model": "fts_geology:block/molten_lava_crusted_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_3",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_3",
+        "y": 270
+      }
+    ],
+    "layers=4,stage=1": [
+      {
+        "model": "fts_geology:block/molten_lava_crusted_4"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_4",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_4",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_4",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_3",
+        "y": 270
+      }
+    ],
+    "layers=5,stage=1": [
+      {
+        "model": "fts_geology:block/molten_lava_crusted_5"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_5",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_5",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_5",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_3",
+        "y": 270
+      }
+    ],
+    "layers=6,stage=1": [
+      {
+        "model": "fts_geology:block/molten_lava_crusted_6"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_6",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_6",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_6",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_3",
+        "y": 270
+      }
+    ],
+    "layers=7,stage=1": [
+      {
+        "model": "fts_geology:block/molten_lava_crusted_7"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_7",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_7",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_7",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_3",
+        "y": 270
+      }
+    ],
+    "layers=8,stage=1": [
+      {
+        "model": "fts_geology:block/molten_lava_crusted_8"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_8",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_8",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crusted_8",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_3",
+        "y": 270
+      }
+    ],
+    "layers=1,stage=2": [
+      {
+        "model": "fts_geology:block/molten_lava_hot_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_1_3",
+        "y": 270
+      }
+    ],
+    "layers=2,stage=2": [
+      {
+        "model": "fts_geology:block/molten_lava_hot_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_2_3",
+        "y": 270
+      }
+    ],
+    "layers=3,stage=2": [
+      {
+        "model": "fts_geology:block/molten_lava_hot_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_3",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_3_3",
+        "y": 270
+      }
+    ],
+    "layers=4,stage=2": [
+      {
+        "model": "fts_geology:block/molten_lava_hot_4"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_4",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_4",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_4",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_4_3",
+        "y": 270
+      }
+    ],
+    "layers=5,stage=2": [
+      {
+        "model": "fts_geology:block/molten_lava_hot_5"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_5",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_5",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_5",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_5_3",
+        "y": 270
+      }
+    ],
+    "layers=6,stage=2": [
+      {
+        "model": "fts_geology:block/molten_lava_hot_6"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_6",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_6",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_6",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_6_3",
+        "y": 270
+      }
+    ],
+    "layers=7,stage=2": [
+      {
+        "model": "fts_geology:block/molten_lava_hot_7"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_7",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_7",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_7",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_7_3",
+        "y": 270
+      }
+    ],
+    "layers=8,stage=2": [
+      {
+        "model": "fts_geology:block/molten_lava_hot_8"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_8",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_8",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_hot_8",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_1"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_2"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_3"
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/molten_lava_crust_8_3",
+        "y": 270
+      }
+    ]
+  }
+}

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -390,12 +391,18 @@ public final class VolcanicWinter {
                 .then(Commands.literal("start").requires(com.jeladastudios.ftsgeology.command.CommandAccess::op)
                         .executes(ctx -> start(ctx.getSource(), GeyserConfig.VOLCANIC_WINTER_YEARS.get()))
                         .then(Commands.argument("years", DoubleArgumentType.doubleArg(0.05, 10))
-                                .executes(ctx -> start(ctx.getSource(), DoubleArgumentType.getDouble(ctx, "years")))))
+                                .executes(ctx -> start(ctx.getSource(), DoubleArgumentType.getDouble(ctx, "years"))))
+                        // The lesser winter of a large volcano's Plinian eruption, as that begins it.
+                        .then(Commands.literal("plinian").executes(ctx -> {
+                            ServerLevel level = ctx.getSource().getServer().overworld();
+                            beginPlinian(level, BlockPos.containing(ctx.getSource().getPosition()), level.getGameTime());
+                            return status(ctx.getSource());
+                        })))
                 .then(Commands.literal("stop").requires(com.jeladastudios.ftsgeology.command.CommandAccess::op).executes(ctx -> {
                     ServerLevel level = ctx.getSource().getServer().overworld();
                     Store s = store(level);
                     if (s.active) end(level, s, false);
-                    ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.stop"), true);
+                    ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.stop"), false);
                     return 1;
                 }))
                 .then(Commands.literal("skip").requires(com.jeladastudios.ftsgeology.command.CommandAccess::op)
@@ -413,7 +420,7 @@ public final class VolcanicWinter {
                             refresh(level, s);
                             broadcast(level);
                             String year = String.format(Locale.ROOT, "%.2f", s.age / (double) s.year);
-                            ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.skip", days, year), true);
+                            ctx.getSource().sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.skip", days, year), false);
                             return 1;
                         })));
     }
@@ -426,7 +433,7 @@ public final class VolcanicWinter {
         }
         begin(level, BlockPos.containing(source.getPosition()), level.getGameTime(), 1f, years);
         String y = String.format(Locale.ROOT, "%.2f", years);
-        source.sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.start", y), true);
+        source.sendSuccess(() -> Component.translatable("command.fts_geology.volcanic_winter.start", y), false);
         return 1;
     }
 

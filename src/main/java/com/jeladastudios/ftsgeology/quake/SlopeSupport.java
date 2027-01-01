@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.quake;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -231,7 +232,9 @@ public final class SlopeSupport {
                     m.set(x + dx, top + dy, z + dz);
                     if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, m)) continue;
                     BlockState s = level.getBlockState(m);
-                    if ((s.is(BlockTags.LOGS) || DynamicTreesFelling.isBranch(s)) && !placed(level, m)) return true;
+                    // A log lying on the ground has no roots in it.
+                    if ((s.is(BlockTags.LOGS) && !com.jeladastudios.ftsgeology.worldgen.tree.ForestFloor.lying(s)
+                            || DynamicTreesFelling.isBranch(s)) && !placed(level, m)) return true;
                 }
             }
         }

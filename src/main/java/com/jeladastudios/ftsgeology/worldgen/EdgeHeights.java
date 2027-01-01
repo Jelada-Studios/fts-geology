@@ -1,7 +1,9 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.worldgen.relief.Relief;
 import com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator;
+import com.jeladastudios.ftsgeology.worldgen.relief.StructureGround;
 import com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelReader;
@@ -32,13 +34,13 @@ public final class EdgeHeights {
      * {@link #free()}, off the terrain itself.
      */
     public static int wg(LevelReader level, int cx, int cz, int x, int z) {
-        if (((x >> 4) != cx || (z >> 4) != cz) && free()) return ReliefChunkGenerator.top(x, z) + 1;
+        if (((x >> 4) != cx || (z >> 4) != cz) && free()) return StructureGround.laidTop(x, z) + 1;
         return level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z);
     }
 
     /** The ground's top block at a column off the terrain itself (relief world only). */
     public static int top(int x, int z) {
-        return ReliefChunkGenerator.top(x, z);
+        return StructureGround.laidTop(x, z);
     }
 
     /** Whether the surface rules' steep tests read a neighbour past the chunk's edge off the terrain (from EDGE_STEEP on). */
@@ -53,7 +55,7 @@ public final class EdgeHeights {
      */
     public static int surfaceWg(ChunkAccess chunk, int x, int z) {
         ChunkPos p = chunk.getPos();
-        if (((x >> 4) != p.x || (z >> 4) != p.z) && steepFree()) return ReliefChunkGenerator.surfaceWg(x, z);
+        if (((x >> 4) != p.x || (z >> 4) != p.z) && steepFree()) return StructureGround.laidSurfaceWg(x, z);
         return chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, Math.max(0, Math.min(15, x - p.getMinBlockX())),
                 Math.max(0, Math.min(15, z - p.getMinBlockZ())));
     }

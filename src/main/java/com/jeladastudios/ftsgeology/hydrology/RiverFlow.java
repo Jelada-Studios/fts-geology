@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import com.jeladastudios.ftsgeology.util.SetCache;
@@ -140,8 +141,10 @@ public final class RiverFlow {
         // What the joining rivers bring, by the node whose river each carries.
         double joined = 0;
         LongOpenHashSet joining = new LongOpenHashSet();
-        for (int[] w : ways) {
-            RiverNetwork.Point p = pts[w[0]];
+        for (int w = 0; w < n; w++) {
+            RiverNetwork.Point p = pts[ways.get(w)[0]];
+            // A bent river's end drawn here may run into another cell's water (LOOSE_RIVERS): this one's does not grow by it.
+            if (onto[w] == null && pc.drawnFor(owner, p.node())) continue;
             if (p.kind() == RiverPieces.JOIN && p.node() != owner && joining.add(p.node())) joined += discharge(level, p.node());
         }
         double[] base = new double[n], out = new double[n];

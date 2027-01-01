@@ -1,0 +1,33 @@
+{
+  "family": "fts_geology:sequoia",
+  "tapering": 0.3,
+  "signal_energy": 34.0,
+  "up_probability": 7,
+  "lowest_branch_height": 10,
+  "growth_rate": 0.8,
+  "max_branch_radius": 24,
+  "world_gen_leaf_map_height": 48,
+  "growth_logic_kit": {
+    "name": "conifer",
+    "properties": {
+      "energy_divisor": 5
+    }
+  },
+  "leaves_properties": "fts_geology:sequoia_tree",
+  "generate_seed": true,
+  "generate_sapling": true,
+  "environment_factors": {
+    "#forge:is_hot": 0.5,
+    "#forge:is_dry": 0.3
+  },
+  "acceptable_soils": [
+    "dirt_like"
+  ],
+  "world_gen_acceptable_soils": [
+    "snow_like",
+    "sand_like"
+  ],
+  "features": [
+    "conifer_topper"
+  ]
+}

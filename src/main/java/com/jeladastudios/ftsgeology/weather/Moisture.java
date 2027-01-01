@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.weather;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -73,7 +74,7 @@ public final class Moisture {
     }
 
     private static double ground(ServerLevel level, int x, int z) {
-        if (level.hasChunkAt(new BlockPos(x, 0, z))) return level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
+        if (com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) return level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
         if (com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.ready()) {
             // The middle of a 512-block square, as a blunt field (see RawGround.coarseAt).
             return com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.coarseAt(x, z);
@@ -131,7 +132,7 @@ public final class Moisture {
      * are worked out on the climate's own thread and set on the server's when they are in (round 174).
      */
     private static void exactLater(ServerLevel level, Cell c, int x, int z) {
-        if (!com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief() || level.hasChunkAt(new BlockPos(x, 0, z))) return;
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.relief() || com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) return;
         RainClimate.offThread(() -> {
             double g = com.jeladastudios.ftsgeology.worldgen.terrain.RawGround.heightAt(x, z);
             if (Double.isNaN(g)) return;
@@ -347,6 +348,42 @@ public final class Moisture {
         double above = pos.getY() - level.getSeaLevel();
         f *= Mth.clamp(1.0 - (above - 40.0) / 120.0, 0.25, 1.0);
         return (float) f;
+    }
+
+    /**
+     * How ready the air at a place is to fog on a clear, still night, 0 to 1 (round 423, client/ValleyFog): how full of
+     * water it is against what the day's mean warmth holds. A cold valley floor before dawn is some eight degrees under
+     * that, so air nearly half full comes to what it can hold there. 0 where no rain falls (a desert's nights are clear),
+     * -1 where the air's water is not worked out. Blended between the squares, so that it has no
+     * step at their edges. The hour, the wind and the clouds are the client's to weigh.
+     */
+    public static float damp(ServerLevel level, BlockPos pos) {
+        if (!kept(level, pos)) return -1f;
+        if (!level.getBiome(pos).value().hasPrecipitation()) return 0f;
+        double t = Mth.clamp((byNight(level, pos) - 0.36) / 0.10, 0, 1);
+        return (float) (t * t * (3 - 2 * t));
+    }
+
+    /** How full of water the air by the ground is on a still night at a place kept (see {@link #full}). */
+    static double byNight(ServerLevel level, BlockPos pos) {
+        double fx = pos.getX() / (double) CELL - 0.5, fz = pos.getZ() / (double) CELL - 0.5;
+        int x0 = Mth.floor(fx), z0 = Mth.floor(fz);
+        Cell own = ownSquare(pos.getX(), pos.getZ());
+        return Mth.lerp(fz - z0, Mth.lerp(fx - x0, full(level, x0, z0, own), full(level, x0 + 1, z0, own)),
+                Mth.lerp(fx - x0, full(level, x0, z0 + 1, own), full(level, x0 + 1, z0 + 1, own)));
+    }
+
+    /**
+     * How full of water a square's air is by the ground on a still night, against what its own mean warmth holds: the
+     * wind's air, and as much and more again what the ground's own plants and water keep there. A valley under dry
+     * mountains is by day as dry as the air off them, and fogs all the same. {@code own}'s where it is not kept.
+     */
+    private static double full(ServerLevel level, int cx, int cz, Cell own) {
+        Cell c = CELLS.get(key(cx, cz));
+        if (c == null) c = own;
+        double mean = warm(level, middle(level, cx, cz, c), c) - 4.5 * Math.cos((level.getDayTime() % 24000 - 8000) / 24000.0 * Math.PI * 2);
+        double ground = 0.40 + 0.30 * Mth.clamp(c.downfall, 0, 1) + 0.20 * c.water;
+        return Math.max(c.q / saturation(mean), Mth.lerp(0.6, c.q / saturation(mean), ground));
     }
 
     /**

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.weather;
 
 import com.jeladastudios.ftsgeology.compat.SereneSeasons;
@@ -255,6 +256,13 @@ public final class RainClimate {
         }
         double lift = Mth.clamp((h0 - lowest) / 150.0, 0.0, 1.5) * (offSea ? 1.0 : 0.5);
         double shadow = ridge - h0 > 40 ? Mth.clamp((ridge - h0) / 300.0, 0.0, 0.75) : 0.0;
+        boolean climbs = lift >= 0.5;
+        // In a world with its own climate (OWN_CLIMATE) the biome has the range's rain and its shadow in it already: here
+        // only what the ground near by adds.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ClimateDensity.zones()) {
+            lift *= 0.5;
+            shadow = Math.min(0.35, shadow * 0.5);
+        }
         BlockPos at = new BlockPos(x, (int) Math.max(sea, h0) + 1, z);
         // On the climate's own thread no chunk is read: the generator's biome there, as a chunk not loaded has it.
         Holder<Biome> biome = offThread
@@ -274,7 +282,7 @@ public final class RainClimate {
         else if (mm < 250) r = Regime.ARID;
         else if (tropical) r = Regime.TROPICAL;
         else if (t >= 0.8 && d >= 0.6 && coast >= 0.4 && toSea && !offSea) r = Regime.MONSOON;
-        else if (lift >= 0.5 && coast >= 0.5 && d >= 0.5 && t < 0.95) r = Regime.BLACK_SEA;
+        else if (climbs && coast >= 0.5 && d >= 0.5 && t < 0.95) r = Regime.BLACK_SEA;
         else if (t >= 0.5 && t < 0.95 && coast >= 0.4 && offSea && d <= 0.7) r = Regime.MEDITERRANEAN;
         else if (t < 0.6 && coast >= 0.4 && d >= 0.5) r = Regime.OCEANIC;
         else if (coast >= 0.6) r = Regime.OCEANIC;

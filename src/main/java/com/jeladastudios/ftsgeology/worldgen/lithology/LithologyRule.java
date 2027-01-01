@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.lithology;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -179,14 +180,14 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
                     if (y == grounds[i] - 1) return States.DIRT;
                 }
                 return ValueNoise.noise(x + 313, z - 571, TALUS_GRAIN) > 0.35
-                        ? States.ALL[(r == Rock.KEEP ? Rock.STONE : r).ordinal()]
+                        ? States.of(r == Rock.KEEP ? Rock.STONE : r)
                         : States.GRAVEL;
             }
             // On a cliff or above the tree line the block asked about would have become soil, so plain stone has to be
             // said out loud. Anywhere else it is what the block already is, and answering it would only pay for
             // writing it again.
-            if (steepOnly || bare) return States.ALL[(r == Rock.KEEP ? Rock.STONE : r).ordinal()];
-            return r == Rock.KEEP || r == Rock.STONE ? null : States.ALL[r.ordinal()];
+            if (steepOnly || bare) return States.of(r == Rock.KEEP ? Rock.STONE : r);
+            return r == Rock.KEEP || r == Rock.STONE ? null : States.of(r);
         }
 
         /**
@@ -283,25 +284,32 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
          */
         private boolean talusAt(int i, int x, int z, Column c, int ground) {
             if (talus[i] == 0) {
-                double fade = 1.0 - c.high(ground);
-                ColumnClimate.At here = null;
-                if (climate != null) {
-                    // Debris thins out from the tree line up and is gone at the snow line, where the summit is rock.
-                    here = ColumnClimate.blend(climate, x & 15, z & 15);
-                    int tree = here.treeLine(x, z, SEA), snow = here.snowLine(x, z, SEA);
-                    fade = Math.min(fade, snow <= tree ? (ground < tree ? 1.0 : 0.0)
-                            : Mth.clamp((snow - ground) / (double) (snow - tree), 0.0, 1.0));
-                }
-                double share = TALUS_SHARE * fade;
-                boolean scree = share > 0.0 && ValueNoise.noise(x + 8171, z + 2333, TALUS_SCALE) > screeCut(share);
-                byte kind = (byte) (scree ? 2 : 1);
-                if (scree && here != null) {
-                    double grown = GeyserConfig.TALUS_GREENING.get() * green(here, x, z, ground);
-                    if (grown > 0.0 && 0.5 + 0.5 * ValueNoise.noise(x - 3407, z + 6113, GROWN_SCALE) < grown) kind = 3;
-                }
-                talus[i] = kind;
+                talus[i] = talusKind(c, climate == null ? null : ColumnClimate.blend(climate, x & 15, z & 15), x, z, ground);
             }
             return talus[i] >= 2;
+        }
+
+        /**
+         * What a steep column carries, by the place alone: 1 a bare face, 2 scree, 3 scree grown over. {@code here} is
+         * the column's climate, null in worlds made before GREENER_GROUND, where the share fades with height alone and
+         * nothing grows over. Read by the chunks' pass and by the far view's map ({@link #steepSurface}) alike.
+         */
+        static byte talusKind(Column c, ColumnClimate.At here, int x, int z, int ground) {
+            double fade = 1.0 - c.high(ground);
+            if (here != null) {
+                // Debris thins out from the tree line up and is gone at the snow line, where the summit is rock.
+                int tree = here.treeLine(x, z, SEA), snow = here.snowLine(x, z, SEA);
+                fade = Math.min(fade, snow <= tree ? (ground < tree ? 1.0 : 0.0)
+                        : Mth.clamp((snow - ground) / (double) (snow - tree), 0.0, 1.0));
+            }
+            double share = TALUS_SHARE * fade;
+            boolean scree = share > 0.0 && ValueNoise.noise(x + 8171, z + 2333, TALUS_SCALE) > screeCut(share);
+            byte kind = (byte) (scree ? 2 : 1);
+            if (scree && here != null) {
+                double grown = GeyserConfig.TALUS_GREENING.get() * green(here, x, z, ground);
+                if (grown > 0.0 && 0.5 + 0.5 * ValueNoise.noise(x - 3407, z + 6113, GROWN_SCALE) < grown) kind = 3;
+            }
+            return kind;
         }
 
         /**
@@ -325,7 +333,7 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
         private boolean riverAt(int i, int x, int z) {
             if (river[i] == 0) {
                 RiverNetwork.At a = RiverNetwork.at(x, z);
-                boolean wet = a.within(RIVER_BANK * TerrainContext.params().horizontal());
+                boolean wet = a.within(RIVER_BANK * TerrainContext.params().horizontal()) || RiverNetwork.oxbowBank(x, z);
                 river[i] = (byte) (wet ? 2 : 1);
             }
             return river[i] == 2;
@@ -363,12 +371,21 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
         Column c = Lithology.column(seed, TerrainContext.params(), x, z);
         int ground = heights.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z) - 1;
         Rock r = Lithology.rockAt(seed, c, x, y, z, ground);
-        return States.ALL[(r == Rock.KEEP ? Rock.STONE : r).ordinal()];
+        return States.of(r == Rock.KEEP ? Rock.STONE : r);
     }
 
-    /** The block a rock is; the stone that was there where the rule leaves it. */
+    /** The block a rock is in the running world; the stone that was there where the rule leaves it. */
     public static BlockState blockOf(Rock r) {
-        return States.ALL[(r == Rock.KEEP ? Rock.STONE : r).ordinal()];
+        return States.of(r == Rock.KEEP ? Rock.STONE : r);
+    }
+
+    /**
+     * The block a rock is in a world with or without PALE_BELTS, whatever world is running: for a table worked out
+     * once, which must not take the palette of whichever world happened to be loaded first.
+     */
+    public static BlockState blockOf(Rock r, boolean pale) {
+        if (r == Rock.KEEP) r = Rock.STONE;
+        return pale && r == Rock.RED_BEDS ? States.PALE_RED_BEDS : States.ALL[r.ordinal()];
     }
 
     /**
@@ -379,7 +396,32 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
         long seed = TerrainContext.seed();
         Column c = Lithology.column(seed, TerrainContext.params(), x, z);
         Rock r = Lithology.rockAt(seed, c, x, ground, z, ground);
-        return States.ALL[(r == Rock.KEEP ? Rock.STONE : r).ordinal()];
+        return States.of(r == Rock.KEEP ? Rock.STONE : r);
+    }
+
+    /** The kind of rock {@link #surfaceRock} shows there, for what grows on some rocks and not on others (the big trees). */
+    public static Rock surfaceKind(int x, int z, int ground) {
+        long seed = TerrainContext.seed();
+        Rock r = Lithology.rockAt(seed, Lithology.column(seed, TerrainContext.params(), x, z), x, ground, z, ground);
+        return r == Rock.KEEP ? Rock.STONE : r;
+    }
+
+    /**
+     * The block a steep column's surface shows at {@code ground} as the cliff rule lays it, without a level or a chunk:
+     * the bare face, or the scree at its foot -- gravel with fragments of the face's own rock, grown over with grass,
+     * coarse earth and mossy stones in a wet climate under the tree line. For the far view's map, which drew every steep
+     * slope as bare face: the scree's gravel and its green patches were missing far off (round 333). {@code climate} is
+     * the column's, or null in worlds made before GREENER_GROUND, as the rule has none there.
+     */
+    public static BlockState steepSurface(int x, int z, int ground, ColumnClimate.At climate) {
+        long seed = TerrainContext.seed();
+        Column c = Lithology.column(seed, TerrainContext.params(), x, z);
+        Rock r = Lithology.rockAt(seed, c, x, ground, z, ground);
+        BlockState rock = States.of(r == Rock.KEEP ? Rock.STONE : r);
+        byte kind = Pass.talusKind(c, climate, x, z, ground);
+        if (kind == 1) return rock;
+        if (kind == 3 && ground >= SEA - 1) return Pass.overgrown(x, z);
+        return ValueNoise.noise(x + 313, z - 571, TALUS_GRAIN) > 0.35 ? rock : States.GRAVEL;
     }
 
     /**
@@ -389,7 +431,7 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
      */
     public static BlockState deep(long seed, Column c, int x, int y, int z, int ground, Lithology.Cursor cur) {
         Rock r = Lithology.rockAt(seed, c, x, y, z, ground, cur);
-        return r == Rock.KEEP || r == Rock.STONE ? null : States.ALL[r.ordinal()];
+        return r == Rock.KEEP || r == Rock.STONE ? null : States.of(r);
     }
 
     /** The blocks the rocks are, looked up once the blocks exist. */
@@ -425,6 +467,18 @@ public record LithologyRule(boolean steepOnly, boolean bare, int rise) implement
             put(Rock.SLATE, ModBlocks.SLATE.get());
             put(Rock.MARBLE, ModBlocks.MARBLE.get());
             put(Rock.QUARTZITE, ModBlocks.QUARTZITE.get());
+        }
+
+        /**
+         * Red beds as plain terracotta in worlds since PALE_BELTS: the red terracotta stood out of a range's flanks as
+         * bright red stripes, and red beds weather to a dull brownish red, not to a painted one.
+         */
+        static final BlockState PALE_RED_BEDS = Blocks.TERRACOTTA.defaultBlockState();
+
+        /** The block a rock is in the running world. */
+        static BlockState of(Rock r) {
+            if (r == Rock.RED_BEDS && WorldgenRevision.has(WorldgenRevision.PALE_BELTS)) return PALE_RED_BEDS;
+            return ALL[r.ordinal()];
         }
 
         private static void put(Rock rock, Block block) {

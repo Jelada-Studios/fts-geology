@@ -1,0 +1,6 @@
+{
+  "primitive_leaves": "minecraft:oak_leaves",
+  "family": "fts_geology:plane",
+  "cell_kit": "dynamictrees:deciduous",
+  "smother": 4
+}

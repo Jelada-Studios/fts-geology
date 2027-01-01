@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas;
 
 import net.minecraft.nbt.CompoundTag;
@@ -103,6 +104,16 @@ public class GasTank {
             a.changed();
             b.changed();
         }
+    }
+
+    /** Flow from one volume into another by its pressure over that one's, never back: {@code rate} as in {@link #equalize}. */
+    public static void flowInto(GasTank from, GasTank to, double rate) {
+        double ta = from.gas.total(), n = ta + to.gas.total();
+        double moles = Math.min((ta - n * from.volume / (from.volume + to.volume)) * rate, to.room());
+        if (moles <= 1e-9) return;
+        from.gas.moveTo(to.gas, moles);
+        from.changed();
+        to.changed();
     }
 
     public CompoundTag save() {

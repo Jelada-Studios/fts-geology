@@ -5,11 +5,16 @@
 //  - vents opening one after another along the ring fracture, dark columns with fire bursting in them;
 //  - the main column, a heap of rounded lobes climbing to Shape.x, lit orange at its foot;
 //  - the umbrella, spreading sideways at the level where the column is no lighter than the air (NEUTRAL);
-//  - the pyroclastic current, a low wall running out over the ground to the ellipse Shape.yz, glowing at its front,
-//    with clouds lofting off it behind the front;
+//  - the pyroclastic current, a low wall running out over the ground to the ellipse Shape.yz, or down the valleys and
+//    round the hills as the server runs it (CurrentRun), glowing at its front, with clouds lofting off it behind the front;
 //  - the pressure wave's condensation: flat grey discs at a few heights and a ring of dust on the ground, running out
 //    at the speed of sound.
 // Light comes from the game's sun (or moon), through the cloud, and from the sky all round.
+//
+// A conditional (a ? b : c) is never held in grouping parentheses here: it gets a name of its own first. Veil's GLSL
+// processor (it rewrites every core shader where PMWeather is installed) prints such a conditional back without its
+// parentheses, so t + (c ? a : b) came out as (t + c ? a : b): the march stepped back to the eye and never reached
+// the column, and the pressure waves stood at full strength. ShaderSourceTest keeps the rule.
 // The lobes move with the ash: up and a little out along the columns, out from the middle through the umbrella, out
 // over the ground in the current. Each layer of lobes is read twice from the noise, carried along that flow by two
 // clocks half a cycle apart, and the two are faded into each other, each reset to a new place in the noise while it is
@@ -31,7 +36,8 @@ uniform mat4 InverseProjection;
 uniform mat4 ViewToWorld;
 uniform int Pass;       // 0: the sky pass, whole; 1: after the level, only over terrain; 2: after the level, whole;
                         // 3: only the light and shade the eruption lays on the terrain, at full size; 4: of that
-                        // only a stroke of lightning's light (under a shader pack)
+                        // only a stroke of lightning's light (under a shader pack); 5: after the level, only what
+                        // stands behind glass, water or ice and in front of the terrain or sky behind them
 uniform vec3 Eye;       // the camera from the vent
 uniform vec2 Drift;     // how far the wind has carried the high cloud
 uniform vec4 Shape;     // column top, the current's half-widths x and z, umbrella radius
@@ -52,13 +58,48 @@ uniform float AshDark;  // how far the light map has already taken the daylight 
 uniform vec3 SunDir;
 uniform vec3 SunColor;
 uniform vec3 SkyColor;
-uniform vec4 VentsA;     // the first two vents, x z each
-uniform vec4 VentsB;     // the other two
+// How dark it is for the fire's glow (0 at clear noon, 1 at night, a storm a little), and the rain (EruptionLight).
+uniform vec2 LightState;
+// The ring's vents in the order they open (CalderaScene.ring, round 340), each x z, its column's top and its foot's
+// width, units; how long each has been open, seconds, four to a vec4; and how many of them are open, the first
+// OpenVents: every loop over the vents stops there, so the closed ones cost nothing.
+uniform vec4 Vent0;
+uniform vec4 Vent1;
+uniform vec4 Vent2;
+uniform vec4 Vent3;
+uniform vec4 Vent4;
+uniform vec4 Vent5;
+uniform vec4 Vent6;
+uniform vec4 Vent7;
+uniform vec4 Vent8;
+uniform vec4 Vent9;
+uniform vec4 Vent10;
+uniform vec4 Vent11;
+uniform vec4 VentAgeA;
+uniform vec4 VentAgeB;
+uniform vec4 VentAgeC;
+uniform int OpenVents;
+// How much wider the ring's columns stand at the ring's climax (CalderaScene.climax): 1 before it.
+uniform float RingWide;
+// Which of the open vents are the ring's later ones, between the first four (a bit for each, in the order above).
+uniform int FillMask;
+// The open vents' least and greatest distance from the middle, units, their tallest top and their widest foot: how far
+// out from the ring's band a sample lies, so that away from it the vents are not worked out one by one (ringBounds).
+uniform vec4 RingSpan;
 uniform float Reach;     // how far the game draws its own terrain; past it (Distant Horizons) no depth is known
+// The current over the land (ClientCurrentField): where it first comes over each place, in shares of its full reach
+// (CurrentRunout), with how steep that rises there and at the most on the way to any other place; and how much sooner a
+// valley's floor near the viewer is reached and later a ridge's back. CurrentRun: from the current's own frame, units,
+// to the field's texture, its full reach over its reach now, 1 where there is a field (0: the ellipse). CurrentDip: the
+// vent's place in the second texture, x and z, texture lengths to a unit; and how far out from the vent the current has
+// come at most, units.
+uniform sampler2D CurrentField;
+uniform sampler2D CurrentDips;
+uniform vec4 CurrentRun;
+uniform vec4 CurrentDip;
 uniform vec2 CurrentTurn; // the current's turn with its caldera: cos, sin (CalderaFallout.inCurrent)
 uniform vec2 Linger;
 uniform float UnitBlocks;  // blocks to a unit: 1000 for the caldera, fewer for a smaller eruption (EruptionProfile)
-uniform float VentDelay;   // seconds more before the ring's vents open: none for a caldera, never for a Plinian eruption
 // The main column's own look (EruptionProfile): how far under the origin its vent stands now (units; a Plinian summit
 // blown from round it in the main blast), its radius at the vent (units), how high its narrow gas-thrust jet climbs
 // before it widens as a convecting column (units; 0 for none: the caldera's), how much finer its billows are in the
@@ -70,6 +111,9 @@ uniform vec4 Strike;       // the stroke of lightning standing now: its place fr
 uniform vec2 Bolt;         // which turn of the lightning's clock this is, and how far through it (CalderaLightning)
 uniform float LobeScale;
 uniform float GlowSlack;
+// The main column as the scene starts (EruptionProfile.columnGrow): the share of its width it has grown to, narrow at the
+// start and opening out after the main blast; and 1 once its head may be drawn (from the blast), 0 before.
+uniform vec2 ColumnGrow;
 // The lowest the ground under the cloud is taken to lie, units under the vent: the caldera's 200 blocks; a summit's
 // down to the lowest land the coarse mask knows round it, so its current runs down the mountain to the valleys.
 uniform float GroundLow;     // how much of the column and of the ground current is left as the eruption wanes
@@ -84,12 +128,55 @@ uniform vec2 HalfSize;   // the ash's own picture, pixels; the scene's depth is 
 uniform vec3 CloudFogColor;
 uniform float CloudFogStart;
 uniform float CloudFogEnd;
+// The looks drawn the old way, one bit each, to set the old picture beside the new from one build (AshDebug, its mask
+// moved down twelve bits): 1 the current's old shape, 2 the hard stop at the terrain, 4 no fill over the fogged terrain,
+// 8 the old far foot, 16 the old view from inside, 32 the old ring-vent columns, 64 the old shade on the ground; and
+// of the cost levers (round 310) 512 the far samples' light in three steps, 1024 the march on to the last fiftieth; and
+// 32768 the colours of round 310's first pass (the sky's light bluer, the ash paler, the fire by day as bright).
+uniform int OldLook;
+// How deep in the ash the eye stands, 0 to 1, worked out by the client once a frame from its copy of the shapes
+// (CalderaSight, as the bombs' sight reads them): every pixel read the shapes at the eye for it before.
+uniform float EyeInside;
+// The sky pass's lever (round 310): what the level's depth after its entities last frame (opaque terrain and
+// entities, not glass, water or the game's clouds) came to for each texel of the ash's picture (caldera_skymask.fsh:
+// 0 where any pixel under it saw the sky, else how near its nearest terrain stood), with that frame's turn of the
+// view and its projection, so a ray can be found on it; and LastSky: on (x 1), how far round a ray its terrain must
+// reach (texels of the ash's picture), how far the eye has gone since (blocks), and the nearest terrain that counts
+// (blocks).
+uniform sampler2D LastDepth;
+uniform mat4 LastView;
+uniform vec4 LastSky;
+// Pass 5, behind the see-through (ClientCalderaPreview.behindSeeThrough): SceneDepth is then the level's depth before
+// its see-through blocks were drawn, NearDepth the depth after them; SkyBehind 1 where no other pass lays the ash on
+// the sky behind them (with PMWeather), so the ray goes on to the sky there. Where the game's depth behind them is
+// the sky, Distant Horizons' far terrain (DhDepth) is where the ray ends, if it drew any there.
+// Pass 2 (a shader pack) has no such depth: NearDepth is then the pack's own picture before the ash, a quarter of the
+// screen across with its smaller levels (ClientCalderaPreview.keepSceneKey), for how far its fog has taken the land
+// (packLandFog); not to be had where LandFogEnd.x is under 0.
+uniform sampler2D NearDepth;
+uniform float SkyBehind;
+// The haze that lies on the drawn land (ClientCalderaPreview.setLandFog), by the distance across from the eye: where it
+// starts, over how far it thickens, the least and the most of it; how dense it is, how it thickens (0 straight, 1 by a
+// falling exponential, 2 by its square, as Distant Horizons names them), and how far off the last of the land is drawn.
+// Units; LandFogEnd.z 0: not known, none.
+uniform vec4 LandFog;
+uniform vec3 LandFogEnd;
 out vec4 fragColor;
+
+// Whether the open vent i is one of the ring's later ones, between the first four (FillMask).
+bool isFill(int i) {
+    return ((FillMask >> i) & 1) != 0;
+}
+
+// Whether a look is drawn the old way (OldLook).
+bool old(int bit) {
+    return (OldLook & bit) != 0;
+}
 
 const float NEUTRAL = 2.7;   // the umbrella's level
 const float RING = 0.9;      // the ring fracture's radius, where the first vents open
 const float BASE = 0.30;     // the main column's radius at the ground
-const int VENTS = 4;
+const int VENTS = 12;      // at most (CalderaScene.RING_MOST)
 const float SIGMA = 140.0;   // ash is opaque: nothing is seen through it    // extinction of the thickest ash, per unit
 const vec3 FIRE = vec3(2.6, 0.85, 0.22);
 // A turn of the noise's axes (orthonormal), for the middle lobes: so the cube's repeats do not line up with the big
@@ -105,6 +192,21 @@ vec3 waveC[4];
 // umbrellaShape, how far down the umbrella's lower half the point sits (0 at its middle level or above, 1 at its foot).
 float shapeUmbrella;
 float shapeVent;
+// How much of the last shapeAt's sample is one of the ring's later vents' columns (FillMask): those are marched more
+// cheaply, a step to the sun and no smallest lobes.
+float shapeFill;
+// The band round the middle the ring's columns stand in, at most (ringBounds): its inner and outer radius, the tallest
+// top, the widest column, and how far out from that the lobes reach.
+float ringLo = 0.0;
+float ringHi = 0.0;
+float ringTop = 0.0;
+float ringCol = 0.0;
+float ringClear = 0.0;
+// The upright columns' tops, worked out once a pixel (ringBounds), and how much wider they have grown since the blast;
+// and how far the wind's drift can shift a column's middle for each unit it climbs (ringBounds).
+float ringTops[VENTS];
+float ringWiden = 0.0;
+float ringLeanOut = 0.0;
 float umbrellaUnder;
 // And how far out to the umbrella's rim the point sits by its outline (1 on the rim, 10 with no umbrella), for the
 // thinning of the ash at the rim's outermost edge (density).
@@ -112,6 +214,12 @@ float umbrellaEdge;
 // Half the width of the box the march stands in (main), units: the ash fades out a little inside its faces (density),
 // so where the box cuts a cloud there is no hard straight line.
 float boxReach = 1.0e9;
+// How far the columns reach down under their vents, units (main): none, but for a column whose foot stands past the
+// game's own terrain with no land drawn there (no Distant Horizons), where it goes on down behind the horizon's haze
+// to the near hills that hide it, rather than ending over the haze band with nothing under it. And the level under
+// which the ground current is left out then (its old floor): it is not drawn under the far hills it runs behind.
+float footDrop = 0.0;
+float surgeFloor = -1.0e9;
 // Left by the last density: how far out on its lobes the point sits, 1 on a lobe's crown, about 0.4 deep in the crease
 // between lobes, where less of the sky reaches it.
 float lobeOpen;
@@ -234,16 +342,18 @@ float groundAt(vec2 xz) {
     // Far out, the coarse ground (or none known: the vent's height).
     float far = coarseTop(blocks);
     // None known: the vent's level for the caldera; for a summit's eruption the low land round it, not the summit's.
-    float coarse = far < 0.0 ? (UnitBlocks > 999.0 ? 0.0 : GroundLow)
+    float unknown = UnitBlocks > 999.0 ? 0.0 : GroundLow;
+    float coarse = far < 0.0 ? unknown
             : clamp((far - MaskCorner.y) / UnitBlocks, GroundLow, 500.0 / UnitBlocks);
     vec2 cell = (blocks - MaskCorner.xz) / MaskCell;
     ivec2 size = textureSize(SurfaceMask, 0);
     if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= float(size.x) || cell.y >= float(size.y)) return coarse;
-    float top = maskTop(SurfaceMask, ivec2(cell));
+    vec4 texel = texelFetch(SurfaceMask, ivec2(cell), 0);
+    float top = floor(texel.r * 255.0 + 0.5) + 256.0 * floor(texel.g * 255.0 + 0.5);
     if (top < 1.0) return coarse;
     // The ground itself, under any canopy of leaves (the mask's blue: how far the leaves stand over it), so the current
     // runs over the forest floor and through the trees, not on their crowns.
-    top -= floor(texelFetch(SurfaceMask, ivec2(cell), 0).b * 255.0 + 0.5);
+    top -= floor(texel.b * 255.0 + 0.5);
     vec2 edge = min(cell, vec2(size) - cell);
     // The near mask's own ground, eased into the coarse one towards its edge.
     return mix(coarse, clamp((top - MaskCorner.y) / UnitBlocks, GroundLow, 500.0 / UnitBlocks),
@@ -302,28 +412,71 @@ float flowDetail(int k, vec3 q, vec3 move, float level) {
     return crossfade(textureLod(DetailNoise, flowPlace(k, c, q, move, 0), level).r, b, c.x, DETAIL_MEAN);
 }
 
-// The vents along the ring, from the client (CalderaScene), so its bombs fly out of the same places.
-vec2 ventAt(int i) {
-    return i == 0 ? VentsA.xy : i == 1 ? VentsA.zw : i == 2 ? VentsB.xy : VentsB.zw;
+// The vents along the ring, from the client (CalderaScene.ring), so its bombs fly out of the same places.
+vec4 ventData(int i) {
+    if (i < 4) return i == 0 ? Vent0 : i == 1 ? Vent1 : i == 2 ? Vent2 : Vent3;
+    if (i < 8) return i == 4 ? Vent4 : i == 5 ? Vent5 : i == 6 ? Vent6 : Vent7;
+    return i == 8 ? Vent8 : i == 9 ? Vent9 : i == 10 ? Vent10 : Vent11;
 }
 
-// Seconds since vent i opened: twenty seconds after the main blast and twelve between them (CalderaScene.ventOpens).
+vec2 ventAt(int i) {
+    return ventData(i).xy;
+}
+
+// Seconds since vent i opened, as the fracture unzipped round the ring to it (CalderaScene.unzip); below 0 before.
 float ventAge(int i) {
-    return Clock.y - 20.0 - VentDelay - float(i) * 12.0;
+    return i < 4 ? VentAgeA[i] : i < 8 ? VentAgeB[i - 4] : VentAgeC[i - 8];
+}
+
+// The top of ring vent i's upright column (ventShape's old way): fast at first, then slower; lower for the ring's
+// later vents, between the first four (when they are drawn smaller).
+float uprightTop(int i) {
+    float top = 0.05 + 1.25 * (1.0 - exp(-ventAge(i) / 14.0)) + 0.5 * sat(Clock.y / 90.0);
+    if (isFill(i)) top *= 0.7;
+    return top;
+}
+
+// The middle of ring vent i's column at height y (units): over the vent at its foot, leaning in to the main column
+// higher up (by up to some half of the way, from two hundred blocks up to fourteen hundred), and carried by the wind.
+vec2 ventCentre(int i, float y) {
+    return mix(ventAt(i), vec2(0.0), 0.55 * smoothstep(0.2, 1.4, y)) + Drift * pow(y / 3.5, 2.0) * 0.5;
 }
 
 // Each shape: positive inside, about the distance to its edge; size is how big it is there, for how deep its lobes go.
 float ventShape(vec3 p, int i, out float size) {
     size = 0.1;
-    float age = ventAge(i);
-    if (age <= 0.0) return -10.0;
-    // Fast at first, then slower; after the main blast it grows on with it.
-    float top = 0.05 + 1.25 * (1.0 - exp(-age / 14.0)) + 0.5 * sat(Clock.y / 90.0);
-    float yc = clamp(p.y, 0.0, top);
-    vec2 c = ventAt(i) + Drift * pow(yc / 3.5, 2.0) * 0.5;
-    float r = (0.05 + 0.09 * yc + 0.12 * smoothstep(top - 0.4, top, yc) + 0.06 * sat(Clock.y / 120.0)) * Linger.x;
-    size = r;
-    return r - length(vec3(p.x - c.x, (p.y - yc) * 1.25, p.z - c.y));
+    vec4 vent = ventData(i);
+    if (vent.z <= 0.0) return -10.0;
+    // Fast at first, then slower (CalderaScene.ventTop, worked out by the client for each vent).
+    float top = vent.z;
+    if (old(32)) {
+        float age = ventAge(i);
+        top = uprightTop(i);
+        // The ring's later vents' columns, between the first four, a fifth narrower and some two thirds as tall
+        // (uprightTop): they join the first four's into a curtain low down, and cost less (round 341).
+        bool small = isFill(i);
+        float y0 = clamp(p.y, 0.0, top);
+        vec2 c = ventAt(i) + Drift * pow(y0 / 3.5, 2.0) * 0.5;
+        float r = (0.05 + 0.09 * y0 + 0.12 * smoothstep(top - 0.4, top, y0) + 0.06 * sat(Clock.y / 120.0)) * Linger.x;
+        if (small) r *= 0.8;
+        size = r;
+        return r - length(vec3(p.x - c.x, (p.y - y0) * 1.25, p.z - c.y));
+    }
+    // Down past the vent where the far foot goes on behind the haze (footDrop), as wide as at the vent.
+    float yd = clamp(p.y, -footDrop, top);
+    float yc = max(yd, 0.0);
+    // Leaning in towards the main column as it climbs and widening faster, so that some way up the ring's columns
+    // merge with each other and with it into one curtain, as the fountains along a ring fracture do; as four
+    // straight columns of their own they stood as a row of smokestacks.
+    // Its foot widening as it has been open longer (CalderaScene.ventFoot), and the whole ring's columns wider still
+    // at its climax (RingWide), so that once the ring has closed they stand as one curtain round the caldera.
+    vec2 c = ventCentre(i, yc);
+    float r = (vent.w + 0.14 * yc + 0.12 * smoothstep(top - 0.4, top, yc)) * RingWide * Linger.x;
+    // Lobes up to some seventy blocks deep, whatever the column's own width: with lobes as small as the column the
+    // columns came out as smooth capsules. Over the throat's lowest stretch the floor eases in, so the column still
+    // stands on its vent and does not break up into heaps there.
+    size = max(r, 0.12 * smoothstep(0.0, 0.15, yc));
+    return r - length(vec3(p.x - c.x, (p.y - yd) * 1.1, p.z - c.y));
 }
 
 float columnShape(vec3 p, out float size) {
@@ -331,26 +484,28 @@ float columnShape(vec3 p, out float size) {
     float top = Shape.x;
     if (top <= 0.0) return -10.0;
     // From the vent, wherever it stands now (down in a blown summit's bowl), to the top.
-    float yc = clamp(p.y, -VentDrop, top);
+    float yc = clamp(p.y, -VentDrop - footDrop, top);
     float k = max(yc, 0.0) / 4.0;
     vec2 c = Drift * k * k * 0.5;
-    // A wide head while it climbs, gone into the umbrella once that spreads.
-    float head = (1.0 - smoothstep(0.2, 1.2, Shape.w)) * smoothstep(top - 1.0, top, yc) * 0.5;
+    // A wide head while it climbs, gone into the umbrella once that spreads; none before the main blast, while the vent
+    // is still clearing (ColumnGrow.y).
+    float head = (1.0 - smoothstep(0.2, 1.2, Shape.w)) * smoothstep(top - 1.0, top, yc) * 0.5 * ColumnGrow.y;
     // Over the vent: a narrow jet first, if it has one, widening by three fifths up to its top; then the convecting
     // column widening steadily (the caldera's: no jet, BASE + 0.15 a unit up).
-    float h = yc + VentDrop;
+    float h = max(yc + VentDrop, 0.0);
     // A jet has no head: the head is the convecting column's. While a summit's column was still no taller than its
     // jet the head took in all of it, and the first smoke stood over the summit as a ball three times the crater's
     // width instead of coming up out of the crater.
     if (JetTop > 0.0) head *= smoothstep(JetTop, JetTop + 1.0, h);
     float jet = JetTop > 0.0 ? ColumnBase * 0.6 * min(h, JetTop) / JetTop : 0.0;
-    float r = (ColumnBase + jet + 0.15 * max(h - JetTop, 0.0)) * (1.0 + head) * Linger.x;
+    // Narrow as the scene starts, widening to the blast and opening out after it (ColumnGrow.x).
+    float r = (ColumnBase + jet + 0.15 * max(h - JetTop, 0.0)) * (1.0 + head) * Linger.x * ColumnGrow.x;
     size = r;
     // And its lobes are small ones, a third as deep as the column's over it: a gas thrust, not a billowing cloud.
     if (JetTop > 0.0) size = r * mix(0.35, 1.0, smoothstep(0.6 * JetTop, 1.4 * JetTop, h));
     float d = r - length(vec3(p.x - c.x, (p.y - yc) * 1.15, p.z - c.y));
     // A jet stands on its crater's floor: flat there, not a round cap hanging under the vent.
-    if (JetTop > 0.0) d = min(d, p.y + VentDrop);
+    if (JetTop > 0.0) d = min(d, p.y + VentDrop + footDrop);
     return d;
 }
 
@@ -367,7 +522,8 @@ float umbrellaRho(vec2 m, float lobed) {
         float wind = min(1.0, dl / (0.35 * Shape.w));
         vec2 w = Drift / dl;
         float s = dot(m, w), t = dot(m, vec2(-w.y, w.x));
-        q = vec2(s / (s >= 0.0 ? 1.0 + 0.8 * wind : 1.0 - 0.3 * wind), t / (1.0 - 0.1 * wind));
+        float downwind = s >= 0.0 ? 1.0 + 0.8 * wind : 1.0 - 0.3 * wind;
+        q = vec2(s / downwind, t / (1.0 - 0.1 * wind));
         rho = length(q);
     }
     if (lobed <= 0.0 || rho < 1.0e-4) return rho;
@@ -419,14 +575,100 @@ float umbrellaShape(vec3 p, out float size) {
     return smoothMin(th - abs(p.y - mid), (u - rho) * 0.7, 0.08);
 }
 
+// How far out the lobes can push a surface of this size.
+float lobeReach(float size) {
+    return 0.55 * min(0.6 / LobeScale, size * 0.8) + 0.65 * min(0.25 / LobeScale, size * 0.8) + 0.06 / LobeScale;
+}
+
+// What the last read of the current (surgeShape) found, for how far the march may stride there (strideOver): whether
+// there was any to read, how far out the place lies, how fast that can change with the way gone (a unit) and by how
+// much more a valley or a ridge may move it, and the height over the ground.
+bool surgeRead = false;
+float surgeOut = 10.0;
+float surgeRise = 1.0;
+vec2 surgeDips = vec2(1.0);
+float surgeOver = 10.0;
+// How many more strides of this ray may be held short (strideOver), and whether the last one was.
+int heldLeft = 0;
+bool held = false;
+
+// How far the march may go on from where the current was last read without passing over any of it: way, or less, down
+// to least. The current's own measure (surgeShape) is no distance: a place just past its front stands as far from it
+// as it stands over the ground there, though the front itself, hundreds of blocks tall, may be right ahead. From beside
+// the current or just over it the march stepped over its first billows and came to itself deep in its shade: the near
+// ash was gone, a dark smooth patch in its place. A stride is taken only if all the ground it can lead over lies out
+// past the front, or the current can nowhere on that ground reach up to the ray; else half of it is tried.
+//
+// Only so many strides of a ray are held short (heldLeft), and they come on top of the march's own number (main): a ray
+// skimming the whole current spent all it had there and never reached the column and the cloud's roof behind it.
+float strideOver(float way, float least) {
+    held = false;
+    if (!surgeRead || heldLeft <= 0) return way;
+    float whole = way;
+    for (int k = 0; k < 4 && way > least; k++) {
+        float nearest = (surgeOut - surgeRise * way) * surgeDips.x;
+        if (nearest >= 1.0) break;
+        float furthest = min((surgeOut + surgeRise * way) * surgeDips.y, 1.0);
+        float most = (0.06 + 0.27 * smoothstep(0.55, 0.97, furthest) + 0.08 * sat(Shape.y / 2.0)
+                + 0.55 * smoothstep(0.25, 0.7, furthest) * sat(Shape.y / 1.5)) * Linger.y;
+        if (surgeOver - 0.7 * way > most + 0.5 * lobeReach(most)) break;
+        way *= 0.5;
+        held = true;
+    }
+    if (held) heldLeft--;
+    return min(max(way, least), whole);
+}
+
 float surgeShape(vec3 p, float ground, out float e, out float size) {
     e = 10.0;
     size = 0.2;
+    surgeRead = false;
     if (Shape.y <= 0.02 || Linger.y <= 0.02) return -10.0;
     // In the caldera's own frame: its long way along the caldera's, as the server's sweep reads it.
     vec2 q = vec2(p.x * CurrentTurn.x - p.z * CurrentTurn.y, p.x * CurrentTurn.y + p.z * CurrentTurn.x);
-    e = length(q / Shape.yz);
     float h = p.y - ground;
+    bool overLand = CurrentRun.w > 0.5;
+    // Units to the front for each share of the reach a place lies off it: fewer where the front stands steep.
+    float across = min(Shape.y, Shape.z);
+    float shoulder;
+    if (overLand) {
+        // Well over the current's highest clouds (0.96): nothing of it to read, only how far down it lies.
+        if (h > 1.2) return 0.96 - h;
+        vec3 run = textureLod(CurrentField, q * CurrentRun.xy + 0.5, 0.0).rgb;
+        float steep = max(run.g, 1.0);
+        across /= steep;
+        e = run.r * CurrentRun.z * (0.88 + 0.20 * textureLod(CurrentDips, p.zx * CurrentDip.z + CurrentDip.yx, 0.0).r);
+        // The lofting clouds step down toward the front over as many blocks as on the ellipse, however steep it stands:
+        // by the arrival alone they were a cliff there, its lobes drawn out into a comb. A front still small has them
+        // step down over more of its way: its share of so short a reach is too few blocks for their height. And they
+        // go by the slope's own arrival, not the valley's in it: let up by the valley's floor alone, they stood over
+        // its tongue as one tall dark pillar with upright sides.
+        float even = max(e, run.r * CurrentRun.z);
+        float gentler = steep * max(1.0, 1.6 / min(Shape.y, Shape.z));
+        shoulder = 1.0 - (1.0 - even) / mix(1.0, gentler, smoothstep(0.5, 0.8, even));
+        surgeOut = min(run.r, 1.5) * CurrentRun.z;
+        surgeRise = run.b / min(Shape.y, Shape.z);
+        surgeDips = vec2(0.88, 1.08);
+    } else {
+        e = length(q / Shape.yz);
+        shoulder = e;
+        surgeOut = e;
+        surgeRise = 1.0 / across;
+        surgeDips = vec2(1.0);
+    }
+    surgeRead = true;
+    surgeOver = h;
+    // Too far over the highest the current can stand this far out, or too far out past its end, for any lobe to reach p:
+    // how far, at the least, and the noise is not read for it. Most of the march's way lies in such air.
+    if (!old(1)) {
+        float steep = overLand && e > 1.0 ? 1.0 : 4.0;
+        float side = (1.0 - e) * across * steep;
+        float most = (0.06 + 0.27 * smoothstep(0.55, 0.97, e) + 0.08 * sat(Shape.y / 2.0)
+                + 0.55 * smoothstep(0.25, 0.7, e) * sat(Shape.y / 1.5)) * Linger.y;
+        size = max(most, 0.1);
+        float clear = lobeReach(size) + 0.03;
+        if (h > most + clear || side < -clear) return min(most - h, side);
+    }
     // Clouds lofting off the hot current behind its front: a round hump over each cell of cellular noise, so each
     // rises as a separate rounded thermal. (Read as plateaus of the billow noise they stood up as tall smooth-sided
     // tents near the eye.) The same read gives the front its own heads, taller and lower along it: a front of one
@@ -435,14 +677,37 @@ float surgeShape(vec3 p, float ground, out float e, out float size) {
     float loft = dome(n.b, 0.75);
     float wall = 0.06 + 0.20 * smoothstep(0.55, 0.97, e) * (0.45 + 0.9 * smoothstep(0.2, 0.7, n.g))
             + 0.08 * sat(Shape.y / 2.0);
-    float lofting = 0.55 * loft * smoothstep(0.25, 0.7, e) * (1.0 - smoothstep(0.8, 0.97, e)) * sat(Shape.y / 1.5);
-    // Sloping down to nothing at the rim, not a cliff; ended, lobes and all, where the server's current ends
-    // (CalderaFallout.inCurrent, BURN 1): drawn past it, a village it never reached stood under its rim's sheet.
-    float rim = smoothstep(1.0, 0.78, e);
+    if (old(1)) {
+        float lofting = 0.55 * loft * smoothstep(0.25, 0.7, e) * (1.0 - smoothstep(0.8, 0.97, shoulder)) * sat(Shape.y / 1.5);
+        // Sloping down to nothing at the rim, not a cliff; ended, lobes and all, where the server's current ends
+        // (CalderaFallout.inCurrent, BURN 1): drawn past it, a village it never reached stood under its rim's sheet.
+        float rim = smoothstep(1.0, 0.78, e);
+        wall *= Linger.y * rim;
+        lofting *= Linger.y;
+        size = wall + lofting * 0.5;
+        return min(wall + lofting - h, (1.0 - e) * across);
+    }
+    // The rim's outline lobed in plan: how far out a place reads, pushed in and out by a tenth by the same read of the
+    // noise (its red), only towards the rim. The rim and the lofting clouds' fade go by it, so the current's edge runs
+    // out in tongues and bays and not along one smooth ellipse.
+    // Over the land only ever out: its own front has the tongues and bays, and the server burns the ground up to it.
+    float lobesFrom = overLand ? 0.8 : 0.5;
+    float er = e + 0.10 * (n.r - lobesFrom) * smoothstep(0.55, 0.9, e);
+    // The lofting clouds fade from halfway out to nine tenths. Faded only over the last tenths, they stood up a hundred
+    // blocks tall where the current had thirty left, and the current's side was a smooth wall that height.
+    float lofting = 0.55 * loft * smoothstep(0.25, 0.7, e) * (1.0 - smoothstep(0.55, 0.90, er + shoulder - e)) * sat(Shape.y / 1.5);
+    float rim = smoothstep(1.0, 0.70, er);
     wall *= Linger.y * rim;
     lofting *= Linger.y;
-    size = wall + lofting * 0.5;
-    return min(wall + lofting - h, (1.0 - e) * min(Shape.y, Shape.z));
+    // The lobes at the rim and the front as deep as a good part of the current's own height, however thin it runs out
+    // there: with lobes as small as the rim's thin wall, the rim was smooth, and it broke into no heads and clefts.
+    size = max(wall + lofting * 0.5, 0.25 * (0.06 + 0.08 * sat(Shape.y / 2.0)));
+    // Its top slopes down to the rim and ends at it (the server's current, BURN 1): nothing of it from 0.97 of the way
+    // out on. The rim's guard is loose, four times what it was: it bites only in the last hundredths, where the top is
+    // near the ground already. As it was, a vertical cylinder round the ellipse, the side stood as a sheer wall.
+    float top = (wall + lofting) * (1.0 - smoothstep(0.97, 1.0, e));
+    float loose = overLand && e > 1.0 ? 1.0 : 4.0;
+    return min(top - h, (1.0 - e) * across * loose);
 }
 
 float dust;     // kept for the albedo below; the wave raises no dust in the volume
@@ -455,30 +720,138 @@ vec3 hitAt = vec3(0.0);
 // Whether this pixel is known to be sky all the way out: the game's depth and the far terrain's both say so.
 bool skyKnown = false;
 
+// Set while only what stands at a point is asked for, not how it looks: the steps to the sun and the halvings to a
+// surface. No ground is worked out then away from the current, and no fire (density).
+bool brief = false;
+
+// Whether the ground is known to lie under this pixel's ray wherever the ray still goes: it ends on terrain whose depth
+// is known, or it is the sky pass's, whose ash all terrain is drawn over afterwards. And how far over the ray the
+// ground known coarsely stood at the march's sample, units: so much lower the land there must be, at the least.
+bool overGround = false;
+float landSlip = 0.0;
+
 // All shapes together; lowWeight is how much of it is the current on the ground rather than a column.
 float shapeAt(vec3 p, out float e, out float lowWeight, out float ground, out float size) {
-    ground = p.y < 800.0 / UnitBlocks ? groundAt(p.xz) : 0.0;
-    if (hitKnown && p.y < 800.0 / UnitBlocks) {
+    // Whether the current can have a say here: there is one, and p is not further out than it has come.
+    bool currentHere = Shape.y > 0.02 && Linger.y > 0.02 && p.y >= surgeFloor;
+    if (brief && currentHere) {
+        float out0 = CurrentRun.w > 0.5 ? CurrentDip.w : max(Shape.y, Shape.z);
+        currentHere = dot(p.xz, p.xz) < (out0 + 0.5) * (out0 + 0.5);
+    }
+    bool groundHere = p.y < 800.0 / UnitBlocks && (currentHere || !brief);
+    ground = groundHere ? groundAt(p.xz) : 0.0;
+    if (hitKnown && groundHere) {
         float across = length(p.xz - hitAt.xz) * UnitBlocks;
         ground = mix(ground, max(ground, hitAt.y), 1.0 - smoothstep(40.0, 120.0, across));
     }
+    // The coarse ground can stand tens of blocks over the real one (a summit's most of all, so that no current is
+    // buried in it). Where the ray itself is proof of that, the land is taken as low as the ray, and as much lower for
+    // the steps to the sun and the halvings to the surface round that sample.
+    if (overGround && groundHere) {
+        if (!brief) landSlip = max(ground - p.y, 0.0);
+        ground -= landSlip;
+    }
     float s1, s2;
     float column = columnShape(p, s1);
-    float u = umbrellaShape(p, s2);
+    // The umbrella only where it could be more than the column there: far under it, by the column, it is not worked out
+    // (the slab lies within 0.46 of its middle level, 2.7 to 2.85 up).
+    float u = 0.46 - max(max(NEUTRAL - p.y, p.y - NEUTRAL - 0.15), 0.0);
+    if (u < column - 0.05) {
+        s2 = 0.3;
+        umbrellaUnder = 0.0;
+        umbrellaEdge = 10.0;
+    } else {
+        u = umbrellaShape(p, s2);
+    }
     float high = column;
     size = s1;
     if (u > high) { high = u; size = s2; }
     float vents = -10.0;
-    for (int i = 0; i < VENTS; i++) {
-        float v = ventShape(p, i, s2);
-        vents = max(vents, v);
-        if (v > high) { high = v; size = s2; }
+    float firstVents = -10.0;
+    float fillVents = -10.0;
+    // Away from the band the ring's columns stand in, nearer the middle, further out or over their tops, the vents are
+    // not worked out one by one: the most any of them could be there stands for them all (it is never less than any
+    // of them, so the march's strides over the empty air stay short enough not to step past a column).
+    bool nearRing = OpenVents > 0;
+    if (nearRing) {
+        float most;
+        if (old(32)) {
+            // Upright columns: their middles at p's height (or at their tops, lower) lie the wind's drift there from
+            // their vents; the band's own radii, the drift's change up a column counted against the climb.
+            float yc = clamp(p.y, 0.0, ringTop);
+            float rho = length(p.xz - Drift * pow(yc / 3.5, 2.0) * 0.5);
+            float across = max(max(RingSpan.x - rho, rho - RingSpan.y), 0.0) * 1.25 / (1.25 + ringLeanOut);
+            float above = max(p.y - ringTop, 0.0) * 1.25;
+            float under = max(-p.y, 0.0) * 1.25;
+            most = ringCol - max(across, max(above, under));
+        } else {
+            float rho = length(p.xz);
+            float across = max(max(ringLo - rho, rho - ringHi), 0.0);
+            float above = max(p.y - ringTop, 0.0) * 1.1;
+            most = ringCol - length(vec2(across, above));
+        }
+        if (most < -ringClear) {
+            nearRing = false;
+            vents = most;
+            if (most > high) { high = most; size = ringCol; }
+        }
     }
-    float low = surgeShape(p, ground, e, s2);
+    if (nearRing) {
+        // What every open vent's column shares at p's height (its lean in and the wind's drift, as ventCentre): worked
+        // out once here, not for each of up to twelve vents.
+        float y0 = max(p.y, 0.0);
+        float lean0 = 1.0 - 0.55 * smoothstep(0.2, 1.4, y0);
+        vec2 drift0 = Drift * pow(y0 / 3.5, 2.0) * 0.5;
+        float foot0 = 0.12 * smoothstep(0.0, 0.15, y0);
+        bool inSpan = !old(32) && p.y >= -footDrop;
+        bool upright = old(32);
+        for (int i = 0; i < VENTS; i++) {
+            if (i >= OpenVents) break;
+            float v;
+            vec4 vd = ventData(i);
+            if (upright) {
+                // The upright columns (ventShape's old way) with their tops worked out once a pixel: within a column's
+                // height its middle and width at p's height from the above; over or under it, far off, only how far
+                // (never less than it is, so no stride steps past it).
+                float top = ringTops[i];
+                if (p.y >= 0.0 && p.y <= top) {
+                    float r = (0.05 + 0.09 * y0 + 0.12 * smoothstep(top - 0.4, top, y0) + ringWiden) * Linger.x;
+                    if (isFill(i)) r *= 0.8;
+                    s2 = r;
+                    v = r - length(p.xz - (vd.xy + drift0));
+                } else {
+                    float off = p.y > top ? p.y - top : -p.y;
+                    float dy = off * 1.25;
+                    if (dy > ringCol + ringClear) {
+                        v = ringCol - dy;
+                        s2 = ringCol;
+                    } else {
+                        v = ventShape(p, i, s2);
+                    }
+                }
+            } else if (inSpan && p.y <= vd.z) {
+                // Within the column's height: ventShape's own sum, its centre and width at p's height from the above.
+                float r = (vd.w + 0.14 * y0 + 0.12 * smoothstep(vd.z - 0.4, vd.z, y0)) * RingWide * Linger.x;
+                s2 = max(r, foot0);
+                v = r - length(p.xz - (vd.xy * lean0 + drift0));
+            } else {
+                v = ventShape(p, i, s2);
+            }
+            if (isFill(i)) fillVents = max(fillVents, v);
+            else firstVents = max(firstVents, v);
+            if (v > high) { high = v; size = s2; }
+        }
+        vents = max(firstVents, fillVents);
+    }
+    float low = -10.0;
+    e = 10.0;
+    surgeRead = false;
+    if (currentHere) low = surgeShape(p, ground, e, s2);
     lowWeight = smoothstep(-0.05, 0.05, low - high);
     if (low > high) size = s2;
     shapeUmbrella = smoothstep(-0.05, 0.05, u - max(column, vents));
     shapeVent = smoothstep(-0.05, 0.05, vents - max(column, u));
+    shapeFill = smoothstep(-0.05, 0.05, fillVents - max(max(column, u), max(firstVents, low)));
     dust = 0.0;
     return max(high, low);
 }
@@ -506,9 +879,31 @@ vec3 flowAt(vec3 p, float lowWeight) {
     return mix(mix(column, umbrella, shapeUmbrella), current, lowWeight) * pace;
 }
 
-// How far out the lobes can push a surface of this size.
-float lobeReach(float size) {
-    return 0.55 * min(0.6 / LobeScale, size * 0.8) + 0.65 * min(0.25 / LobeScale, size * 0.8) + 0.06 / LobeScale;
+// The band the ring's open columns stand in, once a pixel (shapeAt): between the nearest vent's distance from the
+// middle and the furthest's, widened by the wind's drift up to the tallest top (and, leaning in, down to under half the
+// nearest's distance); the widest any column grows there, and how far its lobes reach out past it.
+void ringBounds() {
+    if (OpenVents <= 0) return;
+    bool upright = old(32);
+    float top = RingSpan.z;
+    if (upright) {
+        top = 0.0;
+        for (int i = 0; i < VENTS; i++) {
+            if (i >= OpenVents) break;
+            ringTops[i] = uprightTop(i);
+            top = max(top, ringTops[i]);
+        }
+        ringWiden = 0.06 * sat(Clock.y / 120.0);
+        // d(drift)/dy = Drift * y / 12.25, at most at the tallest top.
+        ringLeanOut = length(Drift) * top / 12.25;
+    }
+    float drift = length(Drift) * pow(top / 3.5, 2.0) * 0.5;
+    float nearest = upright ? RingSpan.x : 0.45 * RingSpan.x;
+    ringLo = nearest - drift;
+    ringHi = RingSpan.y + drift;
+    ringTop = top;
+    ringCol = upright ? (0.23 + 0.09 * top) * Linger.x : (RingSpan.w + 0.14 * top + 0.12) * RingWide * Linger.x;
+    ringClear = lobeReach(ringCol) + 0.05;
 }
 
 // The ash's density at p: the shape's surface pushed out into rounded lobes on lobes (cellular noise at three
@@ -552,7 +947,9 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
     float skirt = 0.0;
     if (lowWeight > 0.0) {
         skirt = lowWeight * (1.0 - smoothstep(0.0, 40.0 / UnitBlocks, p.y - ground)) * (1.0 - smoothstep(0.94, 1.0, e))
-                * smoothstep(0.0, 15.0 / UnitBlocks, sd) * smoothstep(0.5, 2.0, length(p - Eye));
+                * smoothstep(0.0, 15.0 / UnitBlocks, sd) * smoothstep(0.5, 2.0, length(p - Eye))
+                // Not where the land lies lower than it is known: that is no foot, but some way up the current's side.
+                * (1.0 - smoothstep(0.0, 20.0 / UnitBlocks, landSlip));
     }
     float lobeBig = min(0.6 / LobeScale, size * 0.8) * (1.0 - 0.4 * lowWeight) * (big - 0.4);
     float lobeMid = min(0.25 / LobeScale, size * 0.8) * (mid - 0.4) * swell;
@@ -591,7 +988,10 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
     // at the caldera's.) Not the current on the ground: the box reaches a tenth of a unit past its own end, and the
     // fade, laid over all, thinned its tip, the far front grey and see-through where it runs out longest.
     d *= mix(1.0, smoothstep(0.0, 0.2, boxReach - max(abs(p.x), abs(p.z))), shapeUmbrella * (1.0 - lowWeight));
-    if (quality <= 0 || d <= 0.0) return d;
+    // The current's lobes at the rim are deep now (surgeShape's least size) and could push it out past where the
+    // server's current ends (BURN 1): thinned to nothing over the last two hundredths, it never reaches past.
+    if (!old(1)) d *= 1.0 - lowWeight * smoothstep(0.98, 1.0, e);
+    if (quality <= 0 || brief || d <= 0.0) return d;
 
     // Where the fire shows through: only low down, where there is fire to show.
     float pocket = 0.0;
@@ -599,35 +999,68 @@ float density(vec3 p, float sd, float size, float e, float lowWeight, float grou
         float swirl = flowChannel(1, p * 0.8 + vec3(0.5, Seed, 0.2), flow * 0.8, level, 3, SWIRL_MEAN);
         pocket = smoothstep(0.5, 0.8, swirl);
     }
-    float h = max(p.y - ground, 0.0);
+    float h = max(p.y - ground, 0.0) + landSlip;
     float foot = exp(-max(p.y + VentDrop, 0.0) / 0.15) * (1.0 - lowWeight);
     // At the current's front, not out past it.
     float front = smoothstep(0.88, 1.0, e) * (1.0 - smoothstep(1.0, 1.08, e)) * exp(-h / 0.025) * lowWeight;
     float ignite = Clock.y > 0.0 ? exp(-Clock.y / 4.5) * exp(-max(p.y, 0.0) / 0.7) : 0.0;
+    bool oldInside = old(16);
+    // By daylight the blast's fire is a glow inside the jet, not an orange fireball the size of the column filling
+    // the view: outside the jet it shows a quarter as much by day.
+    // A tenth by day since round 310's second pass (a quarter in its first, 32768): from inside the column's foot at
+    // the blast the whole view was a saturated orange-red, read as fire.
+    float igniteDay = old(32768) ? 0.25 : 0.1;
+    if (!oldInside) ignite *= mix(1.0, igniteDay + (1.0 - igniteDay) * nightness,
+            smoothstep(JetTop - VentDrop, JetTop - VentDrop + 0.02, p.y));
     // By day the current's front is dark ash, its glow seen only as the light goes; the foot's fire likewise less.
+    float frontDay = oldInside ? 0.12 : 0.04;
     fire = (Clock.w * (foot * 0.75 * pocket * (0.45 + 0.55 * nightness)
-            + front * (0.2 + 0.6 * pocket) * (0.12 + 0.88 * nightness)) + 1.4 * ignite) * (1.0 - dust);
+            + front * (0.2 + 0.6 * pocket) * (frontDay + (1.0 - frontDay) * nightness)) + 1.4 * ignite) * (1.0 - dust);
+    bool oldVents = old(32);
     for (int i = 0; i < VENTS; i++) {
+        if (i >= OpenVents) break;
         float vage = ventAge(i);
         if (vage <= 0.0) continue;
         vec2 v = ventAt(i);
+        // Its burst's ball and its throat glow within some six hundred blocks of it, no farther up than its burst
+        // goes: past that what they add is under a hundredth, and with up to twelve vents they are not worked out.
+        if (p.y > 1.2 || dot(p.xz - v, p.xz - v) > 0.5) continue;
         // A burst of fire every few seconds, somewhere up the vent's column.
         float clock = vage * 0.35 + hash31(vec3(float(i), Seed, 5.0));
         float burst = exp(-fract(clock) * 5.0);
         float burstY = (0.15 + 0.6 * hash31(vec3(floor(clock), float(i), Seed))) * sat(vage / 10.0);
-        float ball = exp(-length(vec3(p.x - v.x, (p.y - burstY) * 0.8, p.z - v.y)) / 0.07);
+        // In the column where it leans at the burst's height (ventCentre), not on the vent's own upright.
+        vec2 bc = oldVents ? v : ventCentre(i, burstY);
+        float ball = exp(-length(vec3(p.x - bc.x, (p.y - burstY) * 0.8, p.z - bc.y)) / 0.07);
         float throat = exp(-max(p.y, 0.0) / 0.08) * exp(-length(p.xz - v) / 0.08);
         fire += (0.9 * throat + 1.6 * burst * ball) * smoothstep(0.0, 2.0, vage) * (0.4 + 0.6 * pocket)
                 * (0.55 + 0.45 * nightness);
     }
+    // No fire down the far foot's reach under the vents (footDrop): there it is only the column's ash in the haze.
+    if (footDrop > 0.0) fire *= smoothstep(-0.03, 0.0, p.y + VentDrop);
     return d;
+}
+
+// How near xz is to a vent's own mouth, 1 on one: fifteen hundredths of a unit round the main vent (a
+// hundred and fifty blocks at the caldera's), a tenth round each of the ring's that have opened. The fire by day keeps
+// to there.
+float ventMouth(vec2 xz) {
+    float near = exp(-length(xz) / 0.15);
+    for (int i = 0; i < VENTS; i++) {
+        if (i >= OpenVents) break;
+        float d = length(xz - ventAt(i));
+        if (ventAge(i) > 0.0 && d < 0.7) near = max(near, exp(-d / 0.1));
+    }
+    return near;
 }
 
 // How near xz is to a vent that has opened, 1 on one: the main vent at the middle, the ring's vents smaller.
 float ventNear(vec2 xz) {
     float near = exp(-length(xz) / 0.45);
     for (int i = 0; i < VENTS; i++) {
-        if (ventAge(i) > 0.0) near = max(near, exp(-length(xz - ventAt(i)) / 0.25));
+        if (i >= OpenVents) break;
+        float d = length(xz - ventAt(i));
+        if (ventAge(i) > 0.0 && d < 1.6) near = max(near, exp(-d / 0.25));
     }
     return near;
 }
@@ -636,9 +1069,14 @@ float ventNear(vec2 xz) {
 // throw out rock; the fine ash that spreads in the umbrella is a paler grey, its underside darker; the current on the
 // ground is brown, the clouds lofting off it greyer as they rise.
 vec3 ashColour(vec3 p, float lowWeight, float vent, float umbrella, float under, float ground) {
-    vec3 column = mix(vec3(0.42, 0.36, 0.31), vec3(0.55, 0.52, 0.49), smoothstep(0.1, 2.6, p.y));
+    // A little darker and warmer than round 310's first pass (old 32768): lit by the sun from the side, the column and
+    // the umbrella came out pale lilac-white from two kilometres off, an ordinary cloud's colours.
+    bool first = old(32768);
+    vec3 column = first ? mix(vec3(0.42, 0.36, 0.31), vec3(0.55, 0.52, 0.49), smoothstep(0.1, 2.6, p.y))
+            : mix(vec3(0.40, 0.34, 0.29), vec3(0.48, 0.45, 0.41), smoothstep(0.1, 2.6, p.y));
     column *= 1.0 - 0.12 * vent;
-    vec3 spread = mix(vec3(0.58, 0.56, 0.53), vec3(0.52, 0.49, 0.46), under);
+    vec3 spread = first ? mix(vec3(0.58, 0.56, 0.53), vec3(0.52, 0.49, 0.46), under)
+            : mix(vec3(0.50, 0.47, 0.43), vec3(0.44, 0.41, 0.37), under);
     vec3 high = mix(column, spread, umbrella);
     vec3 current = mix(vec3(0.45, 0.38, 0.31), vec3(0.53, 0.48, 0.43), smoothstep(0.05, 0.4, p.y - ground));
     return mix(high, current, lowWeight);
@@ -671,6 +1109,7 @@ float sunDepth(vec3 p, int steps, float own) {
     float along = 0.0;
     float s = steps >= 4 ? 0.03 : steps == 3 ? 0.035 : steps == 2 ? 0.06 : 0.2;
     float grow = steps >= 4 ? 2.8 : steps == 3 ? 3.4 : 7.0;
+    brief = true;
     for (int k = 0; k < steps; k++) {
         vec3 at = p + sunDir * (along + s * 0.5);
         along += s;
@@ -681,7 +1120,37 @@ float sunDepth(vec3 p, int steps, float own) {
         depth += smoothstep(0.0, 0.08, over) * s;
         s *= grow;
     }
+    brief = false;
     return depth;
+}
+
+// Whether this ray, in the sky pass, met terrain last frame all round it: there the terrain drawn after the sky pass
+// covers whatever ash the march would lay, and the march is spared (on the level's own terrain, a fifth of the screen
+// and more from high up). Last frame's screen place is found by its turn of the view, so turning the head keeps it
+// right; a margin of a few of the ash's texels round the ray keeps the smoothing at a silhouette's edge fed. Every
+// texel of that margin is read, and each stands for all the depth under it (caldera_skymask.fsh): with nine points
+// read from the depth itself, a slit of sky between them (leaves, grass on a ridge, a fence) was left out and showed
+// no ash. Terrain near enough to the eye to have shifted on the screen since, as the eye moved, does not count, nor
+// anything within a couple of dozen blocks (a mob, a falling block may have moved itself).
+bool coveredLastFrame(vec3 ray) {
+    vec4 clip = LastView * vec4(ray * 1000.0, 1.0);
+    if (clip.w <= 1.0e-4) return false;
+    vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+    ivec2 size = textureSize(LastDepth, 0);
+    ivec2 at = ivec2(floor(uv * vec2(size)));
+    int reach = int(ceil(LastSky.y));
+    if (at.x - reach < 0 || at.y - reach < 0 || at.x + reach >= size.x || at.y + reach >= size.y) return false;
+    // The angle an ash texel spans, about; the eye's move may shift the terrain by a little over one.
+    float perTexel = 2.0 * RayScale.y / max(HalfSize.y, 1.0);
+    float nearest = max(LastSky.w, LastSky.z / (1.25 * perTexel));
+    // The nearest distance as the mask keeps it: a texel kept below it is sky (0) or terrain too near.
+    float least = log2(1.0 + nearest * 0.5) / 13.0;
+    for (int j = -reach; j <= reach; j++) {
+        for (int i = -reach; i <= reach; i++) {
+            if (texelFetch(LastDepth, at + ivec2(i, j), 0).r < least) return false;
+        }
+    }
+    return true;
 }
 
 // The pressure wave's condensation (k 0-2: discs at three heights) and the dust it raises (k 3), each where the ray
@@ -728,19 +1197,23 @@ void waveLayer(int k, vec3 ray, float far, vec3 lit) {
     for (int j = 0; j < 10; j++) {
         vec3 x = Eye + ray * mix(ta, tb, (float(j) + 0.5) / 10.0);
         float behind = rw - length(x.xz);
-        float band = exp(-behind * behind / (w * w)) + (behind > 0.0 ? tail * exp(-behind / (tailW * w)) : 0.0);
+        float trail = behind > 0.0 ? tail * exp(-behind / (tailW * w)) : 0.0;
+        float band = exp(-behind * behind / (w * w)) + trail;
         float across = k == 3 ? 1.0 - sat(x.y / th) : 1.0 - pow(sat(abs(x.y - level) / th), 2.0);
         float patches = smoothstep(0.25, 0.75, textureLod(Noise, vec3(x.xz * 1.1, 0.2 * float(k) + Seed), 0.0).r);
         depth += band * across * mix(0.2, 1.0, patches);
     }
     // Boosted, no thicker as it spreads (the band's width grows with it), and fading by how far it has run: strong
     // round the vent, half gone by a kilometre, gone by some two and a half.
-    depth *= (tb - ta) / 10.0 * (k == 3 ? 10.0 : 16.0 * mix(1.0, 0.15 / w, WaveBoost));
+    float boost = k == 3 ? 10.0 : 16.0 * mix(1.0, 0.15 / w, WaveBoost);
+    depth *= (tb - ta) / 10.0 * boost;
     float spread = 1.0 - smoothstep(0.25, 3.0, rw);
     spread *= spread;
-    float fade = (k == 3 ? smoothstep(0.2, 2.5, age) : mix(smoothstep(0.2, 2.5, age), smoothstep(0.2, 1.0, age) * spread, WaveBoost))
-            * (1.0 - smoothstep(life * 0.45, life, age));
-    waveA[k] = (1.0 - exp(-depth)) * fade * (k == 3 ? 0.7 : mix(0.5, 0.85, WaveBoost));
+    float rise = k == 3 ? smoothstep(0.2, 2.5, age)
+            : mix(smoothstep(0.2, 2.5, age), smoothstep(0.2, 1.0, age) * spread, WaveBoost);
+    float fade = rise * (1.0 - smoothstep(life * 0.45, life, age));
+    float most = k == 3 ? 0.7 : mix(0.5, 0.85, WaveBoost);
+    waveA[k] = (1.0 - exp(-depth)) * fade * most;
     waveT[k] = (ta + tb) * 0.5;
     // Grey, lit like a thin cloud; never pure white.
     waveC[k] = k == 3 ? vec3(0.62, 0.53, 0.42) * lit
@@ -806,13 +1279,15 @@ float skyOpenUnderLeaves(vec3 at) {
     if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= float(size.x - 1) || cell.y >= float(size.y - 1)) return 1.0;
     ivec2 c = ivec2(floor(cell));
     vec2 f = cell - floor(cell);
-    float t00 = maskTop(c), t10 = maskTop(c + ivec2(1, 0)), t01 = maskTop(c + ivec2(0, 1)), t11 = maskTop(c + ivec2(1, 1));
-    if (min(min(t00, t10), min(t01, t11)) < 1.0) return 1.0;
-    t00 -= floor(texelFetch(SurfaceMask, c, 0).b * 255.0 + 0.5);
-    t10 -= floor(texelFetch(SurfaceMask, c + ivec2(1, 0), 0).b * 255.0 + 0.5);
-    t01 -= floor(texelFetch(SurfaceMask, c + ivec2(0, 1), 0).b * 255.0 + 0.5);
-    t11 -= floor(texelFetch(SurfaceMask, c + ivec2(1, 1), 0).b * 255.0 + 0.5);
-    float top = mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
+    // Each texel read once: the top in its first two bytes, the leaves over it in its third.
+    vec4 x00 = floor(texelFetch(SurfaceMask, c, 0) * 255.0 + 0.5);
+    vec4 x10 = floor(texelFetch(SurfaceMask, c + ivec2(1, 0), 0) * 255.0 + 0.5);
+    vec4 x01 = floor(texelFetch(SurfaceMask, c + ivec2(0, 1), 0) * 255.0 + 0.5);
+    vec4 x11 = floor(texelFetch(SurfaceMask, c + ivec2(1, 1), 0) * 255.0 + 0.5);
+    vec4 tops = vec4(x00.r, x10.r, x01.r, x11.r) + 256.0 * vec4(x00.g, x10.g, x01.g, x11.g);
+    if (min(min(tops.x, tops.y), min(tops.z, tops.w)) < 1.0) return 1.0;
+    tops -= vec4(x00.b, x10.b, x01.b, x11.b);
+    float top = mix(mix(tops.x, tops.y, f.x), mix(tops.z, tops.w, f.x), f.y);
     return smoothstep(-3.5, -1.5, blocks.y + MaskCorner.y - top);
 }
 
@@ -862,12 +1337,26 @@ vec4 groundLight(vec3 offset) {
         lit = min(0.8, lit + struck);
     }
     float shade = 0.0;
-    if (Pass != 4 && Shape.w > 0.05 && sunDir.y > 0.05) {
+    if (Pass != 4 && old(64) && Shape.w > 0.05 && sunDir.y > 0.05) {
         vec2 under = at.xz + sunDir.xz * ((NEUTRAL - at.y) / sunDir.y) - Drift * 0.55;
         shade = 0.3 * (1.0 - smoothstep(Shape.w * 0.8, Shape.w, umbrellaRho(under, 1.0))) * smoothstep(0.0, 0.6, Shape.w)
                 * (1.0 - nightness) * fade;
         // The light map darkens the same ground under the ash already: only the shadow's outline is laid on it then.
         shade *= 1.0 - 0.65 * clamp(AshDark, 0.0, 1.0);
+    } else if (Pass != 4 && !old(64) && sunDir.y > 0.05) {
+        // How much of the sun the cloud keeps off this ground: the umbrella's share, along the sun's way through its
+        // level, and the column's, one test of its shape two units up the sun's way. Laid on in full (up to 0.55):
+        // with the light map's darkening counted against it, the ash plain under a near-black sky stayed lit as at
+        // noon, four and a half times as bright as the sky over it.
+        float cover = 0.0;
+        if (Shape.w > 0.05) {
+            vec2 under = at.xz + sunDir.xz * ((NEUTRAL - at.y) / sunDir.y) - Drift * 0.55;
+            cover = (1.0 - smoothstep(Shape.w * 0.8, Shape.w, umbrellaRho(under, 1.0))) * smoothstep(0.0, 0.6, Shape.w);
+        }
+        float columnSize;
+        float column = columnShape(at + sunDir * 2.0, columnSize);
+        cover = min(1.0, cover + 0.6 * smoothstep(-0.05, 0.1, column));
+        shade = 0.35 * cover * (1.0 - 0.4 * clamp(AshDark, 0.0, 1.0)) * (1.0 - nightness) * fade;
     }
     // Neither the light nor the shadow reaches under a roof: a torch-lit room stays as it was.
     if (lit > 0.002 || shade > 0.002) {
@@ -891,14 +1380,157 @@ float gameFog(float at) {
     return 0.85 * thick * smoothstep(CloudFogStart, max(CloudFogEnd, CloudFogStart + 1.0), at * UnitBlocks);
 }
 
+// How far the haze has taken the land at this distance across from the eye (units): all of it past the last land drawn.
+float landFog(float across) {
+    if (LandFogEnd.z <= 0.0) return 0.0;
+    float x = max(across - LandFog.x, 0.0) / max(LandFog.y, 1.0e-4);
+    float bend = x * LandFogEnd.x;
+    float share = clamp(x, 0.0, 1.0);
+    if (LandFogEnd.y > 1.5) share = 1.0 - exp(-bend * bend);
+    else if (LandFogEnd.y > 0.5) share = 1.0 - exp(-bend);
+    return max(mix(LandFog.z, LandFog.w, share), smoothstep(0.85, 1.0, across / LandFogEnd.z));
+}
+
+// The air before an eruption kilometres off (PuffHaze.far, the bombs' trails take it alike): the share of the haze's colour
+// that ash so high over the vent takes, near to what the land at that distance has of it. Nothing is changed within some
+// three kilometres. The column stood there in full colour over a mountain all but gone in the far fog. Less the higher it
+// stands, and never all of it. With no land drawn that far a clear day's air is taken. A shader pack has its own (findAir).
+float farAir(float across, float up) {
+    float blocks = across * UnitBlocks;
+    float far = smoothstep(2800.0, 3900.0, blocks);
+    if (far <= 0.0 || WaveBoost > 0.5) return 0.0;
+    float land = FarTerrain > 0.5 && LandFogEnd.z > 0.0 ? landFog(across) : 1.0 - exp(-blocks / 3500.0);
+    return far * min(land, 0.75) * mix(1.0, 0.2, smoothstep(0.0, 2000.0, up * UnitBlocks));
+}
+
+// Where on the screen the way to off lies (from the eye), kept on it.
+vec2 screenAt(vec3 off) {
+    vec3 view = off * mat3(ViewToWorld);
+    return clamp(view.xy / (RayScale * max(-view.z, 1.0e-4)) * 0.5 + 0.5, vec2(0.01), vec2(0.99));
+}
+
+// The same under a shader pack, which fogs the land in its own way and tells nobody how: read off its picture. How near
+// the land's colour there, so far across the way h and at that height, has come to the sky's over it, against how far
+// from the sky's the near land's is. The least of three places side by side, so that one pale thing standing on clear
+// land (snow, a building) takes no strip out of the cloud over it.
+//
+// All of it goes by the picture's own brightness. At night and in the dark under the ash, land and sky are both near
+// black and differ by a few hundredths: against a fixed measure any land passed there for fogged land, and the ash low
+// over it was gone. And where even the near land is as good as the sky's colour in such a dark picture, nothing can be
+// told of the far land, and nothing is taken off the ash.
+float packLandFog(vec2 h, float across, float ground) {
+    float slope = (ground - Eye.y) / max(across, 1.0e-4);
+    vec3 sky = textureLod(NearDepth, screenAt(vec3(h.x, max(slope, 0.0) + 0.06, h.y)), 3.0).rgb;
+    vec2 at = screenAt(vec3(h.x, slope - 0.01, h.y));
+    vec3 near = textureLod(NearDepth, screenAt(vec3(h.x, min(5.0 * slope, slope - 0.15), h.y)), 3.0).rgb;
+    float gap = 0.0;
+    for (int side = -1; side <= 1; side++) {
+        vec3 land = textureLod(NearDepth, clamp(at + vec2(0.03 * float(side), 0.0), vec2(0.01), vec2(0.99)), 1.5).rgb;
+        gap = max(gap, length(land - sky));
+    }
+    float apart = length(near - sky);
+    float bright = max(length(near), length(sky));
+    float share = 1.0 - clamp(gap / max(apart, max(min(0.25, 0.7 * bright), 1.0e-4)), 0.0, 1.0);
+    float told = max(smoothstep(0.1, 0.3, apart / max(bright, 1.0e-4)) * smoothstep(0.01, 0.03, apart),
+            smoothstep(0.5, 1.0, bright));
+    // Clear far land comes to some four tenths by its own paleness, land gone in a pack's fog to over seven.
+    return told * smoothstep(0.45, 0.75, share);
+}
+
+bool airKnown = false;   // whether the pack's own air has been worked out (findAir)
+float packHaze = -1.0;   // this ray's packLandFog, once one of its samples has asked for it
+// The highest the haze's floor may lie. A summit's cloud stands on its mountain, and the haze measured over the ground
+// under each sample took the column's own foot out over the current that hides the mountain, a pale gap at its neck:
+// once there is a current, the haze lies no higher than the land at the current's end on the viewer's side.
+float hazeCap = 1.0e6;
+
+// How much of the ash at p, so high over the ground, is lost in the haze that lies on the land under it. The land some
+// way off goes into the fog, or ends where nothing further is drawn, while the ash that stands on it was as clear as
+// close by: its foot ended along a hard line over a band of fog, and the cloud hung in the air over the horizon. Its
+// foot goes into the same haze now, all of it at the ground where the land is gone, and rises out of it, fast at first,
+// over the next eighth of the distance (sixty to eight hundred blocks): the column over that stands clear, as a storm's
+// tower does over a misty plain. Land that is only a little hazed takes nothing off its cloud, and nothing is taken off
+// ash close by: what stands behind it there is near land, not the haze, and a pale land would pass for a fogged one.
+float footHaze(vec3 p, float height) {
+    float across = length(p.xz - Eye.xz);
+    float rise = clamp(0.125 * across, 60.0 / UnitBlocks, 800.0 / UnitBlocks);
+    float away = smoothstep(500.0, 1200.0, across * UnitBlocks);
+    if (height >= rise || away <= 0.0) return 0.0;
+    float fog = smoothstep(0.3, 1.0, landFog(across));
+    if (Pass == 2 && LandFogEnd.x >= 0.0) {
+        if (packHaze < 0.0) packHaze = packLandFog((p.xz - Eye.xz) / max(across, 1.0e-4), across, p.y - height);
+        // Nearer than two kilometres the air laid before the ash (airBefore) does it: judged ray by ray from the land
+        // behind, this drew pale streaks and upright bands across a current so near.
+        fog = max(fog, airKnown ? packHaze * smoothstep(1900.0, 2300.0, across * UnitBlocks) : packHaze);
+    }
+    float under = 1.0 - max(height, 0.0) / rise;
+    return away * fog * under * under;
+}
+
+// A shader pack's own air before the ash (pass 2, LastSky.x under 0): how far it has taken the land at the vent's distance
+// towards the sky's colour, as last frame's picture had it (caldera_blit.fsh, airNow; its texel lies in LastDepth), and
+// that sky's colour along this ray, taken no lower than just over the horizon.
+float airMost = 0.0;
+vec3 airColour = vec3(0.0);
+
+void findAir(vec3 ray) {
+    if (Pass != 2 || LastSky.x > -0.5 || LandFogEnd.x < 0.0) return;
+    airKnown = true;
+    airMost = clamp(texelFetch(LastDepth, ivec2(int(-LastSky.x - 0.5), 0), 0).r, 0.0, 0.98);
+    if (airMost < 0.004) airMost = 0.0;
+    float across = max(length(ray.xz), 1.0e-3);
+    airColour = textureLod(NearDepth, screenAt(vec3(ray.x, max(ray.y, 0.05 * across), ray.z)), 4.0).rgb;
+}
+
+// The share of that air before the ash at p: by how far off it is, none of it close by, and thinning upwards, since such
+// air lies low. Left out, the land two or three kilometres off went over to the pack's pale haze and the cloud on it
+// stayed black and sharp, hung in the air before the picture.
+float airBefore(vec3 p) {
+    float across = length(p.xz - Eye.xz);
+    float share = 1.0 - pow(1.0 - airMost, across / max(length(Eye.xz), 1.0e-4));
+    return share * smoothstep(500.0, 1500.0, across * UnitBlocks)
+            * mix(0.18, 1.0, exp(-max(p.y, 0.0) * UnitBlocks / 380.0));
+}
+
+// How far off Distant Horizons' far terrain stands at uv, units; 1e7 where it drew none (its depth's far end: 1, or 0
+// reversed) or its depth is not to be had.
+float dhDistance(vec2 uv) {
+    if (DhDepthParams.x < 0.5) return 1.0e7;
+    float dh = texelFetch(DhDepth, ivec2(uv * vec2(textureSize(DhDepth, 0))), 0).r;
+    if (DhDepthParams.w > 0.5 ? dh <= 0.000001 : dh >= 0.999999) return 1.0e7;
+    return length(pointAtDhDepth(dh));
+}
+
+// The terrain furthest off among the screen's pixels under this texel of the ash's picture (ratio pixels to a texel), the
+// game's or Distant Horizons', units; 1e7 where all of them are sky.
+float edgeDistance(vec2 ratio) {
+    vec2 screen = ratio * HalfSize;
+    ivec2 lo = ivec2(floor((gl_FragCoord.xy - 0.5) * ratio));
+    ivec2 hi = min(ivec2(ceil((gl_FragCoord.xy + 0.5) * ratio)), min(lo + 4, ivec2(screen)));
+    float most = -1.0;
+    for (int y = lo.y; y < hi.y; y++) {
+        for (int x = lo.x; x < hi.x; x++) {
+            float depth = texelFetch(SceneDepth, ivec2(x, y), 0).r;
+            float at = depth < 0.999999 ? length(pointAtDepth(depth)) : dhDistance((vec2(x, y) + 0.5) / screen);
+            if (at < 1.0e6) most = max(most, at);
+        }
+    }
+    return most < 0.0 ? 1.0e7 : most;
+}
+
 void main() {
     sunDir = normalize(SunDir);
-    nightness = 1.0 - sat(dot(SunColor, vec3(0.33)) * 1.6);
+    ringBounds();
+    nightness = LightState.x;
     flowNow = vec3(0.0);
     warpNow = vec3(0.0);
     footprint = 0.0;
     vec3 ray = normalize(worldRay);
-    float far = 60.0;
+    if (Pass == 0 && LastSky.x > 0.5 && coveredLastFrame(ray)) discard;
+    // With no depth known (the sky), as far as a caldera's column can be seen: it is drawn from anywhere in the world.
+    float far = 400.0;
+    // Where the march starts (units): at the eye, but for the ash behind a see-through surface (pass 5) at that surface.
+    float near0 = 0.0;
     if (Pass == 3 || Pass == 4) {
         // At the screen's own size, apart from the half-size ash: in that its derivatives and edges came out in rows.
         // Each pixel reads its own depth texel, no filtering, no derivatives.
@@ -909,7 +1541,36 @@ void main() {
         fragColor = vec4(light.rgb * light.a, light.a) * Opacity;
         return;
     }
-    if (Pass != 0) {
+    if (Pass == 5) {
+        // Behind glass, water or ice: only where the depth after the see-through blocks is nearer than the depth before
+        // them, from that surface on to the terrain behind it (or the sky, where nothing else lays the ash there). The
+        // ash in front of the surface is the late pass's own (pass 1), laid over it as before.
+        vec2 ratio = vec2(textureSize(SceneDepth, 0)) / max(HalfSize, vec2(1.0));
+        ivec2 texel = ivec2(gl_FragCoord.xy * ratio);
+        float behind = texelFetch(SceneDepth, texel, 0).r;
+        float surface = texelFetch(NearDepth, texel, 0).r;
+        if (surface >= behind) discard;
+        if (behind < 0.999999) {
+            far = length(pointAtDepth(behind));
+        } else {
+            // Sky to the game behind the surface, but Distant Horizons may have drawn its far terrain there, over the
+            // sky pass's ash, as pass 1 finds it: the ray then ends on that terrain. Where it shows none either, the
+            // sky pass's ash shows through the surface already, unless nothing lays the ash on the sky (SkyBehind):
+            // then the ray goes on, known to clear the land, as pass 2's does.
+            float dh = DhDepthParams.x > 0.5 ? texelFetch(DhDepth, ivec2(screenUV * vec2(textureSize(DhDepth, 0))), 0).r
+                    : 1.0 - DhDepthParams.w;
+            bool dhSky = DhDepthParams.w > 0.5 ? dh <= 0.000001 : dh >= 0.999999;
+            if (!dhSky) far = length(pointAtDhDepth(dh));
+            else if (SkyBehind < 0.5) discard;
+            else if (DhDepthParams.x > 0.5) skyKnown = true;
+        }
+        near0 = length(pointAtDepth(surface));
+        if (near0 >= far) discard;
+        if (far < 59.0 && (UnitBlocks < 999.0 || far > Reach * 0.9)) {
+            hitKnown = true;
+            hitAt = Eye + ray * far;
+        }
+    } else if (Pass != 0) {
         // The depth texel under this pixel's middle, found the same way the blit finds it for this texel, so the blit
         // can tell which of the ash's texels saw the same surface as the screen's pixel.
         vec2 ratio = vec2(textureSize(SceneDepth, 0)) / max(HalfSize, vec2(1.0));
@@ -919,11 +1580,12 @@ void main() {
         } else if (Pass == 1) {
             // Sky to the game, but Distant Horizons may have drawn its far terrain there, over the sky pass's ash: the ash
             // in front of that terrain is laid again here, out to it.
-            float dh = DhDepthParams.x > 0.5 ? texelFetch(DhDepth, ivec2(screenUV * vec2(textureSize(DhDepth, 0))), 0).r
-                    : 1.0 - DhDepthParams.w;
-            // Its far end (1, or 0 reversed): sky, which the sky pass drew.
-            if (DhDepthParams.w > 0.5 ? dh <= 0.000001 : dh >= 0.999999) discard;
-            far = length(pointAtDhDepth(dh));
+            far = dhDistance(screenUV);
+            // Sky to both, which the sky pass drew: only where none of the screen's pixels under this texel saw terrain.
+            // The land's furthest edge is often a pixel high: no texel's middle fell on it, and it stood through the
+            // cloud as a pale dashed line along the horizon the cloud hides.
+            if (far > 1.0e6) far = edgeDistance(ratio);
+            if (far > 1.0e6) discard;
         } else if (DhDepthParams.x > 0.5) {
             // Under a shader pack (pass 2, the whole cloud in one): the far terrain's depth as the pack's pipeline
             // keeps it. Where it shows terrain the ray ends there; where it shows none either, the ray is known to
@@ -941,11 +1603,54 @@ void main() {
             hitAt = Eye + ray * far;
         }
     }
+    // Where the ray meets the terrain, when a depth says so (units), and how the ash meets it there. The march stopped
+    // hard at the surface, and where the ash met the ground it ended along a line a texel wide. Now it thins over the
+    // last few blocks in front of the surface (as a soft particle does): three blocks near, up to twenty-four far off.
+    float far0 = far;
+    bool depthKnown = Pass != 0 && far < 59.0;
+    float soft = clamp(0.015 * far0 * UnitBlocks, 3.0, 24.0) / UnitBlocks;
+    bool softContact = depthKnown && !old(2);
+    // The game's own fog on that terrain, by its own measure (the larger of the distance across and the height, as
+    // the game's fog on its terrain counts it). The far edge of the game's terrain is drawn in the fog's colour, as
+    // the sky is, but still writes its depth: the ash behind it, laid on the sky first, was cut away there by the late
+    // pass, and every far tree punched a notch of the fog's colour into the cloud. Where that terrain is fogged, the
+    // ash behind it is laid over it too, by the fog's share, so the fogged land reads as the sky does. Only where the
+    // game's own fog is what lies there: not under Distant Horizons (the game's fog is off) nor a shader pack (its own).
+    float fogShare = 0.0;
+    // Only the ordinary fog at the edge of the game's terrain: under a fog closing in (water, blindness, a thick-fog
+    // biome) the walls a few blocks off are fogged too, and the ash would have been laid over a cave's walls.
+    if ((Pass == 1 || Pass == 5) && depthKnown && FarTerrain < 0.5 && CloudFogEnd > 0.5 * Reach * UnitBlocks && !old(4)) {
+        vec3 hit = ray * far0 * UnitBlocks;
+        fogShare = smoothstep(CloudFogStart, max(CloudFogEnd, CloudFogStart + 1.0), max(length(hit.xz), abs(hit.y)));
+    }
+    // Laid over only where that terrain is well into its fog, a quarter of the way and more: the notches were the far
+    // blocks in their fog's colour, and a block barely fogged shows its own. For a share of a few hundredths the march
+    // ran on past the terrain to the box's end, and most of what the late pass's ash cost more came from there.
+    float fillShare = smoothstep(0.25, 0.9, fogShare);
+    bool fillPast = fillShare > 0.005;
+    // Whether the eye is in the ash itself: the clear space round it, and the ash's own colour for its haze. The
+    // ring's vents' columns read here at the eye, as before (the client's copy of the shapes has none of them).
+    float eyeInside = 0.0;
+    if (!old(16)) {
+        float ventSize;
+        float ventsAtEye = -10.0;
+        for (int i = 0; i < VENTS; i++) {
+            if (i >= OpenVents) break;
+            ventsAtEye = max(ventsAtEye, ventShape(Eye, i, ventSize));
+        }
+        eyeInside = max(clamp(EyeInside, 0.0, 1.0), smoothstep(-0.02, -0.005, ventsAtEye));
+    }
 
     vec3 lit = vec3(dot(SkyColor, vec3(0.3333))) * 0.75 + SunColor * 0.4;
     for (int k = 0; k < 3; k++) waveLayer(k, ray, far, lit);
     waveA[3] = 0.0;
     waveT[3] = 1.0e9;
+    // Behind a see-through surface, only the wave's layers past it: those in front are the late pass's.
+    for (int k = 0; k < 3; k++) if (waveT[k] < near0) waveA[k] = 0.0;
+    // Kilometres off the wave's rings go fainter as the rest hazes, or they stood out over it (farAir).
+    for (int k = 0; k < 3; k++) {
+        if (waveA[k] > 0.0) waveA[k] *= 1.0 - 0.8 * farAir(waveT[k] * length(ray.xz), 0.0);
+    }
 
     // The box everything stands in.
     float drift = length(Drift);
@@ -956,7 +1661,11 @@ void main() {
     // still, by as far as lobes of the rim's size can reach (umbrellaShape, lobeReach) over the outline's own slope
     // (0.7): left out, the box cut the outermost lobes off along a straight line.
     float rimPush = Shape.w > 0.02 ? lobeReach(rimLobe(Shape.w)) / 0.7 : 0.0;
-    float reach = max(max((Shape.w + rimPush) * (1.0 + 0.8 * windShare) * 1.26 + drift * 0.55, max(Shape.y, Shape.z)),
+    // The current's: the ellipse's, or over the land as far as it has come.
+    float currentOut = CurrentRun.w > 0.5 ? CurrentDip.w : max(Shape.y, Shape.z);
+    if (UnitBlocks < 999.0 && Shape.y > 0.02 && Linger.y > 0.02)
+        hazeCap = groundAt(Eye.xz * min(currentOut / max(length(Eye.xz), 1.0e-4), 1.0));
+    float reach = max(max((Shape.w + rimPush) * (1.0 + 0.8 * windShare) * 1.26 + drift * 0.55, currentOut),
             RING * 1.15 + 0.5);
     reach = max(reach, (ColumnBase + 0.15 * Shape.x) * 1.5 + drift * 0.5) + 0.1;
     boxReach = reach;
@@ -964,13 +1673,29 @@ void main() {
     // The caldera's, where this ray's depth is known, down to the lowest ground too: its current runs out over land
     // lower than the vent, and a floor forty blocks under the vent cut it off in the far valleys. A ray that knows no
     // depth (the sky pass) keeps the shallow floor, or the current would be drawn under the hills it runs behind.
-    float floorY = UnitBlocks > 999.0 ? (far < 59.0 ? GroundLow - 0.03 : -0.04) : GroundLow - 30.0 / UnitBlocks;
+    float shallow = far < 59.0 ? GroundLow - 0.03 : -0.04;
+    float floorY = UnitBlocks > 999.0 ? shallow : GroundLow - 30.0 / UnitBlocks;
+    // The game's fog's end, blocks (its render distance until the fog is known): its own terrain ends in that haze.
+    float fogEndB = CloudFogEnd > 0.5 ? CloudFogEnd : Reach * UnitBlocks;
+    // Past it by half as far again and more, with no land drawn there (no Distant Horizons) and no depth along this
+    // ray, the columns stood over the haze band with nothing under them, cut flat. Their foot goes on down under the
+    // vent instead, by up to three twentieths of the vent's distance (behind the near hills, which hide it as the land
+    // between hides a far column's foot), fading into the haze (below); the current keeps its old floor there.
+    float farFrom = 1.5 * fogEndB, farTo = 3.0 * fogEndB;
+    if (FarTerrain < 0.5 && far >= 59.0 && !old(8)) {
+        footDrop = 0.15 * length(Eye.xz) * smoothstep(farFrom, farTo, length(Eye.xz) * UnitBlocks);
+        if (footDrop > 0.0) {
+            surgeFloor = floorY;
+            floorY = min(floorY, -VentDrop - footDrop - 0.01);
+        }
+    }
     vec3 low = vec3(-reach, min(-0.3, floorY - 0.05), -reach), high = vec3(reach, top, reach);
     vec3 inverse = 1.0 / mix(vec3(0.00001), ray, greaterThan(abs(ray), vec3(0.00001)));
     vec3 a = (low - Eye) * inverse, b = (high - Eye) * inverse;
     vec3 nearSide = min(a, b), farSide = max(a, b);
-    float enter = max(0.0, max(nearSide.x, max(nearSide.y, nearSide.z)));
-    float leave = min(far, min(farSide.x, min(farSide.y, farSide.z)));
+    float enter = max(near0, max(nearSide.x, max(nearSide.y, nearSide.z)));
+    float boxLeave = min(farSide.x, min(farSide.y, farSide.z));
+    float leave = fillPast ? boxLeave : min(far, boxLeave);
     // Under the ground there is nothing to see, and the sky pass has no terrain depth to stop it: stop at a level a
     // little under the vent's.
     if (ray.y < -0.0005) leave = min(leave, (floorY - Eye.y) / ray.y);
@@ -991,24 +1716,51 @@ void main() {
     vec3 haze = CloudFogEnd > 0.0 ? CloudFogColor : SkyColor * 1.05 + 0.03;
     vec3 colour = vec3(0.0);
     float transmittance = 1.0;
+    findAir(ray);
+    float hazed = 0.0;   // of the picture, the share where ash stands that the land's haze hides (footHaze)
     float t = enter;
     float outside = enter;   // the last distance found empty, or -1 once inside
     int steps = int(QualitySteps.x + 0.5);
     int halvings = int(QualitySteps.y + 0.5);
+    heldLeft = steps / 3;
     int frontLight = int(Quality.y + 0.5);
-    // Where no depth says what the ray meets (the sky pass; the sky, or terrain drawn by others past the game's own, under
-    // a shader pack), the ground known coarsely stops it: past a far village, under the hills, nothing of the current
-    // behind them is laid over them.
+    // Where no depth says what the ray meets (the sky, or terrain drawn by others past the game's own, under a shader
+    // pack), the ground known coarsely stops it: past a far village, under the hills, nothing of the current behind them
+    // is laid over them. Never the sky pass's: the terrain, Distant Horizons' too, is drawn over its ash afterwards and
+    // hides what lies behind it to the pixel, while the coarse ground, which stands over the real one round a summit,
+    // cut the current off along its own skyline and left a strip of clear sky over the mountain's.
     // Only where something draws terrain past the game's own (Distant Horizons): without it nothing stands there but the
     // game's fog and the sky, and a current cut along hills no one sees hung in the air, its foot missing.
-    bool blind = far >= 59.0 && !skyKnown && FarTerrain > 0.5;
+    bool blind = Pass != 0 && far >= 59.0 && !skyKnown && FarTerrain > 0.5;
+    overGround = Pass == 0 || skyKnown || far < 59.0;
     // Where the ray ends on terrain the ground is that terrain's for its last stretch (shapeAt), whatever the coarse
     // ground says further back. A stride worked out from the coarse ground, a hundred blocks under a cone's flank,
     // carried the march clean past that stretch: the current was never found lying on the far flank it ran down, and
     // the flank stood bare until the game's own chunks came into view. The march now always lands a sample in it.
-    float lastStretch = hitKnown ? leave - 45.0 / UnitBlocks : 1.0e9;
+    float lastStretch = hitKnown ? min(leave, far0) - 45.0 / UnitBlocks : 1.0e9;
     for (int i = 0; i < steps && t < leave; i++) {
-        vec3 p = Eye + ray * t;
+        // Past fogged terrain only the fog's share of the ash there shows: done once that share of the light left
+        // would not be seen.
+        if (fillPast && t > far0 && transmittance * fillShare < 0.04) break;
+        // Fine close by, where a slice of a dense cloud would show as a flat sheet; coarser far off.
+        float stride = clamp(0.002 + t * 0.0055, 0.004, 0.07) * mix(1.6, 1.0, Detail) * Quality.x;
+        // From inside the ash the march went on through the clear space round the eye (its first eighty blocks) and
+        // on past it with the light little dimmed yet, every sample with its small lobes and three steps to the sun:
+        // a millisecond more a frame. In there the lobes' fine shapes are not seen: from inside, each step half as
+        // long again, no sample reads the small lobes or takes more than one long step to the sun, and the march is
+        // done a little sooner (below).
+        // Wherever the clear space is, however little (the eye a few blocks out from the ash's surface too).
+        bool inAsh = eyeInside > 0.02;
+        if (inAsh) stride *= 1.5;
+        // Past the terrain, over its fog, twice as long: only a faded share of that ash is laid.
+        if (t > far0) stride *= 2.0;
+        // The last step stops at what the ray meets: a sample past a wall a few blocks off (a cave's, a room's) drew
+        // the ash outside on the wall, over everything above the horizon.
+        float seg = min(stride, leave - t);
+        // The shape is asked for once a step, where its sample lies, whether or not there is ash there: asked for at
+        // the step's start and again at the sample, half the march's work told the same thing twice.
+        float at = t + seg * jitter;
+        vec3 p = Eye + ray * at;
         float e, lowWeight, groundY, size;
         float sd = shapeAt(p, e, lowWeight, groundY, size);
         // Only past the game's own terrain: nearer, a sky pixel is itself proof the ray clears the ground.
@@ -1017,26 +1769,29 @@ void main() {
         // Empty air: stride on by about the distance to the nearest lobe.
         float reachOut = lobeReach(size);
         if (sd < -reachOut - 0.02) {
-            float on = t + max((-sd - reachOut) * 0.7, 0.008);
+            float on = t + strideOver(max((-sd - reachOut) * 0.7, 0.008), 0.02 + 0.01 * t);
+            if (held) steps++;
             t = t < lastStretch && on > lastStretch ? lastStretch : on;
             outside = t;
             continue;
         }
-        // Fine close by, where a slice of a dense cloud would show as a flat sheet; coarser far off.
-        float stride = clamp(0.002 + t * 0.0055, 0.004, 0.07) * mix(1.6, 1.0, Detail) * Quality.x;
-        // The last step stops at what the ray meets: a sample past a wall a few blocks off (a cave's, a room's) drew
-        // the ash outside on the wall, over everything above the horizon.
-        float seg = min(stride, leave - t);
-        float at = t + seg * jitter;
-        p = Eye + ray * at;
+        // In the ring's later columns (shapeFill) the steps longer by three fifths: they stand behind and between the
+        // first four's and the main column, their lobes as big, and cost the most at the ring's climax (round 341).
+        if (shapeFill > 0.5) {
+            stride *= 1.6;
+            seg = min(stride, leave - t);
+        }
         // Nothing under the ground: in a cave the rays reach no ash through the rock, and under a pack, whose depth
-        // need not be the terrain's, the ground current does not spread over the hills it runs behind.
-        if (skyOpenUnderLeaves(p) < 0.5) {
+        // need not be the terrain's, the ground current does not spread over the hills it runs behind. Not asked well
+        // over the ground.
+        if (p.y - groundY < 100.0 / UnitBlocks && skyOpenUnderLeaves(p) < 0.5) {
             outside = at;
             t += stride;
             continue;
         }
-        sd = shapeAt(p, e, lowWeight, groundY, size);
+        // One of the ring's later columns (shapeFill): its samples cheaper, with no smallest lobes and one step to the
+        // sun; it stands among the first four's and the main column's, which keep theirs.
+        bool cheap = shapeFill > 0.5;
         for (int k = 0; k < 4; k++) {
             if (waveA[k] > 0.0 && waveT[k] <= at) {
                 colour += waveC[k] * waveA[k] * transmittance;
@@ -1047,7 +1802,7 @@ void main() {
         float fire, shell;
         // The smallest lobes and finest billows near enough to show, and only while the eye still sees through to
         // the sample: deeper in they would change a shade hidden under the samples in front of it.
-        int quality = at < Quality.z && transmittance > 0.35 ? 2 : 1;
+        int quality = at < Quality.z && transmittance > 0.35 && !inAsh && !cheap ? 2 : 1;
         flowNow = flowAt(p, lowWeight);
         warpNow = warpAt(p);
         // The angle a pixel of the ash's picture spans, about, times the distance.
@@ -1056,7 +1811,9 @@ void main() {
         if (d <= 0.0) {
             // In the lobes' reach but outside them: on by about the distance to their surface.
             outside = at;
-            float on = t + (-shell > 3.0 * stride ? -shell * 0.6 : stride);
+            float ahead = -shell > 3.0 * stride ? strideOver(-shell * 0.6, max(stride, 0.02 + 0.01 * t)) : stride;
+            if (-shell > 3.0 * stride && held) steps++;
+            float on = t + ahead;
             t = t < lastStretch && on > lastStretch ? lastStretch : on;
             continue;
         }
@@ -1064,7 +1821,11 @@ void main() {
             // Just in from outside: the surface lies between the last empty sample and this one. Found by halving, so
             // an opaque cloud's edge is where it is and not where a step happened to land (which drew it in rings).
             float lo = outside, hi = at;
-            for (int b = 0; b < halvings; b++) {
+            // No halving to the surface of the ring's later columns: a step's worth off there is not seen behind
+            // the first four's, and the halvings cost a march sample each.
+            int halve = cheap ? 0 : halvings;
+            brief = true;
+            for (int b = 0; b < halve; b++) {
                 float mid = 0.5 * (lo + hi);
                 vec3 q = Eye + ray * mid;
                 float e2, w2, g2, s2, f2, sh2;
@@ -1072,9 +1833,11 @@ void main() {
                 if (density(q, sd2, s2, e2, w2, g2, quality, f2, sh2) > 0.0) hi = mid;
                 else lo = mid;
             }
+            brief = false;
             at = hi;
             p = Eye + ray * at;
             sd = shapeAt(p, e, lowWeight, groundY, size);
+            cheap = shapeFill > 0.5;
             d = max(density(p, sd, size, e, lowWeight, groundY, quality, fire, shell), 0.02);
             outside = -1.0;
             // The steps on in from the surface just found, not from where this pixel's steps happened to fall: each
@@ -1084,34 +1847,70 @@ void main() {
             t = at - stride * jitter;
         }
         if (d > 0.01) {
+            // How much of this sample shows against the terrain the ray meets: thinned over the last few blocks in
+            // front of it (the soft contact), and past it, over fogged terrain, by the fog's share (fillPast). In front
+            // of fogged terrain the contact is as soft as the terrain is fogged, so nothing changes where the two meet.
+            float seenShare = 1.0;
+            if (softContact || fillPast) {
+                float contact = softContact ? smoothstep(0.0, soft, far0 - at) : 1.0;
+                seenShare = at < far0 ? mix(contact, 1.0, fogShare) : fillShare;
+            }
             // What this sample's own shape and lobes left behind, read before the light's steps overwrite it.
             float open = lobeOpen;
             float umbrellaShare = shapeUmbrella, ventShare = shapeVent, under = umbrellaUnder;
             // The front samples, the ones the eye sees, step to the sun three times (two inside a lobe's size);
-            // the deeper ones, mostly hidden already, fewer.
-            float depth = sunDepth(p, transmittance > 0.6 ? frontLight : transmittance > 0.3 ? 2 : 1, shell);
+            // the deeper ones, mostly hidden already, fewer. Past two and a half units the lobes are a few pixels
+            // across and their creases hardly show: one long step for every sample there (the old three: 512).
+            int lightSteps = transmittance > 0.6 ? frontLight : transmittance > 0.3 ? 2 : 1;
+            if (at > 2.5 && !old(512)) lightSteps = 1;
+            if (inAsh || cheap) lightSteps = 1;
+            float depth = sunDepth(p, lightSteps, shell);
             vec2 shaded = underUmbrella(p);
             // The light through the ash keeps its own, softer extinction: thick enough to shade, not to blacken. A
             // crease loses a little of the sun's light too, the share scattered on into it from the lobes round it.
-            float sun = 0.85 * (exp(-depth * 36.0) + 0.32 * exp(-depth * 5.2)) * (1.0 - shaded.x) * mix(1.0, open, 0.2);
+            // The edge between the sunlit side and the shade a little softer than round 310's first pass (32768): a
+            // column's lit side seen from inside the current stood as a hard bright beam.
+            float edge = old(32768) ? 36.0 : 26.0;
+            float sun = 0.85 * (exp(-depth * edge) + 0.32 * exp(-depth * 5.2)) * (1.0 - shaded.x)
+                    * mix(1.0, open, 0.2);
             float powder = 1.0 - 0.45 * exp(-d * 3.0);
-            vec3 sky = mix(SkyColor, vec3(dot(SkyColor, vec3(0.3333))), 0.5);
+            // The sky's light greyed and a little warmed (round 310's first pass, 32768: half greyed): its blue on the
+            // brown ash came out lilac by day and violet under a shader pack. From inside the ash, all of it greyed.
+            vec3 skyGrey = vec3(dot(SkyColor, vec3(0.3333)));
+            vec3 sky = old(32768) ? mix(SkyColor, skyGrey, 0.5) : mix(skyGrey * vec3(1.04, 1.0, 0.93), SkyColor, 0.2);
+            sky = mix(sky, skyGrey * vec3(1.06, 1.0, 0.9), eyeInside);
             // The sky's light comes from above and all round: less into the creases between lobes, and little onto
             // the umbrella's underside, which looks down on the dark ground and its own ash.
             float skyShare = (0.34 + 0.5 * sat(0.25 + 0.25 * p.y)) * (1.0 - shaded.y)
                     * mix(1.0, open, 0.7) * (1.0 - 0.55 * under * umbrellaShare);
             vec3 ambient = sky * skyShare + vec3(0.045, 0.042, 0.04) * (0.5 + 0.5 * open);
+            // Seen from inside, the ash deep under its own surface gets less of the sky's light; never none. Cut to
+            // nothing, the ash all round the eye was near black (the land under it lost two minutes on) and the sunlit
+            // side of the column over it stood out as a searchlight's beam. The sun's own light on what is seen from
+            // in there is dimmed too, as the current's ash round the eye dims it.
+            ambient *= mix(1.0, 0.95 + 0.05 * exp(-6.0 * max(shell, 0.0) / max(size, 0.02)), eyeInside);
+            sun *= 1.0 - 0.25 * eyeInside;
             vec3 albedo = ashColour(p, lowWeight, ventShare, umbrellaShare, under, groundY);
+            // The current's basal underflow, its lowest thirty blocks, is its darkest part.
+            if (!old(16)) albedo *= mix(1.0, 0.75 + 0.25 * smoothstep(0.0, 30.0 / UnitBlocks, p.y - groundY),
+                    smoothstep(0.4, 0.6, lowWeight));
             // The current's low body, kilometres off: dense ash in its own shade, darker than the sunlit lobes over
             // it. Lit as the column is, its brown came out much as light as the far land round it under the ash fog,
             // and the current could hardly be told from the terrain it ran over. Near the eye, as it was.
             float body = lowWeight * (1.0 - smoothstep(0.02, 0.15, p.y - groundY)) * smoothstep(1.0, 5.0, at);
             albedo *= 1.0 - 0.22 * body;
-            vec3 c = albedo * (SunColor * sun * phase * powder + ambient) + FIRE * fire;
+            // By day the fire a duller orange and mostly near the vents (round 310's first pass, 32768: as at night,
+            // everywhere): out in the column's foot it filled the view with a saturated orange-red.
+            if (fire > 0.001 && !old(32768)) fire *= mix(0.2 + 0.8 * ventMouth(p.xz), 1.0, nightness);
+            vec3 fireTint = old(32768) ? FIRE : mix(vec3(1.3, 0.72, 0.42), FIRE, nightness);
+            vec3 burning = fireTint * fire;
             // Lit from below by the fire at the vents: close round them, and by day hardly at all; after dark the glow
             // climbs a little higher up the column.
-            c += vec3(1.0, 0.42, 0.14) * Clock.w * 0.35 * exp(-max(p.y, 0.0) / (0.5 + 0.35 * nightness))
+            burning += vec3(1.0, 0.42, 0.14) * Clock.w * 0.35 * exp(-max(p.y, 0.0) / (0.5 + 0.35 * nightness))
                     * ventNear(p.xz) * (0.25 + 0.75 * nightness) * albedo;
+            // After dark the umbrella's underside takes a faint red of the fire and the glowing column under it.
+            burning += vec3(1.0, 0.45, 0.2) * Clock.w * 0.08 * nightness * nightness * under * umbrellaShare * albedo;
+            vec3 c = albedo * (SunColor * sun * phase * powder + ambient) + burning;
             if (sheet > 0.03) {
                 // The cloud's own side lit by the stroke: the lobes that face it, out to some hundreds of blocks.
                 vec3 away = p - strikeAt;
@@ -1132,11 +1931,50 @@ void main() {
             // at a little over half the rate (the lofting clouds over it as the rest of the cloud), so it keeps its
             // own darker brown against the fogged land. A real fog closing in (gameFog) covers it as before.
             float hazeRate = 0.00006 * (1.0 - 0.45 * lowWeight * (1.0 - smoothstep(0.15, 0.5, p.y - groundY)));
-            c = mix(c, haze, max(1.0 - exp(-at * UnitBlocks * hazeRate), gameFog(at)));
-            float alpha = 1.0 - exp(-d * SIGMA * seg);
-            colour += c * alpha * transmittance;
+            // The haze lies low: a column standing kilometres up over it is seen from far further off than the land.
+            hazeRate *= mix(1.0, 0.25, smoothstep(1000.0, 6000.0, (p.y - groundY) * UnitBlocks));
+            // From inside, the air between is the ash itself, not the sky's or the fog's colour.
+            c = mix(c, mix(haze, albedo * 0.7, eyeInside), max(1.0 - exp(-at * UnitBlocks * hazeRate), gameFog(at)));
+            // And kilometres off, the haze the land there stands in; the fire shows through it, after dark all of it.
+            float farShare = (1.0 - eyeInside) * farAir(length(p.xz - Eye.xz), p.y + VentDrop);
+            if (farShare > 0.0) c = mix(c, haze, farShare) + burning * farShare * mix(0.6, 1.0, nightness);
+            if (airMost > 0.0) c = mix(c, airColour, (1.0 - eyeInside) * airBefore(p));
+            // Past the game's own terrain, with no land drawn under it (no Distant Horizons), the column's foot and
+            // the current's low body fade into the haze band at the horizon, as a far mountain's foot does, instead
+            // of ending in a flat cut over it: their lowest tenth of the distance (forty to six hundred blocks) takes
+            // the haze's colour and thins, so the band under them shows through. Also for the ash laid over fogged
+            // terrain (fillPast), which stands where the game draws no land either.
+            // Only the columns, not the current on the ground (on a flank a few hundred blocks off it stood as a pale
+            // see-through slab with a straight upright edge), and only past the game's own terrain by half as far
+            // again as its fog's end, by the distance across from the eye: the render distance itself was too near.
+            // From a quarter of footH over the ground to footH under it, where the foot goes on down (footDrop).
+            if (FarTerrain < 0.5 && (far0 >= 59.0 || at > far0) && !old(8)) {
+                float footH = clamp(0.10 * at * UnitBlocks, 40.0, 600.0);
+                float acrossB = length(p.xz - Eye.xz) * UnitBlocks;
+                float footFog = (1.0 - lowWeight) * smoothstep(farFrom, farTo, acrossB)
+                        * smoothstep(-0.25 * footH, footH, (groundY - p.y) * UnitBlocks);
+                c = mix(c, haze, 0.9 * footFog);
+                seenShare *= 1.0 - 0.5 * footFog;
+            }
+            // Near the eye, inside the ash, a clear space: the nearest blocks show through, little past thirty, nothing
+            // past fifty. As thick as anywhere, the eye in the current saw one flat colour; with the space half as
+            // deep, the ground under the eye was hardly to be made out.
+            float sigmaScale = mix(1.0, mix(0.12, 1.0, smoothstep(12.0, 80.0, at * UnitBlocks)), eyeInside);
+            float alpha = (1.0 - exp(-d * SIGMA * sigmaScale * seg)) * seenShare;
+            // What the haze on the land hides of it is left out of the picture, not coloured: what is drawn behind
+            // there, the fogged land, the sky at the horizon or a shader pack's own, is the haze's true colour.
+            float gone = (1.0 - eyeInside) * footHaze(p, p.y - min(groundY, hazeCap));
+            colour += c * alpha * transmittance * (1.0 - gone);
+            hazed += alpha * transmittance * gone;
             transmittance *= 1.0 - alpha;
-            if (transmittance < 0.02) break;
+            // Done once all but a twenty-fifth of what lies behind is hidden: on ash the rest is not seen (the old
+            // fiftieth: 1024). From inside the ash at a tenth: the ash all round is one shade there, and the tenth of
+            // the land behind that shows is welcome.
+            float least = inAsh ? 0.1 : 0.04;
+            if (old(1024)) least = 0.02;
+            // And in them the march stops with a tenth of the light left, as from inside the ash.
+            if (cheap) least = 0.1;
+            if (transmittance < least) break;
         }
         t += stride;
     }
@@ -1151,13 +1989,19 @@ void main() {
     vec3 toVent = vec3(0.0, 0.15 - VentDrop, 0.0) - Eye;
     float along = dot(toVent, ray);
     float off = length(cross(normalize(toVent + vec3(0.00001)), ray));
-    float glare = along > 0.0 && along < far
+    float glare = along > near0 && along < far
             ? Clock.z * (0.9 * exp(-off * off * 120.0) + 0.45 * exp(-off * off * 15.0)) : 0.0;
     float white = Clock.z * Clock.z * (1.0 - smoothstep(3.0, 14.0, length(Eye))) * 0.95;
+    // The white-out a blink and no more: at most six tenths, gone three tenths of a second after the blast. Along the
+    // flash's own tail it washed the whole world to beige paper for a second and more. Kept with the old view from
+    // inside the ash (16) too.
+    white = min(white, 0.6) * (1.0 - smoothstep(0.15, 0.3, Clock.y));
+    // The white-out lies over the whole view once, from the late pass: not again behind the glass.
+    if (Pass == 5) white = 0.0;
     // Away from daylight the air round the vent's foot glows with the fire: a red haze over it, wide and low.
-    float dark = 1.0 - sat(dot(SunColor, vec3(0.33)) * 1.6);
+    float dark = LightState.x;
 
-    if (along > 0.0 && along < far + GlowSlack && Clock.w > 0.0) {
+    if (along > near0 && along < far + GlowSlack && Clock.w > 0.0) {
         vec3 foot = vec3(0.0, 0.03 - VentDrop, 0.0) - Eye;
         float offFoot = length(cross(normalize(foot + vec3(0.00001)), ray));
         float near = 1.0 / (1.0 + length(foot) * 0.25);
@@ -1167,7 +2011,7 @@ void main() {
         transmittance *= 1.0 - 0.5 * sat(core);
     }
     float over = sat(max(glare, white));
-    float alpha = 1.0 - transmittance;
+    float alpha = 1.0 - transmittance - hazed;
     colour = mix(colour, vec3(1.0, 0.95, 0.86), over);
     alpha = mix(alpha, 1.0, over);
     // Into the half-size target, colour already multiplied by opacity.

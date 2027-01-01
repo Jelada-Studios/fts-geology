@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
@@ -12,6 +13,9 @@ import com.jeladastudios.ftsgeology.tectonics.GeothermalSuitability;
 import com.jeladastudios.ftsgeology.tectonics.ThermalBiomes;
 import com.jeladastudios.ftsgeology.util.SeedHash;
 import com.jeladastudios.ftsgeology.util.ValueNoise;
+import com.jeladastudios.ftsgeology.worldgen.relief.Simplex;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
+import com.jeladastudios.ftsgeology.worldgen.relief.ThermalFields;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -90,7 +94,7 @@ public final class GeothermalBasin {
         int[] ground = new int[256];
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
-                ground[dx * 16 + dz] = TerrainProbe.groundY(level, x0 + dx, z0 + dz);
+                ground[dx * 16 + dz] = StepClear.bareY(level, x0 + dx, z0 + dz);
             }
         }
 
@@ -98,6 +102,9 @@ public final class GeothermalBasin {
         // Not on a named mountain's own body or its snow (round 186, see NamedMountain): its valleys keep their basins.
         NamedMountain mountain = NamedMountain.near(mx, mz);
         boolean craters = !ExplosionCraters.touching(model, x0, z0, x0 + 15, z0 + 15).isEmpty();
+        // Which of the chunk's columns the basin reached and which it laid (HOT_SLOPES), for the trunks left standing
+        // on soil among the deposit; the chunk's own columns only, so the answer is the same whichever chunk comes first.
+        byte[] state = hotSlopes() ? new byte[256] : null;
         int painted = 0;
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
@@ -117,10 +124,12 @@ public final class GeothermalBasin {
                 }
                 if (s <= FLOOR_MIN) continue;
                 // Acid ground (ACID_GROUND): its own dice, so the rest of the floor rolls as it did; laid whole, no thinning.
+                if (state != null) state[dx * 16 + dz] = OPEN;
                 if (s >= ACID_DEPTH && acid(model, x, z) && isFloor(ground, dx, dz) && volcanoClearance(model, x, z) >= 1.0) {
                     if (paintAcid(level, x, z, ground[dx * 16 + dz])) {
                         painted++;
                         CHUNKS[3].increment();
+                        if (state != null) state[dx * 16 + dz] = LAID_HERE;
                     }
                     continue;
                 }
@@ -131,11 +140,28 @@ public final class GeothermalBasin {
                 // And out along a large volcano's circle, so the floor does not end on a chunk edge there.
                 keep *= volcanoClearance(model, x, z);
                 if (keep < 1.0 && rng.nextDouble() > keep) continue;
-                if (!isFloor(ground, dx, dz)) continue;
+                if (!isFloor(ground, dx, dz)) {
+                    // Too steep for the floor: a slope's own ground (HOT_SLOPES).
+                    if (state != null && paintSlope(level, x, z, ground[dx * 16 + dz], rng)) {
+                        painted++;
+                        state[dx * 16 + dz] = LAID_HERE;
+                    }
+                    continue;
+                }
                 if (paint(level, x, z, ground[dx * 16 + dz], s, rng)) {
                     painted++;
                     if (crack) RIFT[6].increment();
                     else CHUNKS[3].increment();
+                    if (state != null) state[dx * 16 + dz] = LAID_HERE;
+                }
+            }
+        }
+        // A trunk the dice or the water left on its soil, with the deposit all round it, dies with the rest (HOT_SLOPES).
+        if (state != null && DeadTrees.on()) {
+            for (int dx = 0; dx < 16; dx++) {
+                for (int dz = 0; dz < 16; dz++) {
+                    if (state[dx * 16 + dz] != OPEN || !surrounded(state, dx, dz)) continue;
+                    if (crustUnderTrunk(level, x0 + dx, z0 + dz, ground[dx * 16 + dz])) painted++;
                 }
             }
         }
@@ -188,13 +214,20 @@ public final class GeothermalBasin {
         return hit > FLOOR_MIN || yellowstone(level, x, z) > FLOOR_MIN;
     }
 
+    /** Whether the ground here is hot enough for a basin to bare it and crust it over: no wood grows on it. */
+    public static boolean hot(ServerLevel level, int x, int z) {
+        return basin(level, x, z) > FLOOR_MIN || onFloor(level, x, z);
+    }
+
     /**
      * How far onto a basin's floor a place is, 0 to 1, for the springs a floor is crowded with. Beside a relief rift's
      * crack (RIFT_FIELDS) by the heat the springs are sited by, full out to some twenty-four blocks: by the basin's
      * depth there were a third as many springs along it once the heat was made to fall off from the crack.
      */
     public static double springFloor(ServerLevel level, int x, int z) {
-        double depth = riftFields() ? Math.max(besidesRift(level, x, z),
+        // With THERMAL_FIELDS a floor is a field's, beside a crack as elsewhere: the springs between them stand alone.
+        double depth = ThermalFields.on(x, z) ? Math.max(besidesRift(level, x, z),
+                com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.fieldHeat(x, z)) : riftFields() ? Math.max(besidesRift(level, x, z),
                 com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.springHeat(x, z)) : basin(level, x, z);
         // Yellowstone's geyser basins.
         depth = Math.max(depth, yellowstone(level, x, z));
@@ -219,6 +252,7 @@ public final class GeothermalBasin {
             new com.jeladastudios.ftsgeology.util.ColumnCache<>(14);
 
     public static void clear() {
+        ThermalFields.clear();
         BASIN_CACHE.clear();
         BESIDES_CACHE.clear();
     }
@@ -227,6 +261,10 @@ public final class GeothermalBasin {
         double p = ThermalBiomes.strength(level, x, z);
         if (p >= 0.8) return p;          // Terralith's Yellowstone and friends, free of charge
 
+        // The geothermal fields (THERMAL_FIELDS): over an arc or a ridge as over a plume, and on a rift's crack.
+        if (ThermalFields.on(x, z)) {
+            return Math.max(ThermalFields.depth(x, z), Math.max(crackHeat(x, z), yellowstone(level, x, z)));
+        }
         double plume = HotspotMap.sample(level, x, z).strength() <= PLUME_THRESHOLD
                 ? 0.0
                 : HotspotMap.basinStrength(level, x, z);
@@ -325,7 +363,9 @@ public final class GeothermalBasin {
         if (riftFields() && crackHeat(x, z) >= heat) return true;
         double plume = HotspotMap.sample(level, x, z).strength() <= PLUME_THRESHOLD ? 0.0 : HotspotMap.basinStrength(level, x, z);
         if (plume >= ExplosionCraters.PLUME_DEPTH) return true;
-        if (!(riftFields() && com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(x, z) >= 0)
+        if (ThermalFields.on(x, z)) {
+            if (ThermalFields.depth(x, z) >= ExplosionCraters.PLUME_DEPTH) return true;
+        } else if (!(riftFields() && com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(x, z) >= 0)
                 && boundary(level, x, z) >= ExplosionCraters.PLUME_DEPTH) return true;
         return !fast && ThermalBiomes.strength(level, x, z) >= ExplosionCraters.PLUME_DEPTH;
     }
@@ -349,6 +389,7 @@ public final class GeothermalBasin {
     private static double besidesRift(ServerLevel level, int x, int z) {
         double p = ThermalBiomes.strength(level, x, z);
         if (p >= 0.8) return p;
+        if (ThermalFields.on(x, z)) return ThermalFields.depth(x, z);
         double plume = HotspotMap.sample(level, x, z).strength() <= PLUME_THRESHOLD ? 0.0 : HotspotMap.basinStrength(level, x, z);
         double axis = com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.axisHeat(x, z);
         return Math.max(plume, axis >= 0 ? 0.0 : boundary(level, x, z));
@@ -376,11 +417,7 @@ public final class GeothermalBasin {
             }
             return false;
         }
-        // Patches, not a sprinkle: two scales of noise, spread out even over 0 to 1 (bunched round the middle, a heat of
-        // 0.45 covered a third of the ground instead of the half meant), so the share covered goes with the heat.
-        double n = 0.65 * ValueNoise.noise(x + 911, z - 377, 9.0) + 0.35 * ValueNoise.noise(x - 1713, z + 5021, 3.0);
-        double cover = 1.0 / (1.0 + Math.exp(-n / 0.17));
-        if (!over(Math.min(1.0, COVER * heat) - cover, 0.0, 0.04, rng)) {
+        if (!riftCover(x, z, heat, rng)) {
             RIFT[1].increment();
             return false;
         }
@@ -406,19 +443,48 @@ public final class GeothermalBasin {
         if (here.is(ModBlocks.VOLCANIC_BLACK_SAND.get()) || level.getBlockState(at.above()).is(ModBlocks.VOLCANIC_ASH.get())) return false;
         RIFT[5].decrement();
         RIFT[3].increment();
-        TerrainProbe.clearGroundCover(level, x, g, z, 2);
-        double flat = ValueNoise.noise(x, z, 34.0);
-        double wet = ValueNoise.noise(x + 4096, z - 4096, 19.0);
+        StepClear.cover(level, x, g, z, 2);
+        Block b = riftBlock(model, x, z, heat, rng);
+        // A tree on the white flat dies (DEAD_TREES): the deposit under its trunk, not the flat's gravel or calcite.
+        if (RIFT_WHITE.get()[0] && DeadTrees.on() && !DeadTrees.killsTree(b.defaultBlockState())
+                && level.getBlockState(at.above()).is(net.minecraft.tags.BlockTags.LOGS)) b = deposit(model, x, z);
+        if (b == ModBlocks.SINTER.get() || b == ModBlocks.TRAVERTINE.get() || b == Blocks.CALCITE) LAID[0].increment();
+        else if (b == Blocks.MUD || b == ModBlocks.MUD_POT.get()) LAID[1].increment();
+        else if (b == ModBlocks.SINTER_CRUST.get()) LAID[3].increment();
+        else if (b == ModBlocks.MICROBIAL_MAT_BROWN.get() || b == ModBlocks.MICROBIAL_MAT_YELLOW.get()
+                || b == ModBlocks.MICROBIAL_MAT_ORANGE.get() || b == ModBlocks.MICROBIAL_MAT_GREEN.get()) LAID[2].increment();
+        else LAID[4].increment();
+        level.setBlock(at, TfcCompat.translate(level, at, b.defaultBlockState()), FLAGS);
+        return true;
+    }
+
+    /**
+     * Whether a column beside a crack is altered ground. Patches, not a sprinkle: two scales of noise, spread out even over
+     * 0 to 1 (bunched round the middle, a heat of 0.45 covered a third of the ground instead of the half meant), so the
+     * share covered goes with the heat.
+     */
+    private static boolean riftCover(int x, int z, double heat, RandomSource rng) {
+        double n = 0.65 * ValueNoise.noise(x + 911, z - 377, 9.0) + 0.35 * ValueNoise.noise(x - 1713, z + 5021, 3.0);
+        double cover = 1.0 / (1.0 + Math.exp(-n / 0.17));
+        return over(Math.min(1.0, COVER * heat) - cover, 0.0, 0.04, rng);
+    }
+
+    /** Whether the last {@link #riftBlock} on this thread was of the white flat. */
+    private static final ThreadLocal<boolean[]> RIFT_WHITE = ThreadLocal.withInitial(() -> new boolean[1]);
+
+    /** The block of an altered column beside a crack, by its heat (see {@link #paintRift}). */
+    private static Block riftBlock(ServerLevel model, int x, int z, double heat, RandomSource rng) {
+        double flat = flatPatch(x, z);
+        double wet = wetPatch(x, z);
         // Every kind of ground by its own field, a patch of each, the edges frayed a little: picked column by column the
         // bleached ground was a speckle of four blocks, and the mats one orange blot to a patch.
         double mat = ValueNoise.noise(x + 2222, z + 3333, 5.0);
         double kind = ValueNoise.noise(x - 777, z + 999, 12.0) + 0.06 * (rng.nextDouble() - 0.5);
         Block b;
-        if (heat > WHITE_HEAT && over(flat, 0.2, 0.15, rng)) {
+        boolean white = heat > WHITE_HEAT && over(flat, 0.2, 0.15, rng);
+        RIFT_WHITE.get()[0] = white;
+        if (white) {
             b = flatBlock(model, x, z, rng);
-            // A tree on the white flat dies (DEAD_TREES): the deposit under its trunk, not the flat's gravel or calcite.
-            if (DeadTrees.on() && !DeadTrees.killsTree(b.defaultBlockState())
-                    && level.getBlockState(at.above()).is(net.minecraft.tags.BlockTags.LOGS)) b = deposit(model, x, z);
         } else if (heat > 0.55 && over(wet, 0.6, 0.15, rng)) {
             b = rng.nextInt(7) == 0 ? ModBlocks.MUD_POT.get() : Blocks.MUD;
         } else if (heat > MAT_HEAT && over(mat, 0.42, 0.08, rng)) {
@@ -436,14 +502,7 @@ public final class GeothermalBasin {
         } else {
             b = Blocks.TUFF;
         }
-        if (b == ModBlocks.SINTER.get() || b == ModBlocks.TRAVERTINE.get() || b == Blocks.CALCITE) LAID[0].increment();
-        else if (b == Blocks.MUD || b == ModBlocks.MUD_POT.get()) LAID[1].increment();
-        else if (b == ModBlocks.SINTER_CRUST.get()) LAID[3].increment();
-        else if (b == ModBlocks.MICROBIAL_MAT_BROWN.get() || b == ModBlocks.MICROBIAL_MAT_YELLOW.get()
-                || b == ModBlocks.MICROBIAL_MAT_ORANGE.get() || b == ModBlocks.MICROBIAL_MAT_GREEN.get()) LAID[2].increment();
-        else LAID[4].increment();
-        level.setBlock(at, TfcCompat.translate(level, at, b.defaultBlockState()), FLAGS);
-        return true;
+        return b;
     }
 
     /** Flat ground: no neighbour more than a block up or down, so a fault's step or a slope is left as it is. */
@@ -475,6 +534,105 @@ public final class GeothermalBasin {
         return true;
     }
 
+    // === Slopes (HOT_SLOPES) ===============================================
+
+    /** A column's part in the basin, for {@link #surrounded}: outside it, reached but not laid, laid. */
+    static final byte OUTSIDE = 0, OPEN = 1, LAID_HERE = 2;
+
+    /** How far round a trunk the deposit is looked for, blocks, within the trunk's own chunk. */
+    static final int SURROUND = 2;
+
+    /** Slope columns laid, trunks given crust for the deposit round them. */
+    private static final java.util.concurrent.atomic.LongAdder[] SLOPES = {new java.util.concurrent.atomic.LongAdder(),
+            new java.util.concurrent.atomic.LongAdder()};
+
+    /** Whether the world's basins lay their slopes too (HOT_SLOPES). */
+    private static boolean hotSlopes() {
+        return com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.HOT_SLOPES);
+    }
+
+    /**
+     * Whether a column has the deposit all round it: of its chunk's columns within {@link #SURROUND} blocks, at least
+     * three, and at least three in eight, were laid: a strip of grass three wide between laid ground is reached.
+     * Columns in the next chunk are not asked, so a trunk on the chunk's edge is judged by the side it has; a column
+     * outside the basin counts as not laid.
+     */
+    static boolean surrounded(byte[] state, int dx, int dz) {
+        int seen = 0, laid = 0;
+        for (int ox = -SURROUND; ox <= SURROUND; ox++) {
+            for (int oz = -SURROUND; oz <= SURROUND; oz++) {
+                if (ox == 0 && oz == 0) continue;
+                int nx = dx + ox, nz = dz + oz;
+                if (nx < 0 || nx > 15 || nz < 0 || nz > 15) continue;
+                seen++;
+                if (state[nx * 16 + nz] == LAID_HERE) laid++;
+            }
+        }
+        return laid >= 3 && laid * 8 >= seen * 3;
+    }
+
+    /**
+     * One column too steep for the floor: a bank, a slope's break, a ridge's crest. The steam and the hot soil kill
+     * what grows there too, but the white flat and the mats belong to standing water, so the slope gets crust, coarse
+     * dirt and gravel, and only where it was soil: a bare rock step stays rock. A trunk's foot is always crust, so the
+     * tree dies with the rest (DeadTrees).
+     *
+     * @return true if anything was written
+     */
+    private static boolean paintSlope(WorldGenLevel level, int x, int z, int g, RandomSource rng) {
+        BlockPos at = new BlockPos(x, g, z);
+        BlockState here = slopeGround(level, x, z, g, at);
+        if (here == null) return false;
+        boolean trunk = DeadTrees.on() && level.getBlockState(at.above()).is(net.minecraft.tags.BlockTags.LOGS);
+        if (!trunk && !here.is(net.minecraft.tags.BlockTags.DIRT)) return false;
+        boolean bare = com.jeladastudios.ftsgeology.tectonics.ThermalBiomes.isCaldera(level.getLevel(), x, z);
+        int kind = slopeKind(rng.nextInt(10), bare, trunk);
+        Block b = kind == CRUST ? ModBlocks.SINTER_CRUST.get() : kind == DIRT ? Blocks.COARSE_DIRT : Blocks.GRAVEL;
+        // Gravel only on something that holds it.
+        if (b == Blocks.GRAVEL && level.getBlockState(at.below()).isAir()) b = ModBlocks.SINTER_CRUST.get();
+        StepClear.cover(level, x, g, z, 2);
+        level.setBlock(at, TfcCompat.translate(level, at, b.defaultBlockState()), FLAGS);
+        SLOPES[0].increment();
+        return true;
+    }
+
+    /** The slope's palette: sinter crust, coarse dirt, gravel. */
+    static final int CRUST = 0, DIRT = 1, GRAVEL = 2;
+
+    /**
+     * The slope's block by a roll of 0 to 9: crust four in ten, coarse dirt three (gravel on a caldera's bare floor),
+     * gravel three; a trunk's foot is crust.
+     */
+    static int slopeKind(int roll, boolean bare, boolean trunk) {
+        if (trunk || roll < 4) return CRUST;
+        if (roll < 7) return bare ? GRAVEL : DIRT;
+        return GRAVEL;
+    }
+
+    /** A trunk's foot left on soil among the deposit, turned to crust; true if it was. */
+    private static boolean crustUnderTrunk(WorldGenLevel level, int x, int z, int g) {
+        BlockPos at = new BlockPos(x, g, z);
+        if (!level.getBlockState(at.above()).is(net.minecraft.tags.BlockTags.LOGS)) return false;
+        BlockState here = slopeGround(level, x, z, g, at);
+        if (here == null || DeadTrees.killsTree(here)) return false;
+        level.setBlock(at, TfcCompat.translate(level, at, ModBlocks.SINTER_CRUST.get().defaultBlockState()), FLAGS);
+        SLOPES[1].increment();
+        return true;
+    }
+
+    /** The ground block of a column the slope rules may lay, or null where {@link #paint} would refuse it too. */
+    private static BlockState slopeGround(WorldGenLevel level, int x, int z, int g, BlockPos at) {
+        if (g == Integer.MIN_VALUE) return null;
+        if (level instanceof ServerLevel live && QuakeQuiet.isQuiet(live, x, z)) return null;
+        if (g <= level.getSeaLevel()) return null;
+        if (TerrainProbe.hasFluidAbove(level, x, z)) return null;
+        BlockState here = level.getBlockState(at);
+        if (here.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(here)) return null;
+        if (HotSpringShape.isCrust(here) || isBasinFloor(here) || HotspotSigns.volcanic(here)) return null;
+        return here;
+    }
+
     /**
      * One column of basin floor.
      *
@@ -495,10 +653,10 @@ public final class GeothermalBasin {
         if (HotspotSigns.volcanic(here)) return false;              // a volcano's own rock
 
         // Patches, not a sprinkle: two slow noise fields give sinter flats, crusted ground and wet hollows.
-        double flat = ValueNoise.noise(x, z, 34.0);
-        double wet = ValueNoise.noise(x + 4096, z - 4096, 19.0);
+        double flat = flatPatch(x, z);
+        double wet = wetPatch(x, z);
 
-        TerrainProbe.clearGroundCover(level, x, g, z, 2);
+        StepClear.cover(level, x, g, z, 2);
         // A caldera's floor gets no soil of the mod's: its wet hollows are crusted, not mud.
         boolean bare = com.jeladastudios.ftsgeology.tectonics.ThermalBiomes.isCaldera(level.getLevel(), x, z);
 
@@ -506,10 +664,7 @@ public final class GeothermalBasin {
         // calcite or mud a living tree can stand on, so the surface pass finds it (DeadTrees).
         boolean trunk = DeadTrees.on() && level.getBlockState(at.above()).is(net.minecraft.tags.BlockTags.LOGS);
         if (over(wet, 0.52, 0.20, rng) && s > 0.45) {
-            // A mud flat: mud pots among vanilla mud, not one block stamped over and over.
-            BlockState mud = rng.nextInt(7) == 0
-                    ? ModBlocks.MUD_POT.get().defaultBlockState()
-                    : bare ? ModBlocks.SINTER_CRUST.get().defaultBlockState() : Blocks.MUD.defaultBlockState();
+            BlockState mud = mudBlock(bare, rng).defaultBlockState();
             if (trunk && !DeadTrees.killsTree(mud)) mud = ModBlocks.SINTER_CRUST.get().defaultBlockState();
             level.setBlock(at, TfcCompat.translate(level, at, mud), FLAGS);
             if (rng.nextInt(440) == 0) HotspotSigns.chimney(level, at, rng);
@@ -525,14 +680,99 @@ public final class GeothermalBasin {
             return true;
         }
 
-        // Between the flats, ground the runoff has poisoned - the same palette the halo round a
-        // single spring already uses, so the two meet without a seam.
-        Block b = rng.nextInt(3) == 0 ? ModBlocks.SINTER_CRUST.get() : HotSpringSites.haloBlock(rng, bare);
-        // Over limestone the crust between the flats is travertine's, not sinter's (BASIN_DEPOSIT).
-        if (b == ModBlocks.SINTER.get() && basinDeposit() && ThermalDeposit.travertine(level.getLevel(), x, z)) b = ModBlocks.TRAVERTINE.get();
+        Block b = betweenBlock(level.getLevel(), x, z, bare, rng);
         if (trunk && !DeadTrees.killsTree(b.defaultBlockState())) b = ModBlocks.SINTER_CRUST.get();
         level.setBlock(at, TfcCompat.translate(level, at, b.defaultBlockState()), FLAGS);
         return true;
+    }
+
+    /** A mud flat's block: mud pots among vanilla mud, not one block stamped over and over. */
+    private static Block mudBlock(boolean bare, RandomSource rng) {
+        return rng.nextInt(7) == 0 ? ModBlocks.MUD_POT.get() : bare ? ModBlocks.SINTER_CRUST.get() : Blocks.MUD;
+    }
+
+    /**
+     * Between the flats, ground the runoff has poisoned: the same palette the halo round a single spring already uses, so
+     * the two meet without a seam. Over limestone the crust there is travertine's, not sinter's (BASIN_DEPOSIT).
+     */
+    private static Block betweenBlock(ServerLevel level, int x, int z, boolean bare, RandomSource rng) {
+        Block b = rng.nextInt(3) == 0 ? ModBlocks.SINTER_CRUST.get() : HotSpringSites.haloBlock(rng, bare);
+        return b == ModBlocks.SINTER.get() && basinDeposit() && ThermalDeposit.travertine(level, x, z) ? ModBlocks.TRAVERTINE.get() : b;
+    }
+
+    // === The far view ========================================================
+
+    /** How much the ground climbs in a block before the far view takes it for a slope, not a floor (see {@link #MAX_STEP}). */
+    private static final double MAP_STEEP = 2.0;
+
+    /**
+     * Whether a box may hold any of a basin's floor, for the far view's tile ({@link #mapFloor}): in a world with
+     * geothermal fields (THERMAL_FIELDS) only where one of them or a rift's crack is near; in one without, always.
+     */
+    public static boolean mapNear(int x0, int z0, int x1, int z1) {
+        if (!GeyserConfig.HOTSPOTS_ENABLED.get()) return false;
+        if (!ThermalFields.on() || ThermalFields.near(x0, z0, x1, z1)) return true;
+        double half = Math.max(x1 - x0, z1 - z0) * 0.75;
+        return com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.stripDistance((x0 + x1) >> 1, (z0 + z1) >> 1, half + 64.0) >= 0;
+    }
+
+    /**
+     * What a basin's floor shows at a column, for the far view, or null where the chunks lay none there: the same depth
+     * between the same corners, the same dice and the same choice of block as {@link #generate} makes, so the far view and
+     * the chunk agree column by column but for what only the blocks know (a pool, a trunk, a step in the ground). Read off
+     * the map alone, no block asked. Yellowstone's basins are left to the far view as it had them.
+     *
+     * @param climb how much the ground climbs here, blocks to a block
+     */
+    public static Block mapFloor(ServerLevel level, int x, int z, double climb) {
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.climateWeight(x, z) > 0.0) return null;
+        double rh = riftFields() ? crackHeat(x, z) : 0.0;
+        // Nothing of the four corners' heat near here: the corners themselves are not asked.
+        if (rh <= 0.0 && mapHeat(level, x, z) <= FLOOR_MIN * 0.5) return null;
+        int x0 = x & ~15, z0 = z & ~15;
+        boolean crack = riftFields() && (rh > 0 || crackHeat(x0, z0) > 0 || crackHeat(x0 + 16, z0) > 0
+                || crackHeat(x0, z0 + 16) > 0 || crackHeat(x0 + 16, z0 + 16) > 0);
+        double u = (x - x0) / 16.0, v = (z - z0) / 16.0;
+        double s = Mth.lerp(v, Mth.lerp(u, corner(level, x0, z0, crack), corner(level, x0 + 16, z0, crack)),
+                Mth.lerp(u, corner(level, x0, z0 + 16, crack), corner(level, x0 + 16, z0 + 16, crack)));
+        RandomSource rng = RandomSource.create(SeedHash.columnSeed(level.getSeed() ^ SALT, x, z));
+        if (crack && rh > s) {
+            if (climb > 1.0) return null;
+            if (rh >= ACID_HEAT && acid(level, x, z)) return bodyClearance(level, x, z) < 1.0 ? null : mapAcid(level, x, z);
+            if (rh < 0.06 || !riftCover(x, z, rh, rng) || rng.nextDouble() > bodyClearance(level, x, z)) return null;
+            return riftBlock(level, x, z, rh, rng);
+        }
+        if (s <= FLOOR_MIN) return null;
+        if (s >= ACID_DEPTH && climb <= MAP_STEEP && acid(level, x, z) && volcanoClearance(level, x, z) >= 1.0) return mapAcid(level, x, z);
+        double keep = (s - FLOOR_MIN) / (FLOOR_FULL - FLOOR_MIN) * volcanoClearance(level, x, z);
+        if (keep < 1.0 && rng.nextDouble() > keep) return null;
+        if (climb > MAP_STEEP) {
+            if (!hotSlopes()) return null;
+            int kind = slopeKind(rng.nextInt(10), false, false);
+            return kind == CRUST ? ModBlocks.SINTER_CRUST.get() : kind == DIRT ? Blocks.COARSE_DIRT : Blocks.GRAVEL;
+        }
+        if (over(wetPatch(x, z), 0.52, 0.20, rng) && s > 0.45) return mudBlock(false, rng);
+        if (over(flatPatch(x, z), 0.12, 0.22, rng)) return flatBlock(level, x, z, rng);
+        return betweenBlock(level, x, z, false, rng);
+    }
+
+    /** The most heat a basin near a column can have, cheaply: the fields' depth, or before them the ground's own heat. */
+    private static double mapHeat(ServerLevel level, int x, int z) {
+        if (ThermalFields.on(x, z)) return ThermalFields.near(x - 16, z - 16, x + 16, z + 16) ? 1.0 : 0.0;
+        double heat = boundary(level, x, z);
+        return HotspotMap.plumeStrength(level, x, z) > PLUME_THRESHOLD * 0.5 ? 1.0 : heat;
+    }
+
+    private static double corner(ServerLevel level, int x, int z, boolean crack) {
+        return crack ? besidesRift(level, x, z) : basin(level, x, z);
+    }
+
+    /** The acid ground's block for the far view, by {@link #paintAcid}'s own dice; a vent shows its sulfur. */
+    private static Block mapAcid(ServerLevel level, int x, int z) {
+        double vent = ventDistance(level.getSeed(), x, z);
+        Block b = vent < 0.5 ? ModBlocks.NATIVE_SULFUR.get()
+                : acidBlock(x, z, vent, RandomSource.create(SeedHash.columnSeed(level.getSeed() ^ ACID_SALT, x, z)));
+        return b == ModBlocks.NATIVE_SULFUR.get() && OreFilter.disabled(b) ? bleached(x, z, 0.0) : b;
     }
 
     /** The bare deposit of a place's water: travertine over limestone and marble, sinter elsewhere. */
@@ -595,8 +835,9 @@ public final class GeothermalBasin {
             new java.util.concurrent.atomic.LongAdder(), new java.util.concurrent.atomic.LongAdder()};
 
     public static String acidSummary() {
-        return String.format(java.util.Locale.ROOT, "acid ground: %d bleached, %d sulfur, %d mud, %d mud pots, %d vents, %d trunks on clay",
-                ACID[0].sum(), ACID[1].sum(), ACID[2].sum(), ACID[3].sum(), ACID[4].sum(), ACID[5].sum());
+        return String.format(java.util.Locale.ROOT, "acid ground: %d bleached, %d sulfur, %d mud, %d mud pots, %d vents, %d trunks on clay;"
+                        + " hot slopes: %d columns, %d trunks among the deposit",
+                ACID[0].sum(), ACID[1].sum(), ACID[2].sum(), ACID[3].sum(), ACID[4].sum(), ACID[5].sum(), SLOPES[0].sum(), SLOPES[1].sum());
     }
 
     /** Whether the world lays acid ground in its silica basins (ACID_GROUND). */
@@ -619,8 +860,23 @@ public final class GeothermalBasin {
         return false;
     }
 
+    /**
+     * The slow field a basin's sinter flats lie in where it is high, -1 to 1. In the geothermal fields (THERMAL_FIELDS) it
+     * is simplex noise of the same spread: the older lattice noise drew its patches with square corners along x and z,
+     * plain to see from above.
+     */
+    private static double flatPatch(int x, int z) {
+        return ThermalFields.on(x, z) ? Simplex.fbm(0x41F1A7L, x, z, 64.0, 2, 0.4) : ValueNoise.noise(x, z, 34.0);
+    }
+
+    /** The same for its wet hollows. */
+    private static double wetPatch(int x, int z) {
+        return ThermalFields.on(x, z) ? Simplex.fbm(0x3E7A11L, x, z, 36.0, 2, 0.4) : ValueNoise.noise(x + 4096, z - 4096, 19.0);
+    }
+
     /** The slow field, -1 to 1, a basin's acid part lying where it is high. */
     static double acidField(int x, int z) {
+        if (ThermalFields.on(x, z)) return Simplex.fbm(0xAC1DL, x, z, 104.0, 3, 0.4);
         return 0.75 * ValueNoise.noise(x + 6131, z - 2903, 56.0) + 0.25 * ValueNoise.noise(x - 911, z + 3373, 13.0);
     }
 
@@ -673,7 +929,7 @@ public final class GeothermalBasin {
         if (here.is(ModBlocks.VOLCANIC_BLACK_SAND.get()) || level.getBlockState(at.above()).is(ModBlocks.VOLCANIC_ASH.get())) return false;
         RandomSource rng = RandomSource.create(SeedHash.columnSeed(level.getSeed() ^ ACID_SALT, x, z));
         boolean trunk = level.getBlockState(at.above()).is(net.minecraft.tags.BlockTags.LOGS);
-        TerrainProbe.clearGroundCover(level, x, g, z, 2);
+        StepClear.cover(level, x, g, z, 2);
         double vent = ventDistance(level.getSeed(), x, z);
         Block b;
         if (trunk) {
@@ -686,18 +942,12 @@ public final class GeothermalBasin {
                 return true;
             }
             b = ModBlocks.NATIVE_SULFUR.get();
-        } else if (vent <= 1.6 && rng.nextDouble() < 0.85 || vent <= 2.6 && rng.nextDouble() < 0.45) {
-            b = ModBlocks.NATIVE_SULFUR.get();
-        } else if (over(ValueNoise.noise(x + 4096, z - 4096, 19.0), 0.35, 0.18, rng)) {
-            b = rng.nextInt(3) == 0 ? ModBlocks.MUD_POT.get() : Blocks.MUD;
         } else {
-            double kind = ValueNoise.noise(x - 3517, z + 1291, 7.0) + 0.08 * (rng.nextDouble() - 0.5);
-            b = kind < -0.3 ? Blocks.CLAY : kind < 0.1 ? Blocks.CALCITE : kind < 0.45 ? Blocks.WHITE_TERRACOTTA : ModBlocks.SINTER_CRUST.get();
+            b = acidBlock(x, z, vent, rng);
         }
         if (b == ModBlocks.NATIVE_SULFUR.get() && OreFilter.disabled(b)) {
             // Sulfur turned off as an ore (disabledOres): the bleached ground round it instead, the dice left as they were.
-            double kind = ValueNoise.noise(x - 3517, z + 1291, 7.0);
-            b = kind < -0.3 ? Blocks.CLAY : kind < 0.1 ? Blocks.CALCITE : kind < 0.45 ? Blocks.WHITE_TERRACOTTA : ModBlocks.SINTER_CRUST.get();
+            b = bleached(x, z, 0.0);
         }
         if (b == ModBlocks.NATIVE_SULFUR.get()) ACID[1].increment();
         else if (b == Blocks.MUD) ACID[2].increment();
@@ -705,6 +955,134 @@ public final class GeothermalBasin {
         else if (b != Blocks.CLAY || !trunk) ACID[0].increment();
         level.setBlock(at, TfcCompat.translate(level, at, b.defaultBlockState()), FLAGS);
         return true;
+    }
+
+    /** How wide a patch of acid ground of its own is, blocks from its middle, and how far its edge wanders from that. */
+    static final int PATCH_RADIUS = 13, PATCH_WANDER = 5;
+
+    /** The most the ground may step down to a neighbour under such a patch: it lies on the gentle ground, not the banks. */
+    private static final int PATCH_STEP = 2;
+
+    private static final long PATCH_SALT = 0x5AC1D9A7C4L;
+
+    /**
+     * A patch of acid ground with a few small pools, where a hot field's only level ground lies high and dry ({@link
+     * GiantPools}): the water stands deep under it, mostly steam comes up, and what little water gathers at the top is made
+     * acid by it. The ground is {@link #paintAcid}'s own (vents, sulfur, mud pots, bleached soil), its pools a few blocks
+     * across, of mud or of shallow water. Laid by the surface pass from ground that is loaded all round.
+     *
+     * @return how many columns were laid
+     */
+    static int acidPatch(ServerLevel level, int x, int z) {
+        int box = PATCH_RADIUS + PATCH_WANDER, laid = 0;
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet warm = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        for (int dx = -box; dx <= box; dx++) {
+            for (int dz = -box; dz <= box; dz++) {
+                int px = x + dx, pz = z + dz;
+                double edge = PATCH_RADIUS + PATCH_WANDER * Simplex.fbm(level.getSeed() ^ PATCH_SALT, px, pz, 16.0, 2, 0.5);
+                if (dx * dx + dz * dz > edge * edge || com.jeladastudios.ftsgeology.hydrology.RiverNetwork.at(px, pz).within(2.0)) continue;
+                int g = StepClear.bareY(level, px, pz);
+                if (g == Integer.MIN_VALUE || stepsDown(level, px, pz, g, PATCH_STEP)) continue;
+                if (paintAcid(level, px, pz, g)) {
+                    laid++;
+                    warm.add(HotSpringShape.key(px, pz));
+                }
+            }
+        }
+        long h = SeedHash.hash(level.getSeed(), x, z, PATCH_SALT);
+        double turn = SeedHash.rand01(h) * Math.PI * 2;
+        for (int k = 0; k < 3; k++) {
+            double a = turn + k * Math.PI * 2 / 3;
+            patchPool(level, x + (int) Math.round(7 * Math.cos(a)), z + (int) Math.round(7 * Math.sin(a)), 2 + (int) (h >>> (8 + k) & 1), k == 0);
+            // Between the pools a vent each, whatever the acid ground's own dice gave: steam is most of what comes up here.
+            double b = a + Math.PI / 3;
+            patchVent(level, x + (int) Math.round(9 * Math.cos(b)), z + (int) Math.round(9 * Math.sin(b)), h + k);
+        }
+        DeadTrees.inBox(level, x - box, z - box, 2 * box + 1, 2 * box + 1, true);
+        SnowBelt.round(level, warm);
+        return laid;
+    }
+
+    /** Whether a column's top is dry land a patch may put a vent or its sulfur on: not water, not a vent, not a build. */
+    private static boolean patchGround(ServerLevel level, BlockPos top) {
+        BlockState here = level.getBlockState(top);
+        return here.getFluidState().isEmpty() && level.getFluidState(top.above()).isEmpty() && !here.is(Blocks.BEDROCK)
+                && !here.is(ModBlocks.STEAM_VENT.get()) && !HotspotSigns.volcanic(here) && !EruptionHandler.isPlayerPlaced(here);
+    }
+
+    /** One steam vent of a patch, its sulfur round it. */
+    private static void patchVent(ServerLevel level, int x, int z, long dice) {
+        int g = StepClear.bareY(level, x, z);
+        if (g == Integer.MIN_VALUE || g <= level.getSeaLevel()) return;
+        BlockPos at = new BlockPos(x, g, z);
+        if (!patchGround(level, at)) return;
+        if (!HotspotSigns.chimney(level, at, RandomSource.create(SeedHash.mix(dice)))) return;
+        for (int[] d : SIDES) {
+            BlockPos by = new BlockPos(x + d[0], StepClear.bareY(level, x + d[0], z + d[1]), z + d[1]);
+            if (by.getY() == g && patchGround(level, by) && !OreFilter.disabled(ModBlocks.NATIVE_SULFUR.get())) {
+                level.setBlock(by, ModBlocks.NATIVE_SULFUR.get().defaultBlockState(), FLAGS);
+            }
+        }
+    }
+
+    private static boolean stepsDown(ServerLevel level, int x, int z, int g, int most) {
+        for (int[] d : SIDES) {
+            int o = StepClear.bareY(level, x + d[0], z + d[1]);
+            if (o == Integer.MIN_VALUE || g - o > most) return true;
+        }
+        return false;
+    }
+
+    private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
+    /**
+     * One small pool of a patch, a block deep: of water over mud pots, or of mud. Only a column whose four neighbours stand
+     * as high is dug, so the pool is held by the ground round it; what lies next to it is crusted with sinter.
+     */
+    private static void patchPool(ServerLevel level, int x, int z, int r, boolean water) {
+        int w = StepClear.bareY(level, x, z);
+        if (w == Integer.MIN_VALUE || w <= level.getSeaLevel()) return;
+        // Which columns first, all of them: a column dug would read as a step to the next.
+        java.util.List<int[]> cells = new java.util.ArrayList<>();
+        for (int dx = -r - 1; dx <= r + 1; dx++) {
+            for (int dz = -r - 1; dz <= r + 1; dz++) {
+                int px = x + dx, pz = z + dz;
+                if (Math.hypot(dx, dz) > r + 1.2 || StepClear.bareY(level, px, pz) != w || stepsDown(level, px, pz, w, 0)) continue;
+                BlockPos at = new BlockPos(px, w, pz);
+                BlockState here = level.getBlockState(at);
+                if (here.is(ModBlocks.STEAM_VENT.get()) || here.is(Blocks.BEDROCK) || EruptionHandler.isPlayerPlaced(here)
+                        || TerrainProbe.hasFluidAbove(level, px, pz)) continue;
+                cells.add(new int[]{px, pz});
+            }
+        }
+        for (int[] c : cells) {
+            BlockPos at = new BlockPos(c[0], w, c[1]);
+            StepClear.cover(level, c[0], w, c[1], 2);
+            boolean pot = (SeedHash.columnSeed(level.getSeed() ^ PATCH_SALT, c[0], c[1]) >>> 17 & 3) == 0;
+            if (Math.hypot(c[0] - x, c[1] - z) > r + 0.2) {
+                level.setBlock(at, ModBlocks.SINTER_CRUST.get().defaultBlockState(), FLAGS);
+            } else if (water) {
+                level.setBlock(at.below(), (pot ? ModBlocks.MUD_POT.get() : Blocks.CLAY).defaultBlockState(), FLAGS);
+                level.setBlock(at, Blocks.WATER.defaultBlockState(), FLAGS);
+            } else {
+                level.setBlock(at, (pot ? ModBlocks.MUD_POT.get() : Blocks.MUD).defaultBlockState(), FLAGS);
+            }
+        }
+    }
+
+    /** The block of a column of acid ground off its vents' mouths: sulfur round a vent, mud in the hollows, else bleached. */
+    private static Block acidBlock(int x, int z, double vent, RandomSource rng) {
+        if (vent <= 1.6 && rng.nextDouble() < 0.85 || vent <= 2.6 && rng.nextDouble() < 0.45) return ModBlocks.NATIVE_SULFUR.get();
+        if (over(wetPatch(x, z), 0.35, 0.18, rng)) {
+            return rng.nextInt(3) == 0 ? ModBlocks.MUD_POT.get() : Blocks.MUD;
+        }
+        return bleached(x, z, 0.08 * (rng.nextDouble() - 0.5));
+    }
+
+    /** The bleached ground's block, in patches, their edges frayed by {@code fray}. */
+    private static Block bleached(int x, int z, double fray) {
+        double kind = ValueNoise.noise(x - 3517, z + 1291, 7.0) + fray;
+        return kind < -0.3 ? Blocks.CLAY : kind < 0.1 ? Blocks.CALCITE : kind < 0.45 ? Blocks.WHITE_TERRACOTTA : ModBlocks.SINTER_CRUST.get();
     }
 
     /** Anything this has already laid down, so a second pass cannot repaint its own work. */

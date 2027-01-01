@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,50 @@ class CalderaSightTest {
         // No cloud yet, or none left: everything in sight.
         assertEquals(1f, CalderaSight.throughCloud(0, 0, 3_000, 0, 800, -1_500, top, 1, umbrella, 0, 0, 0), 1e-6);
         assertEquals(1f, CalderaSight.throughCloud(0, 0, 3_000, 0, 800, -1_500, 0, 1, 0, 0, 0, 1), 1e-6);
+    }
+
+    @Test
+    void aPointBehindTheCloudIsToldFromOneInFrontOfIt() {
+        double top = 4_000, umbrella = 5_000;
+        CalderaSight.Column c = CalderaSight.Column.CALDERA;
+        // Behind the column and in the middle of it: behind. In front of it, beside it, or with no cloud: not.
+        assertEquals(1f, CalderaSight.behindCloud(0, 0, 3_000, 0, 800, -1_500, top, 1, 0, 0, 0, 1, null, 1_000, c), 1e-6);
+        assertEquals(1f, CalderaSight.behindCloud(0, 0, 3_000, 0, 800, 0, top, 1, 0, 0, 0, 1, null, 1_000, c), 1e-6);
+        assertEquals(0f, CalderaSight.behindCloud(0, 0, 3_000, 0, 400, 1_200, top, 1, 0, 0, 0, 1, null, 1_000, c), 1e-6);
+        assertEquals(0f, CalderaSight.behindCloud(0, 0, 3_000, 2_000, 600, -500, top, 1, 0, 0, 0, 1, null, 1_000, c), 1e-6);
+        assertEquals(0f, CalderaSight.behindCloud(0, 0, 3_000, 0, 800, -1_500, 0, 1, 0, 0, 0, 1, null, 1_000, c), 1e-6);
+        // Over the umbrella, seen from under it.
+        assertEquals(1f, CalderaSight.behindCloud(0, 0, 3_000, 500, 3_600, 0, top, 1, umbrella, 0, 0, 1, null, 1_000, c), 1e-6);
+        // Behind the ground current's front, low; high over it on this side of the vent, not.
+        CalderaSight.Current run = new CalderaSight.Current(1_000, 800, 1, 1, 0, (x, z) -> 0);
+        assertEquals(1f, CalderaSight.behindCloud(0, 50, 3_000, 900, 60, 0, 0, 1, 0, 0, 0, 1, run, 1_000, c), 1e-6);
+        assertEquals(0f, CalderaSight.behindCloud(0, 50, 3_000, 0, 1_500, 600, 0, 1, 0, 0, 0, 1, run, 1_000, c), 1e-6);
+        // It never lets through what the coarser test says is hidden behind the middle of the column.
+        for (double y = 0; y < 3_000; y += 100) {
+            float through = CalderaSight.throughCloud(0, 0, 3_000, 0, y, -1_500, top, 1, umbrella, 0, 0, 1);
+            float behind = CalderaSight.behindCloud(0, 0, 3_000, 0, y, -1_500, top, 1, umbrella, 0, 0, 1, null, 1_000, c);
+            assertTrue(1 - behind <= through + 1e-6f, "at " + y);
+        }
+    }
+
+    @Test
+    void theEyeIsInTheCloudToFiveBlocksOutsideItsSmoothShape() {
+        // A full column 4 km high and an umbrella 5 km across, no wind: 500 blocks up the column is 375 in radius.
+        double top = 4_000, umbrella = 5_000;
+        CalderaSight.Column c = CalderaSight.Column.CALDERA;
+        assertEquals(1f, CalderaSight.inCloud(0, 500, 0, top, 1, umbrella, 0, 0, 1, null, 1_000, c), 1e-6f);
+        // Five blocks outside it, still wholly in; fifteen out, partly; twenty-five out, not at all (its lobes, which
+        // the bombs' sight reads out to, not counted).
+        assertEquals(1f, CalderaSight.inCloud(380, 500, 0, top, 1, umbrella, 0, 0, 1, null, 1_000, c), 1e-6f);
+        float partly = CalderaSight.inCloud(390, 500, 0, top, 1, umbrella, 0, 0, 1, null, 1_000, c);
+        assertTrue(partly > 0.1f && partly < 0.5f, "partly " + partly);
+        assertEquals(0f, CalderaSight.inCloud(400, 500, 0, top, 1, umbrella, 0, 0, 1, null, 1_000, c), 1e-6f);
+        // In the umbrella, a kilometre out from the column.
+        assertEquals(1f, CalderaSight.inCloud(1_000, 2_820, 0, top, 1, umbrella, 0, 0, 1, null, 1_000, c), 1e-6f);
+        // As thin as the cloud is; none when there is none.
+        assertEquals(0.5f, CalderaSight.inCloud(0, 500, 0, top, 1, umbrella, 0, 0, 0.5, null, 1_000, c), 1e-6f);
+        assertEquals(0f, CalderaSight.inCloud(0, 500, 0, top, 1, umbrella, 0, 0, 0, null, 1_000, c), 1e-6f);
+        assertEquals(0f, CalderaSight.inCloud(0, 500, 0, 0, 0, 0, 0, 0, 1, null, 1_000, c), 1e-6f);
     }
 
     @Test
@@ -67,6 +112,30 @@ class CalderaSightTest {
         // A current that is gone: in sight.
         CalderaSight.Current gone = new CalderaSight.Current(5_500, 3_000, 0, 1, 0, (x, z) -> 0);
         assertEquals(1f, CalderaSight.throughCloud(1_500, 20, 0, 2_100, 60, 0, 0, 1, 0, 0, 0, 1, gone), 1e-6);
+    }
+
+    @Test
+    void theCurrentSlopesDownToItsRimAndEndsThere() {
+        // A Plinian current 275 by 150 blocks (unit 350) over flat ground at the vent's height. Across it, nine tenths
+        // of the way out (135 blocks), its top is some thirty blocks up: a point ten blocks up is in it, one eighty
+        // blocks up is not. As it was, a wall stood round it there to seventy blocks and more.
+        CalderaSight.Current current = new CalderaSight.Current(275, 150, 1, 1, 0, (x, z) -> 0, -200, false);
+        assertTrue(CalderaSight.inCurrent(0, 10, 135, current, 350) > 0);
+        assertTrue(CalderaSight.inCurrent(0, 80, 135, current, 350) < 0);
+        // Ninety-nine hundredths out its top is under a block: a point a block up is out of it; past the rim, nothing.
+        assertTrue(CalderaSight.inCurrent(0, 1, 148.5, current, 350) < 0);
+        assertTrue(CalderaSight.inCurrent(0, -5, 151, current, 350) < 0);
+        // Halfway out it is still the full current.
+        assertTrue(CalderaSight.inCurrent(0, 40, 75, current, 350) > 0);
+        // No current, nothing.
+        assertTrue(CalderaSight.inCurrent(0, 10, 135, null, 350) < 0);
+        // The old shape (AshDebug 4096): the wall at nine tenths, eighty blocks up.
+        CalderaSight.oldCurrentShape = true;
+        try {
+            assertTrue(CalderaSight.inCurrent(0, 80, 135, current, 350) > 0);
+        } finally {
+            CalderaSight.oldCurrentShape = false;
+        }
     }
 
     @Test

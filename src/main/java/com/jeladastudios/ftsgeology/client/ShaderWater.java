@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -13,6 +14,10 @@ import net.minecraft.world.level.block.state.BlockState;
  * reflections and the colour of the depths by that number. The river is a block of its own, which no pack lists, so
  * under shaders it came out as a plain see-through block. Whatever number a pack gives water, the river's states get
  * the same.
+ *
+ * <p>The lava flow model's molten lava (round 306) is the same case: a block of its own that no pack lists, so a pack
+ * would draw it as a plain block with none of the glow it gives lava. Its open states get the number of vanilla lava and
+ * its crusted ones the magma block's (plan section 4, item 5).</p>
  */
 public final class ShaderWater {
 
@@ -51,31 +56,55 @@ public final class ShaderWater {
         }
     }
 
+    /**
+     * The pack's ids with the mod's own blocks given the ids of what they stand for: the river's, the sea's and a
+     * puddle's states water's; molten lava's open states lava's and its crusted ones the magma block's. Each is added
+     * only where the pack lists what it stands for, and never over a state the pack lists itself.
+     */
     public static Object2IntMap<BlockState> alias(Object2IntMap<BlockState> ids) {
         if (ids == null) return null;
         BlockState water = Blocks.WATER.defaultBlockState();
-        if (!ids.containsKey(water)) return ids;
-        int id = ids.getInt(water);
+        BlockState lava = Blocks.LAVA.defaultBlockState();
+        BlockState magma = Blocks.MAGMA_BLOCK.defaultBlockState();
+        boolean hasWater = ids.containsKey(water), hasLava = ids.containsKey(lava), hasMagma = ids.containsKey(magma);
+        if (!hasWater && !hasLava && !hasMagma) return ids;
         Object2IntOpenHashMap<BlockState> out = new Object2IntOpenHashMap<>(ids);
         out.defaultReturnValue(ids.defaultReturnValue());
-        int added = 0;
-        for (BlockState s : ModBlocks.RIVER_WATER.get().getStateDefinition().getPossibleStates()) {
-            if (out.containsKey(s)) continue;
-            out.put(s, id);
-            added++;
+        if (hasWater) {
+            int id = ids.getInt(water);
+            int added = 0;
+            for (BlockState s : ModBlocks.RIVER_WATER.get().getStateDefinition().getPossibleStates()) {
+                if (out.containsKey(s)) continue;
+                out.put(s, id);
+                added++;
+            }
+            for (BlockState s : ModBlocks.SEA_WATER.get().getStateDefinition().getPossibleStates()) {
+                if (out.containsKey(s)) continue;
+                out.put(s, id);
+                added++;
+            }
+            // A puddle is water too: a shader draws its surface as water's.
+            for (BlockState s : ModBlocks.PUDDLE.get().getStateDefinition().getPossibleStates()) {
+                if (out.containsKey(s)) continue;
+                out.put(s, id);
+                added++;
+            }
+            GeysersMod.LOGGER.info("Shader pack: the river's {} block states drawn as water (id {})", added, id);
         }
-        for (BlockState s : ModBlocks.SEA_WATER.get().getStateDefinition().getPossibleStates()) {
-            if (out.containsKey(s)) continue;
-            out.put(s, id);
-            added++;
+        if (hasLava || hasMagma) {
+            int added = 0;
+            for (BlockState s : ModBlocks.MOLTEN_LAVA.get().getStateDefinition().getPossibleStates()) {
+                if (out.containsKey(s)) continue;
+                boolean open = s.getValue(com.jeladastudios.ftsgeology.block.MoltenLavaBlock.STAGE)
+                        == com.jeladastudios.ftsgeology.block.MoltenLavaBlock.OPEN;
+                // Open lava as lava, a crust as magma; where the pack lists only one of the two, that one for both.
+                BlockState like = open ? (hasLava ? lava : magma) : (hasMagma ? magma : lava);
+                out.put(s, ids.getInt(like));
+                added++;
+            }
+            GeysersMod.LOGGER.info("Shader pack: {} molten lava block states drawn as lava and magma (ids {}, {})", added,
+                    hasLava ? ids.getInt(lava) : "-", hasMagma ? ids.getInt(magma) : "-");
         }
-        // A puddle is water too: a shader draws its surface as water's.
-        for (BlockState s : ModBlocks.PUDDLE.get().getStateDefinition().getPossibleStates()) {
-            if (out.containsKey(s)) continue;
-            out.put(s, id);
-            added++;
-        }
-        GeysersMod.LOGGER.info("Shader pack: the river's {} block states drawn as water (id {})", added, id);
         return out;
     }
 }

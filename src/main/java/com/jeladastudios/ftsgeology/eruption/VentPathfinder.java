@@ -1,6 +1,8 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.eruption;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
@@ -123,7 +125,9 @@ public final class VentPathfinder {
             // Nor a turbine capping the vent: it is meant to be there, and the core does not erupt under one.
             if (s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.GEOTHERMAL_TURBINE.get())) break;
 
-            boolean easy = EruptionHandler.isNaturalForVent(s);   // soft/natural terrain clears readily
+            // Soft or natural terrain clears readily, one of the land's own half steps over the mouth with it.
+            boolean easy = EruptionHandler.isNaturalForVent(s)
+                    || StepClear.stepAt(level, above.getX(), above.getY(), above.getZ());
             boolean force = GeyserConfig.VENT_BREAKS_OBSTRUCTIONS.get()
                     && pressure >= GeyserConfig.VENT_FORCE_BREACH_PRESSURE.get();
             if (easy || force) {

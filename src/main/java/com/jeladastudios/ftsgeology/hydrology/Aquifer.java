@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -259,6 +260,12 @@ public final class Aquifer {
                 if (w.rate == 0 && (w.story.isEmpty() || h - w.story.get(w.story.size() - 1)[0] > FORGET_HOURS)) {
                     it.remove();
                     ws.setDirty();
+                }
+                // Read back from the world while it still drew: measured again from now, so a pump taken away or gone
+                // quiet since is found stopped; it was taken to draw its last rate for good.
+                if (w.rate != 0) {
+                    w.windowStart = now;
+                    w.drawn = 0;
                 }
                 continue;
             }

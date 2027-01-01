@@ -1,6 +1,6 @@
 modLoader = "javafml"
 loaderVersion = "[47,)"
-license = "GPL-3.0"
+license = "FT's Geology Source License 1.0 (source-available, no AI use)"
 issueTrackerURL = "https://github.com/Jelada-Studios/fts-geology/issues"
 
 [[mods]]
@@ -67,6 +67,14 @@ Wiki: https://github.com/Jelada-Studios/fts-geology/wiki
 
 [[dependencies.fts_geology]]
     modId = "water_erosion"
+    mandatory = false
+    versionRange = "*"
+    ordering = "AFTER"
+    side = "BOTH"
+
+# Dynamic Trees: loaded after it so the mod's tree pack can be handed to it.
+[[dependencies.fts_geology]]
+    modId = "dynamictrees"
     mandatory = false
     versionRange = "*"
     ordering = "AFTER"

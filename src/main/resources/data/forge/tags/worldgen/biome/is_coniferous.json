@@ -3,6 +3,7 @@
   "values": [
     "fts_geology:volcanic_highland",
     "fts_geology:subalpine_forest",
+    "fts_geology:larch_forest",
     "fts_geology:treeline"
   ]
 }

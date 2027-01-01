@@ -1,0 +1,497 @@
+# Every command of the mod: its path, whether it runs as it stands, and the lowest permission level that may use it:
+# by default, and with playerFinding off. Checked by CommandTreeTest, which writes the list as it is now to
+# build/commands.txt when it differs.
+/geology ashveil clear | runs | 2 2
+/geology ashveil | runs | 2 2
+/geology bombs clear | runs | 2 2
+/geology bombs list | runs | 2 2
+/geology bombs mark <size: float(0.05, 1.0)> <seconds: integer(0, 1769)> | runs | 2 2
+/geology bombs mark <size: float(0.05, 1.0)> | runs | 2 2
+/geology bombs mark | runs | 2 2
+/geology bombs place <column: ColumnPosArgument> <size: float(0.05, 1.0)> <seconds: integer(0, 1769)> | runs | 2 2
+/geology bombs place <column: ColumnPosArgument> <size: float(0.05, 1.0)> | runs | 2 2
+/geology bombs place <column: ColumnPosArgument> | runs | 2 2
+/geology bombs place | - | 2 2
+/geology bombs remove <n: integer(1, 64)> | runs | 2 2
+/geology bombs remove | - | 2 2
+/geology bombs | - | 2 2
+/geology bombscars age <days: integer(1, 3650)> | runs | 2 2
+/geology bombscars age | - | 2 2
+/geology bombscars | runs | 2 2
+/geology built clear <from: BlockPosArgument> <to: BlockPosArgument> | runs | 2 2
+/geology built clear <from: BlockPosArgument> | - | 2 2
+/geology built clear | - | 2 2
+/geology built compare <name: string() suggests> | runs | 2 2
+/geology built compare | - | 2 2
+/geology built count <from: BlockPosArgument> <to: BlockPosArgument> | runs | 2 2
+/geology built count <from: BlockPosArgument> | - | 2 2
+/geology built count <name: string() suggests> | runs | 2 2
+/geology built count | - | 2 2
+/geology built forget <name: string() suggests> | runs | 2 2
+/geology built forget | - | 2 2
+/geology built list | runs | 2 2
+/geology built mark <from: BlockPosArgument> <to: BlockPosArgument> | runs | 2 2
+/geology built mark <from: BlockPosArgument> | - | 2 2
+/geology built mark <name: string() suggests> <from: BlockPosArgument> <to: BlockPosArgument> | runs | 2 2
+/geology built mark <name: string() suggests> <from: BlockPosArgument> | - | 2 2
+/geology built mark <name: string() suggests> | - | 2 2
+/geology built mark | - | 2 2
+/geology built snapshot <name: string() suggests> | runs | 2 2
+/geology built snapshot | - | 2 2
+/geology built | - | 2 2
+/geology burntland age <days: integer(1, 3650)> | runs | 2 2
+/geology burntland age | - | 2 2
+/geology burntland | runs | 2 2
+/geology caldera_preview at <seconds: integer(0, 1800)> | runs | 2 2
+/geology caldera_preview at | - | 2 2
+/geology caldera_preview stop | runs | 2 2
+/geology caldera_preview | runs | 2 2
+/geology column | runs | 2 2
+/geology dam find <half: integer(8, 256)> | runs | 2 2
+/geology dam find | - | 2 2
+/geology dam levels <x1: integer()> <z1: integer()> <x2: integer()> <z2: integer()> | runs | 2 2
+/geology dam levels <x1: integer()> <z1: integer()> <x2: integer()> | - | 2 2
+/geology dam levels <x1: integer()> <z1: integer()> | - | 2 2
+/geology dam levels <x1: integer()> | - | 2 2
+/geology dam levels | - | 2 2
+/geology dam list | runs | 2 2
+/geology dam owe <blocks: integer(1, 200000)> | runs | 2 2
+/geology dam owe | - | 2 2
+/geology dam read <pos: BlockPosArgument> | runs | 2 2
+/geology dam read | - | 2 2
+/geology dam | - | 2 2
+/geology debug ashbeds | runs | 2 2
+/geology debug basinat | runs | 2 2
+/geology debug bluntthermal <half: integer(16, 20000)> | runs | 2 2
+/geology debug bluntthermal | - | 2 2
+/geology debug cliffsnow <where: string()> <half: integer(16, 1024)> <over: integer(-64, 2000)> | runs | 2 2
+/geology debug cliffsnow <where: string()> <half: integer(16, 1024)> | - | 2 2
+/geology debug cliffsnow <where: string()> | - | 2 2
+/geology debug cliffsnow | - | 2 2
+/geology debug climatecmp <half: integer(256, 40000)> <step: integer(256, 8192)> | runs | 2 2
+/geology debug climatecmp <half: integer(256, 40000)> | - | 2 2
+/geology debug climatecmp | - | 2 2
+/geology debug cost | runs | 2 2
+/geology debug craters <half: integer(64, 16384)> | runs | 2 2
+/geology debug craters | - | 2 2
+/geology debug geosurvey <half: integer(64, 40000)> <step: integer(8, 4096)> | runs | 2 2
+/geology debug geosurvey <half: integer(64, 40000)> | - | 2 2
+/geology debug geosurvey | - | 2 2
+/geology debug giants <half: integer(512, 32768)> | runs | 2 2
+/geology debug giants | - | 2 2
+/geology debug lightcmp <half: integer(64, 40000)> <step: integer(4, 8192)> | runs | 2 2
+/geology debug lightcmp <half: integer(64, 40000)> | - | 2 2
+/geology debug lightcmp | - | 2 2
+/geology debug lodcmp <half: integer(8, 4096)> <step: integer(1, 256)> | runs | 2 2
+/geology debug lodcmp <half: integer(8, 4096)> | - | 2 2
+/geology debug lodcmp | - | 2 2
+/geology debug lodfind <half: integer(256, 8192)> | runs | 2 2
+/geology debug lodfind | - | 2 2
+/geology debug riftsurvey <half: integer(16, 4000)> | runs | 2 2
+/geology debug riftsurvey | - | 2 2
+/geology debug riverstructures <half: integer(1, 256)> | runs | 2 2
+/geology debug riverstructures | - | 2 2
+/geology debug slabs <half: integer(0, 32)> | runs | 2 2
+/geology debug slabs | - | 2 2
+/geology debug treecheck <half: integer(0, 16)> | runs | 2 2
+/geology debug treecheck | - | 2 2
+/geology debug trees <half: integer(64, 32768)> | runs | 2 2
+/geology debug trees | - | 2 2
+/geology debug | - | 2 2
+/geology deepgen <chunkRadius: integer(0, 8)> | runs | 2 2
+/geology deepgen | runs | 2 2
+/geology experiment findsite <plan: string() suggests> <radius: integer(64, 10000)> here | runs | 2 2
+/geology experiment findsite <plan: string() suggests> <radius: integer(64, 10000)> | runs | 2 2
+/geology experiment findsite <plan: string() suggests> | runs | 2 2
+/geology experiment findsite save <rank: integer(1, 5)> | runs | 2 2
+/geology experiment findsite save | runs | 2 2
+/geology experiment findsite stop | runs | 2 2
+/geology experiment findsite | - | 2 2
+/geology experiment off | runs | 2 2
+/geology experiment on | runs | 2 2
+/geology experiment run <plan: string() suggests> | runs | 2 2
+/geology experiment run status | runs | 2 2
+/geology experiment run stop | runs | 2 2
+/geology experiment run | runs | 2 2
+/geology experiment series <everyMinutes: integer(1, 6000)> <totalMinutes: integer(1, 6000)> | runs | 2 2
+/geology experiment series <everyMinutes: integer(1, 6000)> | - | 2 2
+/geology experiment series stop | runs | 2 2
+/geology experiment series | runs | 2 2
+/geology experiment status | runs | 2 2
+/geology experiment | runs | 2 2
+/geology fertile run <passes: integer(1, 200)> | runs | 2 2
+/geology fertile run | - | 2 2
+/geology fertile | runs | 2 2
+/geology field <type: string() suggests> tp | runs | 2 2
+/geology field <type: string() suggests> | runs | 0 2
+/geology field seams | runs | 2 2
+/geology field tp | runs | 2 2
+/geology field | runs | 0 2
+/geology fillvoids <radius: integer(4, 96)> | runs | 2 2
+/geology fillvoids | runs | 2 2
+/geology find <setting: string() suggests> tp | runs | 2 2
+/geology find <setting: string() suggests> | runs | 0 2
+/geology find volcano <activity: string() suggests> tp | runs | 2 2
+/geology find volcano <activity: string() suggests> | runs | 0 2
+/geology find volcano tp | runs | 2 2
+/geology find volcano | runs | 0 2
+/geology find yellowstone canyon tp | runs | 2 2
+/geology find yellowstone canyon | runs | 0 2
+/geology find yellowstone grand_prismatic tp | runs | 2 2
+/geology find yellowstone grand_prismatic | runs | 0 2
+/geology find yellowstone lake tp | runs | 2 2
+/geology find yellowstone lake | runs | 0 2
+/geology find yellowstone lower_falls tp | runs | 2 2
+/geology find yellowstone lower_falls | runs | 0 2
+/geology find yellowstone mammoth tp | runs | 2 2
+/geology find yellowstone mammoth | runs | 0 2
+/geology find yellowstone old_faithful tp | runs | 2 2
+/geology find yellowstone old_faithful | runs | 0 2
+/geology find yellowstone tp | runs | 2 2
+/geology find yellowstone upper_falls tp | runs | 2 2
+/geology find yellowstone upper_falls | runs | 0 2
+/geology find yellowstone | runs | 0 2
+/geology find | - | 0 2
+/geology fissure here <unrest: integer(200, 480000)> | runs | 2 2
+/geology fissure here | runs | 2 2
+/geology fissure info | runs | 2 2
+/geology fissure next | runs | 2 2
+/geology fissure start <unrest: integer(200, 480000)> | runs | 2 2
+/geology fissure start | runs | 2 2
+/geology fissure stop | runs | 2 2
+/geology fissure strike | runs | 2 2
+/geology fissure tp <across: integer(-400, 400)> <up: integer(-20, 200)> | runs | 2 2
+/geology fissure tp <across: integer(-400, 400)> | - | 2 2
+/geology fissure tp | runs | 2 2
+/geology fissure | - | 2 2
+/geology fixlightning <radius: integer(8, 256)> | runs | 2 2
+/geology fixlightning | runs | 2 2
+/geology gas add <gas: string() suggests> <moles: double(0.0, 100000.0)> <pos: BlockPosArgument> | runs | 2 2
+/geology gas add <gas: string() suggests> <moles: double(0.0, 100000.0)> | runs | 2 2
+/geology gas add <gas: string() suggests> | - | 2 2
+/geology gas add | - | 2 2
+/geology gas clear <radius: integer(1, 256)> | runs | 2 2
+/geology gas clear | runs | 2 2
+/geology gas fill <gas: string() suggests> <percent: double(0.0, 100.0)> <radius: integer(1, 48)> | runs | 2 2
+/geology gas fill <gas: string() suggests> <percent: double(0.0, 100.0)> | - | 2 2
+/geology gas fill <gas: string() suggests> | - | 2 2
+/geology gas fill | - | 2 2
+/geology gas flames | runs | 2 2
+/geology gas ignite <pos: BlockPosArgument> | runs | 2 2
+/geology gas ignite | runs | 2 2
+/geology gas info <pos: BlockPosArgument> | runs | 2 2
+/geology gas info | runs | 2 2
+/geology gas panel <pos: BlockPosArgument> | runs | 2 2
+/geology gas panel | - | 2 2
+/geology gas stats | runs | 2 2
+/geology gas sum <radius: integer(1, 256)> | runs | 2 2
+/geology gas sum | - | 2 2
+/geology gas tap | runs | 2 2
+/geology gas view | runs | 2 2
+/geology gas | - | 2 2
+/geology heating | runs | 2 2
+/geology lahar dry | runs | 2 2
+/geology lahar start <pos: BlockPosArgument> <volume: double(50.0, 150000.0)> | runs | 2 2
+/geology lahar start <pos: BlockPosArgument> | runs | 2 2
+/geology lahar start | - | 2 2
+/geology lahar status | runs | 2 2
+/geology lahar stop | runs | 2 2
+/geology lahar | - | 2 2
+/geology lava break <pos: BlockPosArgument> | runs | 2 2
+/geology lava break | - | 2 2
+/geology lava census <pos: BlockPosArgument> <radius: integer(1, 64)> <every: integer(1, 12000)> <times: integer(1, 10000)> | runs | 2 2
+/geology lava census <pos: BlockPosArgument> <radius: integer(1, 64)> <every: integer(1, 12000)> | - | 2 2
+/geology lava census <pos: BlockPosArgument> <radius: integer(1, 64)> | runs | 2 2
+/geology lava census <pos: BlockPosArgument> | - | 2 2
+/geology lava census | - | 2 2
+/geology lava save | runs | 2 2
+/geology lava start <pos: BlockPosArgument> <q: double(0.1, 1000.0)> <minutes: double(0.1, 600.0)> fast | runs | 2 2
+/geology lava start <pos: BlockPosArgument> <q: double(0.1, 1000.0)> <minutes: double(0.1, 600.0)> normal | runs | 2 2
+/geology lava start <pos: BlockPosArgument> <q: double(0.1, 1000.0)> <minutes: double(0.1, 600.0)> slow | runs | 2 2
+/geology lava start <pos: BlockPosArgument> <q: double(0.1, 1000.0)> <minutes: double(0.1, 600.0)> | runs | 2 2
+/geology lava start <pos: BlockPosArgument> <q: double(0.1, 1000.0)> fast | runs | 2 2
+/geology lava start <pos: BlockPosArgument> <q: double(0.1, 1000.0)> normal | runs | 2 2
+/geology lava start <pos: BlockPosArgument> <q: double(0.1, 1000.0)> slow | runs | 2 2
+/geology lava start <pos: BlockPosArgument> <q: double(0.1, 1000.0)> | runs | 2 2
+/geology lava start <pos: BlockPosArgument> fast | runs | 2 2
+/geology lava start <pos: BlockPosArgument> normal | runs | 2 2
+/geology lava start <pos: BlockPosArgument> slow | runs | 2 2
+/geology lava start <pos: BlockPosArgument> | runs | 2 2
+/geology lava start | - | 2 2
+/geology lava status | runs | 2 2
+/geology lava stop | runs | 2 2
+/geology lava timelapse <factor: integer(1, 20)> | runs | 2 2
+/geology lava timelapse | - | 2 2
+/geology lava weather | runs | 2 2
+/geology lava | - | 2 2
+/geology magma <x: integer(-30000000, 30000000)> <z: integer(-30000000, 30000000)> | runs | 2 2
+/geology magma <x: integer(-30000000, 30000000)> | - | 2 2
+/geology magma | runs | 2 2
+/geology map <blocksPerPixel: integer(1, 20000)> | runs | 2 2
+/geology map chat <blocksPerCell: integer(16, 20000)> | runs | 2 2
+/geology map chat | runs | 2 2
+/geology map | runs | 2 2
+/geology oil spend <share: double(0.0, 1.0)> | runs | 2 2
+/geology oil spend | - | 2 2
+/geology oil | - | 2 2
+/geology panel geyser | runs | 2 2
+/geology panel ground | runs | 2 2
+/geology panel | - | 2 2
+/geology place <feature: string() suggests> <stage: integer(1, 4)> | runs | 2 2
+/geology place <feature: string() suggests> large | runs | 2 2
+/geology place <feature: string() suggests> medium | runs | 2 2
+/geology place <feature: string() suggests> | runs | 2 2
+/geology place tree <species: string() suggests> <age: string() suggests> | runs | 2 2
+/geology place tree <species: string() suggests> | runs | 2 2
+/geology place tree | - | 2 2
+/geology place | - | 2 2
+/geology plate | runs | 2 2
+/geology plinian <seconds: integer(0, 719)> | runs | 2 2
+/geology plinian aftermath | runs | 2 2
+/geology plinian here <seconds: integer(0, 719)> | runs | 2 2
+/geology plinian here | runs | 2 2
+/geology plinian | runs | 2 2
+/geology quake <faultType: string() suggests> <magnitude: double(1.0, 9.5)> | runs | 2 2
+/geology quake <faultType: string() suggests> | runs | 2 2
+/geology quake aftershocks clear | runs | 2 2
+/geology quake aftershocks | runs | 2 2
+/geology quake cancel | runs | 2 2
+/geology quake fixed <magnitude: double(1.0, 9.5)> <depthKm: double(0.5, 700.0)> <faultType: string() suggests> <strikeDegrees: double(0.0, 360.0)> <lengthBlocks: integer(16, 100000)> | runs | 2 2
+/geology quake fixed <magnitude: double(1.0, 9.5)> <depthKm: double(0.5, 700.0)> <faultType: string() suggests> <strikeDegrees: double(0.0, 360.0)> | runs | 2 2
+/geology quake fixed <magnitude: double(1.0, 9.5)> <depthKm: double(0.5, 700.0)> <faultType: string() suggests> | runs | 2 2
+/geology quake fixed <magnitude: double(1.0, 9.5)> <depthKm: double(0.5, 700.0)> | - | 2 2
+/geology quake fixed <magnitude: double(1.0, 9.5)> | - | 2 2
+/geology quake fixed | - | 2 2
+/geology quake shelter <from: BlockPosArgument> <to: BlockPosArgument> | runs | 2 2
+/geology quake shelter <from: BlockPosArgument> | - | 2 2
+/geology quake shelter | - | 2 2
+/geology quake stop | runs | 2 2
+/geology quake tremor <magnitude: double(1.0, 9.5)> <depthKm: double(0.5, 700.0)> | runs | 2 2
+/geology quake tremor <magnitude: double(1.0, 9.5)> | runs | 2 2
+/geology quake tremor | - | 2 2
+/geology quake | runs | 2 2
+/geology repair | runs | 0 0
+/geology report | runs | 0 0
+/geology risk <name: string() suggests> | runs | 0 0
+/geology risk map <radius: integer(16, 8192)> <step: integer(1, 4096)> | runs | 2 2
+/geology risk map <radius: integer(16, 8192)> | - | 2 2
+/geology risk map | - | 2 2
+/geology risk | runs | 0 0
+/geology slope | runs | 2 2
+/geology soil | runs | 2 2
+/geology station open <pos: BlockPosArgument> <tab: integer(0, 5)> | runs | 2 2
+/geology station open <pos: BlockPosArgument> | runs | 2 2
+/geology station open | - | 2 2
+/geology station read <pos: BlockPosArgument> | runs | 2 2
+/geology station read | - | 2 2
+/geology station rename <pos: BlockPosArgument> <name: string()> | runs | 2 2
+/geology station rename <pos: BlockPosArgument> | - | 2 2
+/geology station rename | - | 2 2
+/geology station view <via: BlockPosArgument> <pos: BlockPosArgument> <tab: integer(0, 5)> | runs | 2 2
+/geology station view <via: BlockPosArgument> <pos: BlockPosArgument> | runs | 2 2
+/geology station view <via: BlockPosArgument> | - | 2 2
+/geology station view | - | 2 2
+/geology station | - | 2 2
+/geology storms air <humidity: double(0.0, 1.2)> | runs | 2 2
+/geology storms air | - | 2 2
+/geology storms climate | runs | 2 2
+/geology storms spawn <peak: double(0.0, 1.0)> <radius: integer(50, 4000)> | runs | 2 2
+/geology storms spawn <peak: double(0.0, 1.0)> | runs | 2 2
+/geology storms spawn | - | 2 2
+/geology storms wind <speed: double(0.0, 15.0)> <toward: double(-360.0, 360.0)> | runs | 2 2
+/geology storms wind <speed: double(0.0, 15.0)> | - | 2 2
+/geology storms wind | - | 2 2
+/geology storms | runs | 2 2
+/geology suitability | runs | 2 2
+/geology surface catchup status | runs | 2 2
+/geology surface catchup stop | runs | 2 2
+/geology surface catchup | runs | 2 2
+/geology surface | - | 2 2
+/geology tan <player: EntityArgument> | runs | 2 2
+/geology tan | runs | 2 2
+/geology terrain <dx: integer(-1, 1)> <dz: integer(-1, 1)> <length: integer(16, 20000)> | runs | 2 2
+/geology terrain <dx: integer(-1, 1)> <dz: integer(-1, 1)> | - | 2 2
+/geology terrain <dx: integer(-1, 1)> | - | 2 2
+/geology terrain biomes <half: integer(64, 16000)> <step: integer(16, 1024)> ground | runs | 2 2
+/geology terrain biomes <half: integer(64, 16000)> <step: integer(16, 1024)> | runs | 2 2
+/geology terrain biomes <half: integer(64, 16000)> | - | 2 2
+/geology terrain biomes | - | 2 2
+/geology terrain coal <half: integer(64, 32000)> <step: integer(16, 2048)> | runs | 2 2
+/geology terrain coal <half: integer(64, 32000)> | - | 2 2
+/geology terrain coal | - | 2 2
+/geology terrain column | runs | 2 2
+/geology terrain core <pos: BlockPosArgument> | runs | 2 2
+/geology terrain core | - | 2 2
+/geology terrain density <pos: BlockPosArgument> | runs | 2 2
+/geology terrain density | - | 2 2
+/geology terrain dump <half: integer(64, 200000)> <step: integer(1, 256)> exact | runs | 2 2
+/geology terrain dump <half: integer(64, 200000)> <step: integer(1, 256)> layer <name: string()> | runs | 2 2
+/geology terrain dump <half: integer(64, 200000)> <step: integer(1, 256)> layer | - | 2 2
+/geology terrain dump <half: integer(64, 200000)> <step: integer(1, 256)> offset | runs | 2 2
+/geology terrain dump <half: integer(64, 200000)> <step: integer(1, 256)> | - | 2 2
+/geology terrain dump <half: integer(64, 200000)> | - | 2 2
+/geology terrain dump | - | 2 2
+/geology terrain fish <half: integer(8, 256)> | runs | 2 2
+/geology terrain fish | - | 2 2
+/geology terrain grid <half: integer(8, 2000)> <step: integer(1, 64)> | runs | 2 2
+/geology terrain grid <half: integer(8, 2000)> | - | 2 2
+/geology terrain grid | - | 2 2
+/geology terrain here | runs | 2 2
+/geology terrain massifs <half: integer(1000, 64000)> | runs | 2 2
+/geology terrain massifs | - | 2 2
+/geology terrain necks <half: integer(256, 12000)> | runs | 2 2
+/geology terrain necks | - | 2 2
+/geology terrain notebook open | runs | 2 2
+/geology terrain notebook | runs | 2 2
+/geology terrain ocean <radius: integer(64, 20000)> | runs | 2 2
+/geology terrain ocean | - | 2 2
+/geology terrain orebodies <half: integer(64, 20000)> | runs | 2 2
+/geology terrain orebodies | - | 2 2
+/geology terrain pan <pos: BlockPosArgument> <times: integer(1, 20)> | runs | 2 2
+/geology terrain pan <pos: BlockPosArgument> | - | 2 2
+/geology terrain pan reef | runs | 2 2
+/geology terrain pan | - | 2 2
+/geology terrain plains <half: integer(64, 16000)> <step: integer(4, 256)> | runs | 2 2
+/geology terrain plains <half: integer(64, 16000)> | - | 2 2
+/geology terrain plains | - | 2 2
+/geology terrain relief <half: integer(256, 12000)> <step: integer(2, 64)> | runs | 2 2
+/geology terrain relief <half: integer(256, 12000)> | - | 2 2
+/geology terrain relief | - | 2 2
+/geology terrain rivers <half: integer(64, 4000)> <step: integer(4, 64)> <minPath: integer(0, 10000)> | runs | 2 2
+/geology terrain rivers <half: integer(64, 4000)> <step: integer(4, 64)> | - | 2 2
+/geology terrain rivers <half: integer(64, 4000)> | - | 2 2
+/geology terrain rivers audit <half: integer(64, 8000)> | runs | 2 2
+/geology terrain rivers audit | - | 2 2
+/geology terrain rivers capacity <half: integer(16, 1000)> | runs | 2 2
+/geology terrain rivers capacity | - | 2 2
+/geology terrain rivers coneprobe <half: integer(256, 16000)> | runs | 2 2
+/geology terrain rivers coneprobe | - | 2 2
+/geology terrain rivers cones <half: integer(256, 16000)> map | runs | 2 2
+/geology terrain rivers cones <half: integer(256, 16000)> | runs | 2 2
+/geology terrain rivers cones | - | 2 2
+/geology terrain rivers ends <half: integer(64, 16000)> | runs | 2 2
+/geology terrain rivers ends | - | 2 2
+/geology terrain rivers flow <half: integer(16, 4000)> | runs | 2 2
+/geology terrain rivers flow | - | 2 2
+/geology terrain rivers hash <half: integer(64, 8000)> | runs | 2 2
+/geology terrain rivers hash | - | 2 2
+/geology terrain rivers joins <half: integer(64, 16000)> | runs | 2 2
+/geology terrain rivers joins | - | 2 2
+/geology terrain rivers lakes <half: integer(32, 4000)> | runs | 2 2
+/geology terrain rivers lakes | - | 2 2
+/geology terrain rivers levels <half: integer(32, 2000)> | runs | 2 2
+/geology terrain rivers levels | - | 2 2
+/geology terrain rivers lines <half: integer(256, 32000)> | runs | 2 2
+/geology terrain rivers lines | - | 2 2
+/geology terrain rivers map <half: integer(256, 16000)> <step: integer(1, 64)> | runs | 2 2
+/geology terrain rivers map <half: integer(256, 16000)> | - | 2 2
+/geology terrain rivers map | - | 2 2
+/geology terrain rivers mouthprofile <half: integer(64, 16000)> <max: integer(1, 64)> | runs | 2 2
+/geology terrain rivers mouthprofile <half: integer(64, 16000)> | - | 2 2
+/geology terrain rivers mouthprofile | - | 2 2
+/geology terrain rivers mouths <half: integer(64, 16000)> | runs | 2 2
+/geology terrain rivers mouths | - | 2 2
+/geology terrain rivers outlets <half: integer(64, 16000)> | runs | 2 2
+/geology terrain rivers outlets | - | 2 2
+/geology terrain rivers oxbows <half: integer(16, 8000)> | runs | 2 2
+/geology terrain rivers oxbows | - | 2 2
+/geology terrain rivers points <half: integer(16, 4000)> | runs | 2 2
+/geology terrain rivers points | - | 2 2
+/geology terrain rivers skirts <half: integer(16, 512)> | runs | 2 2
+/geology terrain rivers skirts | - | 2 2
+/geology terrain rivers wet <half: integer(16, 1000)> | runs | 2 2
+/geology terrain rivers wet | - | 2 2
+/geology terrain rivers | - | 2 2
+/geology terrain rocks <half: integer(64, 32000)> <step: integer(4, 2048)> | runs | 2 2
+/geology terrain rocks <half: integer(64, 32000)> | - | 2 2
+/geology terrain rocks | - | 2 2
+/geology terrain seams <half: integer(64, 8000)> <step: integer(4, 64)> | runs | 2 2
+/geology terrain seams <half: integer(64, 8000)> | - | 2 2
+/geology terrain seams | - | 2 2
+/geology terrain snow <half: integer(0, 1024)> <seconds: integer(1, 600)> wet | runs | 2 2
+/geology terrain snow <half: integer(0, 1024)> <seconds: integer(1, 600)> | runs | 2 2
+/geology terrain snow <half: integer(0, 1024)> | runs | 2 2
+/geology terrain snow | runs | 2 2
+/geology terrain strike <pos: BlockPosArgument> | runs | 2 2
+/geology terrain strike | - | 2 2
+/geology terrain trace <half: integer(64, 8000)> <step: integer(2, 64)> | runs | 2 2
+/geology terrain trace <half: integer(64, 8000)> | - | 2 2
+/geology terrain trace | runs | 2 2
+/geology terrain | - | 2 2
+/geology volcano birth again <speed: double(0.1, 20.0)> | runs | 2 2
+/geology volcano birth again | runs | 2 2
+/geology volcano birth age <days: double(1.0, 9600.0)> | runs | 2 2
+/geology volcano birth age | - | 2 2
+/geology volcano birth chance | runs | 2 2
+/geology volcano birth check | runs | 2 2
+/geology volcano birth fate isle | runs | 2 2
+/geology volcano birth fate islet | runs | 2 2
+/geology volcano birth fate shoal | runs | 2 2
+/geology volcano birth fate | - | 2 2
+/geology volcano birth find | runs | 2 2
+/geology volcano birth go | runs | 2 2
+/geology volcano birth sea <speed: double(0.1, 20.0)> | runs | 2 2
+/geology volcano birth sea at <place: ColumnPosArgument> <speed: double(0.1, 20.0)> | runs | 2 2
+/geology volcano birth sea at <place: ColumnPosArgument> | runs | 2 2
+/geology volcano birth sea at | - | 2 2
+/geology volcano birth sea | runs | 2 2
+/geology volcano birth speed <speed: double(0.1, 20.0)> | runs | 2 2
+/geology volcano birth speed | - | 2 2
+/geology volcano birth stage closing | runs | 2 2
+/geology volcano birth stage lava | runs | 2 2
+/geology volcano birth stage mound | runs | 2 2
+/geology volcano birth stage quiet | runs | 2 2
+/geology volcano birth stage ring | runs | 2 2
+/geology volcano birth stage shoal | runs | 2 2
+/geology volcano birth stage | - | 2 2
+/geology volcano birth status | runs | 2 2
+/geology volcano birth stop | runs | 2 2
+/geology volcano birth | - | 2 2
+/geology volcano erupt flank | runs | 2 2
+/geology volcano erupt now flank | runs | 2 2
+/geology volcano erupt now | runs | 2 2
+/geology volcano erupt style hawaiian flank | runs | 2 2
+/geology volcano erupt style hawaiian | runs | 2 2
+/geology volcano erupt style strombolian flank | runs | 2 2
+/geology volcano erupt style strombolian | runs | 2 2
+/geology volcano erupt style vulcanian flank | runs | 2 2
+/geology volcano erupt style vulcanian | runs | 2 2
+/geology volcano erupt style | - | 2 2
+/geology volcano erupt | runs | 2 2
+/geology volcano status | runs | 2 2
+/geology volcano unrest <minutes: integer(1, 1440)> flank | runs | 2 2
+/geology volcano unrest <minutes: integer(1, 1440)> | runs | 2 2
+/geology volcano unrest | - | 2 2
+/geology volcano | - | 2 2
+/geology water weather dry <days: integer(1, 60)> <chunkRadius: integer(0, 8)> | runs | 2 2
+/geology water weather dry <days: integer(1, 60)> | runs | 2 2
+/geology water weather dry | - | 2 2
+/geology water weather wet <days: integer(1, 60)> <chunkRadius: integer(0, 8)> | runs | 2 2
+/geology water weather wet <days: integer(1, 60)> | runs | 2 2
+/geology water weather wet | - | 2 2
+/geology water weather | - | 2 2
+/geology water | runs | 2 2
+/geology winter skip <days: integer(0, 10000)> | runs | 2 2
+/geology winter skip | - | 2 2
+/geology winter start <years: double(0.05, 10.0)> | runs | 2 2
+/geology winter start plinian | runs | 2 2
+/geology winter start | runs | 2 2
+/geology winter stop | runs | 2 2
+/geology winter | runs | 2 2
+/geology yellowstone erupt | runs | 2 2
+/geology yellowstone fixpillars <radius: integer(16, 1024)> | runs | 2 2
+/geology yellowstone fixpillars | runs | 2 2
+/geology yellowstone here | runs | 2 2
+/geology yellowstone status | runs | 2 2
+/geology yellowstone unrest <minutes: integer(1, 1440)> | runs | 2 2
+/geology yellowstone unrest stop | runs | 2 2
+/geology yellowstone unrest | - | 2 2
+/geology yellowstone | runs | 2 2
+/geology | - | 0 0
+/hydrogeyser debug | runs | 2 2
+/hydrogeyser spawn <magnitude: integer(5, 20)> | runs | 2 2
+/hydrogeyser spawn | runs | 2 2
+/hydrogeyser | - | 2 2
+/ftsdebug ash <mask: integer(0, 1073741823)> | runs | 0 0
+/ftsdebug ash | - | 0 0
+/ftsdebug | - | 0 0

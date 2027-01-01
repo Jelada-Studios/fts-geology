@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -81,6 +82,20 @@ public class GeysersMod {
         modBus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) ->
                 e.enqueueWork(com.jeladastudios.ftsgeology.network.ModNetwork::register));
 
+        // The big trees' leaves go in the composter as the game's do.
+        modBus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) -> e.enqueueWork(() -> {
+            for (var leaves : java.util.List.of(ModItems.LARCH_LEAVES, ModItems.ASPEN_LEAVES, ModItems.MAPLE_LEAVES,
+                    ModItems.CEDAR_LEAVES, ModItems.SEQUOIA_LEAVES, ModItems.STONE_PINE_LEAVES)) {
+                net.minecraft.world.level.block.ComposterBlock.COMPOSTABLES.put(leaves.get(), 0.3F);
+            }
+        }));
+        // The mod's forests and big trees as Dynamic Trees' own, where it is installed: its tree pack is handed over now,
+        // before Dynamic Trees names its blocks.
+        if (net.minecraftforge.fml.ModList.get().isLoaded("dynamictrees")) {
+            com.jeladastudios.ftsgeology.compat.dynamictrees.DynamicTreesPack.init(modBus);
+        }
+        modBus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) ->
+                e.enqueueWork(com.jeladastudios.ftsgeology.compat.DynamicTreesGiants::register));
         // Distant Horizons' far terrain from the plate model, when it is installed.
         modBus.addListener((net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent e) ->
                 e.enqueueWork(com.jeladastudios.ftsgeology.compat.dh.DhTerrain::init));
@@ -127,6 +142,17 @@ public class GeysersMod {
     }
 
     /**
+     * The volcanoes still being built are built to their end before the world is saved: their steps are kept in memory
+     * only, and one cut off half way stayed a stump, its igniter or its slot spent.
+     */
+    @SubscribeEvent
+    public void onServerStopping(net.minecraftforge.event.server.ServerStoppingEvent event) {
+        if (com.jeladastudios.ftsgeology.volcano.VolcanoJob.busy()) {
+            com.jeladastudios.ftsgeology.volcano.VolcanoJob.drain(event.getServer(), 30_000_000_000L);
+        }
+    }
+
+    /**
      * Plate crust types are cached per world; drop them when a server stops so joining a different
      * world (or the same seed after a worldgen-mod change) re-reads the biome source instead of
      * reusing stale answers.
@@ -141,6 +167,7 @@ public class GeysersMod {
         // The ground of the jobs already done, still held for the far view to be drawn again, is let go too.
         com.jeladastudios.ftsgeology.compat.dh.DhRefreshQueue.clear();
         com.jeladastudios.ftsgeology.volcano.VolcanoField.clearCache();
+        com.jeladastudios.ftsgeology.worldgen.SurfaceFeatures.clearSeats();
         com.jeladastudios.ftsgeology.worldgen.terrain.ColumnClimate.clear();
         com.jeladastudios.ftsgeology.worldgen.terrain.BeltShift.clear();
         com.jeladastudios.ftsgeology.volcano.VolcanoRepair.clear();
@@ -151,6 +178,9 @@ public class GeysersMod {
         com.jeladastudios.ftsgeology.instrument.SeismicNetwork.clear();
         if (com.jeladastudios.ftsgeology.quake.FaultClocks.rolled() > 0) com.jeladastudios.ftsgeology.util.Diagnostics.info("{}", com.jeladastudios.ftsgeology.quake.FaultClocks.summary());
         com.jeladastudios.ftsgeology.quake.FaultClocks.clear();
+        // Held back by a lesson in this world, not in the next one opened in the same game.
+        com.jeladastudios.ftsgeology.quake.NaturalHazards.hold(false);
+        com.jeladastudios.ftsgeology.quake.SiteResponse.clear();
         String modOres = com.jeladastudios.ftsgeology.worldgen.OreGenesis.modOresSummary();
         if (modOres != null) com.jeladastudios.ftsgeology.util.Diagnostics.info("{}", modOres);
         com.jeladastudios.ftsgeology.compat.OreUnification.clear();
@@ -271,6 +301,20 @@ public class GeysersMod {
             event.accept(ModItems.SINTER.get());
             event.accept(ModItems.SINTER_CRUST.get());
             event.accept(ModItems.SINTER_SLAB.get());
+            event.accept(ModItems.SINTER_CRUST_SLAB.get());
+            event.accept(ModItems.GRASS_SLAB.get());
+            event.accept(ModItems.COARSE_DIRT_SLAB.get());
+            event.accept(ModItems.DIRT_SLAB.get());
+            event.accept(ModItems.TUFF_SLAB.get());
+            event.accept(ModItems.SAND_SLAB.get());
+            event.accept(ModItems.RED_SAND_SLAB.get());
+            ModItems.TERRACOTTA_SLABS.forEach(i -> event.accept(i.get()));
+            event.accept(ModItems.LARCH_LEAVES.get());
+            event.accept(ModItems.ASPEN_LEAVES.get());
+            event.accept(ModItems.MAPLE_LEAVES.get());
+            event.accept(ModItems.CEDAR_LEAVES.get());
+            event.accept(ModItems.SEQUOIA_LEAVES.get());
+            event.accept(ModItems.STONE_PINE_LEAVES.get());
             event.accept(ModItems.GEYSER_NOZZLE.get());
             event.accept(ModItems.TRAVERTINE_RIM.get());
             event.accept(ModItems.MUD_POT.get());
@@ -282,6 +326,8 @@ public class GeysersMod {
             event.accept(ModItems.TRAVERTINE.get());
             event.accept(ModItems.RHYOLITE.get());
             event.accept(ModItems.ALTERED_RHYOLITE.get());
+            event.accept(ModItems.ASH_BED.get());
+            event.accept(ModItems.WELDED_TUFF.get());
             event.accept(ModItems.GABBRO.get());
             event.accept(ModItems.PERIDOTITE.get());
             event.accept(ModItems.SERPENTINITE.get());
@@ -321,6 +367,10 @@ public class GeysersMod {
             event.accept(ModItems.MICROBIAL_MAT_YELLOW.get());
             event.accept(ModItems.MICROBIAL_MAT_BROWN.get());
             event.accept(ModItems.MICROBIAL_MAT_GREEN.get());
+            event.accept(ModItems.MICROBIAL_MAT_ORANGE_SLAB.get());
+            event.accept(ModItems.MICROBIAL_MAT_YELLOW_SLAB.get());
+            event.accept(ModItems.MICROBIAL_MAT_BROWN_SLAB.get());
+            event.accept(ModItems.MICROBIAL_MAT_GREEN_SLAB.get());
             event.accept(ModItems.GEYSER_CORE.get());
             event.accept(ModItems.GEYSER_CHAMBER.get());
         }
@@ -335,6 +385,14 @@ public class GeysersMod {
             event.accept(ModItems.TUFF_BRICKS.get());
         }
         event.accept(ModItems.PUMICE_BLOCK.get());
+        event.accept(ModItems.POLISHED_WELDED_TUFF.get());
+        event.accept(ModItems.WELDED_TUFF_SLAB.get());
+        event.accept(ModItems.WELDED_TUFF_STAIRS.get());
+        event.accept(ModItems.WELDED_TUFF_WALL.get());
+        event.accept(ModItems.WELDED_TUFF_BRICKS.get());
+        event.accept(ModItems.WELDED_TUFF_BRICK_SLAB.get());
+        event.accept(ModItems.WELDED_TUFF_BRICK_STAIRS.get());
+        event.accept(ModItems.WELDED_TUFF_BRICK_WALL.get());
         event.accept(ModItems.ROMAN_CONCRETE_MIX.get());
         event.accept(ModItems.ROMAN_CONCRETE.get());
     }

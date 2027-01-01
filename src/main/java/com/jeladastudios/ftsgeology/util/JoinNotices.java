@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.util;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -12,6 +13,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerAboutToStartEvent;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.ModList;
@@ -22,9 +24,10 @@ import org.apache.maven.artifact.versioning.ComparableVersion;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Two things said to whoever runs a world when they join it, each once.
+ * Things said to whoever runs a world when they join it, each once.
  *
  * <p>That a newer version of the mod is out, as Forge's own update check found it: most players never open the mod
  * list, where Forge shows it. And that the world was made with an older version: a world keeps the terrain it was
@@ -32,7 +35,13 @@ import java.util.concurrent.ConcurrentHashMap;
  * sees nothing new and takes it the update did nothing. The version a world was last opened with is kept in the
  * world's own data.</p>
  *
- * <p>Only to a world's owner in single player and to operators on a server; both can be turned off.</p>
+ * <p>Only to a world's owner in single player and to operators on a server; both can be turned off. A build made for
+ * testers ({@link TestBuild}) tells everyone its name instead, once while the server runs, and nothing of a newer
+ * version: it carries the last release's number.</p>
+ *
+ * <p>And that the game was given too little memory ({@link LowMemory}): in single player to the world's owner, once
+ * while the game runs, whatever world is opened; on a dedicated server a line in its log as it starts, and nothing to
+ * the players, who cannot change it.</p>
  */
 @Mod.EventBusSubscriber(modid = GeysersMod.MODID)
 public final class JoinNotices {
@@ -45,8 +54,11 @@ public final class JoinNotices {
 
     /** The version the world was made with when it is older than this one; "" when that is not known; null otherwise. */
     private static volatile String madeWith;
-    /** Who has been told of a newer version since the server started. */
+    /** Who has been told of a newer version, or a test build's name, since the server started. */
     private static final Set<UUID> TOLD = ConcurrentHashMap.newKeySet();
+
+    /** Whether the owner of a single-player world has been told of too little memory since the game started. */
+    private static final AtomicBoolean MEMORY_TOLD = new AtomicBoolean();
 
     /** The mod version a world was last opened with. */
     private static final class Stamp extends SavedData {
@@ -74,6 +86,18 @@ public final class JoinNotices {
         return overworld.getDataStorage().computeIfAbsent(Stamp::load, Stamp::new, DATA);
     }
 
+    /**
+     * Before the world is loaded: what is said in the log stands there even if the memory runs out while it loads. In a
+     * single-player game too, as with very little it may never get as far as the line in the chat.
+     */
+    @SubscribeEvent
+    public static void onServerAboutToStart(ServerAboutToStartEvent event) {
+        int given = LowMemory.givenMb();
+        if (!LowMemory.tooLittle(given) || !GeyserConfig.LOW_MEMORY_NOTICE.get()) return;
+        GeysersMod.LOGGER.warn("The {} was given {} MB of memory. With so little, chunks may stop loading and the world"
+                + " may not close. Give it at least 4 GB (-Xmx4G).", event.getServer().isDedicatedServer() ? "server" : "game", given);
+    }
+
     @SubscribeEvent
     public static void onServerStarted(ServerStartedEvent event) {
         TOLD.clear();
@@ -99,6 +123,16 @@ public final class JoinNotices {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         MinecraftServer server = player.getServer();
         if (server == null) return;
+        String test = TestBuild.name();
+        if (test != null && TOLD.add(player.getUUID())) {
+            player.sendSystemMessage(Component.translatable("message.fts_geology.test_build", test).withStyle(ChatFormatting.GOLD));
+        }
+        int given = LowMemory.givenMb();
+        if (!server.isDedicatedServer() && server.isSingleplayerOwner(player.getGameProfile())
+                && LowMemory.tooLittle(given) && GeyserConfig.LOW_MEMORY_NOTICE.get() && MEMORY_TOLD.compareAndSet(false, true)) {
+            player.sendSystemMessage(Component.translatable("message.fts_geology.low_memory", String.valueOf(given))
+                    .withStyle(ChatFormatting.YELLOW));
+        }
         if (!server.isSingleplayerOwner(player.getGameProfile()) && !player.hasPermissions(2)) return;
 
         String made = madeWith;
@@ -115,6 +149,7 @@ public final class JoinNotices {
             stamp.setDirty();
         }
 
+        if (test != null) return;
         if (!GeyserConfig.UPDATE_NOTICE.get() || !TOLD.add(player.getUUID())) return;
         VersionChecker.CheckResult result = ModList.get().getModContainerById(GeysersMod.MODID)
                 .map(c -> VersionChecker.getResult(c.getModInfo())).orElse(null);

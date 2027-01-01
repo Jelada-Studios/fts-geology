@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.quake;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -59,9 +60,10 @@ public final class Liquefaction {
     /** The least intensity that liquefies anything: about Mercalli VII. */
     static final double ONSET = 6.0;
     /** How many blocks down from the surface the loose ground is looked for, and how many of those must be loose. */
-    private static final int DEPTH = 6, LOOSE = 3;
+    private static final int DEPTH = com.jeladastudios.ftsgeology.panel.GeoMath.LIQUEFY_DEPTH,
+            LOOSE = com.jeladastudios.ftsgeology.panel.GeoMath.LIQUEFY_LOOSE;
     /** How close to the surface the water table must stand, in blocks. */
-    private static final int WET = 3;
+    private static final int WET = com.jeladastudios.ftsgeology.panel.GeoMath.LIQUEFY_WET;
     /** How far a built column is followed up, and the most columns one quake settles. */
     private static final int STACK = 48, MOST = 3000;
     /** The most a column settles, in blocks. */
@@ -265,21 +267,117 @@ public final class Liquefaction {
         return base;
     }
 
-    /** Loose, and wet: whether the ground under {@code top} liquefies. */
+    /** Loose, and wet: whether the ground under {@code top} liquefies, by the reading the live panel shows too. */
     static boolean susceptible(ServerLevel level, LevelChunk chunk, BlockPos.MutableBlockPos m, int x, int top, int z) {
-        int loose = 0;
+        return LiquefyReading.read(ground(level, chunk, m, x, z, scanDeadline), top, false).liquefies();
+    }
+
+    /**
+     * The column at {@code x, z} and the ground round it as {@link LiquefyReading} asks for them; the water table worked
+     * out until {@code deadline} (System.nanoTime) where it is not known yet, and past it not known.
+     */
+    private static LiquefyReading.Ground ground(ServerLevel level, LevelChunk chunk, BlockPos.MutableBlockPos m, int x,
+                                                int z, long deadline) {
+        return new LiquefyReading.Ground() {
+            @Override
+            public int block(int y) {
+                BlockState s = chunk.getBlockState(m.set(x, y, z));
+                if (loose(s)) return s.is(BlockTags.SAND) || s.is(Tags.Blocks.GRAVEL) || s.is(Blocks.MUD)
+                        ? LiquefyReading.SAND : LiquefyReading.SOIL;
+                return !s.isAir() && s.getFluidState().isEmpty() ? LiquefyReading.SOLID : LiquefyReading.OPEN;
+            }
+
+            @Override
+            public boolean water(int dx, int y, int dz) {
+                m.set(x + dx, y, z + dz);
+                return com.jeladastudios.ftsgeology.util.Loaded.at(level, m) && level.getFluidState(m).is(FluidTags.WATER);
+            }
+
+            @Override
+            public boolean wetland(int top) {
+                var biome = level.getBiome(m.set(x, top, z));
+                return biome.is(BiomeTags.IS_RIVER) || biome.is(BiomeTags.IS_BEACH) || biome.is(Tags.Biomes.IS_SWAMP)
+                        || biome.is(ResourceKey.create(net.minecraft.core.registries.Registries.BIOME,
+                                new net.minecraft.resources.ResourceLocation(GeysersMod.MODID, "alluvial_plain")))
+                        || biome.is(LAKES);
+            }
+
+            @Override
+            public int tableDepth(int top) {
+                int table = com.jeladastudios.ftsgeology.hydrology.WaterTable.tableYBefore(level, x, z, deadline);
+                return table == Integer.MIN_VALUE ? Integer.MIN_VALUE : top - table;
+            }
+        };
+    }
+
+    /**
+     * What {@link #susceptible} weighs for a column, each part apart, for the live panel's ground tab: the loose blocks
+     * among the top {@link #DEPTH}, whether sand, gravel or mud is among them, rock in the top two, water beside it, a
+     * wet biome, and the water table's depth under {@code top} ({@link Integer#MIN_VALUE} where it could not be worked out
+     * in a twentieth of a second); and the answer, by {@link com.jeladastudios.ftsgeology.panel.GeoMath#liquefies}.
+     * Both this and {@link #susceptible} are {@link LiquefyReading#read}, so they give the same answer.
+     */
+    public record Condition(int loose, boolean sandy, boolean rockTop, boolean waterBeside, boolean wetland,
+                            int tableDepth, boolean liquefies) {}
+
+    /** {@link Condition} for the column at {@code x, z} whose natural ground's top is {@code top}; null where its chunk is not loaded. */
+    public static Condition condition(ServerLevel level, int x, int top, int z) {
+        LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+        if (chunk == null || top == Integer.MIN_VALUE) return null;
+        return LiquefyReading.read(ground(level, chunk, new BlockPos.MutableBlockPos(), x, z, System.nanoTime() + 50_000_000L),
+                top, true);
+    }
+
+    /**
+     * The ground under {@code top} in the four kinds of the risk formula ({@link com.jeladastudios.ftsgeology.quake.risk.RiskScore.Ground}),
+     * read much as this class reads it for liquefaction: rock where the top two blocks are rock or fewer than
+     * {@link #LOOSE} of the top {@link #DEPTH} are soft ground; sand where sand, gravel, mud or a sandy soil is among
+     * them, and saturated sand where that sand is also wet by {@link #wet}; wet soil where the loose ground that liquefies
+     * ({@link #loose}: dirt, grass, podzol and the like) is as much as {@link #susceptible} asks and it is wet by the
+     * same test, so the game would liquefy it; any other soft ground (clay, other mods' soils) is soil, wet or not.
+     * Soft ground here is wider than the loose grains that liquefy ({@link #softGround}): clay, moss, mycelium and other
+     * mods' soils too, as the shaking's own reading of the ground counts them ({@code SiteResponse}), so the risk and
+     * the shaking agree on what is rock. The water table is worked out where it is not known yet until {@code deadline} (System.nanoTime);
+     * past it the sand counts as dry. Reads blocks round the column within loaded chunks only.
+     */
+    static com.jeladastudios.ftsgeology.quake.risk.RiskScore.Ground groundKind(ServerLevel level, LevelChunk chunk,
+                                                                                BlockPos.MutableBlockPos m, int x, int top,
+                                                                                int z, long deadline) {
+        int loose = 0, grains = 0;
         boolean sandy = false;
         for (int y = top; y > top - DEPTH; y--) {
             BlockState s = chunk.getBlockState(m.set(x, y, z));
-            if (loose(s)) {
+            if (loose(s)) grains++;
+            if (softGround(s)) {
                 loose++;
-                if (s.is(BlockTags.SAND) || s.is(Tags.Blocks.GRAVEL) || s.is(Blocks.MUD)) sandy = true;
+                if (s.is(BlockTags.SAND) || s.is(Tags.Blocks.GRAVEL) || s.is(Blocks.MUD)
+                        || s.is(com.jeladastudios.ftsgeology.hydrology.SoilBlocks.SANDY_SOIL)) sandy = true;
             } else if (!s.isAir() && s.getFluidState().isEmpty()) {
-                if (y >= top - 1) return false;       // rock at the surface
+                if (y >= top - 1) return com.jeladastudios.ftsgeology.quake.risk.RiskScore.Ground.ROCK;
             }
         }
-        if (loose < LOOSE) return false;
-        return wet(level, m, x, top, z, sandy);
+        if (loose < LOOSE) return com.jeladastudios.ftsgeology.quake.risk.RiskScore.Ground.ROCK;
+        if (!sandy) {
+            // Dirt and grass the game itself liquefies: enough of it, and water beside it (the table is not asked).
+            return grains >= LOOSE && wet(level, m, x, top, z, false, deadline)
+                    ? com.jeladastudios.ftsgeology.quake.risk.RiskScore.Ground.WET_SOIL
+                    : com.jeladastudios.ftsgeology.quake.risk.RiskScore.Ground.SOIL;
+        }
+        return wet(level, m, x, top, z, true, deadline)
+                ? com.jeladastudios.ftsgeology.quake.risk.RiskScore.Ground.SATURATED_SAND
+                : com.jeladastudios.ftsgeology.quake.risk.RiskScore.Ground.SAND;
+    }
+
+    /**
+     * Ground that is not rock, for the risk formula's s ({@link #groundKind}): the loose grains, and the game's dirt
+     * tag (grass, moss, mycelium, podzol and other mods' soils given it), clay, and this mod's tags of other mods'
+     * ground and soils. Liquefaction itself keeps to {@link #loose}.
+     */
+    private static boolean softGround(BlockState s) {
+        return loose(s) || s.is(BlockTags.DIRT) || s.is(Blocks.CLAY)
+                || s.is(com.jeladastudios.ftsgeology.hydrology.SoilBlocks.NATURAL_GROUND)
+                || s.is(com.jeladastudios.ftsgeology.hydrology.SoilBlocks.CLAY_SOIL)
+                || s.is(com.jeladastudios.ftsgeology.hydrology.SoilBlocks.SANDY_SOIL);
     }
 
     /** Sand, silt, gravel and soil: grains that can float apart. Clay holds together; rock does not move. */
@@ -290,31 +388,19 @@ public final class Liquefaction {
                 || s.is(Blocks.SUSPICIOUS_SAND) || s.is(Blocks.SUSPICIOUS_GRAVEL);
     }
 
+    /** The lake biomes and their shores (LAKE_BIOMES), wet ground as a river's bank is. */
+    private static final net.minecraft.tags.TagKey<net.minecraft.world.level.biome.Biome> LAKES = net.minecraft.tags.TagKey.create(
+            net.minecraft.core.registries.Registries.BIOME, new net.minecraft.resources.ResourceLocation("forge", "is_lake"));
+
     /**
-     * Wet enough: water beside it at the surface (a river, a lake, the sea), or a floodplain, a river bank, a beach or a
-     * swamp, or the water table within {@link #WET} blocks of the surface. Plain soil needs the water beside it; sand
-     * and gravel liquefy on a high table alone.
+     * Wet enough: water beside it at the surface (a river, a lake, the sea), or a floodplain, a river bank, a lake's
+     * shore, a beach or a swamp, or the water table within {@link #WET} blocks of the surface. Plain soil needs the water
+     * beside it; sand and gravel liquefy on a high table alone. The same test {@link LiquefyReading} makes; it asks
+     * nothing of the column's own blocks, so no chunk is handed over.
      */
-    private static boolean wet(ServerLevel level, BlockPos.MutableBlockPos m, int x, int top, int z, boolean sandy) {
-        for (int dx = -3; dx <= 3; dx++) {
-            for (int dz = -3; dz <= 3; dz++) {
-                if (dx * dx + dz * dz > 10) continue;
-                for (int dy = -2; dy <= 1; dy++) {
-                    m.set(x + dx, top + dy, z + dz);
-                    if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, m)) continue;
-                    if (level.getFluidState(m).is(FluidTags.WATER)) return true;
-                }
-            }
-        }
-        var biome = level.getBiome(m.set(x, top, z));
-        boolean wetland = biome.is(BiomeTags.IS_RIVER) || biome.is(BiomeTags.IS_BEACH) || biome.is(Tags.Biomes.IS_SWAMP)
-                || biome.is(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.BIOME,
-                        new net.minecraft.resources.ResourceLocation(GeysersMod.MODID, "alluvial_plain")));
-        if (wetland) return true;
-        if (!sandy) return false;
-        // Out of time for working the table out here, the ground counts as dry this once.
-        int table = com.jeladastudios.ftsgeology.hydrology.WaterTable.tableYBefore(level, x, z, scanDeadline);
-        return table != Integer.MIN_VALUE && top - table <= WET;
+    private static boolean wet(ServerLevel level, BlockPos.MutableBlockPos m, int x, int top, int z, boolean sandy,
+                               long deadline) {
+        return LiquefyReading.wet(ground(level, null, m, x, z, deadline), top, sandy);
     }
 
     /** A sand boil opens: the ground round the vent sanded over, water welling up in the middle, for a while. */
@@ -435,6 +521,12 @@ public final class Liquefaction {
             HELD.increment();
             if (e instanceof net.minecraft.server.level.ServerPlayer sp) com.jeladastudios.ftsgeology.advancement.GeologyTrigger.award(sp, "liquefaction");
         }
+    }
+
+    /** Whether ground is still to be worked out, or columns still to settle: an experiment waits for it. */
+    public static boolean busy() {
+        for (Due d : DUE) if (d.kind() != Kind.DRAIN) return true;
+        return !JOBS.isEmpty();
     }
 
     public static String summary() {

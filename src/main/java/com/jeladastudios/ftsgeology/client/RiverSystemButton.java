@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -71,7 +72,8 @@ public final class RiverSystemButton {
     private static void place(CreateWorldScreen screen) {
         int left = Integer.MAX_VALUE, right = Integer.MIN_VALUE, bottom = Integer.MIN_VALUE;
         for (var child : screen.children()) {
-            if (!(child instanceof net.minecraft.client.gui.components.AbstractWidget w) || w == button || !w.visible) continue;
+            if (!(child instanceof net.minecraft.client.gui.components.AbstractWidget w) || w == button || !w.visible
+                    || ClimateButtons.owns(w)) continue;
             if (w.getY() < 30 || w.getY() + w.getHeight() > screen.height - 40) continue;
             left = Math.min(left, w.getX());
             right = Math.max(right, w.getX() + w.getWidth());
@@ -83,12 +85,17 @@ public final class RiverSystemButton {
         button.setWidth(right - left);
     }
 
+    /** The button, when this screen has one (ClimateButtons lays its sliders out under it). */
+    static net.minecraft.client.gui.components.AbstractWidget widget() {
+        return button != null && screenSeen.get() != null ? button : null;
+    }
+
     private static String key(RiverSystem.Kind k) {
         return "fts_geology.rivers." + k.name().toLowerCase(Locale.ROOT);
     }
 
     /** Whether the screen shows its World tab: by the tab's title, its tab manager found by its type. */
-    private static boolean onWorldTab(CreateWorldScreen screen) {
+    static boolean onWorldTab(CreateWorldScreen screen) {
         if (!tabsLooked) {
             tabsLooked = true;
             for (Field f : CreateWorldScreen.class.getDeclaredFields()) {

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.util.SiteDice;
@@ -105,6 +106,15 @@ public final class VolcanoPlan {
         boolean highland;
         /** In a wet arc in a world made since its volcanoes grass over (round 132): a highland flank under the tree line green. */
         boolean greenFlank;
+        /**
+         * A small or medium cone in a world made with VOLC_FIELDS: the climate at its base, which its skin asks
+         * ({@link ConeSkin}) where it used to be grass; null keeps the old grass.
+         */
+        ConeSkin.Climate skinClimate;
+        /** The world's own biomes and clay bands, for the cover of a large cone's skirt (VOLCANO_SKIRTS); null in older worlds. */
+        volatile SkirtCover.Ground skirt;
+        /** With {@link #skinClimate}: the cone stands on a geothermal basin's floor, where sinter takes the grass's place. */
+        boolean skinHot;
         /** The crater cells a dormant volcano keeps crusted over, which turn to lava only while it erupts. */
         final List<BlockPos> seal = new ArrayList<>();
         /** A shaped dormant crater (CRATER_DOMES): the fumaroles of its floor's field, and how high rock stands on its crust. */
@@ -121,6 +131,8 @@ public final class VolcanoPlan {
         boolean strikeKnown;
         /** The cinder cones on its flanks (FLANK_CONES), worked out on first asking (FlankCones.of); null not yet. */
         volatile FlankCones.Cone[] flankCones;
+        /** The old lava flows down its flanks (OWNER_420), worked out on first asking (OldFlows.of); null not yet. */
+        volatile OldFlows.Flow[] oldFlows;
         /** Built again after a quake from fresh dice: no cones, which would stand somewhere else than the first ones. */
         boolean noFlankCones;
         /**
@@ -139,6 +151,12 @@ public final class VolcanoPlan {
 
     private static final ThreadLocal<Refusal> REFUSAL = ThreadLocal.withInitial(() -> Refusal.NONE);
     /**
+     * The figure that goes with the last refusal on this thread, for the igniter to tell the player: for
+     * {@link Refusal#SEA} the lowest ground Y a volcano may stand on by the sea, for {@link Refusal#CEILING} how many
+     * blocks lower it must be lit. Zero for the others.
+     */
+    private static final ThreadLocal<Integer> REFUSAL_FIGURE = ThreadLocal.withInitial(() -> 0);
+    /**
      * Whether the volcano being laid out on this thread is one a player lit (the igniter): it is fitted to the room
      * there is, a cone under the world's ceiling cut down to it, and stands on wetter and rougher ground than one
      * the world raises by itself would be given. The world's own are laid out as they always were.
@@ -149,6 +167,29 @@ public final class VolcanoPlan {
 
     public static Refusal refusal() {
         return REFUSAL.get();
+    }
+
+    /**
+     * The message that tells a player why the last volcano asked for on this thread could not be raised, with its
+     * figure ({@link #refusalFigure}) for the two that need one. {@link Refusal#NONE} after a failure means the queue
+     * of volcanoes being built was full. Shared by the igniter and {@code /geology place}.
+     */
+    public static String refusalKey() {
+        return switch (refusal()) {
+            case FLOOR -> "message.fts_geology.volcano_failed.floor";
+            case SEA -> "message.fts_geology.volcano_failed.sea";
+            case WET -> "message.fts_geology.volcano_failed.wet";
+            case SPRING -> "message.fts_geology.volcano_failed.spring";
+            case ROUGH -> "message.fts_geology.volcano_failed.rough";
+            case HOLLOW -> "message.fts_geology.volcano_failed.hollow";
+            case CEILING -> "message.fts_geology.volcano_failed";
+            case NONE -> "message.fts_geology.volcano_failed.busy";
+        };
+    }
+
+    /** The figure that goes with {@link #refusal()}; see {@link #REFUSAL_FIGURE}. */
+    public static int refusalFigure() {
+        return REFUSAL_FIGURE.get();
     }
 
     /** {@link #layout} for a volcano a player lit: fitted to the place (see {@link #FITTED}). */
@@ -162,7 +203,12 @@ public final class VolcanoPlan {
     }
 
     private static <T> T refuse(Refusal why, T answer) {
+        return refuse(why, 0, answer);
+    }
+
+    private static <T> T refuse(Refusal why, int figure, T answer) {
         REFUSAL.set(why);
+        REFUSAL_FIGURE.set(figure);
         return answer;
     }
 
@@ -177,6 +223,15 @@ public final class VolcanoPlan {
         return fitted && !excavates ? 3 : 1;
     }
 
+    /**
+     * How many blocks lower a volcano refused under the ceiling must stand for its cone to fit ({@link #fittedCone}):
+     * a large one most of its cone, one a player lit {@link #FIT_LEAST} blocks of it, any other all of it.
+     */
+    static int lowerBy(int baseY, int ceiling, int coneHeight, boolean large, boolean fitted) {
+        int least = large ? (int) Math.ceil(coneHeight * 0.6) : fitted ? FIT_LEAST : coneHeight;
+        return Math.max(1, baseY - (ceiling - 1 - Math.max(1, least)));
+    }
+
     /** The cone a volcano keeps where only {@code fit} blocks are free under the ceiling, or -1 if it cannot stand. */
     static int fittedCone(int coneHeight, int fit, boolean large, boolean fitted) {
         if (coneHeight == 0) return -1;
@@ -186,15 +241,33 @@ public final class VolcanoPlan {
 
     static Ctx layout(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,
                               VolcanoSize size) {
+        return layout(level, base, magnitude, type, size, VolcanoActivity.ACTIVE);
+    }
+
+    /**
+     * {@link #layout} for a small or medium cone of a given activity: a slot's stratovolcano in a world made with
+     * VOLC_FIELDS may be dormant or extinct ({@link CompositeSlots#activity}). A large one keeps the table's ACTIVE.
+     */
+    static Ctx layout(ServerLevel level, BlockPos base, int magnitude, VolcanoType type,
+                              VolcanoSize size, VolcanoActivity activity) {
         REFUSAL.set(Refusal.NONE);
+        REFUSAL_FIGURE.set(0);
         // A large one raised after generation (/geology place ... large) keeps the table's size: scaled to the world's
         // mountains it would cover a square kilometre and more of land already played on.
         Ctx c = size == VolcanoSize.LARGE
                 ? plan(level, base.getX(), base.getY(), base.getZ(), magnitude, type, size, SiteDice.of(level),
                         TectonicMap.sample(level, base.getX(), base.getZ()), VolcanoActivity.ACTIVE, 1.0)
                 : plan(level, base.getX(), base.getY(), base.getZ(), magnitude, type, size,
-                        SiteDice.of(level), TectonicMap.sample(level, base.getX(), base.getZ()));
+                        SiteDice.of(level), TectonicMap.sample(level, base.getX(), base.getZ()), activity);
         if (c != null) c.highland = VolcanoBuilder.highlandAt(level, base.getX(), base.getZ());
+        // VOLC_FIELDS: a small or medium cone's weathered ground follows its climate and hot ground, not grass everywhere.
+        // A slot's dormant or extinct stratovolcano (VolcanoBuilder.buildNatural) takes ConeSkin's weathered rows; a lit,
+        // placed or rebuilt cone is ACTIVE and takes the scoria row.
+        if (c != null && size != VolcanoSize.LARGE && com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.VOLC_FIELDS)) {
+            c.skinClimate = ConeSkin.climateAt(level, base);
+            c.skinHot = com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.springFloor(level, base.getX(), base.getZ()) >= 0.5;
+        }
         // The site check scales with what we are actually about to occupy.
         return c != null && siteIsSuitable(level, c) ? c : null;
     }
@@ -252,7 +325,8 @@ public final class VolcanoPlan {
             // stands. Anything else is refused, as it always was.
             int fit = ceiling - 1 - c.baseY;
             int cone = fittedCone(c.coneHeight, fit, size == VolcanoSize.LARGE, FITTED.get());
-            if (cone < 0) return refuse(Refusal.CEILING, null);
+            if (cone < 0) return refuse(Refusal.CEILING,
+                    lowerBy(c.baseY, ceiling, c.coneHeight, size == VolcanoSize.LARGE, FITTED.get()), null);
             c.coneHeight = cone;
         }
         c.summitY = c.baseY + c.coneHeight;
@@ -427,6 +501,101 @@ public final class VolcanoPlan {
         return c;
     }
 
+    /** Rings the sea is looked for on round a volcano a player lit on low ground: three, sixteen blocks apart. */
+    static final int COAST_RINGS = 3, COAST_RING_STEP = 16, COAST_BEARINGS = 8;
+    /** Ring samples on deep water that make a body of water as large as the sea's edge: a quarter of them. */
+    static final int COAST_DEEP_WATER = COAST_RINGS * COAST_BEARINGS / 4;
+    /** How deep under the sea's level the ground under water must lie for the water to count as the sea's. */
+    static final int COAST_DEEP = 3;
+
+    /**
+     * Whether ground at {@code ground} is too low for a volcano: at the sea's level or within two blocks over it. The
+     * world's own and those put by command are refused there as they always were; one a player lit only where the
+     * sea is near: an ocean or beach biome among the samples round it ({@code seaBiomes}), or deep water under a
+     * quarter of them ({@code deepWater}), a body of water as large as the sea. A river plain or a low valley far
+     * inland is not a shore, and takes the volcano.
+     */
+    static boolean lowGroundRefused(int ground, int seaLevel, boolean fitted, int seaBiomes, int deepWater) {
+        if (ground > seaLevel + 2) return false;
+        if (!fitted) return true;
+        return seaBiomes > 0 || deepWater >= COAST_DEEP_WATER;
+    }
+
+    /**
+     * The sea round a place, as {@link #lowGroundRefused} reads it: of the place itself and {@link #COAST_RINGS} rings
+     * of {@link #COAST_BEARINGS} points round it out to 48 blocks, how many lie in an ocean or beach biome, and how many
+     * under water over ground at least {@link #COAST_DEEP} blocks below the sea's level. Loaded ground only, once a
+     * lighting: some twenty-five columns.
+     */
+    static int[] seaNear(ServerLevel level, int x, int z) {
+        int seaLevel = level.getSeaLevel();
+        int biomes = 0, deep = 0;
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int ring = 0; ring <= COAST_RINGS; ring++) {
+            int n = ring == 0 ? 1 : COAST_BEARINGS;
+            for (int k = 0; k < n; k++) {
+                double a = 2.0 * Math.PI * k / n;
+                int sx = x + (int) Math.round(Math.cos(a) * ring * COAST_RING_STEP);
+                int sz = z + (int) Math.round(Math.sin(a) * ring * COAST_RING_STEP);
+                if (!com.jeladastudios.ftsgeology.util.Loaded.chunk(level, sx >> 4, sz >> 4)) continue;
+                var biome = level.getBiome(at.set(sx, seaLevel, sz));
+                if (com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.ocean(biome)
+                        || com.jeladastudios.ftsgeology.compat.tfc.TfcCompat.beach(biome)) biomes++;
+                int g = TerrainProbe.groundY(level, sx, sz);
+                if (g != Integer.MIN_VALUE && g <= seaLevel - COAST_DEEP
+                        && level.getFluidState(at.set(sx, g + 1, sz)).is(net.minecraft.tags.FluidTags.WATER)) deep++;
+            }
+        }
+        return new int[]{biomes, deep};
+    }
+
+    /** How far under the ground a structure's piece may lie and still keep a natural cone off it, blocks. */
+    private static final int STRUCTURE_UNDER = 4;
+
+    /**
+     * Whether a structure stands at or over the ground where a natural small or medium cone or its apron would come
+     * (VOLC_FIELDS; the large ones ask in {@link SiteCheck}): a cone raised over a village buried its houses. Read
+     * from the chunks loaded round it and the starts they name; nothing is loaded or generated for it. A mineshaft, or
+     * anything else well under the ground, does not count.
+     */
+    static boolean overStructure(ServerLevel level, Ctx c) {
+        int reach = Math.max(Math.max(8, c.coneBaseR), c.apronReach);
+        java.util.Set<net.minecraft.world.level.levelgen.structure.StructureStart> seen =
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (int cx = c.x - reach >> 4; cx <= c.x + reach >> 4; cx++) {
+            for (int cz = c.z - reach >> 4; cz <= c.z + reach >> 4; cz++) {
+                net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) continue;
+                for (var e : chunk.getAllReferences().entrySet()) {
+                    if (e.getKey().type() == net.minecraft.world.level.levelgen.structure.StructureType.MINESHAFT) continue;
+                    for (long home : e.getValue()) {
+                        // The start's chunk may be past the loaded ground: as far as its structures it is there.
+                        var at = level.getChunkSource().getChunk(net.minecraft.world.level.ChunkPos.getX(home),
+                                net.minecraft.world.level.ChunkPos.getZ(home),
+                                net.minecraft.world.level.chunk.ChunkStatus.STRUCTURE_STARTS, false);
+                        var start = at == null ? null : at.getStartForStructure(e.getKey());
+                        if (start == null || !start.isValid() || !seen.add(start)) continue;
+                        for (var piece : start.getPieces()) {
+                            var b = piece.getBoundingBox();
+                            if (!within(c.x, c.z, reach, b.minX(), b.minZ(), b.maxX(), b.maxZ())) continue;
+                            int px = Math.max(b.minX(), Math.min(b.maxX(), c.x)), pz = Math.max(b.minZ(), Math.min(b.maxZ(), c.z));
+                            if (!com.jeladastudios.ftsgeology.util.Loaded.chunk(level, px >> 4, pz >> 4)) continue;
+                            int ground = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.OCEAN_FLOOR, px, pz);
+                            if (b.maxY() >= ground - STRUCTURE_UNDER) return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Whether a box on the ground reaches within {@code reach} blocks of a column. */
+    static boolean within(int x, int z, int reach, int minX, int minZ, int maxX, int maxZ) {
+        long dx = Math.max(0, Math.max(minX - x, x - maxX)), dz = Math.max(0, Math.max(minZ - z, z - maxZ));
+        return dx * dx + dz * dz <= (long) reach * reach;
+    }
+
     /**
      * Checks the ground can carry this volcano: refuses a shoreline, a mostly wet site, a hot spring
      * anywhere under the cone or apron, or, for a caldera, which excavates a flat floor, seriously
@@ -434,8 +603,19 @@ public final class VolcanoPlan {
      */
     static boolean siteIsSuitable(ServerLevel level, Ctx c) {
         int centre = TerrainProbe.groundY(level, c.x, c.z);
-        if (centre == Integer.MIN_VALUE) return refuse(Refusal.HOLLOW, false);
-        if (centre <= level.getSeaLevel() + 2) return refuse(Refusal.SEA, false);      // not on a shoreline or seabed
+        if (centre == Integer.MIN_VALUE) {
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.debug("Volcano site at {},{} refused as hollow: no ground under its centre", c.x, c.z);
+            return refuse(Refusal.HOLLOW, false);
+        }
+        // Not on a shoreline or the sea floor. Ground this low far from the sea, as the plains of a Relief world's
+        // rivers are, is no shore: a volcano a player lit is refused there only with the sea near (seaNear).
+        if (centre <= level.getSeaLevel() + 2) {
+            boolean fitted = FITTED.get();
+            int[] sea = fitted ? seaNear(level, c.x, c.z) : new int[2];
+            if (lowGroundRefused(centre, level.getSeaLevel(), fitted, sea[0], sea[1])) {
+                return refuse(Refusal.SEA, level.getSeaLevel() + 3, false);
+            }
+        }
         if (centre <= level.getMinBuildHeight() + 24) return refuse(Refusal.FLOOR, false);
 
         int radius = Math.max(8, c.coneBaseR);
@@ -443,7 +623,13 @@ public final class VolcanoPlan {
         // Springs are looked for out to the apron's edge: rock raised round a pool stops at its water and
         // leaves the pool as a pit in the mountain.
         int springRadius = Math.max(radius, c.apronReach);
-        int lo = centre, hi = centre, wet = 0, blank = 0, samples = 0;
+        // A small or medium one in a world with slots (VOLC_FIELDS) has one try in its cell, made as soon as the few
+        // chunks round it are loaded: ground not loaded yet is not judged, where it once counted as a hollow and a wide
+        // shield met from the wrong side was refused for good. The build loads its whole footprint before it writes.
+        boolean lenient = large || com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.VOLC_FIELDS);
+        int lo = centre, hi = centre, wet = 0, blank = 0, samples = 0, unloaded = 0;
+        String firstBlank = null;
         int stepSize = Math.max(2, radius / 8);
         for (int dx = -springRadius; dx <= springRadius; dx += stepSize) {
             for (int dz = -springRadius; dz <= springRadius; dz += stepSize) {
@@ -453,11 +639,15 @@ public final class VolcanoPlan {
                 int sx = c.x + dx, sz = c.z + dz;
                 // A large one raised where it is asked for (/geology place ... large) reaches past the loaded ground: what is not
                 // loaded is not looked at.
-                if ((!inner || large) && !com.jeladastudios.ftsgeology.util.Loaded.chunk(level, sx >> 4, sz >> 4)) continue;
+                if ((!inner || lenient) && !com.jeladastudios.ftsgeology.util.Loaded.chunk(level, sx >> 4, sz >> 4)) continue;
                 if (inner) samples++;
                 int g = TerrainProbe.groundY(level, sx, sz);
                 if (g == Integer.MIN_VALUE) {
-                    if (inner) blank++;
+                    if (inner) {
+                        blank++;
+                        if (!com.jeladastudios.ftsgeology.util.Loaded.chunk(level, sx >> 4, sz >> 4)) unloaded++;
+                        if (firstBlank == null) firstBlank = sx + "," + sz;
+                    }
                     continue;
                 }
                 boolean fluid = !level.getBlockState(new BlockPos(sx, g + 1, sz)).getFluidState().isEmpty();
@@ -472,7 +662,11 @@ public final class VolcanoPlan {
         boolean fitted = FITTED.get();
         // Water is refused: a cone at a shoreline leaves a rampart, and a caldera below a lake drains it.
         if (wet * 10 > samples * wetAllowed(c.type.excavates(), fitted)) return refuse(Refusal.WET, false);
-        if (blank * 8 > samples) return refuse(Refusal.HOLLOW, false);      // riddled with voids: no
+        if (blank * 8 > samples) {                                           // riddled with voids: no
+            com.jeladastudios.ftsgeology.GeysersMod.LOGGER.debug("Volcano site at {},{} refused as hollow: {} of {} samples without ground ({} unloaded), "
+                    + "the first at {}, radius {}", c.x, c.z, blank, samples, unloaded, firstBlank, radius);
+            return refuse(Refusal.HOLLOW, false);
+        }
         // A caldera cuts a flat floor and wants even ground; the others grow out of a slope.
         // A large cone is built over the hills round it as the world's own are.
         if (!large && hi - lo > roughAllowed(c.type.excavates(), radius, fitted)) return refuse(Refusal.ROUGH, false);

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -265,7 +266,7 @@ public final class ClientVolcanoBombs {
     private static float sightOf(ClientLevel level, Flight f, Vec3 eye, double distance, long now) {
         float was = f.sight;
         if (!Float.isNaN(was) && ((f.id + now) & 1) != 0) return was;
-        float found = ClientCalderaGround.sight(level, eye, f.x, f.y + 0.5, f.z, 0.6 * f.scale);
+        float found = ClientCalderaGround.puffSight(level, eye, f.x, f.y + 0.5, f.z, 0.6 * f.scale);
         // Into sight by degrees, out of it by a half a test at most (as the caldera's bombs).
         float seen = Float.isNaN(was) ? found
                 : found < was ? Math.max(found, was - ClientCalderaBombs.SIGHT_DROP) : ClientCalderaBombs.fade(was, found);
@@ -285,7 +286,7 @@ public final class ClientVolcanoBombs {
             if (p.life <= 2) continue;
             k++;
             float size = Mth.lerp((float) Math.sqrt(Math.min(1f, (float) p.age / p.life)), p.from, p.to);
-            float test = ClientCalderaGround.sight(level, eye, p.x, p.y + size * 0.35, p.z, size * 0.5);
+            float test = ClientCalderaGround.puffSight(level, eye, p.x, p.y + size * 0.35, p.z, size * 0.5);
             p.seen = p.capOf == null ? test : Math.min(test, p.capOf[p.capAt]);
         }
     }
@@ -372,14 +373,6 @@ public final class ClientVolcanoBombs {
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null || level != flightsLevel) return;
         float partial = event.getPartialTick();
-        LAYER.render(event.getCamera(), event.getProjectionMatrix(), partial, daylight(level, partial),
-                ClientCalderaPreview::sceneDepthNow);
-    }
-
-    /** How much it is day, 0 to 1, as the eruptions' clouds take it: the sun over the horizon. */
-    private static float daylight(ClientLevel level, float partial) {
-        float sy = (float) Math.cos(level.getSunAngle(partial));
-        float t = Mth.clamp((sy + 0.05f) / 0.15f, 0f, 1f);
-        return t * t * (3 - 2 * t);
+        LAYER.render(event.getCamera(), event.getProjectionMatrix(), partial, ClientCalderaPreview::sceneDepthNow);
     }
 }

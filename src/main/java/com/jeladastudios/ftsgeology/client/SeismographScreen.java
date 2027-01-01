@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.network.ModNetwork;
@@ -251,7 +252,7 @@ public class SeismographScreen extends Screen {
             g.drawString(font, String.format(Locale.ROOT, r.getBoolean("Clip") ? "%.1f+" : "%.1f", r.getFloat("M")), cols[3], ry, color, false);
             Component from = Component.Serializer.fromJson(r.getString("From"));
             if (from != null) {
-                List<FormattedCharSequence> cut = font.split(from, whenX - cols[4] - 4);
+                List<FormattedCharSequence> cut = font.split(cell(from), whenX - cols[4] - 4);
                 if (!cut.isEmpty()) g.drawString(font, cut.get(0), cols[4], ry, color, false);
             }
             g.drawString(font, r.getString("Ago"), cols[5], ry, DIM, false);
@@ -262,6 +263,16 @@ public class SeismographScreen extends Screen {
             g.drawString(font, line, x + 4, ry, DIM, false);
             ry += 10;
         }
+    }
+
+    /**
+     * The way a wave came from, short enough for the table: the head of the column says "From" already, and the whole
+     * phrase was cut to "from the".
+     */
+    private static Component cell(Component from) {
+        return from.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t
+                && t.getKey().equals("message.fts_geology.seismograph.from")
+                ? Component.translatable("gui.fts_geology.seismograph.from", t.getArgs()) : from;
     }
 
     private static void frame(GuiGraphics g, int x, int y, int w, int h, int color) {

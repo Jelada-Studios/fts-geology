@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -82,6 +83,7 @@ public final class ClientWeather {
         if (mc.isPaused()) return;
         LocalWeather.quietTick();
         overcastTick(level, player);
+        if (CloudDebug.ON) CloudDebug.tick(level, player);
         CloudRenderer.local(player.getX(), player.getZ(), LocalWeather.active() ? LocalWeather.storm(1f) : 0f);
         float rain = intensity(level);
         BlockPos at = player.blockPosition();
@@ -137,7 +139,7 @@ public final class ClientWeather {
                 && !ClientAshSky.hidesClouds(1f)) {
             ClientSky.sample(player.getX(), player.getZ(), level.getGameTime(), SKY);
             Overcast.deck(SKY[0], SKY[1], LocalWeather.storm(1f), DECK);
-            want = Overcast.weight(DECK[0], LocalWeather.overheadNow(1f))
+            want = Overcast.weight(DECK[0], LocalWeather.overheadNow(1f), CloudRenderer.farDrawnLately())
                     * (1f - Mth.clamp(ClientAshSky.darkness(1f) * 2f, 0f, 1f));
             dark = DECK[1];
         }
@@ -293,6 +295,8 @@ public final class ClientWeather {
     public static void onFogColour(ViewportEvent.ComputeFogColor event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null || !LocalWeather.active()) return;
+        // Under water, in lava or in powder snow the fog is that one's own.
+        if (event.getCamera().getFluidInCamera() != FogType.NONE) return;
         var cam = event.getCamera().getPosition();
         float mist = Math.max(ClientSky.inCloud(mc.level, cam.x, cam.y, cam.z), 0.85f * groundFog(mc.level, cam));
         if (mist > 0) {
@@ -319,10 +323,15 @@ public final class ClientWeather {
 
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
-        LocalWeather.reset();
-        overcast = oOvercast = deckDark = oDeckDark = 0f;
+        forgetWeather();
         ClientRiverMud.reset();
         ClientGroundSteam.reset();
         wet = 0;
+    }
+
+    /** The weather of the level being left; the next one's is told as it comes, and taken at once. */
+    static void forgetWeather() {
+        LocalWeather.reset();
+        overcast = oOvercast = deckDark = oDeckDark = 0f;
     }
 }

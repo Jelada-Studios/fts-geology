@@ -1,8 +1,10 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.mixin;
 
 import com.jeladastudios.ftsgeology.blockentity.GeyserCoreBlockEntity;
 import com.jeladastudios.ftsgeology.heating.RadiatorIndex;
 import com.jeladastudios.ftsgeology.hydrology.WinterGreenhouse;
+import com.jeladastudios.ftsgeology.worldgen.WarmGround;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.LevelReader;
@@ -31,7 +33,8 @@ public abstract class BiomeHeatMixin {
 
     @Inject(method = "shouldSnow", at = @At("HEAD"), cancellable = true)
     private void fts_geology$noSnowByRadiators(LevelReader level, BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
-        if (fts_geology$heated(level, pos) || fts_geology$hotPool(level, pos) || fts_geology$geyser(level, pos)) {
+        if (fts_geology$heated(level, pos) || fts_geology$hotPool(level, pos) || fts_geology$geyser(level, pos)
+                || fts_geology$warmGround(level, pos)) {
             cir.setReturnValue(false);
         }
     }
@@ -50,7 +53,20 @@ public abstract class BiomeHeatMixin {
     @Inject(method = "shouldFreeze(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;Z)Z",
             at = @At("HEAD"), cancellable = true)
     private void fts_geology$noIceByRadiators(LevelReader level, BlockPos pos, boolean edge, CallbackInfoReturnable<Boolean> cir) {
-        if (fts_geology$heated(level, pos) || fts_geology$hotPool(level, pos)) cir.setReturnValue(false);
+        if (fts_geology$heated(level, pos) || fts_geology$hotPool(level, pos) || fts_geology$acidPool(level, pos)) cir.setReturnValue(false);
+    }
+
+    /** No snow lies on warm ground, and round it only as deep as its belt was laid ({@link WarmGround}). */
+    @Unique
+    private static boolean fts_geology$warmGround(LevelReader level, BlockPos pos) {
+        return level instanceof ServerLevel sl && sl.getServer().isSameThread() && WarmGround.keepsSnowOff(sl, pos);
+    }
+
+    /** Nor does the shallow water of acid ground freeze over the steam that comes up through it; dry land is not asked. */
+    @Unique
+    private static boolean fts_geology$acidPool(LevelReader level, BlockPos pos) {
+        return level instanceof ServerLevel sl && sl.getServer().isSameThread() && !sl.getFluidState(pos).isEmpty()
+                && WarmGround.keepsIceOff(sl, pos);
     }
 
     /**

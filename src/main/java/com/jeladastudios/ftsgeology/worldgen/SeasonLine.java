@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -109,6 +110,10 @@ public final class SeasonLine {
             Biome biome = registry.get(new ResourceLocation(GeysersMod.MODID, belt.key));
             if (biome != null) set.add(biome);
         }
+        // A lake under the glaciers lies among the belts, and its shore has their weather.
+        Biome lake = registry.get(new ResourceLocation(GeysersMod.MODID,
+                com.jeladastudios.ftsgeology.worldgen.terrain.LakeBiomes.Kind.GLACIAL.key));
+        if (lake != null) set.add(lake);
         mountains = set;
     }
 
@@ -271,6 +276,12 @@ public final class SeasonLine {
                             // like the rest of this pass; nothing at generation changes.
                             if (!com.jeladastudios.ftsgeology.heating.RadiatorIndex.isEmpty(level)
                                     && com.jeladastudios.ftsgeology.heating.RadiatorIndex.stopsSnow(level, at)) continue;
+                            // Nor by a spring's bed or a geyser, nor on warm ground and deeper than the belt round it (WarmGround):
+                            // what falls as weather is refused there too, and this pass would lay what they melt.
+                            if (com.jeladastudios.ftsgeology.hydrology.WinterGreenhouse.bedNear(level, at)
+                                    || com.jeladastudios.ftsgeology.blockentity.GeyserCoreBlockEntity.anyWithin(level, x, z,
+                                            com.jeladastudios.ftsgeology.blockentity.GeyserCoreBlockEntity.THAW_REACH)
+                                    || WarmGround.keepsSnowOff(level, at)) continue;
                             if (snow) {
                                 int layers = top.getValue(BlockStateProperties.LAYERS);
                                 if (layers >= depth) continue;

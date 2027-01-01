@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.registry;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -11,7 +12,7 @@ import net.minecraftforge.registries.RegistryObject;
  * The mod's own sounds.
  *
  * <h2>Mono, not stereo</h2>
- * Both files are converted to a single channel on purpose. Minecraft only applies distance
+ * The files shipped are converted to a single channel on purpose. Minecraft only applies distance
  * attenuation and panning to <b>mono</b> Ogg Vorbis; a stereo file plays at the same volume
  * wherever the listener is standing, which for a siren that is supposed to warn you about somewhere
  * else would be exactly wrong. This is the single most common mistake in modded audio and it is
@@ -45,15 +46,16 @@ public final class ModSounds {
     /** A big hot pool's quiet boil at its middle. */
     public static final RegistryObject<SoundEvent> POOL_BOIL = register("pool_boil");
 
-    // --- The caldera preview: from HBM's Nuclear Tech (hbm_m, GPL-3), with its authors' leave; see CREDITS.md ------
+    // --- A great eruption's blast and bombs: the game's own recordings, named in sounds.json and slowed there -------
+    // client/BlastVoice and client/StrikeDust put them together: none of them is long, deep or falling enough alone.
 
-    /** The pressure wave arriving: the mini-nuke's blast. */
+    /** The pressure wave arriving: a hard explosion, slowed. */
     public static final RegistryObject<SoundEvent> CALDERA_BLAST = register("caldera_blast");
-    /** Under it, the long deep roll of the big one. */
+    /** Under it, one peal of a long deep roll: thunder at about half its speed. */
     public static final RegistryObject<SoundEvent> CALDERA_BLAST_DEEP = register("caldera_blast_deep");
-    /** A volcanic bomb coming down. */
+    /** A volcanic bomb coming down: a rush of wind. */
     public static final RegistryObject<SoundEvent> CALDERA_BOMB_WHISTLE = register("caldera_bomb_whistle");
-    /** A bomb striking, close by and far off. */
+    /** A bomb striking, close by (sharp) and far off (dull). */
     public static final RegistryObject<SoundEvent> CALDERA_BOMB_NEAR = register("caldera_bomb_near");
     public static final RegistryObject<SoundEvent> CALDERA_BOMB_FAR = register("caldera_bomb_far");
 

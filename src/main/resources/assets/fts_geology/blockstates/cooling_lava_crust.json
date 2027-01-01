@@ -1,7 +1,66 @@
 {
   "variants": {
-    "": {
-      "model": "fts_geology:block/cooling_lava_crust"
-    }
+    "": [
+      {
+        "model": "fts_geology:block/cooling_lava_crust"
+      },
+      {
+        "model": "fts_geology:block/cooling_lava_crust",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/cooling_lava_crust",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/cooling_lava_crust",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/cooling_lava_crust_1"
+      },
+      {
+        "model": "fts_geology:block/cooling_lava_crust_1",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/cooling_lava_crust_1",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/cooling_lava_crust_1",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/cooling_lava_crust_2"
+      },
+      {
+        "model": "fts_geology:block/cooling_lava_crust_2",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/cooling_lava_crust_2",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/cooling_lava_crust_2",
+        "y": 270
+      },
+      {
+        "model": "fts_geology:block/cooling_lava_crust_3"
+      },
+      {
+        "model": "fts_geology:block/cooling_lava_crust_3",
+        "y": 90
+      },
+      {
+        "model": "fts_geology:block/cooling_lava_crust_3",
+        "y": 180
+      },
+      {
+        "model": "fts_geology:block/cooling_lava_crust_3",
+        "y": 270
+      }
+    ]
   }
 }

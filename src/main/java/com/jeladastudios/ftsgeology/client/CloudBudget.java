@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import org.lwjgl.opengl.GL;
@@ -64,6 +65,9 @@ public final class CloudBudget {
         return supported;
     }
 
+    /** Whether a timing of ours is open: {@link #end} never closes another's. */
+    private static boolean running;
+
     /** Opens the timing of one pass's march (0 the sky pass, 1 the late one; 2 and 3 the same for a second cloud). */
     public static void begin(int pass) {
         if (budget() <= 0 || !supported()) return;
@@ -80,13 +84,18 @@ public final class CloudBudget {
             }
             USED[pass][slot] = false;
         }
+        // The game times the whole frame the same way while its debug screen is up, and the card takes one such timing at
+        // a time: ours is left out then, and the scale stays where it is.
+        if (GL15.glGetQueryi(GL33.GL_TIME_ELAPSED, GL15.GL_CURRENT_QUERY) != 0) return;
         GL15.glBeginQuery(GL33.GL_TIME_ELAPSED, QUERIES[pass][slot]);
+        running = true;
         USED[pass][slot] = true;
     }
 
     /** Closes the timing opened by {@link #begin}. */
     public static void end(int pass) {
-        if (budget() <= 0 || !supported() || !made) return;
+        if (!running) return;
+        running = false;
         GL15.glEndQuery(GL33.GL_TIME_ELAPSED);
     }
 

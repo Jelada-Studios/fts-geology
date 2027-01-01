@@ -1,0 +1,71 @@
+{
+  "vertex": "fts_geology:caldera_blit",
+  "fragment": "fts_geology:caldera_skymask",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [
+    {
+      "name": "Depth"
+    },
+    {
+      "name": "DhDepth"
+    }
+  ],
+  "uniforms": [
+    {
+      "name": "InverseProjection",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    },
+    {
+      "name": "DhDepthParams",
+      "type": "float",
+      "count": 4,
+      "values": [
+        0,
+        0,
+        1,
+        0
+      ]
+    },
+    {
+      "name": "DhDepthRow",
+      "type": "float",
+      "count": 4,
+      "values": [
+        -1,
+        0,
+        -1,
+        0
+      ]
+    },
+    {
+      "name": "MaskSize",
+      "type": "float",
+      "count": 2,
+      "values": [
+        1,
+        1
+      ]
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -8,6 +9,7 @@ import com.jeladastudios.ftsgeology.volcano.VolcanoEruption;
 import com.jeladastudios.ftsgeology.worldgen.ExplosionCraters;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
 import com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
@@ -263,7 +265,7 @@ public final class YellowstoneSigns {
             for (int dz = -r; dz <= r; dz++) {
                 if (dropAt(dx, dz, r, depth) < step) continue;
                 int px = x + dx, pz = z + dz;
-                int top = TerrainProbe.groundY(level, px, pz);
+                int top = StepClear.bare(level, px, pz);
                 if (top == Integer.MIN_VALUE || TerrainProbe.hasFluidAbove(level, px, pz)) continue;
                 boolean ok = true;
                 // Every block the move writes over is checked, down to where the column's foot lands.
@@ -340,7 +342,7 @@ public final class YellowstoneSigns {
                 BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
                 for (int dx = -1; dx <= 1; dx++) {
                     for (int dz = -1; dz <= 1; dz++) {
-                        int pg = TerrainProbe.groundY(level, x + dx, z + dz);
+                        int pg = StepClear.bare(level, x + dx, z + dz);
                         if (pg == Integer.MIN_VALUE || PlayerBuilt.contains(level, m.set(x + dx, pg, z + dz))) continue;
                         TerrainProbe.clearVegetation(level, x + dx, pg, z + dz, 2);
                         level.setBlock(m.set(x + dx, pg, z + dz), Blocks.LAVA.defaultBlockState(), FLAGS);
@@ -369,7 +371,7 @@ public final class YellowstoneSigns {
             BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
-                    int pg = TerrainProbe.groundY(level, x + dx, z + dz);
+                    int pg = StepClear.bare(level, x + dx, z + dz);
                     if (pg == Integer.MIN_VALUE || PlayerBuilt.contains(level, m.set(x + dx, pg, z + dz))) continue;
                     TerrainProbe.clearVegetation(level, x + dx, pg, z + dz, 2);
                     level.setBlock(m.set(x + dx, pg, z + dz), Blocks.LAVA.defaultBlockState(), FLAGS);

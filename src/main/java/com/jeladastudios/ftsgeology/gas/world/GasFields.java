@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas.world;
 
 import com.jeladastudios.ftsgeology.gas.Gas;
@@ -35,21 +36,44 @@ public final class GasFields {
     /** How fast a hole evens out with the cap a second, the most moles a second, and the most holes kept. */
     private static final double DRAW = 0.25, MOST_FLOW = 20.0;
     private static final int MOST_HOLES = 64;
+    /** The most holes a level keeps in all, those in ground nobody is near among them. */
+    private static final int MOST_KEPT = 1024;
     /** Pore space of the reservoir rock, for how much gas a cap holds. */
     private static final double POROSITY = 0.2;
 
     /** An open hole into a cap: where, which field, the cap's pressure. */
     private record Hole(long pos, long field, double atm, double sour, boolean hydrogen) {}
 
-    private static final Long2ObjectLinkedOpenHashMap<Hole> HOLES = new Long2ObjectLinkedOpenHashMap<>();
-    /** The mouths gas came out of at the last second's round: a flame there is fed (see VentFlames). */
-    private static final it.unimi.dsi.fastutil.longs.LongOpenHashSet MOUTHS = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
-
     /** Whether gas from a field comes out at a place now, the mouth of a bore. */
-    public static boolean isMouth(BlockPos p) {
-        return MOUTHS.contains(p.asLong());
+    public static boolean isMouth(ServerLevel level, BlockPos p) {
+        return Fields.of(level).mouths.contains(p.asLong());
     }
     private static long holes, closed;
+    /** Holes open now, all levels together, for the log. */
+    private static int open;
+
+    /**
+     * Keeps a new hole. With as many open near the players as are kept going, one into a field that has run out makes
+     * room; where none has, the new one gives nothing, rather than an older well stopping for good.
+     */
+    private static boolean open(ServerLevel level, Hole h) {
+        Fields f = Fields.of(level);
+        int near = 0;
+        long spent = Long.MIN_VALUE;
+        for (Hole o : f.holes.values()) {
+            if (com.jeladastudios.ftsgeology.util.Loaded.chunk(level, BlockPos.getX(o.pos()) >> 4, BlockPos.getZ(o.pos()) >> 4)) near++;
+            if (spent == Long.MIN_VALUE && f.left(o.field()) <= 0) spent = o.pos();
+        }
+        if (near >= MOST_HOLES || f.holes.size() >= MOST_KEPT) {
+            if (spent == Long.MIN_VALUE) return false;
+            f.holes.remove(spent);
+            open--;
+        }
+        f.holes.put(h.pos(), h);
+        open++;
+        f.setDirty();
+        return true;
+    }
     private static double released;
 
     /** A block of a field's rock broken: a hole into its gas cap, or a breath of the gas in its oil. */
@@ -57,10 +81,9 @@ public final class GasFields {
         if (HydrogenTraps.host(was)) {
             // Into a lens of the mantle rock's own hydrogen.
             HydrogenTraps.Trap t = HydrogenTraps.at(level, pos);
-            if (t == null || HOLES.containsKey(pos.asLong())) return;
+            if (t == null || Fields.of(level).holes.containsKey(pos.asLong())) return;
             if (Fields.of(level).left(t.id(), t.capacity()) <= 0) return;
-            HOLES.put(pos.asLong(), new Hole(pos.asLong(), t.id(), t.atm(), 0.0, true));
-            while (HOLES.size() > MOST_HOLES) HOLES.removeFirst();
+            if (!open(level, new Hole(pos.asLong(), t.id(), t.atm(), 0.0, true))) return;
             holes++;
             level.playSound(null, pos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 1.5f, 0.6f);
             com.jeladastudios.ftsgeology.util.Diagnostics.info("a hole into natural hydrogen at {}", pos.toShortString());
@@ -74,11 +97,10 @@ public final class GasFields {
             gas.releaseLater(pos, mix(1.0 + 2.0 * at.field().richness(), at.field().sour()), 1);
             return;
         }
-        if (at.zone() != PetroleumFields.Zone.GAS || HOLES.containsKey(pos.asLong())) return;
+        if (at.zone() != PetroleumFields.Zone.GAS || Fields.of(level).holes.containsKey(pos.asLong())) return;
         if (left(level, at.field()) <= 0) return;
         double atm = Math.min(MOST_ATM, 1.0 + ATM_PER_BLOCK * at.field().depth(level));
-        HOLES.put(pos.asLong(), new Hole(pos.asLong(), at.field().id(), atm, at.field().sour(), false));
-        while (HOLES.size() > MOST_HOLES) HOLES.removeFirst();
+        if (!open(level, new Hole(pos.asLong(), at.field().id(), atm, at.field().sour(), false))) return;
         holes++;
         level.playSound(null, pos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 1.5f, 0.4f);
     }
@@ -92,33 +114,34 @@ public final class GasFields {
 
     /** Once a second: every open hole gives out what it can. */
     static void tick(GasManager gas) {
-        if (HOLES.isEmpty()) {
-            MOUTHS.clear();
-            return;
-        }
-        MOUTHS.clear();
         ServerLevel level = gas.level;
         Fields store = Fields.of(level);
+        store.mouths.clear();
+        if (store.holes.isEmpty()) return;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-        for (var it = HOLES.values().iterator(); it.hasNext(); ) {
+        for (var it = store.holes.values().iterator(); it.hasNext(); ) {
             Hole h = it.next();
             m.set(h.pos());
             if (!gas.isLoaded(m)) continue;
             if (gas.isGasTight(level.getBlockState(m), m)) {
                 it.remove();
+                open--;
                 closed++;
+                store.setDirty();
                 continue;
             }
             double left = store.left(h.field());
             if (left <= 0) {
                 it.remove();
+                open--;
+                store.setDirty();
                 continue;
             }
             // Up a straight bore open to the sky the gas comes out at its mouth, as it does up a well; into anything else it
             // fills what it was let into.
             BlockPos mouth = mouth(gas, level, m);
             BlockPos out = mouth != null ? mouth : m.immutable();
-            if (mouth != null) MOUTHS.add(mouth.asLong());
+            if (mouth != null) store.mouths.add(mouth.asLong());
             GasMix air = gas.sample(out);
             // The cap's pressure falls as its gas is taken.
             double atm = 1.0 + (h.atm() - 1.0) * store.share(h.field());
@@ -190,18 +213,21 @@ public final class GasFields {
 
     public static String summary() {
         return String.format(java.util.Locale.ROOT, "oil field gas: %d holes broken into a cap, %d plugged, %d open, %.0f mol let out",
-                holes, closed, HOLES.size(), released);
+                holes, closed, open, released);
     }
 
     public static void clear() {
-        HOLES.clear();
-        MOUTHS.clear();
+        open = 0;
     }
 
-    /** What each field has given, with the world. */
+    /** What each field has given, and the holes open into them, with the world. */
     static final class Fields extends SavedData {
         private final Long2DoubleOpenHashMap total = new Long2DoubleOpenHashMap();
         private final Long2DoubleOpenHashMap taken = new Long2DoubleOpenHashMap();
+        /** The level's open holes by place: not kept, every well gave nothing any more after a restart. */
+        final Long2ObjectLinkedOpenHashMap<Hole> holes = new Long2ObjectLinkedOpenHashMap<>();
+        /** The mouths gas came out of at the last second's round: a flame there is fed (see VentFlames). */
+        final it.unimi.dsi.fastutil.longs.LongOpenHashSet mouths = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
 
         static Fields of(ServerLevel level) {
             return level.getDataStorage().computeIfAbsent(Fields::load, Fields::new, "fts_geology_gas_fields");
@@ -235,6 +261,13 @@ public final class GasFields {
                 f.total.put(c.getLong("Id"), c.getDouble("Total"));
                 f.taken.put(c.getLong("Id"), c.getDouble("Taken"));
             }
+            ListTag holes = tag.getList("Holes", Tag.TAG_COMPOUND);
+            for (int i = 0; i < holes.size(); i++) {
+                CompoundTag c = holes.getCompound(i);
+                f.holes.put(c.getLong("At"), new Hole(c.getLong("At"), c.getLong("Field"), c.getDouble("Atm"),
+                        c.getDouble("Sour"), c.getBoolean("Hydrogen")));
+            }
+            open += f.holes.size();
             return f;
         }
 
@@ -249,6 +282,17 @@ public final class GasFields {
                 list.add(c);
             }
             tag.put("Fields", list);
+            ListTag open = new ListTag();
+            for (Hole h : holes.values()) {
+                CompoundTag c = new CompoundTag();
+                c.putLong("At", h.pos());
+                c.putLong("Field", h.field());
+                c.putDouble("Atm", h.atm());
+                c.putDouble("Sour", h.sour());
+                c.putBoolean("Hydrogen", h.hydrogen());
+                open.add(c);
+            }
+            if (!open.isEmpty()) tag.put("Holes", open);
             return tag;
         }
     }

@@ -1,0 +1,8 @@
+{
+  "common_leaves": "fts_geology:baobab_tree",
+  "common_species": "fts_geology:baobab",
+  "primitive_log": "minecraft:acacia_log",
+  "primitive_stripped_log": "minecraft:stripped_acacia_log",
+  "max_branch_radius": 24,
+  "max_signal_depth": 64
+}

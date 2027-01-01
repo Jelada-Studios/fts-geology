@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -48,10 +49,23 @@ public final class WinterGreenhouse {
 
     /** A hot spring's bed is here and warm now (HotSpringBlockEntity, every five seconds). */
     public static void bed(ServerLevel level, BlockPos pos) {
-        BEDS.computeIfAbsent(level, k -> new HashMap<>())
-                .computeIfAbsent(net.minecraft.world.level.ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4), k -> new HashMap<>())
-                .put(pos.asLong(), level.getGameTime());
+        long now = level.getGameTime();
+        Map<Long, Map<Long, Long>> chunks = BEDS.computeIfAbsent(level, k -> new HashMap<>());
+        // The beds gone or unloaded since are let go, all of the level's once in a while.
+        if (now >= sweepAt || sweepAt - now > SWEEP_EVERY) {
+            sweepAt = now + SWEEP_EVERY;
+            for (Map<Long, Map<Long, Long>> there : BEDS.values()) {
+                for (Map<Long, Long> beds : there.values()) beds.values().removeIf(t -> now - t > STALE);
+                there.values().removeIf(Map::isEmpty);
+            }
+        }
+        chunks.computeIfAbsent(net.minecraft.world.level.ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4), k -> new HashMap<>())
+                .put(pos.asLong(), now);
     }
+
+    /** Ticks between the looks for beds not heard from, and when the next is due. */
+    private static final int SWEEP_EVERY = 6000;
+    private static long sweepAt;
 
     /** Whether this bed is the one to tend a place: no other warm bed reaching it has a lower packed position. */
     static boolean owner(ServerLevel level, BlockPos bed, BlockPos pos) {

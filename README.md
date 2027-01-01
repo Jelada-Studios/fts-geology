@@ -4,7 +4,7 @@ A Minecraft mod that builds the world from a model of plate tectonics. Each plat
 
 ![A wooded mountain range above a winding river](https://raw.githubusercontent.com/wiki/Jelada-Studios/fts-geology/images/01-mountain-range.jpg)
 
-**Minecraft 1.20.1, Forge 47 or newer. No other mods needed.** 0.12 is a beta. A NeoForge 1.21.1 version is available too.
+**Minecraft 1.20.1, Forge 47 or newer. No other mods needed.** 0.13 is a beta for Forge. On NeoForge 1.21.1 the latest version is 0.12.
 
 The [wiki](https://github.com/Jelada-Studios/fts-geology/wiki) explains everything in detail. In game, the field guide (book + copper ingot) does the same.
 
@@ -28,7 +28,7 @@ Questions, screenshots and ideas are welcome on the [Discord server](https://dis
 
 ## Older worlds
 
-The new terrain needs a new world: the relief world, Yellowstone and the new rivers and lakes appear only in worlds made with 0.12. A world made with an older version keeps its own terrain, in new chunks as well. Earthquakes, volcanoes, weather, heating and the instruments work in it.
+The new terrain needs a new world: the rivers, lakes, climate, forests, beaches and dunes of 0.13 appear only in worlds made with it. A world made with an older version keeps its own terrain, in new chunks as well. Earthquakes, volcanoes, weather, heating and the instruments work in it.
 
 ## Off by default
 
@@ -41,7 +41,7 @@ These settings in the world's `serverconfig/fts_geology.toml` stay off until you
 - `emergentEnabled`: player-built geysers. Water over rock over lava turns into a live geyser, which can blow up a base. Natural geysers do not need it.
 - `serverReports`: a performance log in the world folder. Nothing leaves the server.
 
-Commands are for operators, except `/geology report` and `/geology repair`, which every player may use. The client has an Eruptions page (Mods, FT's Geology, Config) with Performance, Balanced and Quality presets.
+Commands are for operators, except `/geology report`, `/geology repair`, `/geology risk` and, with a rough answer and a wait between two searches, `/geology find` and `/geology field`, which every player may use. The client has an Eruptions page (Mods, FT's Geology, Config) with Performance, Balanced and Quality presets.
 
 ## Works with
 
@@ -72,4 +72,6 @@ Java 17. Run `./gradlew build` and take the jar from `build/libs/`. Use `build`,
 
 ## License
 
-Copyright (C) 2026 Jelada Studios. FT's Geology is free software under the GNU General Public License v3.0: see `LICENSE`. Versions up to 0.10 were released under the MIT License. Third-party data and sounds are credited in `CREDITS.md`.
+FT's Geology is source-available. You can read the code, change it by hand and share your version if you credit us, use another name and keep the same license. You may not sell it, use AI to change or republish it, or train AI on it. Textures, models and sounds are all rights reserved. The full text is in `LICENSE`; data and sounds from others are listed in `CREDITS.md`.
+
+The releases 0.11 and 0.12 are under the GPL-3.0, those up to 0.10 under the MIT License.

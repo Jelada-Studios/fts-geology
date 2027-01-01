@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import org.junit.jupiter.api.Test;
@@ -84,6 +85,26 @@ class CraterFloorTest {
         double share = bare / (double) (bare + raised);
         assertTrue(share > 0.3 && share < 0.75, "bare share " + share);
         assertTrue(heights[1] > 0 && heights[2] > 0 && heights[3] > 0, "the floor at one height only");
+    }
+
+    @Test
+    void nothingIsStackedPastTheWallsFootOrOverTheRim() {
+        int most = 0;
+        for (int i = 0; i < 4000; i++) {
+            // A sleeping shield's lobed floor, looked over in a square as DormantCrater.shapeRow does.
+            int r = 8 + i % 40, depth = 4 + i % 4;
+            CraterFloor.Shape s = CraterFloor.lobed(i * 977 - 34524, i * 631 - 11250, r, 0.1, i * 0.7, 0.05, i * 1.3, depth);
+            int reach = (int) Math.ceil(s.reach()) + 2;
+            for (int dx = -reach; dx <= reach; dx++) {
+                for (int dz = -reach; dz <= reach; dz++) {
+                    int up = CraterFloor.apron(s, dx, dz);
+                    assertTrue(up <= depth, "over the rim: " + up + " of " + depth);
+                    if (Math.hypot(dx, dz) > s.edgeAt(dx, dz) + 4.0) assertEquals(0, up);
+                    most = Math.max(most, up);
+                }
+            }
+        }
+        assertTrue(most > 0);
     }
 
     @Test

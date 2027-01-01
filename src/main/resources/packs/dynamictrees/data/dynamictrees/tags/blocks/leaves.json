@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    "fts_geology:cedar_tree_leaves",
+    "fts_geology:sequoia_tree_leaves",
+    "fts_geology:plane_tree_leaves",
+    "fts_geology:stone_pine_tree_leaves",
+    "fts_geology:baobab_tree_leaves",
+    "fts_geology:larch_tree_leaves",
+    "fts_geology:aspen_tree_leaves",
+    "fts_geology:maple_tree_leaves"
+  ]
+}

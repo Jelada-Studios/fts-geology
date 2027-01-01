@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.relief;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -115,6 +116,30 @@ public final class ReliefYellowstone {
         return Relief.active() && WorldgenRevision.has(WorldgenRevision.YELLOWSTONE);
     }
 
+    /** Asks something of the ground as if this world had no such site, on this thread: before the search for it is over. */
+    static double without(java.util.function.DoubleSupplier ask) {
+        boolean[] busy = BUSY.get();
+        boolean was = busy[0];
+        busy[0] = true;
+        try {
+            return ask.getAsDouble();
+        } finally {
+            busy[0] = was;
+        }
+    }
+
+    /**
+     * Whether this world's named places have all been found, so that every thread reads the same ground. While they are
+     * looked for, the thread that looks reads it without them and holds the search's lock: another thread working some of
+     * that ground out for it would read other heights, or stand at the lock until the search was over, which would be
+     * waiting for it.
+     */
+    public static boolean settled() {
+        if (BUSY.get()[0]) return false;
+        long seed = Relief.seed();
+        return enabled() ? searched && forSeed == seed : LandmarkSites.found(seed);
+    }
+
     /** This world's site, worked out once; null if the world has none, or none was found. */
     public static Site site() {
         if (!enabled()) return null;
@@ -163,6 +188,14 @@ public final class ReliefYellowstone {
         double c = Math.cos(s.turn()), n = Math.sin(s.turn());
         double u = dx * c - dz * n, v = dx * n + dz * c;
         return new double[]{u, v, ring(u, v)};
+    }
+
+    /** Whether any column within {@code far} blocks may lie in the caldera's reach ({@link #local}). */
+    public static boolean near(double x, double z, double far) {
+        Site s = BUSY.get()[0] ? null : site();
+        if (s == null) return false;
+        double dx = x - s.x(), dz = z - s.z(), r = REACH + far + 2.0;
+        return dx * dx + dz * dz <= r * r;
     }
 
     /** The ground of a column with the caldera on it, metres: {@code base} the country's own. */
@@ -270,6 +303,104 @@ public final class ReliefYellowstone {
         return world(s, BASINS[which][0], BASINS[which][1]);
     }
 
+    // === Named places, for /geology find yellowstone <place> ======================================================
+
+    /**
+     * The places {@code /geology find yellowstone} can name, in this order: the three spots ({@link #OLD_FAITHFUL} ...),
+     * the lake's middle, the lips of the Upper and Lower Falls, and the canyon below them. Read at runtime only; the
+     * generator never asks for them.
+     */
+    public static final String[] PLACES = {"old_faithful", "grand_prismatic", "mammoth", "lake", "upper_falls",
+            "lower_falls", "canyon"};
+    /** The first of {@link #PLACES} on the river: from here on a place is found on the river's own wandering line. */
+    static final int FIRST_RIVER_PLACE = 4;
+    /** How far below the Lower Falls the canyon's place stands at the most, blocks: halfway to its mouth when that is nearer. */
+    static final double CANYON_PLACE = 600;
+    /**
+     * How far round a river place's point on the drawn line its river is looked for, blocks: the line the river follows
+     * wanders fifteen blocks from the drawn one through the wall and the canyon, and the look reaches past that.
+     */
+    private static final int RIVER_LOOK = 24;
+
+    /**
+     * One of the named {@link #PLACES}, {x, z} in the world: the spot itself for the three spots, the lake's middle, the
+     * lip of a fall (where its river's level drops), a point on the canyon's river. Null with no site or an unknown name.
+     * Pure arithmetic over the site, no block is read.
+     */
+    public static int[] place(String name) {
+        int which = java.util.Arrays.asList(PLACES).indexOf(name);
+        if (which < 0) return null;
+        Site s = site();
+        if (s == null) return null;
+        double[] p = placeLocal(which, canyonEnd(s.line()));
+        int[] w = world(s, p[0], p[1]);
+        return which >= FIRST_RIVER_PLACE ? onRiver(s, w, p[2]) : w;
+    }
+
+    /**
+     * A named place in the caldera's frame: {along the long side, across, how far along the river from the lake}, the
+     * last NaN for the places off the river. {@code canyonEnd} is how far along the river the canyon comes out on the
+     * country ({@link #canyonEnd}).
+     */
+    static double[] placeLocal(int which, double canyonEnd) {
+        if (which <= MAMMOTH) return new double[]{SPOTS[which][0], SPOTS[which][1], Double.NaN};
+        if (which == FIRST_RIVER_PLACE - 1) return new double[]{LAKE_U, LAKE_V, Double.NaN};
+        double along = which == FIRST_RIVER_PLACE ? fallLip(true)
+                : which == FIRST_RIVER_PLACE + 1 ? fallLip(false) : canyonAlong(canyonEnd);
+        double[] q = pointAlong(along);
+        return new double[]{q[0], q[1], along};
+    }
+
+    /** How far along the river from the lake a fall's lip stands, blocks: the Upper Falls' or the Lower's. */
+    static double fallLip(boolean upper) {
+        return TO_WALL + (upper ? UPPER_AT : LOWER_AT);
+    }
+
+    /** How far along the river the canyon's place stands: {@link #CANYON_PLACE} below the Lower Falls, or halfway to the mouth. */
+    static double canyonAlong(double end) {
+        double from = fallLip(false);
+        return from + Math.max(0, Math.min(CANYON_PLACE, (end - from) / 2));
+    }
+
+    /** How far along the river the canyon comes out on the country, blocks: the last point of the laid line. */
+    static double canyonEnd(double[] line) {
+        if (line.length == 0) return LENGTH;
+        int ends = 0;
+        while (ends + 1 < line.length && !Double.isNaN(line[ends + 1])) ends++;
+        return ends * LINE_STEP;
+    }
+
+    /** The river's level by design {@code along} blocks from the lake, metres over the floor's own level. */
+    static double designedOverFloor(double along) {
+        return designed(along, 0);
+    }
+
+    /**
+     * The column near {@code w} where the river itself runs {@code along} blocks from the lake: the river the world is
+     * built on follows the drawn line displaced a little ({@link #riverAt}), so the column whose displaced point falls on
+     * the line at that distance is the one looked for, out of those within {@link #RIVER_LOOK} blocks.
+     */
+    private static int[] onRiver(Site s, int[] w, double along) {
+        long seed = Relief.seed();
+        double c = Math.cos(s.turn()), n = Math.sin(s.turn());
+        int[] best = w;
+        double bestScore = Double.MAX_VALUE;
+        for (int dx = -RIVER_LOOK; dx <= RIVER_LOOK; dx += 2) {
+            for (int dz = -RIVER_LOOK; dz <= RIVER_LOOK; dz += 2) {
+                int x = w[0] + dx, z = w[1] + dz;
+                double ox = x - s.x(), oz = z - s.z();
+                double u = ox * c - oz * n, v = ox * n + oz * c;
+                double[] near = riverAt(seed, u, v, x, z);
+                double score = near[0] + Math.abs(near[1] - along);
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = new int[]{x, z};
+                }
+            }
+        }
+        return best;
+    }
+
     /** A point of the caldera's frame in the world, {x, z}. */
     static int[] world(Site s, double u, double v) {
         double c = Math.cos(s.turn()), n = Math.sin(s.turn());
@@ -339,6 +470,13 @@ public final class ReliefYellowstone {
         Site s = BUSY.get()[0] ? null : site();
         if (s == null) return 0;
         return climateWeight(s, Relief.seed(), x, z);
+    }
+
+    /** Whether any column within {@code far} blocks may take the swell's climate at all ({@link #climateWeight}). */
+    public static boolean climateNear(double x, double z, double far) {
+        if (!climateOn()) return near(x, z, far);
+        Site s = BUSY.get()[0] ? null : site();
+        return s != null && Math.hypot(x - s.x(), z - s.z()) < SWELL + SWELL_FADE + EDGE_WANDER + EDGE_WANDER_FINE + far;
     }
 
     static double climateWeight(Site s, long seed, int x, int z) {
@@ -862,11 +1000,12 @@ public final class ReliefYellowstone {
         for (double r = FROM; r <= FAR_TO; r += STEP) {
             int ring = Math.max(8, (int) (r / STEP) * 2);
             for (int i = 0; i < ring; i++) {
+                com.jeladastudios.ftsgeology.worldgen.terrain.SearchThread.check();
                 double a = start + Math.PI * 2.0 * ((i * 0.6180339887) % 1.0);
                 int cx = (int) Math.round(Math.cos(a) * r), cz = (int) Math.round(Math.sin(a) * r);
                 if (tooNear(named, cx, cz)) continue;
                 if (!quiet(seed, p, cx, cz, f)) continue;
-                double level = ReliefGround.metres(seed, p, cx, cz, s[0], s[1], false);
+                double level = FillEdges.straight(() -> ReliefGround.metres(seed, p, cx, cz, s[0], s[1], false));
                 if (level < 120 || level > 1_800) continue;
                 // The turn whose river finds the lowest country out past the swell.
                 double turn = turn0, lowest = Double.MAX_VALUE;
@@ -878,7 +1017,7 @@ public final class ReliefYellowstone {
                         double[] q = pointAlong(along);
                         int[] w = world(trial, q[0], q[1]);
                         if (Math.hypot(w[0] - cx, w[1] - cz) < SWELL) continue;
-                        end = Math.min(end, ReliefGround.metres(seed, p, w[0], w[1], s[0], s[1], false));
+                        end = Math.min(end, FillEdges.straight(() -> ReliefGround.metres(seed, p, w[0], w[1], s[0], s[1], false)));
                     }
                     if (end < lowest) {
                         lowest = end;
@@ -919,7 +1058,7 @@ public final class ReliefYellowstone {
             double[] q = pointAlong(along);
             int[] w = world(s, q[0], q[1]);
             if (Math.hypot(w[0] - s.x(), w[1] - s.z()) < SWELL) continue;
-            country[k] = ReliefGround.metres(seed, p, w[0], w[1], scratch[0], scratch[1], false);
+            country[k] = FillEdges.straight(() -> ReliefGround.metres(seed, p, w[0], w[1], scratch[0], scratch[1], false));
             if (country[k] < lowest) {
                 lowest = country[k];
                 out = k;

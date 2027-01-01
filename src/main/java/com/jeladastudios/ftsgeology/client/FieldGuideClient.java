@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import net.minecraft.client.Minecraft;
@@ -19,7 +20,7 @@ import java.util.List;
  */
 public class FieldGuideClient {
 
-    public static final int PAGE_COUNT = 56;
+    public static final int PAGE_COUNT = 57;
 
     /** What vanilla's book holds: lines this wide, this many to a page. */
     private static final int WIDTH = 114, LINES = 14;

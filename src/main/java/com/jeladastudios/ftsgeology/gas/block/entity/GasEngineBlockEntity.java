@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.gas.block.entity;
 
 import com.jeladastudios.ftsgeology.compat.CrankDrive;
@@ -116,8 +117,10 @@ public class GasEngineBlockEntity extends GasMachineBlockEntity implements Crank
         }
         BlockPos intakePos = worldPosition.relative(front);
         double load = Math.min(1.0, energy.space() / 200.0 + 0.2);
-        GasMix cellNow = gas().sample(intakePos);
-        GasMix charge = gas().extract(intakePos, Math.min(DISPLACEMENT * load, cellNow.total() * 0.3));
+        // With no player near the air at the intake does not come back, so a breath of plain air is taken in its place.
+        boolean live = gas().simulated(intakePos);
+        GasMix charge = live ? gas().extract(intakePos, Math.min(DISPLACEMENT * load, gas().sample(intakePos).total() * 0.3))
+                : GasMix.air(Math.min(DISPLACEMENT * load, Gas.MOL_PER_BLOCK * 0.3));
 
         // Oxygen left after the fuel already in the intake air has burnt.
         double spareO2 = charge.get(Gas.OXYGEN) - Combustion.o2Required(charge);
@@ -139,7 +142,7 @@ public class GasEngineBlockEntity extends GasMachineBlockEntity implements Crank
             // Too lean, too rich or no fuel: misfire. Give everything back.
             subtractInjected(charge, injected);
             if (!injected.isEmpty()) fuel.insert(injected);
-            gas().release(intakePos, charge);
+            if (live) gas().release(intakePos, charge);
             stall(req < 1e-6 ? "fuel" : phi < 0.5 ? "lean" : "rich");
             return;
         }
@@ -191,8 +194,13 @@ public class GasEngineBlockEntity extends GasMachineBlockEntity implements Crank
     private void ventExhaust() {
         if (exhaust.gas.isEmpty()) return;
         IGasHandler above = GasCapabilities.handlerAt(level, worldPosition.above(), Direction.DOWN);
-        if (above != null && above.getTank(Direction.DOWN) != null) return; // the pipe pulls it
-        if (worldOpen(Direction.UP)) gas().release(worldPosition.above(), exhaust.gas);
+        if (above != null && above.getTank(Direction.DOWN) != null) { // the pipe pulls it
+            feedAcross(exhaust, Direction.UP);
+            return;
+        }
+        boolean open = worldOpen(Direction.UP) || worldOpen(facing());
+        if (open && !gas().simulated(worldPosition)) exhaust.gas.clear();   // nothing would carry it off the engine's top
+        else if (worldOpen(Direction.UP)) gas().release(worldPosition.above(), exhaust.gas);
         else if (worldOpen(facing())) gas().release(worldPosition.relative(facing()), exhaust.gas);
         exhaust.changed();
     }

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.relief;
 
 import com.jeladastudios.ftsgeology.tectonics.FaultType;
@@ -5,11 +6,12 @@ import com.jeladastudios.ftsgeology.tectonics.GeologyParams;
 import com.jeladastudios.ftsgeology.tectonics.HotspotMap;
 import com.jeladastudios.ftsgeology.tectonics.PlateSample;
 import com.jeladastudios.ftsgeology.tectonics.TectonicMap;
+import com.jeladastudios.ftsgeology.util.IdleHands;
+import com.jeladastudios.ftsgeology.util.SharedLines;
 import com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -85,7 +87,7 @@ public final class LargeForm {
     private static final Map<Long, float[][]> BLOCKS = new LinkedHashMap<>(512, 0.75f, true);
     /** What the kept blocks hold, in fields' grids. Guarded by {@link #BLOCKS}. */
     private static int keptFields;
-    private static final Map<Long, CompletableFuture<float[][]>> PENDING = new ConcurrentHashMap<>();
+    private static final Map<Long, SharedLines<float[][]>> PENDING = new ConcurrentHashMap<>();
     private static volatile long forSeed = Long.MIN_VALUE;
     /** Raised whenever the kept blocks are dropped, so a thread drops the ones it holds too. */
     private static volatile int generation;
@@ -98,7 +100,7 @@ public final class LargeForm {
         final float[][][] blocks = new float[4][][];
         int generation = -1;
         int next;
-        final double[] wx = new double[4], wz = new double[4], cwx = new double[4], cwz = new double[4];
+        final double[] w = new double[16], wx = new double[4], wz = new double[4], cwx = new double[4], cwz = new double[4];
         /** And of the crust's coarser grid: the sixteen nodes round a point straddle up to four of its blocks too. */
         final long[] ckeys = {Long.MIN_VALUE, Long.MIN_VALUE, Long.MIN_VALUE, Long.MIN_VALUE};
         final float[][] cblocks = new float[4][];
@@ -119,6 +121,25 @@ public final class LargeForm {
         weights(gx - ix, r.wx);
         weights(gz - iz, r.wz);
         java.util.Arrays.fill(out, 0, FIELDS, 0.0);
+        int sx = ix - 1 & CELLS - 1, sz = iz - 1 & CELLS - 1;
+        if (sx <= CELLS - 4 && sz <= CELLS - 4) {
+            // All sixteen in one block, as they mostly are: field by field, the nodes in the same order.
+            float[][] blk = recent(r, seed, p, Math.floorDiv(ix - 1, CELLS), Math.floorDiv(iz - 1, CELLS));
+            double[] ws = r.w;
+            for (int a = 0, k = 0; a < 4; a++) for (int b = 0; b < 4; b++) ws[k++] = r.wx[a] * r.wz[b];
+            for (int f = CRUST + 1; f < FIELDS; f++) {
+                float[] v = blk[f];
+                if (v == null) continue;
+                double sum = 0.0;
+                for (int a = 0, k = 0; a < 4; a++) {
+                    int row = (sx + a) * CELLS + sz;
+                    for (int b = 0; b < 4; b++) sum += ws[k++] * v[row + b];
+                }
+                out[f] = sum;
+            }
+            out[CRUST] = crust(r, seed, p, x, z);
+            return;
+        }
         // The sixteen nodes round the point may straddle up to four blocks of the grid; each read from its own.
         for (int a = 0; a < 4; a++) {
             int nx = ix - 1 + a;
@@ -134,6 +155,23 @@ public final class LargeForm {
                 }
             }
         }
+        out[CRUST] = crust(r, seed, p, x, z);
+    }
+
+    /**
+     * The fields at a single node, unblurred but for the crust: for the wind's way over the country round a place
+     * ({@link WindRain}), which reads one node in every sixteen, up to fourteen kilometres off, and would have had whole
+     * blocks of the grid worked out there for them.
+     */
+    static void rough(long seed, GeologyParams p, int x, int z, double[] out) {
+        checkSeed(seed);
+        Recent r = RECENT.get();
+        if (r.generation != generation) {
+            java.util.Arrays.fill(r.keys, Long.MIN_VALUE);
+            java.util.Arrays.fill(r.ckeys, Long.MIN_VALUE);
+            r.generation = generation;
+        }
+        kernels(seed, p, x, z, out);
         out[CRUST] = crust(r, seed, p, x, z);
     }
 
@@ -154,7 +192,7 @@ public final class LargeForm {
             return size() > 48;
         }
     };
-    private static final Map<Long, CompletableFuture<float[]>> COARSE_PENDING = new ConcurrentHashMap<>();
+    private static final Map<Long, SharedLines<float[]>> COARSE_PENDING = new ConcurrentHashMap<>();
 
     private static double crust(Recent r, long seed, GeologyParams p, double x, double z) {
         double gx = x / CGRID, gz = z / CGRID;
@@ -163,31 +201,39 @@ public final class LargeForm {
         weights(gx - ix, wx);
         weights(gz - iz, wz);
         double v = 0;
+        int sx = ix - 1 & CCELLS - 1, sz = iz - 1 & CCELLS - 1;
+        if (sx <= CCELLS - 4 && sz <= CCELLS - 4) {
+            float[] blk = recentCrust(r, seed, p, Math.floorDiv(ix - 1, CCELLS), Math.floorDiv(iz - 1, CCELLS));
+            for (int a = 0; a < 4; a++) {
+                int row = (sx + a) * CCELLS + sz;
+                for (int b = 0; b < 4; b++) v += wx[a] * wz[b] * blk[row + b];
+            }
+            return v;
+        }
         for (int a = 0; a < 4; a++) {
             int nx = ix - 1 + a;
             for (int b = 0; b < 4; b++) {
                 int nz = iz - 1 + b;
                 int bx = Math.floorDiv(nx, CCELLS), bz = Math.floorDiv(nz, CCELLS);
-                long key = ((long) bx << 32) ^ (bz & 0xFFFFFFFFL);
-                // Kept by the thread, four blocks: with one, a point between two blocks went to the shared map, and its
-                // lock, for every node, and the generator's workers queued on it.
-                float[] blk = null;
-                for (int c = 0; c < 4; c++) {
-                    if (r.ckeys[c] == key) {
-                        blk = r.cblocks[c];
-                        break;
-                    }
-                }
-                if (blk == null) {
-                    blk = coarse(seed, p, bx, bz, key);
-                    r.ckeys[r.cnext] = key;
-                    r.cblocks[r.cnext] = blk;
-                    r.cnext = (r.cnext + 1) & 3;
-                }
+                float[] blk = recentCrust(r, seed, p, bx, bz);
                 v += wx[a] * wz[b] * blk[Math.floorMod(nx, CCELLS) * CCELLS + Math.floorMod(nz, CCELLS)];
             }
         }
         return v;
+    }
+
+    /**
+     * A block of the crust's grid, kept by the thread, four of them: with one, a point between two blocks went to the
+     * shared map, and its lock, for every node, and the generator's workers queued on it.
+     */
+    private static float[] recentCrust(Recent r, long seed, GeologyParams p, int bx, int bz) {
+        long key = ((long) bx << 32) ^ (bz & 0xFFFFFFFFL);
+        for (int c = 0; c < 4; c++) if (r.ckeys[c] == key) return r.cblocks[c];
+        float[] blk = coarse(seed, p, bx, bz, key);
+        r.ckeys[r.cnext] = key;
+        r.cblocks[r.cnext] = blk;
+        r.cnext = (r.cnext + 1) & 3;
+        return blk;
     }
 
     private static float[] coarse(long seed, GeologyParams p, int bx, int bz, long key) {
@@ -195,30 +241,29 @@ public final class LargeForm {
             float[] hit = COARSE.get(key);
             if (hit != null) return hit;
         }
-        CompletableFuture<float[]> mine = new CompletableFuture<>();
-        CompletableFuture<float[]> other = COARSE_PENDING.putIfAbsent(key, mine);
-        if (other != null) return other.join();
+        SharedLines<float[]> begun = COARSE_PENDING.get(key);
+        if (begun != null) return begun.helped();
+        int n = CCELLS + 2 * CMARGIN;
+        float[] raw = new float[n * n], tmp = new float[n * n];
+        int x0 = (bx * CCELLS - CMARGIN) * CGRID, z0 = (bz * CCELLS - CMARGIN) * CGRID;
+        SharedLines<float[]> mine = new SharedLines<>(IdleHands.PLATES, n, i -> {
+            for (int j = 0; j < n; j++) {
+                int x = x0 + i * CGRID, z = z0 + j * CGRID;
+                raw[i * n + j] = TectonicMap.seededKindAt(seed, x, z, p).isOceanic() ? -1f : 1f;
+            }
+        });
+        SharedLines<float[]> other = COARSE_PENDING.putIfAbsent(key, mine);
+        if (other != null) return other.helped();
         try {
-            int n = CCELLS + 2 * CMARGIN;
-            float[] raw = new float[n * n], tmp = new float[n * n];
-            int x0 = (bx * CCELLS - CMARGIN) * CGRID, z0 = (bz * CCELLS - CMARGIN) * CGRID;
-            for (int i = 0; i < n; i++) {
-                for (int j = 0; j < n; j++) {
-                    int x = x0 + i * CGRID, z = z0 + j * CGRID;
-                    raw[i * n + j] = TectonicMap.sampleSeededEdges(seed, x, z, p)
-                            .first().plateKind().isOceanic() ? -1f : 1f;
+            return mine.make(() -> {
+                mine.all(HANDS);
+                float[] out = new float[CCELLS * CCELLS];
+                blur(raw, tmp, n, CMARGIN, CRUST_BLUR / CGRID, out);
+                synchronized (BLOCKS) {
+                    COARSE.put(key, out);
                 }
-            }
-            float[] out = new float[CCELLS * CCELLS];
-            blur(raw, tmp, n, CMARGIN, CRUST_BLUR / CGRID, out);
-            synchronized (BLOCKS) {
-                COARSE.put(key, out);
-            }
-            mine.complete(out);
-            return out;
-        } catch (RuntimeException e) {
-            mine.completeExceptionally(e);
-            throw e;
+                return out;
+            });
         } finally {
             COARSE_PENDING.remove(key);
         }
@@ -256,6 +301,11 @@ public final class LargeForm {
         }
     }
 
+    /** For the stall report: how many are being worked out now. */
+    static int pending() {
+        return PENDING.size() + COARSE_PENDING.size();
+    }
+
     private static float[][] block(long seed, GeologyParams p, int bx, int bz) {
         checkSeed(seed);
         long key = ((long) bx << 32) ^ (bz & 0xFFFFFFFFL);
@@ -263,27 +313,29 @@ public final class LargeForm {
             float[][] hit = BLOCKS.get(key);
             if (hit != null) return hit;
         }
-        CompletableFuture<float[][]> mine = new CompletableFuture<>();
-        CompletableFuture<float[][]> other = PENDING.putIfAbsent(key, mine);
-        if (other != null) return other.join();
+        SharedLines<float[][]> begun = PENDING.get(key);
+        if (begun != null) return begun.helped();
+        Kernels raw = new Kernels(seed, p, bx, bz);
+        SharedLines<float[][]> mine = new SharedLines<>(IdleHands.PLATES, Kernels.N, raw::line);
+        SharedLines<float[][]> other = PENDING.putIfAbsent(key, mine);
+        if (other != null) return other.helped();
         try {
-            float[][] made = compute(seed, p, bx, bz);
-            synchronized (BLOCKS) {
-                float[][] was = BLOCKS.put(key, made);
-                if (was != null) keptFields -= weight(was);
-                keptFields += weight(made);
-                // The least recently read go first.
-                var eldest = BLOCKS.entrySet().iterator();
-                while (keptFields > KEPT_FIELDS && BLOCKS.size() > 1) {
-                    keptFields -= weight(eldest.next().getValue());
-                    eldest.remove();
+            return mine.make(() -> {
+                mine.all(HANDS);
+                float[][] made = blurred(raw);
+                synchronized (BLOCKS) {
+                    float[][] was = BLOCKS.put(key, made);
+                    if (was != null) keptFields -= weight(was);
+                    keptFields += weight(made);
+                    // The least recently read go first.
+                    var eldest = BLOCKS.entrySet().iterator();
+                    while (keptFields > KEPT_FIELDS && BLOCKS.size() > 1) {
+                        keptFields -= weight(eldest.next().getValue());
+                        eldest.remove();
+                    }
                 }
-            }
-            mine.complete(made);
-            return made;
-        } catch (RuntimeException e) {
-            mine.completeExceptionally(e);
-            throw e;
+                return made;
+            });
         } finally {
             PENDING.remove(key);
         }
@@ -307,24 +359,48 @@ public final class LargeForm {
         }
     }
 
-    /** One block of the grid: the raw kernels over it and its margin, each blurred, the margin then cut off. */
-    private static float[][] compute(long seed, GeologyParams p, int bx, int bz) {
-        int n = CELLS + 2 * MARGIN;
-        float[][] raw = new float[FIELDS][];
-        for (int f = CRUST + 1; f < FIELDS; f++) raw[f] = new float[n * n];
-        boolean[] any = new boolean[FIELDS];
-        int x0 = (bx * CELLS - MARGIN) * GRID, z0 = (bz * CELLS - MARGIN) * GRID;
-        double[] one = new double[FIELDS];
-        for (int i = 0; i < n; i++) {
-            for (int j = 0; j < n; j++) {
+    /** The most idle workers called to a block of either grid. */
+    private static final int HANDS = 8;
+
+    /** The raw kernels over a block of the grid and its margin, a line of nodes at a time, whoever works each out. */
+    private static final class Kernels {
+        static final int N = CELLS + 2 * MARGIN;
+        final float[][] raw = new float[FIELDS][];
+        /** The fields that are something on each line. */
+        final boolean[][] any = new boolean[N][];
+        private final long seed;
+        private final GeologyParams p;
+        private final int x0, z0;
+
+        Kernels(long seed, GeologyParams p, int bx, int bz) {
+            this.seed = seed;
+            this.p = p;
+            x0 = (bx * CELLS - MARGIN) * GRID;
+            z0 = (bz * CELLS - MARGIN) * GRID;
+            for (int f = CRUST + 1; f < FIELDS; f++) raw[f] = new float[N * N];
+        }
+
+        void line(int i) {
+            boolean[] some = new boolean[FIELDS];
+            double[] one = new double[FIELDS];
+            for (int j = 0; j < N; j++) {
                 kernels(seed, p, x0 + i * GRID, z0 + j * GRID, one);
                 for (int f = CRUST + 1; f < FIELDS; f++) {
                     float v = (float) one[f];
-                    raw[f][i * n + j] = v;
-                    if (v != 0) any[f] = true;
+                    raw[f][i * N + j] = v;
+                    if (v != 0) some[f] = true;
                 }
             }
+            any[i] = some;
         }
+    }
+
+    /** One block of the grid: the raw kernels over it and its margin, each blurred, the margin then cut off. */
+    private static float[][] blurred(Kernels k) {
+        int n = Kernels.N;
+        float[][] raw = k.raw;
+        boolean[] any = new boolean[FIELDS];
+        for (boolean[] some : k.any) for (int f = CRUST + 1; f < FIELDS; f++) any[f] |= some[f];
         // Kept are the fields that are something over the block: a trench's, a ridge's, a rift's are nothing over most
         // of the world, and a field with nothing over the block and its margin blurs to nothing.
         float[][] out = new float[FIELDS][];

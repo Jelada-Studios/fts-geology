@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.lithology;
 
 import com.jeladastudios.ftsgeology.hydrology.RiverNetwork;
@@ -85,6 +86,11 @@ public record ColumnTestRule(Test test, SurfaceRules.RuleSource thenRun) impleme
         };
     }
 
+    /** Whether a column's climate counts as dry, near a desert's: the {@code dry} test, for the far view. */
+    public static boolean dry(ColumnClimate.At climate) {
+        return climate != null && climate.humidity() < DRY;
+    }
+
     /** One chunk: each column tested the first time one of its blocks is asked about. */
     private static final class Pass implements SurfaceRules.SurfaceRule {
         private final Test test;
@@ -111,14 +117,13 @@ public record ColumnTestRule(Test test, SurfaceRules.RuleSource thenRun) impleme
         private boolean test(int x, int z) {
             return switch (test) {
                 case VOLCANIC_BARE -> volcanicBare(x, z);
-                case DRY -> {
-                    ColumnClimate.At c = climate(x, z);
-                    yield c != null && c.humidity() < DRY;
-                }
+                case DRY -> dry(climate(x, z));
                 case NEAR_RIVER -> RiverNetwork.at(x, z).within(FLOOD_STRIP * TerrainContext.params().horizontal());
                 case BASIN_FLOOR -> {
                     // Yellowstone's geyser basins lay their own floor (YELLOWSTONE_CLIMATE): no sheet of sinter under it.
                     if (com.jeladastudios.ftsgeology.worldgen.relief.ReliefYellowstone.basinSheetOff(x, z)) yield false;
+                    // Nor under a geothermal field's (THERMAL_FIELDS): the feature lays the whole of it.
+                    if (com.jeladastudios.ftsgeology.worldgen.relief.ThermalFields.on(x, z)) yield false;
                     ServerLevel level = overworld();
                     yield level != null && com.jeladastudios.ftsgeology.worldgen.GeothermalBasin.onFloor(level, x, z);
                 }

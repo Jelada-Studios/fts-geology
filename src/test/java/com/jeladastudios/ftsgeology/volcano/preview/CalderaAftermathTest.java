@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import org.junit.jupiter.api.Test;
@@ -98,6 +99,38 @@ class CalderaAftermathTest {
         ((net.minecraft.nbt.CompoundTag) saved.getList("Plinian", net.minecraft.nbt.Tag.TAG_COMPOUND).get(0))
                 .putString("Kind", "SOMETHING_NEW");
         assertEquals(1, CalderaAftermath.Store.load(saved).kept.size());
+    }
+
+    @Test
+    void theAshThatFellIsKeptWithTheWorld() {
+        CalderaAftermath.Store s = new CalderaAftermath.Store();
+        CalderaAftermath.Kept k = new CalderaAftermath.Kept(net.minecraft.core.BlockPos.ZERO, 11L, 500L, 0, 0, 1, 0);
+        k.fell.put(12345L, 900);
+        k.fell.put(-7L, 30);
+        s.kept.add(k);
+        CalderaAftermath.Kept back = CalderaAftermath.Store.load(s.save(new net.minecraft.nbt.CompoundTag())).kept.get(0);
+        assertEquals(900, back.fell.get(12345L));
+        assertEquals(30, back.fell.get(-7L));
+        assertEquals(0, back.fell.get(1L));
+    }
+
+    @Test
+    void onlyTheAshThatIsMissingIsLaidLater() {
+        // Nothing fell there live: all that is due.
+        assertEquals(8, CalderaAftermath.missingAsh(8, 0, 256, 1, 1), 1e-9);
+        // Half of it did: the other half, so the chunk comes out as deep as its neighbours on either side.
+        assertEquals(4, CalderaAftermath.missingAsh(8, 1_024, 256, 1, 1), 1e-9);
+        // Just short of its whole fall: next to nothing, as a chunk that has had it gets none.
+        assertTrue(CalderaAftermath.missingAsh(8, 2_040, 256, 1, 1) < 0.05);
+        assertEquals(0, CalderaAftermath.missingAsh(8, 3_000, 256, 1, 1), 1e-9);
+        // A chunk a quarter land, its fall counted on that quarter.
+        assertEquals(0, CalderaAftermath.missingAsh(8, 625, 64, 1, 1), 1e-9);
+        assertEquals(4, CalderaAftermath.missingAsh(8, 256, 64, 1, 1), 1e-9);
+        // The shorter Plinian eruption's whole fall is less.
+        double time = EruptionProfile.PLINIAN.time();
+        assertEquals(4, CalderaAftermath.missingAsh(8, (int) Math.round(1_024 * time), 256, 1, time), 0.02);
+        // All water: nothing to go by, and nothing is laid there anyway.
+        assertEquals(8, CalderaAftermath.missingAsh(8, 10, 0, 1, 1), 1e-9);
     }
 
     @Test
@@ -234,5 +267,31 @@ class CalderaAftermathTest {
                 if (least > 1.1) assertFalse(CalderaCollapse.reaches(cx, cz, 0, 0, scale, turn), cx + "," + cz);
             }
         }
+    }
+
+    @Test
+    void theLookRoundAPlayerPassesNoColumnOfTheViewBy() {
+        for (int view : new int[]{3, 9, 33}) {
+            java.util.Set<Integer> seen = new java.util.HashSet<>();
+            for (long tick = 1_000_003; tick < 1_000_003 + 2L * view + 1; tick++) {
+                int column = CalderaAftermath.lookColumn(tick, view);
+                assertTrue(column >= -view && column <= view, "column " + column + " of a view of " + view);
+                seen.add(column);
+            }
+            assertEquals(2 * view + 1, seen.size(), "every column once a round");
+        }
+    }
+
+    @Test
+    void aChunkIsOwedWhatItHasNotHad() {
+        int current = CalderaAftermath.CURRENT, ash = CalderaAftermath.ASH, held = CalderaAftermath.HELD;
+        assertTrue(CalderaAftermath.owes(current | ash, 0, false));
+        // Ashed while the eruption ran, but the current passed it by.
+        assertTrue(CalderaAftermath.owes(current | ash, ash, false));
+        assertFalse(CalderaAftermath.owes(current | ash, current | ash, true));
+        assertFalse(CalderaAftermath.owes(0, 0, true));
+        // Columns left standing for a build: looked at again as it loads only, not at each look round a player.
+        assertTrue(CalderaAftermath.owes(current | ash, (byte) (current | ash | held), true));
+        assertFalse(CalderaAftermath.owes(current | ash, (byte) (current | ash | held), false));
     }
 }

@@ -1,7 +1,9 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.util.SeedHash;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
@@ -133,13 +135,13 @@ public final class GeyserShape {
     /** A crusted block on a column's soil, if it is soil and loaded and dry. */
     private static int crust(ServerLevel level, int x, int z) {
         if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, x, z)) return 0;
-        int g = TerrainProbe.groundY(level, x, z);
+        int g = StepClear.bareY(level, x, z);
         if (g == Integer.MIN_VALUE || TerrainProbe.hasFluidAbove(level, x, z)) return 0;
         BlockPos p = new BlockPos(x, g, z);
         BlockState s = level.getBlockState(p);
         if (!(s.is(BlockTags.DIRT) || s.is(Blocks.GRAVEL)) || s.hasBlockEntity()
                 || com.jeladastudios.ftsgeology.eruption.EruptionHandler.isPlayerPlaced(s)) return 0;
-        TerrainProbe.clearVegetation(level, x, g, z, 2);
+        StepClear.clear(level, x, g, z, 2);
         level.setBlock(p, ModBlocks.SINTER_CRUST.get().defaultBlockState(), FLAGS);
         return 1;
     }

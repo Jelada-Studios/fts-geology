@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.network.EruptionPacket;
@@ -164,7 +165,7 @@ final class VolcanoSigns {
      */
     static void burst(ClientLevel level, EruptionPacket p, double setting, double drawn) {
         Vec3 eye = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
-        double sx = p.summit().getX() + 0.5, sy = p.summit().getY() + 1.0, sz = p.summit().getZ() + 0.5;
+        double sx = p.vent().getX() + 0.5, sy = p.vent().getY() + 1.0, sz = p.vent().getZ() + 0.5;
         double dist = Math.hypot(eye.x - sx, eye.z - sz);
         if (dist > 1100) return;
         RandomSource rng = level.random;
@@ -187,13 +188,13 @@ final class VolcanoSigns {
         // out of sight: the game's particles are hidden only by the terrain it drew itself, and past the chunks held, or
         // behind Distant Horizons' hills, the glowing spray stood in front of the hill it was behind. One test of the
         // line to the vent, against the ground the bombs' trails are hidden behind (ClientVolcanoBombs).
-        boolean ventSeen = ClientVolcanoBombs.inSight(level, sx, sy + 2, sz, 3) > 0.15f;
-        int spray = ventSeen ? (int) ((cannon ? 50 : 160) * size * lod) : 0;
-        for (int i = 0; i < spray; i++) {
-            double a = rng.nextDouble() * Math.PI * 2, out = (0.04 + 0.16 * rng.nextDouble()) * size;
-            level.addParticle(ModParticles.LAVA_SPATTER.get(), true, sx + rng.nextGaussian() * 1.2, sy + rng.nextDouble() * 2,
-                    sz + rng.nextGaussian() * 1.2, Math.cos(a) * out,
-                    Math.min(ClientEruptions.SPATTER_FASTEST, (0.7 + 1.1 * rng.nextDouble()) * size), Math.sin(a) * out);
+        // A vent in the chunks the game draws itself needs none: its own rim hides the foot of the spray pixel by pixel,
+        // and one watching from under the rim saw nothing of a burst that stood well over it.
+        boolean ventSeen = drawnHere(level, sx, sz) || ClientVolcanoBombs.inSight(level, sx, sy + 2, sz, 3) > 0.15f;
+        // Since round 407 a fan of short jets of the fountains' small drops (VentFountain.burst), over half a second.
+        if (ventSeen) {
+            com.jeladastudios.ftsgeology.client.lava.VentFountain.burst(level, p.summit(), sx, sy, sz, (cannon ? 14 : 24) * Math.min(1.3, size) + 4,
+                    (cannon ? 160 : 420) * size * setting * com.jeladastudios.ftsgeology.client.lava.FountainJets.detail(near), rng);
         }
         // The ash: a small dark puff, or the column of a cannon shot with its head billowing; from where the vent's air
         // comes into sight (clearOver), nothing where none of it does.
@@ -205,10 +206,14 @@ final class VolcanoSigns {
         if (clear < 0) return;
         double foot = sy + clear;
         int ash = (int) ((cannon ? 220 : 40) * size * lod);
+        // The dark ash of either from over the lava the vent throws (round 409, ClientEruptions.ashFoot).
+        double low = ClientEruptions.ashFoot(p.eruptionStyle(), p.magnitude());
+        // A Strombolian burst's puff comes up downwind of its lava, as its smoke does: over it, it hid the spray.
+        double[] beside = cannon ? new double[2] : ClientEruptions.besideJets(level, p, sx, sy, sz);
         for (int i = 0; i < ash; i++) {
             double h = rng.nextDouble();
-            level.addParticle(ModParticles.ASH_CLOUD.get(), true, sx + rng.nextGaussian() * (cannon ? 2.5 : 1.5),
-                    Math.max(foot, sy + 1 + h * (cannon ? 14 : 5)), sz + rng.nextGaussian() * (cannon ? 2.5 : 1.5),
+            level.addParticle(ModParticles.ASH_CLOUD.get(), true, sx + beside[0] + rng.nextGaussian() * (cannon ? 2.5 : 1.5),
+                    Math.max(foot, sy + low + h * (cannon ? 14 : 5)), sz + beside[1] + rng.nextGaussian() * (cannon ? 2.5 : 1.5),
                     p.windX() * 0.03 + rng.nextGaussian() * 0.04, (cannon ? 0.5 + 1.0 * h : 0.2 + 0.3 * h) * size,
                     p.windZ() * 0.03 + rng.nextGaussian() * 0.04);
         }
@@ -231,7 +236,7 @@ final class VolcanoSigns {
      */
     static void blast(ClientLevel level, EruptionPacket p, double setting, double drawn) {
         Vec3 eye = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
-        double sx = p.summit().getX() + 0.5, sy = p.summit().getY() + 1.0, sz = p.summit().getZ() + 0.5;
+        double sx = p.vent().getX() + 0.5, sy = p.vent().getY() + 1.0, sz = p.vent().getZ() + 0.5;
         double dist = Math.hypot(eye.x - sx, eye.z - sz);
         if (dist > 1100) return;
         RandomSource rng = level.random;

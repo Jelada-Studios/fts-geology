@@ -1,6 +1,7 @@
 {
   "replace": false,
   "values": [
-    "fts_geology:subalpine_forest"
+    "fts_geology:subalpine_forest",
+    "fts_geology:larch_forest"
   ]
 }

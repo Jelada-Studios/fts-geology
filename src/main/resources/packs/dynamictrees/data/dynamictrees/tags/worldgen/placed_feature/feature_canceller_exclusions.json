@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "fts_feelthenature:meadow_krummholz", "required": false },
+    { "id": "fts_feelthenature:orogenic_krummholz", "required": false },
+    { "id": "fts_feelthenature:treeline_krummholz", "required": false },
+    { "id": "fts_feelthenature:plain_bush", "required": false },
+    { "id": "fts_feelthenature:rift_bush", "required": false }
+  ]
+}

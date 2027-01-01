@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    "fts_geology:stripped_cedar_branch",
+    "fts_geology:stripped_sequoia_branch",
+    "fts_geology:stripped_plane_branch",
+    "fts_geology:stripped_stone_pine_branch",
+    "fts_geology:stripped_baobab_branch",
+    "fts_geology:stripped_larch_branch",
+    "fts_geology:stripped_aspen_branch",
+    "fts_geology:stripped_maple_branch"
+  ]
+}

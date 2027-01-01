@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -36,7 +37,7 @@ import java.util.function.DoubleConsumer;
  *
  * <p>Every value here is one of GeyserConfig's own (quakesEnabled, smallQuakes, quakeRecurrenceDays, smallQuakeRate,
  * quakeFeltFloor, volcanoEruptions, volcanoDormantMinTicks and volcanoDormantMaxTicks shown in minutes,
- * yellowstoneEruptions, stratoPlinianChance shown in hundredths, and disabledOres as a line of text under them);
+ * yellowstoneEruptions, stratoPlinianChance and volcanoFlankShare shown in hundredths, lavaReachBlocks, and disabledOres as a line of text under them);
  * the sliders' ladders are in WorldSettingsSteps. The ores turned off reach new chunks only, as the file's own comment
  * says; the ore filter's set of blocks is worked out again at once after the write.</p>
  */
@@ -51,8 +52,8 @@ public final class WorldSettingsScreen extends Screen {
     private final boolean ready;
     private final List<Entry<?>> entries = new ArrayList<>();
     private Entry<Boolean> quakes, smallQuakes, eruptions, yellowstone;
-    private Entry<Double> quakeDays, smallRate, feltFloor, plinian;
-    private Entry<Integer> dormantMin, dormantMax;
+    private Entry<Double> quakeDays, smallRate, feltFloor, plinian, flank;
+    private Entry<Integer> dormantMin, dormantMax, lavaReach;
     private Entry<List<? extends String>> ores;
     private StepSlider dormantMinSlider, dormantMaxSlider;
     /** Where the note under the controls starts, set by init. */
@@ -78,6 +79,8 @@ public final class WorldSettingsScreen extends Screen {
             dormantMax = entry(GeyserConfig.VOLCANO_DORMANT_MAX_TICKS);
             yellowstone = entry(GeyserConfig.YELLOWSTONE_ERUPTIONS);
             plinian = entry(GeyserConfig.STRATO_PLINIAN_CHANCE);
+            flank = entry(GeyserConfig.VOLCANO_FLANK_SHARE);
+            lavaReach = entry(GeyserConfig.LAVA_REACH_BLOCKS);
             ores = entry(GeyserConfig.DISABLED_ORES);
         }
         this.ready = found;
@@ -95,13 +98,13 @@ public final class WorldSettingsScreen extends Screen {
 
     @Override
     protected void init() {
-        int x = width / 2 - 155, y = top(), h = 20, gap = 24, col = 150, right = x + 160;
+        int x = width / 2 - 155, y = top(), h = 20, gap = gap(), col = 150, right = x + 160;
         if (!ready) {
             addRenderableWidget(Button.builder(Component.translatable("gui.back"), b -> onClose())
                     .bounds(width / 2 - 100, Math.max(height / 2 + 10, height - 28), 200, h).build());
             return;
         }
-        // The earthquakes on the left, the volcanoes on the right, five rows each under a heading drawn by render.
+        // The earthquakes on the left, the volcanoes on the right, six rows each under a heading drawn by render.
         toggle(quakes, "quakesEnabled", x, y, col, h);
         toggle(smallQuakes, "smallQuakes", x, y + gap, col, h);
         slider("quakeRecurrenceDays", x, y + gap * 2, col, WorldSettingsSteps.QUAKE_DAYS, quakeDays.now,
@@ -119,9 +122,14 @@ public final class WorldSettingsScreen extends Screen {
         toggle(yellowstone, "yellowstoneEruptions", right, y + gap * 3, col, h);
         slider("stratoPlinianChance", right, y + gap * 4, col, WorldSettingsSteps.PLINIAN_PERCENT,
                 plinian.now * 100.0, v -> plinian.now = v / 100.0);
+        // The volcanoes have a row more than the page holds: this one stands under the earthquakes'.
+        slider("volcanoFlankShare", x, y + gap * 5, col, WorldSettingsSteps.FLANK_PERCENT,
+                flank.now * 100.0, v -> flank.now = v / 100.0);
+        slider("lavaReachBlocks", right, y + gap * 5, col, WorldSettingsSteps.LAVA_REACH, lavaReach.now,
+                v -> lavaReach.now = (int) v);
 
         // The ores turned off, a line of text across both columns with its label in front (drawn by render).
-        EditBox oreBox = new EditBox(font, x + ORE_LABEL, y + gap * 5, 310 - ORE_LABEL, h,
+        EditBox oreBox = new EditBox(font, x + ORE_LABEL, y + gap * ORE_ROW, 310 - ORE_LABEL, h,
                 Component.translatable(PREFIX + "disabledOres"));
         oreBox.setMaxLength(1024);
         oreBox.setValue(WorldSettingsSteps.oresText(ores.now));
@@ -133,7 +141,7 @@ public final class WorldSettingsScreen extends Screen {
         // Done and Cancel stand at the foot of the screen, as on vanilla's pages, whatever the note's length: at the
         // smallest scaled height (240, a 1280x720 screen or a 1440p one on auto scale) the note does not fit between
         // the ore line and them. It is drawn only where it fits whole, and is always Done's tooltip as well.
-        noteY = y + gap * 6 + 4;
+        noteY = y + gap * (ORE_ROW + 1) + 4;
         int buttons = height - 28;
         int lines = font.split(Component.translatable(PREFIX + "note"), 310).size();
         noteFits = noteY + lines * 10 - 1 <= buttons - 2;
@@ -205,6 +213,14 @@ public final class WorldSettingsScreen extends Screen {
         return height / 6 + 8;
     }
 
+    /** From one row to the next: closer together on the smallest scaled screens, so the ore line clears the buttons. */
+    private int gap() {
+        return height < 270 ? 22 : 24;
+    }
+
+    /** The row of the ores turned off, under both columns. */
+    private static final int ORE_ROW = 6;
+
     private void back() {
         if (minecraft != null) minecraft.setScreen(parent);
     }
@@ -242,7 +258,7 @@ public final class WorldSettingsScreen extends Screen {
             int x = width / 2 - 155, top = top() - 12;
             g.drawString(font, Component.translatable(PREFIX + "quakes"), x, top, 0xFFFFFF);
             g.drawString(font, Component.translatable(PREFIX + "volcanoes"), x + 160, top, 0xFFFFFF);
-            g.drawString(font, Component.translatable(PREFIX + "disabledOres"), x, top() + 24 * 5 + 6, 0xFFFFFF);
+            g.drawString(font, Component.translatable(PREFIX + "disabledOres"), x, top() + gap() * ORE_ROW + 6, 0xFFFFFF);
             if (noteFits) {
                 int y = noteY;
                 for (FormattedCharSequence line : font.split(Component.translatable(PREFIX + "note"), 310)) {
@@ -313,7 +329,9 @@ public final class WorldSettingsScreen extends Screen {
 
         @Override
         protected void updateMessage() {
-            setMessage(Component.translatable(PREFIX + key, WorldSettingsSteps.text(shown)));
+            // A limit of nothing is no limit, and says so.
+            if (steps == WorldSettingsSteps.LAVA_REACH && shown == 0) setMessage(Component.translatable(PREFIX + key + ".none"));
+            else setMessage(Component.translatable(PREFIX + key, WorldSettingsSteps.text(shown)));
         }
 
         @Override

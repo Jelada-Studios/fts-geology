@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.tectonics;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -115,6 +116,9 @@ public final class ThermalBiomes {
         if (!GeyserConfig.BIOME_ANCHORING.get()) return NONE;
 
         int cellX = blockX >> 4, cellZ = blockZ >> 4;
+        // The cache is the overworld's alone.
+        if (level.dimension() != net.minecraft.world.level.Level.OVERWORLD) return classify(level, (cellX << 4) + 8, (cellZ << 4) + 8);
+        if (!painted(level)) return NONE;
         long key = ColumnCache.key(cellX, cellZ);
         Match hit = CACHE.get(key);
         if (hit != null) return hit;
@@ -180,12 +184,41 @@ public final class ThermalBiomes {
         });
     }
 
+    /** The overworld's biome source's own list of what it can lay, and whether a thermal biome is on it. */
+    private record Listed(java.util.Set<Holder<Biome>> biomes, boolean thermal) {}
+
+    private static volatile Listed listed;
+
+    /**
+     * Whether the overworld's biome source can lay a thermal biome at all. Where none is on its list, which is every world
+     * without a mod that brings one, no column need be asked: a column's biome in the relief world rests on its finished
+     * ground, and the giants' search and the census ask over kilometres of country nobody has visited. The list is looked
+     * through again when the source hands out another one, as it does once a mod has added its biomes to it.
+     */
+    private static boolean painted(ServerLevel level) {
+        java.util.Set<Holder<Biome>> biomes = level.getChunkSource().getGenerator().getBiomeSource().possibleBiomes();
+        Listed l = listed;
+        if (l == null || l.biomes != biomes) {
+            l = new Listed(biomes, biomes.stream().anyMatch(b -> matching(b) != NONE));
+            listed = l;
+        }
+        return l.thermal;
+    }
+
     /**
      * Asks the world biome source what sits here, read above the terrain. Up there the noise depth is
      * negative, which always matches a surface biome and never a cave biome, so no terrain height is
      * needed: finding one ran the whole noise column and was most of this mod's retrogen cost.
      */
     private static Match classify(ServerLevel level, int blockX, int blockZ) {
+        // With no river among them where the rivers are traced round the volcanoes (CONE_RIVERS): a volcano's site asks
+        // this, and whoever asked first, the answer kept has to be the same.
+        return com.jeladastudios.ftsgeology.volcano.ConeGround.on()
+                ? com.jeladastudios.ftsgeology.worldgen.terrain.GeologyBiomeSource.withoutRivers(() -> match(level, blockX, blockZ))
+                : match(level, blockX, blockZ);
+    }
+
+    private static Match match(ServerLevel level, int blockX, int blockZ) {
         try {
             ServerChunkCache chunkSource = level.getChunkSource();
             Climate.Sampler sampler = chunkSource.randomState().sampler();
@@ -198,25 +231,32 @@ public final class ThermalBiomes {
                     QuartPos.fromBlock(sampleY),
                     QuartPos.fromBlock(blockZ), sampler);
 
-            ResourceLocation id = biome.unwrapKey().map(k -> k.location()).orElse(null);
-            if (id == null) return NONE;
-            // Our own biomes are where they are because the geology put them there. Reading them back as
-            // evidence of geology would let a geothermal basin argue itself into being hotter.
-            if (id.getNamespace().equals(com.jeladastudios.ftsgeology.GeysersMod.MODID)) return NONE;
-            String path = id.getPath().toLowerCase(Locale.ROOT);
-            // Cave biomes sit under everything and must never be mistaken for surface geology.
-            if (path.contains("cave") || path.contains("deep_dark")) return NONE;
-            for (Match m : MATCHES) {
-                if (path.contains(m.fragment())) return m;
-            }
-            return NONE;
+            return matching(biome);
         } catch (Throwable t) {
             // An exotic world generator that cannot answer simply gets no anchoring.
             return NONE;
         }
     }
+
+    /** What a biome is by its name. */
+    private static Match matching(Holder<Biome> biome) {
+        ResourceLocation id = biome.unwrapKey().map(k -> k.location()).orElse(null);
+        if (id == null) return NONE;
+        // Our own biomes are where they are because the geology put them there. Reading them back as
+        // evidence of geology would let a geothermal basin argue itself into being hotter.
+        if (id.getNamespace().equals(com.jeladastudios.ftsgeology.GeysersMod.MODID)) return NONE;
+        String path = id.getPath().toLowerCase(Locale.ROOT);
+        // Cave biomes sit under everything and must never be mistaken for surface geology.
+        if (path.contains("cave") || path.contains("deep_dark")) return NONE;
+        for (Match m : MATCHES) {
+            if (path.contains(m.fragment())) return m;
+        }
+        return NONE;
+    }
+
     /** Dropped alongside the other tectonic caches when a server stops. */
     public static void clearCache() {
         CACHE.clear();
+        listed = null;
     }
 }

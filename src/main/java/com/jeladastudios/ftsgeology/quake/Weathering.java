@@ -1,8 +1,10 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.quake;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -60,7 +62,7 @@ public final class Weathering {
     private static final int STACK_LIMIT = 48;
 
     /** How far across from a felled trunk its crown is taken: a canopy's reach, and a little of the next tree's. */
-    static final int CROWN_REACH = 6;
+    static final int CROWN_REACH = 6, GREAT_REACH = 11;
 
     /** How far the corridor is widened before settling, so a wide canopy's outer leaves are visited too. */
     private static final int CORRIDOR_DILATION = 12;
@@ -174,6 +176,17 @@ public final class Weathering {
 
     private static String parkKey(ResourceKey<Level> dim, int cx, int cz) {
         return dim.location() + "@" + cx + "," + cz;
+    }
+
+    /**
+     * A server going down with ground still settling: its rivers and lakes, laid again when it had settled, are asked for
+     * now. The queue is not kept, and they stood dry and cut for good after a restart in those minutes.
+     */
+    static void riversOfWaiting(MinecraftServer server) {
+        for (Job job : QUEUE) {
+            ServerLevel level = job.sweep ? null : server.getLevel(job.dimension);
+            if (level != null) com.jeladastudios.ftsgeology.hydrology.RiverRepair.afterQuake(level, job.columns);
+        }
     }
 
     /** Re-queues the settling that was parked for a chunk, now that it is back. */
@@ -403,7 +416,7 @@ public final class Weathering {
                     moved |= leavesAfloat(level, cx, cz, job);
                 }
             } else if (job.pass >= FINISH) {
-                moved = finish(level, cx, cz);
+                moved = finish(level, cx, cz, job);
                 // Ground left in the air comes down first, and the trees that stood on it are looked at a pass later.
                 if (job.pass == FINISH && GeyserConfig.UNSUPPORTED_BLOCKS_FALL.get()) moved |= afloat(level, cx, cz, job);
                 if (job.pass == PASSES - 1) {
@@ -665,7 +678,7 @@ public final class Weathering {
             top++;
         }
         job.felledBase.put(key(x, z), from);
-        int reach = CROWN_REACH;
+        int reach = CROWN_REACH, beside = 0;
         if (withNeighbours) {
             // The rest of a two-by-two trunk: a log beside this one at its foot, or a block either side of it.
             for (int dx = -1; dx <= 1; dx++) {
@@ -681,7 +694,8 @@ public final class Weathering {
                         fell(level, nx, foot, nz, job, false);
                         // A big tree's crown spreads further than a single trunk's: a dark oak's outer leaves
                         // sit seven blocks out, and left behind they rot one by one into items.
-                        reach = CROWN_REACH + 2;
+                        // One of the big trees' (BIG_TREES), a trunk five columns thick or more, farther still.
+                        reach = ++beside >= 4 ? GREAT_REACH : CROWN_REACH + 2;
                         break;
                     }
                 }
@@ -712,7 +726,8 @@ public final class Weathering {
     }
 
     /**
-     * Drops water the quake left standing in mid-air: every fluid body with air under its lowest cell.
+     * Drops water the quake left standing in mid-air: every fluid body with air under its lowest cell. Water and what
+     * grows in it, and no more: a waterlogged stair, slab or fence of a pier over it is not water left hanging.
      *
      * @return true if this column changed
      */
@@ -730,14 +745,12 @@ public final class Weathering {
             if (!level.getBlockState(m.set(x, y, z)).isAir()) { y++; continue; }
             // Found air. Anything directly above it that is fluid is a hanging body.
             int base = y + 1;
-            if (base > roof || level.getBlockState(m.set(x, base, z)).getFluidState().isEmpty()) {
+            if (base > roof || !openFluid(level.getBlockState(m.set(x, base, z)))) {
                 y++;
                 continue;
             }
             int top = base;
-            while (top <= roof && !level.getBlockState(m.set(x, top, z)).getFluidState().isEmpty()) {
-                top++;
-            }
+            while (top <= roof && openFluid(level.getBlockState(m.set(x, top, z)))) top++;
             for (int c = base; c < top; c++) {
                 QuakeWrites.set(level, new BlockPos(x, c, z), Blocks.AIR.defaultBlockState());
             }
@@ -745,6 +758,17 @@ public final class Weathering {
             y = top;
         }
         return changed;
+    }
+
+    /** Fluid that is a block of its own, a bubble column, or a plant that lives in water and holds nothing up. */
+    static boolean openFluid(BlockState s) {
+        return !s.getFluidState().isEmpty() && onlyWater(s);
+    }
+
+    /** Whether a block is fluid alone, or a plant that lives in it, by its kind. */
+    static boolean onlyWater(BlockState s) {
+        return s.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock || s.is(Blocks.BUBBLE_COLUMN)
+                || s.is(Blocks.SEAGRASS) || s.is(Blocks.TALL_SEAGRASS) || s.is(Blocks.KELP) || s.is(Blocks.KELP_PLANT);
     }
 
     /**
@@ -768,7 +792,7 @@ public final class Weathering {
     }
 
     /** How much of a tree is walked looking for where it stands; one bigger than this is taken to stand. */
-    private static final int TREE_WALK = 256;
+    private static final int TREE_WALK = 400;
 
     /**
      * Whether the tree this wood belongs to stands on anything: a block of it, reached through its trunk and branches,
@@ -1149,7 +1173,8 @@ public final class Weathering {
 
     /**
      * The ground joined face to face to a place, with what grows on it, if none of it stands on ground; null where it does,
-     * or reaches a building, a tree's wood, water under it, or more blocks than a piece left in the air has.
+     * or reaches a building, earth a player laid, a tree's wood, water under it, or more blocks than a piece left in the
+     * air has.
      */
     private static List<BlockPos> groundAfloat(ServerLevel level, BlockPos start, LongOpenHashSet held) {
         List<BlockPos> piece = new java.util.ArrayList<>();
@@ -1158,11 +1183,15 @@ public final class Weathering {
         queue.add(start);
         seen.add(start.asLong());
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<LongSet> placed = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
         boolean holds = false;
         while (!queue.isEmpty() && !holds) {
             BlockPos p = queue.poll();
             piece.add(p);
-            if (piece.size() > AFLOAT_MOST || footed(level, p, m)) {
+            // A roof garden, a bridge of earth: laid there by a player, so nothing the quake left hanging.
+            if (piece.size() > AFLOAT_MOST || footed(level, p, m)
+                    || placed.computeIfAbsent(ChunkPos.asLong(p.getX() >> 4, p.getZ() >> 4),
+                            c -> PlayerBuilt.inChunk(level, ChunkPos.getX(c), ChunkPos.getZ(c))).contains(p.asLong())) {
                 holds = true;
                 break;
             }
@@ -1350,7 +1379,7 @@ public final class Weathering {
     }
 
     /** The most leaves a crown left in the air has; a bigger mass is taken to belong to a tree out of sight. */
-    private static final int CROWN_MOST = 400;
+    private static final int CROWN_MOST = 1200;
 
     /**
      * Takes the leaves the quake left in the air over a column with no wood to hold them: the far side of a crown whose
@@ -1456,11 +1485,26 @@ public final class Weathering {
                 || TerrainProbe.isVegetation(s);
     }
 
+    /** How far the lowest loaded ground beside a column lies under {@code g}; 0 where none does. */
+    private static int fallBeside(ServerLevel level, int x, int g, int z) {
+        int fall = 0;
+        for (Direction d : Direction.Plane.HORIZONTAL) {
+            int nx = x + d.getStepX(), nz = z + d.getStepZ();
+            if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, nx, nz)) continue;
+            int n = StepClear.bareY(level, nx, nz);
+            if (n != Integer.MIN_VALUE) fall = Math.max(fall, g - n);
+        }
+        return fall;
+    }
+
     /** Applies the two rock rules to one column. Returns true if anything moved. */
     private static boolean relax(ServerLevel level, int x, int z, long k, Job job) {
         int g = TerrainProbe.groundY(level, x, z);
         if (g == Integer.MIN_VALUE) return false;
         if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, new BlockPos(x, g, z))) return false;
+        // One of the land's own half steps on the brink of a scarp comes off, and the brink sheds as the rest of it does;
+        // read as a build, it held its column up. Away from a brink it stays.
+        if (StepClear.stepAt(level, x, g, z) && fallBeside(level, x, g - 1, z) >= LOOSE_SCARP) g = StepClear.bare(level, x, z);
 
         BlockPos crest = new BlockPos(x, g, z);
         BlockState top = level.getBlockState(crest);
@@ -1567,6 +1611,9 @@ public final class Weathering {
      */
     private static final int FINISHED_STEP = 1;
 
+    /** The deepest pit under all four neighbours the moving ground is taken to have left. */
+    private static final int DEEPEST_PIT = 6;
+
     /**
      * The last look at the ground a quake left: a column standing on its own over all four neighbours is cut down to
      * the highest of them, a pit sunk under all four is filled from the lowest, and soil laid bare where the ground
@@ -1574,7 +1621,7 @@ public final class Weathering {
      * fissure is a line, and has neighbours along it at its own height, so this leaves it be; what it takes is the
      * odd pillar and hole the moving left.
      */
-    private static boolean finish(ServerLevel level, int x, int z) {
+    private static boolean finish(ServerLevel level, int x, int z, Job job) {
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         int g = TerrainProbe.groundY(level, x, z);
         if (g == Integer.MIN_VALUE || !com.jeladastudios.ftsgeology.util.Loaded.at(level, m.set(x, g, z))) return false;
@@ -1627,8 +1674,11 @@ public final class Weathering {
             g--;
             moved = true;
         }
-        // A pit: filled from what its lowest neighbour is made of.
-        while (lowest - g > FINISHED_STEP - 1 && lowTop != null && !EruptionHandler.isPlayerPlaced(lowTop)
+        // A pit: filled from what its lowest neighbour is made of, not with copies of an ore. A hole deeper than the
+        // moving ground leaves, or one well off the ground that moved, is somebody's own: a mine's shaft was filled.
+        if (QuakePlanner.ore(lowTop)) lowTop = QuakePlanner.hostOf(lowTop);
+        boolean pit = lowest - g <= DEEPEST_PIT && (job.quaked == null || beside(job.quaked, x, z));
+        while (pit &&lowest - g > FINISHED_STEP - 1 && lowTop != null && !EruptionHandler.isPlayerPlaced(lowTop)
                 && lowTop.getFluidState().isEmpty() && !TerrainProbe.isVegetation(lowTop)) {
             BlockState over = level.getBlockState(m.set(x, g + 1, z));
             if (!over.isAir() && !TerrainProbe.isVegetation(over)) break;

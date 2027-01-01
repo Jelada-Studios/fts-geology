@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.eruption;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -75,7 +76,7 @@ public final class VentPlug {
         if (s.is(ModBlocks.GEOTHERMAL_TURBINE.get()) || s.is(ModBlocks.GEYSER_CORE.get())
                 || s.is(ModBlocks.GEYSER_CHAMBER.get()) || s.is(ModBlocks.GEYSER_IGNITER.get())
                 || s.is(ModBlocks.GEYSER_NOZZLE.get()) || s.is(ModBlocks.SINTER.get())
-                || s.is(ModBlocks.SINTER_SLAB.get()) || s.is(ModBlocks.SINTER_CRUST.get())
+                || com.jeladastudios.ftsgeology.worldgen.relief.LiftedSteps.isGround(s) || s.is(ModBlocks.SINTER_CRUST.get())
                 || s.is(ModBlocks.TRAVERTINE_RIM.get()) || s.is(ModBlocks.STEAM_VENT.get())) return false;
         // Rock is the ground's own and stays where it is, unless a player laid it there to stop the vent: a cobble
         // or obsidian lid is thrown like any other plug (the plug test of round 222 relied on it).

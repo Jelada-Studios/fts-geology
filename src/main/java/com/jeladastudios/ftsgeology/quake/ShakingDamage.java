@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.quake;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -220,7 +221,6 @@ public final class ShakingDamage {
 
     private static void fall(ServerLevel level, BlockPos pos, BlockState state) {
         if (QuakeShelters.covers(level, pos)) return;   // a box an addon asked the quakes to leave alone
-        if (Isolation.covers(level, pos)) return;       // a building on seismic isolators
         com.jeladastudios.ftsgeology.util.Falls.shaken(level, pos);
         if (DynamicTreesFelling.isBranch(state)) {
             // Over the way the ground threw it: any side.
@@ -249,6 +249,16 @@ public final class ShakingDamage {
                 PlayerBuilt.contains(level, pos));
         Collapse.touched(level, pos);
         KNOCKED.increment();
+    }
+
+    /**
+     * Whether seismic isolators under a block that the shaking would take keep it this time: rolled against the share
+     * of the shaking they let through (Isolation#shakingShare), so its odds are that much smaller. Asked only of the
+     * few blocks that have come up already, and only where an isolator stands near.
+     */
+    private static boolean spared(ServerLevel level, Job job, int x, int y, int z) {
+        double share = Isolation.shakingShare(level, x, y, z, job.trace);
+        return share < 1.0 && level.random.nextDouble() >= share;
     }
 
     /** The shaking from which rock comes off cliffs, and how high a face has to stand over the ground beside it. */
@@ -344,6 +354,30 @@ public final class ShakingDamage {
         }
     }
 
+    /**
+     * The marked experiment houses ({@link ExperimentHouses}) whose boxes reach into a chunk, each with how much its own
+     * hilltop term (from the relief its snapshot read, the number the sheet writes as {@code local_relief}) shakes its
+     * columns over the chunk middle's {@code chunkHill}, in intensity. Looked up once for each chunk the quake shakes;
+     * empty, and nothing read, where no house was ever marked.
+     */
+    static List<HouseHills.Hill> houseHills(ServerLevel level, ChunkPos cp, double chunkHill) {
+        ExperimentHouses marked = ExperimentHouses.peek(level);
+        if (marked == null || marked.all().isEmpty()) return List.of();
+        int x0 = cp.getMinBlockX(), z0 = cp.getMinBlockZ(), x1 = cp.getMaxBlockX(), z1 = cp.getMaxBlockZ();
+        List<HouseHills.Hill> out = null;
+        for (ExperimentHouses.House h : marked.all()) {
+            if (h.maxX < x0 || h.minX > x1 || h.maxZ < z0 || h.minZ > z1) continue;
+            ExperimentHouses.Profile p = h.profile();
+            double relief = p == null ? Double.NaN : p.relief();
+            double own = SiteResponse.topographyMercalli(relief) / ShakingMeasures.MMI_PER_INTENSITY;
+            double offset = HouseHills.offset(relief, own, chunkHill);
+            if (offset == 0) continue;
+            if (out == null) out = new ArrayList<>();
+            out.add(new HouseHills.Hill(Math.max(h.minX, x0), Math.max(h.minZ, z0), Math.min(h.maxX, x1), Math.min(h.maxZ, z1), offset));
+        }
+        return out == null ? List.of() : out;
+    }
+
     private static void shake(ServerLevel level, Job job, ChunkPos cp, long now) {
         LevelChunk chunk = level.getChunkSource().getChunkNow(cp.x, cp.z);
         if (chunk == null) return;
@@ -351,11 +385,17 @@ public final class ShakingDamage {
         double[] far = new double[1];
         QuakePlanner.TracePoint at = FeltShaking.nearest(job.trace, cp.getMiddleBlockX(), cp.getMiddleBlockZ(), far);
         double d = far[0];
-        // Soft ground shakes harder than rock, and the ground the rupture ran toward harder than where it began.
+        // Soft ground shakes harder than rock, a hilltop harder than the valley, and the ground the rupture ran toward
+        // harder than where it began.
+        double hill = SiteResponse.topography(level, cp.getMiddleBlockX(), cp.getMiddleBlockZ());
         double intensity = FeltShaking.intensity(job.magnitude, d, job.depthMetres)
                 + SiteResponse.ground(level, cp.getMiddleBlockX(), cp.getMiddleBlockZ())
+                + hill
                 + SiteResponse.directivity(job.epicentre, at, job.trace)
                 + nearFault(job.magnitude, d);
+        // A marked experiment house in the chunk is shaken by its own hilltop term, not the chunk middle's (HouseHills).
+        List<HouseHills.Hill> hills = houseHills(level, cp, hill);
+        double up = HouseHills.mostAbove(hills);
         // When the S wave reaches the chunk, from the quake's start, as a player there feels it (FeltShaking); a chunk
         // looked at late, in a long queue, has its share come off in what is left of its shaking, not after it.
         long sAt = job.startAt + FeltShaking.ruptureDelay(job.epicentre, at)
@@ -369,14 +409,16 @@ public final class ShakingDamage {
             if (be instanceof com.jeladastudios.ftsgeology.blockentity.GeyserCoreBlockEntity geyser) geyser.shaken(level, intensity);
         }
         double shaking = shakingAt(intensity);
-        if (shaking < 1.0e-4) return;
+        if (shaking < 1.0e-4 && shakingAt(intensity + up) < 1.0e-4) return;
+        // Whether a seismic isolator stands near enough for any block here to be on one.
+        boolean isolators = Isolation.near(level, cp.x, cp.z);
 
         int floor = Integer.MAX_VALUE;
         for (int lx = 0; lx < 16; lx++) {
             for (int lz = 0; lz < 16; lz++) floor = Math.min(floor, chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, lx, lz));
         }
         floor -= BELOW_GROUND;
-        if (trees()) trees(level, job, chunk, cp, shaking, now);
+        if (trees()) trees(level, job, chunk, cp, shaking, now, isolators);
         if (intensity >= ROCKFALL_FROM) rockfall(level, job, chunk, intensity, now);
         if (!builds()) return;
         LongSet placed = PlayerBuilt.inChunk(level, cp.x, cp.z);
@@ -387,12 +429,13 @@ public final class ShakingDamage {
             shed[f.ordinal()] = shedding(f, intensity, shaking);
             // As shaken as a building standing on loose ground with no footing is (Structural#groundwork): the roll is made
             // against this, and what comes up kept as often as its own column's ground has it shaken.
-            double worst = intensity + Structural.MOST_WORSE;
+            double worst = intensity + up + Structural.MOST_WORSE;
             most[f.ordinal()] = shedding(f, worst, shakingAt(worst));
         }
         // Walls of the ground's own stone and earth that no one was seen building are looked for where the shaking can harm
-        // a building at all, and only near the top of each column, where houses stand.
-        boolean plainWalls = intensity >= Structural.ONSET;
+        // a building at all, and only near the top of each column, where houses stand. The chunk is gone through when any
+        // column of it may be shaken that hard; each column is then asked at its own shaking below.
+        boolean plainWalls = intensity + up >= Structural.ONSET;
         int[] surface = new int[256];
         int lowTop = Integer.MAX_VALUE, highTop = Integer.MIN_VALUE;
         if (plainWalls) {
@@ -415,6 +458,8 @@ public final class ShakingDamage {
         }
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap groundwork = new it.unimi.dsi.fastutil.longs.Long2DoubleOpenHashMap();
+        // The blocks round the columns as the footing rule reads them, once for this pass and the structural reading after.
+        FootingReads reads = new FootingReads(level, chunk, placed, built);
         LevelChunkSection[] sections = chunk.getSections();
         sections:
         for (int i = 0; i < sections.length; i++) {
@@ -439,18 +484,22 @@ public final class ShakingDamage {
                         if (s.isAir()) continue;
                         if (ornament(s)) {
                             // Hung or stood, not built in: no open face needed, and it comes down as what it drops.
-                            if (level.random.nextDouble() >= Math.min(CAP, ORNAMENT * shaking)) continue;
                             int x = cp.getMinBlockX() + lx, z = cp.getMinBlockZ() + lz;
+                            double here = hills.isEmpty() ? shaking : shakingAt(intensity + HouseHills.offset(hills, x, z));
+                            if (level.random.nextDouble() >= Math.min(CAP, ORNAMENT * here)) continue;
                             m.set(x, y, z);
                             if (!(placed.contains(m.asLong()) || EruptionHandler.isPlayerPlaced(s)
                                     || (inBox && inside(built, x, y, z)))) continue;
+                            if (isolators && spared(level, job, x, y, z)) continue;
                             if (job.loosened++ >= MOST) break sections;
                             DUE.add(new Loose(level.dimension(), m.immutable(), s, now + job.delay + level.random.nextInt(job.spread)));
                             continue;
                         }
                         int x = cp.getMinBlockX() + lx, z = cp.getMinBlockZ() + lz;
-                        // A plain wall: the ground's own material standing as a wall of a house does.
-                        boolean plain = plainHere && y >= surface[lx * 16 + lz] - PLAIN_DEPTH && plainWall(read, x, y, z, s);
+                        // A plain wall: the ground's own material standing as a wall of a house does. Each column is
+                        // asked at its own shaking, so a marked house on a hill does not open the search for the rest.
+                        boolean plain = plainHere && y >= surface[lx * 16 + lz] - PLAIN_DEPTH
+                                && intensity + HouseHills.offset(hills, x, z) >= Structural.ONSET && plainWall(read, x, y, z, s);
                         if (plain || worked(s)) madeColumns.add(BlockPos.asLong(x, 0, z));
                         Structural.Fabric fabric = Structural.fabric(s);
                         // The world's own houses are not framed as a player's might be: see Structural#standsTo.
@@ -478,10 +527,12 @@ public final class ShakingDamage {
                         long col = BlockPos.asLong(x, 0, z);
                         double work = groundwork.computeIfAbsent(col, k -> {
                             int[] g = QuakePlanner.naturalGround(chunk, x, z, placed, built, new BlockPos.MutableBlockPos());
-                            return g == null ? 0.0 : Structural.groundwork(level, chunk, x, z, g[0], placed, built, new BlockPos.MutableBlockPos());
+                            return g == null ? 0.0 : reads.groundwork(chunk, x, z, g[0], new BlockPos.MutableBlockPos());
                         });
-                        double want = work == 0 ? shed[fabric.ordinal()] : shedding(fabric, intensity + work, shakingAt(intensity + work));
+                        double extra = work + HouseHills.offset(hills, x, z);
+                        double want = extra == 0 ? shed[fabric.ordinal()] : shedding(fabric, intensity + extra, shakingAt(intensity + extra));
                         if (level.random.nextDouble() * chance >= want) continue;
+                        if (isolators && spared(level, job, x, y, z)) continue;
                         m.set(x, y, z);
                         if (made) OF_STRUCTURES.increment();
                         if (job.loosened++ >= MOST) break sections;
@@ -491,14 +542,17 @@ public final class ShakingDamage {
             }
         }
         // Whether the buildings here stand up to it at all: load, overhangs, slender towers.
-        Structural.chunk(level, chunk, intensity, placed, built, madeColumns, now + job.delay, job.spread);
+        Structural.chunk(level, chunk, intensity, placed, built, madeColumns, now + job.delay, job.spread,
+                isolators ? job.trace : null, hills, reads);
         // Paintings and item frames: only players and structures hang them, so every one is a building's.
         net.minecraft.world.phys.AABB area = new net.minecraft.world.phys.AABB(cp.getMinBlockX(), floor,
                 cp.getMinBlockZ(), cp.getMaxBlockX() + 1, level.getMaxBuildHeight(), cp.getMaxBlockZ() + 1);
         for (HangingEntity hung : level.getEntitiesOfClass(HangingEntity.class, area,
                 e -> e instanceof net.minecraft.world.entity.decoration.Painting
                         || e instanceof net.minecraft.world.entity.decoration.ItemFrame)) {
-            if (level.random.nextDouble() >= Math.min(CAP, ORNAMENT * shaking)) continue;
+            double here = hills.isEmpty() ? shaking : shakingAt(intensity + HouseHills.offset(hills, hung.getBlockX(), hung.getBlockZ()));
+            if (level.random.nextDouble() >= Math.min(CAP, ORNAMENT * here)) continue;
+            if (isolators && spared(level, job, hung.getBlockX(), hung.getBlockY(), hung.getBlockZ())) continue;
             HANGING.add(new LooseHanging(level.dimension(), hung.getUUID(), now + job.delay + level.random.nextInt(job.spread)));
         }
     }
@@ -507,7 +561,8 @@ public final class ShakingDamage {
      * Rolls for each Dynamic Trees tree in a chunk. A tree is found from its crown down: the first branch under the top
      * of a column, followed down the branch blocks to the rooted soil, is its trunk; a side branch ends in the air.
      */
-    private static void trees(ServerLevel level, Job job, LevelChunk chunk, ChunkPos cp, double shaking, long now) {
+    private static void trees(ServerLevel level, Job job, LevelChunk chunk, ChunkPos cp, double shaking, long now,
+                              boolean isolators) {
         double chance = Math.min(CAP, TREE * shaking);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int lx = 0; lx < 16; lx++) {
@@ -528,6 +583,7 @@ public final class ShakingDamage {
                 }
                 if (!DynamicTreesFelling.isRooty(under)) continue;
                 if (level.random.nextDouble() >= chance) continue;
+                if (isolators && spared(level, job, x, y, z)) continue;
                 DUE.add(new Loose(level.dimension(), new BlockPos(x, y, z), s, now + job.delay + level.random.nextInt(job.spread)));
             }
         }
@@ -840,6 +896,11 @@ public final class ShakingDamage {
             best = Math.min(best, dx * dx + dz * dz);
         }
         return Math.sqrt(best);
+    }
+
+    /** Whether chunks are still to be gone through, or blocks still to come off: an experiment waits for it. */
+    public static boolean busy() {
+        return !JOBS.isEmpty() || !DUE.isEmpty() || !HANGING.isEmpty() || !ROCKFALL.isEmpty();
     }
 
     public static String summary() {

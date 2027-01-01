@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.blockentity;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -48,26 +49,21 @@ public class VolcanoIgniterBlockEntity extends BlockEntity {
             int magnitude = 8 + server.random.nextInt(12); // 8-19
             boolean built = VolcanoBuilder.buildLit(server, pos, magnitude);
             // Why not, where it could not be: the one message there was blamed the sky for a pond or a hot spring.
-            String why = built ? null : switch (com.jeladastudios.ftsgeology.volcano.VolcanoPlan.refusal()) {
-                case FLOOR -> "message.fts_geology.volcano_failed.floor";
-                case SEA -> "message.fts_geology.volcano_failed.sea";
-                case WET -> "message.fts_geology.volcano_failed.wet";
-                case SPRING -> "message.fts_geology.volcano_failed.spring";
-                case ROUGH -> "message.fts_geology.volcano_failed.rough";
-                case HOLLOW -> "message.fts_geology.volcano_failed.hollow";
-                case CEILING -> "message.fts_geology.volcano_failed";
-                case NONE -> "message.fts_geology.volcano_failed.busy";
-            };
+            String why = built ? null : com.jeladastudios.ftsgeology.volcano.VolcanoPlan.refusalKey();
             com.jeladastudios.ftsgeology.util.Diagnostics.info("Volcano igniter at {}: {}", pos,
                     built ? "a volcano is being raised" : "refused, " + com.jeladastudios.ftsgeology.volcano.VolcanoPlan.refusal());
+            // Given back where nothing came of it.
+            net.minecraft.world.level.block.Block igniter = level.getBlockState(pos).getBlock();
             level.setBlock(pos, Blocks.AIR.defaultBlockState(), 3);
+            if (!built) net.minecraft.world.level.block.Block.popResource(level, pos, new net.minecraft.world.item.ItemStack(igniter));
             server.playSound(null, pos, SoundEvents.GENERIC_EXPLODE, SoundSource.BLOCKS, 2.0f, 0.5f);
 
             Player near = server.getNearestPlayer(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 64, false);
             if (near != null) {
+                // The sea's and the ceiling's say the height it needs (VolcanoPlan.refusalFigure); the rest need none.
                 near.sendSystemMessage(built
                         ? Component.translatable("message.fts_geology.volcano_formed")
-                        : Component.translatable(why));
+                        : Component.translatable(why, com.jeladastudios.ftsgeology.volcano.VolcanoPlan.refusalFigure()));
             }
         }
     }

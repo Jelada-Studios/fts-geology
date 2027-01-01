@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.util.Loaded;
@@ -27,7 +28,7 @@ public final class FelledTrees {
     private FelledTrees() {}
 
     /** The tallest trunk taken as one tree, the longest it lies on the ground, and the shortest worth laying down. */
-    static final int TALLEST = 28, LONGEST = 14, SHORTEST = 3;
+    static final int TALLEST = 38, LONGEST = 14, SHORTEST = 3;
     /** The most logs of a crown's boughs taken away with their trunk. */
     static final int BOUGHS = 48;
 
@@ -147,7 +148,7 @@ public final class FelledTrees {
     }
 
     /** Whether a log is somebody's: a player placed it, or it stands inside a piece of a structure the world built. */
-    private static boolean built(ServerLevel level, BlockPos p) {
+    static boolean built(ServerLevel level, BlockPos p) {
         if (com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, p)) return true;
         net.minecraft.world.level.StructureManager structures = level.structureManager();
         // Most chunks hold no structure at all: asked first, it is one look at the chunk.

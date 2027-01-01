@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -133,7 +134,8 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
     @Override
     public boolean renderSnowAndRain(ClientLevel level, int ticks, float partial, LightTexture light, double camX, double camY, double camZ) {
         if (!LocalWeather.active()) return false;
-        float f = level.getRainLevel(partial);
+        // None from a mere trace, under which the deck over the player is not closed (Overcast.RAIN_SEEN).
+        float f = Overcast.rainDrawn(level.getRainLevel(partial));
         if (f <= 0f) return true;
         // Under a shader pack, drawn in its weather phase so that the pack styles it as it styles vanilla's rain; left to
         // vanilla where that phase cannot be set.
@@ -355,7 +357,7 @@ public class SkyEffects extends DimensionSpecialEffects.OverworldEffects {
     public boolean tickRain(ClientLevel level, int ticks, Camera camera) {
         if (!LocalWeather.active()) return false;
         Minecraft mc = Minecraft.getInstance();
-        float f = level.getRainLevel(1f) / (Minecraft.useFancyGraphics() ? 1f : 2f);
+        float f = Overcast.rainDrawn(level.getRainLevel(1f)) / (Minecraft.useFancyGraphics() ? 1f : 2f);
         if (f <= 0f) return true;
         boolean minimal = mc.options.particles().get() == ParticleStatus.MINIMAL;
         BlockPos heard = null;

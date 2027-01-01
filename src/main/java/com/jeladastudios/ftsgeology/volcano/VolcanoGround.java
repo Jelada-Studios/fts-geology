@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.registry.ModBlocks;
@@ -49,9 +50,14 @@ public final class VolcanoGround {
 
     /** Whether an arc's volcano stands in a climate wet enough for its flank to grass over, in a world made for it. */
     static boolean greenArc(ServerLevel level, int x, int z) {
-        if (!WorldgenRevision.has(WorldgenRevision.VOLCANO_GROUND)) return false;
-        Climate.Sampler sampler = level.getChunkSource().randomState().sampler();
-        return Climate.unquantizeCoord(sampler.sample(QuartPos.fromBlock(x), 0, QuartPos.fromBlock(z)).humidity()) >= ARC_DRY;
+        return greenArc(level.getChunkSource().randomState().sampler(), x, z);
+    }
+
+    static boolean greenArc(Climate.Sampler sampler, int x, int z) {
+        // The climate reads the rivers; a guess at where a volcano may stand asks for its size alone.
+        if (VolcanoField.guessing() || !WorldgenRevision.has(WorldgenRevision.VOLCANO_GROUND)) return false;
+        int qx = QuartPos.fromBlock(x), qz = QuartPos.fromBlock(z);
+        return com.jeladastudios.ftsgeology.worldgen.relief.ClimateDensity.wetness(sampler, sampler.sample(qx, 0, qz), qx, qz) >= ARC_DRY;
     }
 
     /**
@@ -63,12 +69,18 @@ public final class VolcanoGround {
         if (FlankCones.bare(c, gx, gz)) return true;
         if (SectorCollapse.bare(c, gx, gz)) return true;
         double d = Math.hypot(gx - c.x, gz - c.z);
-        if (d <= c.craterR + c.rimWidth) return true;
+        // Round a broad summit's lobed lake or pit, and the rest of that summit is the mountain's own (SMOOTH_FLANKS).
+        if (VolcanoEdifice.broadSummit(c)) {
+            if (VolcanoSummit.warmShore(c, gx, gz)) return true;
+        } else if (d <= c.craterR + c.rimWidth) {
+            return true;
+        }
         if (d > c.coneBaseR || c.size == VolcanoSize.SMALL) return false;
         double h = (surfaceY - c.baseY) / (double) Math.max(1, c.coneHeight);
         return switch (c.type) {
-            case STRATOVOLCANO -> h > VolcanoEdifice.stratoLine(c, gx, gz) && VolcanoEdifice.oldLava(c, gx, gz) > 0.32;
-            case SHIELD -> VolcanoEdifice.shieldTongue(c, gx, gz) > 0.55 || h > VolcanoEdifice.shieldLine(c, gx, gz) + 0.18;
+            // (Since OWNER_420 old lava is cold ground like the rest of the slope, under the same snow.)
+            case STRATOVOLCANO -> !OldFlows.on(c) && h > VolcanoEdifice.stratoLine(c, gx, gz) && VolcanoEdifice.oldLava(c, gx, gz) > 0.32;
+            case SHIELD -> !OldFlows.on(c) && VolcanoEdifice.shieldTongue(c, gx, gz) > 0.55 || h > VolcanoEdifice.shieldLine(c, gx, gz) + 0.18;
             default -> false;
         };
     }
@@ -135,29 +147,92 @@ public final class VolcanoGround {
         GeologyBiomeSource source = GeologyBiomeSource.of(generator.getBiomeSource());
         if (source == null) return;
         Climate.Sampler sampler = level.getLevel().getChunkSource().randomState().sampler();
-        // Each quart column: 0 left as it is, 1 bare volcanic highland, 2 belted by height; from which quart up.
+        // Each quart column's mode, and from which quart up it is painted.
         int[] mode = new int[16], from = new int[16];
         boolean any = false;
+        Holder<Biome> crater = craterLake(level, source, c);
         for (int i = 0; i < 4; i++) {
             for (int k = 0; k < 4; k++) {
                 int lx = i * 4 + 2, lz = k * 4 + 2;
                 int gx = cp.getMinBlockX() + lx, gz = cp.getMinBlockZ() + lz;
-                double d = Math.hypot(gx - c.x, gz - c.z);
                 int surface = chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, lx, lz);
-                int m = bare(c, gx, gz, surface) || ashen[lx * 16 + lz] || d <= c.coneBaseR && bareFlank(c) ? 1 : d <= c.coneBaseR ? 2 : 0;
+                int m = mode(c, crater != null, gx, gz, surface, ashen[lx * 16 + lz]);
                 mode[i * 4 + k] = m;
                 from[i * 4 + k] = QuartPos.fromBlock(surface - 8);
-                any |= m != 0;
+                any |= m != KEPT;
             }
         }
         if (!any) return;
         int qx0 = QuartPos.fromBlock(cp.getMinBlockX()), qz0 = QuartPos.fromBlock(cp.getMinBlockZ());
         chunk.fillBiomesFromNoise((qx, qy, qz, s) -> {
             int j = (qx - qx0) * 4 + (qz - qz0);
-            int m = j >= 0 && j < 16 && qy >= from[j] ? mode[j] : 0;
-            Holder<Biome> painted = m == 0 ? null : source.volcanoGround(qx, qy, qz, sampler, m == 1);
+            int m = j >= 0 && j < 16 && qy >= from[j] ? mode[j] : KEPT;
+            Holder<Biome> painted = m == KEPT ? null : m == CRATER_LAKE ? crater : source.volcanoGround(qx, qy, qz, sampler, m == BARE);
             return painted != null ? painted : chunk.getNoiseBiome(qx, qy, qz);
         }, sampler);
+    }
+
+    /** What a volcano paints a quart column with ({@link #mode}): nothing, the bare highland, a belt by height, its crater's lake. */
+    private static final int KEPT = 0, BARE = 1, BELTED = 2, CRATER_LAKE = 3;
+
+    /**
+     * What a volcano paints the quart column with its middle at {@code gx, gz}, whose ground's top block is one under
+     * {@code surface}: the one rule, for the chunks and for the far view's map alike. {@code lake}: its crater holds a lake
+     * with a biome of its own; {@code ashen}: a deep fall of fresh tephra covers the column.
+     */
+    private static int mode(Ctx c, boolean lake, int gx, int gz, int surface, boolean ashen) {
+        double d = Math.hypot(gx - c.x, gz - c.z);
+        if (lake && d <= VolcanoEdifice.craterEdge(c, Math.atan2(gz - c.z, gx - c.x))) return CRATER_LAKE;
+        if (bare(c, gx, gz, surface) || ashen || d <= c.coneBaseR && bareFlank(c)) return BARE;
+        if (d > c.coneBaseR) return KEPT;
+        // In the badlands and the desert the lower flank keeps its own country's biome with its cover (VOLCANO_SKIRTS).
+        if (c.skirt != null && SkirtCover.on(c)) {
+            SkirtCover.Zone zone = SkirtCover.zone(c, gx, surface, gz, 1.0);
+            if ((zone == SkirtCover.Zone.BADLANDS || zone == SkirtCover.Zone.DESERT) && VolcanoEdifice.grassy(c, gx, gz,
+                    (surface - c.baseY) / (double) Math.max(1, c.coneHeight))) return KEPT;
+        }
+        return BELTED;
+    }
+
+    /**
+     * The biome a volcano has painted over a column whose top block is {@code top}, for the far view: what {@link #paint}
+     * writes on the chunk, told from the plan alone; null where it leaves the country's own. Without it the far view read
+     * the biome of the country buried under the mountain, and drew a high flank of meadow and scree as a closed forest. A
+     * crater's lake is left to {@link #craterKind}, which the map asks by itself.
+     */
+    static Holder<Biome> mapBiome(ServerLevel level, GeologyBiomeSource source, Climate.Sampler sampler, Ctx c, int x, int z, int top) {
+        if (!com.jeladastudios.ftsgeology.config.GeyserConfig.VOLCANO_GROUND_BIOME.get()
+                || !WorldgenRevision.has(WorldgenRevision.VOLCANO_GROUND) || c.isle != null || c.coneHeight <= 0) return null;
+        int qx = QuartPos.fromBlock(x), qz = QuartPos.fromBlock(z), gx = QuartPos.toBlock(qx) + 2, gz = QuartPos.toBlock(qz) + 2;
+        double d = Math.hypot(gx - c.x, gz - c.z);
+        // Past the mountain's foot only its ash is painted, and that ends with its apron.
+        if (d > Math.max(c.coneBaseR, c.clearReach) + 4) return null;
+        if (c.skirt == null && SkirtCover.on(c)) c.skirt = SkirtCover.of(level);
+        double t = tephra(c, gx, gz);
+        int m = mode(c, craterKind(level, c) != null, gx, gz, top + 1,
+                t > (WorldgenRevision.has(WorldgenRevision.ASH_FANS) ? DEEP : TEPHRA));
+        return m == BARE || m == BELTED ? source.volcanoGround(qx, QuartPos.fromBlock(top + 1), qz, sampler, m == BARE) : null;
+    }
+
+    /**
+     * The biome a dead cone's crater is painted with, its lake and the crater's slopes round it to the rim (LAKE_BIOMES):
+     * the volcanic lake, or the frozen lake where the lake is iced over (VolcanoEdifice.craterLakeIced, the one answer for
+     * the whole lake), if its water is as big as a lake biome asks ({@link
+     * com.jeladastudios.ftsgeology.worldgen.terrain.LakeBiomes#bigEnough}, its disc at the bowl's own shore). Null for a
+     * live or sleeping cone, a small crater, or a world without the lake biomes.
+     */
+    private static Holder<Biome> craterLake(WorldGenLevel level, GeologyBiomeSource source, Ctx c) {
+        var kind = craterKind(level, c);
+        return kind == null ? null : source.craterLake(kind == com.jeladastudios.ftsgeology.worldgen.terrain.LakeBiomes.Kind.FROZEN);
+    }
+
+    /** Which lake biome {@link #craterLake} paints, or null: for the chunks and for the far view's map alike. */
+    static com.jeladastudios.ftsgeology.worldgen.terrain.LakeBiomes.Kind craterKind(net.minecraft.world.level.LevelAccessor level, Ctx c) {
+        if (c.activity != VolcanoActivity.EXTINCT || !WorldgenRevision.has(WorldgenRevision.LAKE_BIOMES)) return null;
+        double r = c.craterR * CraterLake.shore(VolcanoEdifice.lakeOf(c));
+        if (!com.jeladastudios.ftsgeology.worldgen.terrain.LakeBiomes.bigEnough(Math.PI * r * r)) return null;
+        return VolcanoEdifice.craterLakeIced(level, c) ? com.jeladastudios.ftsgeology.worldgen.terrain.LakeBiomes.Kind.FROZEN
+                : com.jeladastudios.ftsgeology.worldgen.terrain.LakeBiomes.Kind.VOLCANIC;
     }
 
     /** Fresh tephra over a column's soil, black sand, scoria and ash gravel; true if it took. */

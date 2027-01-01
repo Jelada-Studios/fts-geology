@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import com.jeladastudios.ftsgeology.network.CalderaPreviewPacket;
@@ -72,6 +73,9 @@ public final class CalderaCollapse {
          * then): taken from the kept record once, then one every other tick, while nothing else waits.
          */
         it.unimi.dsi.fastutil.longs.LongArrayList pass;
+        /** The broken floor's slabs (null: the smooth floor of an eruption begun by an older jar), once known. */
+        CalderaSlabs slabs;
+        boolean slabsKnown;
     }
 
     private CalderaCollapse() {}
@@ -153,8 +157,36 @@ public final class CalderaCollapse {
         return (int) Math.round(DEPTH * share * Math.min(jolts, JOLTS) / JOLTS);
     }
 
+    /**
+     * The same on the broken floor (round 341, CalderaSlabs): the slab's own depth, tilt and share of the jolts at this
+     * point, or its crack's, let down to nothing over the rim as the smooth floor is. {@code spot} null: the smooth
+     * floor ({@link #DEPTH} all over), as an eruption begun by an older jar goes on with.
+     */
+    static int sunk(double ring, int jolts, double rough, CalderaSlabs.Spot spot) {
+        if (spot == null) return sunk(ring, jolts, rough);
+        if (ring >= 1) return 0;
+        return (int) Math.round(rim(ring, rough) * spot.sink * spot.after(Math.min(jolts, JOLTS)));
+    }
+
+    /** How much of the floor's depth the ground at {@code ring} goes down: 1 inside the rim, to 0 at the ring. */
+    static double rim(double ring, double rough) {
+        if (ring >= 1) return 0;
+        double t = Math.max(0, Math.min(1, (ring - RIM_FROM) / (1 - RIM_FROM) + 0.07 * rough));
+        return 1 - t * t * (3 - 2 * t);
+    }
+
+    /**
+     * How deep under a column's top the ground is let down from, for a drop of {@code k}: {@link #ROOT}, or more for
+     * the deepest drops of the broken floor, so the slab taken out always lies under the column's ground.
+     */
+    static int reach(int k) {
+        return Math.max(ROOT, k + 16);
+    }
+
     /** Where in the ring the rim starts going down. */
     private static final double RIM_FROM = 0.84;
+    /** Inside this in the ring a crack of the broken floor is floored with rubble (CalderaSlabs). */
+    private static final double RUBBLE_INSIDE = 0.93;
 
     /** A smooth value noise over the ground, -1 to 1, some twenty blocks across a swell: the rim's line wanders. */
     static double rough(int x, int z) {
@@ -178,6 +210,11 @@ public final class CalderaCollapse {
         double blast = (level.getGameTime() - scene.startTick() - CalderaTimeline.IGNITION_TICK) / 20.0;
         State state = STATES.computeIfAbsent(scene, s -> new State());
         if (state.first < 0) state.first = firstJolt(scene.ringScale(), scene.turn());
+        if (!state.slabsKnown) {
+            // The broken floor for an eruption begun with this jar; one begun by an older jar keeps the smooth floor.
+            state.slabs = CalderaAftermath.slabs(level, scene) ? new CalderaSlabs(scene.seed(), scene.ringScale()) : null;
+            state.slabsKnown = true;
+        }
         if (blast < state.first) return;
         int jolt = Math.min(JOLTS, 1 + (int) ((blast - state.first) / GAP));
         double ox = scene.origin().getX() + 0.5, oz = scene.origin().getZ() + 0.5;
@@ -223,12 +260,12 @@ public final class CalderaCollapse {
         CalderaFallout.catchUp(level, scene, cx, cz, ox, oz,
                 CalderaTimeline.at(level.getGameTime() - scene.startTick()).front());
         // The columns held at an earlier jolt are let down from where they stood, if nothing holds them now.
-        int[] held = lower(level, cx, cz, ox, oz, had, state.jolt, scene.ringScale(), scene.turn(),
+        int[] held = lower(level, cx, cz, ox, oz, had, state.jolt, scene.ringScale(), scene.turn(), state.slabs,
                 CalderaAftermath.heldColumns(level, scene, cx, cz));
         state.done.put(key, state.jolt);
         CalderaAftermath.jolted(level, scene, cx, cz, state.jolt);
         if (state.jolt == JOLTS) {
-            floor(level, cx, cz, ox, oz, scene.seed(), scene.ringScale(), scene.turn());
+            floor(level, cx, cz, ox, oz, scene.seed(), scene.ringScale(), scene.turn(), state.slabs);
             CalderaAftermath.mark(level, scene, cx, cz, CalderaAftermath.COLLAPSE);
         }
         CalderaAftermath.holdColumns(level, scene, cx, cz, held);
@@ -248,7 +285,7 @@ public final class CalderaCollapse {
         if (!level.hasChunk(cx, cz) || !CalderaAftermath.ringLoaded(level, cx, cz)) return;
         int[] held = CalderaAftermath.heldColumns(level, scene, cx, cz);
         if (held.length == 0) return;
-        held = settle(level, cx, cz, ox, oz, scene.seed(), scene.ringScale(), scene.turn(),
+        held = settle(level, cx, cz, ox, oz, scene.seed(), scene.ringScale(), scene.turn(), state.slabs,
                 CalderaAftermath.jolts(level, scene, cx, cz),
                 CalderaAftermath.has(level, scene, cx, cz, CalderaAftermath.COLLAPSE), held);
         CalderaAftermath.holdColumns(level, scene, cx, cz, held);
@@ -260,13 +297,15 @@ public final class CalderaCollapse {
      * lava standing in the vents the eruption came out of, along the ring (CalderaScene.vent). Not a lava lake over it
      * all: a caldera fills with the ash it threw out, its lava comes later and in places.
      */
-    private static void floor(ServerLevel level, int cx, int cz, double ox, double oz, long seed, double scale, double turn) {
+    private static void floor(ServerLevel level, int cx, int cz, double ox, double oz, long seed, double scale, double turn,
+                              CalderaSlabs slabs) {
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
         net.minecraft.util.RandomSource rng = level.getRandom();
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        CalderaSlabs.Spot spot = new CalderaSlabs.Spot();
         for (int dx = 0; dx < 16; dx++) {
             for (int dz = 0; dz < 16; dz++) {
-                floorColumn(level, built, cx * 16 + dx, cz * 16 + dz, ox, oz, seed, scale, turn, rng, m);
+                floorColumn(level, built, cx * 16 + dx, cz * 16 + dz, ox, oz, seed, scale, turn, slabs, spot, rng, m);
             }
         }
     }
@@ -274,10 +313,13 @@ public final class CalderaCollapse {
     /**
      * One column of the sunken floor ({@link #floor}): what stood on it taken off, then lava in a vent, or the hot ash
      * and pumice over the rest. Left as it is where a player's block holds it ({@link #holds}); a mark with no build
-     * under it any more (its block burnt, blown off, now ash) is dropped and the column floored as any other.
+     * under it any more (its block burnt, blown off, now ash) is dropped and the column floored as any other. On the
+     * broken floor ({@code slabs}, null for the smooth one) a crack between two slabs is floored with loose rubble of
+     * the torn ground (gravel, tuff, cobbled deepslate), not with ash.
      */
     private static void floorColumn(ServerLevel level, LongSet built, int x, int z, double ox, double oz, long seed,
-                                    double scale, double turn, net.minecraft.util.RandomSource rng, BlockPos.MutableBlockPos m) {
+                                    double scale, double turn, CalderaSlabs slabs, CalderaSlabs.Spot spot,
+                                    net.minecraft.util.RandomSource rng, BlockPos.MutableBlockPos m) {
         double ring = inRing(x + 0.5 - ox, z + 0.5 - oz, scale, turn);
         if (ring >= 0.96) return;
         BlockState tuff = Blocks.TUFF.defaultBlockState(), crust = com.jeladastudios.ftsgeology.registry.ModBlocks.COOLING_LAVA_CRUST.get().defaultBlockState();
@@ -298,18 +340,24 @@ public final class CalderaCollapse {
             }
             break;
         }
-        // Lava in the vents along the ring.
-        double vent = Double.MAX_VALUE;
-        for (int i = 0; i < CalderaScene.VENTS; i++) {
-            double[] v = CalderaScene.vent(seed, i, scale, turn);
+        // Lava in the vents along the ring, all of them (CalderaScene.ring, round 340: the four first ones alone before).
+        // The pipe below goes down only at the first four, the vents a magma conduit rises under; the others
+        // have their pool over a floor of magma blocks.
+        CalderaScene.Ring vents = CalderaScene.ring(seed, scale, turn);
+        double[][] at = vents.at();
+        double vent = Double.MAX_VALUE, conduit = Double.MAX_VALUE;
+        for (double[] v : at) {
             vent = Math.min(vent, Math.hypot(x + 0.5 - ox - v[0], z + 0.5 - oz - v[1]));
+        }
+        for (int f : vents.first()) {
+            conduit = Math.min(conduit, Math.hypot(x + 0.5 - ox - at[f][0], z + 0.5 - oz - at[f][1]));
         }
         double pool = 34 + 10 * Math.sin(Math.atan2(z - oz, x - ox) * 5 + seed);
         if (vent < pool) {
             level.setBlock(m.set(x, y, z), Blocks.LAVA.defaultBlockState(), Block.UPDATE_CLIENTS);
             // At the vent's throat the lava goes on down: a pipe of it to the conduit the magma rose by
             // (ReliefMagma, under each of the ring's vents in Yellowstone's worlds), met within some fifty blocks.
-            if (vent < THROAT) {
+            if (conduit < THROAT) {
                 boolean own = false;
                 for (int d = 1; d <= THROAT_DEPTH && !own; d++) {
                     own = built.contains(BlockPos.asLong(x, y - d, z)) && holds(level.getBlockState(m.set(x, y - d, z)));
@@ -328,6 +376,12 @@ public final class CalderaCollapse {
             level.setBlock(m.set(x, y - 1, z), Blocks.MAGMA_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS);
             return;
         }
+        // Loose rubble in a crack between two slabs.
+        if (slabs != null && ring < RUBBLE_INSIDE && slabs.at(x + 0.5 - ox, z + 0.5 - oz, spot).crack) {
+            level.setBlock(m.set(x, y, z), rubble(rng), Block.UPDATE_CLIENTS);
+            if (rng.nextFloat() < 0.4f) level.setBlock(m.set(x, y + 1, z), rubble(rng), Block.UPDATE_CLIENTS);
+            return;
+        }
         // Hot ash and pumice over the broken floor.
         BlockState cover = vent < pool + 30 || rng.nextFloat() < 0.06f ? crust
                 : rng.nextFloat() < 0.5f ? tuff : com.jeladastudios.ftsgeology.registry.ModBlocks.VOLCANIC_ASH.get().defaultBlockState();
@@ -336,15 +390,21 @@ public final class CalderaCollapse {
         if (rng.nextFloat() < 0.5f) com.jeladastudios.ftsgeology.volcano.VolcanoEruption.layAsh(level, x, y, z, 1 + rng.nextInt(4));
     }
 
+    /** A block of the rubble in a crack of the broken floor: gravel, tuff or cobbled deepslate. */
+    private static BlockState rubble(net.minecraft.util.RandomSource rng) {
+        float r = rng.nextFloat();
+        return (r < 0.4f ? Blocks.GRAVEL : r < 0.7f ? Blocks.TUFF : Blocks.COBBLED_DEEPSLATE).defaultBlockState();
+    }
+
     /**
      * A chunk sunk the rest of the way and floored at once, as the collapse left it: for land loaded after the eruption,
      * {@code from} the jolts it had while the eruption ran, each column held before from where it stood. The columns
      * still held after it ({@link #lower}).
      */
     static int[] sinkWhole(ServerLevel level, int cx, int cz, double ox, double oz, long seed, double scale, double turn,
-                           int from, int[] held) {
-        int[] still = lower(level, cx, cz, ox, oz, Math.max(0, Math.min(JOLTS, from)), JOLTS, scale, turn, held);
-        floor(level, cx, cz, ox, oz, seed, scale, turn);
+                           CalderaSlabs slabs, int from, int[] held) {
+        int[] still = lower(level, cx, cz, ox, oz, Math.max(0, Math.min(JOLTS, from)), JOLTS, scale, turn, slabs, held);
+        floor(level, cx, cz, ox, oz, seed, scale, turn, slabs);
         return still;
     }
 
@@ -371,7 +431,8 @@ public final class CalderaCollapse {
      * the jolts each has had, for the kept record (CalderaAftermath.holdColumns): looked at again later.
      */
     private static int[] lower(ServerLevel level, int cx, int cz, double ox, double oz, int from, int to, double scale,
-                               double turn, int[] held) {
+                               double turn, CalderaSlabs slabs, int[] held) {
+        CalderaSlabs.Spot spot = new CalderaSlabs.Spot();
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
         net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunk(cx, cz);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos(), s = new BlockPos.MutableBlockPos();
@@ -388,11 +449,13 @@ public final class CalderaCollapse {
                 int had = own[col] >= 0 ? Math.min(own[col], from) : from;
                 int x = cx * 16 + dx, z = cz * 16 + dz;
                 double ring = inRing(x + 0.5 - ox, z + 0.5 - oz, scale, turn);
+                if (ring >= 1) continue;
                 double rough = rough(x, z);
-                int k = sunk(ring, to, rough) - sunk(ring, had, rough);
+                CalderaSlabs.Spot at = slabs == null ? null : slabs.at(x + 0.5 - ox, z + 0.5 - oz, spot);
+                int k = sunk(ring, to, rough, at) - sunk(ring, had, rough, at);
                 if (k <= 0) continue;
                 int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
-                int root = rootOf(level, built, marks[col], x, z, Math.max(floor, top - ROOT), deepest, top, k, s);
+                int root = rootOf(level, built, marks[col], x, z, Math.max(floor, top - reach(k)), deepest, top, k, s);
                 if (root == HELD) {
                     still.add(pack(col, had));
                     continue;
@@ -665,8 +728,9 @@ public final class CalderaCollapse {
      * ({@code floored}) and the column is not already. The columns still held.
      */
     static int[] settle(ServerLevel level, int cx, int cz, double ox, double oz, long seed, double scale, double turn,
-                        int to, boolean floored, int[] held) {
+                        CalderaSlabs slabs, int to, boolean floored, int[] held) {
         if (held.length == 0) return held;
+        CalderaSlabs.Spot spot = new CalderaSlabs.Spot(), lay = new CalderaSlabs.Spot();
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
         net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunk(cx, cz);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos(), s = new BlockPos.MutableBlockPos();
@@ -681,10 +745,11 @@ public final class CalderaCollapse {
             int x = cx * 16 + (col >> 4), z = cz * 16 + (col & 15);
             double ring = inRing(x + 0.5 - ox, z + 0.5 - oz, scale, turn);
             double rough = rough(x, z);
-            int k = sunk(ring, to, rough) - sunk(ring, had, rough);
+            CalderaSlabs.Spot at = slabs == null || ring >= 1 ? null : slabs.at(x + 0.5 - ox, z + 0.5 - oz, spot);
+            int k = sunk(ring, to, rough, at) - sunk(ring, had, rough, at);
             if (k <= 0) continue;
             int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
-            int root = rootOf(level, built, marks[col], x, z, Math.max(floor, top - ROOT), deepest, top, k, s);
+            int root = rootOf(level, built, marks[col], x, z, Math.max(floor, top - reach(k)), deepest, top, k, s);
             if (root == HELD) {
                 still.add(e);
                 continue;
@@ -692,7 +757,9 @@ public final class CalderaCollapse {
             // The marks in built go down with their blocks (lowerColumn), so the floor reads them where they are now.
             lowerColumn(level, chunk, built, x, z, root, top, k, m, s);
             moved.put(col, root, k, top);
-            if (floored && !floored(level, x, z, m)) floorColumn(level, built, x, z, ox, oz, seed, scale, turn, rng, m);
+            if (floored && !floored(level, x, z, slabs != null, m)) {
+                floorColumn(level, built, x, z, ox, oz, seed, scale, turn, slabs, lay, rng, m);
+            }
         }
         carry(level, cx, cz, moved);
         return still.toIntArray();
@@ -700,22 +767,25 @@ public final class CalderaCollapse {
 
     /**
      * Whether a column wears the sunken floor's cover already (its ground tuff, hot crust, lava or the magma under a
-     * vent's lava): a column the floor was laid on before it was held only because of a mine under it.
+     * vent's lava): a column the floor was laid on before it was held only because of a mine under it. On the broken
+     * floor ({@code rubble}) a crack's gravel and cobbled deepslate are the floor's too; on the smooth floor they are not
+     * (natural gravel there is ground the floor has not been laid on).
      */
-    private static boolean floored(ServerLevel level, int x, int z, BlockPos.MutableBlockPos m) {
+    private static boolean floored(ServerLevel level, int x, int z, boolean rubble, BlockPos.MutableBlockPos m) {
         int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
         for (int y = top; y > top - 8; y--) {
             BlockState s = level.getBlockState(m.set(x, y, z));
             if (s.is(Blocks.LAVA)) return true;
             if (cover(s)) continue;
-            return flooredBy(s);
+            return flooredBy(s, rubble);
         }
         return false;
     }
 
-    /** The blocks the sunken floor lays as its ground ({@link #floorColumn}). */
-    private static boolean flooredBy(BlockState s) {
+    /** The blocks the sunken floor lays as its ground ({@link #floorColumn}), with a crack's rubble if {@code rubble}. */
+    private static boolean flooredBy(BlockState s, boolean rubble) {
         return s.is(Blocks.TUFF) || s.is(Blocks.MAGMA_BLOCK) || s.is(Blocks.LAVA)
+                || rubble && (s.is(Blocks.GRAVEL) || s.is(Blocks.COBBLED_DEEPSLATE))
                 || s.is(com.jeladastudios.ftsgeology.registry.ModBlocks.COOLING_LAVA_CRUST.get());
     }
 
@@ -776,6 +846,11 @@ public final class CalderaCollapse {
         return rise >= Math.max(PILLAR_LEAST, Math.ceil(0.7 * sunk)) ? rise : 0;
     }
 
+    /** A ground height with {@code sink} added back, an unknown one ({@code Integer.MIN_VALUE}) left as it is. */
+    static int before(int ground, int sink) {
+        return ground == Integer.MIN_VALUE ? ground : ground + sink;
+    }
+
     /** A column's ground for the pillars: down from its top past air, water, plants, trees and ash (not players' blocks). */
     private static int surface(ServerLevel level, int x, int z, BlockPos.MutableBlockPos m) {
         int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1, least = level.getMinBuildHeight();
@@ -798,16 +873,26 @@ public final class CalderaCollapse {
      *
      * @return {columns let down, columns left standing on a player's build}
      */
-    static int[] fixPillars(ServerLevel level, int cx, int cz, double ox, double oz, long seed, double scale, double turn) {
+    static int[] fixPillars(ServerLevel level, int cx, int cz, double ox, double oz, long seed, double scale, double turn,
+                            CalderaSlabs slabs) {
+        CalderaSlabs.Spot spot = new CalderaSlabs.Spot(), lay = new CalderaSlabs.Spot();
         final int w = 18;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos(), s = new BlockPos.MutableBlockPos();
         int[] grid = new int[w * w];
         boolean[] laid = new boolean[w * w];
+        // On the broken floor each column is read as it stood before the collapse, its own slab's sinking added back
+        // (unknown ground stays unknown): a slab's corner standing over a deeper slab or a crack is then level with
+        // its neighbours, and only a column the collapse left standing rises over them, by its own sinking.
+        int[] back = new int[w * w];
         for (int i = 0; i < w; i++) {
             for (int j = 0; j < w; j++) {
                 int x = cx * 16 - 1 + i, z = cz * 16 - 1 + j;
-                grid[i * w + j] = surface(level, x, z, m);
-                laid[i * w + j] = floored(level, x, z, m);
+                if (slabs != null) {
+                    double ring = inRing(x + 0.5 - ox, z + 0.5 - oz, scale, turn);
+                    back[i * w + j] = sunk(ring, JOLTS, rough(x, z), ring >= 1 ? null : slabs.at(x + 0.5 - ox, z + 0.5 - oz, spot));
+                }
+                grid[i * w + j] = before(surface(level, x, z, m), back[i * w + j]);
+                laid[i * w + j] = floored(level, x, z, slabs != null, m);
             }
         }
         LongSet built = PlayerBuilt.inChunk(level, cx, cz);
@@ -823,10 +908,11 @@ public final class CalderaCollapse {
                 double ring = inRing(x + 0.5 - ox, z + 0.5 - oz, scale, turn);
                 if (ring >= 0.96) continue;
                 int i = dx + 1, j = dz + 1;
-                int k = pillarDrop(grid, laid, w, i, j, sunk(ring, JOLTS, rough(x, z)));
+                CalderaSlabs.Spot at = slabs == null ? null : slabs.at(x + 0.5 - ox, z + 0.5 - oz, spot);
+                int k = pillarDrop(grid, laid, w, i, j, sunk(ring, JOLTS, rough(x, z), at));
                 if (k <= 0) continue;
                 int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z);
-                int root = rootOf(level, built, marks[dx << 4 | dz], x, z, Math.max(floor, top - ROOT), deepest, top, k, s);
+                int root = rootOf(level, built, marks[dx << 4 | dz], x, z, Math.max(floor, top - reach(k)), deepest, top, k, s);
                 if (root == HELD) {
                     held++;
                     continue;
@@ -834,9 +920,9 @@ public final class CalderaCollapse {
                 // The marks in built go down with their blocks (lowerColumn), so the floor reads them where they are now.
                 lowerColumn(level, chunk, built, x, z, root, top, k, m, s);
                 moved.put(dx << 4 | dz, root, k, top);
-                floorColumn(level, built, x, z, ox, oz, seed, scale, turn, rng, m);
-                grid[i * w + j] = surface(level, x, z, m);
-                laid[i * w + j] = floored(level, x, z, m);
+                floorColumn(level, built, x, z, ox, oz, seed, scale, turn, slabs, lay, rng, m);
+                grid[i * w + j] = before(surface(level, x, z, m), back[i * w + j]);
+                laid[i * w + j] = floored(level, x, z, slabs != null, m);
                 lowered++;
             }
         }

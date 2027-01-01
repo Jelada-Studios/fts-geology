@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.util.SeedHash;
@@ -263,10 +264,21 @@ final class FlankCones {
         return -1;
     }
 
+    /** Whether a column lies in a cone's crater or on its rim, or in its breach. */
+    static boolean inCrater(Ctx c, int gx, int gz) {
+        for (Cone n : of(c)) {
+            double r = n.rc + 0.4 * (n.r - n.rc);
+            if (Math.hypot(gx - n.x, gz - n.z) <= r) return true;
+        }
+        return false;
+    }
+
     /** Whether a column lies on the youngest cone's lava tongue, down the flank from its breach. */
     static boolean tongue(Ctx c, int gx, int gz) {
         Cone[] k = of(c);
         if (k.length == 0 || k[0].tongueLen <= 0 || c.activity == VolcanoActivity.EXTINCT) return false;
+        // Since OWNER_420 it is one of the volcano's old flows, narrow and cold.
+        if (OldFlows.on(c)) return false;
         // Nothing of it where a lost flank's amphitheatre and avalanche cut it away (SECTOR_COLLAPSE).
         if (c.breach != null && (SectorCollapse.inBand(c, gx, gz) || SectorCollapse.lobe(c, gx, gz) != null)) return false;
         Cone n = k[0];

@@ -1,0 +1,6 @@
+{
+  "primitive_leaves": "fts_geology:aspen_leaves",
+  "family": "fts_geology:aspen",
+  "cell_kit": "dynamictrees:deciduous",
+  "smother": 4
+}

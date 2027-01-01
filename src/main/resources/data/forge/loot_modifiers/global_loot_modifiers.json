@@ -1,6 +1,7 @@
 {
   "replace": false,
   "entries": [
-    "fts_geology:pumice_from_tuff"
+    "fts_geology:pumice_from_tuff",
+    "fts_geology:pumice_from_welded_tuff"
   ]
 }

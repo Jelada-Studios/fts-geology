@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.network.CalderaGroundPacket;
@@ -229,6 +230,13 @@ public final class ClientCalderaGround {
         if (gameTime == tickedAt && level == tickedLevel) return;
         tickedAt = gameTime;
         tickedLevel = level;
+        boolean pack = ShaderWater.packInUse();
+        if (pack != blockwise) {
+            // The ground is read another way from now on: what was found the old way is not kept.
+            blockwise = pack;
+            nearX = Double.NaN;
+            version++;
+        }
         if (level != squaresLevel && squaresLevel != null) {
             // Another world: the squares were the last one's.
             SQUARES.clear();
@@ -271,6 +279,7 @@ public final class ClientCalderaGround {
         }
         HEIGHTS.use(level);
         HEIGHTS.counting = true;
+        HEIGHTS.farOnly = !blockwise;
         long t0 = System.nanoTime();
         try {
             for (int n = 0; n < HORIZON_BINS_A_TICK; n++) {
@@ -281,6 +290,7 @@ public final class ClientCalderaGround {
             }
         } finally {
             HEIGHTS.counting = false;
+            HEIGHTS.farOnly = false;
         }
         horizonNanos += System.nanoTime() - t0;
         if (reading.complete()) {
@@ -331,6 +341,31 @@ public final class ClientCalderaGround {
     }
 
     /**
+     * Whether the land the game itself draws, the loaded chunks and the blocks round the eye, is read for what it hides.
+     * Only under a shader pack: without one the puffs are drawn against the game's own depth, which hides them pixel by
+     * pixel, and reading it here as well hid more than it should. A heightmap counts leaves and the walk stopped at any
+     * leaf, so in a wood a whole trail went out that was to be seen between the leaves, and the treetops round a
+     * clearing cut every trail off some degrees over the mountain it rose from.
+     */
+    private static boolean blockwise = true;
+
+    /**
+     * Whether everything that can stand before a puff is drawn with a depth the puffs' shader reads: the game's own
+     * land, and Distant Horizons' past it. Then no line of sight is asked for a puff at all; the land cuts it along its
+     * own edge. Not under a shader pack, whose depth cannot be relied on alone, nor without Distant Horizons, where the
+     * hills past the loaded chunks are not drawn but still hide what is behind them.
+     */
+    static boolean drawnLandHides() {
+        return !blockwise && CalderaCloudShader.puff() != null
+                && com.jeladastudios.ftsgeology.compat.dh.DhDepth.now() != null;
+    }
+
+    /** How much of a puff is in sight past the land, 0 to 1: all of it where the land drawn hides it by itself. */
+    static float puffSight(ClientLevel level, Vec3 eye, double x, double y, double z, double radius) {
+        return drawnLandHides() ? 1 : sight(level, eye, x, y, z, radius);
+    }
+
+    /**
      * How much of a puff is in sight from the eye, 0 to 1: the blocks round the eye, then the ground on to it.
      *
      * @param radius how far the puff reaches each way from the point, blocks
@@ -339,7 +374,7 @@ public final class ClientCalderaGround {
         double dx = x - eye.x, dy = y - eye.y, dz = z - eye.z;
         double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (length < 1) return 1;
-        float walk = nearSight(level, eye, dx / length, dy / length, dz / length, length);
+        float walk = blockwise ? nearSight(level, eye, dx / length, dy / length, dz / length, length) : 1;
         if (walk <= 0) return 0;
         // The skyline read round the eye, where it answers: the eye it was read from moves less than a few blocks before
         // it is read again.
@@ -348,9 +383,12 @@ public final class ClientCalderaGround {
             if (!Float.isNaN(past)) return walk * past;
         }
         HEIGHTS.use(level);
+        HEIGHTS.farOnly = !blockwise;
         boolean known = highest != Integer.MIN_VALUE;
         double ceiling = known ? highest + HEADROOM : level.getMaxBuildHeight();
-        return walk * CalderaSight.visibility(HEIGHTS, ceiling, eye.x, eye.y, eye.z, x, y, z, NEAR, radius);
+        float past = CalderaSight.visibility(HEIGHTS, ceiling, eye.x, eye.y, eye.z, x, y, z, NEAR, radius);
+        HEIGHTS.farOnly = false;
+        return walk * past;
     }
 
     /** Whether a block stands on the line within {@link #NEAR} of the eye: 0 if one does, 1 if not. */
@@ -424,11 +462,14 @@ public final class ClientCalderaGround {
 
         /** Whether what is read is counted for the timings line: while the skyline is read. */
         boolean counting;
+        /** Whether a loaded chunk is taken for no ground at all: its land is hidden behind by the game's own depth. */
+        boolean farOnly;
 
         @Override
         public double at(double x, double z) {
             int bx = Mth.floor(x), bz = Mth.floor(z);
             if (loaded(level, bx >> 4, bz >> 4)) {
+                if (farOnly) return Double.NaN;
                 if (counting) fromLoaded++;
                 return level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
             }

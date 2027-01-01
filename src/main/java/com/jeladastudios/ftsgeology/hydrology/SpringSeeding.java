@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -5,6 +6,7 @@ import com.jeladastudios.ftsgeology.registry.ModBlocks;
 import com.jeladastudios.ftsgeology.tectonics.GeothermalSuitability;
 import com.jeladastudios.ftsgeology.worldgen.HotSpringSites;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
@@ -73,7 +75,7 @@ public final class SpringSeeding {
             if (!WaterTable.isSpringLine(level, x, z)) { dry++; continue; }
 
             // 3. Is the ground fit to hold a pool, and is the site free?
-            int ground = TerrainProbe.groundY(level, x, z);
+            int ground = StepClear.bareY(level, x, z);
             if (ground == Integer.MIN_VALUE || ground <= level.getSeaLevel() + 2) { badGround++; continue; }
             if (TerrainProbe.hasFluidAbove(level, x, z)) { badGround++; continue; }
             if (springNear(level, x, z)) { occupied++; continue; }
@@ -117,7 +119,7 @@ public final class SpringSeeding {
     private static boolean springNear(ServerLevel level, int x, int z) {
         for (int dx = -SPACING; dx <= SPACING; dx += 8) {
             for (int dz = -SPACING; dz <= SPACING; dz += 8) {
-                int g = TerrainProbe.groundY(level, x + dx, z + dz);
+                int g = StepClear.bareY(level, x + dx, z + dz);
                 if (g == Integer.MIN_VALUE) continue;
                 for (int dy = -2; dy <= 1; dy++) {
                     if (level.getBlockState(new BlockPos(x + dx, g + dy, z + dz))

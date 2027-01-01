@@ -7,7 +7,17 @@
     "fts_geology:microbial_mat_yellow",
     "fts_geology:microbial_mat_brown",
     "fts_geology:microbial_mat_green",
+    "fts_geology:microbial_mat_orange_slab",
+    "fts_geology:microbial_mat_yellow_slab",
+    "fts_geology:microbial_mat_brown_slab",
+    "fts_geology:microbial_mat_green_slab",
     "fts_geology:gold_gravel",
-    "fts_geology:roman_concrete_mix"
+    "fts_geology:roman_concrete_mix",
+    "fts_geology:ash_bed",
+    "fts_geology:grass_slab",
+    "fts_geology:coarse_dirt_slab",
+    "fts_geology:dirt_slab",
+    "fts_geology:sand_slab",
+    "fts_geology:red_sand_slab"
   ]
 }

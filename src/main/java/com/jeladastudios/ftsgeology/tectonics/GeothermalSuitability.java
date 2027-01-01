@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.tectonics;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -83,6 +84,12 @@ public final class GeothermalSuitability {
      * of what it was).
      */
     private static final double ARC_VOLCANO = 0.55, ARC_GEYSER = 0.63, ARC_SPRINGS = 0.70;
+
+    /**
+     * How much of a field's crowding the springs of a rift's crack take (THERMAL_FIELDS): they are sited by the crack's own
+     * heat already, five times as many beside it as elsewhere.
+     */
+    private static final double CRACK_FIELD = 0.17;
 
     /** A spreading boundary between a continent and an ocean: a passive coast, in the relief world, not a rift. */
     static boolean passiveMargin(PlateSample plate) {
@@ -210,6 +217,16 @@ public final class GeothermalSuitability {
                 reasonKey = arc >= 0.3 ? "command.fts_geology.suitability.reason.subduction"
                         : "command.fts_geology.suitability.reason.interior";
             }
+        }
+
+        // The geothermal fields (THERMAL_FIELDS): what the heat brings up is crowded into them over an arc, a ridge or a
+        // rift as it is in a plume's basins, and stays thin in the country between.
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ThermalFields.on(x, z)) {
+            double field = com.jeladastudios.ftsgeology.worldgen.relief.ThermalFields.depth(x, z);
+            double crack = Math.max(0.0, com.jeladastudios.ftsgeology.worldgen.relief.ReliefGround.fieldHeat(x, z));
+            double more = GeyserConfig.HOTSPOT_FEATURE_BOOST.get() - 1.0;
+            geyser *= 1.0 + more * Math.max(field, crack);
+            hotSpring *= 1.0 + more * Math.max(field, CRACK_FIELD * crack);
         }
 
         // --- Hotspot contribution -------------------------------------------

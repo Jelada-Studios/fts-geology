@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.network;
 
 import net.minecraft.network.FriendlyByteBuf;
@@ -38,7 +39,7 @@ public record ShakePacket(float intensity, int ticks, float speed) {
                 // Guarded rather than called directly: the class it reaches is client-only, and on a
                 // dedicated server loading it at all would be a crash on the first quake.
                 DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                        () -> () -> com.jeladastudios.ftsgeology.client.ClientShake.add(
+                        () -> () -> com.jeladastudios.ftsgeology.client.ClientShake.addGround(
                                 p.intensity(), p.ticks(), p.speed())));
         ctx.get().setPacketHandled(true);
     }

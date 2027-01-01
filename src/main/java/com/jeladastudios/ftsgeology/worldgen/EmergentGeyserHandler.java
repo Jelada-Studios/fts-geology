@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -118,6 +119,9 @@ public final class EmergentGeyserHandler {
             // Candidate separating layer: a solid, non-fluid rock cell...
             if (s.isAir() || !s.getFluidState().isEmpty()) continue;
             if (!s.isSolidRender(level, rock)) continue;
+            // Rock only: not bedrock, a chest or a machine, nor a metal block; it is the core that stands there after.
+            if (s.is(net.minecraft.world.level.block.Blocks.BEDROCK) || s.hasBlockEntity()
+                    || !com.jeladastudios.ftsgeology.eruption.EruptionHandler.isNaturalTerrain(s)) continue;
             // ...with water directly above...
             if (!level.getBlockState(rock.above()).getFluidState().is(FluidTags.WATER)) continue;
             // ...and enough connected water to matter.

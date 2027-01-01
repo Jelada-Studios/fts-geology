@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.mixin;
 
 import com.jeladastudios.ftsgeology.fluid.RiverWaterFluid;
@@ -28,6 +29,10 @@ public abstract class RiverFlowRenderMixin {
     @ModifyVariable(method = "tesselate", at = @At("LOAD"), ordinal = 0, require = 0)
     private Vec3 fts_geology$riverFlow(Vec3 flow, BlockAndTintGetter level, BlockPos pos, VertexConsumer consumer,
                                        BlockState block, FluidState fluid) {
+        // The flow model's lava as well (round 406): under that setting it lay still, its texture run down no slope.
+        if (fluid.getType() instanceof com.jeladastudios.ftsgeology.fluid.MoltenLavaFluid) {
+            return flow.lengthSqr() == 0.0 ? fluid.getFlow(level, pos) : flow;
+        }
         return fluid.getType() instanceof RiverWaterFluid
                 ? (com.jeladastudios.ftsgeology.client.ShaderWater.packInUse() ? Vec3.ZERO : fluid.getFlow(level, pos)) : flow;
     }

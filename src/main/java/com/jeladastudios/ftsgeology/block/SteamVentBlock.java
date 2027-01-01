@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.block;
 
 import com.jeladastudios.ftsgeology.eruption.SteamScald;
@@ -112,6 +113,21 @@ public class SteamVentBlock extends Block {
                 && level.getGameTime() % 20L == 0L && entity instanceof LivingEntity living) {
             SteamScald.hurt(server, living, 1.0f);
         }
+    }
+
+    /**
+     * A chimney some painter of the ground left with a lid on it, or one grown out of another, puts itself right where a
+     * player is near ({@link com.jeladastudios.ftsgeology.worldgen.SteamVents#mend}). Asked of the lower parts only: a
+     * vent in order is told by a few block reads and left.
+     */
+    @Override
+    public boolean isRandomlyTicking(BlockState state) {
+        return state.getValue(PART) != Part.CAP;
+    }
+
+    @Override
+    public void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+        com.jeladastudios.ftsgeology.worldgen.SteamVents.mend(level, pos);
     }
 
     /**

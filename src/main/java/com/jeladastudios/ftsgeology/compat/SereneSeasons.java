@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.compat;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -123,6 +124,35 @@ public final class SereneSeasons {
         } catch (ReflectiveOperationException | RuntimeException e) {
             return true;
         }
+    }
+
+    /**
+     * What falls on a place when it rains there, as Serene Seasons draws it: snow in a winter where the biome alone would
+     * have rain, nothing in a tropical dry season. Not part of its API either; the biome's own answer without it, or
+     * where it is not as expected.
+     */
+    private static final Method FALLS = findFalls();
+
+    private static Method findFalls() {
+        if (API == null) return null;
+        try {
+            return Class.forName("sereneseasons.season.SeasonHooks").getMethod("getPrecipitationAtSeasonal", Level.class, Holder.class,
+                    net.minecraft.core.BlockPos.class);
+        } catch (ReflectiveOperationException | LinkageError e) {
+            GeysersMod.LOGGER.warn("Serene Seasons' rain and snow were not found as expected; the biome's own are taken: {}", e.toString());
+            return null;
+        }
+    }
+
+    public static Biome.Precipitation falls(Level level, Holder<Biome> biome, net.minecraft.core.BlockPos pos) {
+        if (FALLS != null) {
+            try {
+                return (Biome.Precipitation) FALLS.invoke(null, level, biome, pos);
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                // The biome's own.
+            }
+        }
+        return biome.value().getPrecipitationAt(pos);
     }
 
     /** Whether a biome keeps the tropics' wet and dry seasons rather than the four. */

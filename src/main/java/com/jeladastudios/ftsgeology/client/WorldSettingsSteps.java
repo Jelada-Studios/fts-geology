@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import java.math.BigDecimal;
@@ -34,6 +35,12 @@ public final class WorldSettingsSteps {
     /** The share of large stratovolcanoes' eruptions that are Plinian, stratoPlinianChance, in hundredths (0 to 1). */
     public static final double[] PLINIAN_PERCENT = {0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 75,
             100};
+
+    /** The share of a shield's eruptions that open on its flank, volcanoFlankShare, in hundredths (0 to 1). */
+    public static final double[] FLANK_PERCENT = {0, 5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100};
+
+    /** The furthest lava runs from its crater, lavaReachBlocks, in blocks (0 to 10000; 0 is no limit). */
+    public static final double[] LAVA_REACH = {0, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000};
 
     /** Ticks in a real minute at twenty ticks a second. */
     public static final int TICKS_PER_MINUTE = 1200;

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.eruption;
 
 /**
@@ -42,9 +43,23 @@ public final class GeyserClock {
 
     /**
      * Yellowstone's unrest as the geysers' clocks need it: its first and last tick (the eruption), and where its
-     * caldera lies (middle, and the way its long axis is turned, radians).
+     * caldera lies (middle, and the way its long axis is turned, radians). The geysers' clocks read only these.
+     *
+     * <p>And {@code points}: the caldera's middle and its four basins' middles on the ground, in that order
+     * (YellowstoneUnrest.points), for the steam and ash a client draws rising over them before the eruption
+     * (PrecursorPlume). A client far off has none of that ground loaded, and a plume would stand at a guessed height.
+     * Empty where none were told.</p>
      */
-    public record Window(long from, long end, int x, int z, float turn) {}
+    public record Window(long from, long end, int x, int z, float turn, java.util.List<net.minecraft.core.BlockPos> points) {
+        public Window {
+            points = points == null ? java.util.List.of() : java.util.List.copyOf(points);
+        }
+
+        /** A window without the caldera's points: all the geysers' clocks need. */
+        public Window(long from, long end, int x, int z, float turn) {
+            this(from, end, x, z, turn, java.util.List.of());
+        }
+    }
 
     private static volatile Window window;
 

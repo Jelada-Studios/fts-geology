@@ -1,9 +1,11 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.hydrology;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
 import com.jeladastudios.ftsgeology.eruption.EruptionHandler;
 import com.jeladastudios.ftsgeology.quake.PlayerBuilt;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -135,10 +137,11 @@ public final class Subsidence {
      * down onto what is left. A column with anything built on it, a tree, water, or no soil under its top stays as it was.
      */
     private static boolean settle(ServerLevel level, LevelChunk chunk, int x, int z, BlockPos.MutableBlockPos m) {
-        int g = TerrainProbe.groundY(level, x, z);
+        int g = StepClear.bareY(level, x, z);
         if (g == Integer.MIN_VALUE) return false;
         BlockState top = chunk.getBlockState(m.set(x, g, z)), under = chunk.getBlockState(m.set(x, g - 1, z));
         if (!natural(level, x, g, z, top) || !natural(level, x, g - 1, z, under) || !compressible(under)) return false;
+        StepClear.off(level, x, g, z);
         // What stands on it: plants and snow only, two blocks at most; anything else and the column stays.
         int cover = 0;
         boolean clear = true;
@@ -168,10 +171,11 @@ public final class Subsidence {
         for (int i = 0; i < 4; i++) {
             if (level.random.nextInt(4) == 0) continue;
             int x = x0 + (alongX ? i : line), z = z0 + (alongX ? line : i);
-            int g = TerrainProbe.groundY(level, x, z);
+            int g = StepClear.bareY(level, x, z);
             if (g == Integer.MIN_VALUE) continue;
             BlockState s = chunk.getBlockState(m.set(x, g, z));
             if (!natural(level, x, g, z, s) || !s.is(BlockTags.DIRT) || s.is(Blocks.COARSE_DIRT)) continue;
+            StepClear.off(level, x, g, z);
             BlockState over = chunk.getBlockState(m.set(x, g + 1, z));
             if (!over.isAir() && !TerrainProbe.isVegetation(over)) continue;
             if (!over.isAir()) level.setBlock(m.set(x, g + 1, z), Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);

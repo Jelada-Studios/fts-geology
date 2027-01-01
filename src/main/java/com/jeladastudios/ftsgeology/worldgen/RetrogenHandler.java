@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -16,10 +17,8 @@ import net.minecraftforge.event.level.ChunkEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import static com.jeladastudios.ftsgeology.worldgen.SurfaceFeatures.*;
 import static com.jeladastudios.ftsgeology.worldgen.HotSpringSites.*;
 
@@ -49,17 +48,43 @@ public final class RetrogenHandler {
     /** How far above the original ground a vent may reach: the height of its calcite chimney. */
     static final int SURFACE_CHIMNEY_HEIGHT = 2;
 
+    /** A chunk of a dimension (its id, or "unknown"), so equal coordinates in two dimensions never collide. */
+    record Key(Object dimension, long chunk) {}
+
     /**
-     * Dimension-qualified keys of chunks already processed, so equal coordinates in two dimensions
-     * never collide.
+     * Chunks marked done, for every chunk ever visited while the server runs: packed longs by dimension, since a string
+     * for each came to hundreds of megabytes on a server left running. Any thread.
      */
-    static final Set<String> PROCESSED = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    static final class Marks {
+        private final java.util.Map<Object, it.unimi.dsi.fastutil.longs.LongOpenHashSet> by = new java.util.HashMap<>();
+
+        synchronized boolean contains(Key k) {
+            var s = by.get(k.dimension());
+            return s != null && s.contains(k.chunk());
+        }
+
+        synchronized void add(Key k) {
+            by.computeIfAbsent(k.dimension(), d -> new it.unimi.dsi.fastutil.longs.LongOpenHashSet()).add(k.chunk());
+        }
+
+        synchronized void remove(Key k) {
+            var s = by.get(k.dimension());
+            if (s != null) s.remove(k.chunk());
+        }
+
+        synchronized void clear() {
+            by.clear();
+        }
+    }
+
+    /** Chunks already processed. */
+    static final Marks PROCESSED = new Marks();
 
     /** Chunks whose deep geology is already at {@link #DEEP_VERSION}. */
-    static final Set<String> DEEP_CURRENT = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    static final Marks DEEP_CURRENT = new Marks();
 
     /** Chunks whose ground was painted while they generated; see {@link GeologySurfaceFeature}. */
-    static final Set<String> PAINT_CURRENT = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    static final Marks PAINT_CURRENT = new Marks();
 
     public static final String PAINT_TAG = "fts_surface_painted";
 
@@ -74,13 +99,14 @@ public final class RetrogenHandler {
         PAINT_CURRENT.clear();
         QUEUE.clear();
         WAITING.clear();
+        AWAY.clear();
     }
 
     // === NBT stamp read/write ==============================================
 
     @SubscribeEvent
     public static void onChunkSave(ChunkDataEvent.Save event) {
-        String key = keyOf(event.getLevel(), event.getChunk());
+        Key key = keyOf(event.getLevel(), event.getChunk());
         if (PROCESSED.contains(key)) {
             event.getData().putBoolean(TAG_KEY, true);
         }
@@ -94,7 +120,7 @@ public final class RetrogenHandler {
 
     @SubscribeEvent
     public static void onChunkDataLoad(ChunkDataEvent.Load event) {
-        String key = keyOf(event.getLevel(), event.getChunk());
+        Key key = keyOf(event.getLevel(), event.getChunk());
         if (event.getData().getBoolean(TAG_KEY)) {
             PROCESSED.add(key);
         }
@@ -121,7 +147,10 @@ public final class RetrogenHandler {
         com.jeladastudios.ftsgeology.quake.CaveCollapse.onChunkLoaded(level, chunk.getPos());
         if (!GeyserConfig.RETROGEN_ENABLED.get()) return;
 
-        String key = keyOf(level, chunk);
+        Key key = keyOf(level, chunk);
+        // Made just now, so it has had no surface pass: a mark still held is of a chunk that stood here before and was
+        // deleted while the server ran.
+        if (event.isNewChunk()) PROCESSED.remove(key);
         boolean surfaceDone = PROCESSED.contains(key);
         boolean deepDone = DEEP_CURRENT.contains(key);
         if (surfaceDone && deepDone) return;   // fully up to date
@@ -129,6 +158,7 @@ public final class RetrogenHandler {
         // Queued, not run now: features write outside their chunk, and doing that inside a load event
         // loads neighbours and cascades during world creation. A chunk with its surface features but
         // stale deep geology is queued deep-only.
+        if (!surfaceDone) GiantPools.warm(level, chunk.getPos());
         QUEUE.add(new QueuedChunk(level.dimension(), chunk.getPos(), surfaceDone));
     }
 
@@ -156,6 +186,49 @@ public final class RetrogenHandler {
      */
     static final List<QueuedChunk> WAITING = new ArrayList<>();
     private static final int WAIT_TICKS = 40;
+
+    /**
+     * Chunks whose turn came while they were not to be had, by the tick it came. Such a chunk has not always gone: the
+     * ticket that brings in the ground round a teleported player runs out before the player's own tickets have come, and
+     * land a player walks away from stays in memory a while. It comes back then without a load event, which is what
+     * queues a chunk, and the chunks a player had teleported to stood without their springs and geysers till they were
+     * loaded another day. Looked at every {@link #WAIT_TICKS}, and forgotten once the chunk is unloaded.
+     */
+    private static final java.util.Map<Key, Away> AWAY = new java.util.concurrent.ConcurrentHashMap<>();
+    /** How long a chunk no longer in memory is looked for, ticks: it was unloaded before its turn came. */
+    private static final int AWAY_TICKS = 1200;
+
+    private record Away(QueuedChunk chunk, int since) {}
+
+    /** A chunk not to be had now: remembered for the catch-up, and queued again if it is back before it is unloaded. */
+    private static void away(ServerLevel level, QueuedChunk q) {
+        SurfaceCatchUp.remember(level, q);
+        AWAY.putIfAbsent(new Key(q.dimension(), q.pos().toLong()), new Away(q, level.getServer().getTickCount()));
+    }
+
+    /** An unloaded chunk queues itself when it is loaded again. */
+    @SubscribeEvent
+    public static void onChunkUnload(ChunkEvent.Unload event) {
+        if (event.getLevel() instanceof ServerLevel level) AWAY.remove(keyOf(level, event.getChunk()));
+    }
+
+    /** Queues the chunks that are back ({@link #AWAY}). */
+    private static void back(net.minecraft.server.MinecraftServer server) {
+        for (java.util.Iterator<Away> it = AWAY.values().iterator(); it.hasNext(); ) {
+            Away a = it.next();
+            ServerLevel level = server.getLevel(a.chunk().dimension());
+            ChunkPos cp = a.chunk().pos();
+            if (level == null) {
+                it.remove();
+            } else if (level.getChunkSource().getChunkNow(cp.x, cp.z) != null) {
+                QUEUE.add(a.chunk());
+                it.remove();
+            } else if (server.getTickCount() - a.since() > AWAY_TICKS
+                    && level.getChunkSource().getChunkForLighting(cp.x, cp.z) == null) {
+                it.remove();
+            }
+        }
+    }
 
     /** How many queued chunks are inspected before picking the one to work on. */
     static final int CANDIDATES = 32;
@@ -232,7 +305,10 @@ public final class RetrogenHandler {
         int budget = GeyserConfig.RETROGEN_CHUNKS_PER_TICK.get();
         if (com.jeladastudios.ftsgeology.volcano.VolcanoJob.busy()) budget = Math.max(1, budget / 2);
 
-        if (!WAITING.isEmpty() && event.getServer().getTickCount() % WAIT_TICKS == 0) release(event.getServer());
+        if (event.getServer().getTickCount() % WAIT_TICKS == 0) {
+            if (!AWAY.isEmpty()) back(event.getServer());
+            if (!WAITING.isEmpty()) release(event.getServer());
+        }
 
         if (!QUEUE.isEmpty()) {
             // A wall-clock brake as well as a chunk count, so the count above is a permission rather
@@ -247,7 +323,7 @@ public final class RetrogenHandler {
                 ServerLevel level = event.getServer().getLevel(q.dimension());
                 if (level == null) continue;
                 LevelChunk chunk = level.getChunkSource().getChunkNow(q.pos().x, q.pos().z);
-                if (chunk == null) { SurfaceCatchUp.remember(level, q); continue; }
+                if (chunk == null) { away(level, q); continue; }
 
                 // Ground a quake is still moving: held until it is still, since a chunk gets one
                 // surface pass ever.
@@ -257,7 +333,7 @@ public final class RetrogenHandler {
                     continue;
                 }
 
-                String key = keyOf(level, chunk);
+                Key key = keyOf(level, chunk);
                 if (DEEP_CURRENT.contains(key) && (q.deepOnly() || PROCESSED.contains(key))) continue;
                 boolean finished = true;
                 try {
@@ -266,8 +342,14 @@ public final class RetrogenHandler {
                         DeepStructure.Report deep = q.deep() != null ? q.deep() : new DeepStructure.Report();
                         long started = System.nanoTime();
                         // In the mod's own world type the rock went down with the ground, as in GeologyFeature.
-                        int next = com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)
-                                ? DeepStructure.DONE : DeepStructure.generate(level, q.pos(), deep, q.column(), deadline);
+                        int next = DeepStructure.DONE;
+                        try {
+                            if (!com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld.isOwn(level)) {
+                                next = DeepStructure.generate(level, q.pos(), deep, q.column(), deadline);
+                            }
+                        } catch (RuntimeException e) {
+                            GeysersMod.LOGGER.warn("Geology of chunk {} went on without its deep rock: {}", q.pos(), e.toString());
+                        }
                         if (next < DeepStructure.DONE) {
                             longestStepNanos = Math.max(longestStepNanos, System.nanoTime() - started);
                             // Out of time part way through: held with its place kept, resumed next tick.
@@ -277,8 +359,11 @@ public final class RetrogenHandler {
                         }
                         RandomSource rng = RandomSource.create(
                                 level.getSeed() ^ (((long) q.pos().x) << 32 | (q.pos().z & 0xFFFFFFFFL)));
-                        OceanicRidge.generate(level, q.pos(), rng);
-                        int ore = OreGenesis.generate(level, q.pos());
+                        // Each by itself: one that fails costs neither the other nor the surface pass after them.
+                        part(q.pos(), "sea ridge", () -> OceanicRidge.generate(level, q.pos(), rng));
+                        int[] laid = new int[1];
+                        part(q.pos(), "ores", () -> laid[0] = OreGenesis.generate(level, q.pos()));
+                        int ore = laid[0];
                         // Timed together with the last slice of the deep pass, because that is when it runs.
                         longestStepNanos = Math.max(longestStepNanos, System.nanoTime() - started);
                         blocksSinceReport += deep.blocks + ore;
@@ -306,14 +391,19 @@ public final class RetrogenHandler {
                                         cp.getMinBlockX() + 8, cp.getMinBlockZ() + 8)
                                 // And the river squares its springs and basin read, made in the background first.
                                 || !com.jeladastudios.ftsgeology.hydrology.RiverNetwork.squaresReady(
-                                        cp.getMiddleBlockX(), cp.getMiddleBlockZ())) {
+                                        cp.getMiddleBlockX(), cp.getMiddleBlockZ())
+                                // And the giant pools' places its springs keep off.
+                                || !GiantPools.warm(level, cp)) {
                             DEEP_CURRENT.add(key);
                             WAITING.add(new QueuedChunk(q.dimension(), cp, false));
                             finished = false;
                             continue;
                         }
                         long started = System.nanoTime();
-                        blocksSinceReport += generateInChunk(level, chunk);
+                        // Nothing of the old sea floor's is put on an island born out of the sea there (round 409).
+                        if (!com.jeladastudios.ftsgeology.volcano.island.SeaIslands.covers(level, cp)) {
+                            blocksSinceReport += generateInChunk(level, chunk);
+                        }
                         surfaceNanos += System.nanoTime() - started;
                     }
                     doneSinceReport++;
@@ -365,8 +455,8 @@ public final class RetrogenHandler {
     }
 
     /**
-     * Puts back in the queue the waiting chunks whose ground has loaded round them, and forgets the ones no longer
-     * loaded: they queue themselves again when they come back.
+     * Puts back in the queue the waiting chunks whose ground has loaded round them, and sets aside the ones no longer
+     * loaded ({@link #AWAY}).
      */
     private static void release(net.minecraft.server.MinecraftServer server) {
         for (java.util.Iterator<QueuedChunk> it = WAITING.iterator(); it.hasNext(); ) {
@@ -374,11 +464,12 @@ public final class RetrogenHandler {
             ServerLevel level = server.getLevel(q.dimension());
             ChunkPos cp = q.pos();
             if (level == null || level.getChunkSource().getChunkNow(cp.x, cp.z) == null) {
-                if (level != null) SurfaceCatchUp.remember(level, q);
+                if (level != null) away(level, q);
                 it.remove();
             } else if (areaLoaded(level, cp.x - SURFACE_REACH, cp.z - SURFACE_REACH, cp.x + SURFACE_REACH, cp.z + SURFACE_REACH)
                     && com.jeladastudios.ftsgeology.volcano.VolcanoField.readyAround(level, cp.getMiddleBlockX(), cp.getMiddleBlockZ(), VOLCANO_REACH)
-                    && com.jeladastudios.ftsgeology.hydrology.WaterTable.groundReady(level, cp.getMinBlockX() + 8, cp.getMinBlockZ() + 8)) {
+                    && com.jeladastudios.ftsgeology.hydrology.WaterTable.groundReady(level, cp.getMinBlockX() + 8, cp.getMinBlockZ() + 8)
+                    && GiantPools.warm(level, cp)) {
                 QUEUE.add(q);
                 it.remove();
             }
@@ -398,10 +489,10 @@ public final class RetrogenHandler {
             QueuedChunk q = QUEUE.poll();
             if (q == null) break;
             ServerLevel level = server.getLevel(q.dimension());
-            // Not loaded any more: drop it. It queues itself again the moment it comes back, and
-            // cycling it forever is what let the backlog grow without bound.
+            // Not loaded any more: out of the queue, where cycling it forever is what let the backlog grow without
+            // bound. It is queued again when it comes back (AWAY).
             if (level == null || level.getChunkSource().getChunkNow(q.pos().x, q.pos().z) == null) {
-                if (level != null) SurfaceCatchUp.remember(level, q);
+                if (level != null) away(level, q);
                 continue;
             }
 
@@ -433,14 +524,18 @@ public final class RetrogenHandler {
     /**
      * Builds a dimension-qualified key. {@code getLevel()} on chunk events is
      * {@link org.jetbrains.annotations.Nullable}; when present it is a {@link Level} whose
-     * dimension we fold in. A null level falls back to an "unknown" prefix - acceptable
-     * because the authoritative Save event always carries the real level.
+     * dimension we fold in. The load event of a half-made chunk carries none, though its save did: the world is then
+     * asked of the chunk itself, or its stamps were filed under no dimension and its geology was laid a second time.
      */
-    static String keyOf(LevelAccessor levelAccess, ChunkAccess chunk) {
-        String dim = (levelAccess instanceof Level lvl)
-                ? lvl.dimension().location().toString()
-                : "unknown";
-        return dim + "@" + chunk.getPos().toLong();
+    static Key keyOf(LevelAccessor levelAccess, ChunkAccess chunk) {
+        Object heights = levelAccess == null && chunk instanceof com.jeladastudios.ftsgeology.mixin.ChunkHeightAccessor own
+                ? own.fts_geology$heights() : null;
+        return key(levelAccess, heights, chunk.getPos().toLong());
+    }
+
+    /** The key of a chunk by the level its event names, or by what the chunk was made with where it names none. */
+    static Key key(Object level, Object heights, long chunk) {
+        return new Key(level instanceof Level l ? l.dimension() : heights instanceof Level h ? h.dimension() : "unknown", chunk);
     }
 
     /**
@@ -448,7 +543,7 @@ public final class RetrogenHandler {
      * over it a second time. Called from world generation threads, which the sets are safe for.
      */
     public static void markDeepCurrent(ResourceKey<Level> dimension, ChunkPos pos, int blocks, int ore) {
-        DEEP_CURRENT.add(dimension.location() + "@" + pos.toLong());
+        DEEP_CURRENT.add(new Key(dimension, pos.toLong()));
         GENERATED.incrementAndGet();
         GENERATED_BLOCKS.addAndGet(blocks);
         GENERATED_ORE.addAndGet(ore);
@@ -456,13 +551,46 @@ public final class RetrogenHandler {
 
     /** Whether a chunk's deep geology went in as it generated. */
     public static boolean deepCurrent(ResourceKey<Level> dimension, ChunkPos pos) {
-        return DEEP_CURRENT.contains(dimension.location() + "@" + pos.toLong());
+        return DEEP_CURRENT.contains(new Key(dimension, pos.toLong()));
     }
 
     /** Records that a chunk's ground was painted while it generated, so retrogen leaves the painting out. */
     public static void markPaintCurrent(ResourceKey<Level> dimension, ChunkPos pos) {
-        PAINT_CURRENT.add(dimension.location() + "@" + pos.toLong());
+        PAINT_CURRENT.add(new Key(dimension, pos.toLong()));
         PAINTED.incrementAndGet();
+    }
+
+    /**
+     * Runs one part of a chunk's geology, so that where it fails (another mod's hook on a block set, say) the parts
+     * after it are still laid. A chunk is stamped once and gets no second go, so what a failure took with it was lost
+     * for good. Any thread.
+     */
+    static void part(ChunkPos cp, String name, Runnable work) {
+        try {
+            work.run();
+        } catch (RuntimeException e) {
+            GeysersMod.LOGGER.warn("Geology of chunk {} went on without its {}: {}", cp, name, e.toString());
+        }
+    }
+
+    /** The six blocks a block touches. */
+    private static final net.minecraft.core.Direction[] SIDES = net.minecraft.core.Direction.values();
+
+    /**
+     * Whether a block of rock is part of something built, asked only of ground that was there before (a running level):
+     * a player put it there, or a worked block or one with contents touches it. The walls of a room dug before the mod
+     * came are plain stone, and rock and ore laid into old chunks were set into them. Bare walls of a cave touch neither.
+     */
+    static boolean builtRound(LevelAccessor at, net.minecraft.core.BlockPos p) {
+        if (!(at instanceof ServerLevel level)) return false;
+        if (com.jeladastudios.ftsgeology.quake.PlayerBuilt.contains(level, p)) return true;
+        for (net.minecraft.core.Direction d : SIDES) {
+            net.minecraft.core.BlockPos q = p.relative(d);
+            if (!com.jeladastudios.ftsgeology.util.Loaded.at(level, q)) continue;
+            net.minecraft.world.level.block.state.BlockState s = level.getBlockState(q);
+            if (s.hasBlockEntity() || com.jeladastudios.ftsgeology.eruption.EruptionHandler.isWorked(s)) return true;
+        }
+        return false;
     }
 
     private static String ms(long nanos) {

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import net.minecraft.core.BlockPos;
@@ -92,8 +93,105 @@ public final class TerrainProbe {
             BlockPos p = new BlockPos(x, y, z);
             BlockState s = level.getBlockState(p);
             if (!isCrown(s) || crownHeld(level, p, s)) continue;
-            level.setBlock(p, Blocks.AIR.defaultBlockState(), com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s));
+            int flags = com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(s);
+            level.setBlock(p, Blocks.AIR.defaultBlockState(), flags);
+            dropUnheldAbove(level, p, flags);
         }
+    }
+
+    /** How far from a trunk its boughs may reach, and how many logs one piece of them may count: the big trees' widest. */
+    private static final int BOUGH_REACH = 11, BOUGH_MOST = 400;
+
+    /**
+     * Takes the boughs a clearing cut off their trunks: a big tree (BIG_TREES) holds wood out many blocks to the side,
+     * past the columns that were cleared, and it was left hanging with the leaves on it. A piece of wood goes when none
+     * of it touches anything but tree and air; a wall of logs, a log lying on the ground and a tree still standing all
+     * touch something. {@code trunks} are the columns wood was cut from, {@code x << 32 | z}. Worlds without the big
+     * trees are left as they were.
+     */
+    public static void dropLooseBoughs(ServerLevel level, it.unimi.dsi.fastutil.longs.LongSet trunks) {
+        if (trunks.isEmpty() || !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(
+                com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.BIG_TREES)) return;
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet looked = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(),
+                seen = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (long t : trunks) {
+            for (int dx = -BOUGH_REACH; dx <= BOUGH_REACH; dx++) {
+                for (int dz = -BOUGH_REACH; dz <= BOUGH_REACH; dz++) {
+                    int x = (int) (t >> 32) + dx, z = (int) t + dz;
+                    if (!looked.add((long) x << 32 | z & 0xFFFFFFFFL) || !com.jeladastudios.ftsgeology.util.Loaded.chunk(level, x >> 4, z >> 4)) continue;
+                    int g = groundY(level, x, z);
+                    if (g == Integer.MIN_VALUE) continue;
+                    int top = Math.min(g + 50, level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z));
+                    for (int y = g + 1; y <= top; y++) {
+                        if (level.getBlockState(m.set(x, y, z)).is(BlockTags.LOGS) && !seen.contains(m.asLong())) looseBough(level, m.immutable(), seen);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void looseBough(ServerLevel level, BlockPos start, it.unimi.dsi.fastutil.longs.LongOpenHashSet seen) {
+        java.util.List<BlockPos> piece = new java.util.ArrayList<>();
+        piece.add(start);
+        seen.add(start.asLong());
+        boolean held = false;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int i = 0; i < piece.size() && piece.size() <= BOUGH_MOST; i++) {
+            BlockPos p = piece.get(i);
+            for (int n = 0; n < 27; n++) {
+                int dx = n % 3 - 1, dy = n / 3 % 3 - 1, dz = n / 9 - 1;
+                m.setWithOffset(p, dx, dy, dz);
+                if (n == 13 || !com.jeladastudios.ftsgeology.util.Loaded.at(level, m)) continue;
+                BlockState s = level.getBlockState(m);
+                if (s.is(BlockTags.LOGS)) {
+                    if (seen.add(m.asLong())) piece.add(m.immutable());
+                } else if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) == 1 && !s.isAir() && !isTreePart(s) && !isVegetation(s)
+                        && !s.is(Blocks.SNOW) && s.getFluidState().isEmpty()) {
+                    held = true;
+                }
+            }
+        }
+        if (held || piece.size() > BOUGH_MOST) return;
+        for (BlockPos p : piece) {
+            int flags = com.jeladastudios.ftsgeology.compat.FlowingFluidsRivers.airFlags(level.getBlockState(p));
+            level.setBlock(p, Blocks.AIR.defaultBlockState(), flags);
+            dropUnheldAbove(level, p, flags);
+        }
+    }
+
+    /** How many blocks up {@link #dropUnheldAbove} follows a stack that loses its footing: a tall plant, a lamp on a post. */
+    static final int UNHELD_STACK = 3;
+
+    /**
+     * Takes what stood on a block just cleared and can stand there no longer: snow on a leaf, another mod's sleet or ash
+     * layer, a carpet, a flower, and whatever stood on that in turn. The clearing writes with UPDATE_KNOWN_SHAPE, so
+     * vanilla never asks the block above whether it still survives, and it was left hanging in the air; a layer of sleet
+     * that fell on a crown before the surface pass reached it stayed floating over the deposit. Vines are left to the
+     * crown rules, which take them with their tree: a vine holds on by its sides, not by what is under it. A block
+     * holding water is left as it is. In a running world (a crater or a spring's site laid into it) a block whose
+     * footing is asked of the blocks beside it (a torch on a wall, cocoa, lichen) is asked only where those are in, and
+     * a block of a player's (a torch, a lantern, a carpet, a rail) drops as it would when broken.
+     */
+    public static void dropUnheldAbove(net.minecraft.world.level.LevelAccessor level, BlockPos cleared, int flags) {
+        BlockPos.MutableBlockPos m = cleared.mutable();
+        for (int i = 0; i < UNHELD_STACK; i++) {
+            m.move(net.minecraft.core.Direction.UP);
+            if (m.getY() >= level.getMaxBuildHeight()) return;
+            BlockState s = level.getBlockState(m);
+            if (s.isAir() || !unheld(level, m, s)) return;
+            if (level instanceof ServerLevel live && com.jeladastudios.ftsgeology.eruption.EruptionHandler.isPlayerPlaced(s)) {
+                net.minecraft.world.level.block.Block.dropResources(s, live, m.immutable());
+            }
+            level.setBlock(m, Blocks.AIR.defaultBlockState(), flags);
+        }
+    }
+
+    private static boolean unheld(LevelReader level, BlockPos p, BlockState s) {
+        if (s.is(Blocks.SNOW)) return true;
+        if (s.getBlock() instanceof net.minecraft.world.level.block.VineBlock || !s.getFluidState().isEmpty()) return false;
+        if (level instanceof ServerLevel && !com.jeladastudios.ftsgeology.util.Loaded.around(level, p)) return false;
+        return !s.canSurvive(level, p);
     }
 
     /** A block of a tree's or a huge mushroom's crown that has to be held up by a trunk: leaves that rot, caps. */
@@ -263,14 +361,21 @@ public final class TerrainProbe {
      * built up again from the map, which only lays rock over its rock.
      */
     public static int[] reliefGround(int minX, int minZ, int[] natural) {
+        return reliefGround(minX, minZ, natural, null);
+    }
+
+    /** The same, each column's height to a fraction of a block left in {@code exact} where that is not null. */
+    public static int[] reliefGround(int minX, int minZ, int[] natural, double[] exact) {
         int[] out = new int[256];
         for (int lx = 0; lx < 16; lx++) {
             for (int lz = 0; lz < 16; lz++) {
                 int i = lx * 16 + lz, ground = natural[i];
                 out[i] = ground;
                 if (ground == Integer.MIN_VALUE && !com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.has(com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision.CONE_OVER_RIVERS)) continue;
-                int map = com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.top(minX + lx, minZ + lz);
+                double level = com.jeladastudios.ftsgeology.worldgen.relief.ReliefChunkGenerator.level(minX + lx, minZ + lz);
+                int map = (int) Math.floor(level);
                 if (map != Integer.MIN_VALUE) out[i] = map;
+                if (exact != null) exact[i] = level;
             }
         }
         return out;

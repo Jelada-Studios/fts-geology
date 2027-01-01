@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -21,7 +22,10 @@ public final class CalderaCloudShader {
     private static ShaderInstance blit;
     private static ShaderInstance ashSky;
     private static ShaderInstance puff;
+    private static ShaderInstance skyMask;
     private static ShaderInstance dhClouds;
+    private static ShaderInstance under;
+    private static ShaderInstance valleyFog;
 
     private CalderaCloudShader() {}
 
@@ -51,11 +55,30 @@ public final class CalderaCloudShader {
                 new ResourceLocation(GeysersMod.MODID, "ash_sky"), DefaultVertexFormat.POSITION),
                 loaded -> ashSky = loaded);
         event.registerShader(new ShaderInstance(event.getResourceProvider(),
-                new ResourceLocation(GeysersMod.MODID, "caldera_puff"), DefaultVertexFormat.POSITION_TEX_COLOR),
+                new ResourceLocation(GeysersMod.MODID, "caldera_puff"), PuffLayer.OWN_FORMAT),
                 loaded -> puff = loaded);
+        event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                new ResourceLocation(GeysersMod.MODID, "caldera_skymask"), DefaultVertexFormat.POSITION),
+                loaded -> skyMask = loaded);
         event.registerShader(new ShaderInstance(event.getResourceProvider(),
                 new ResourceLocation(GeysersMod.MODID, "dh_clouds"), DefaultVertexFormat.POSITION_TEX_COLOR_NORMAL),
                 loaded -> dhClouds = loaded);
+        event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                new ResourceLocation(GeysersMod.MODID, "caldera_under"), DefaultVertexFormat.POSITION),
+                loaded -> under = loaded);
+        event.registerShader(new ShaderInstance(event.getResourceProvider(),
+                new ResourceLocation(GeysersMod.MODID, "valley_fog"), DefaultVertexFormat.POSITION),
+                loaded -> valleyFog = loaded);
+    }
+
+    /** The morning fog in the valleys, laid over the finished picture (MorningFog; null until loaded). */
+    static ShaderInstance valleyFog() {
+        return valleyFog;
+    }
+
+    /** Lays the ash behind glass, water or ice under them (ClientCalderaPreview.behindSeeThrough; null until loaded). */
+    static ShaderInstance under() {
+        return under;
     }
 
     /**
@@ -64,6 +87,11 @@ public final class CalderaCloudShader {
      */
     static ShaderInstance dhClouds() {
         return dhClouds;
+    }
+
+    /** What the level's depth comes to for each texel of the ash's picture, for the sky pass (null until loaded). */
+    static ShaderInstance skyMask() {
+        return skyMask;
     }
 
     /** The bombs' puffs, hidden behind Distant Horizons' far terrain (null until loaded). */

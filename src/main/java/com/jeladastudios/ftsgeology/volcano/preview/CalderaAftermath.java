@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -61,7 +62,7 @@ public final class CalderaAftermath {
     /** How far out its ash is laid on land loaded later, blocks: further, it is a dusting the weather takes. */
     private static final double ASH_REACH = 5_000;
     /** Ash layers laid nearest the vent over the half hour, at most: about what a player beside it sees settle. */
-    private static final int ASH_MOST = 8;
+    static final int ASH_MOST = 8;
     /** Eruptions kept with a world, the oldest let go past that. */
     private static final int KEPT = 4;
 
@@ -87,10 +88,20 @@ public final class CalderaAftermath {
         boolean repair;
         /** Made with the larger, turned current of round 229; false for an eruption saved by an older jar. */
         boolean turnedCurrent = true;
+        /**
+         * Its current ran over the ground (CurrentRunout, calderaCurrentFollowsGround as it began); false for the
+         * ellipse, and for an eruption saved by a jar before round 389. Saved as "Ground".
+         */
+        boolean follows;
         /** The bombs marked by hand it began with (BombMarks), for its scene taken up again after a restart. */
         List<CalderaPreviewPacket.Mark> marks = List.of();
         /** Its land all gone through in the background: not again at each start. */
         boolean backDone;
+        /**
+         * Its caldera's floor breaks into slabs as it goes down (CalderaSlabs, round 341): saved as "Slabs"; false for
+         * an eruption saved by an older jar, whose floor, part of the way down already, goes on down smooth.
+         */
+        boolean slabs;
         final Long2ByteOpenHashMap done = new Long2ByteOpenHashMap();
         /**
          * Chunks the current had swept only some columns of when the eruption ended, with those columns: the rest is
@@ -102,6 +113,31 @@ public final class CalderaAftermath {
          * jolts it has had (CalderaCollapse.pack). Saved as "Held"; a chunk with any has {@link #HELD} in its parts.
          */
         final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<int[]> held = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+        /**
+         * Ash samples laid in each chunk while the eruption ran, a layer on a column each, for the chunks that have not
+         * had their whole fall: what is laid on them later is the rest of it ({@link #missingAsh}). Saved as "FellAt" and
+         * "Fell", so a restart in the middle of an eruption does not bed them twice; dropped once a chunk's ash is done.
+         */
+        final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap fell = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+
+        /**
+         * When its burnt land began to turn green again (BurntLand), the world's clock: as it ended, or as this version
+         * first saw it over; 0 before that. Saved as "GreenFrom".
+         */
+        long greenFrom;
+        /**
+         * The columns of its burnt land that have turned green, by chunk, two bits a column (the ground, the later
+         * plants; BurntLand.WORDS longs): each greens once, so what a player turns over after that stays theirs. Only
+         * chunks loaded since it began. Saved as "GreenAt" and "Green".
+         */
+        final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<long[]> green = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+        /**
+         * How far its ash is washed off, on its burnt land and where it only fell, by chunk, in ticks since {@link #greenFrom}: up to when it is
+         * done, and the stretch being worked through (its end and the next column, 0 none; BurntLand.wash). Land not
+         * in here has lost none yet; where it only fell and none is left the time is {@link BurntLand#CLEAN}. Saved as
+         * "WashAt" and "Wash".
+         */
+        final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<long[]> wash = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
 
         Kept(BlockPos origin, long seed, long start, float windX, float windZ, float scale, float turn) {
             this(EruptionProfile.Kind.CALDERA, origin, seed, start, windX, windZ, scale, turn);
@@ -221,8 +257,10 @@ public final class CalderaAftermath {
                 Kept k = new Kept(kind, BlockPos.of(e.getLong("Origin")), e.getLong("Seed"), e.getLong("Start"),
                         e.getFloat("WindX"), e.getFloat("WindZ"), e.contains("Scale") ? e.getFloat("Scale") : 1f, e.getFloat("Turn"));
                 k.turnedCurrent = e.getBoolean("Current2");
+                k.follows = e.getBoolean("Ground");
                 k.backDone = e.getBoolean("BackDone");
                 k.repair = e.getBoolean("Repair");
+                k.slabs = e.getBoolean("Slabs");
                 List<CalderaPreviewPacket.Mark> marks = new ArrayList<>();
                 for (Tag mt : e.getList("Marks", Tag.TAG_COMPOUND)) {
                     CompoundTag m = (CompoundTag) mt;
@@ -236,6 +274,8 @@ public final class CalderaAftermath {
                 byte[] parts = e.getByteArray("Parts");
                 for (int i = 0; i < Math.min(keys.length, parts.length); i++) k.done.put(keys[i], parts[i]);
                 loadHeld(e.getList("Held", Tag.TAG_COMPOUND), k);
+                loadFell(e, k);
+                loadGreen(e, k);
                 s.kept.add(k);
             }
             // In the order begun, as they are kept, the two lists read one after the other (a stable sort: records begun
@@ -261,8 +301,10 @@ public final class CalderaAftermath {
                 e.putFloat("Scale", k.scale);
                 e.putFloat("Turn", k.turn);
                 e.putBoolean("Current2", k.turnedCurrent);
+                if (k.follows) e.putBoolean("Ground", true);
                 e.putBoolean("BackDone", k.backDone);
                 if (k.repair) e.putBoolean("Repair", true);
+                if (k.slabs) e.putBoolean("Slabs", true);
                 if (!k.marks.isEmpty()) {
                     ListTag marks = new ListTag();
                     for (CalderaPreviewPacket.Mark m : k.marks) {
@@ -286,6 +328,8 @@ public final class CalderaAftermath {
                 e.putLongArray("Chunks", keys);
                 e.putByteArray("Parts", parts);
                 if (!k.held.isEmpty()) e.put("Held", saveHeld(k));
+                if (!k.fell.isEmpty()) saveFell(e, k);
+                saveGreen(e, k);
                 (listOf(k.kind).equals("Eruptions") ? list : plinian).add(e);
             }
             tag.put("Eruptions", list);
@@ -323,6 +367,55 @@ public final class CalderaAftermath {
         }
     }
 
+    /** A kept eruption's ash counts as saved ({@link Kept#fell}): its chunks' keys and a count each. */
+    static void saveFell(CompoundTag e, Kept k) {
+        long[] keys = new long[k.fell.size()];
+        int[] counts = new int[keys.length];
+        int i = 0;
+        for (var en : k.fell.long2IntEntrySet()) {
+            keys[i] = en.getLongKey();
+            counts[i++] = en.getIntValue();
+        }
+        e.putLongArray("FellAt", keys);
+        e.putIntArray("Fell", counts);
+    }
+
+    /** Reads them back. */
+    static void loadFell(CompoundTag e, Kept k) {
+        long[] keys = e.getLongArray("FellAt");
+        int[] counts = e.getIntArray("Fell");
+        for (int i = 0; i < Math.min(keys.length, counts.length); i++) k.fell.put(keys[i], counts[i]);
+    }
+
+    /**
+     * A sample of ash laid in a chunk while the eruption ran, at the {@code rate} of its place: counted, and the chunk
+     * done with once it has had its whole fall ({@link CalderaFallout#ashedEnough}).
+     */
+    static void ashFell(ServerLevel level, Kept k, int cx, int cz, double rate) {
+        long key = key(cx, cz);
+        byte was = k.done.get(key);
+        if ((was & ASH) != 0) return;
+        if (CalderaFallout.ashedEnough(k.fell.addTo(key, 1) + 1, rate, k.profile().time())) {
+            k.fell.remove(key);
+            k.done.put(key, (byte) (was | ASH));
+        }
+        store(level).setDirty();
+    }
+
+    /**
+     * The layers of ash a column is still to have when its chunk's fall is laid after the eruption: {@code due}, what a
+     * chunk that had none of it live gets, less the share of its fall the chunk had. That share is its {@code samples}
+     * over what counts as the whole fall there (CalderaFallout.ashedEnough) on the {@code land} columns of it: the live
+     * fall passes the water by, and a chunk half under a lake was never full by the count alone. So a chunk's ash meets
+     * the next one's, whether that one had its fall live or not; with the whole due laid on top of what had fallen, the
+     * land stepped up a block along the chunks' borders.
+     */
+    static double missingAsh(double due, int samples, int land, double rate, double time) {
+        if (samples <= 0 || land <= 0) return due;
+        double whole = CalderaFallout.wholeFall(rate, time) * land;
+        return whole <= 0 ? due : due * Math.max(0.0, 1.0 - samples / whole);
+    }
+
     private static Store store(ServerLevel level) {
         return level.getDataStorage().computeIfAbsent(Store::load, Store::new, "fts_geology_caldera_aftermath");
     }
@@ -340,6 +433,8 @@ public final class CalderaAftermath {
         Kept made = new Kept(p.kind(), p.origin(), p.seed(), p.startTick(), p.windX(), p.windZ(), p.ringScale(),
                 (float) p.turn());
         made.marks = p.marks();
+        made.slabs = true;
+        made.follows = GeyserConfig.CALDERA_CURRENT_FOLLOWS_GROUND.get();
         s.kept.add(made);
         evict(s.kept, made.kind);
         publish(s);
@@ -362,8 +457,22 @@ public final class CalderaAftermath {
         }
     }
 
+    /**
+     * Whether a scene's current runs over the ground (CurrentShape): as its kept record began, or with none kept (its
+     * aftermath off) as calderaCurrentFollowsGround says now.
+     */
+    static boolean follows(ServerLevel level, CalderaPreviewPacket p) {
+        Kept k = kept(level, p);
+        return k != null ? k.follows : GeyserConfig.CALDERA_CURRENT_FOLLOWS_GROUND.get();
+    }
+
+    /** The shape of a kept eruption's current, null while its run over the land is still being worked out. */
+    static CurrentShape shape(ServerLevel level, Kept k) {
+        return CurrentShape.of(level, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.turn, k.profile().space(), k.follows);
+    }
+
     /** The kept record of an eruption, or null. */
-    private static Kept kept(ServerLevel level, CalderaPreviewPacket p) {
+    static Kept kept(ServerLevel level, CalderaPreviewPacket p) {
         if (!Level.OVERWORLD.equals(level.dimension())) return null;
         for (Kept k : store(level).kept) if (k.is(p)) return k;
         return null;
@@ -371,7 +480,8 @@ public final class CalderaAftermath {
 
     /**
      * The eruption begun last, kept with the world, for {@code /geology yellowstone here}: {origin x, origin z, turn,
-     * start tick, the parts the chunk at x, z has had}; null if none is kept.
+     * start tick, the parts the chunk at x, z has had, its space, 1 if its current ran over the ground}; null if none
+     * is kept.
      */
     static double[] last(ServerLevel level, int x, int z) {
         if (!Level.OVERWORLD.equals(level.dimension())) return null;
@@ -382,7 +492,8 @@ public final class CalderaAftermath {
             if (all.get(i).kind == EruptionProfile.Kind.CALDERA) k = all.get(i);
         }
         if (k == null) return null;
-        return new double[]{k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.turn, k.start, k.done.get(key(x >> 4, z >> 4))};
+        return new double[]{k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.turn, k.start, k.done.get(key(x >> 4, z >> 4)),
+                k.profile().space(), k.follows ? 1 : 0};
     }
 
     /**
@@ -403,6 +514,20 @@ public final class CalderaAftermath {
     static boolean has(ServerLevel level, CalderaPreviewPacket p, int cx, int cz, int part) {
         Kept k = kept(level, p);
         return k != null && (k.done.get(key(cx, cz)) & part) == part;
+    }
+
+    /**
+     * Whether an eruption's caldera floor breaks into slabs as it goes down (Kept.slabs): one not kept with the world
+     * runs with this jar from its start, and does.
+     */
+    static boolean slabs(ServerLevel level, CalderaPreviewPacket p) {
+        Kept k = kept(level, p);
+        return k == null || k.slabs;
+    }
+
+    /** A kept eruption's slabs, or null for the smooth floor of one begun by an older jar. */
+    static CalderaSlabs slabsOf(Kept k) {
+        return k.slabs ? new CalderaSlabs(k.seed, k.scale) : null;
     }
 
     /** How many of the collapse's jolts a chunk has had. */
@@ -475,7 +600,7 @@ public final class CalderaAftermath {
         int had = k.done.get(key);
         if (h != null && h.length > 0 && k.profile().collapse()) {
             h = CalderaCollapse.settle(level, cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.seed, k.scale, k.turn,
-                    joltsOf(had), (had & COLLAPSE) != 0, h);
+                    slabsOf(k), joltsOf(had), (had & COLLAPSE) != 0, h);
         } else {
             h = NONE;
         }
@@ -523,6 +648,7 @@ public final class CalderaAftermath {
     @SubscribeEvent
     public static void onServerStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
         ERUPTED = new long[0];
+        BurntLand.clear();
     }
 
     /**
@@ -560,13 +686,13 @@ public final class CalderaAftermath {
             int pcx = player.blockPosition().getX() >> 4, pcz = player.blockPosition().getZ() >> 4;
             for (int cx = pcx - view; cx <= pcx + view; cx++) {
                 for (int cz = pcz - view; cz <= pcz + view; cz++) {
-                    if (level.hasChunk(cx, cz)) consider(level, cx, cz);
+                    if (level.hasChunk(cx, cz)) consider(level, cx, cz, true);
                 }
             }
         }
         for (long pos : level.getForcedChunks()) {
             int cx = net.minecraft.world.level.ChunkPos.getX(pos), cz = net.minecraft.world.level.ChunkPos.getZ(pos);
-            if (level.hasChunk(cx, cz)) consider(level, cx, cz);
+            if (level.hasChunk(cx, cz)) consider(level, cx, cz, true);
         }
     }
 
@@ -676,7 +802,7 @@ public final class CalderaAftermath {
         GeysersMod.LOGGER.info("Plinian eruption at {} kept again by hand for its aftermath: begun at tick {}, seed {}",
                 made.origin, start, best.seed);
         source.sendSuccess(() -> net.minecraft.network.chat.Component.translatable(
-                "command.fts_geology.plinian.aftermath.start", x, z, far), true);
+                "command.fts_geology.plinian.aftermath.start", x, z, far), false);
         return 1;
     }
 
@@ -759,7 +885,7 @@ public final class CalderaAftermath {
                         changed.add(key);
                     }
                 }
-                int[] r = CalderaCollapse.fixPillars(level, cx, cz, ox, oz, k.seed, k.scale, k.turn);
+                int[] r = CalderaCollapse.fixPillars(level, cx, cz, ox, oz, k.seed, k.scale, k.turn, slabsOf(k));
                 got += r[0];
                 held += r[1];
                 if (r[0] > 0) changed.add(key);
@@ -776,11 +902,11 @@ public final class CalderaAftermath {
         GeysersMod.LOGGER.info("Yellowstone fixpillars at {}, {} (radius {}): {} columns let down in {} chunks, {} left on players' builds, {} ms",
                 (int) px, (int) pz, radius, n, all, h, (System.nanoTime() - began) / 1_000_000);
         source.sendSuccess(() -> net.minecraft.network.chat.Component.translatable(
-                "command.fts_geology.yellowstone.fixpillars.done", n, all, h), true);
+                "command.fts_geology.yellowstone.fixpillars.done", n, all, h), false);
         return n;
     }
 
-    private static long key(int cx, int cz) {
+    static long key(int cx, int cz) {
         return (long) cx << 32 | (cz & 0xFFFFFFFFL);
     }
 
@@ -836,9 +962,118 @@ public final class CalderaAftermath {
         return AshSky.umbrellaDistance(nx, nz, k.windX * drift, k.windZ * drift, umbrella) < umbrella;
     }
 
+    /**
+     * How many layers of ash fell on a column from a kept eruption's umbrella at its fullest, carried downwind, about: what
+     * {@link #apply} lays on it, without its chance.
+     */
+    static double fellOn(Kept k, int x, int z) {
+        double space = k.profile().space(), drift = 4_000 * space;
+        double umbrella = CalderaTimeline.UMBRELLA_RADIUS * CalderaTimeline.at(CalderaTimeline.DURATION).umbrella() * space;
+        double ux = k.origin.getX() + 0.5 + k.windX * drift * 0.55, uz = k.origin.getZ() + 0.5 + k.windZ * drift * 0.55;
+        return ASH_MOST * CalderaFallout.ashRate(AshSky.umbrellaDistance(x - ux, z - uz, k.windX * drift, k.windZ * drift, umbrella), umbrella);
+    }
+
     /** The parts a chunk lies in reach of for a kept eruption. */
     private static int parts(Kept k, int cx, int cz) {
-        return parts(cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.scale, k.turn, k.turnedCurrent, k.profile());
+        int parts = parts(cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, k.scale, k.turn, k.turnedCurrent, k.profile());
+        if (!k.follows) return parts;
+        // Over the ground: where its run over the land reached (the most it could, while that is being worked out).
+        parts &= ~CURRENT;
+        if (currentReaches(k, cx, cz)) parts |= CURRENT;
+        return parts;
+    }
+
+    /**
+     * Whether a kept eruption's current reached a chunk: by its run over the land if that is worked out, else the most
+     * it could (the chunk is looked at again when it is worked: {@link #finish} waits for it).
+     */
+    private static boolean currentReaches(Kept k, int cx, int cz) {
+        double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5, front = finalFront(k.profile());
+        CurrentShape shape = CurrentShape.known(ox, oz, k.turn, k.profile().space());
+        return shape != null ? shape.reaches(cx, cz, front) : CurrentShape.mayReach(cx, cz, ox, oz, front, k.turn);
+    }
+
+    // === Its burnt land turning green again (BurntLand) ================================================================
+
+    /** Whether a kept eruption's current may have reached a chunk. */
+    static boolean burns(Kept k, int cx, int cz) {
+        return (parts(k, cx, cz) & CURRENT) != 0;
+    }
+
+    /** Whether a chunk has had all a kept eruption owes it: nothing grows before that. */
+    static boolean burnt(Kept k, int cx, int cz) {
+        return (parts(k, cx, cz) & ~k.done.get(key(cx, cz))) == 0;
+    }
+
+    /** Every eruption that is over and whose current reached a chunk, for a player's work on its ground. */
+    static void eachBurnt(ServerLevel level, int cx, int cz, java.util.function.Consumer<Kept> to) {
+        Store s = store(level);
+        long now = level.getGameTime();
+        for (Kept k : s.kept) {
+            if (!k.over(now) || !burns(k, cx, cz)) continue;
+            to.accept(k);
+            s.setDirty();
+        }
+    }
+
+    /** Makes every eruption's burnt land older by so many ticks; how many there are. */
+    static int ageGreen(ServerLevel level, long ticks) {
+        Store s = store(level);
+        int n = 0;
+        for (Kept k : s.kept) {
+            if (k.greenFrom == 0) continue;
+            k.greenFrom -= ticks;
+            // Nothing is no time: not 0, which is "not begun".
+            if (k.greenFrom == 0) k.greenFrom = -1;
+            n++;
+        }
+        s.setDirty();
+        return n;
+    }
+
+    /** How old each eruption's burnt land is, and in how many chunks of it something grew, in words. */
+    static String greenAges(ServerLevel level) {
+        StringBuilder b = new StringBuilder();
+        for (Kept k : store(level).kept) {
+            b.append(String.format(java.util.Locale.ROOT, "[%s %d %d: %.1f days, %d chunks]", k.kind, k.origin.getX(), k.origin.getZ(),
+                    k.greenFrom == 0 ? 0 : (level.getGameTime() - k.greenFrom) / 24000.0, k.green.size()));
+        }
+        return b.toString();
+    }
+
+    /** What has turned green, saved: the chunks' keys and {@link BurntLand#WORDS} longs each, one after the other. */
+    static void saveGreen(CompoundTag e, Kept k) {
+        if (k.greenFrom != 0) e.putLong("GreenFrom", k.greenFrom);
+        putLongs(e, "WashAt", "Wash", k.wash, 2);
+        e.putBoolean("WashFall", true);
+        putLongs(e, "GreenAt", "Green", k.green, BurntLand.WORDS);
+    }
+
+    /** A map of chunks to {@code words} longs each as saved: the chunks' keys, and the longs one after the other. */
+    private static void putLongs(CompoundTag e, String keys, String values, it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<long[]> map, int words) {
+        if (map.isEmpty()) return;
+        long[] at = new long[map.size()], bits = new long[at.length * words];
+        int i = 0;
+        for (var en : map.long2ObjectEntrySet()) {
+            System.arraycopy(en.getValue(), 0, bits, i * words, words);
+            at[i++] = en.getLongKey();
+        }
+        e.putLongArray(keys, at);
+        e.putLongArray(values, bits);
+    }
+
+    private static void getLongs(CompoundTag e, String keys, String values, it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<long[]> map, int words) {
+        long[] at = e.getLongArray(keys), bits = e.getLongArray(values);
+        for (int i = 0; i < at.length && (i + 1) * words <= bits.length; i++) {
+            map.put(at[i], java.util.Arrays.copyOfRange(bits, i * words, (i + 1) * words));
+        }
+    }
+
+    static void loadGreen(CompoundTag e, Kept k) {
+        k.greenFrom = e.getLong("GreenFrom");
+        // Kept when only the burnt columns of a chunk went by the clock: begun again, or the ash beside them would count as gone.
+        if (e.getBoolean("WashFall")) getLongs(e, "WashAt", "Wash", k.wash, 2);
+        getLongs(e, "GreenAt", "Green", k.green, BurntLand.WORDS);
     }
 
     /**
@@ -855,25 +1090,60 @@ public final class CalderaAftermath {
         int cx = event.getChunk().getPos().x, cz = event.getChunk().getPos().z;
         // The queue and the store are the server thread's: a load reported from elsewhere is handed to it.
         if (!level.getServer().isSameThread()) {
-            level.getServer().execute(() -> consider(level, cx, cz));
+            level.getServer().execute(() -> consider(level, cx, cz, true));
             return;
         }
-        consider(level, cx, cz);
+        consider(level, cx, cz, true);
     }
 
-    private static void consider(ServerLevel level, int cx, int cz) {
+    /** Puts a chunk in the queue if an eruption owes it anything; {@code held}: its held columns too ({@link #owes}). */
+    private static void consider(ServerLevel level, int cx, int cz, boolean held) {
+        if (com.jeladastudios.ftsgeology.volcano.AshFall.lies(level, cx, cz)) BurntLand.consider(cx, cz);
         Store s = store(level);
         if (s.kept.isEmpty()) return;
         long now = level.getGameTime();
         for (Kept k : s.kept) {
             if (!k.over(now) || !k.active()) continue;
             int want = parts(k, cx, cz), had = k.done.get(key(cx, cz));
-            // Done, unless columns of it were left standing for a build: looked at again at each load.
-            if ((want == 0 || (had & want) == want) && (had & HELD) == 0) continue;
+            if ((want & CURRENT) != 0 || (want & ASH) != 0 && !BurntLand.clean(k, key(cx, cz)) && ashes(k, cx, cz)) BurntLand.consider(cx, cz);
+            if (!owes(want, had, held)) continue;
             long key = key(cx, cz);
             QUEUED.add(key);
             return;
         }
+    }
+
+    /**
+     * Whether a chunk that has had the parts {@code had} of its {@code want} is still owed any; with {@code held}, one
+     * whose columns were left standing for a build is too (they are looked at again at each load, not each second).
+     */
+    static boolean owes(int want, int had, boolean held) {
+        return (want & ~had) != 0 || held && (had & HELD) != 0;
+    }
+
+    /**
+     * The chunks round each player looked at again, a column of the view a tick, so the whole view about once a second:
+     * a chunk's load alone does not tell of every chunk that comes back. One past a player's view is kept in memory for
+     * eleven chunks more, no longer loaded whole; when it comes back into view from there the game tells of no load.
+     * Land in memory so as the eruption ended, or let go from the queue as a player flew on, was then never looked at
+     * again while that player stayed near, and stood green in the ash, a village's houses and creatures with it, in
+     * strips along the way they had flown (round 405).
+     */
+    private static void lookRound(ServerLevel level) {
+        if (store(level).kept.isEmpty() && com.jeladastudios.ftsgeology.volcano.AshFall.none(level)) return;
+        int view = level.getServer().getPlayerList().getViewDistance() + 1;
+        int column = lookColumn(level.getGameTime(), view);
+        for (net.minecraft.server.level.ServerPlayer player : level.players()) {
+            int cx = (player.blockPosition().getX() >> 4) + column, pcz = player.blockPosition().getZ() >> 4;
+            for (int cz = pcz - view; cz <= pcz + view; cz++) {
+                if (level.hasChunk(cx, cz)) consider(level, cx, cz, false);
+            }
+        }
+    }
+
+    /** The column of the view {@link #lookRound} looks at in a tick, from the player's own: {@code -view} to {@code view}. */
+    static int lookColumn(long tick, int view) {
+        return (int) Math.floorMod(tick, 2L * view + 1) - view;
     }
 
     /** The waiting chunk nearest any player (or the first one, with none on), taken out of the queue. */
@@ -885,9 +1155,9 @@ public final class CalderaAftermath {
         for (it.unimi.dsi.fastutil.longs.LongIterator it = QUEUED.iterator(); it.hasNext(); ) {
             long key = it.nextLong();
             int cx = (int) (key >> 32), cz = (int) key;
-            // Not loaded now: it is looked at again when it loads. Its ring not all loaded (a chunk at the edge of what
-            // is held): what is written at its edge would read the next one, not loaded, and make the server load it
-            // there and then; it waits.
+            // Not loaded now: it is looked at again when it loads, or comes back into a player's view (lookRound). Its
+            // ring not all loaded (a chunk at the edge of what is held): what is written at its edge would read the next
+            // one, not loaded, and make the server load it there and then; it waits.
             if (!level.hasChunk(cx, cz)) {
                 it.remove();
                 // Let go before its turn came (a player flying on faster than the queue went): the background's, if it
@@ -929,6 +1199,9 @@ public final class CalderaAftermath {
         if (!(event.level instanceof ServerLevel level)) return;
         if (!Level.OVERWORLD.equals(level.dimension())) return;
         background(level);
+        lookRound(level);
+        Store all = store(level);
+        BurntLand.tick(level, all.kept, all::setDirty);
         if (QUEUED.isEmpty()) return;
         // Paced by its own cost: a chunk sunk thirty blocks and buried takes tens of milliseconds, so after each the
         // next waits a tick for every five it took; while the server is behind, a tick for every one. It never stops
@@ -973,13 +1246,23 @@ public final class CalderaAftermath {
         boolean held = (had & HELD) != 0;
         if (todo == 0 && !held) return;
         if (todo != 0) {
+            // Its current ran over the ground: the chunk waits (at the back of the queue) until that run is worked out.
+            CurrentShape shape = null;
+            if ((todo & CURRENT) != 0) {
+                shape = shape(level, k);
+                if (shape == null) {
+                    QUEUED.add(key);
+                    return;
+                }
+            }
             if (!(k.repair && looksDone(level, cx, cz))) {
-                apply(level, k, cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, todo, joltsOf(had));
+                apply(level, k, cx, cz, k.origin.getX() + 0.5, k.origin.getZ() + 0.5, todo, joltsOf(had), shape);
             }
             // Read again: the collapse (apply) keeps the columns it held, and the chunk's HELD with them.
             int now2 = k.done.get(key) | todo;
             if ((todo & COLLAPSE) != 0) now2 = (now2 & ~JOLT_MASK) | (CalderaCollapse.JOLTS << JOLT_SHIFT);
             k.done.put(key, (byte) now2);
+            if ((now2 & ASH) != 0) k.fell.remove(key);
             s.setDirty();
         }
         // Held before, and not just let down with the rest of the chunk (which looked at them again itself).
@@ -1159,13 +1442,18 @@ public final class CalderaAftermath {
          */
         void grow(ServerLevel level) {
             if (built) return;
+            // Its current ran over the ground: the land it reached is known once that run is worked out.
+            CurrentShape ran = k.follows ? shape(level, k) : null;
+            if (k.follows && ran == null) return;
             double ox = k.origin.getX() + 0.5, oz = k.origin.getZ() + 0.5;
             int vx = (int) Math.floor(ox / 16), vz = (int) Math.floor(oz / 16);
             // Out to the current's own reach (a third of the caldera's for a Plinian eruption), and to where the
             // umbrella's ash fell: past the current its thin ash lay only on the land the players loaded, square to their
             // view, a hard edge in the grey a long way round (round 263).
             double front = finalFront(k.profile());
-            int last = (int) Math.ceil((Math.max(Math.max(CalderaTimeline.FRONT_X, CalderaTimeline.FRONT_Z) * front,
+            // Over the ground its current may run out past the ellipse, to the edge of its field's grid.
+            double out = k.follows ? CurrentRunout.CAP : 1;
+            int last = (int) Math.ceil((Math.max(Math.max(CalderaTimeline.FRONT_X, CalderaTimeline.FRONT_Z) * front * out,
                     ASH_REACH * k.profile().space()) + 32) / 16) + 1;
             int looked = 0;
             while (looked < 16_000 && grown < last) {
@@ -1177,7 +1465,8 @@ public final class CalderaAftermath {
                         looked++;
                         int cx = vx + dx, cz = vz + dz;
                         if (!saved(regions, cx, cz) || inRing.contains(net.minecraft.world.level.ChunkPos.asLong(cx, cz))) continue;
-                        if (!CalderaFallout.reaches(cx, cz, ox, oz, front, k.turn) && !ashes(k, cx, cz)) continue;
+                        boolean current = ran != null ? ran.reaches(cx, cz, front) : CalderaFallout.reaches(cx, cz, ox, oz, front, k.turn);
+                        if (!current && !ashes(k, cx, cz)) continue;
                         order.add(net.minecraft.world.level.ChunkPos.asLong(cx, cz));
                     }
                 }
@@ -1486,19 +1775,34 @@ public final class CalderaAftermath {
     private static int rest;
     private static final double PACE_MSPT = 40.0;
 
+    /** How many of a loaded chunk's columns ash settles on: ground with no water over it, as the live fall takes them. */
+    private static int landColumns(ServerLevel level, int cx, int cz) {
+        int land = 0;
+        for (int dx = 0; dx < 16; dx++) {
+            for (int dz = 0; dz < 16; dz++) {
+                int x = cx * 16 + dx, z = cz * 16 + dz;
+                if (!TerrainProbe.hasFluidAbove(level, x, z) && TerrainProbe.groundY(level, x, z) != Integer.MIN_VALUE) land++;
+            }
+        }
+        return land;
+    }
+
     /** What the eruption left on a chunk, the parts asked for, in the order it came: wave, current, collapse, ash. */
-    private static void apply(ServerLevel level, Kept k, int cx, int cz, double ox, double oz, int todo, int jolts) {
+    private static void apply(ServerLevel level, Kept k, int cx, int cz, double ox, double oz, int todo, int jolts,
+                              CurrentShape shape) {
         RandomSource rng = level.getRandom();
         EruptionProfile p = k.profile();
         // The wave's own zones (a Plinian one's fells to 150 blocks, not the caldera's 900), as the live wave had them.
-        if ((todo & SHOCK) != 0) CalderaShock.sweep(level, cx, cz, ox, oz, p);
+        if ((todo & SHOCK) != 0) PressureWave.sweep(level, cx, cz, ox, oz, p);
         if ((todo & CURRENT) != 0) {
             java.util.BitSet swept = k.partly != null ? k.partly.remove(key(cx, cz)) : null;
-            CalderaFallout.sweepRest(level, cx, cz, ox, oz, finalFront(p), p.space(), k.turn, swept, rng);
+            if (shape == null) shape = shape(level, k);
+            if (shape == null) shape = CurrentShape.ellipse(ox, oz, k.turn, p.space());
+            CalderaFallout.sweepRest(level, cx, cz, shape, finalFront(p), swept, rng);
         }
         if ((todo & COLLAPSE) != 0) {
             int[] held = k.held.get(key(cx, cz));
-            setHeld(k, cx, cz, CalderaCollapse.sinkWhole(level, cx, cz, ox, oz, k.seed, k.scale, k.turn, jolts,
+            setHeld(k, cx, cz, CalderaCollapse.sinkWhole(level, cx, cz, ox, oz, k.seed, k.scale, k.turn, slabsOf(k), jolts,
                     held == null ? NONE : held));
         }
         // After the collapse, which carries the water down with the ground, and before the ash, laid on the dry bed.
@@ -1509,12 +1813,15 @@ public final class CalderaAftermath {
             double drift = 4_000 * p.space();
             double ux = ox + k.windX * drift * 0.55, uz = oz + k.windZ * drift * 0.55;
             double umbrella = CalderaTimeline.UMBRELLA_RADIUS * CalderaTimeline.at(CalderaTimeline.DURATION).umbrella() * p.space();
+            // Some of it fell live, with a player near for a while: only the rest is laid, by the chunk's dry columns.
+            int fell = k.fell.get(key(cx, cz)), land = fell > 0 ? landColumns(level, cx, cz) : 0;
             for (int dx = 0; dx < 16; dx++) {
                 for (int dz = 0; dz < 16; dz++) {
                     int x = cx * 16 + dx, z = cz * 16 + dz;
                     double rate = CalderaFallout.ashRate(
                             AshSky.umbrellaDistance(x - ux, z - uz, k.windX * drift, k.windZ * drift, umbrella), umbrella);
-                    int layers = (int) Math.round(ASH_MOST * rate * (0.75 + 0.5 * rng.nextDouble()));
+                    int layers = (int) Math.round(missingAsh(ASH_MOST * rate * (0.75 + 0.5 * rng.nextDouble()), fell, land,
+                            rate, p.time()));
                     if (layers <= 0 || TerrainProbe.hasFluidAbove(level, x, z)) continue;
                     int g = TerrainProbe.groundY(level, x, z);
                     if (g == Integer.MIN_VALUE) continue;

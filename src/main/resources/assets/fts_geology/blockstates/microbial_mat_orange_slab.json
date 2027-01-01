@@ -1,0 +1,13 @@
+{
+  "variants": {
+    "type=bottom": {
+      "model": "fts_geology:block/microbial_mat_orange_slab"
+    },
+    "type=double": {
+      "model": "fts_geology:block/microbial_mat_orange"
+    },
+    "type=top": {
+      "model": "fts_geology:block/microbial_mat_orange_slab_top"
+    }
+  }
+}

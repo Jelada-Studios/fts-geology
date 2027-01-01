@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.tectonics;
 
 import static com.jeladastudios.ftsgeology.util.SeedHash.hash;
@@ -109,13 +110,18 @@ public final class HotspotMap {
     /**
      * How deep this column sits inside a geyser basin: 0 outside, 1 at its centre. Meaningful only
      * over a live plume. Geysers cluster in a few basins, as at Yellowstone, rather than scattering
-     * evenly over the dome.
+     * evenly over the dome. In a relief world with THERMAL_FIELDS its basins are the world's geothermal fields
+     * ({@link com.jeladastudios.ftsgeology.worldgen.relief.ThermalFields}), over a plume or any other heat.
      */
     public static double basinStrength(ServerLevel level, int blockX, int blockZ) {
         if (!GeyserConfig.HOTSPOTS_ENABLED.get()) return 0.0;
         // A biome already painted as a thermal basin is the basin.
         double painted = ThermalBiomes.strength(level, blockX, blockZ);
         if (painted >= 0.8) return painted;
+        // The relief world's geothermal fields, whatever the heat under them (THERMAL_FIELDS).
+        if (com.jeladastudios.ftsgeology.worldgen.relief.ThermalFields.on(blockX, blockZ)) {
+            return com.jeladastudios.ftsgeology.worldgen.relief.ThermalFields.depth(blockX, blockZ);
+        }
 
         double scale = GeologyParams.current().hotspotBasinScale();
         double density = GeyserConfig.HOTSPOT_BASIN_DENSITY.get();
@@ -148,6 +154,10 @@ public final class HotspotMap {
         return plumeStrength(level.getSeed(), blockX, blockZ, GeologyParams.current());
     }
 
+    public static double plumeStrength(com.jeladastudios.ftsgeology.worldgen.terrain.SiteWorld world, int blockX, int blockZ) {
+        return plumeStrength(world.getSeed(), blockX, blockZ, GeologyParams.current());
+    }
+
     /** The plume dome from the seed alone, for the terrain generator. */
     public static double plumeStrength(long seed, int blockX, int blockZ, GeologyParams params) {
         if (!params.hotspots()) return 0.0;
@@ -173,9 +183,12 @@ public final class HotspotMap {
 
     private static double[] plumeDrift(ServerLevel level, long seed, int cx, int cz,
                                        double hx, double hz) {
-        String key = level.dimension().location() + "@" + cx + ":" + cz;
+        return plumeDrift(level.dimension().location() + "@" + cx + ":" + cz, () -> TectonicMap.sampleCached(level, (int) hx, (int) hz));
+    }
+
+    private static double[] plumeDrift(String key, java.util.function.Supplier<PlateSample> under) {
         return DRIFT_CACHE.computeIfAbsent(key, k -> {
-            PlateSample plate = TectonicMap.sampleCached(level, (int) hx, (int) hz);
+            PlateSample plate = under.get();
             return new double[] { plate.plateVelX(), plate.plateVelZ() };
         });
     }
@@ -192,11 +205,14 @@ public final class HotspotMap {
      */
     public static java.util.List<int[]> plumeCentres(ServerLevel level, int minX, int minZ,
                                                      int maxX, int maxZ) {
+        return plumeCentres(level.getSeed(), minX, minZ, maxX, maxZ);
+    }
+
+    public static java.util.List<int[]> plumeCentres(long seed, int minX, int minZ, int maxX, int maxZ) {
         java.util.List<int[]> out = new java.util.ArrayList<>();
         if (!GeyserConfig.HOTSPOTS_ENABLED.get()) return out;
         double scale = GeologyParams.current().hotspotScale();
         double density = GeologyParams.current().hotspotDensity();
-        long seed = level.getSeed();
         for (int cx = Mth.floor(minX / scale) - 1; cx <= Mth.floor(maxX / scale) + 1; cx++) {
             for (int cz = Mth.floor(minZ / scale) - 1; cz <= Mth.floor(maxZ / scale) + 1; cz++) {
                 if (!cellHasPlume(seed, cx, cz, density)) continue;
@@ -220,19 +236,20 @@ public final class HotspotMap {
      * The plumes under oceanic plates whose track of {@code length} blocks can reach into this box of blocks. The
      * track runs from the plume in the direction the plate moves, as the Hawaiian-Emperor chain does.
      */
-    public static java.util.List<Trail> oceanTrails(ServerLevel level, int minX, int minZ, int maxX, int maxZ,
+    public static java.util.List<Trail> oceanTrails(com.jeladastudios.ftsgeology.worldgen.terrain.SiteWorld world, int minX, int minZ, int maxX, int maxZ,
                                                     double length) {
         java.util.List<Trail> out = new java.util.ArrayList<>();
         if (!GeyserConfig.HOTSPOTS_ENABLED.get() || length <= 0.0) return out;
         double scale = GeologyParams.current().hotspotScale();
         double density = GeologyParams.current().hotspotDensity();
-        long seed = level.getSeed();
+        long seed = world.getSeed();
         for (int cx = Mth.floor((minX - length) / scale) - 1; cx <= Mth.floor((maxX + length) / scale) + 1; cx++) {
             for (int cz = Mth.floor((minZ - length) / scale) - 1; cz <= Mth.floor((maxZ + length) / scale) + 1; cz++) {
                 if (!cellHasPlume(seed, cx, cz, density)) continue;
                 double px = plumeX(seed, cx, cz, scale), pz = plumeZ(seed, cx, cz, scale);
                 if (px < minX - length || px > maxX + length || pz < minZ - length || pz > maxZ + length) continue;
-                double[] v = plumeDrift(level, seed, cx, cz, px, pz);
+                double[] v = plumeDrift(net.minecraft.world.level.Level.OVERWORLD.location() + "@" + cx + ":" + cz,
+                        () -> TectonicMap.sampleCached(world, (int) px, (int) pz));
                 double len = Math.sqrt(v[0] * v[0] + v[1] * v[1]);
                 if (len < 1.0e-6) continue;
                 out.add(new Trail(px, pz, v[0] / len, v[1] / len));

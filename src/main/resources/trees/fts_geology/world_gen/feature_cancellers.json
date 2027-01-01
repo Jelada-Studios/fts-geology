@@ -1,0 +1,12 @@
+[
+  {
+    "_comment": "The fixed trees of FT's Geology's biomes that are grown as Dynamic Trees instead (default.json). Only these: a biome left out keeps its own. Feel the Nature's bushes and krummholz stay (feature_canceller_exclusions); flag trees are not Dynamic Trees' kind of tree and stay anyway.",
+    "select": {
+      "name": "fts_geology:(montane_forest|subalpine_forest|treeline|geothermal_basin|everest|k2|matterhorn|orogenic_highland|volcanic_highland|alluvial_plain|rift_valley|oceanic_ridge|(cold_|warm_|frozen_|salt_|volcanic_)?lake)"
+    },
+    "cancellers": {
+      "type": "tree",
+      "namespaces": [ "minecraft", "fts_geology" ]
+    }
+  }
+]

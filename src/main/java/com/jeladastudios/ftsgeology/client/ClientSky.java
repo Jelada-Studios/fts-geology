@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -58,11 +59,13 @@ public final class ClientSky {
     /**
      * The sky at a place and time: {@code out[0]} how much of it is cloud, 0 to 1; {@code out[1]} how dark and heavy the
      * cloud, 0 fair-weather white to 1 a storm's; {@code out[2]} how high it towers, 1 a thunderstorm's anvil;
-     * {@code out[3]} how hard it rains under it, 0 to 1, as the server's storms rain (without their bands).
+     * {@code out[3]} how hard it rains under it, 0 to 1, as the server's storms rain (without their bands); and where
+     * {@code out} has room, {@code out[4]} how dark the storms alone make it, 0 to 1, without the lows' grey decks
+     * (round 386: what greys a storm's colour seen from outside it, CloudRenderer).
      */
     static void sample(double x, double z, long when, float[] out) {
         SkyPacket p = last;
-        float cover = 0.22f, dark = 0, tower = 0, rain = 0;
+        float cover = 0.22f, dark = 0, tower = 0, rain = 0, stormDark = 0;
         if (p != null) {
             long dt = when - p.time();
             float[] sy = p.systems();
@@ -86,7 +89,8 @@ public final class ClientSky {
                 float e = smooth((float) (1 - d / r) * 2f);
                 float s = st[i + 3];
                 cover = Math.max(cover, 0.55f + 0.45f * e * Math.min(1f, s / 0.5f));
-                dark = Math.max(dark, e * Math.min(1f, s / 0.7f));
+                stormDark = Math.max(stormDark, e * Math.min(1f, s / 0.7f));
+                dark = Math.max(dark, stormDark);
                 if (st[i + 6] > 0) tower = Math.max(tower, e * Math.min(1f, s / 0.6f));
                 rain = Math.max(rain, s * smooth((float) (1 - d / st[i + 2]) * 1.8f));
             }
@@ -98,6 +102,7 @@ public final class ClientSky {
         out[1] = Mth.clamp(dark, 0f, 1f);
         out[2] = tower;
         if (out.length > 3) out[3] = rain;
+        if (out.length > 4) out[4] = stormDark;
     }
 
     // === Under, in or over the cloud ===============================================
@@ -107,10 +112,12 @@ public final class ClientSky {
     /**
      * How much of the rain reaches an eye at this height against the cloud over it, as drawn: all of it under the
      * cloud's underside, some in the mist inside it, fading out over the six blocks above its top, where a mountain stands
-     * clear over a sea of cloud. All of it where this mod's clouds are not drawn.
+     * clear over a sea of cloud. All of it where this mod's clouds are not drawn: with the clouds turned off the rain
+     * and the snow stopped over a cloud nowhere on the screen (under a caldera's ash they are hidden, not off).
      */
     static float overhead(ClientLevel level, double x, double eyeY, double z) {
         if (!com.jeladastudios.ftsgeology.config.ClientConfig.STORM_CLOUDS.get()) return 1f;
+        if (!CloudRenderer.drawnLately() && !ClientAshSky.hidesClouds(1f)) return 1f;
         if (!CloudRenderer.deckAt(level, x, z, 1f, DECK)) return 1f;
         float base = DECK[0], top = DECK[1];
         if (eyeY <= base) return 1f;
@@ -121,12 +128,19 @@ public final class ClientSky {
     /** The underside of the cloud over a place, in world height, or NaN where the sky is clear or the clouds not ours. */
     static float deckBase(ClientLevel level, double x, double z) {
         if (!com.jeladastudios.ftsgeology.config.ClientConfig.STORM_CLOUDS.get()) return Float.NaN;
+        if (!CloudRenderer.drawnLately() && !ClientAshSky.hidesClouds(1f)) return Float.NaN;
         return CloudRenderer.deckAt(level, x, z, 1f, DECK) ? DECK[0] : Float.NaN;
     }
 
-    /** How deep in a cloud an eye is, 0 outside to 1 a few blocks in: for the mist. */
+    /**
+     * How deep in a cloud an eye is, 0 outside to 1 a few blocks in: for the mist. None while this mod's clouds are not
+     * drawn (round 392, {@link CloudRenderer#drawnLately}): with the clouds turned off the player still flew into a white
+     * fog at their level, a cloud nowhere on the screen. The same key as the overcast grey's, so it follows the clouds
+     * under Distant Horizons and a shader pack as the owner's rule of round 383 has them.
+     */
     static float inCloud(ClientLevel level, double x, double eyeY, double z) {
         if (!com.jeladastudios.ftsgeology.config.ClientConfig.STORM_CLOUDS.get()) return 0f;
+        if (!CloudRenderer.drawnLately()) return 0f;
         if (!CloudRenderer.deckAt(level, x, z, 1f, DECK)) return 0f;
         float in = (float) Math.min(eyeY - DECK[0], DECK[1] - eyeY);
         return Mth.clamp(in / 3f, 0f, 1f);

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.compat.dh;
 
 /**
@@ -12,7 +13,7 @@ package com.jeladastudios.ftsgeology.compat.dh;
  * mountain sides -- seen by faces that take their light elsewhere -- looked right (two players' reports,
  * November 2026).</p>
  */
-final class DhSkyLight {
+public final class DhSkyLight {
 
     /** Full sky light. */
     static final int SKY = 15;
@@ -23,7 +24,7 @@ final class DhSkyLight {
      * The sky light over ground with {@code depth} blocks of water on it: full on dry ground, a level less for every
      * block of water, none under fifteen or more.
      */
-    static int ground(int depth) {
+    public static int ground(int depth) {
         return Math.max(0, SKY - Math.max(0, depth));
     }
 }

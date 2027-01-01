@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.client;
 
 import org.junit.jupiter.api.Test;
@@ -85,5 +86,16 @@ class CloudFogTest {
         float[] six = range(256f, 6f, 1f, 1f);
         assertEquals(384f - CloudFog.INSIDE, six[1], 1e-3);
         assertTrue(six[0] > 256f, "overhead still clear at six chunks: " + six[0]);
+    }
+
+    @Test void withTheDepthClampedTheFarPlaneDoesNotShortenIt() {
+        // Round 382: four chunks, the far plane 256 blocks out, clouds 250 blocks up; clamped, the whole stretch.
+        float blocks = 64f;
+        float[] game = clear(blocks), cut = new float[2], kept = new float[2];
+        CloudFog.range(IN, OUT, 250f, blocks * 4f, game[0], game[1], blocks, cut);
+        CloudFog.range(IN, OUT, 250f, Float.POSITIVE_INFINITY, game[0], game[1], blocks, kept);
+        assertTrue(cut[1] <= blocks * 4f - CloudFog.INSIDE + 1e-3, "cut short: " + cut[1]);
+        assertEquals(Math.hypot(IN, 250f), kept[0], 1e-2);
+        assertEquals(Math.hypot(OUT, 250f), kept[1], 1e-2);
     }
 }

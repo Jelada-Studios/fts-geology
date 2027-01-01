@@ -1,7 +1,9 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.util.SeedHash;
+import com.jeladastudios.ftsgeology.util.WaterWake;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
@@ -23,8 +25,8 @@ import java.util.List;
  * A stratovolcano's summit blown off in its Plinian eruption, for good: in the main blast the top of the cone goes up
  * as ash and the crater opens wide (Mount St Helens lost some 400 metres of its summit in 1980, Pinatubo some 260 in
  * 1991; at the relief scale's ten metres a block, thirty to forty blocks). The summit's land is cut down to a new,
- * lower rim ({@link #DEPTH} under the old top, more by the eruption's seed), a wide bowl inside it with a glowing vent
- * in the middle, the cut running out over the flanks until it meets them; what is left at the top is tuff, the rock
+ * lower rim ({@link #DEPTH} under the old top, more by the eruption's seed), a wide ragged crater inside it, broken
+ * down on one side ({@link BlastCrater}), with a glowing vent, the cut running out over the flanks until it meets them; what is left at the top is tuff, the rock
  * the blast's own ash welds into.
  *
  * <p>Each column's cut is worked out from the place alone (the summit, its depth, the seed), so it does not matter in
@@ -33,6 +35,11 @@ import java.util.List;
  * kept with the world, and a blown summit is never raised again: not after a quake (VolcanoCoreBlockEntity), and where
  * a large volcano's summit is finished after the blast (VolcanoBuilder.finishFieldVolcano), its cut is done again
  * after that.</p>
+ *
+ * <p>The blocks are written straight into their chunks, and the water beside each is told to run ({@link WaterWake}): a
+ * summit with a lake in its crater is cut a chunk at a time, the lake ran down into the part already cut, and once the
+ * rest of it was cut away that water stood in the air over the new bowl in walls as high as the old summit, straight
+ * along the chunks' edges. A summit an older version blew is looked over for such water once ({@link #settle}).</p>
  */
 public final class SummitBlast {
     /** How far under the old top the new rim lies, at the least, and how much more at the most, blocks. */
@@ -63,13 +70,22 @@ public final class SummitBlast {
         int cursorRow;
         /** Its chunks, the nearest the summit first (worked out once; not saved). */
         long[] order;
+        /**
+         * Cut to the ragged crater ({@link BlastCrater}). A summit an older version blew keeps the round bowl it was cut
+         * to: cut again after a quake or a rebuild it must come out as it stands.
+         */
+        boolean ragged;
+        /** Whether no water can hang over its bowl: cut by a version that wakes it, or looked over since. */
+        boolean settled = true;
+        /** The chunks looked over so far where it was not (not saved: water woken twice only looks round itself twice). */
+        final LongSet looked = new LongOpenHashSet();
     }
 
     /** A summit's chunks in reach, the nearest first: the bowl round the vent is down before the flanks. */
     private static long[] order(Blown b) {
         java.util.List<long[]> keys = new java.util.ArrayList<>();
-        for (int cx = (b.x - REACH) >> 4; cx <= (b.x + REACH) >> 4; cx++) {
-            for (int cz = (b.z - REACH) >> 4; cz <= (b.z + REACH) >> 4; cz++) {
+        for (int cx = (b.x - reach(b)) >> 4; cx <= (b.x + reach(b)) >> 4; cx++) {
+            for (int cz = (b.z - reach(b)) >> 4; cz <= (b.z + reach(b)) >> 4; cz++) {
                 long d = (long) (cx * 16 + 8 - b.x) * (cx * 16 + 8 - b.x) + (long) (cz * 16 + 8 - b.z) * (cz * 16 + 8 - b.z);
                 keys.add(new long[]{(long) cx << 32 | (cz & 0xFFFFFFFFL), d});
             }
@@ -80,7 +96,21 @@ public final class SummitBlast {
         return out;
     }
 
-    /** The new top of a column {@code dx, dz} blocks from the summit, or Integer.MAX_VALUE where nothing is cut. */
+    /** How far out a blown summit is cut: the ragged ones have a valley running out of them. */
+    private static int reach(Blown b) {
+        return b.ragged ? BlastCrater.REACH : REACH;
+    }
+
+    /** The new top of a column of a blown summit by the shape that summit has, or Integer.MAX_VALUE where nothing is cut. */
+    private static int cut(Blown b, int x, int z) {
+        return b.ragged ? BlastCrater.cut(b.top, b.depth, b.seed, x, z, x - b.x, z - b.z)
+                : cut(b.top, b.depth, b.seed, x, z, x - b.x, z - b.z);
+    }
+
+    /**
+     * The round bowl of the summits older versions blew: the new top of a column {@code dx, dz} blocks from the summit, or
+     * Integer.MAX_VALUE where nothing is cut.
+     */
     static int cut(int top, int depth, long seed, int x, int z, int dx, int dz) {
         double r = Math.sqrt((double) dx * dx + (double) dz * dz);
         if (r > REACH) return Integer.MAX_VALUE;
@@ -125,6 +155,7 @@ public final class SummitBlast {
         b.depth = depthOf(seed);
         b.at = at;
         b.commanded = commanded;
+        b.ragged = true;
         s.all.add(b);
         s.setDirty();
         GeysersMod.LOGGER.info("Summit at {}, {} (top {}) to be blown {} blocks down at tick {}", x, z, top, b.depth, at);
@@ -188,7 +219,7 @@ public final class SummitBlast {
 
     /** The new crater's floor in the middle of the bowl, under a summit whose old top was {@code top}. */
     public static int bowlFloor(int top, long seed, int x, int z) {
-        return cut(top, depthOf(seed), seed, x, z, 0, 0);
+        return BlastCrater.floor(top, depthOf(seed), seed, x, z);
     }
 
     /**
@@ -239,7 +270,7 @@ public final class SummitBlast {
                 if (level.getChunkSource().getChunkNow(cx, cz) == null) return false;
             }
         }
-        int floor = cut(b.top, b.depth, b.seed, b.x, b.z, 0, 0), line = floor + LAKE_DEPTH;
+        int floor = cut(b, b.x, b.z);
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         net.minecraft.world.level.block.entity.BlockEntity core = null;
         for (int y = floor; y > floor - 96 && y > level.getMinBuildHeight() && core == null; y--) {
@@ -250,7 +281,9 @@ public final class SummitBlast {
         if (core == null) return true;
         it.unimi.dsi.fastutil.longs.LongOpenHashSet cells = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         BlockState lava = Blocks.LAVA.defaultBlockState();
-        List<int[]> columns = lakeColumns(b.top, b.depth, b.seed, b.x, b.z);
+        List<int[]> columns = b.ragged ? BlastCrater.lake(b.top, b.depth, b.seed, b.x, b.z)
+                : lakeColumns(b.top, b.depth, b.seed, b.x, b.z);
+        int line = b.ragged ? BlastCrater.line(b.top, b.depth, b.seed, b.x, b.z) : floor + LAKE_DEPTH;
         // The lake's bed and shore as the world has them, not as the cut reckons them: a hollow the cut opened under
         // the bowl, or ground that already lay lower than the cut at the lake's edge, is closed with tuff first, or
         // the lava would run out of the crater.
@@ -332,6 +365,7 @@ public final class SummitBlast {
                 b.lake = true;
                 s.setDirty();
             }
+            if (b.complete && !b.settled && now % 20 == 0) settle(level, s, b);
             if (b.complete || now < b.at) continue;
             if (b.order == null) b.order = order(b);
             boolean left = false;
@@ -367,10 +401,49 @@ public final class SummitBlast {
         }
     }
 
+    /** How far under the cut's own surface water beside it is woken too: a lake cut through at the cut's edge. */
+    private static final int UNDER_CUT = 4;
+
+    /**
+     * Wakes what water stands over the bowl of a summit an older version blew, a chunk a second as they are in memory: that
+     * version left the water of a crater's lake hanging in the air. Done once for a summit, when all its chunks have been
+     * looked over.
+     */
+    private static void settle(ServerLevel level, Store s, Blown b) {
+        if (b.order == null) b.order = order(b);
+        boolean left = false;
+        for (long key : b.order) {
+            int cx = (int) (key >> 32), cz = (int) key;
+            if (b.looked.contains(key)) continue;
+            if (!touches(b, cx, cz)) {
+                b.looked.add(key);
+                continue;
+            }
+            left = true;
+            if (!level.hasChunk(cx, cz) || !CalderaAftermath.ringLoaded(level, cx, cz)) continue;
+            b.looked.add(key);
+            net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunk(cx, cz);
+            BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+            for (int c = 0; c < 256; c++) {
+                int x = cx * 16 + (c >> 4), z = cz * 16 + (c & 15);
+                int g = cut(b, x, z);
+                if (g == Integer.MAX_VALUE) continue;
+                for (int y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15); y > g - UNDER_CUT; y--) {
+                    WaterWake.wake(level, m.set(x, y, z), chunk.getFluidState(m));
+                }
+            }
+            return;
+        }
+        if (left) return;
+        b.settled = true;
+        b.looked.clear();
+        s.setDirty();
+    }
+
     /** Whether any column of the chunk is within reach of the summit. */
     private static boolean touches(Blown b, int cx, int cz) {
         double nx = Math.max(cx * 16, Math.min(b.x, cx * 16 + 15)), nz = Math.max(cz * 16, Math.min(b.z, cz * 16 + 15));
-        return Math.hypot(nx - b.x, nz - b.z) <= REACH;
+        return Math.hypot(nx - b.x, nz - b.z) <= reach(b);
     }
 
     /**
@@ -391,7 +464,7 @@ public final class SummitBlast {
             }
             for (int dz = 0; dz < 16; dz++) {
                 int x = cx * 16 + dx, z = cz * 16 + dz;
-                int g = cut(b.top, b.depth, b.seed, x, z, x - b.x, z - b.z);
+                int g = cut(b, x, z);
                 if (g == Integer.MAX_VALUE) continue;
                 int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
                 // The summit's middle: a volcano's core left under the new floor keeps only what the cut left of its
@@ -450,19 +523,26 @@ public final class SummitBlast {
      */
     static boolean keepCut(Blown b, CompoundTag tag, BlockPos vent) {
         boolean changed = false;
-        for (String key : new String[]{"MoltenCells", "SurfaceVents", "Fumaroles", "SealCells"}) {
+        boolean lidLost = false;
+        for (String key : new String[]{"MoltenCells", "SurfaceVents", "Fumaroles", "SealCells", "CrustCells"}) {
             long[] cells = tag.getLongArray(key);
             it.unimi.dsi.fastutil.longs.LongArrayList kept = new it.unimi.dsi.fastutil.longs.LongArrayList();
             for (long c : cells) {
                 BlockPos p = BlockPos.of(c);
-                int g = cut(b.top, b.depth, b.seed, p.getX(), p.getZ(), p.getX() - b.x, p.getZ() - b.z);
+                int g = cut(b, p.getX(), p.getZ());
                 if (g == Integer.MAX_VALUE || p.getY() <= g) kept.add(c);
             }
             if (key.equals("MoltenCells") && vent != null) kept.add(vent.asLong());
             if (kept.size() != cells.length || vent != null && key.equals("MoltenCells")) {
                 tag.putLongArray(key, kept.toLongArray());
                 changed = true;
+                lidLost |= key.equals("CrustCells");
             }
+        }
+        // The crust over the old lake went with it: the new lake's quiet is counted from now.
+        if ((lidLost || vent != null) && tag.getInt("QuietTicks") > 0) {
+            tag.putInt("QuietTicks", 0);
+            changed = true;
         }
         // A seal with nothing left to seal: the crater open.
         if (tag.getBoolean("Sealed") && tag.getLongArray("SealCells").length == 0) {
@@ -494,15 +574,16 @@ public final class SummitBlast {
         GeysersMod.LOGGER.info("Volcano core moved from {} to {} under its blown summit", from, to);
     }
 
-    /** A block written into the chunk itself, as the collapse writes it (CalderaCollapse.move). */
+    /** A block written into the chunk itself, as the collapse writes it (CalderaCollapse.move), the water beside it woken. */
     private static void set(ServerLevel level, net.minecraft.world.level.chunk.LevelChunk chunk, BlockPos.MutableBlockPos at,
                             BlockState to) {
         BlockState here = level.getBlockState(at);
         if (here.hasBlockEntity() || net.minecraft.world.entity.ai.village.poi.PoiTypes.forState(here).isPresent()) {
             level.setBlock(at, to, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-            return;
+        } else if (chunk.setBlockState(at, to, true) != null) {
+            level.getChunkSource().blockChanged(at);
         }
-        if (chunk.setBlockState(at, to, true) != null) level.getChunkSource().blockChanged(at);
+        WaterWake.after(level, at, to);
     }
 
     static final class Store extends SavedData {
@@ -527,6 +608,8 @@ public final class SummitBlast {
                 b.at = c.getLong("At");
                 b.complete = c.getBoolean("Complete");
                 b.lake = c.getBoolean("Lake");
+                b.settled = c.getBoolean("Settled");
+                b.ragged = c.getBoolean("Ragged");
                 // One kept before this was known counts as a volcano's own: the gap is kept, not lost.
                 b.commanded = c.getBoolean("Commanded");
                 for (long k : c.getLongArray("Done")) b.done.add(k);
@@ -549,6 +632,8 @@ public final class SummitBlast {
                 c.putLong("At", b.at);
                 c.putBoolean("Complete", b.complete);
                 c.putBoolean("Lake", b.lake);
+                c.putBoolean("Settled", b.settled);
+                c.putBoolean("Ragged", b.ragged);
                 if (b.commanded) c.putBoolean("Commanded", true);
                 // Once complete its chunks are not needed: only that it was blown.
                 if (!b.complete) c.put("Done", new LongArrayTag(b.done.toLongArray()));

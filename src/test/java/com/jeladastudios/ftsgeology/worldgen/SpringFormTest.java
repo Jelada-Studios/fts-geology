@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen;
 
 import com.jeladastudios.ftsgeology.worldgen.terrain.WorldgenRevision;
@@ -22,6 +23,16 @@ class SpringFormTest {
         assertEquals(5, SpringForm.funnelDepth(3));
         assertEquals(7, SpringForm.funnelDepth(4));
         for (int s = 1; s <= 4; s++) assertTrue(SpringForm.funnelDepth(s) <= SpringForm.FUNNEL_CAP);
+    }
+
+    @Test
+    void halfStepsAreTakenOffPastTheRingAndTheRim() {
+        // The level is read from the ring, and the pool is looked over out to its apron: both lie on ground made clear.
+        for (int s = 1; s <= HotSpringShape.GIANT_STAGE; s++) {
+            assertTrue(SpringForm.footprint(s) >= SpringForm.ringInner(s) + 2 || SpringForm.footprint(s) == SpringForm.WRITE_REACH);
+            assertTrue(SpringForm.footprint(s) >= SpringForm.apronEdge(s));
+            if (s > 1) assertTrue(SpringForm.footprint(s) >= SpringForm.footprint(s - 1));
+        }
     }
 
     @Test

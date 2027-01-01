@@ -1,0 +1,8 @@
+{
+  "common_leaves": "fts_geology:aspen_tree",
+  "common_species": "fts_geology:aspen",
+  "primitive_log": "minecraft:birch_log",
+  "primitive_stripped_log": "minecraft:stripped_birch_log",
+  "max_branch_radius": 8,
+  "max_signal_depth": 64
+}

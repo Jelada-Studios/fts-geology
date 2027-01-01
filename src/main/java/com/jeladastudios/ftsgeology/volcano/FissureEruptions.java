@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
@@ -18,11 +19,11 @@ import com.jeladastudios.ftsgeology.tectonics.FaultType;
 import com.jeladastudios.ftsgeology.tectonics.GeologyParams;
 import com.jeladastudios.ftsgeology.tectonics.HotspotMap;
 import com.jeladastudios.ftsgeology.tectonics.PlateSample;
-import com.jeladastudios.ftsgeology.tectonics.TectonicMap;
 import com.jeladastudios.ftsgeology.util.Diagnostics;
 import com.jeladastudios.ftsgeology.util.Loaded;
 import com.jeladastudios.ftsgeology.util.TickBudget;
 import com.jeladastudios.ftsgeology.worldgen.TerrainProbe;
+import com.jeladastudios.ftsgeology.worldgen.relief.StepClear;
 import com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld;
 import com.jeladastudios.ftsgeology.worldgen.terrain.TerrainFields;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -127,6 +128,8 @@ public final class FissureEruptions {
 
         /** Set off where a player stood and said: what they built there is not spared. */
         boolean byHand;
+        /** The world's own, rolled for: kept off what people built, looked for again once its ground is loaded. */
+        boolean natural, siteSeen;
         Stage stage = Stage.UNREST;
         long stageAt, unrest;
         int lavaMost, lava;
@@ -232,6 +235,8 @@ public final class FissureEruptions {
             t.putBoolean("opened", opened);
             t.putBoolean("big", bigQuake);
             t.putBoolean("hand", byHand);
+            t.putBoolean("natural", natural);
+            t.putBoolean("siteSeen", siteSeen);
             t.putBoolean("dressed", dressed);
             t.putString("stage", stage.name());
             t.putLong("stageAt", stageAt);
@@ -269,6 +274,8 @@ public final class FissureEruptions {
             f.opened = t.getBoolean("opened");
             f.bigQuake = t.getBoolean("big");
             f.byHand = t.getBoolean("hand");
+            f.natural = t.getBoolean("natural");
+            f.siteSeen = t.getBoolean("siteSeen");
             f.dressed = t.getBoolean("dressed");
             try {
                 f.stage = Stage.valueOf(t.getString("stage"));
@@ -301,14 +308,98 @@ public final class FissureEruptions {
         }
     }
 
+    /**
+     * What an eruption's end could not get to, its ground not loaded: lava still to set, columns of the field's box
+     * still to be swept and water still to be opened again. Done a chunk at a time as somebody comes near; kept apart
+     * from the eruptions, so it holds up no new one.
+     */
+    static final class Left {
+        final long id;
+        /** The field's box as the sweep had it ({@link Fissure#box}), or null where nothing is to be swept. */
+        int[] box;
+        final LongOpenHashSet sweep = new LongOpenHashSet();
+        final LongOpenHashSet cells = new LongOpenHashSet();
+        final it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap water = new it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap();
+
+        Left(long id) {
+            this.id = id;
+        }
+
+        boolean isEmpty() {
+            return sweep.isEmpty() && cells.isEmpty() && water.isEmpty();
+        }
+
+        /** The chunks something is left in. */
+        LongOpenHashSet chunks() {
+            LongOpenHashSet out = new LongOpenHashSet(sweep);
+            for (long p : cells) out.add(chunkKey(BlockPos.getX(p) >> 4, BlockPos.getZ(p) >> 4));
+            for (long c : water.keySet()) out.add(chunkKey((int) (c >> 32) >> 4, (int) c >> 4));
+            return out;
+        }
+
+        /** Takes out the lava cells that lie in a chunk, the lowest first. */
+        long[] takeCells(long chunk) {
+            LongArrayList out = new LongArrayList();
+            for (long p : cells) if (chunkKey(BlockPos.getX(p) >> 4, BlockPos.getZ(p) >> 4) == chunk) out.add(p);
+            cells.removeAll(out);
+            long[] a = out.toLongArray();
+            it.unimi.dsi.fastutil.longs.LongArrays.quickSort(a, (p, q) -> Integer.compare(BlockPos.getY(p), BlockPos.getY(q)));
+            return a;
+        }
+
+        /** Takes out the noted water of a chunk: column, value, column, value. */
+        long[] takeWater(long chunk) {
+            LongArrayList out = new LongArrayList();
+            for (long c : water.keySet().toLongArray()) {
+                if (chunkKey((int) (c >> 32) >> 4, (int) c >> 4) != chunk) continue;
+                out.add(c);
+                out.add(water.remove(c));
+            }
+            return out.toLongArray();
+        }
+
+        CompoundTag save() {
+            CompoundTag t = new CompoundTag();
+            t.putLong("id", id);
+            if (box != null) t.putIntArray("box", box);
+            t.put("sweep", new LongArrayTag(sweep.toLongArray()));
+            t.put("cells", new LongArrayTag(cells.toLongArray()));
+            t.put("waterKeys", new LongArrayTag(water.keySet().toLongArray()));
+            t.put("waterAt", new LongArrayTag(water.values().toLongArray()));
+            return t;
+        }
+
+        static Left load(CompoundTag t) {
+            Left l = new Left(t.getLong("id"));
+            int[] b = t.getIntArray("box");
+            if (b.length == 6) l.box = b;
+            for (long k : t.getLongArray("sweep")) l.sweep.add(k);
+            for (long k : t.getLongArray("cells")) l.cells.add(k);
+            long[] wk = t.getLongArray("waterKeys"), wv = t.getLongArray("waterAt");
+            for (int i = 0; i < Math.min(wk.length, wv.length); i++) l.water.put(wk[i], wv[i]);
+            return l;
+        }
+    }
+
     static final class Store extends SavedData {
         final List<Fissure> all = new ArrayList<>();
+        final List<Left> left = new ArrayList<>();
 
         static Store load(CompoundTag tag) {
             Store s = new Store();
             ListTag list = tag.getList("fissures", Tag.TAG_COMPOUND);
             for (int i = 0; i < list.size(); i++) s.all.add(Fissure.load(list.getCompound(i)));
+            ListTag rest = tag.getList("left", Tag.TAG_COMPOUND);
+            for (int i = 0; i < rest.size(); i++) s.left.add(Left.load(rest.getCompound(i)));
             return s;
+        }
+
+        /** What is left of one eruption, its record begun if it has none. */
+        Left leftOf(Fissure f) {
+            for (Left l : left) if (l.id == f.id) return l;
+            Left l = new Left(f.id);
+            left.add(l);
+            return l;
         }
 
         @Override
@@ -316,6 +407,11 @@ public final class FissureEruptions {
             ListTag list = new ListTag();
             for (Fissure f : all) list.add(f.save());
             tag.put("fissures", list);
+            if (!left.isEmpty()) {
+                ListTag rest = new ListTag();
+                for (Left l : left) rest.add(l.save());
+                tag.put("left", rest);
+            }
             return tag;
         }
     }
@@ -429,7 +525,7 @@ public final class FissureEruptions {
         Site s = here != null ? new Site((int) Math.round(here[2]), (int) Math.round(here[3]), here[0], here[1], false)
                 : site(level, at.getX(), at.getZ(), 0, 480, true);
         if (s == null || s.hotspot()) return "no rift axis here or on land within 480 blocks";
-        PlateSample ps = TectonicMap.sampleCached(level, s.x(), s.z());
+        PlateSample ps = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.sample(level, s.x(), s.z());
         double n = ps == null ? 0 : Math.hypot(ps.faultStrikeX(), ps.faultStrikeZ());
         double px = n > 1e-3 ? ps.faultStrikeX() / n : 1, pz = n > 1e-3 ? ps.faultStrikeZ() / n : 0;
         double turn = Math.toDegrees(Math.acos(Math.min(1, Math.abs(px * s.sx() + pz * s.sz()))));
@@ -455,6 +551,57 @@ public final class FissureEruptions {
                 if (Loaded.chunk(level, cx, cz) && !PlayerBuilt.inChunk(level, cx, cz).isEmpty()) return true;
             }
         }
+        return false;
+    }
+
+    /** Whether anything a player placed lies in the loaded chunks within {@code r} chunks of a line along a dike. */
+    private static boolean builtAlong(ServerLevel level, double x, double z, double sx, double sz, int from, int to, int r) {
+        LongOpenHashSet seen = new LongOpenHashSet();
+        for (int a = from; ; a = Math.min(to, a + 16)) {
+            int cx = (int) Math.floor(x + a * sx) >> 4, cz = (int) Math.floor(z + a * sz) >> 4;
+            for (int dx = -r; dx <= r; dx++) {
+                for (int dz = -r; dz <= r; dz++) {
+                    if (seen.add(chunkKey(cx + dx, cz + dz)) && Loaded.chunk(level, cx + dx, cz + dz)
+                            && PlayerBuilt.anyIn(level, cx + dx, cz + dz)) return true;
+                }
+            }
+            if (a >= to) return false;
+        }
+    }
+
+    /**
+     * Whether a natural one keeps off a chunk: something a player placed lies in it or beside it. Asked of ground that
+     * came into memory only after the eruption had begun ({@link #siteSeen}).
+     */
+    private static boolean spares(ServerLevel level, Fissure f, int cx, int cz) {
+        if (!f.natural) return false;
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (Loaded.chunk(level, cx + dx, cz + dz) && PlayerBuilt.anyIn(level, cx + dx, cz + dz)) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A natural one looked at once more as its unrest is over and its ground is loaded: picked from afar, its site may
+     * not have been in memory then, and the dike runs on far past the point looked at. False where people have built
+     * along it: it dies away without breaking out.
+     */
+    private static boolean siteSeen(ServerLevel level, Fissure f) {
+        if (!f.natural || f.siteSeen) return true;
+        f.siteSeen = true;
+        if (!builtAlong(level, f.cx, f.cz, f.sx, f.sz, f.seg0, f.seg1, 3)) {
+            boolean clear = true;
+            for (long k : f.band) {
+                int cx = (int) (k >> 32), cz = (int) k;
+                if (Loaded.chunk(level, cx, cz) && PlayerBuilt.anyIn(level, cx, cz)) clear = false;
+            }
+            if (clear) return true;
+        }
+        VolcanoUnrest.settle(f.centre());
+        f.done = true;
+        Diagnostics.info("fissure eruption at {}, {} dies away: people have built along it", f.cx, f.cz);
         return false;
     }
 
@@ -507,7 +654,9 @@ public final class FissureEruptions {
         // One at a time, but one left a day with nobody near does not keep the others off.
         if (now % ROLL == 0 && GeyserConfig.FISSURE_ERUPTIONS.get() && GeyserConfig.VOLCANO_ERUPTIONS.get()
                 && !com.jeladastudios.ftsgeology.quake.NaturalHazards.held() && (st == null || st.all.stream().allMatch(e -> e.held > 24000))) roll(level);
-        if (st == null || st.all.isEmpty()) return;
+        if (st == null) return;
+        if (!st.left.isEmpty() && now % 20 == 10) finishLeft(level, st);
+        if (st.all.isEmpty()) return;
         long t0 = System.nanoTime();
         TickBudget.open(event.getServer().getTickCount());
         long deadline = t0 + TickBudget.slice(0.15);
@@ -537,8 +686,10 @@ public final class FissureEruptions {
         for (ServerPlayer p : level.players()) {
             if (level.random.nextDouble() >= chance) continue;
             Site s = site(level, p.getBlockX(), p.getBlockZ(), NEAR, FAR, false);
-            if (s == null) continue;
+            if (s == null || builtAlong(level, s.x(), s.z(), s.sx(), s.sz(), -120, 120, 3)) continue;
             begin(level, s, GeyserConfig.FISSURE_UNREST_TICKS.get());
+            Store st = store(level);
+            st.all.get(st.all.size() - 1).natural = true;
             return;
         }
     }
@@ -553,6 +704,7 @@ public final class FissureEruptions {
             return;
         }
         f.held = 0;
+        if (f.stage != Stage.UNREST && !siteSeen(level, f)) return;
         double p = Math.min(1.0, (now - f.stageAt) / (double) f.ticks(f.stage));
         BlockPos centre = f.centre();
         switch (f.stage) {
@@ -658,6 +810,8 @@ public final class FissureEruptions {
     /** Every tick, within the mod's budget: the graben, the lava owed, the cooling. */
     private static void work(ServerLevel level, Fissure f, long deadline) {
         if (f.stage != Stage.UNREST && !Loaded.at(level, f.x(f.start, 0), f.z(f.start, 0))) return;
+        // Its site not looked over yet (step does that, once a second): nothing touched before.
+        if (f.done || f.natural && !f.siteSeen) return;
         // The graben drops where the dike has got to, a slice of a chunk at a time while the budget lasts: in a big pack
         // a whole chunk's columns took some fifty milliseconds.
         if (f.stage != Stage.UNREST && f.stage != Stage.COOL && f.sunk.size() < f.band.length) {
@@ -668,6 +822,10 @@ public final class FissureEruptions {
                 int ccx = (int) (k >> 32), ccz = (int) k;
                 double a = Math.abs(f.along(ccx * 16 + 8, ccz * 16 + 8)) - 11;
                 if (a > tip || !Loaded.chunk(level, ccx, ccz)) continue;
+                if (!f.grabenAt.containsKey(k) && spares(level, f, ccx, ccz)) {
+                    f.sunk.add(k);
+                    continue;
+                }
                 int from = f.grabenAt.getOrDefault(k, 0);
                 while (from < 256 && System.nanoTime() < deadline) {
                     graben(level, f, ccx, ccz, from, Math.min(256, from + SLICE));
@@ -782,12 +940,13 @@ public final class FissureEruptions {
      * river runs on.
      */
     private static boolean sink(ServerLevel level, LongSet built, int x, int z, int k) {
-        int g = TerrainProbe.groundY(level, x, z);
+        int g = StepClear.bareY(level, x, z);
         if (g == Integer.MIN_VALUE) return false;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int y = g - k; y <= g; y++) {
             if (!natural(level, built, m.set(x, y, z))) return false;
         }
+        StepClear.off(level, x, g, z);
         int cover = 0;
         BlockState over = Blocks.AIR.defaultBlockState();
         for (int y = g + 1; y <= g + 3; y++) {
@@ -872,7 +1031,7 @@ public final class FissureEruptions {
         }
     }
 
-    private static final int TREE_TALL = 32;
+    private static final int TREE_TALL = 40;
 
     /** A block of water itself (a lake's, a river's), not a plant or a block standing in water. */
     private static boolean openWater(BlockState s) {
@@ -905,12 +1064,13 @@ public final class FissureEruptions {
      */
     private static void crack(ServerLevel level, LongSet built, int x, int z, int depth) {
         if (!ready(level, x, z)) return;
-        int g = TerrainProbe.groundY(level, x, z);
+        int g = StepClear.bareY(level, x, z);
         if (g == Integer.MIN_VALUE) return;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
         for (int y = g - depth + 1; y <= g; y++) {
             if (!natural(level, built, m.set(x, y, z))) return;
         }
+        StepClear.off(level, x, g, z);
         BlockState over = level.getBlockState(m.set(x, g + 1, z));
         boolean wet = openWater(over);
         if (!wet && !over.isAir() && !(TerrainProbe.isVegetation(over) && !TerrainProbe.isTreePart(over))) return;
@@ -1064,7 +1224,7 @@ public final class FissureEruptions {
                         : Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
                 hissed++;
                 if (level.random.nextInt(4) == 0) {
-                    level.sendParticles(ParticleTypes.CLOUD, x + 0.5, y + 1.0, z + 0.5, 4, 0.4, 0.3, 0.4, 0.02);
+                    level.sendParticles(com.jeladastudios.ftsgeology.registry.ModParticles.LAVA_STEAM.get(), x + 0.5, y + 1.0, z + 0.5, 1, 0.4, 0.1, 0.4, 0.0);
                     level.playSound(null, m, SoundEvents.LAVA_EXTINGUISH, SoundSource.BLOCKS, 1.0f, 0.6f + 0.4f * level.random.nextFloat());
                 }
             }
@@ -1096,7 +1256,8 @@ public final class FissureEruptions {
         com.jeladastudios.ftsgeology.util.Freeze.set(level, p, TfcCompat.translate(level, p, rock), Block.UPDATE_ALL);
         f.shore.add(p.asLong());
         quenched++;
-        level.sendParticles(ParticleTypes.CLOUD, p.getX() + 0.5, p.getY() + 1.0, p.getZ() + 0.5, 6, 0.4, 0.3, 0.4, 0.02);
+        level.sendParticles(com.jeladastudios.ftsgeology.registry.ModParticles.LAVA_STEAM.get(),
+                p.getX() + 0.5, p.getY() + 1.0, p.getZ() + 0.5, 1, 0.4, 0.1, 0.4, 0.0);
         if (level.random.nextInt(3) == 0) {
             level.playSound(null, p, SoundEvents.LAVA_EXTINGUISH, SoundSource.BLOCKS, 1.5f, 0.6f + 0.4f * level.random.nextFloat());
         }
@@ -1110,34 +1271,74 @@ public final class FissureEruptions {
         long[] cols = f.water.keySet().toLongArray();
         while (f.restoreAt < cols.length && System.nanoTime() < deadline) {
             long col = cols[f.restoreAt++];
-            int x = (int) (col >> 32), z = (int) col;
-            if (!ready(level, x, z)) continue;
-            long v = f.water.get(col);
-            BlockState what = Block.stateById((int) (v >>> 32));
-            int top = (int) (v >>> 16 & 0xFFFF) - 32768, bed = (int) (v & 0xFFFF) - 32768;
-            if (!openWater(what)) continue;
-            LongSet built = PLAYER_BUILT.computeIfAbsent(chunkKey(x >> 4, z >> 4), k -> PlayerBuilt.inChunk(level, x >> 4, z >> 4));
-            BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-            // Where another mod runs the rivers' water, a river's room is opened and its water left to come back itself.
-            boolean theirs = HydraulicsHooks.active(level)
-                    && what.getFluidState().getType() instanceof com.jeladastudios.ftsgeology.fluid.RiverWaterFluid;
-            BlockState put = theirs ? Blocks.AIR.defaultBlockState() : what;
-            for (int y = bed + 1; y <= top; y++) {
-                BlockState s = level.getBlockState(m.set(x, y, z));
-                if (s.getFluidState().is(FluidTags.WATER) || built.contains(m.asLong()) || !setByLava(s) || theirs && s.isAir()) continue;
-                level.setBlock(m, put, Block.UPDATE_ALL);
-                reopened++;
-                if (theirs) HydraulicsHooks.moved(level, x >> 4, z >> 4, com.jeladastudios.ftsgeology.api.RiverBlocksChangedEvent.Cause.FISSURE);
-            }
-            // Over it, open air before: the rock of lava that ran out on to the water's top is taken off it.
-            for (int y = top + 1; y <= top + DEEPEST + 1; y++) {
-                BlockState s = level.getBlockState(m.set(x, y, z));
-                if (s.isAir() || built.contains(m.asLong()) || !setByLava(s)) continue;
-                level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
-                reopened++;
-            }
+            if (ready(level, (int) (col >> 32), (int) col)) reopen(level, col, f.water.get(col));
+            else store(level).leftOf(f).water.put(col, f.water.get(col));
         }
         if (f.restoreAt >= cols.length) f.restored = true;
+    }
+
+    /** One noted column's water opened again ({@code v} as {@link #noteWater} noted it). */
+    private static void reopen(ServerLevel level, long col, long v) {
+        int x = (int) (col >> 32), z = (int) col;
+        BlockState what = Block.stateById((int) (v >>> 32));
+        int top = (int) (v >>> 16 & 0xFFFF) - 32768, bed = (int) (v & 0xFFFF) - 32768;
+        if (!openWater(what)) return;
+        LongSet built = PLAYER_BUILT.computeIfAbsent(chunkKey(x >> 4, z >> 4), k -> PlayerBuilt.inChunk(level, x >> 4, z >> 4));
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        // Where another mod runs the rivers' water, a river's room is opened and its water left to come back itself.
+        boolean theirs = HydraulicsHooks.active(level)
+                && what.getFluidState().getType() instanceof com.jeladastudios.ftsgeology.fluid.RiverWaterFluid;
+        BlockState put = theirs ? Blocks.AIR.defaultBlockState() : what;
+        for (int y = bed + 1; y <= top; y++) {
+            BlockState s = level.getBlockState(m.set(x, y, z));
+            if (s.getFluidState().is(FluidTags.WATER) || built.contains(m.asLong()) || !setByLava(s) || theirs && s.isAir()) continue;
+            level.setBlock(m, put, Block.UPDATE_ALL);
+            reopened++;
+            if (theirs) HydraulicsHooks.moved(level, x >> 4, z >> 4, com.jeladastudios.ftsgeology.api.RiverBlocksChangedEvent.Cause.FISSURE);
+        }
+        // Over it, open air before: the rock of lava that ran out on to the water's top is taken off it.
+        for (int y = top + 1; y <= top + DEEPEST + 1; y++) {
+            BlockState s = level.getBlockState(m.set(x, y, z));
+            if (s.isAir() || built.contains(m.asLong()) || !setByLava(s)) continue;
+            level.setBlock(m, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+            reopened++;
+        }
+    }
+
+    /**
+     * Once a second: what an eruption's end could not get to is done where somebody has come near since, one chunk at a
+     * time: its lava set, its part of the field's box swept, the water in it opened again (see {@link Left}).
+     */
+    private static void finishLeft(ServerLevel level, Store st) {
+        for (Left l : st.left) {
+            for (long k : l.chunks()) {
+                int cx = (int) (k >> 32), cz = (int) k;
+                if (!Loaded.near(level, cx * 16 + 8, cz * 16 + 8, 16)) continue;
+                PLAYER_BUILT.clear();
+                for (long c : l.takeCells(k)) {
+                    BlockPos p = BlockPos.of(c);
+                    FluidState fluid = level.getBlockState(p).getFluidState();
+                    if (fluid.is(FluidTags.LAVA) && set(level, p, fluid, sweptRock(level, p))) cooled++;
+                }
+                if (l.sweep.remove(k) && l.box != null) {
+                    int[] b = l.box;
+                    for (int x = Math.max(b[0], cx * 16); x <= Math.min(b[2], cx * 16 + 15); x++) {
+                        for (int z = Math.max(b[1], cz * 16); z <= Math.min(b[3], cz * 16 + 15); z++) {
+                            for (int y = b[4]; y <= b[5]; y++) {
+                                BlockPos p = new BlockPos(x, y, z);
+                                FluidState fluid = level.getBlockState(p).getFluidState();
+                                if (fluid.is(FluidTags.LAVA) && set(level, p, fluid, sweptRock(level, p))) swept++;
+                            }
+                        }
+                    }
+                }
+                long[] water = l.takeWater(k);
+                for (int i = 0; i + 1 < water.length; i += 2) reopen(level, water[i], water[i + 1]);
+                if (l.isEmpty()) st.left.remove(l);
+                st.setDirty();
+                return;
+            }
+        }
     }
 
     /** What lava leaves where it met water, or lava itself, or nothing: what the water may have back. */
@@ -1336,7 +1537,7 @@ public final class FissureEruptions {
     private static void carve(ServerLevel level, Fissure f, int a) {
         double c = f.wobble(a);
         int x = f.x(a, c), z = f.z(a, c);
-        if (!ready(level, x, z)) return;
+        if (!ready(level, x, z) || spares(level, f, x >> 4, z >> 4)) return;
         front(level, f);
         // Under a lake or a river, or where the trench would open beside one, the magma meets water: no fountains of lava
         // there but blasts of steam and shattered rock (see show), which heap a ring of tuff on the shore (see tuffRings).
@@ -1651,13 +1852,16 @@ public final class FissureEruptions {
      */
     private static void cool(ServerLevel level, Fissure f, long deadline) {
         boolean second = level.getGameTime() - f.stageAt >= COOL / 2;
-        // Once its time is up, lava where the ground is not loaded is left to lie.
+        // Once its time is up, lava where the ground is not loaded is left for when somebody comes there (Left).
         boolean late = level.getGameTime() - f.stageAt >= COOL;
         while (System.nanoTime() < deadline) {
             if (f.cool1 < f.cells.size()) {
                 BlockPos p = BlockPos.of(f.cells.getLong(f.cool1++));
                 if (!ready(level, p.getX(), p.getZ())) {
-                    if (late) continue;
+                    if (late) {
+                        store(level).leftOf(f).cells.add(p.asLong());
+                        continue;
+                    }
                     // Waits for its ground to be loaded.
                     f.cool1--;
                     return;
@@ -1723,7 +1927,12 @@ public final class FissureEruptions {
         int w = b[2] - b[0] + 1, n = w * (b[3] - b[1] + 1);
         while (f.sweepAt < n && System.nanoTime() < deadline) {
             int i = f.sweepAt++, x = b[0] + i % w, z = b[1] + i / w;
-            if (!ready(level, x, z)) continue;
+            if (!ready(level, x, z)) {
+                Left l = store(level).leftOf(f);
+                l.box = b;
+                l.sweep.add(chunkKey(x >> 4, z >> 4));
+                continue;
+            }
             // From the bottom up, so thin lava lying on more lava finds rock under it.
             for (int y = b[4]; y <= b[5]; y++) {
                 BlockPos p = new BlockPos(x, y, z);
@@ -1848,7 +2057,8 @@ public final class FissureEruptions {
         if (!f.shore.isEmpty() && now % 2 == 0) {
             long s = f.shore.getLong(level.random.nextInt(f.shore.size()));
             if (Loaded.at(level, BlockPos.getX(s), BlockPos.getZ(s))) {
-                send(level, near, ParticleTypes.CLOUD, BlockPos.getX(s) + 0.5, BlockPos.getY(s) + 1.2, BlockPos.getZ(s) + 0.5, 3, 0.4, 0.4, 0.4, 0.02);
+                send(level, near, com.jeladastudios.ftsgeology.registry.ModParticles.LAVA_STEAM.get(),
+                        BlockPos.getX(s) + 0.5, BlockPos.getY(s) + 1.2, BlockPos.getZ(s) + 0.5, 1, 0.4, 0.1, 0.4, 0.0);
             }
         }
     }
@@ -1867,7 +2077,8 @@ public final class FissureEruptions {
         Site s;
         if (here) {
             double[] along = GeologyWorld.isOwn(level) ? axisStrike(level.getSeed(), GeologyParams.current(), at.getX(), at.getZ()) : null;
-            PlateSample ps = TectonicMap.sampleCached(level, at.getX(), at.getZ());
+            // Off a rift's axis, along the plate boundary as its line lies in the world.
+            PlateSample ps = com.jeladastudios.ftsgeology.tectonics.ShownBoundary.sample(level, at.getX(), at.getZ());
             double n = ps == null ? 0 : Math.hypot(ps.faultStrikeX(), ps.faultStrikeZ());
             double a = level.random.nextDouble() * Math.PI;
             s = along != null ? new Site(at.getX(), at.getZ(), along[0], along[1], false)

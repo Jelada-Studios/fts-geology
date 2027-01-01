@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.network;
 
 import com.jeladastudios.ftsgeology.blockentity.SeismographBlockEntity;
@@ -64,7 +65,7 @@ public record TerminalRequestPacket(BlockPos pos, boolean chat, @Nullable BlockP
         ServerLevel level = player.serverLevel();
         if (p.via != null && !p.via.equals(p.pos)) {
             // Afar, through the terminal the player stands at: the station anywhere on the network.
-            if (player.distanceToSqr(p.via.getCenter()) > 64 || !level.isLoaded(p.via)
+            if (player.distanceToSqr(p.via.getCenter()) > 64 || !com.jeladastudios.ftsgeology.util.Loaded.block(level, p.via)
                     || !(level.getBlockEntity(p.via) instanceof WeatherTerminalBlockEntity)) return;
             CompoundTag data = StationNetwork.view(level, p.pos);
             if (data == null) return;
@@ -72,7 +73,7 @@ public record TerminalRequestPacket(BlockPos pos, boolean chat, @Nullable BlockP
             return;
         }
         if (player.distanceToSqr(p.pos.getCenter()) > 64) return;
-        if (!level.isLoaded(p.pos)) return;
+        if (!com.jeladastudios.ftsgeology.util.Loaded.block(level, p.pos)) return;
         var be = level.getBlockEntity(p.pos);
         if (be instanceof WeatherTerminalBlockEntity terminal) {
             send(player, new TerminalPacket(p.pos, StationNetwork.decorate(level, player, p.pos, p.pos, terminal.data(level)), p.open));

@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import org.junit.jupiter.api.Test;
@@ -116,5 +117,23 @@ class CalderaFalloutTest {
             tenths[(int) (s * 10)]++;
         }
         for (int t : tenths) assertTrue(t > 1700 && t < 2300, "uneven: " + t);
+    }
+
+    @Test
+    void aChunkCountsAsAshedOnlyWithTheAshDueThere() {
+        // A minute or two of ash three kilometres out, one column in five: the aftermath still beds it.
+        assertFalse(CalderaFallout.ashedEnough(50, 0.24, 1));
+        // Two layers over its 256 columns: left as it lies.
+        assertTrue(CalderaFallout.ashedEnough(492, 0.24, 1));
+        // Near the vent more is due, over the shorter Plinian eruption less.
+        assertFalse(CalderaFallout.ashedEnough(1_024, 1, 1));
+        assertTrue(CalderaFallout.ashedEnough(2_048, 1, 1));
+        assertTrue(CalderaFallout.ashedEnough(820, 1, EruptionProfile.PLINIAN.time()));
+        // Never fewer than the least, however thin the ash.
+        assertFalse(CalderaFallout.ashedEnough(CalderaFallout.ASHED_SAMPLES - 1, 0.001, 1));
+        // A player there all through an eruption sees a chunk past the count: 30 columns a tick over 321 by 321 blocks.
+        double through = 30.0 * (CalderaTimeline.DURATION - 2_000) / (321 * 321) * 256;
+        assertTrue(CalderaFallout.ashedEnough((int) through, 1, 1));
+        assertTrue(CalderaFallout.ashedEnough((int) (through * 0.4), 1, 0.4));
     }
 }

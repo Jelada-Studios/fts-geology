@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.blockentity;
 
 import com.jeladastudios.ftsgeology.config.GeyserConfig;
@@ -127,6 +128,8 @@ public class HotSpringBlockEntity extends BlockEntity {
     public static void clientTick(Level level, BlockPos pos, BlockState state, HotSpringBlockEntity be) {
         long time = level.getGameTime();
         if ((time + (pos.asLong() & 7L)) % 6L != 0L) return;
+        // A spring's own pool steams over all its water by the client's knowledge of it: this is for a bed laid by hand.
+        if (com.jeladastudios.ftsgeology.client.ClientPoolTint.has(pos.getX(), pos.getZ())) return;
         if (!level.hasNearbyAlivePlayer(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, 40.0)) return;
         net.minecraft.util.RandomSource rand = level.random;
         float temperature = level.getBiome(pos).value().getBaseTemperature();
@@ -167,7 +170,10 @@ public class HotSpringBlockEntity extends BlockEntity {
 
     /** Melts snow layers/blocks, ice, and powder snow within radius - a warm thawed patch ({@link com.jeladastudios.ftsgeology.util.Thaw#box}). */
     private static void thawAround(ServerLevel level, BlockPos center, int r) {
-        com.jeladastudios.ftsgeology.util.Thaw.box(level, center, r, -1, 2);
+        var melted = com.jeladastudios.ftsgeology.util.Thaw.box(level, center, r, -1, 2);
+        // The snow round the melted patch comes down to it by layers. No snow falls back within the bed's reach
+        // (BiomeHeatMixin), so this happens once and not at every look.
+        if (melted != null) com.jeladastudios.ftsgeology.worldgen.SnowBelt.melted(level, melted);
         // Out to the reach where its pool no longer freezes (BiomeHeatMixin): ice formed there before, in an older
         // winter or from before this rule, is taken up a few cells at a time, as a radiator does it.
         int reach = com.jeladastudios.ftsgeology.hydrology.WinterGreenhouse.REACH;

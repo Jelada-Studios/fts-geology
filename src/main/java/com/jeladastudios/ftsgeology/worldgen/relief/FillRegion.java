@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.worldgen.relief;
 
 import net.minecraft.core.BlockPos;
@@ -27,7 +28,8 @@ import java.util.function.Predicate;
  * every column, ground to its top and the sea over it: what they hold before anything is decorated, which is what the
  * work saw of a neighbour not yet decorated before. Nothing is written past the chunk's edge; a neighbour does its own
  * share when it is filled. A neighbour asked for as a chunk is one not yet generated at all, so work that waits for a
- * decorated neighbour goes on waiting.</p>
+ * decorated neighbour goes on waiting. Nor is the ground a village's house stands on ({@link StructureGround#kept})
+ * taken away for air or water; one rock is still changed for another there.</p>
  */
 final class FillRegion extends WorldGenRegion {
 
@@ -51,7 +53,7 @@ final class FillRegion extends WorldGenRegion {
     }
 
     private BlockState laid(BlockPos at) {
-        int y = at.getY(), top = ReliefChunkGenerator.top(at.getX(), at.getZ());
+        int y = at.getY(), top = StructureGround.laidTop(at.getX(), at.getZ());
         return y <= top ? stone : y < ReliefGround.SEA ? water : Blocks.AIR.defaultBlockState();
     }
 
@@ -77,23 +79,29 @@ final class FillRegion extends WorldGenRegion {
 
     @Override
     public boolean setBlock(BlockPos at, BlockState state, int flags, int recursion) {
-        return mine(at.getX(), at.getZ()) && super.setBlock(at, state, flags, recursion);
+        return mine(at.getX(), at.getZ()) && !(hollow(state) && StructureGround.kept(at) && !hollow(super.getBlockState(at)))
+                && super.setBlock(at, state, flags, recursion);
+    }
+
+    /** Whether a block holds nothing up: air, or water or lava. */
+    private static boolean hollow(BlockState state) {
+        return state.isAir() || state.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock;
     }
 
     @Override
     public boolean removeBlock(BlockPos at, boolean moving) {
-        return mine(at.getX(), at.getZ()) && super.removeBlock(at, moving);
+        return mine(at.getX(), at.getZ()) && !StructureGround.kept(at) && super.removeBlock(at, moving);
     }
 
     @Override
     public boolean destroyBlock(BlockPos at, boolean drop, Entity by, int recursion) {
-        return mine(at.getX(), at.getZ()) && super.destroyBlock(at, drop, by, recursion);
+        return mine(at.getX(), at.getZ()) && !StructureGround.kept(at) && super.destroyBlock(at, drop, by, recursion);
     }
 
     @Override
     public int getHeight(Heightmap.Types type, int x, int z) {
         if (mine(x, z)) return super.getHeight(type, x, z);
-        int top = ReliefChunkGenerator.top(x, z);
+        int top = StructureGround.laidTop(x, z);
         boolean wet = type == Heightmap.Types.WORLD_SURFACE || type == Heightmap.Types.WORLD_SURFACE_WG
                 || type == Heightmap.Types.MOTION_BLOCKING || type == Heightmap.Types.MOTION_BLOCKING_NO_LEAVES;
         return (wet ? Math.max(top, ReliefGround.SEA - 1) : top) + 1;

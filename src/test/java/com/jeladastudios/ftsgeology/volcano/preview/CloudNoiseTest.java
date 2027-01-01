@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.volcano.preview;
 
 import org.junit.jupiter.api.Test;
@@ -85,5 +86,43 @@ class CloudNoiseTest {
             double u = k * 0.0137 % 1, v = k * 0.071 % 1, w = k * 0.0419 % 1;
             assertEquals(CloudNoise.detail(5, u, v, w), CloudNoise.detail(5, u + 1, v - 1, w + 2), 1e-9);
         }
+    }
+
+    /** Made a few slices at a time, the cube is the one made whole: the cloud keeps its shapes. */
+    @Test
+    void slicesMakeTheSameCube() {
+        byte[] whole = CloudNoise.build(5, 32);
+        CloudNoise.Slices slices = new CloudNoise.Slices(5, 32);
+        int calls = 0;
+        while (!slices.next(5)) calls++;
+        assertEquals(6, calls);
+        assertArrayEquals(whole, slices.cube());
+    }
+
+    /** Each smaller level is the rounded mean of the eight texels under it, down to one texel. */
+    @Test
+    void mipsAreBoxMeans() {
+        int n = 8, channels = 2;
+        byte[] cube = new byte[n * n * n * channels];
+        java.util.Random rng = new java.util.Random(4);
+        for (int i = 0; i < cube.length; i++) cube[i] = (byte) rng.nextInt(256);
+        byte[][] mips = CloudNoise.mips(cube, n, channels);
+        assertEquals(3, mips.length);
+        assertEquals(4 * 4 * 4 * channels, mips[0].length);
+        assertEquals(channels, mips[2].length);
+        // Texel (1, 2, 3) of level 1, channel 1.
+        int sum = 0;
+        for (int dz = 0; dz < 2; dz++) {
+            for (int dy = 0; dy < 2; dy++) {
+                for (int dx = 0; dx < 2; dx++) {
+                    sum += cube[(((6 + dz) * n + 4 + dy) * n + 2 + dx) * channels + 1] & 0xFF;
+                }
+            }
+        }
+        assertEquals((sum + 4) / 8, mips[0][((3 * 4 + 2) * 4 + 1) * channels + 1] & 0xFF);
+        // The last level near the mean of the whole, each level rounding a little.
+        long all = 0;
+        for (int i = 0; i < cube.length; i += channels) all += cube[i] & 0xFF;
+        assertEquals(all / (double) (n * n * n), mips[2][0] & 0xFF, 2.0);
     }
 }

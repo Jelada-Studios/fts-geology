@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.util;
 
 import com.jeladastudios.ftsgeology.compat.tfc.TfcCompat;
@@ -23,21 +24,27 @@ public final class Thaw {
      * The hot spring's thaw, as it always was: every block of the box round {@code center}, {@code r} across and from
      * {@code dyMin} to {@code dyMax} in height; nothing where the box (and the blocks round it a melt updates) runs into
      * ground still loading.
+     *
+     * @return the columns snow was melted in ({@code x << 32 ^ z}), so its edge can be softened; null where there were none
      */
-    public static void box(ServerLevel level, BlockPos center, int r, int dyMin, int dyMax) {
+    public static it.unimi.dsi.fastutil.longs.LongOpenHashSet box(ServerLevel level, BlockPos center, int r, int dyMin, int dyMax) {
         for (int sx = -1; sx <= 1; sx += 2) {
             for (int sz = -1; sz <= 1; sz += 2) {
-                if (!Loaded.at(level, center.getX() + sx * (r + 1), center.getZ() + sz * (r + 1))) return;
+                if (!Loaded.at(level, center.getX() + sx * (r + 1), center.getZ() + sz * (r + 1))) return null;
             }
         }
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet melted = null;
         for (BlockPos p : BlockPos.betweenClosed(center.offset(-r, dyMin, -r), center.offset(r, dyMax, r))) {
             BlockState s = level.getBlockState(p);
             if (meltsToAir(s)) {
                 level.setBlock(p.immutable(), Blocks.AIR.defaultBlockState(), 3);
+                if (melted == null) melted = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+                melted.add(((long) p.getX() << 32) ^ (p.getZ() & 0xFFFFFFFFL));
             } else if (meltsToWater(s)) {
                 level.setBlock(p.immutable(), Blocks.WATER.defaultBlockState(), 3);
             }
         }
+        return melted;
     }
 
     /**

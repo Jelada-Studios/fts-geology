@@ -1,0 +1,23 @@
+{
+  "parent": "minecraft:block/block",
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "minecraft:block/lava_still",
+    "still": "minecraft:block/lava_still",
+    "flow": "minecraft:block/lava_flow"
+  },
+  "elements": [
+    {
+      "from": [ 0, 0, 0 ],
+      "to": [ 16, 14, 16 ],
+      "faces": {
+        "down": { "uv": [ 0, 0, 16, 16 ], "texture": "#still", "cullface": "down", "tintindex": 0 },
+        "up": { "uv": [ 0, 0, 16, 16 ], "texture": "#still", "tintindex": 0 },
+        "north": { "uv": [ 0, 1, 8, 8 ], "texture": "#flow", "cullface": "north", "tintindex": 0 },
+        "south": { "uv": [ 0, 1, 8, 8 ], "texture": "#flow", "cullface": "south", "tintindex": 0 },
+        "west": { "uv": [ 0, 1, 8, 8 ], "texture": "#flow", "cullface": "west", "tintindex": 0 },
+        "east": { "uv": [ 0, 1, 8, 8 ], "texture": "#flow", "cullface": "east", "tintindex": 0 }
+      }
+    }
+  ]
+}

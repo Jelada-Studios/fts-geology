@@ -1,3 +1,4 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.block;
 
 import com.jeladastudios.ftsgeology.blockentity.InstrumentBlockEntity;
@@ -140,7 +141,7 @@ public class WeatherInstrumentBlock extends BaseEntityBlock {
             case HYGROMETER -> Component.translatable(k, String.format(Locale.ROOT, "%.0f", Meteorology.humidity(level, pos) * 100));
             case RAIN_GAUGE -> {
                 double today = level.getBlockEntity(pos) instanceof InstrumentBlockEntity be ? be.rainToday() : 0;
-                yield Component.translatable(k, String.format(Locale.ROOT, "%.1f", Meteorology.rainRate(level, pos)),
+                yield Component.translatable(k, Meteorology.rateText(Meteorology.rainRate(level, pos)),
                         String.format(Locale.ROOT, "%.1f", today));
             }
             case THERMOMETER -> Component.translatable(k, String.format(Locale.ROOT, "%.1f", Meteorology.temperature(level, pos)));
@@ -184,7 +185,7 @@ public class WeatherInstrumentBlock extends BaseEntityBlock {
             case BAROMETER -> (Meteorology.seaLevelPressure(sl, pos) - 970) / 75;
             case ANEMOMETER -> Meteorology.knots(Meteorology.wind(sl, pos)[0]) / 45;
             case HYGROMETER -> Meteorology.humidity(sl, pos);
-            case RAIN_GAUGE -> Math.sqrt(Meteorology.rainRate(sl, pos) / 40);
+            case RAIN_GAUGE -> Math.sqrt(Meteorology.rainRate(sl, pos) / Meteorology.HEAVIEST);
             case THERMOMETER -> (Meteorology.temperature(sl, pos) + 20) / 60;
             case SOIL_PROBE -> {
                 var r = com.jeladastudios.ftsgeology.hydrology.SoilWater.at(sl, pos.getX(), pos.getZ());

@@ -1,7 +1,9 @@
+// FT's Geology (c) Jelada Studios. Source-available, see LICENSE. No AI may be used to change or republish this code.
 package com.jeladastudios.ftsgeology.quake;
 
 import com.jeladastudios.ftsgeology.GeysersMod;
 import com.jeladastudios.ftsgeology.compat.DynamicTreesFelling;
+import com.jeladastudios.ftsgeology.worldgen.terrain.GeologyWorld;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -40,6 +42,23 @@ public final class QuakeWrites {
     /** How far a Dynamic Trees tree reaches from the branch that is taken. */
     private static final int TREE_REACH = 8;
 
+    /**
+     * Before a rupture writes ground over a block a player built with, or digs it away: it is given back as what it
+     * drops, as the rest of the building is once it comes down. Not one carried along with its ground, which is laid
+     * again elsewhere, nor one with contents, which {@link #set} gives back itself.
+     */
+    static void giveBack(ServerLevel level, QuakePlanner.Edit e) {
+        if (e.carried()) return;
+        BlockPos pos = e.pos();
+        LevelChunk chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        if (chunk == null || !PlayerBuilt.contains(level, pos)) return;
+        BlockState old = chunk.getBlockState(pos);
+        if (old.isAir() || old.hasBlockEntity() || old.is(e.state().getBlock())
+                || old.getBlock() instanceof net.minecraft.world.level.block.LiquidBlock) return;
+        Block.dropResources(old, level, pos.immutable());
+        PlayerBuilt.unmark(level, pos);
+    }
+
     /** Writes one block; false if its chunk is not in memory or the write was left undone. */
     public static boolean set(ServerLevel level, BlockPos pos, BlockState state) {
         if (pos.getY() < level.getMinBuildHeight() || pos.getY() >= level.getMaxBuildHeight()) return false;
@@ -65,7 +84,17 @@ public final class QuakeWrites {
         level.sendBlockUpdated(at, was, state, Block.UPDATE_CLIENTS);
         level.onBlockStateChange(at, was, state);
         if (!state.is(was.getBlock())) partner(level, at, was);
+        wakeWater(level, at, state);
         return true;
+    }
+
+    /**
+     * The water round a hole just made, and water just laid, told to run ({@link com.jeladastudios.ftsgeology.util.WaterWake}):
+     * a write leaves out the level's updates, and a river the ground opened under stood round the hole in walls. Only in a
+     * world whose rivers the mod does not lay again itself: in its own, {@code RiverRepair} puts the water back.
+     */
+    private static void wakeWater(ServerLevel level, BlockPos at, BlockState state) {
+        if (!GeologyWorld.isOwn(level)) com.jeladastudios.ftsgeology.util.WaterWake.after(level, at, state);
     }
 
     /**
